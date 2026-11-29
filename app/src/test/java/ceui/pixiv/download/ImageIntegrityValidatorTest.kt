@@ -10,6 +10,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -76,18 +78,72 @@ class ImageIntegrityValidatorTest {
         assertFalse(result.repaired)
     }
 
+    private val wtmkIndex = """
+        [
+            {"length":2,"name":"watermark.device","offset":2,"version":1},
+            {"length":1,"name":"private.emptyspace","offset":3,"version":1}
+        ]
+    """.trimIndent()
+
+    private fun wtmkTrailer(index: String = wtmkIndex): ByteArray {
+        val indexBytes = index.toByteArray(Charsets.UTF_8) + byteArrayOf(0)
+        val footer = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .put("wtmk".toByteArray(Charsets.US_ASCII))
+            .putInt(indexBytes.size + 8)
+            .array()
+        return byteArrayOf(0, 1, 2) + indexBytes + footer
+    }
+
     @Test
-    fun `validate - png with trailing metadata passes without changing the file`() {
+    fun `validate - png with a complete wtmk trailer passes without changing the file`() {
         val file = createValidPng()
-        val original = file.readBytes() + byteArrayOf(0, 0) +
-            """{"originalFileSubPath":"example.png"}""".toByteArray(Charsets.UTF_8)
+        val original = file.readBytes() + wtmkTrailer()
         file.writeBytes(original)
 
         val result = ImageIntegrityValidator.validateAndRepair(file)
 
-        assertTrue(result.isValid)
+        assertTrue(result.reason, result.isValid)
         assertFalse(result.repaired)
         assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test
+    fun `validate - png rejects unrecognized or damaged trailers`() {
+        val file = createValidPng()
+        val png = file.readBytes()
+        val trailer = wtmkTrailer()
+        val cases = listOf(
+            "stray text" to "unexpected".toByteArray(),
+            "plain JSON" to """{"originalFileSubPath":"example.png"}""".toByteArray(),
+            "truncated footer" to trailer.copyOf(trailer.size - 1),
+            "extra bytes after footer" to (trailer + byteArrayOf(1)),
+            "unindexed bytes before trailer" to (byteArrayOf(1) + trailer),
+            "invalid JSON" to wtmkTrailer("[broken"),
+            "extra text after JSON" to wtmkTrailer(wtmkIndex + "junk"),
+            "overlapping blocks" to wtmkTrailer(wtmkIndex.replace("\"length\":1", "\"length\":2")),
+            "out-of-bounds block" to wtmkTrailer(wtmkIndex.replace("\"offset\":3", "\"offset\":4")),
+            "coerced numeric field" to wtmkTrailer(wtmkIndex.replace("\"offset\":3", "\"offset\":\"3\"")),
+        )
+        for ((description, invalidTrailer) in cases) {
+            val original = png + invalidTrailer
+            file.writeBytes(original)
+            val result = ImageIntegrityValidator.validateAndRepair(file)
+            assertFalse(description, result.isValid)
+            assertFalse(result.repaired)
+            assertArrayEquals(original, file.readBytes())
+        }
+    }
+
+    @Test
+    fun `validate - wtmk trailer requires an empty IEND chunk`() {
+        val file = createValidPng()
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.seek(raf.length() - 12)
+            writeChunk(raf, "IEND", byteArrayOf(1))
+            raf.write(wtmkTrailer())
+        }
+
+        assertFalse(ImageIntegrityValidator.validateAndRepair(file).isValid)
     }
 
     @Test

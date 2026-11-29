@@ -3,12 +3,19 @@ package ceui.pixiv.download
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonPrimitive
+import com.google.gson.Strictness
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.charset.CharacterCodingException
 import java.util.zip.CRC32
 import java.util.zip.Inflater
 
@@ -52,6 +59,7 @@ object ImageIntegrityValidator {
     )
 
     private const val CRC32_POLY = 0xEDB88320.toInt()
+    private val trailerJson by lazy { GsonBuilder().setStrictness(Strictness.STRICT).create() }
 
     // 列表和大图页可能同时修复同一份文件；校验与回写必须串行，否则会把已修好的 bit 再翻坏。
     // 固定数量的锁避免按路径永久积累锁对象，不同文件仍可并行校验。
@@ -274,7 +282,10 @@ object ImageIntegrityValidator {
                     }
                     if (typeStr == "IHDR") hasIhdr = true
                     if (typeStr == "IDAT") hasIdat = true
-                    if (typeStr == "IEND") hasIend = true
+                    if (typeStr == "IEND") {
+                        if (chunkDataLen != 0) return IntegrityResult.error("PNG IEND Chunk 数据长度必须为 0")
+                        hasIend = true
+                    }
 
                     val totalChunkBytes = 4 + chunkDataLen
                     val crc = CRC32()
@@ -314,7 +325,9 @@ object ImageIntegrityValidator {
 
                     pos += 12L + chunkDataLen
                     if (typeStr == "IEND") {
-                        // IEND 标记 PNG 数据流的终点。原图可能附带额外数据，保留原始字节。
+                        if (pos < fileLen && !hasValidWtmkTrailer(raf, pos, fileLen)) {
+                            return IntegrityResult.error("PNG 末尾存在残留脏数据 (${fileLen - pos} 字节)")
+                        }
                         break
                     }
                 }
@@ -357,6 +370,62 @@ object ImageIntegrityValidator {
             IntegrityResult.error("写入修复数据失败: ${e.message}")
         }
     }
+
+    // OnePlus/ColorOS 的 wtmk 尾部由数据块、以 NUL 结尾的 JSON 索引和 8 字节页脚组成。
+    // 页脚的小端长度包含索引与页脚。块偏移从索引起点向前计算，所有块须覆盖 IEND 后的数据区。
+    private fun hasValidWtmkTrailer(raf: RandomAccessFile, pngEnd: Long, fileEnd: Long): Boolean {
+        val footerSize = 8
+        val trailerSize = fileEnd - pngEnd
+        if (trailerSize <= footerSize) return false
+
+        raf.seek(fileEnd - footerSize)
+        if (raf.readInt() != 0x77746D6B) return false // ASCII "wtmk"
+        val indexAndFooterSize = Integer.reverseBytes(raf.readInt())
+        val maxIndexSize = 64 * 1024 // 只把索引读入内存，数据块可更大。
+        if (indexAndFooterSize !in (footerSize + 1)..(maxIndexSize + footerSize) ||
+            indexAndFooterSize >= trailerSize
+        ) return false
+
+        val payloadSize = trailerSize - indexAndFooterSize
+        val indexBytes = ByteArray(indexAndFooterSize - footerSize)
+        raf.seek(pngEnd + payloadSize)
+        raf.readFully(indexBytes)
+        val jsonEnd = indexBytes.indexOfLast { it != 0.toByte() } + 1
+        if (jsonEnd !in 1 until indexBytes.size) return false
+
+        val index = try {
+            val json = indexBytes.decodeToString(endIndex = jsonEnd, throwOnInvalidSequence = true)
+            trailerJson.fromJson(json, JsonArray::class.java) ?: return false
+        } catch (_: CharacterCodingException) {
+            return false
+        } catch (_: JsonParseException) {
+            return false
+        }
+
+        val names = HashSet<String>()
+        val ranges = index.map { value ->
+            val entry = value as? JsonObject ?: return false
+            val name = entry.get("name") as? JsonPrimitive ?: return false
+            if (!name.isString || name.asString.isBlank() || !names.add(name.asString)) return false
+            val offset = entry.trailerIndexNumber("offset") ?: return false
+            val length = entry.trailerIndexNumber("length") ?: return false
+            val version = entry.trailerIndexNumber("version") ?: return false
+            if (offset !in 1..payloadSize || length !in 1..offset || version <= 0) return false
+
+            val start = payloadSize - offset
+            start until (start + length)
+        }
+
+        var nextOffset = 0L
+        for (range in ranges.sortedBy { it.first }) {
+            if (range.first != nextOffset) return false
+            nextOffset = range.last + 1
+        }
+        return nextOffset == payloadSize
+    }
+
+    private fun JsonObject.trailerIndexNumber(name: String): Long? =
+        (get(name) as? JsonPrimitive)?.takeIf { it.isNumber }?.asString?.toLongOrNull()
 
     /**
      * 根据 32 位 CRC 伴随式定位单比特翻转位置。
