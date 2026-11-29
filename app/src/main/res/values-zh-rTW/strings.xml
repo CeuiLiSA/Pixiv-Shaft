@@ -3159,6 +3159,11 @@
     <string name="snapshot_following_import_result">匯入完成。新增 %1$d 份，已存在或超出保留範圍 %2$d 份，失敗 %3$d 份。</string>
     <string name="snapshot_following_export_result">已匯出 %1$d 份，失敗 %2$d 份。</string>
     <string name="snapshot_following_delete_result">已刪除 %1$d 份，未刪除 %2$d 份。</string>
+    <string name="snapshot_following_export_failed">匯出關注快照失敗</string>
+    <string name="snapshot_following_export_destination_unavailable">無法寫入所選位置</string>
+    <string name="snapshot_following_export_file_too_large">關注快照檔案超過大小上限</string>
+    <string name="snapshot_following_snapshot_missing">關注快照已不存在</string>
+    <string name="snapshot_following_account_changed">操作期間切換了 Pixiv 帳號</string>
     <string name="setting_auto_snapshot_on_following_change">關注清單變動時儲存快照</string>
     <string name="setting_auto_snapshot_on_following_change_desc">使用本機鏡像記錄關注、取消關注與公開／悄悄互轉，每個帳號保留最近 50 份</string>
     <string name="snapshot_empty">還沒有離線快照\n在作品詳情頁選單裡選擇「離線化」</string>

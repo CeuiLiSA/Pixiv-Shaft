@@ -1,6 +1,7 @@
 package ceui.pixiv.db.mirror
 
 import android.content.Context
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
@@ -10,11 +11,11 @@ import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.snapshot.FollowingSnapshotArchiveData
+import ceui.pixiv.snapshot.FollowingSnapshotException
 import ceui.pixiv.snapshot.FollowingSnapshotHistory
 import ceui.pixiv.snapshot.FollowingSnapshotImportResult
 import ceui.pixiv.snapshot.FollowingSnapshotRepository
 import ceui.pixiv.snapshot.FollowingSnapshotSummary
-import ceui.pixiv.snapshot.SnapshotException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -420,7 +421,9 @@ class BookmarkMirrorService(
         }
 
     private fun requireFollowingSnapshotOwner(ownerUid: Long) {
-        if (ownerUid <= 0 || ownerUid != SessionManager.loggedInUid) throw SnapshotException("Pixiv 账号已切换")
+        if (ownerUid <= 0 || ownerUid != SessionManager.loggedInUid) {
+            throw FollowingSnapshotException(R.string.snapshot_following_account_changed, "Active Pixiv account changed")
+        }
     }
 
     private fun saveFollowingSnapshot(ownerUid: Long, automatic: Boolean, createInitial: Boolean): Boolean {

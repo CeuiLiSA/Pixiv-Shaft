@@ -2,6 +2,7 @@ package ceui.pixiv.snapshot
 
 import androidx.annotation.Keep
 import androidx.core.util.AtomicFile
+import ceui.lisa.R
 import ceui.pixiv.db.mirror.BookmarkMirrorDao
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.FollowingSnapshotMirrorRow
@@ -98,8 +99,13 @@ internal class FollowingSnapshotRepository(private val root: File) {
 
     fun export(ownerUid: Long, id: String): FollowingSnapshotArchiveData {
         val record = retainedRecords(ownerUid).firstOrNull { it.id == id }
-            ?: throw SnapshotException("关注快照已不存在")
-        val snapshot = read(ownerUid, record.id) ?: throw SnapshotException("无法读取这份关注快照")
+            ?: throw FollowingSnapshotException(
+                R.string.snapshot_following_snapshot_missing, "Following snapshot no longer exists",
+            )
+        val snapshot = read(ownerUid, record.id)
+            ?: throw FollowingSnapshotException(
+                R.string.snapshot_following_read_failed, "Could not read following snapshot",
+            )
         return FollowingSnapshotArchiveData(record.sourceUid, record.capturedAt, snapshot)
     }
 

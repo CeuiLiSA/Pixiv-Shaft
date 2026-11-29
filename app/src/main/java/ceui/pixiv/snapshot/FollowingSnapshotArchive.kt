@@ -3,7 +3,9 @@ package ceui.pixiv.snapshot
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.Keep
+import androidx.annotation.StringRes
 import androidx.documentfile.provider.DocumentFile
+import ceui.lisa.R
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import java.io.ByteArrayOutputStream
@@ -19,6 +21,11 @@ internal data class FollowingSnapshotArchiveData(
     val capturedAt: Long,
     val snapshot: FollowingSnapshot,
 )
+
+internal class FollowingSnapshotException(
+    @StringRes val userMessageRes: Int,
+    message: String,
+) : Exception(message)
 
 /** 一份 .shaftfollow 只包含一个带版本和来源账号的名单记录。 */
 internal object FollowingSnapshotArchive {
@@ -70,16 +77,22 @@ internal object FollowingSnapshotArchive {
 
     fun write(context: Context, uri: Uri, data: FollowingSnapshotArchiveData) {
         val stream = context.contentResolver.openOutputStream(uri)
-            ?: throw SnapshotException("无法打开导出位置")
+            ?: throw FollowingSnapshotException(
+                R.string.snapshot_following_export_destination_unavailable, "Could not open export destination",
+            )
         stream.use { write(it, data) }
     }
 
     fun writeToDirectory(context: Context, treeUri: Uri, data: FollowingSnapshotArchiveData) {
         val directory = DocumentFile.fromTreeUri(context, treeUri)
-            ?: throw SnapshotException("无法打开所选文件夹")
+            ?: throw FollowingSnapshotException(
+                R.string.snapshot_following_export_destination_unavailable, "Could not open export directory",
+            )
         val name = fileName(data.sourceUid, data.capturedAt)
         val document = directory.createFile(MIME_TYPE, name)
-            ?: throw SnapshotException("无法在所选文件夹创建 $name")
+            ?: throw FollowingSnapshotException(
+                R.string.snapshot_following_export_destination_unavailable, "Could not create $name",
+            )
         try {
             write(context, document.uri, data)
         } catch (error: Exception) {
@@ -96,7 +109,11 @@ internal object FollowingSnapshotArchive {
             gson.toJson(Manifest(VERSION, data.sourceUid, data.capturedAt, data.snapshot), writer)
             writer.flush()
             zip.closeEntry()
-            if (entry.size > MAX_ENTRY_BYTES) throw SnapshotException("关注快照文件过大")
+            if (entry.size > MAX_ENTRY_BYTES) {
+                throw FollowingSnapshotException(
+                    R.string.snapshot_following_export_file_too_large, "Following snapshot exceeds the archive size limit",
+                )
+            }
         }
     }
 

@@ -142,7 +142,7 @@ internal class FollowingSnapshotFileActions(
         runFileOperation(R.string.snapshot_exporting) { context ->
             val mirror = context.appServices().bookmarkMirror
             var exported = 0
-            var lastFailure: Exception? = null
+            var failureReasonRes: Int? = null
             for (id in request.ids) {
                 try {
                     val data = mirror.exportFollowingSnapshot(request.ownerUid, id)
@@ -154,7 +154,7 @@ internal class FollowingSnapshotFileActions(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    lastFailure = error
+                    failureReasonRes = (error as? FollowingSnapshotException)?.userMessageRes
                     Timber.w(error, "导出关注快照失败")
                 }
             }
@@ -163,9 +163,12 @@ internal class FollowingSnapshotFileActions(
                     Common.showToast(context.getString(R.string.snapshot_export_success))
                     onSelectionFinished()
                 }
-                request.ids.size == 1 -> Common.showToast(
-                    context.getString(R.string.snapshot_export_failed, lastFailure?.message.orEmpty()),
-                )
+                request.ids.size == 1 -> {
+                    val message = failureReasonRes?.let {
+                        context.getString(R.string.snapshot_export_failed, context.getString(it))
+                    } ?: context.getString(R.string.snapshot_following_export_failed)
+                    Common.showToast(message)
+                }
                 else -> Common.showToast(
                     context.getString(R.string.snapshot_following_export_result, exported, request.ids.size - exported),
                 )
