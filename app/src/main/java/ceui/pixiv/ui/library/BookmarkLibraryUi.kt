@@ -52,6 +52,7 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.services.appServices
+import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -348,6 +349,9 @@ internal class BookmarkLibraryUi(
                 }
             }
             if (contentType == MirrorContentType.USER) {
+                item(context.getString(R.string.snapshot_following_save), R.drawable.ic_snapshot_24) {
+                    saveFollowingSnapshotFromMenu(fragment, viewModel.shelf.ownerUid)
+                }
                 item(context.getString(R.string.following_export_menu), R.drawable.ic_v3_export_24) {
                     FollowingExportSheet.show(fragment, viewModel)
                 }

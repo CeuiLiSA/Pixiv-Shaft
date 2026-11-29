@@ -3141,6 +3141,35 @@
 
     <!-- 离线快照 v1 -->
     <string name="snapshot_manager_title">Offline snapshots</string>
+    <string name="snapshot_following_tab">Following</string>
+    <string name="snapshot_following_save">Save following snapshot</string>
+    <string name="snapshot_following_saved">Following snapshot saved</string>
+    <string name="snapshot_following_mirror_required">At least one following list must finish its first local sync before you can save a snapshot.</string>
+    <string name="snapshot_following_save_failed">Could not save following snapshot</string>
+    <string name="snapshot_following_select_time">Choose snapshot time</string>
+    <string name="snapshot_following_time_source">%1$s · %2$s</string>
+    <string name="snapshot_following_manual">Manual</string>
+    <string name="snapshot_following_no_history">No following snapshots yet.\nSave one from the More menu in My following.</string>
+    <string name="snapshot_following_unavailable">When this snapshot was saved, the following list had not finished syncing.\n%1$s</string>
+    <string name="snapshot_following_empty_list">There are no authors in this list.\n%1$s</string>
+    <string name="snapshot_following_read_failed">Could not read this following snapshot</string>
+    <string name="snapshot_following_sign_in">Sign in to view your following snapshots.</string>
+    <string name="snapshot_following_author_id">ID %1$d</string>
+    <string name="snapshot_following_author_account">\@%1$s · %2$s</string>
+    <string name="snapshot_following_copy_name">Copy author name</string>
+    <string name="snapshot_following_copy_account">Copy @handle</string>
+    <string name="snapshot_following_copy_id">Copy ID</string>
+    <string name="snapshot_following_source_uid">Source Pixiv account %1$d</string>
+    <string name="snapshot_following_imported">Imported</string>
+    <string name="snapshot_following_selection_details">%1$s · %2$s · %3$s</string>
+    <string name="snapshot_following_selection_count">%1$d</string>
+    <string name="snapshot_following_selection_unsynced">Sync incomplete</string>
+    <string name="snapshot_following_selection_side">%1$s %2$s</string>
+    <string name="snapshot_following_import_result">Import complete. Added %1$d, duplicate or outside retention %2$d, failed %3$d.</string>
+    <string name="snapshot_following_export_result">Exported %1$d. Failed %2$d.</string>
+    <string name="snapshot_following_delete_result">Deleted %1$d. Could not delete %2$d.</string>
+    <string name="setting_auto_snapshot_on_following_change">Save snapshots when following changes</string>
+    <string name="setting_auto_snapshot_on_following_change_desc">Save follows, unfollows, and visibility changes from the local mirror. Keep the latest 50 snapshots per account.</string>
     <string name="snapshot_empty">No offline snapshots yet\nUse “Save offline” in the artwork menu</string>
     <string name="snapshot_import">Import snapshot</string>
     <string name="snapshot_batch_export">Batch export</string>

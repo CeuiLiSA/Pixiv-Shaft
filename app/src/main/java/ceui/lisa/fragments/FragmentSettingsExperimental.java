@@ -64,6 +64,15 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         baseBind.autoSnapshotOnBookmarkRela.setOnClickListener(v ->
                 baseBind.autoSnapshotOnBookmark.performClick());
 
+        baseBind.autoSnapshotOnFollowingChange.setChecked(Shaft.sSettings.isAutoSnapshotOnFollowingChange());
+        baseBind.autoSnapshotOnFollowingChange.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Shaft.sSettings.setAutoSnapshotOnFollowingChange(isChecked);
+            Local.setSettings(Shaft.sSettings);
+            Common.showToast(getString(R.string.string_428));
+        });
+        baseBind.autoSnapshotOnFollowingChangeRela.setOnClickListener(v ->
+                baseBind.autoSnapshotOnFollowingChange.performClick());
+
         bindAutoSnapshotQuotaRow();
 
         baseBind.autoSnapshotPreferCachedOriginal.setChecked(

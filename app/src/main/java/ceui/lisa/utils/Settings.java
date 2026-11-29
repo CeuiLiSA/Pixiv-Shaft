@@ -433,6 +433,7 @@ public class Settings {
     private boolean autoDownloadAfterStar = false; // 收藏后自动下载
 
     private volatile boolean autoSnapshotOnBookmark = false; // 试验性：收藏时生成离线快照
+    private volatile boolean autoSnapshotOnFollowingChange = false;
 
     private volatile boolean autoSnapshotOnIllustManga = false; // 试验性：插画/漫画自动生成快照
 
@@ -1411,6 +1412,14 @@ public class Settings {
 
     public void setAutoSnapshotOnBookmark(boolean autoSnapshotOnBookmark) {
         this.autoSnapshotOnBookmark = autoSnapshotOnBookmark;
+    }
+
+    public boolean isAutoSnapshotOnFollowingChange() {
+        return autoSnapshotOnFollowingChange;
+    }
+
+    public void setAutoSnapshotOnFollowingChange(boolean enabled) {
+        this.autoSnapshotOnFollowingChange = enabled;
     }
 
     public boolean isAutoSnapshotOnIllustManga() {
