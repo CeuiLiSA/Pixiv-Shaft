@@ -314,6 +314,7 @@ object ImageIntegrityValidator {
 
                     pos += 12L + chunkDataLen
                     if (typeStr == "IEND") {
+                        // IEND 标记 PNG 数据流的终点。原图可能附带额外数据，保留原始字节。
                         break
                     }
                 }
@@ -324,10 +325,6 @@ object ImageIntegrityValidator {
 
         if (!hasIhdr || !hasIdat || !hasIend) {
             return IntegrityResult.error("PNG 缺失关键 Chunk (IHDR=$hasIhdr, IDAT=$hasIdat, IEND=$hasIend)")
-        }
-
-        if (pos != fileLen) {
-            return IntegrityResult.error("PNG 末尾存在残留脏数据 (${fileLen - pos} 字节)")
         }
 
         // 无错误，直接返回 OK（未触碰磁盘）

@@ -1,5 +1,6 @@
 package ceui.pixiv.download
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -73,6 +74,20 @@ class ImageIntegrityValidatorTest {
         val result = ImageIntegrityValidator.validateAndRepair(file)
         assertTrue(result.isValid)
         assertFalse(result.repaired)
+    }
+
+    @Test
+    fun `validate - png with trailing metadata passes without changing the file`() {
+        val file = createValidPng()
+        val original = file.readBytes() + byteArrayOf(0, 0) +
+            """{"originalFileSubPath":"example.png"}""".toByteArray(Charsets.UTF_8)
+        file.writeBytes(original)
+
+        val result = ImageIntegrityValidator.validateAndRepair(file)
+
+        assertTrue(result.isValid)
+        assertFalse(result.repaired)
+        assertArrayEquals(original, file.readBytes())
     }
 
     @Test
