@@ -1,6 +1,7 @@
 package ceui.pixiv.imageloader
 
 import ceui.pixiv.download.StageStore
+import ceui.pixiv.download.repairablePngBytes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -14,6 +15,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -60,6 +62,39 @@ class ResumableOkHttpFetcherTest {
     )
 
     private fun testUrl(): String = server.url("/img-original/img/2026/01/01/00/00/00/12345_p0.jpg").toString()
+
+    @Test
+    fun `fresh png with an unrecognized source trailer is cached byte for byte`() = runTest {
+        val original = repairablePngBytes().first + "source attachment".toByteArray()
+        server.enqueue(MockResponse().setChunkedBody(Buffer().write(original), 32))
+
+        val file = testFetcher().fetch(testUrl()) {}
+
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `completed partial with an unknown png trailer is fetched again from the start`() = runTest {
+        val url = testUrl()
+        val key = StageStore.keyForUrl(url)
+        val original = repairablePngBytes().first + "source attachment".toByteArray()
+        val staged = original.copyOf().apply { this[lastIndex] = 0 }
+        StageStore.partFile(stagingDir, key).writeBytes(staged)
+        StageStore.writeManifest(
+            StageStore.metaFile(stagingDir, key),
+            StageStore.buildManifest(url, etag, null, original.size.toLong()),
+        )
+        server.enqueue(MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${original.size}"))
+        server.enqueue(MockResponse().setBody(Buffer().write(original)))
+
+        val file = testFetcher().fetch(url) {}
+
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(2, server.requestCount)
+        assertEquals("bytes=${original.size}-", server.takeRequest().getHeader("Range"))
+        assertNull(server.takeRequest().getHeader("Range"))
+    }
 
     @Test
     fun `fresh download from scratch commits completed file`() = runTest {

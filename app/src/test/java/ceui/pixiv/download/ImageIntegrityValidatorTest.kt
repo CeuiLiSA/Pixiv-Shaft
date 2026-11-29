@@ -108,7 +108,7 @@ class ImageIntegrityValidatorTest {
     }
 
     @Test
-    fun `validate - png rejects unrecognized or damaged trailers`() {
+    fun `validate - local png requires source confirmation for unrecognized or damaged trailers`() {
         val file = createValidPng()
         val png = file.readBytes()
         val trailer = wtmkTrailer()
@@ -129,9 +129,50 @@ class ImageIntegrityValidatorTest {
             file.writeBytes(original)
             val result = ImageIntegrityValidator.validateAndRepair(file)
             assertFalse(description, result.isValid)
+            assertTrue(description, result.needsFreshDownload)
             assertFalse(result.repaired)
             assertArrayEquals(original, file.readBytes())
         }
+    }
+
+    @Test
+    fun `validate - complete source response preserves an unrecognized trailer`() {
+        val file = createValidPng()
+        val original = file.readBytes() + "original attachment".toByteArray()
+        file.writeBytes(original)
+
+        val result = ImageIntegrityValidator.validateAndRepair(file, original.size.toLong())
+
+        assertTrue(result.reason, result.isValid)
+        assertFalse(result.needsFreshDownload)
+        assertFalse(result.repaired)
+        assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test
+    fun `validate - a complete response cannot authorize bytes outside its length`() {
+        val file = createValidPng()
+        val sourceLength = file.length()
+        file.appendBytes(byteArrayOf(1, 2, 3))
+
+        val result = ImageIntegrityValidator.validateAndRepair(file, sourceLength)
+
+        assertFalse(result.isValid)
+        assertFalse(result.needsFreshDownload)
+    }
+
+    @Test
+    fun `validate - complete response with a trailer still checks the PNG zlib stream`() {
+        val file = createValidPng(dictionary = ByteArray(128))
+        file.appendBytes("original attachment".toByteArray())
+        val original = file.readBytes()
+
+        val result = ImageIntegrityValidator.validateAndRepair(file, original.size.toLong())
+
+        assertFalse(result.isValid)
+        assertFalse(result.needsFreshDownload)
+        assertFalse(result.repaired)
+        assertArrayEquals(original, file.readBytes())
     }
 
     @Test

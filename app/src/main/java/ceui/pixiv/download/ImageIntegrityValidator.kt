@@ -37,6 +37,7 @@ object ImageIntegrityValidator {
         @JvmField val isValid: Boolean,
         @JvmField val repaired: Boolean = false,
         @JvmField val reason: String = "",
+        @JvmField val needsFreshDownload: Boolean = false,
     ) {
         companion object {
             @JvmField val OK = IntegrityResult(isValid = true, repaired = false, reason = "OK")
@@ -78,27 +79,31 @@ object ImageIntegrityValidator {
     }
 
     /**
-     * 校验并尝试自愈图像文件。
+     * 校验并尝试自愈图像文件。[fullResponseBytes] 只接受从头读完 HTTP 响应并成功落盘的实际字节数。
      */
     @JvmStatic
-    fun validateAndRepair(file: File?): IntegrityResult = repairIfPossible(file)
+    @JvmOverloads
+    fun validateAndRepair(file: File?, fullResponseBytes: Long = -1L): IntegrityResult {
+        if (file == null) return IntegrityResult.error("文件不存在或为空")
+        val lock = repairLocks[(file.absolutePath.hashCode() and Int.MAX_VALUE) % repairLocks.size]
+        return synchronized(lock) { validateFile(file, fullResponseBytes) }
+    }
 
     /**
      * 对磁盘文件尝试 ECC 修复：只有预验证完全通过（Adler-32 吻合），才写回盘。
      */
     @JvmStatic
-    fun repairIfPossible(file: File?): IntegrityResult {
-        if (file == null) return IntegrityResult.error("文件不存在或为空")
-        val lock = repairLocks[(file.absolutePath.hashCode() and Int.MAX_VALUE) % repairLocks.size]
-        return synchronized(lock) { validateFile(file) }
-    }
+    fun repairIfPossible(file: File?): IntegrityResult = validateAndRepair(file)
 
-    private fun validateFile(file: File): IntegrityResult {
+    private fun validateFile(file: File, fullResponseBytes: Long): IntegrityResult {
         if (!file.isFile || file.length() <= 0L) {
             return IntegrityResult.error("文件不存在或为空")
         }
 
         val len = file.length()
+        if (fullResponseBytes >= 0L && len != fullResponseBytes) {
+            return IntegrityResult.error("文件长度与下载响应不一致")
+        }
         if (len < 8L) {
             return IntegrityResult.error("文件过短（${len} 字节）")
         }
@@ -114,7 +119,7 @@ object ImageIntegrityValidator {
         }
 
         return when {
-            isPng(header) -> validateAndRepairPng(file)
+            isPng(header) -> validateAndRepairPng(file, len, fullResponseBytes == len)
             isJpeg(header) -> validateJpeg(file)
             isGif(header) -> validateGif(file)
             isWebp(header) -> validateWebp(file)
@@ -245,12 +250,12 @@ object ImageIntegrityValidator {
                 header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte()
     }
 
-    private fun validateAndRepairPng(file: File): IntegrityResult {
-        val fileLen = file.length()
+    private fun validateAndRepairPng(file: File, fileLen: Long, fromFullResponse: Boolean): IntegrityResult {
         var pos = 8L
         var hasIhdr = false
         var hasIdat = false
         var hasIend = false
+        var unknownTrailer = false
 
         val pendingRepairs = mutableListOf<PendingRepair>()
 
@@ -325,9 +330,7 @@ object ImageIntegrityValidator {
 
                     pos += 12L + chunkDataLen
                     if (typeStr == "IEND") {
-                        if (pos < fileLen && !hasValidWtmkTrailer(raf, pos, fileLen)) {
-                            return IntegrityResult.error("PNG 末尾存在残留脏数据 (${fileLen - pos} 字节)")
-                        }
+                        unknownTrailer = pos < fileLen && !hasValidWtmkTrailer(raf, pos, fileLen)
                         break
                     }
                 }
@@ -340,18 +343,22 @@ object ImageIntegrityValidator {
             return IntegrityResult.error("PNG 缺失关键 Chunk (IHDR=$hasIhdr, IDAT=$hasIdat, IEND=$hasIend)")
         }
 
-        // 无错误，直接返回 OK（未触碰磁盘）
-        if (pendingRepairs.isEmpty()) {
-            return IntegrityResult.OK
+        val repair = pendingRepairs.firstOrNull()
+        // 未识别的尾部只在 PNG 图像数据和完整响应的落盘长度均通过校验后保留。
+        // 本地缓存或续传文件无法单凭尾部内容区分源文件附带数据和本地残留。
+        if ((unknownTrailer || repair != null) &&
+            !verifyPngZlibStream(file, repair?.absOffset ?: -1L, repair?.bit ?: 0)
+        ) {
+            return IntegrityResult.error("PNG 图像数据校验失败（zlib Adler-32 不匹配）")
         }
-
-        // —— 准则：只有真的修好才放回盘 ——
-        val repair = pendingRepairs[0]
-        // 元数据 Chunk 的 CRC 可修复也不代表图像数据可解码；所有写回都先验证 IDAT 流。
-        val adlerVerified = verifyPngZlibStream(file, repair.absOffset, repair.bit)
-        if (!adlerVerified) {
-            return IntegrityResult.error("PNG 单比特自愈预检失败（zlib Adler-32 不匹配），保持原盘未动")
+        if (unknownTrailer && !fromFullResponse) {
+            return IntegrityResult(
+                isValid = false,
+                reason = "无法确认 PNG 附加数据，需要从下载源完整重取",
+                needsFreshDownload = true,
+            )
         }
+        if (repair == null) return IntegrityResult.OK
 
         // 预检 100% 确认无假阳性，现在才写回原盘
         return try {
