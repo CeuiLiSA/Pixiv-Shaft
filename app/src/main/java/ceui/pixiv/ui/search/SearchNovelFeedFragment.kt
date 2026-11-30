@@ -177,7 +177,6 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
         }
     }
 
-    /** 口径同 [SearchIllustFeedFragment] 的同名方法。 */
     private fun canBypassSearchCache(): Boolean {
         val state = feedViewModel.uiState.value
         if (!state.showEmptyState || state.cacheBypass != FeedCacheBypass.Available ||
@@ -190,6 +189,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
             requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
     }
 
+    /** 口径同 [SearchIllustFeedFragment] 的同名方法。 */
     private fun canSyncInPlace(): Boolean {
         val state = feedViewModel.uiState.value
         return state.hasLoadedOnce && state.refresh is LoadState.Idle &&

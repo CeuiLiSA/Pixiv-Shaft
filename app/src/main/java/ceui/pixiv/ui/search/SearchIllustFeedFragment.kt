@@ -153,12 +153,6 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
         }
     }
 
-    /**
-     * 当前条件的网络入参与屏上这一代结果相同 → 只需就地上下屏，不必重新请求。
-     *
-     * 刷新进行中不算：在飞的请求回来会整代替换，就地同步的只是即将被换掉的旧代
-     *（例如改了排序、请求还没回来又改回原样：不重搜的话最后落地的是改动后那一代）。
-     */
     private fun canBypassSearchCache(): Boolean {
         val state = feedViewModel.uiState.value
         if (!state.showEmptyState || state.cacheBypass != FeedCacheBypass.Available ||
@@ -170,6 +164,12 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
             requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
     }
 
+    /**
+     * 当前条件的网络入参与屏上这一代结果相同 → 只需就地上下屏，不必重新请求。
+     *
+     * 刷新进行中不算：在飞的请求回来会整代替换，就地同步的只是即将被换掉的旧代
+     *（例如改了排序、请求还没回来又改回原样：不重搜的话最后落地的是改动后那一代）。
+     */
     private fun canSyncInPlace(): Boolean {
         val state = feedViewModel.uiState.value
         return state.hasLoadedOnce && state.refresh is LoadState.Idle &&
