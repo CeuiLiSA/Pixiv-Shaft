@@ -3,12 +3,19 @@ package ceui.pixiv.download
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonPrimitive
+import com.google.gson.Strictness
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.charset.CharacterCodingException
 import java.util.zip.CRC32
 import java.util.zip.Inflater
 
@@ -30,6 +37,7 @@ object ImageIntegrityValidator {
         @JvmField val isValid: Boolean,
         @JvmField val repaired: Boolean = false,
         @JvmField val reason: String = "",
+        @JvmField val needsFreshDownload: Boolean = false,
     ) {
         companion object {
             @JvmField val OK = IntegrityResult(isValid = true, repaired = false, reason = "OK")
@@ -52,6 +60,7 @@ object ImageIntegrityValidator {
     )
 
     private const val CRC32_POLY = 0xEDB88320.toInt()
+    private val trailerJson by lazy { GsonBuilder().setStrictness(Strictness.STRICT).create() }
 
     // 列表和大图页可能同时修复同一份文件；校验与回写必须串行，否则会把已修好的 bit 再翻坏。
     // 固定数量的锁避免按路径永久积累锁对象，不同文件仍可并行校验。
@@ -70,27 +79,31 @@ object ImageIntegrityValidator {
     }
 
     /**
-     * 校验并尝试自愈图像文件。
+     * 校验并尝试自愈图像文件。[fullResponseBytes] 只接受从头读完 HTTP 响应并成功落盘的实际字节数。
      */
     @JvmStatic
-    fun validateAndRepair(file: File?): IntegrityResult = repairIfPossible(file)
+    @JvmOverloads
+    fun validateAndRepair(file: File?, fullResponseBytes: Long = -1L): IntegrityResult {
+        if (file == null) return IntegrityResult.error("文件不存在或为空")
+        val lock = repairLocks[(file.absolutePath.hashCode() and Int.MAX_VALUE) % repairLocks.size]
+        return synchronized(lock) { validateFile(file, fullResponseBytes) }
+    }
 
     /**
      * 对磁盘文件尝试 ECC 修复：只有预验证完全通过（Adler-32 吻合），才写回盘。
      */
     @JvmStatic
-    fun repairIfPossible(file: File?): IntegrityResult {
-        if (file == null) return IntegrityResult.error("文件不存在或为空")
-        val lock = repairLocks[(file.absolutePath.hashCode() and Int.MAX_VALUE) % repairLocks.size]
-        return synchronized(lock) { validateFile(file) }
-    }
+    fun repairIfPossible(file: File?): IntegrityResult = validateAndRepair(file)
 
-    private fun validateFile(file: File): IntegrityResult {
+    private fun validateFile(file: File, fullResponseBytes: Long): IntegrityResult {
         if (!file.isFile || file.length() <= 0L) {
             return IntegrityResult.error("文件不存在或为空")
         }
 
         val len = file.length()
+        if (fullResponseBytes >= 0L && len != fullResponseBytes) {
+            return IntegrityResult.error("文件长度与下载响应不一致")
+        }
         if (len < 8L) {
             return IntegrityResult.error("文件过短（${len} 字节）")
         }
@@ -106,7 +119,7 @@ object ImageIntegrityValidator {
         }
 
         return when {
-            isPng(header) -> validateAndRepairPng(file)
+            isPng(header) -> validateAndRepairPng(file, len, fullResponseBytes == len)
             isJpeg(header) -> validateJpeg(file)
             isGif(header) -> validateGif(file)
             isWebp(header) -> validateWebp(file)
@@ -237,12 +250,12 @@ object ImageIntegrityValidator {
                 header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte()
     }
 
-    private fun validateAndRepairPng(file: File): IntegrityResult {
-        val fileLen = file.length()
+    private fun validateAndRepairPng(file: File, fileLen: Long, fromFullResponse: Boolean): IntegrityResult {
         var pos = 8L
         var hasIhdr = false
         var hasIdat = false
         var hasIend = false
+        var unknownTrailer = false
 
         val pendingRepairs = mutableListOf<PendingRepair>()
 
@@ -274,7 +287,10 @@ object ImageIntegrityValidator {
                     }
                     if (typeStr == "IHDR") hasIhdr = true
                     if (typeStr == "IDAT") hasIdat = true
-                    if (typeStr == "IEND") hasIend = true
+                    if (typeStr == "IEND") {
+                        if (chunkDataLen != 0) return IntegrityResult.error("PNG IEND Chunk 数据长度必须为 0")
+                        hasIend = true
+                    }
 
                     val totalChunkBytes = 4 + chunkDataLen
                     val crc = CRC32()
@@ -314,6 +330,7 @@ object ImageIntegrityValidator {
 
                     pos += 12L + chunkDataLen
                     if (typeStr == "IEND") {
+                        unknownTrailer = pos < fileLen && !hasValidWtmkTrailer(raf, pos, fileLen)
                         break
                     }
                 }
@@ -326,22 +343,22 @@ object ImageIntegrityValidator {
             return IntegrityResult.error("PNG 缺失关键 Chunk (IHDR=$hasIhdr, IDAT=$hasIdat, IEND=$hasIend)")
         }
 
-        if (pos != fileLen) {
-            return IntegrityResult.error("PNG 末尾存在残留脏数据 (${fileLen - pos} 字节)")
+        val repair = pendingRepairs.firstOrNull()
+        // 未识别的尾部只在 PNG 图像数据和完整响应的落盘长度均通过校验后保留。
+        // 本地缓存或续传文件无法单凭尾部内容区分源文件附带数据和本地残留。
+        if ((unknownTrailer || repair != null) &&
+            !verifyPngZlibStream(file, repair?.absOffset ?: -1L, repair?.bit ?: 0)
+        ) {
+            return IntegrityResult.error("PNG 图像数据校验失败（zlib Adler-32 不匹配）")
         }
-
-        // 无错误，直接返回 OK（未触碰磁盘）
-        if (pendingRepairs.isEmpty()) {
-            return IntegrityResult.OK
+        if (unknownTrailer && !fromFullResponse) {
+            return IntegrityResult(
+                isValid = false,
+                reason = "无法确认 PNG 附加数据，需要从下载源完整重取",
+                needsFreshDownload = true,
+            )
         }
-
-        // —— 准则：只有真的修好才放回盘 ——
-        val repair = pendingRepairs[0]
-        // 元数据 Chunk 的 CRC 可修复也不代表图像数据可解码；所有写回都先验证 IDAT 流。
-        val adlerVerified = verifyPngZlibStream(file, repair.absOffset, repair.bit)
-        if (!adlerVerified) {
-            return IntegrityResult.error("PNG 单比特自愈预检失败（zlib Adler-32 不匹配），保持原盘未动")
-        }
+        if (repair == null) return IntegrityResult.OK
 
         // 预检 100% 确认无假阳性，现在才写回原盘
         return try {
@@ -360,6 +377,62 @@ object ImageIntegrityValidator {
             IntegrityResult.error("写入修复数据失败: ${e.message}")
         }
     }
+
+    // OnePlus/ColorOS 的 wtmk 尾部由数据块、以 NUL 结尾的 JSON 索引和 8 字节页脚组成。
+    // 页脚的小端长度包含索引与页脚。块偏移从索引起点向前计算，所有块须覆盖 IEND 后的数据区。
+    private fun hasValidWtmkTrailer(raf: RandomAccessFile, pngEnd: Long, fileEnd: Long): Boolean {
+        val footerSize = 8
+        val trailerSize = fileEnd - pngEnd
+        if (trailerSize <= footerSize) return false
+
+        raf.seek(fileEnd - footerSize)
+        if (raf.readInt() != 0x77746D6B) return false // ASCII "wtmk"
+        val indexAndFooterSize = Integer.reverseBytes(raf.readInt())
+        val maxIndexSize = 64 * 1024 // 只把索引读入内存，数据块可更大。
+        if (indexAndFooterSize !in (footerSize + 1)..(maxIndexSize + footerSize) ||
+            indexAndFooterSize >= trailerSize
+        ) return false
+
+        val payloadSize = trailerSize - indexAndFooterSize
+        val indexBytes = ByteArray(indexAndFooterSize - footerSize)
+        raf.seek(pngEnd + payloadSize)
+        raf.readFully(indexBytes)
+        val jsonEnd = indexBytes.indexOfLast { it != 0.toByte() } + 1
+        if (jsonEnd !in 1 until indexBytes.size) return false
+
+        val index = try {
+            val json = indexBytes.decodeToString(endIndex = jsonEnd, throwOnInvalidSequence = true)
+            trailerJson.fromJson(json, JsonArray::class.java) ?: return false
+        } catch (_: CharacterCodingException) {
+            return false
+        } catch (_: JsonParseException) {
+            return false
+        }
+
+        val names = HashSet<String>()
+        val ranges = index.map { value ->
+            val entry = value as? JsonObject ?: return false
+            val name = entry.get("name") as? JsonPrimitive ?: return false
+            if (!name.isString || name.asString.isBlank() || !names.add(name.asString)) return false
+            val offset = entry.trailerIndexNumber("offset") ?: return false
+            val length = entry.trailerIndexNumber("length") ?: return false
+            val version = entry.trailerIndexNumber("version") ?: return false
+            if (offset !in 1..payloadSize || length !in 1..offset || version <= 0) return false
+
+            val start = payloadSize - offset
+            start until (start + length)
+        }
+
+        var nextOffset = 0L
+        for (range in ranges.sortedBy { it.first }) {
+            if (range.first != nextOffset) return false
+            nextOffset = range.last + 1
+        }
+        return nextOffset == payloadSize
+    }
+
+    private fun JsonObject.trailerIndexNumber(name: String): Long? =
+        (get(name) as? JsonPrimitive)?.takeIf { it.isNumber }?.asString?.toLongOrNull()
 
     /**
      * 根据 32 位 CRC 伴随式定位单比特翻转位置。

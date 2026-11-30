@@ -4,9 +4,12 @@ import android.app.Application
 import android.net.Uri
 import android.os.Looper
 import ceui.lisa.activities.Shaft
+import ceui.lisa.download.DownloadFileFactory
 import ceui.lisa.file.LegacyFile
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.StageStore
+import ceui.pixiv.download.repairablePngBytes
 import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import okhttp3.MediaType
@@ -139,6 +142,86 @@ class ManagerDirectTransferTest {
         }
         assertFalse(emitter.completed)
         assertFalse(file.exists())
+    }
+
+    @Test fun `direct download restarts once when a complete local png has an unknown trailer`() {
+        val original = repairablePngBytes().first + "source attachment".toByteArray()
+        val file = temp.newFile().apply { writeBytes(original.copyOf().apply { this[lastIndex] = 0 }) }
+        val emitter = RecordingEmitter()
+        val ranges = mutableListOf<String?>()
+
+        transfer(file, original.size.toLong(), client { request ->
+            ranges.add(request.header("Range"))
+            if (ranges.size == 1) response(request, 416, "".toResponseBody(), "bytes */${original.size}")
+            else response(request, 200, original.toResponseBody())
+        }, emitter)
+
+        assertTrue(emitter.completed)
+        assertEquals(listOf("bytes=${original.size}-", null), ranges)
+        assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test fun `direct download removes an unconfirmed local png before requesting a fresh copy`() {
+        val original = repairablePngBytes().first + "source attachment".toByteArray()
+        val file = temp.newFile().apply { writeBytes(original.copyOf().apply { this[lastIndex] = 0 }) }
+        val emitter = RecordingEmitter()
+        var requests = 0
+
+        assertThrows(IOException::class.java) {
+            transfer(file, original.size.toLong(), client { request ->
+                requests++
+                if (requests == 1) {
+                    response(request, 416, "".toResponseBody(), "bytes */${original.size}")
+                } else {
+                    assertNull(request.header("Range"))
+                    assertFalse("unconfirmed file must be removed before fresh fetch", file.exists())
+                    throw IOException("fresh fetch failed before opening target")
+                }
+            }, emitter)
+        }
+
+        assertEquals(2, requests)
+        assertFalse(emitter.completed)
+        assertFalse(file.exists())
+    }
+
+    @Test fun `staged download replaces an unconfirmed cached png tail with the source bytes`() {
+        val original = repairablePngBytes().first + "source attachment".toByteArray()
+        val cached = temp.newFile().apply { writeBytes(original + byteArrayOf(1)) }
+        val target = temp.newFile()
+        val targetUri = Uri.fromFile(target)
+        val factory = object : DownloadFileFactory {
+            override fun query(): Uri? = null
+            override fun insert(): Uri = targetUri
+            override fun getFileUri(): Uri = targetUri
+        }
+        val stageDir = temp.newFolder()
+        val url = "https://example.test/file.png"
+        val key = StageStore.keyForUrl(url)
+        val stage = StageStore.partFile(stageDir, key)
+        val meta = StageStore.metaFile(stageDir, key)
+        val emitter = RecordingEmitter()
+        val method = Manager::class.java.getDeclaredMethod(
+            "runStagedTransfer", android.content.Context::class.java, DownloadItem::class.java,
+            DownloadFileFactory::class.java, File::class.java, String::class.java,
+            File::class.java, String::class.java, File::class.java, File::class.java,
+            OkHttpClient::class.java, DownloadEmitter::class.java, Boolean::class.javaPrimitiveType,
+        )
+        method.isAccessible = true
+        var requests = 0
+        val client = client { request ->
+            requests++
+            assertNull(request.header("Range"))
+            response(request, 200, original.toResponseBody())
+        }
+        try {
+            method.invoke(manager, context, item(), factory, cached, url, stageDir, key,
+                stage, meta, client, emitter, true)
+        } catch (e: InvocationTargetException) { throw e.targetException }
+
+        assertTrue(emitter.completed)
+        assertEquals(1, requests)
+        assertArrayEquals(original, target.readBytes())
     }
 
     @Test fun `short response is not completed`() {
