@@ -529,19 +529,40 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `regular refresh calls the load override on a delegated source`() = runTest(dispatcher) {
+        val delegate = FeedSource<Int> { FeedPage(listOf(Row(1)), null) }
+        val source = object : FeedSource<Int> by delegate {
+            override suspend fun load(cursor: Int?): FeedPage<Int> {
+                assertEquals(null, cursor)
+                return FeedPage(listOf(Row(2)), null)
+            }
+        }
+        val vm = FeedViewModel(source, autoLoad = false)
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(Row(2)), vm.uiState.value.visibleItems)
+    }
+
+    @Test
     fun `reused empty results can bypass once and the retry settles to ordinary empty or content`() = runTest(dispatcher) {
         var bypass = false
         var freshWork = false
         val firstPageModes = mutableListOf<Boolean>()
         val pageModes = mutableListOf<Boolean>()
         val source = object : FeedSource<Int> {
-            override suspend fun loadFirstPage(bypassCache: Boolean): FeedPage<Int> {
+            private fun firstPage(bypassCache: Boolean): FeedPage<Int> {
                 bypass = bypassCache
                 firstPageModes += bypassCache
                 return FeedPage(emptyList(), 1)
             }
 
+            override suspend fun loadFirstPageBypassingCache(): FeedPage<Int> =
+                firstPage(bypassCache = true)
+
             override suspend fun load(cursor: Int?): FeedPage<Int> {
+                if (cursor == null) return firstPage(bypassCache = false)
                 assertEquals(1, cursor)
                 pageModes += bypass
                 return if (bypass) {

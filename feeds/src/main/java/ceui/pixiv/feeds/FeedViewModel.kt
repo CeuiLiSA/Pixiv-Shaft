@@ -183,7 +183,7 @@ class FeedViewModel<Cursor : Any>(
             try {
                 // 刷新链路整条不节流、不计预算：首屏是用户的动作，追载有 MAX_EMPTY_PAGE_HOPS
                 // 硬上限跑不飞，节流它只会让重过滤用户（#729）的首屏多白等一两秒。
-                var page = source.loadFirstPage(bypassCache)
+                var page = if (bypassCache) source.loadFirstPageBypassingCache() else source.load(null)
                 // 新一代游标先记在局部，与 items 一起在成功时提交：中途失败（空页追载的
                 // 后续请求挂掉）不能让屏幕上的旧一代列表配上新一代游标，否则后续
                 // loadMore 会把两代内容混排进同一张列表

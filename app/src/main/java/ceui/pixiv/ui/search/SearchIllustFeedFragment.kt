@@ -291,8 +291,8 @@ class SearchIllustFeedSource(
     override suspend fun load(cursor: String?): FeedPage<String> =
         loadPage(cursor, bypassCache = false)
 
-    override suspend fun loadFirstPage(bypassCache: Boolean): FeedPage<String> =
-        loadPage(null, bypassCache)
+    override suspend fun loadFirstPageBypassingCache(): FeedPage<String> =
+        loadPage(null, bypassCache = true)
 
     private suspend fun loadPage(cursor: String?, bypassCache: Boolean): FeedPage<String> {
         val evidence = if (cursor == null) {

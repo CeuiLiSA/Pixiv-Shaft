@@ -85,7 +85,8 @@ fun interface FeedSource<Cursor : Any> {
 
     suspend fun load(cursor: Cursor?): FeedPage<Cursor>
 
-    suspend fun loadFirstPage(bypassCache: Boolean): FeedPage<Cursor> = load(null)
+    /** 显式绕过缓存时的首屏入口；普通刷新继续调用 [load]，保留委托包装器的覆写。 */
+    suspend fun loadFirstPageBypassingCache(): FeedPage<Cursor> = load(null)
 
     /**
      * 本地优先（可选）：冷启时从磁盘快照即时恢复上一次首屏；无缓存 / 未命中 / 损坏都返回 null。
