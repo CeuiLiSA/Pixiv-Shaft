@@ -40,6 +40,9 @@ interface StorageBackend {
 
     fun exists(relPath: RelativePath): Boolean
 
+    /** Resolve an existing download for reading without creating or repairing storage entries. */
+    fun findExistingUri(relPath: RelativePath): Uri? = null
+
     /**
      * SAF模式下会重写本函数，见[ceui.pixiv.download.backend.SafBackend.skipIfExists]
      */

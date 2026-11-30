@@ -281,6 +281,9 @@ class SafBackend(
         return parent.findFile(relPath.filename)?.exists() == true
     }
 
+    override fun findExistingUri(relPath: RelativePath): Uri? =
+        findDirectory(relPath.directory)?.findFile(relPath.filename)?.takeIf { it.isFile }?.uri
+
     override fun delete(relPath: RelativePath): Boolean {
         val parent = findDirectory(relPath.directory) ?: return false
         val doc = parent.findFile(relPath.filename) ?: return false

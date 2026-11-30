@@ -109,6 +109,8 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
      * 见用户反馈：未展开时下载，展开后第二张及之后被重新加载。
      */
     private final Map<Integer, Uri> localPageUris = new ConcurrentHashMap<>();
+    // 未登记表示待查，false 表示查询中，true 表示已经查完。
+    private final Map<Integer, Boolean> destinationChecks = new HashMap<>();
     private volatile boolean localScanRunning = false;
     // 首次绑定先等构造时启动的本地扫描，避免已下载页抢先发起原图网络任务。
     private boolean initialLocalScanPending = true;
@@ -290,7 +292,8 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (released || snapshotId != null || cachedOriginalShownPages.contains(position)) return;
         if (Shaft.sSettings.isShowOriginalPreviewImage() || isForceOriginal) return;
         RecyIllustDetailBinding binding = boundBindings.get(position);
-        if (binding == null || localPageUris.containsKey(position)) return;
+        if (binding == null || localPageUris.containsKey(position)
+                || binding.illustHd.getVisibility() == View.INVISIBLE) return;
         if (binding.illustHd.getVisibility() == View.VISIBLE && binding.illustHd.getDrawable() != null) {
             cachedOriginalShownPages.add(position);
             return;
@@ -298,9 +301,10 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         String originalUrl = IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_ORIGINAL);
         String largeUrl = IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_LARGE);
         if (originalUrl == null || originalUrl.equals(largeUrl)) return;
-        File file = ImageLoaderV3.peekFile(originalUrl);
+        if (largeUrl == null || !largeUrl.equals(binding.illust.getTag(R.id.tag_image_url))) return;
+        File file = ImageLoaderV3.peekFile(originalUrl, true);
         if (file == null) return;
-        renderCachedOriginalOverlay(new ViewHolder<>(binding), file, largeUrl, position);
+        renderCachedOriginalOverlay(new ViewHolder<>(binding), file, largeUrl, position, null);
     }
 
     /**
@@ -313,11 +317,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (allIllust == null || allIllust.isGif()) return;
         int pageCount = Math.max(allIllust.getPage_count(), 1);
         for (int position = 0; position < pageCount; position++) {
-            String originalUrl = IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_ORIGINAL);
-            String largeUrl = IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_LARGE);
-            if (originalUrl != null && !originalUrl.equals(largeUrl) && ImageLoaderV3.peekFile(originalUrl) != null) {
-                showCachedOriginalOverlay(position);
-            }
+            showCachedOriginalOverlay(position);
         }
     }
 
@@ -340,6 +340,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         boundBindings.clear();
         boundLocalPageUris.clear();
         cachedOriginalShownPages.clear();
+        destinationChecks.clear();
         mainHandler.removeCallbacksAndMessages(null);
     }
 
@@ -456,7 +457,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
      * Remove the status/result observers registered by the previous {@link #loadIllust} on
      * this holder, if any. The observers are attached to the fragment's viewLifecycleOwner
      * (not the holder), so without this they would survive every rebind and accumulate
-     * unbounded on the shared, per-URL {@link LoadTask} LiveData — each progress tick then
+     * unbounded on the shared, per-URL {@link ImageLoadTask} LiveData — each progress tick then
      * fans out to all of them, and the leaked lambdas pin recycled holders/bitmaps. On a
      * 50–60 page artwork that compounds into severe scroll jank. See issue #912.
      */
@@ -752,25 +753,51 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             return;
         }
         boundLocalPageUris.remove(holder.baseBind);
-        if (snapshotId == null && !allIllust.isGif() && initialLocalScanPending
-                && !showsPageImage(holder, position)) {
-            deferredInitialBind = true;
-            // 全量重绑进入等待时也要丢掉旧请求和标记；回收的 holder 不能继续显示上一页。
-            fragmentRequestManager.clear(holder.baseBind.illust);
-            holder.baseBind.illust.setImageDrawable(null);
-            holder.baseBind.illust.setTag(R.id.tag_image_url, null);
-            holder.baseBind.reload.setVisibility(View.GONE);
-            holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
-            holder.baseBind.progressLayout.donutProgress.setProgress(0);
-            return;
+        if (snapshotId == null && !allIllust.isGif()) {
+            if (initialLocalScanPending) {
+                deferredInitialBind = true;
+                waitForLocalLookup(holder, position);
+                return;
+            }
+            Boolean checked = destinationChecks.putIfAbsent(position, false);
+            if (checked == null) checkCurrentDestination(position);
+            if (!Boolean.TRUE.equals(checked)) {
+                waitForLocalLookup(holder, position);
+                return;
+            }
         }
         loadFromNetwork(holder, position, changeSize);
     }
 
-    /**
-     * holder 的底图仍是本页（V3「加载原图」换 adapter 后原地重绑）时不进首扫等待：等待会清空底图，
-     * 而原图模式下 p1 起不发 large 占位，页面要空到原图下完。照旧取图，已下载页由扫描回来后的重绑换成本地。
-     */
+    private void checkCurrentDestination(int position) {
+        Illust illust = allIllust;
+        Context context = mContext.getApplicationContext();
+        LOCAL_SCAN_EXECUTOR.execute(() -> {
+            if (released) return;
+            Uri uri = DownloadedPageIndex.currentDestination(context, illust, position);
+            mainHandler.post(() -> {
+                if (released || snapshotId != null) return;
+                destinationChecks.put(position, true);
+                if (uri != null) localPageUris.putIfAbsent(position, uri);
+                RecyIllustDetailBinding binding = boundBindings.get(position);
+                if (binding != null) {
+                    loadIllust(new ViewHolder<>(binding), position, !pageRatio.containsKey(position));
+                }
+            });
+        });
+    }
+
+    private void waitForLocalLookup(ViewHolder<RecyIllustDetailBinding> holder, int position) {
+        // 换清晰度时保留仍属于本页的底图，回收后若是上一页的内容则清掉。
+        if (showsPageImage(holder, position)) return;
+        fragmentRequestManager.clear(holder.baseBind.illust);
+        holder.baseBind.illust.setImageDrawable(null);
+        holder.baseBind.illust.setTag(R.id.tag_image_url, null);
+        holder.baseBind.reload.setVisibility(View.GONE);
+        holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
+        holder.baseBind.progressLayout.donutProgress.setProgress(0);
+    }
+
     private boolean showsPageImage(ViewHolder<RecyIllustDetailBinding> holder, int position) {
         Object shownUrl = holder.baseBind.illust.getTag(R.id.tag_image_url);
         return shownUrl != null && holder.baseBind.illust.getDrawable() != null
@@ -782,13 +809,10 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         boolean loadOriginal = wantsOriginal(position);
         final String largeUrl = IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_LARGE);
         final String originalUrl = IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_ORIGINAL);
-        // 不主动下载原图；但若这一页原图已经在进程内缓存（如刚从大图页看过），
-        // 就直接用缓存原图覆盖 LARGE，避免明明有更清晰的图却显示模糊。
-        // 这是 bonus 路径：失败仍保留 LARGE，不影响不开启原图的省流量语义。
-        final File cachedOriginalFile = (!loadOriginal && snapshotId == null && originalUrl != null && !originalUrl.equals(largeUrl))
-                ? ImageLoaderV3.peekFile(originalUrl)
+        // 关闭原图预览时仍优先解码现成的原图，只有本地解码失败才加载 LARGE。
+        final File cachedOriginalFile = (!loadOriginal && snapshotId == null && originalUrl != null)
+                ? ImageLoaderV3.peekFile(originalUrl, true)
                 : null;
-        boolean cachedOriginal = cachedOriginalFile != null;
         final String targetUrl = loadOriginal ? originalUrl : largeUrl;
 
         // tag = 本次 bind 想显示的「最终」url;所有回调据此判 stale,复用时旧回调自动变 no-op(#912)。
@@ -815,11 +839,12 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         holder.baseBind.progressLayout.donutProgress.setProgress(0);
 
         if (!loadOriginal) {
-            // 仅 large 模式:large 就是最终图,每页都要真正下下来展示。
-            renderBase(holder, position, changeSize, new GlideUrlChild(largeUrl), targetUrl, /*isFinal=*/true);
-            // bonus：该页原图已在进程内缓存，叠加显示原图；失败静默保留 LARGE。
-            if (cachedOriginal && cachedOriginalFile != null) {
-                renderCachedOriginalOverlay(holder, cachedOriginalFile, targetUrl, position);
+            Runnable loadLarge = () -> renderBase(holder, position, changeSize,
+                    new GlideUrlChild(largeUrl), targetUrl, /*isFinal=*/true);
+            if (cachedOriginalFile != null) {
+                renderCachedOriginalOverlay(holder, cachedOriginalFile, targetUrl, position, loadLarge);
+            } else {
+                loadLarge.run();
             }
             return;
         }
@@ -1067,12 +1092,11 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
     }
 
     /**
-     * bonus 路径：仅当详情页不主动加载原图、但该页原图已在进程内缓存时使用。
-     * 与 [renderOverlay] 的区别：原图只是增强，失败/解码异常时静默保留底层 LARGE，
-     * 不亮 reload、不把已有的大图展示变成错误态。
+     * 详情页关闭原图预览时，已有原图仍可直接解码。首次绑定只在失败后才加载 LARGE；
+     * 从大图返回补上的原图解码失败时保留已加载的底图。
      */
     private void renderCachedOriginalOverlay(ViewHolder<RecyIllustDetailBinding> holder, File file,
-                                            String guardUrl, int position) {
+                                            String guardUrl, int position, @Nullable Runnable onFailure) {
         // 防御：快照模式 / 已开启原图模式时本 bonus 路径完全不跑。
         if (released || snapshotId != null) return;
         // 全景页本就走原图路径,bonus 覆盖只会重复解一次大位图。
@@ -1104,9 +1128,19 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                         if (!guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url)))
                             return false;
                         // bonus：失败就退回 LARGE，不亮 reload、不干扰已成功的大图。
-                        Timber.w(e, "[IllustAdapter] cached-original overlay FAIL, keep LARGE pos=%d", position);
+                        Timber.w(e, "[IllustAdapter] cached-original overlay FAIL pos=%d", position);
+                        cachedOriginalShownPages.remove(position);
                         holder.baseBind.illustHd.setImageDrawable(null);
                         holder.baseBind.illustHd.setVisibility(View.GONE);
+                        if (onFailure != null) {
+                            mainHandler.post(() -> {
+                                if (!released && boundBindings.get(position) == holder.baseBind
+                                        && !localPageUris.containsKey(position)
+                                        && guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) {
+                                    onFailure.run();
+                                }
+                            });
+                        }
                         return false;
                     }
 
@@ -1144,6 +1178,11 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         loadFromLocalFile(holder, position, changeSize, localUri, false);
     }
 
+    private boolean isBoundLocalPage(ViewHolder<RecyIllustDetailBinding> holder, int position, Uri uri) {
+        return !released && boundBindings.get(position) == holder.baseBind
+                && uri.equals(boundLocalPageUris.get(holder.baseBind));
+    }
+
     private void loadFromLocalFile(ViewHolder<RecyIllustDetailBinding> holder, int position, boolean changeSize, Uri localUri, boolean isRetry) {
         boolean isLoadOriginalImage = wantsOriginal(position);
         final String imageUrl = IllustDownload.getUrl(allIllust, position,
@@ -1169,7 +1208,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                 .listener(new RequestListener<Bitmap>() {
                     @Override
                     public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Bitmap> target, boolean isFirstResource) {
-                        if (!imageUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) return false;
+                        if (!isBoundLocalPage(holder, position, localUri)) return false;
                         if (!isRetry && snapshotId == null) {
                             Timber.w(e, "[IllustAdapter] local file load FAIL pos=%d, try ECC repair: %s", position, localUri);
                             LOCAL_SCAN_EXECUTOR.execute(() -> {
@@ -1177,7 +1216,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                                 boolean healed = ImageIntegrityValidator.repairUriIfPossible(ctx, localUri);
                                 holder.baseBind.illust.post(() -> {
                                     if (released || mFragment == null || mFragment.getView() == null) return;
-                                    if (!imageUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) return;
+                                    if (!isBoundLocalPage(holder, position, localUri)) return;
                                     if (healed) {
                                         Timber.i("[IllustAdapter] local file ECC healed, retry loading pos=%d", position);
                                         loadFromLocalFile(holder, position, changeSize, localUri, true);
@@ -1203,7 +1242,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                             // away). loadFromNetwork() reads mFragment.getViewLifecycleOwner(),
                             // which throws once getView()==null (after onDestroyView). Bail first.
                             if (mFragment == null || mFragment.getView() == null) return;
-                            if (!imageUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) return;
+                            if (!isBoundLocalPage(holder, position, localUri)) return;
                             loadIllust(holder, position, changeSize);
                         });
                         return true; // 已接管，网络路径会重新填图
@@ -1211,10 +1250,11 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
 
                     @Override
                     public boolean onResourceReady(Bitmap resource, Object model, Target<Bitmap> target, DataSource dataSource, boolean isFirstResource) {
-                        if (!imageUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) return false;
+                        if (!isBoundLocalPage(holder, position, localUri)) return false;
                         shownPages.add(position);
                         holder.baseBind.reload.setVisibility(View.GONE);
                         holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
+                        reportPageStatus(position, TaskStatus.Finished.INSTANCE);
                         rememberDecodedRatio(holder, position, changeSize, resource);
                         if (position == 0 && snapshotId == null) {
                             SketchPreloader.warmUri(mContext, localUri);
