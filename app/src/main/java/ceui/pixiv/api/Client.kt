@@ -174,9 +174,6 @@ class ClientManager {
         // 非 app-api / 非网页 ajax 的客户端（comic / fanbox / moon）仍用这个值；
         // app-api 与 www 网页 ajax 已分别收敛到 AppApiTimeouts / WebApiTimeouts。
         const val REQUIEST_TIME = 10L
-
-        const val TOKEN_ERROR_1 = "Error occurred at the OAuth process"
-        const val TOKEN_ERROR_2 = "Invalid refresh token"
     }
 
     /**

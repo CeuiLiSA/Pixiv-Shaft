@@ -2186,6 +2186,8 @@
     <string name="search_filter_v3_r18_all">Все</string>
     <string name="search_filter_v3_r18_safe">Только безопасные</string>
     <string name="search_filter_v3_r18_only">Только R-18</string>
+    <string name="search_cache_empty">В кэше нет работ, соответствующих условиям поиска</string>
+    <string name="search_cache_bypass">Искать без кэша</string>
     <string name="search_filter_v3_cancel">Отмена</string>
     <string name="search_filter_v3_confirm">Готово</string>
     <string name="search_filter_v3_search">Поиск</string>

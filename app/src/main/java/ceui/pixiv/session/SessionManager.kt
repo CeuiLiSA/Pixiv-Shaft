@@ -680,15 +680,3 @@ object SessionManager {
         return account.access_token ?: throw RuntimeException("access_token not exist")
     }
 }
-
-/**
- * 上报该带哪个会员状态：pixiv 这次亲口说的 > 会话里那份 > 调用方手上的旧值。
- *
- * 顺序就是「谁的信息更新」的顺序，而不是「谁更方便拿到」。[stored] 排最后是因为它来自 登录时冻下来的那份 SharedPreferences 副本 —— 全 app
- * 唯一一处从不更新的会员状态， 而借号池正是按上报值决定派不派发的。
- */
-internal fun resolvePremiumForReport(
-    fresh: Boolean?,
-    session: Boolean?,
-    stored: Boolean,
-): Boolean = fresh ?: session ?: stored

@@ -19,37 +19,7 @@ import org.junit.Test
 class SessionPremiumReportTest {
 
     /**
-     * pixiv 这次亲口说的最新，其次是会话（由前台静默同步按 `profile.is_premium` 维护），
-     * 最后才是调用方手上那份旧值。
-     */
-    @Test
-    fun `the freshest source wins`() {
-        assertEquals(false, resolvePremiumForReport(fresh = false, session = true, stored = true))
-        assertEquals(true, resolvePremiumForReport(fresh = true, session = false, stored = false))
-    }
-
-    /**
-     * pixiv 有些刷新响应就是不带会员字段。「没说」必须退到会话那份，而不是当成
-     * 「不是会员」—— 那会把一个正在付费的号从池子里踢出去。
-     */
-    @Test
-    fun `a refresh that says nothing falls back instead of demoting`() {
-        assertEquals(true, resolvePremiumForReport(fresh = null, session = true, stored = false))
-        assertEquals(false, resolvePremiumForReport(fresh = null, session = false, stored = true))
-    }
-
-    /**
-     * 会话也没有值（老会话 / 迁移过来的数据）才轮到那份冻结的旧值。它排在最后，正是
-     * 因为它是全 app 唯一一处不会更新的会员状态。
-     */
-    @Test
-    fun `the frozen legacy copy is the last resort, never the first`() {
-        assertEquals(true, resolvePremiumForReport(fresh = null, session = null, stored = true))
-        assertEquals(false, resolvePremiumForReport(fresh = null, session = null, stored = false))
-    }
-
-    /**
-     * 刷新响应只能替它自己指名的那个账号说话 —— 和借号那支共用 `:nana7mi` 的
+     * 刷新响应只能替它自己指名的那个账号说话 —— 和借号那支共用 `pixiv-premium-session` 的
      * [MembershipPolicy.attribute]，两处不会漂移。
      */
     @Test

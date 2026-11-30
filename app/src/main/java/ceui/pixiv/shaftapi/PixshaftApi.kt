@@ -294,7 +294,15 @@ interface PixshaftApi {
         @Header("X-Borrow-App") borrowApp: String? = null,
     ): Response<Nana7miSearchCacheLookupResp>
 
-    /** 借号搜索成功后凭 miss receipt 回填；之后任何人发相同请求都能命中。发完即忘。 */
+    /** 显式绕过一级缓存并向服务端申请一次性回填凭证；由远程能力协商门控。 */
+    @POST("v1/account/nana7mi/search-cache/bypass")
+    suspend fun searchCacheBypassRaw(
+        @Body body: Nana7miSearchCacheLookupReq,
+        @Header("X-Borrow-Source") borrowSource: String? = null,
+        @Header("X-Borrow-App") borrowApp: String? = null,
+    ): Response<Nana7miSearchCacheLookupResp>
+
+    /** 借号搜索成功后凭 miss 或 bypass receipt 回填。 */
     @POST("v1/account/nana7mi/search-cache/store")
     suspend fun searchCacheStoreRaw(
         @Body body: Nana7miSearchCacheStoreReq,
@@ -530,6 +538,11 @@ data class AppConfigResponse(
      * 因为旧版 `/v1/account/nana7mi` 对 `{ uid }` 之外的字段会直接 400。
      */
     val nana7miRequestIdEnabled: Boolean? = null,
+    /**
+     * 服务端是否开启借号搜索绕过一级缓存能力（`/v1/account/nana7mi/search-cache/bypass`）。
+     * 缺失表示老服务端或暂未开放，客户端 fail-closed 不暴露绕过入口。
+     */
+    val nana7miSearchCacheBypassEnabled: Boolean? = null,
     /**
      * 服务端是否接受 Nana7mi 请求体里的来源字段（`source`/`app`、遥测 `borrowSource`/`borrowApp`）。
      * 缺失表示老服务端，客户端仅通过 HTTP 头携带来源，不在严格校验的 JSON 请求体里附加额外键。
@@ -920,12 +933,13 @@ data class Nana7miSearchCacheLookupReq(
     val uid: Long,
     val kind: String,
     val key: String,
-    val maxAgeMs: Long,
+    val maxAgeMs: Long?,
     val page: String,
-    /** 本页 lookup、可能发生的官方回退、以及 request 遥测共用的幂等 ID。 */
+    /** 本页的 lookup/bypass、借号和 request 遥测共用的幂等 ID。 */
     val requestId: String? = null,
     val source: String? = null,
     val app: String? = null,
+    val keyword: String? = null,
 )
 
 /**
@@ -952,7 +966,7 @@ data class Nana7miSearchCacheStoreReq(
     val storeToken: String,
 )
 
-/** 被拒（`stored == false`）也是 200：没有任何值得重试的东西，[reason] 只是给日志看。 */
+/** 回填可能返回 200 拒绝。翻页绕过遇到 borrow_unverified 可在成功遥测后重试。 */
 data class Nana7miSearchCacheStoreResp(
     val stored: Boolean? = null,
     val reason: String? = null,
@@ -1237,9 +1251,6 @@ data class Nana7miPayload(
 
 sealed class Nana7miResult {
     data class Success(val value: Nana7miPayload) : Nana7miResult()
-
-    /** This app flavor does not participate in Nana7mi account borrowing. No request was made. */
-    data object DisabledForLite : Nana7miResult()
 
     /** The server accepted the borrow request but currently has no account to dispatch. */
     data object NoAccount : Nana7miResult()

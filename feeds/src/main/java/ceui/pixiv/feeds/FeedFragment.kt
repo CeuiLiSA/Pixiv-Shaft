@@ -778,6 +778,12 @@ abstract class FeedFragment(
         }
     }
 
+    protected fun refreshEmptyState() {
+        if (_binding == null) return
+        val state = feedViewModel.uiState.value
+        if (state.showEmptyState) render(state)
+    }
+
     /** adapter 现取不缓存：[rebuildList] 换过 adapter 之后，长活的 uiState collector 不能再往旧的提交。 */
     private fun render(state: FeedUiState) {
         val adapter = feedAdapter ?: return

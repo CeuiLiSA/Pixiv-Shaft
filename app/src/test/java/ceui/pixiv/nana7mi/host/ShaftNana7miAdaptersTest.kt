@@ -1,6 +1,7 @@
 package ceui.pixiv.nana7mi.host
 
 import ceui.lisa.model.ListIllust
+import ceui.lisa.repo.Nana7miSearchCache
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.login.InvalidRefreshTokenException
@@ -9,11 +10,18 @@ import ceui.pixiv.login.PixivOAuthUser
 import ceui.pixiv.nana7mi.session.AcquireResult
 import ceui.pixiv.nana7mi.session.BorrowSource
 import ceui.pixiv.nana7mi.session.BorrowedAccess
+import ceui.pixiv.nana7mi.session.CacheLookupRequest
+import ceui.pixiv.nana7mi.session.CacheStoreRequest
 import ceui.pixiv.nana7mi.session.DispatchRequest
+import ceui.pixiv.nana7mi.session.FirstPageHooks
 import ceui.pixiv.nana7mi.session.InMemoryAccountReportStore
 import ceui.pixiv.nana7mi.session.Nana7miSessionEngine
 import ceui.pixiv.nana7mi.session.NetworkRetryPolicy
+import ceui.pixiv.nana7mi.session.NextPageHooks
 import ceui.pixiv.nana7mi.session.RefreshedTokens
+import ceui.pixiv.nana7mi.session.SearchCacheFillReceipt
+import ceui.pixiv.nana7mi.session.SearchCacheKind
+import ceui.pixiv.nana7mi.session.SearchCachePage
 import ceui.pixiv.nana7mi.session.TokenRefreshOutcome
 import ceui.pixiv.nana7mi.session.executeFirstPage
 import ceui.pixiv.nana7mi.session.executeNextPage
@@ -51,7 +59,6 @@ class ShaftNana7miAdaptersTest {
         assertEquals("success", success.reasonLabel)
         assertEquals("Bearer at-102", (success as AcquireResult.Success).account.authorizationHeader())
 
-        assertEquals("disabled_for_lite", Nana7miResult.DisabledForLite.toAcquireResult().reasonLabel)
         assertEquals("no_account", Nana7miResult.NoAccount.toAcquireResult().reasonLabel)
         assertEquals("rate_limited", Nana7miResult.RateLimited(10L, "uid_5h", 200L, 100L).toAcquireResult().reasonLabel)
         assertEquals("http_409", Nana7miResult.HttpFailure(409).toAcquireResult().reasonLabel)
@@ -273,5 +280,127 @@ class ShaftNana7miAdaptersTest {
         assertEquals(true, persisted.user?.is_premium)
         assertNull(persisted.user?.name)
         assertNull(persisted.user?.mail_address)
+    }
+
+    @Test
+    fun `SearchCachePageAdapter receives settled next-page telemetry confirmation synchronously on bypass store`() = runTest {
+        val payload = Nana7miPayload(
+            uid = 102L,
+            account = AccountResponse(
+                access_token = "live-at",
+                refresh_token = "live-rt",
+                expires_in = 3600,
+                scope = "public",
+                user = User(id = 102L, is_premium = true),
+            ),
+            updatedAt = System.currentTimeMillis(),
+            expiresAt = System.currentTimeMillis() + 60_000L,
+            expired = false,
+        )
+        val engine = Nana7miSessionEngine.create<AccountResponse> {
+            borrowSource = BorrowSource.SHAFT_GITHUB_RELEASE
+            dispatcher = PixshaftAccountDispatcher(fetch = { _, _ -> Nana7miResult.Success(payload) })
+            tokenRefresher = PixivOAuthTokenRefresher { error("unexpected refresh") }
+            payloadUpdater = PixivAccountPayloadUpdater
+            reportStore = InMemoryAccountReportStore()
+            authFailureClassifier = PixivOAuthFailureClassifier
+            retryPolicy = NetworkRetryPolicy.create { retryDelayMs = 0L }
+        }
+        val session = engine.newSession()
+
+        // Page 1: bypass cache -> live borrow, reports fromCache=false, stores without next-page confirm
+        val firstOrigins = mutableListOf<Boolean>()
+        var firstStoredConfirm: (suspend () -> Boolean)? = { true }
+        var firstStoredReceipt: SearchCacheFillReceipt? = null
+        val firstCache = SearchCachePageAdapter<String>(
+            kind = SearchCacheKind.ILLUST,
+            key = "k".repeat(64),
+            maxAgeMs = 60_000L,
+            type = String::class.java,
+            stage = "official_search",
+            lookupFn = { req: CacheLookupRequest ->
+                assertTrue(req.bypassCache)
+                assertEquals(SearchCachePage.FIRST, req.page)
+                Nana7miSearchCache.Lookup(null, SearchCacheFillReceipt.of(req.requesterUid, "tok-first"))
+            },
+            storeFn = { req: CacheStoreRequest<String>, receipt, confirm ->
+                assertTrue(req.bypassCache)
+                firstStoredReceipt = receipt
+                firstStoredConfirm = confirm
+            },
+        )
+        val page1 = session.executeFirstPage {
+            requesterUid = 777L
+            idempotencyEnabled = true
+            bypassCache = true
+            cache = firstCache
+            hooks = object : FirstPageHooks {
+                override fun onBorrowedPageResult(fromCache: Boolean) {
+                    firstOrigins.add(fromCache)
+                }
+            }
+            fallback { error("unexpected fallback") }
+            request { "live-p1" }
+        }
+        assertEquals("live-p1", page1)
+        assertEquals(listOf(false), firstOrigins)
+        assertEquals(SearchCacheFillReceipt.of(777L, "tok-first"), firstStoredReceipt)
+        assertNull(firstStoredConfirm)
+
+        // Page 2: bypass cache -> aroundBorrowedRequest publishes telemetry confirmation BEFORE store runs
+        val nextOrigins = mutableListOf<Boolean>()
+        var nextStoredConfirm: (suspend () -> Boolean)? = null
+        var nextStoredReceipt: SearchCacheFillReceipt? = null
+        val nextCache = SearchCachePageAdapter<String>(
+            kind = SearchCacheKind.ILLUST,
+            key = "n".repeat(64),
+            maxAgeMs = 60_000L,
+            type = String::class.java,
+            stage = "official_search_next",
+            lookupFn = { req: CacheLookupRequest ->
+                assertTrue(req.bypassCache)
+                assertEquals(SearchCachePage.NEXT, req.page)
+                Nana7miSearchCache.Lookup(null, SearchCacheFillReceipt.of(req.requesterUid, "tok-next"))
+            },
+            storeFn = { req: CacheStoreRequest<String>, receipt, confirm ->
+                assertTrue(req.bypassCache)
+                assertEquals(SearchCachePage.NEXT, req.page)
+                nextStoredReceipt = receipt
+                nextStoredConfirm = confirm
+            },
+        )
+        var confirmedCount = 0
+        val page2 = session.executeNextPage {
+            requesterUid = 777L
+            idempotencyEnabled = true
+            bypassCache = true
+            cache = nextCache
+            hooks = object : NextPageHooks {
+                override suspend fun <T : Any> aroundBorrowedRequest(
+                    accountUid: Long,
+                    requestId: String?,
+                    block: suspend () -> T,
+                ): T {
+                    val result = block()
+                    nextCache.onBorrowedPage {
+                        confirmedCount++
+                        true
+                    }
+                    return result
+                }
+
+                override fun onBorrowedPageResult(fromCache: Boolean) {
+                    nextOrigins.add(fromCache)
+                }
+            }
+            directRequest { error("unexpected direct") }
+            endPagination { error("unexpected end") }
+            request { "live-p2" }
+        }
+        assertEquals("live-p2", page2)
+        assertEquals(listOf(false), nextOrigins)
+        assertEquals(SearchCacheFillReceipt.of(777L, "tok-next"), nextStoredReceipt)
+        assertTrue(requireNotNull(nextStoredConfirm).invoke())
+        assertEquals(1, confirmedCount)
     }
 }

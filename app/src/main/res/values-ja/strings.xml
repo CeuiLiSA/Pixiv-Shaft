@@ -2168,6 +2168,8 @@
     <string name="search_filter_v3_r18_all">すべて</string>
     <string name="search_filter_v3_r18_safe">セーフのみ</string>
     <string name="search_filter_v3_r18_only">R-18 のみ</string>
+    <string name="search_cache_empty">キャッシュに検索条件に一致する作品がありません</string>
+    <string name="search_cache_bypass">キャッシュを使わずに検索</string>
     <string name="search_filter_v3_cancel">キャンセル</string>
     <string name="search_filter_v3_confirm">完了</string>
     <string name="search_filter_v3_search">検索</string>

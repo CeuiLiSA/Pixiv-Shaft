@@ -2169,6 +2169,8 @@
     <string name="search_filter_v3_r18_all">全部</string>
     <string name="search_filter_v3_r18_safe">僅安全</string>
     <string name="search_filter_v3_r18_only">僅 R-18</string>
+    <string name="search_cache_empty">快取中沒有符合搜尋條件的作品</string>
+    <string name="search_cache_bypass">略過快取</string>
     <string name="search_filter_v3_cancel">取消</string>
     <string name="search_filter_v3_confirm">完成</string>
     <string name="search_filter_v3_search">搜尋</string>

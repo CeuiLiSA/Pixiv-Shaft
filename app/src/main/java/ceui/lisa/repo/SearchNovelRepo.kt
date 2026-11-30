@@ -7,7 +7,6 @@ import ceui.lisa.core.NovelFilterMapper
 import ceui.pixiv.api.Client
 import ceui.lisa.model.ListNovel
 import ceui.lisa.repo.ViewerBookmarkState.withViewerBookmarkState
-import ceui.lisa.utils.PixivSearchParamUtil
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.actions.Nana7miSearchTelemetry
 import ceui.pixiv.actions.observeFirstOrRun
@@ -18,8 +17,13 @@ import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.nana7mi.host.Nana7miTelemetryFlowHooks
 import ceui.pixiv.nana7mi.host.SearchCachePageAdapter
 import ceui.pixiv.nana7mi.host.ShaftNana7miSession
+import ceui.pixiv.nana7mi.session.BorrowFallbackTarget
 import ceui.pixiv.nana7mi.session.BorrowedSession
 import ceui.pixiv.nana7mi.session.BorrowedSessionState
+import ceui.pixiv.nana7mi.session.PixivSearchRouting
+import ceui.pixiv.nana7mi.session.SearchCacheKind
+import ceui.pixiv.nana7mi.session.SearchCacheProtocol
+import ceui.pixiv.nana7mi.session.SearchRouteDecision
 import ceui.pixiv.nana7mi.session.executeFirstPage
 import ceui.pixiv.nana7mi.session.executeNextPage
 import ceui.pixiv.session.SessionManager
@@ -88,12 +92,15 @@ class SearchNovelRepo @JvmOverloads constructor(
 
     /** 本轮首屏定下的缓存容忍度，翻页沿用——翻页期间跨了午夜也不该让同一轮列表换一套规则。 */
     @Volatile
-    private var cacheMaxAgeMs = Nana7miSearchCache.MAX_AGE_FRESH_MS
+    private var cacheMaxAgeMs = SearchCacheProtocol.MAX_AGE_FRESH_MS
 
     fun mapper(): ResponseMapper<ListNovel> = filterMapper
 
     /** 首屏请求。挂起点全在网络 / 借号里，调用方不必再切 IO。 */
-    suspend fun initApi(): ListNovel {
+    suspend fun initApi(
+        bypassCache: Boolean = false,
+        onBorrowedResult: (fromCache: Boolean) -> Unit = {},
+    ): ListNovel {
         // A late completion from an older query must not overwrite the account for this query.
         val currentNana7miSession = nana7miSessionService.newSession()
         nana7miSession = currentNana7miSession
@@ -107,29 +114,21 @@ class SearchNovelRepo @JvmOverloads constructor(
         // 改由搜索页按真实 x_restrict 客户端打隐藏标记（ceui.pixiv.ui.search.shouldHideSearchNovel）。
         val assembledKeyword: String = (keyword + keywordSuffix).trim()
 
-        // popular_preview 是预览 endpoint 专属；非会员选择会员人气排序时借用一个 Nana7mi
-        // 账号走正式搜索。取号/过期刷新/重新上报/400 重放由共享会话组件负责。
-        // 借号搜索可以被服务端远程关掉（pixshaft-api /v1/config）。关掉后非会员的人气排序
-        // 退回借号上线前的行为——直接走 popular-preview；绝不能落到 searchNovel，那是拿自己
-        // 的非会员 token 打会员专属 sort，必然 400。
-        val nana7miEnabled = remoteAppConfig.nana7miSearchEnabled
-        val wantsPremiumOnlySort =
-            isPremium != true && sortType == PixivSearchParamUtil.POPULAR_SORT_VALUE
-        // 喜欢数筛选（bookmark_num_min/max）同样是会员专属参数——非会员设了就借号让服务端
-        // 真过滤（与插画侧同一条规则）；显式「热度预览」除外（那档语义就是不花借号额度）。
-        // 真会员两个 wants 都为 false，一律用自己的号直发。
-        val wantsPremiumBookmarkFilter = isPremium != true && useBookmarkQuery
-        val selectedPopularPreview = sortType == SortType.POPULAR_PREVIEW
-        val usePopularPreview = selectedPopularPreview || (wantsPremiumOnlySort && !nana7miEnabled)
-        // 仅喜欢数筛选（date 排序）在借号被远程关掉时不能落 preview（排序会被偷换成热度预览），
-        // 落到下面 else 的普通直连
-        val useBorrowedOfficial = nana7miEnabled && !selectedPopularPreview &&
-                (wantsPremiumOnlySort || wantsPremiumBookmarkFilter)
+        // 借号路由决策统一交给 pixiv-premium-session 的 PixivSearchRouting：
+        // 显式 popular_preview 永远不借号；真会员永远直发；非会员人气排序在远程关停时回退 preview，
+        // 仅喜欢数筛选（时间排序）在远程关停或借号失败时回退普通直连保真排序。
+        val routeDecision = PixivSearchRouting.decide(
+            isPremium = isPremium == true,
+            sortType = sortType,
+            bookmarkMin = bookmarkMin,
+            bookmarkMax = bookmarkMax,
+            borrowingEnabled = remoteAppConfig.nana7miSearchEnabled,
+        )
 
         // 投稿期间相对档当场算 today−N(每次 initApi 都重算,跨午夜窗口自动跟随今天);
         // bucket 为空时回落到自定义起止日期
         val (effectiveStartDate, effectiveEndDate) = resolveDateRange()
-        val firstMaxAgeMs = Nana7miSearchCache.maxAgeMsFor(
+        val firstMaxAgeMs = SearchCacheProtocol.maxAgeMsFor(
             sortType,
             effectiveStartDate,
             effectiveEndDate,
@@ -158,27 +157,28 @@ class SearchNovelRepo @JvmOverloads constructor(
             return if (first.novels.isNullOrEmpty()) request(null) else first
         }
         val requesterUid = SessionManager.loggedInUid
-        val telemetry = if (BuildConfig.IS_LITE) null else when {
-            usePopularPreview -> nana7miTelemetryService.beginFlow(
+        val telemetry = if (BuildConfig.IS_LITE) null else when (routeDecision) {
+            is SearchRouteDecision.PopularPreview -> nana7miTelemetryService.beginFlow(
                 requesterUid = requesterUid,
                 contentType = Nana7miSearchTelemetry.ContentType.NOVEL,
                 query = assembledKeyword,
                 initialRoute = Nana7miSearchTelemetry.Route.PREVIEW_DIRECT,
-                initialReason = if (selectedPopularPreview) "selected_preview" else "remote_disabled",
+                initialReason = routeDecision.reason.wire,
             )
-            useBorrowedOfficial -> nana7miTelemetryService.beginFlow(
+            is SearchRouteDecision.BorrowedOfficial -> nana7miTelemetryService.beginFlow(
                 requesterUid = requesterUid,
                 contentType = Nana7miSearchTelemetry.ContentType.NOVEL,
                 query = assembledKeyword,
                 initialRoute = Nana7miSearchTelemetry.Route.BORROWED_OFFICIAL,
             )
-            else -> null
+            SearchRouteDecision.PlainSearch -> null
         }
         nana7miTelemetry = telemetry
 
         val api = Client.appApi
+        val retryExecutor = nana7miSessionService.retryExecutor
 
-        suspend fun popularPreviewRequest(): ListNovel = retryNana7miNetworkCall(
+        suspend fun popularPreviewRequest(): ListNovel = retryExecutor.execute(
             stage = "novel_popular_preview",
         ) {
             withTitleFallback { target ->
@@ -205,7 +205,7 @@ class SearchNovelRepo @JvmOverloads constructor(
             }
         }
 
-        suspend fun plainSearchRequest(): ListNovel = retryNana7miNetworkCall(
+        suspend fun plainSearchRequest(): ListNovel = retryExecutor.execute(
             stage = "novel_plain_search",
         ) {
             withTitleFallback { target ->
@@ -268,23 +268,22 @@ class SearchNovelRepo @JvmOverloads constructor(
             return plainSearchRequest()
         }
 
-        // 借号失败按诉求分流：热度类诉求回退热度预览；仅喜欢数筛选回退普通直连
-        suspend fun fallbackAfterBorrowFailure(reason: String): ListNovel =
-            if (wantsPremiumOnlySort) fallbackPreview(reason) else fallbackPlain(reason)
-
-        if (usePopularPreview) {
-            return telemetry.observeFirstOrRun {
-                telemetry.trackOrRun(Nana7miSearchTelemetry.Page.FIRST) { popularPreviewRequest() }
+        val borrowedRoute = when (routeDecision) {
+            is SearchRouteDecision.PopularPreview -> {
+                return telemetry.observeFirstOrRun {
+                    telemetry.trackOrRun(Nana7miSearchTelemetry.Page.FIRST) { popularPreviewRequest() }
+                }
             }
-        }
-        if (!useBorrowedOfficial) {
-            return telemetry.observeFirstOrRun { plainSearchRequest() }
+            SearchRouteDecision.PlainSearch -> {
+                return telemetry.observeFirstOrRun { plainSearchRequest() }
+            }
+            is SearchRouteDecision.BorrowedOfficial -> routeDecision
         }
 
         // 借号之前先问 pixshaft（见 SearchIllustRepo）。key 覆盖 searchNovelWithAuth 的每个参数，
         // 外加「默认档空结果会降级重发」这个语义——它决定了同一组参数最终拿到哪一页。
-        val cacheKind = Nana7miSearchCache.Kind.NOVEL
-        val cacheKey = Nana7miSearchCache.firstPageKey(
+        val cacheKind = SearchCacheKind.NOVEL
+        val cacheKey = SearchCacheProtocol.firstPageKey(
             cacheKind,
             listOf(
                 "word" to assembledKeyword,
@@ -319,16 +318,17 @@ class SearchNovelRepo @JvmOverloads constructor(
         return currentNana7miSession.executeFirstPage {
             this.requesterUid = requesterUid
             idempotencyEnabled = remoteAppConfig.nana7miRequestIdEnabled
+            this.bypassCache = bypassCache
             serialStage = "novel_first"
             requestStage = "novel_official_search"
             cache = SearchCachePageAdapter(
                 kind = cacheKind,
                 key = cacheKey,
-                page = Nana7miSearchCache.Page.FIRST,
                 maxAgeMs = firstMaxAgeMs,
                 type = ListNovel::class.java,
                 stage = "novel_official_search",
                 includeSourceInBody = remoteAppConfig.nana7miSourceEnabled,
+                keyword = assembledKeyword.takeIf { bypassCache },
             )
             hooks = Nana7miTelemetryFlowHooks.firstPage(
                 telemetry = telemetry,
@@ -339,13 +339,19 @@ class SearchNovelRepo @JvmOverloads constructor(
                         sortType,
                     )
                 },
+                onBorrowedPageResult = onBorrowedResult,
             )
             describeSuccess { response ->
                 "novel_count=${response.novels?.size ?: 0} " +
                         "has_next=${!response.nextUrl.isNullOrBlank()}"
             }
             postProcess { it.withViewerBookmarkState(bookmarkMirror) }
-            fallback { reason -> fallbackAfterBorrowFailure(reason.code) }
+            fallback { reason ->
+                when (borrowedRoute.fallbackTarget) {
+                    BorrowFallbackTarget.POPULAR_PREVIEW -> fallbackPreview(reason.code)
+                    BorrowFallbackTarget.PLAIN_SEARCH -> fallbackPlain(reason.code)
+                }
+            }
             request { account ->
                 val authorization = account.authorizationHeader()
                 // 降级重发复用同一份 authorization，不再走一次借号/续期。
@@ -391,7 +397,10 @@ class SearchNovelRepo @JvmOverloads constructor(
     }
 
     /** 翻页请求，游标取 [nextUrl]。 */
-    suspend fun initNextApi(): ListNovel {
+    suspend fun initNextApi(
+        bypassCache: Boolean = false,
+        onBorrowedResult: (fromCache: Boolean) -> Unit = {},
+    ): ListNovel {
         val session = nana7miSession
         val telemetry = nana7miTelemetry
         // Capture the cursor together with the session before this request waits for the
@@ -402,11 +411,10 @@ class SearchNovelRepo @JvmOverloads constructor(
             is BorrowedSessionState.Active,
             is BorrowedSessionState.CachedCursor,
             -> {
-                val cacheKind = Nana7miSearchCache.Kind.NOVEL
+                val cacheKind = SearchCacheKind.NOVEL
                 SearchCachePageAdapter(
                     kind = cacheKind,
-                    key = Nana7miSearchCache.nextPageKey(cacheKind, nextPageUrl),
-                    page = Nana7miSearchCache.Page.NEXT,
+                    key = SearchCacheProtocol.nextPageKey(cacheKind, nextPageUrl),
                     maxAgeMs = cacheMaxAgeMs,
                     type = ListNovel::class.java,
                     stage = "novel_official_search_next",
@@ -420,10 +428,15 @@ class SearchNovelRepo @JvmOverloads constructor(
         return session.executeNextPage {
             requesterUid = SessionManager.loggedInUid
             idempotencyEnabled = remoteAppConfig.nana7miRequestIdEnabled
+            this.bypassCache = bypassCache
             serialStage = "novel_next"
             requestStage = "novel_official_search_next"
             cache = pageCache
-            hooks = Nana7miTelemetryFlowHooks.nextPage(telemetry)
+            hooks = Nana7miTelemetryFlowHooks.nextPage(
+                telemetry = telemetry,
+                onBorrowedPage = pageCache?.takeIf { bypassCache }?.let { it::onBorrowedPage },
+                onBorrowedPageResult = onBorrowedResult,
+            )
             describeSuccess { response ->
                 "novel_count=${response.novels?.size ?: 0} " +
                         "has_next=${!response.nextUrl.isNullOrBlank()}"

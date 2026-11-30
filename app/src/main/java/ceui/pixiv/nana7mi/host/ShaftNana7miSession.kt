@@ -13,8 +13,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Process-scoped composition root wiring `:nana7mi`'s pure-JVM [Nana7miSessionEngine] to
- * Pixiv-Shaft's network, OAuth, durable outbox, quota notice, and Timber adapters.
+ * Process-scoped composition root wiring `pixiv-premium-session`'s pure-JVM [Nana7miSessionEngine]
+ * to Pixiv-Shaft's network, OAuth, durable outbox, quota notice, and Timber adapters.
  *
  * Cheap to construct (no IO, no coroutines, no global state reads) so Hilt can inject it during
  * `Shaft.super.onCreate()` alongside the rest of [ceui.pixiv.services.ServicesProvider].

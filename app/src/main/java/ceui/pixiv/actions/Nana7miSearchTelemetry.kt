@@ -454,6 +454,7 @@ class Nana7miSearchTelemetry internal constructor(
             borrowedUid: Long? = currentBorrowedUid,
             reason: String? = if (route == currentRoute) currentReason else null,
             eventId: String? = null,
+            onSuccessReport: ((Payload) -> Unit)? = null,
             source: suspend () -> T,
         ): T {
             val result = try {
@@ -465,8 +466,19 @@ class Nana7miSearchTelemetry internal constructor(
                 report(EventType.REQUEST, page, route, Outcome.FAILURE, null, borrowedUid, reason, error, null, eventId)
                 throw error
             }
-            report(EventType.REQUEST, page, route, Outcome.SUCCESS, null, borrowedUid, reason, null, null, eventId)
+            val payload = report(EventType.REQUEST, page, route, Outcome.SUCCESS, null, borrowedUid, reason, null, null, eventId)
+            if (payload != null) onSuccessReport?.invoke(payload)
             return result
+        }
+
+        /** Sends the existing event early if a bypass fill arrived before the durable batch. */
+        internal suspend fun confirmCacheFill(payload: Payload): Boolean {
+            val ack = Client.pixshaft.reportNana7miSearchTelemetry(
+                body = payload.toRequest(includeSourceInBody()),
+                borrowSource = ShaftBorrowSource.current.id,
+                borrowApp = ShaftBorrowSource.current.app,
+            )
+            return ack.ok && ack.eventId == payload.eventId
         }
 
         /**
@@ -537,8 +549,8 @@ class Nana7miSearchTelemetry internal constructor(
             error: Throwable?,
             durationMs: Long?,
             requestEventId: String? = null,
-        ) {
-            try {
+        ): Payload? {
+            return try {
                 val http = error?.let { causeChain(it).filterIsInstance<HttpException>().firstOrNull() }
                 val stableErrorType = error?.let(::nana7miTelemetryFailureType)
                 val effectiveReason = reason ?: when {
@@ -571,13 +583,15 @@ class Nana7miSearchTelemetry internal constructor(
                     borrowSource = ShaftBorrowSource.current.id,
                     borrowApp = ShaftBorrowSource.current.app,
                 )
-                if (!valid(payload, requesterUid.toString())) return
+                if (!valid(payload, requesterUid.toString())) return null
                 // Buffering (instead of enqueueing here) also means events reported before the
                 // queue finished initializing are kept rather than dropped.
                 bufferEvent(payload)
+                payload
             } catch (reportError: Exception) {
                 // Observability must never change search success/failure behavior.
                 Timber.tag(TAG).e(reportError, "nana7mi telemetry enqueue failed")
+                null
             }
         }
     }

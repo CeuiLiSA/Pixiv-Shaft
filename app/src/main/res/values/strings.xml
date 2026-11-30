@@ -2373,6 +2373,8 @@
     <string name="search_filter_v3_r18_all">全部</string>
     <string name="search_filter_v3_r18_safe">仅安全</string>
     <string name="search_filter_v3_r18_only">仅 R-18</string>
+    <string name="search_cache_empty">缓存中没有符合搜索条件的作品</string>
+    <string name="search_cache_bypass">绕过缓存</string>
 
     <!-- V3 Filter (iOS-style settings list) -->
     <string name="search_filter_v3_cancel">取消</string>

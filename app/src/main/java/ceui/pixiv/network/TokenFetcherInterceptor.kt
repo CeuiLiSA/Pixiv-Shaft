@@ -1,6 +1,7 @@
 package ceui.pixiv.network
 
 import ceui.pixiv.api.ClientManager
+import ceui.pixiv.nana7mi.session.PixivOAuthFailureMatcher
 import ceui.pixiv.session.SessionManager
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -24,13 +25,13 @@ class TokenFetcherInterceptor : Interceptor {
         }
         val response = chain.proceed(request)
 
-        return if (!explicitAuthorization && response.code == 400) {
-            // 只为下面两个 marker 做 contains，pixiv 的 token 错误响应不到 200 字节；
+        return if (!explicitAuthorization && response.code == PixivOAuthFailureMatcher.HTTP_BAD_REQUEST) {
+            // 只为 Pixiv OAuth 错误文案做匹配，pixiv 的 token 错误响应不到 200 字节；
             // 有上限地 peek，别把任意大小的 400 响应体整个读进内存。
             val gson = response.peekBody(TOKEN_ERROR_PEEK_BYTES).string()
             // 未登录 / 已登出时不尝试刷新 token,直接返回 400,避免 refreshAccessToken→getAccessToken 抛 "account not found" 炸 OkHttp 线程
             if (SessionManager.isLoggedIn &&
-                (gson.contains(ClientManager.TOKEN_ERROR_1) || gson.contains(ClientManager.TOKEN_ERROR_2))) {
+                PixivOAuthFailureMatcher.isAccessTokenExpired(response.code, gson)) {
                 val tokenForThisRequest = request.header(ClientManager.HEADER_AUTH)
                     ?.substring(ClientManager.TOKEN_HEAD.length) ?: ""
                 Timber.tag("TokenRefresh").d(

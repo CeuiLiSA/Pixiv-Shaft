@@ -2168,6 +2168,8 @@
     <string name="search_filter_v3_r18_all">전체</string>
     <string name="search_filter_v3_r18_safe">안전한 작품만</string>
     <string name="search_filter_v3_r18_only">R-18만</string>
+    <string name="search_cache_empty">캐시에 검색 조건에 맞는 작품이 없습니다</string>
+    <string name="search_cache_bypass">캐시 건너뛰기</string>
     <string name="search_filter_v3_cancel">취소</string>
     <string name="search_filter_v3_confirm">완료</string>
     <string name="search_filter_v3_search">검색</string>
