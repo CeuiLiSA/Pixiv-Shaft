@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
@@ -24,6 +25,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentSnapshotManagerBinding
 import ceui.lisa.utils.Common
 import ceui.pixiv.services.appServices
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -38,7 +40,7 @@ import timber.log.Timber
 
 /**
  * 离线快照管理页：仿照 FragmentHistoryTabs，使用 viewpager_with_tablayout。
- * Three tabs: 全部 | 插画 | 漫画，每个 tab 是双列瀑布流卡片。
+ * 作品按全部 / 插画 / 漫画浏览，关注按保存时间浏览。
  * 支持多选批量导出到 SAF 文件夹，也支持多选批量删除（含自动快照）。
  */
 class SnapshotManagerFragment : Fragment() {
@@ -49,6 +51,10 @@ class SnapshotManagerFragment : Fragment() {
     private val binding get() = checkNotNull(_binding)
 
     private var quotaBanner: SnapshotQuotaBanner? = null
+    private var hasBackfill = false
+    private val followingFiles = FollowingSnapshotFileActions(this) {
+        if (activeSelectionTab is FollowingSnapshotFragment) exitSelectionMode()
+    }
 
     private val importLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -83,8 +89,18 @@ class SnapshotManagerFragment : Fragment() {
 
     private var inSelectionMode = false
     private var selectionPurpose: SelectionPurpose? = null
-    private var activeSelectionTab: SnapshotListFragment? = null
+    private var activeSelectionTab: Fragment? = null
     private lateinit var selectionBackCallback: OnBackPressedCallback
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        savedInstanceState?.let(followingFiles::restoreState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        followingFiles.saveState(outState)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -114,18 +130,26 @@ class SnapshotManagerFragment : Fragment() {
         binding.viewPager.adapter = object : FragmentPagerAdapter(
             childFragmentManager, BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT
         ) {
-            override fun getItem(position: Int): Fragment = fragments[position]
-            override fun getCount(): Int = tabs.size
-            override fun getPageTitle(position: Int): CharSequence = tabs[position].first
+            override fun getItem(position: Int): Fragment =
+                if (position == FOLLOWING_TAB) FollowingSnapshotFragment() else fragments[position]
+
+            override fun getCount(): Int = tabs.size + 1
+
+            override fun getPageTitle(position: Int): CharSequence =
+                if (position == FOLLOWING_TAB) getString(R.string.snapshot_following_tab) else tabs[position].first
         }
         binding.tabLayout.setupWithViewPager(binding.viewPager)
+        val onBar = V3Palette.from(requireContext()).onPrimary
+        binding.tabLayout.setTabTextColors(V3Palette.withAlpha(onBar, 0.85f), onBar)
+        binding.tabLayout.setSelectedTabIndicatorColor(onBar)
 
         binding.toolbar.inflateMenu(R.menu.menu_snapshot_manager)
         tintMenuIconsWhite()
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_import_snapshot -> {
-                    importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                    if (binding.viewPager.currentItem == FOLLOWING_TAB) followingFiles.launchImport()
+                    else importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                     true
                 }
                 R.id.action_more -> {
@@ -154,7 +178,10 @@ class SnapshotManagerFragment : Fragment() {
                     true
                 }
                 R.id.action_select_all_toggle -> {
-                    activeSelectionTab?.toggleSelectAll()
+                    when (val tab = activeSelectionTab) {
+                        is FollowingSnapshotFragment -> tab.toggleSelectAll()
+                        is SnapshotListFragment -> tab.toggleSelectAll()
+                    }
                     refreshSelectionToolbar()
                     true
                 }
@@ -183,6 +210,7 @@ class SnapshotManagerFragment : Fragment() {
             override fun onPageSelected(position: Int) {
                 if (inSelectionMode) exitSelectionMode()
                 quotaBanner?.onTabSelected(position)
+                updatePageActions()
             }
         })
 
@@ -215,7 +243,8 @@ class SnapshotManagerFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 backfill.state.collect { state ->
                     val run = state.run
-                    binding.snapshotBackfillStrip.isVisible = run != null
+                    hasBackfill = run != null
+                    binding.snapshotBackfillStrip.isVisible = hasBackfill && binding.viewPager.currentItem != FOLLOWING_TAB
                     if (run != null) {
                         val status = when (state.phase) {
                             SnapshotBackfillPhase.RUNNING -> R.string.snapshot_backfill_status_running
@@ -261,34 +290,65 @@ class SnapshotManagerFragment : Fragment() {
             .filterIsInstance<SnapshotListFragment>()
             .forEach { quotaBanner?.attach(it) }
         quotaBanner?.onResumed(binding.viewPager.currentItem)
+        updatePageActions()
+    }
+
+    private fun updatePageActions() {
+        val artworkPage = binding.viewPager.currentItem != FOLLOWING_TAB
+        val menu = binding.toolbar.menu
+        menu.setGroupVisible(R.id.group_normal, !inSelectionMode)
+        menu.findItem(R.id.action_more)?.isVisible = artworkPage && !inSelectionMode
+        menu.findItem(R.id.action_import_snapshot)?.setShowAsAction(
+            if (artworkPage) MenuItem.SHOW_AS_ACTION_IF_ROOM else MenuItem.SHOW_AS_ACTION_ALWAYS,
+        )
+        binding.snapshotBackfillStrip.isVisible = artworkPage && hasBackfill
     }
 
     override fun onDestroyView() {
+        followingFiles.dismissDialogs()
+        exitSelectionMode()
         quotaBanner = null
         super.onDestroyView()
         _binding = null
     }
 
-    private fun currentSnapshotTab(): SnapshotListFragment? {
+    private fun currentSnapshotTab(): Fragment? {
         val pos = binding.viewPager.currentItem
         val tag = "android:switcher:${binding.viewPager.id}:$pos"
-        return childFragmentManager.findFragmentByTag(tag) as? SnapshotListFragment
+        return childFragmentManager.findFragmentByTag(tag)
     }
 
     private fun enterSelectionMode(purpose: SelectionPurpose) {
         if (inSelectionMode) return
         val tab = currentSnapshotTab() ?: return
-        val includeAuto = purpose == SelectionPurpose.DELETE
-        if (!tab.hasItems(includeAuto)) {
-            Common.showToast(getString(R.string.snapshot_empty))
-            return
+        when (tab) {
+            is FollowingSnapshotFragment -> {
+                if (!tab.enterSelectionMode()) {
+                    val message = if (SessionManager.loggedInUid <= 0L) {
+                        R.string.snapshot_following_sign_in
+                    } else {
+                        R.string.snapshot_following_no_history
+                    }
+                    Common.showToast(getString(message))
+                    return
+                }
+                tab.onSelectionCountChanged = { refreshSelectionToolbar() }
+            }
+            is SnapshotListFragment -> {
+                val includeAuto = purpose == SelectionPurpose.DELETE
+                if (!tab.hasItems(includeAuto)) {
+                    Common.showToast(getString(R.string.snapshot_empty))
+                    return
+                }
+                tab.enterSelectionMode(includeAuto)
+                tab.onSelectionCountChanged = { refreshSelectionToolbar() }
+            }
+            else -> return
         }
         inSelectionMode = true
         selectionPurpose = purpose
         activeSelectionTab = tab
         selectionBackCallback.isEnabled = true
-        tab.enterSelectionMode(includeAuto)
-        tab.onSelectionCountChanged = { refreshSelectionToolbar() }
         applySelectionToolbar()
     }
 
@@ -297,8 +357,16 @@ class SnapshotManagerFragment : Fragment() {
         inSelectionMode = false
         selectionBackCallback.isEnabled = false
         selectionPurpose = null
-        activeSelectionTab?.onSelectionCountChanged = null
-        activeSelectionTab?.exitSelectionMode()
+        when (val tab = activeSelectionTab) {
+            is FollowingSnapshotFragment -> {
+                tab.onSelectionCountChanged = null
+                tab.exitSelectionMode()
+            }
+            is SnapshotListFragment -> {
+                tab.onSelectionCountChanged = null
+                tab.exitSelectionMode()
+            }
+        }
         activeSelectionTab = null
         restoreNormalToolbar()
     }
@@ -320,7 +388,7 @@ class SnapshotManagerFragment : Fragment() {
     private fun restoreNormalToolbar() {
         val menu = binding.toolbar.menu
         menu.setGroupVisible(R.id.group_selection, false)
-        menu.setGroupVisible(R.id.group_normal, true)
+        updatePageActions()
         tintMenuIconsWhite()
         binding.toolbarTitle.text = getString(R.string.snapshot_manager_title)
         binding.toolbar.navigationIcon =
@@ -329,13 +397,15 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     private fun refreshSelectionToolbar() {
-        val tab = activeSelectionTab ?: return
-        val count = tab.selectedCount()
+        val (count, allSelected) = when (val tab = activeSelectionTab) {
+            is FollowingSnapshotFragment -> tab.selectedCount() to tab.isAllSelected()
+            is SnapshotListFragment -> tab.selectedCount() to tab.isAllSelected()
+            else -> return
+        }
         binding.toolbarTitle.text = getString(R.string.snapshot_selected_count, count)
         val menu = binding.toolbar.menu
         menu.findItem(R.id.action_export_selected)?.isEnabled = count > 0
         menu.findItem(R.id.action_delete_selected)?.isEnabled = count > 0
-        val allSelected = tab.isAllSelected()
         menu.findItem(R.id.action_select_all_toggle)?.apply {
             setIcon(if (allSelected) R.drawable.ic_deselect_24 else R.drawable.ic_select_all_24)
             setTitle(if (allSelected) R.string.bulk_select_clear_all else R.string.bulk_select_select_all)
@@ -343,8 +413,12 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     private fun confirmDeleteSelected() {
-        val tab = activeSelectionTab ?: return
-        val items = tab.selectedCards()
+        val tab = activeSelectionTab
+        if (tab is FollowingSnapshotFragment) {
+            followingFiles.confirmDelete(tab.selectedRecords())
+            return
+        }
+        val items = (tab as? SnapshotListFragment)?.selectedCards() ?: return
         if (items.isEmpty()) return
         WitDialog.MessageDialogBuilder(requireContext())
             .setTitle(R.string.snapshot_batch_delete)
@@ -382,8 +456,12 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     private fun exportSelected() {
-        val tab = activeSelectionTab ?: return
-        val items = tab.selectedSnapshots()
+        val tab = activeSelectionTab
+        if (tab is FollowingSnapshotFragment) {
+            followingFiles.launchExport(tab.selectedRecords())
+            return
+        }
+        val items = (tab as? SnapshotListFragment)?.selectedSnapshots() ?: return
         if (items.isEmpty()) return
         if (items.size == 1) {
             // 只选一个时保持原有 CreateDocument 单文件导出体验。
@@ -396,7 +474,7 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     private fun exportSelectedToFolder(uri: android.net.Uri) {
-        val tab = activeSelectionTab ?: return
+        val tab = activeSelectionTab as? SnapshotListFragment ?: return
         val items = tab.selectedSnapshots()
         if (items.isEmpty()) return
         val dialog = showSnapshotLoadingDialog(getString(R.string.snapshot_exporting))
@@ -459,6 +537,7 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     companion object {
+        private const val FOLLOWING_TAB = 3
         const val ARG_SNAPSHOT_ID = "snapshotId"
         const val ARG_SNAPSHOT_IS_AUTO = "snapshotIsAuto"
     }

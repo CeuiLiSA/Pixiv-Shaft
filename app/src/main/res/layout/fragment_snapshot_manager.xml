@@ -147,11 +147,12 @@
             <com.google.android.material.tabs.TabLayout
                 android:id="@+id/tab_layout"
                 android:layout_width="match_parent"
-                android:layout_height="35dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:background="?attr/colorPrimary"
                 app:tabIndicatorColor="@android:color/white"
                 app:tabIndicatorFullWidth="false"
-                app:tabMode="fixed"
+                app:tabMode="auto"
                 app:tabSelectedTextColor="@android:color/white"
                 app:tabTextColor="@color/light_new_primary_color" />
         </com.google.android.material.appbar.AppBarLayout>

@@ -619,7 +619,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         }
         val labels = options.map { it.second }
         val group = if (!scroll && options.size <= CONNECTED_LIMIT) {
-            parts.connectedGroup(labels, onSelect)
+            parts.connectedGroup(labels, onSelect = onSelect)
         } else {
             parts.choiceChips(labels, scroll, onSelect)
         }
