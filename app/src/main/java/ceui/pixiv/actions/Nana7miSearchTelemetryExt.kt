@@ -17,11 +17,12 @@ internal suspend fun <T : Any> Nana7miSearchTelemetry.Flow?.trackOrRun(
     borrowedUid: Long?,
     eventId: String?,
     reason: String? = if (route == this?.routeNow) this?.reasonNow else null,
+    onSuccessReport: ((Nana7miSearchTelemetry.Payload) -> Unit)? = null,
     source: suspend () -> T,
 ): T = if (this == null) {
     source()
 } else {
-    track(page, route, borrowedUid, reason, eventId, source)
+    track(page, route, borrowedUid, reason, eventId, onSuccessReport, source)
 }
 
 internal suspend fun <T : Any> Nana7miSearchTelemetry.Flow?.observeFirstOrRun(

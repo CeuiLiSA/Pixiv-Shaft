@@ -779,6 +779,12 @@ abstract class FeedFragment(
     }
 
     /** adapter 现取不缓存：[rebuildList] 换过 adapter 之后，长活的 uiState collector 不能再往旧的提交。 */
+    protected fun refreshEmptyState() {
+        if (_binding == null) return
+        val state = feedViewModel.uiState.value
+        if (state.showEmptyState) render(state)
+    }
+
     private fun render(state: FeedUiState) {
         val adapter = feedAdapter ?: return
         // 页面按当前设置临时隐藏的条目（[FeedItem.hidden]）不进列表：它们仍留在 state.items 里，

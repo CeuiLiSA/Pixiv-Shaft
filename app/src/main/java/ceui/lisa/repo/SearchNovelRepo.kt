@@ -93,7 +93,7 @@ class SearchNovelRepo @JvmOverloads constructor(
     fun mapper(): ResponseMapper<ListNovel> = filterMapper
 
     /** 首屏请求。挂起点全在网络 / 借号里，调用方不必再切 IO。 */
-    suspend fun initApi(): ListNovel {
+    suspend fun initApi(bypassCache: Boolean = false, onBorrowedResult: (fromCache: Boolean) -> Unit = {}): ListNovel {
         // A late completion from an older query must not overwrite the account for this query.
         val currentNana7miSession = nana7miSessionService.newSession()
         nana7miSession = currentNana7miSession
@@ -329,6 +329,9 @@ class SearchNovelRepo @JvmOverloads constructor(
                 type = ListNovel::class.java,
                 stage = "novel_official_search",
                 includeSourceInBody = remoteAppConfig.nana7miSourceEnabled,
+                bypassCache = bypassCache,
+                keyword = assembledKeyword.takeIf { bypassCache },
+                onCacheHit = { onBorrowedResult(true) },
             )
             hooks = Nana7miTelemetryFlowHooks.firstPage(
                 telemetry = telemetry,
@@ -372,7 +375,7 @@ class SearchNovelRepo @JvmOverloads constructor(
                         readingTimeMax,
                         includePotentialViolationWorks,
                     )
-                }
+                }.also { onBorrowedResult(false) }
             }
         }
     }
@@ -391,7 +394,7 @@ class SearchNovelRepo @JvmOverloads constructor(
     }
 
     /** 翻页请求，游标取 [nextUrl]。 */
-    suspend fun initNextApi(): ListNovel {
+    suspend fun initNextApi(bypassCache: Boolean = false, onBorrowedResult: (fromCache: Boolean) -> Unit = {}): ListNovel {
         val session = nana7miSession
         val telemetry = nana7miTelemetry
         // Capture the cursor together with the session before this request waits for the
@@ -411,6 +414,8 @@ class SearchNovelRepo @JvmOverloads constructor(
                     type = ListNovel::class.java,
                     stage = "novel_official_search_next",
                     includeSourceInBody = remoteAppConfig.nana7miSourceEnabled,
+                    bypassCache = bypassCache,
+                    onCacheHit = { onBorrowedResult(true) },
                 )
             }
             BorrowedSessionState.Idle,
@@ -423,7 +428,10 @@ class SearchNovelRepo @JvmOverloads constructor(
             serialStage = "novel_next"
             requestStage = "novel_official_search_next"
             cache = pageCache
-            hooks = Nana7miTelemetryFlowHooks.nextPage(telemetry)
+            hooks = Nana7miTelemetryFlowHooks.nextPage(
+                telemetry,
+                pageCache?.takeIf { bypassCache }?.let { it::onBorrowedPage },
+            )
             describeSuccess { response ->
                 "novel_count=${response.novels?.size ?: 0} " +
                         "has_next=${!response.nextUrl.isNullOrBlank()}"
@@ -431,7 +439,9 @@ class SearchNovelRepo @JvmOverloads constructor(
             postProcess { it.withViewerBookmarkState(bookmarkMirror) }
             directRequest { api.getNextNovel(nextPageUrl) }
             endPagination { endBorrowedPagination() }
-            request { account -> api.getNextNovelWithAuth(account.authorizationHeader(), nextPageUrl) }
+            request { account ->
+                api.getNextNovelWithAuth(account.authorizationHeader(), nextPageUrl).also { onBorrowedResult(false) }
+            }
         }
     }
 

@@ -97,7 +97,7 @@ class SearchIllustRepo @JvmOverloads constructor(
     private var cacheMaxAgeMs = Nana7miSearchCache.MAX_AGE_FRESH_MS
 
     /** 首屏请求。挂起点全在网络 / 借号里，调用方不必再切 IO。 */
-    suspend fun initApi(): ListIllust {
+    suspend fun initApi(bypassCache: Boolean = false, onBorrowedResult: (fromCache: Boolean) -> Unit = {}): ListIllust {
         // 每轮首屏使用全新会话。即使上一轮请求取消得较晚，它也只能更新旧会话，不能把
         // 旧借用账号重新写进当前查询，污染当前结果的 next_url 翻页。
         val currentNana7miSession = nana7miSessionService.newSession()
@@ -321,6 +321,9 @@ class SearchIllustRepo @JvmOverloads constructor(
                 type = ListIllust::class.java,
                 stage = "official_search",
                 includeSourceInBody = remoteAppConfig.nana7miSourceEnabled,
+                bypassCache = bypassCache,
+                keyword = assembledKeyword.takeIf { bypassCache },
+                onCacheHit = { onBorrowedResult(true) },
             )
             hooks = Nana7miTelemetryFlowHooks.firstPage(
                 telemetry = telemetry,
@@ -358,7 +361,7 @@ class SearchIllustRepo @JvmOverloads constructor(
                     heightMin,
                     heightMax,
                     includePotentialViolationWorks,
-                )
+                ).also { onBorrowedResult(false) }
             }
         }
     }
@@ -377,7 +380,7 @@ class SearchIllustRepo @JvmOverloads constructor(
     }
 
     /** 翻页请求，游标取 [nextUrl]。 */
-    suspend fun initNextApi(): ListIllust {
+    suspend fun initNextApi(bypassCache: Boolean = false, onBorrowedResult: (fromCache: Boolean) -> Unit = {}): ListIllust {
         val session = nana7miSession
         val telemetry = nana7miTelemetry
         // nextUrl 与借用会话必须来自同一轮翻页。串行队列可能让真正发请求延后；若此时
@@ -397,6 +400,8 @@ class SearchIllustRepo @JvmOverloads constructor(
                     type = ListIllust::class.java,
                     stage = "official_search_next",
                     includeSourceInBody = remoteAppConfig.nana7miSourceEnabled,
+                    bypassCache = bypassCache,
+                    onCacheHit = { onBorrowedResult(true) },
                 )
             }
             BorrowedSessionState.Idle,
@@ -409,7 +414,10 @@ class SearchIllustRepo @JvmOverloads constructor(
             serialStage = "illust_next"
             requestStage = "official_search_next"
             cache = pageCache
-            hooks = Nana7miTelemetryFlowHooks.nextPage(telemetry)
+            hooks = Nana7miTelemetryFlowHooks.nextPage(
+                telemetry,
+                pageCache?.takeIf { bypassCache }?.let { it::onBorrowedPage },
+            )
             describeSuccess { response ->
                 "illust_count=${response.illusts?.size ?: 0} " +
                         "has_next=${!response.next_url.isNullOrBlank()}"
@@ -417,7 +425,9 @@ class SearchIllustRepo @JvmOverloads constructor(
             postProcess { it.withViewerBookmarkState(bookmarkMirror) }
             directRequest { api.getNextIllust(nextPageUrl) }
             endPagination { endBorrowedPagination() }
-            request { account -> api.getNextIllustWithAuth(account.authorizationHeader(), nextPageUrl) }
+            request { account ->
+                api.getNextIllustWithAuth(account.authorizationHeader(), nextPageUrl).also { onBorrowedResult(false) }
+            }
         }
     }
 

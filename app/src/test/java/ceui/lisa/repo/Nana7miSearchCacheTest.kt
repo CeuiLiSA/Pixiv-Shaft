@@ -3,6 +3,8 @@ package ceui.lisa.repo
 import ceui.lisa.model.ListIllust
 import ceui.lisa.model.ListNovel
 import ceui.pixiv.ui.search.v3.DurationBucket
+import ceui.pixiv.nana7mi.host.ShaftBorrowSource
+import ceui.pixiv.shaftapi.Nana7miSearchTelemetryReq
 import ceui.pixiv.shaftapi.Nana7miSearchCacheLookupReq
 import ceui.pixiv.shaftapi.Nana7miSearchCacheLookupResp
 import ceui.pixiv.shaftapi.Nana7miSearchCacheStoreReq
@@ -189,6 +191,86 @@ class Nana7miSearchCacheTest {
                 ListIllust::class.java,
             ),
         )
+    }
+
+    @Test
+    fun `bypass and zero R18 refill use the same page identity for both kinds`() = runBlocking {
+        for ((kind, works) in listOf("illust" to "illusts", "novel" to "novels")) {
+            server.enqueue(MockResponse().setBody("""{"hit":false,"storeToken":"bypass.$kind"}"""))
+            server.enqueue(MockResponse().setBody("""{"stored":true}"""))
+            val query = Nana7miSearchCacheLookupReq(
+                uid = 42L, kind = kind, key = "a".repeat(64), maxAgeMs = null,
+                page = "first", requestId = Nana7miSearchCache.newRequestId(), keyword = "風景",
+            )
+            val bypass = Nana7miSearchCache.requestPage(api, query, ShaftBorrowSource.current, bypassCache = true)
+            assertEquals(false, bypass.body()?.hit)
+
+            val page = JsonParser.parseString("""{"$works":[{"id":1,"x_restrict":0}]}""")
+            val fill = Nana7miSearchCacheStoreReq(
+                query.uid, query.kind, query.key, page, requireNotNull(bypass.body()?.storeToken),
+            )
+            assertEquals(true, Nana7miSearchCache.submitFill(api, fill, null).body()?.stored)
+            val bypassCall = server.takeRequest()
+            assertEquals("/v1/account/nana7mi/search-cache/bypass", bypassCall.path)
+            val requested = JsonParser.parseString(bypassCall.body.readUtf8()).asJsonObject
+            assertEquals(query.requestId, requested["requestId"].asString)
+            assertEquals(kind, requested["kind"].asString)
+            assertEquals("first", requested["page"].asString)
+            assertFalse(requested.has("maxAgeMs"))
+            val fillCall = server.takeRequest()
+            assertEquals("/v1/account/nana7mi/search-cache/store", fillCall.path)
+            val submitted = JsonParser.parseString(fillCall.body.readUtf8()).asJsonObject
+            assertEquals(query.key, submitted["key"].asString)
+            assertEquals("bypass.$kind", submitted["storeToken"].asString)
+            assertEquals(page, submitted["page"])
+        }
+    }
+
+    @Test
+    fun `bypass next page retries the same receipt after acknowledged telemetry`() = runBlocking {
+        val requestId = Nana7miSearchCache.newRequestId()
+        server.enqueue(MockResponse().setBody("""{"stored":false,"reason":"borrow_unverified"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"eventId":"$requestId","duplicate":false}"""))
+        server.enqueue(MockResponse().setBody("""{"stored":true}"""))
+        val fill = Nana7miSearchCacheStoreReq(
+            42L, "novel", "b".repeat(64),
+            JsonParser.parseString("""{"novels":[{"id":2,"x_restrict":0}]}"""),
+            "next.receipt",
+        )
+        val response = Nana7miSearchCache.submitFill(api, fill) {
+            val ack = api.reportNana7miSearchTelemetry(
+                body = Nana7miSearchTelemetryReq(
+                    eventId = requestId,
+                    flowId = Nana7miSearchCache.newRequestId(),
+                    eventType = "request",
+                    occurredAt = 1L,
+                    requesterUid = 42L,
+                    borrowedUid = 99L,
+                    query = "test",
+                    contentType = "novel",
+                    page = "next",
+                    route = "borrowed_official",
+                    outcome = "success",
+                    flowOutcome = null,
+                    reason = null,
+                    errorType = null,
+                    httpStatus = null,
+                    durationMs = null,
+                    appVersion = "4.9.9",
+                    appChannel = "github",
+                ),
+            )
+            ack.ok && ack.eventId == requestId
+        }
+        assertEquals(true, response.body()?.stored)
+        val first = server.takeRequest()
+        val report = server.takeRequest()
+        val second = server.takeRequest()
+        assertEquals("/v1/account/nana7mi/telemetry", report.path)
+        assertEquals(requestId, JsonParser.parseString(report.body.readUtf8()).asJsonObject["eventId"].asString)
+        assertEquals("/v1/account/nana7mi/search-cache/store", first.path)
+        assertEquals(first.path, second.path)
+        assertEquals(first.body.readUtf8(), second.body.readUtf8())
     }
 
     // ── wire：请求体字段名和服务端 src/search-cache.js 一致 ──

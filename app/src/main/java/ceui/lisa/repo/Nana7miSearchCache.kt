@@ -10,6 +10,9 @@ import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.Nana7miSearchCacheLookupReq
 import ceui.pixiv.shaftapi.Nana7miSearchCacheLookupResp
 import ceui.pixiv.shaftapi.Nana7miSearchCacheStoreReq
+import ceui.pixiv.shaftapi.Nana7miSearchCacheStoreResp
+import ceui.pixiv.shaftapi.PixshaftApi
+import retrofit2.Response
 import ceui.pixiv.ui.search.SortType
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -26,7 +29,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 借号搜索一级缓存的客户端半边（server: pixshaft-api `src/search-cache.js`）。
@@ -63,9 +65,8 @@ internal object Nana7miSearchCache {
     const val MAX_AGE_STABLE_MS = 7L * DAY_MS
 
     private val gson = Gson()
-    private data class FillKey(val uid: Long, val kind: Kind, val key: String)
-    private val fillTokens = ConcurrentHashMap<FillKey, String>()
-    private const val MAX_PENDING_FILLS = 64
+    data class FillReceipt(val uid: Long, val token: String)
+    data class Lookup<T>(val cachedPage: T?, val receipt: FillReceipt?)
 
     /**
      * 这次搜索能接受多旧的缓存页。[startDate]/[endDate] 是**实际发出去**的 YYYY-MM-DD（相对档
@@ -132,30 +133,7 @@ internal object Nana7miSearchCache {
         sha256Hex("$KEY_VERSION|${kind.wire}|next|$nextUrl")
 
     /**
-     * 先查缓存，命中交给 [hit]；未命中跑 [miss]。一次 pixshaft 往返换一次可能省掉的借号 + Pixiv 请求。
-     */
-    suspend fun <T : Any> firstOrElse(
-        kind: Kind,
-        key: String,
-        page: Page,
-        requestId: String?,
-        maxAgeMs: Long,
-        type: Class<T>,
-        stage: String,
-        source: BorrowSource = ShaftBorrowSource.current,
-        includeSourceInBody: Boolean = false,
-        hit: suspend (T) -> T = { it },
-        miss: suspend () -> T,
-    ): T {
-        val cached = lookup(kind, key, page, requestId, maxAgeMs, type, stage, source, includeSourceInBody)
-        return if (cached != null) hit(cached) else miss()
-    }
-
-    /**
-     * 命中返回解析好的页面，其余一切返回 null。取消照常向上抛。
-     *
-     * 命中在服务端已经按 [page] 计了费；额度满了服务端回 429（和借号同一个形状），这里当未命中
-     * 处理——接下来的借号会被同样拒绝、走既有的额度提示 + 预览降级。
+     * 读取缓存或向绕过接口领凭证。凭证交给这一次页面操作，避免同 key 的并发请求串用。
      */
     suspend fun <T : Any> lookup(
         kind: Kind,
@@ -165,29 +143,25 @@ internal object Nana7miSearchCache {
         maxAgeMs: Long,
         type: Class<T>,
         stage: String,
-        source: BorrowSource = ShaftBorrowSource.current,
-        includeSourceInBody: Boolean = false,
-    ): T? {
+        source: BorrowSource,
+        includeSourceInBody: Boolean,
+        bypassCache: Boolean,
+        keyword: String?,
+    ): Lookup<T>? {
         val uid = requesterUidOrNull() ?: return null
-        val fillKey = FillKey(uid, kind, key)
-        // A new lookup supersedes any receipt left by an abandoned older flow.
-        fillTokens.remove(fillKey)
-        val lookup = suspend {
-            Client.pixshaft.searchCacheLookupRaw(
-                body = Nana7miSearchCacheLookupReq(
-                    uid = uid,
-                    kind = kind.wire,
-                    key = key,
-                    maxAgeMs = maxAgeMs,
-                    page = page.wire,
-                    requestId = requestId,
-                    source = if (includeSourceInBody) source.id else null,
-                    app = if (includeSourceInBody) source.app else null,
-                ),
-                borrowSource = source.id,
-                borrowApp = source.app,
-            )
-        }
+        if (bypassCache && requestId == null) return null
+        val request = Nana7miSearchCacheLookupReq(
+            uid = uid,
+            kind = kind.wire,
+            key = key,
+            maxAgeMs = maxAgeMs.takeUnless { bypassCache },
+            page = page.wire,
+            requestId = requestId,
+            source = if (includeSourceInBody) source.id else null,
+            app = if (includeSourceInBody) source.app else null,
+            keyword = keyword,
+        )
+        val lookup = suspend { requestPage(Client.pixshaft, request, source, bypassCache) }
         val resp = try {
             if (requestId == null) lookup() else retryNana7miNetworkCall(
                 stage = "${stage}_cache_lookup",
@@ -208,16 +182,11 @@ internal object Nana7miSearchCache {
             return null
         }
         val body = resp.body()
-        val decoded = decode(body, type)
-        if (
-            decoded == null && body?.hit == false && requestId != null &&
-            !body.storeToken.isNullOrBlank()
-        ) {
-            // This map is an optimisation, never durable state. A pathological
-            // number of abandoned misses may drop receipts and merely reduce
-            // future hit rate; it cannot break the successful search.
-            if (fillTokens.size >= MAX_PENDING_FILLS) fillTokens.clear()
-            fillTokens[fillKey] = body.storeToken
+        val decoded = if (bypassCache) null else decode(body, type)
+        val receipt = if (decoded == null && body?.hit == false && requestId != null) {
+            body.storeToken?.takeIf { it.isNotBlank() }?.let { FillReceipt(uid, it) }
+        } else {
+            null
         }
         Timber.tag(LOG_TAG).d(
             "stage=%s cache=%s key=%s age_ms=%s max_age_ms=%d",
@@ -227,8 +196,17 @@ internal object Nana7miSearchCache {
             body?.ageMs?.toString() ?: "-",
             maxAgeMs,
         )
-        return decoded
+        return Lookup(decoded, receipt)
     }
+
+    suspend fun requestPage(
+        api: PixshaftApi,
+        request: Nana7miSearchCacheLookupReq,
+        source: BorrowSource,
+        bypassCache: Boolean,
+    ): Response<Nana7miSearchCacheLookupResp> =
+        if (bypassCache) api.searchCacheBypassRaw(request, source.id, source.app)
+        else api.searchCacheLookupRaw(request, source.id, source.app)
 
     /** 纯解析，方便单测：`hit != true`、没有 page、page 解析不出 [type]、或列表缺失都是 null。 */
     fun <T : Any> decode(body: Nana7miSearchCacheLookupResp?, type: Class<T>): T? {
@@ -257,9 +235,15 @@ internal object Nana7miSearchCache {
      * 回填一页。序列化在调用线程同步做（拿到结果的后台线程，几毫秒），上传扔到 IO 线程发完即忘。
      * 被拒 / 失败一律只记日志：这一页已经成功交给 UI 了，缓存的事不能反过来影响它。
      */
-    fun store(kind: Kind, key: String, page: Any, stage: String) {
-        val uid = requesterUidOrNull() ?: return
-        val storeToken = fillTokens.remove(FillKey(uid, kind, key)) ?: return
+    fun store(
+        kind: Kind,
+        key: String,
+        page: Any,
+        stage: String,
+        receipt: FillReceipt,
+        confirmBorrowedPage: (suspend () -> Boolean)?,
+    ) {
+        val uid = requesterUidOrNull()?.takeIf { it == receipt.uid } ?: return
         val element: JsonElement = try {
             gson.toJsonTree(page)
         } catch (e: RuntimeException) {
@@ -271,11 +255,12 @@ internal object Nana7miSearchCache {
             kind = kind.wire,
             key = key,
             page = element,
-            storeToken = storeToken,
+            storeToken = receipt.token,
         )
         storeScope.launch {
             try {
-                val resp = Client.pixshaft.searchCacheStoreRaw(req)
+                if (requesterUidOrNull() != uid) return@launch
+                val resp = submitFill(Client.pixshaft, req, confirmBorrowedPage)
                 val body = resp.body()
                 Timber.tag(LOG_TAG).d(
                     "stage=%s cache_store=%s key=%s reason=%s",
@@ -293,6 +278,22 @@ internal object Nana7miSearchCache {
                     e.javaClass.simpleName,
                 )
             }
+        }
+    }
+
+    suspend fun submitFill(
+        api: PixshaftApi,
+        request: Nana7miSearchCacheStoreReq,
+        confirmBorrowedPage: (suspend () -> Boolean)?,
+    ): Response<Nana7miSearchCacheStoreResp> {
+        val response = api.searchCacheStoreRaw(request)
+        val body = response.body()
+        return if (body?.stored == false && body.reason == "borrow_unverified" &&
+            confirmBorrowedPage?.invoke() == true
+        ) {
+            api.searchCacheStoreRaw(request)
+        } else {
+            response
         }
     }
 

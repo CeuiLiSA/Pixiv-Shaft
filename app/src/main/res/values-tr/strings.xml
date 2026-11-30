@@ -2174,6 +2174,8 @@
     <string name="search_filter_v3_r18_all">Tümü</string>
     <string name="search_filter_v3_r18_safe">Yalnızca güvenli</string>
     <string name="search_filter_v3_r18_only">Yalnızca R-18</string>
+    <string name="search_cache_empty">Önbellekte arama ölçütlerine uyan eser yok</string>
+    <string name="search_cache_bypass">Önbelleği atla</string>
     <string name="search_filter_v3_cancel">İptal</string>
     <string name="search_filter_v3_confirm">Tamam</string>
     <string name="search_filter_v3_search">Ara</string>

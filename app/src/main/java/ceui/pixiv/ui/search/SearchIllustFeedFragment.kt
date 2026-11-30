@@ -12,6 +12,7 @@ import ceui.lisa.utils.PixivSearchParamUtil
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.services.appServices
+import ceui.pixiv.feeds.FeedCacheBypass
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.LoadState
@@ -21,6 +22,8 @@ import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.observeR18FilterChanges
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,7 +77,20 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
     override val emptyStateText: CharSequence
         get() = SearchRiskPolicy.withheldQuery(searchModel.keyword.value)?.let { query ->
             getString(R.string.search_results_withheld_notice, query)
-        } ?: super.emptyStateText
+        } ?: if (canBypassSearchCache()) {
+            getString(R.string.search_cache_empty)
+        } else {
+            super.emptyStateText
+        }
+
+    override val emptyStateAction: Pair<CharSequence, () -> Unit>?
+        get() = if (canBypassSearchCache()) {
+            getString(R.string.search_cache_bypass) to {
+                if (canBypassSearchCache()) feedViewModel.refreshBypassingCache()
+            }
+        } else {
+            null
+        }
 
     /**
      * 不把搜索游标交给详情页 pager 续读（基类默认会交）。
@@ -143,6 +159,17 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
      * 刷新进行中不算：在飞的请求回来会整代替换，就地同步的只是即将被换掉的旧代
      *（例如改了排序、请求还没回来又改回原样：不重搜的话最后落地的是改动后那一代）。
      */
+    private fun canBypassSearchCache(): Boolean {
+        val state = feedViewModel.uiState.value
+        if (!state.showEmptyState || state.cacheBypass != FeedCacheBypass.Available ||
+            SearchRiskPolicy.shouldWithhold(searchModel.keyword.value)
+        ) return false
+        val spec = buildIllustNetworkSpec(searchModel)
+        return loadedSpec.spec == spec &&
+            canOfferSearchCacheBypass(spec.sortType, searchModel.r18Restriction.value) &&
+            requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
+    }
+
     private fun canSyncInPlace(): Boolean {
         val state = feedViewModel.uiState.value
         return state.hasLoadedOnce && state.refresh is LoadState.Idle &&
@@ -182,6 +209,7 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
      * 就地重算屏上每条插画的显隐（过滤已收藏 / R-18 限制），不发网络请求、保留滚动锚点。
      */
     fun syncItemVisibility(): Boolean {
+        if (canSyncInPlace()) feedViewModel.markItemsReused()
         val bookmarkFilter = searchModel.sessionBookmarkFilter.value
             ?: Shaft.sSettings.isSearchFilterBookmarked
         val r18Restriction = searchModel.r18Restriction.value ?: 0
@@ -200,7 +228,7 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
                 excludeAi = excludeAi,
             )
             if (illustItem.hidden == wantHidden) item else illustItem.withHidden(wantHidden)
-        }
+        }.also { changed -> if (!changed) refreshEmptyState() }
     }
 
     /**
@@ -258,7 +286,20 @@ class SearchIllustFeedSource(
 
     private var repo: SearchIllustRepo? = null
 
-    override suspend fun load(cursor: String?): FeedPage<String> {
+    private var cacheEvidence = SearchCacheEvidence()
+
+    override suspend fun load(cursor: String?): FeedPage<String> =
+        loadPage(cursor, bypassCache = false)
+
+    override suspend fun loadFirstPage(bypassCache: Boolean): FeedPage<String> =
+        loadPage(null, bypassCache)
+
+    private suspend fun loadPage(cursor: String?, bypassCache: Boolean): FeedPage<String> {
+        val evidence = if (cursor == null) {
+            SearchCacheEvidence(bypassCache).also { cacheEvidence = it }
+        } else {
+            cacheEvidence
+        }
         // 策略只决定一代搜索的首页；翻页沿用这一代已经固定的 nextUrl。每次键入会更新
         // SearchModel，但未提交前不应截断屏幕上那一代安全结果的翻页。
         val keywordSnapshot = if (cursor == null) searchModel.keyword.value.orEmpty() else null
@@ -278,16 +319,22 @@ class SearchIllustFeedSource(
         val r = repo ?: repoFactory().also { repo = it }
         // initApi / initNextApi 是 suspend：借号、缓存查询、Pixiv 请求全在各自的挂起点里切线程，
         // 这里不用再包 withContext(IO)。（搜索历史写入已上移到 SearchActivity，update 不做 Room I/O。）
+        var fromCache: Boolean? = null
+        val onBorrowedResult: (Boolean) -> Unit = { fromCache = it }
         val list: ListIllust = if (cursor == null) {
             r.update(searchModel, keywordSnapshot) // 与上面的策略判断共用同一 keyword 快照
             // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
             // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
             val spec = buildIllustNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
-            r.initApi().also { loadedSpec.spec = spec }
+            r.initApi(evidence.bypassCache, onBorrowedResult).also {
+                currentCoroutineContext().ensureActive()
+                loadedSpec.spec = spec
+            }
         } else {
             r.nextUrl = cursor
-            r.initNextApi()
+            r.initNextApi(evidence.bypassCache, onBorrowedResult)
         }
+        val confirmedZeroR18 = list.illusts.hasConfirmedZeroR18 { it.x_restrict }
         val items = withContext(Dispatchers.Default) {
             @Suppress("UNCHECKED_CAST")
             val filtered = r.mapper().apply(list)
@@ -313,6 +360,10 @@ class SearchIllustFeedSource(
                 item.withHidden(isHidden)
             }
         }
-        return FeedPage(items, list.nextUrl?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items,
+            list.nextUrl?.takeIf { it.isNotEmpty() },
+            cacheBypass = evidence.record(fromCache, confirmedZeroR18),
+        )
     }
 }

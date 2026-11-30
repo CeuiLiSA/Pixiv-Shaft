@@ -1,5 +1,7 @@
 package ceui.pixiv.ui.search
 
+import ceui.pixiv.feeds.FeedCacheBypass
+
 import androidx.lifecycle.ViewModel
 import ceui.lisa.activities.Shaft
 import ceui.lisa.helper.IllustNovelFilter
@@ -81,6 +83,30 @@ data class NovelSearchNetworkSpec(
 class LoadedSearchSpec : ViewModel() {
     var spec: Any? = null
 }
+
+/** Evidence from the unfiltered pages of one search, including pages loaded automatically. */
+internal class SearchCacheEvidence(val bypassCache: Boolean = false) {
+    private var sawCache = false
+    private var sawBorrowedResult = false
+    private var confirmedZeroR18 = true
+
+    fun record(fromCache: Boolean?, pageHasZeroR18: Boolean): FeedCacheBypass {
+        sawCache = sawCache || fromCache == true
+        sawBorrowedResult = sawBorrowedResult || fromCache != null
+        confirmedZeroR18 = confirmedZeroR18 && pageHasZeroR18
+        return when {
+            bypassCache || !confirmedZeroR18 || !sawBorrowedResult -> FeedCacheBypass.Unavailable
+            sawCache -> FeedCacheBypass.Available
+            else -> FeedCacheBypass.WhenReused
+        }
+    }
+}
+
+internal fun <T> List<T>?.hasConfirmedZeroR18(rating: (T) -> Int?): Boolean =
+    this != null && all { rating(it) == 0 }
+
+internal fun canOfferSearchCacheBypass(sort: String?, r18Restriction: Int?): Boolean =
+    SortType.sanitize(sort) == SortType.POPULAR_DESC && r18Restriction == 2
 
 /**
  * 网络入参里 `include_potential_violation_works` 的取值——与

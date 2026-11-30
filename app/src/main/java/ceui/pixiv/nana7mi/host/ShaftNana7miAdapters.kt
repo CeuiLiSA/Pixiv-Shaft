@@ -468,9 +468,20 @@ internal class SearchCachePageAdapter<T : Any>(
     private val type: Class<T>,
     private val stage: String,
     private val includeSourceInBody: Boolean = false,
+    private val bypassCache: Boolean = false,
+    private val keyword: String? = null,
+    private val onCacheHit: () -> Unit = {},
 ) : BorrowedPageCache<T> {
-    override suspend fun lookup(requestId: String?, source: BorrowSource): T? =
-        Nana7miSearchCache.lookup(
+    private var receipt: Nana7miSearchCache.FillReceipt? = null
+    // The session can start store() before its success hook publishes telemetry.
+    private val borrowedPageReport = if (bypassCache && page == Nana7miSearchCache.Page.NEXT) {
+        kotlinx.coroutines.CompletableDeferred<suspend () -> Boolean>()
+    } else {
+        null
+    }
+
+    override suspend fun lookup(requestId: String?, source: BorrowSource): T? {
+        val result = Nana7miSearchCache.lookup(
             kind = kind,
             key = key,
             page = page,
@@ -480,10 +491,24 @@ internal class SearchCachePageAdapter<T : Any>(
             stage = stage,
             source = source,
             includeSourceInBody = includeSourceInBody,
+            bypassCache = bypassCache,
+            keyword = keyword,
         )
+        receipt = result?.receipt
+        return result?.cachedPage?.also { onCacheHit() }
+    }
+
+    fun onBorrowedPage(confirm: suspend () -> Boolean) {
+        borrowedPageReport?.complete(confirm)
+    }
 
     override fun store(page: T) {
-        Nana7miSearchCache.store(kind, key, page, stage)
+        val fillReceipt = receipt ?: return
+        receipt = null
+        val confirmBorrowedPage: (suspend () -> Boolean)? = borrowedPageReport?.let { report ->
+            suspend { kotlinx.coroutines.withTimeoutOrNull(10_000L) { report.await().invoke() } == true }
+        }
+        Nana7miSearchCache.store(kind, key, page, stage, fillReceipt, confirmBorrowedPage)
     }
 }
 
@@ -545,6 +570,7 @@ internal object Nana7miTelemetryFlowHooks {
 
     fun nextPage(
         telemetry: Nana7miSearchTelemetry.Flow?,
+        onBorrowedPage: ((suspend () -> Boolean) -> Unit)? = null,
     ): NextPageHooks = object : NextPageHooks {
         override suspend fun <T : Any> aroundDirectRequest(block: suspend () -> T): T =
             telemetry.trackOrRun(
@@ -573,6 +599,9 @@ internal object Nana7miTelemetryFlowHooks {
             route = Nana7miSearchTelemetry.Route.BORROWED_OFFICIAL,
             borrowedUid = accountUid,
             eventId = requestId,
+            onSuccessReport = onBorrowedPage?.let { notify ->
+                { payload -> if (telemetry != null) notify { telemetry.confirmCacheFill(payload) } }
+            },
             source = block,
         )
     }

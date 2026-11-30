@@ -83,6 +83,9 @@ class RemoteAppConfig @Inject constructor() {
     @Volatile
     private var nana7miRequestId = false
 
+    @Volatile
+    private var nana7miSearchCacheBypass = false
+
     /**
      * 借号来源请求体字段协议（`source`/`app`、`borrowSource`/`borrowApp`），同样不是功能开关、
      * 不持久化。只有本进程从当前服务端明确看到 true 才写入请求体（覆盖进 HMAC）；老服务端缺字段时
@@ -177,6 +180,9 @@ class RemoteAppConfig @Inject constructor() {
             refreshIfStale()
             return nana7miRequestId
         }
+
+    val nana7miSearchCacheBypassEnabled: Boolean
+        get() = nana7miSearchEnabled && nana7miRequestIdEnabled && nana7miSearchCacheBypass
 
     val nana7miSourceEnabled: Boolean
         get() {
@@ -359,6 +365,7 @@ class RemoteAppConfig @Inject constructor() {
         // Capability negotiation is deliberately fail-closed. Unlike the
         // search kill switch below, an absent field is a real answer: this is
         // an older server, whose strict /nana body rejects requestId/source.
+        nana7miSearchCacheBypass = !BuildConfig.IS_LITE && response.nana7miSearchCacheBypassEnabled == true
         nana7miRequestId = !BuildConfig.IS_LITE && response.nana7miRequestIdEnabled == true
         nana7miSource = !BuildConfig.IS_LITE && response.nana7miSourceEnabled == true
         applyPlan(uid, response.plan)

@@ -2174,6 +2174,8 @@
     <string name="search_filter_v3_r18_all">All</string>
     <string name="search_filter_v3_r18_safe">Safe only</string>
     <string name="search_filter_v3_r18_only">R-18 only</string>
+    <string name="search_cache_empty">No cached works match your search</string>
+    <string name="search_cache_bypass">Bypass cache</string>
     <string name="search_filter_v3_cancel">Cancel</string>
     <string name="search_filter_v3_confirm">Done</string>
     <string name="search_filter_v3_search">Search</string>

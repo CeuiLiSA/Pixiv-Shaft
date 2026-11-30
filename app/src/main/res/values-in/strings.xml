@@ -2198,6 +2198,8 @@
     <string name="search_filter_v3_r18_all">Semua</string>
     <string name="search_filter_v3_r18_safe">Hanya aman</string>
     <string name="search_filter_v3_r18_only">Hanya R-18</string>
+    <string name="search_cache_empty">Tidak ada karya dalam cache yang cocok dengan kriteria pencarian</string>
+    <string name="search_cache_bypass">Lewati cache</string>
     <string name="search_filter_v3_cancel">Batal</string>
     <string name="search_filter_v3_confirm">OK</string>
     <string name="search_filter_v3_search">Cari</string>

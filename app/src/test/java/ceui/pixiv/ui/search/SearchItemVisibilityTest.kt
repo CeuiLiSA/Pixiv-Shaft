@@ -1,5 +1,7 @@
 package ceui.pixiv.ui.search
 
+import ceui.pixiv.feeds.FeedCacheBypass
+
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import ceui.lisa.viewmodel.SearchModel
 import ceui.loxia.Novel
@@ -12,6 +14,37 @@ import org.junit.Rule
 import org.junit.Test
 
 class SearchItemVisibilityTest {
+
+    @Test
+    fun `cache bypass needs confirmed zero age ratings across all loaded pages`() {
+        val safe = listOf(0, 0).hasConfirmedZeroR18 { it }
+        assertTrue(safe)
+        assertTrue(emptyList<Int>().hasConfirmedZeroR18 { it })
+        assertFalse(listOf(0, 1).hasConfirmedZeroR18 { it })
+        assertFalse(listOf(0, 2).hasConfirmedZeroR18 { it })
+        assertFalse(listOf(0, null).hasConfirmedZeroR18 { it })
+        assertFalse((null as List<Int>?).hasConfirmedZeroR18 { it })
+
+        val evidence = SearchCacheEvidence()
+        assertEquals(FeedCacheBypass.Unavailable, evidence.record(fromCache = null, pageHasZeroR18 = safe))
+        assertEquals(FeedCacheBypass.WhenReused, evidence.record(fromCache = false, pageHasZeroR18 = safe))
+        assertEquals(FeedCacheBypass.Available, evidence.record(fromCache = true, pageHasZeroR18 = safe))
+        assertEquals(FeedCacheBypass.Unavailable, evidence.record(fromCache = false, pageHasZeroR18 = false))
+        assertEquals(FeedCacheBypass.Unavailable, evidence.record(fromCache = true, pageHasZeroR18 = safe))
+        assertEquals(
+            FeedCacheBypass.Unavailable,
+            SearchCacheEvidence(bypassCache = true).record(fromCache = true, pageHasZeroR18 = safe),
+        )
+    }
+
+    @Test
+    fun `cache bypass entry is scoped to the selected hot sort and R18 only`() {
+        assertTrue(canOfferSearchCacheBypass(SortType.POPULAR_DESC, 2))
+        assertFalse(canOfferSearchCacheBypass(SortType.POPULAR_DESC, 0))
+        assertFalse(canOfferSearchCacheBypass(SortType.POPULAR_DESC, 1))
+        assertFalse(canOfferSearchCacheBypass(SortType.POPULAR_PREVIEW, 2))
+        assertFalse(canOfferSearchCacheBypass(SortType.DATE_DESC, 2))
+    }
 
     @get:Rule
     val instantTaskExecutorRule = InstantTaskExecutorRule()

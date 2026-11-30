@@ -23,6 +23,7 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedItem
+import ceui.pixiv.feeds.FeedCacheBypass
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
@@ -42,6 +43,8 @@ import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -104,6 +107,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
             SearchRiskPolicy.withheldQuery(searchModel.keyword.value)?.let { query ->
                 return getString(R.string.search_results_withheld_notice, query)
             }
+            if (canBypassSearchCache()) return getString(R.string.search_cache_empty)
             return if (!isGroupBySeries() || SessionManager.hasWebCookie) {
                 super.emptyStateText
             } else {
@@ -114,6 +118,11 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
     override val emptyStateAction: Pair<CharSequence, () -> Unit>?
         get() {
             if (SearchRiskPolicy.shouldWithhold(searchModel.keyword.value)) return null
+            if (canBypassSearchCache()) {
+                return getString(R.string.search_cache_bypass) to {
+                    if (canBypassSearchCache()) feedViewModel.refreshBypassingCache()
+                }
+            }
             return if (!isGroupBySeries() || SessionManager.hasWebCookie) {
                 null
             } else {
@@ -169,6 +178,17 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
     }
 
     /** 口径同 [SearchIllustFeedFragment] 的同名方法。 */
+    private fun canBypassSearchCache(): Boolean {
+        val state = feedViewModel.uiState.value
+        if (!state.showEmptyState || state.cacheBypass != FeedCacheBypass.Available ||
+            SearchRiskPolicy.shouldWithhold(searchModel.keyword.value)
+        ) return false
+        val spec = buildNovelNetworkSpec(searchModel)
+        return loadedSpec.spec == spec &&
+            canOfferSearchCacheBypass(spec.sortType, searchModel.r18Restriction.value) &&
+            requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
+    }
+
     private fun canSyncInPlace(): Boolean {
         val state = feedViewModel.uiState.value
         return state.hasLoadedOnce && state.refresh is LoadState.Idle &&
@@ -208,6 +228,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
      * 就地重算屏上每条小说的显隐（过滤已收藏 / R-18 限制），不发网络请求、保留滚动锚点。
      */
     fun syncItemVisibility(): Boolean {
+        if (canSyncInPlace()) feedViewModel.markItemsReused()
         val bookmarkFilter = searchModel.sessionBookmarkFilter.value
             ?: Shaft.sSettings.isSearchFilterBookmarked
         val r18Restriction = searchModel.r18Restriction.value ?: 0
@@ -243,7 +264,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
                 }
                 else -> item
             }
-        }
+        }.also { changed -> if (!changed) refreshEmptyState() }
     }
 
     override fun onResume() {
@@ -386,7 +407,20 @@ class SearchNovelFeedSource(
     /** 本代用的是不是归纳模式；null = 还没加载过第一页。 */
     private var groupedGeneration: Boolean? = null
 
-    override suspend fun load(cursor: String?): FeedPage<String> {
+    private var cacheEvidence = SearchCacheEvidence()
+
+    override suspend fun load(cursor: String?): FeedPage<String> =
+        loadPage(cursor, bypassCache = false)
+
+    override suspend fun loadFirstPage(bypassCache: Boolean): FeedPage<String> =
+        loadPage(null, bypassCache)
+
+    private suspend fun loadPage(cursor: String?, bypassCache: Boolean): FeedPage<String> {
+        val evidence = if (cursor == null) {
+            SearchCacheEvidence(bypassCache).also { cacheEvidence = it }
+        } else {
+            cacheEvidence
+        }
         // 首页固定本代 keyword；翻页沿用本代 repo / 网页参数，不受尚未提交的输入草稿影响。
         val keywordSnapshot = if (cursor == null) searchModel.keyword.value.orEmpty() else null
         if (keywordSnapshot != null) {
@@ -418,16 +452,23 @@ class SearchNovelFeedSource(
             }
         }
         val r = repo ?: repoFactory().also { repo = it }
+        var fromCache: Boolean? = null
+        val onBorrowedResult: (Boolean) -> Unit = { fromCache = it }
         val list: ListNovel = if (cursor == null) {
             r.update(searchModel, keywordSnapshot)
             // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
             // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
             val spec = buildNovelNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
-            r.initApi().also { loadedSpec.spec = spec }
+            r.initApi(evidence.bypassCache, onBorrowedResult).also {
+                currentCoroutineContext().ensureActive()
+                loadedSpec.spec = spec
+            }
         } else {
             r.nextUrl = cursor
-            r.initNextApi()
+            r.initNextApi(evidence.bypassCache, onBorrowedResult)
         }
+        val confirmedZeroR18 = list.novels.hasConfirmedZeroR18 { it.x_restrict } &&
+            list.ranking_novels.orEmpty().hasConfirmedZeroR18 { it.x_restrict }
         val items = withContext(Dispatchers.Default) {
             @Suppress("UNCHECKED_CAST")
             val filtered = r.mapper().apply(list)
@@ -453,7 +494,11 @@ class SearchNovelFeedSource(
                 NovelFeedItem(novel, hidden = isHidden)
             }
         }
-        return FeedPage(items, list.nextUrl?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items,
+            list.nextUrl?.takeIf { it.isNotEmpty() },
+            cacheBypass = evidence.record(fromCache, confirmedZeroR18),
+        )
     }
 
 }
