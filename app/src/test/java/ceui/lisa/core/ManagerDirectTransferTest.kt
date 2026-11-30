@@ -161,6 +161,30 @@ class ManagerDirectTransferTest {
         assertArrayEquals(original, file.readBytes())
     }
 
+    @Test fun `direct download removes an unconfirmed local png before requesting a fresh copy`() {
+        val original = repairablePngBytes().first + "source attachment".toByteArray()
+        val file = temp.newFile().apply { writeBytes(original.copyOf().apply { this[lastIndex] = 0 }) }
+        val emitter = RecordingEmitter()
+        var requests = 0
+
+        assertThrows(IOException::class.java) {
+            transfer(file, original.size.toLong(), client { request ->
+                requests++
+                if (requests == 1) {
+                    response(request, 416, "".toResponseBody(), "bytes */${original.size}")
+                } else {
+                    assertNull(request.header("Range"))
+                    assertFalse("unconfirmed file must be removed before fresh fetch", file.exists())
+                    throw IOException("fresh fetch failed before opening target")
+                }
+            }, emitter)
+        }
+
+        assertEquals(2, requests)
+        assertFalse(emitter.completed)
+        assertFalse(file.exists())
+    }
+
     @Test fun `staged download replaces an unconfirmed cached png tail with the source bytes`() {
         val original = repairablePngBytes().first + "source attachment".toByteArray()
         val cached = temp.newFile().apply { writeBytes(original + byteArrayOf(1)) }

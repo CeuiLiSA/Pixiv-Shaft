@@ -1768,6 +1768,7 @@ public class Manager {
                                 targetFile, fromFullResponse ? downloaded : -1L);
                 if (emitter.isDisposed()) return;
                 if (directIntegrity.needsFreshDownload && (cachedFile != null || passSize > 0L)) {
+                    runCatchingDelete(targetFile);
                     closeQuietly(inputStream); inputStream = null;
                     closeQuietly(response); response = null;
                     runDirectTransfer(context, downloadItem, null, targetUri, dlUrl, 0L, client, emitter);
