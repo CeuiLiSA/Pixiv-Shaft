@@ -11,6 +11,7 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 
 fun showCollectionMoreMenu(
@@ -48,6 +49,11 @@ fun showCollectionMoreMenu(
                 ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
             }
         } else {
+            if (type == 2) {
+                item(context.getString(R.string.snapshot_following_save), R.drawable.ic_snapshot_24) {
+                    saveFollowingSnapshotFromMenu(fragment, SessionManager.loggedInUid)
+                }
+            }
             val titleRes = if (type == 2) R.string.following_library_menu_entry else R.string.bookmark_library_menu_entry
             item(context.getString(titleRes), R.drawable.ic_baseline_filter_24) {
                 val intent = Intent(context, TemplateActivity::class.java).apply {

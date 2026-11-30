@@ -12,6 +12,13 @@ import kotlinx.coroutines.flow.Flow
 /** [BookmarkMirrorDao.existingSeqs] 的投影：库里已有的 (作品 id, 收藏序号)。 */
 data class MirrorIdSeq(val targetId: Long, val bookmarkSeq: Long)
 
+data class FollowingSnapshotMirrorRow(
+    val targetId: Long,
+    val bookmarkSeq: Long,
+    val authorName: String,
+    val payloadJson: String,
+)
+
 /** 同一次读取中的行数与最旧收藏序号，用于区分表头新增和尾部回填。 */
 data class BookmarkShelfStats(val total: Int, val oldestBookmarkSeq: Long?, val newestBookmarkSeq: Long?)
 
@@ -185,6 +192,22 @@ interface BookmarkMirrorDao {
 
     @Query("SELECT COUNT(*) AS total, MIN(bookmarkSeq) AS oldestBookmarkSeq, MAX(bookmarkSeq) AS newestBookmarkSeq FROM bookmark_mirror_table WHERE shelfKey = :shelfKey")
     fun shelfStats(shelfKey: String): BookmarkShelfStats
+
+    @Query("SELECT targetId FROM bookmark_mirror_table WHERE shelfKey = :shelfKey")
+    fun followingSnapshotIds(shelfKey: String): List<Long>
+
+    @Query(
+        "SELECT targetId, bookmarkSeq, authorName, payloadJson FROM bookmark_mirror_table " +
+            "WHERE shelfKey = :shelfKey AND (bookmarkSeq < :afterSeq " +
+            "OR (bookmarkSeq = :afterSeq AND targetId < :afterId)) " +
+            "ORDER BY bookmarkSeq DESC, targetId DESC LIMIT :limit",
+    )
+    fun followingSnapshotRows(
+        shelfKey: String,
+        afterSeq: Long,
+        afterId: Long,
+        limit: Int,
+    ): List<FollowingSnapshotMirrorRow>
 
     /** 默认顺序的续页锚定收藏序号，前面新增 / 删除行不会使下一页漂移。 */
     @Query("SELECT * FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND bookmarkSeq < :afterSeq ORDER BY bookmarkSeq DESC LIMIT :limit")
