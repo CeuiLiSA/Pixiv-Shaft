@@ -76,11 +76,20 @@ internal object FollowingSnapshotArchive {
         }
 
     fun write(context: Context, uri: Uri, data: FollowingSnapshotArchiveData) {
-        val stream = context.contentResolver.openOutputStream(uri)
+        val stream = openTruncatingOutputStream(context, uri)
             ?: throw FollowingSnapshotException(
                 R.string.snapshot_following_export_destination_unavailable, "Could not open export destination",
             )
         stream.use { write(it, data) }
+    }
+
+    private fun openTruncatingOutputStream(context: Context, uri: Uri): OutputStream? = try {
+        // Android 10+ 的默认 "w" 覆写已有 SAF 文件时不截断，会残留旧文件尾部字节；优先显式 "wt"。
+        context.contentResolver.openOutputStream(uri, "wt")
+    } catch (_: IllegalArgumentException) {
+        context.contentResolver.openOutputStream(uri)
+    } catch (_: UnsupportedOperationException) {
+        context.contentResolver.openOutputStream(uri)
     }
 
     fun writeToDirectory(context: Context, treeUri: Uri, data: FollowingSnapshotArchiveData) {

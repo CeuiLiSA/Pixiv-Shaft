@@ -43,7 +43,8 @@ import java.util.Locale
 
 internal fun saveFollowingSnapshotFromMenu(fragment: Fragment, ownerUid: Long) {
     val context = fragment.context ?: return
-    fragment.viewLifecycleOwner.lifecycleScope.launch {
+    val owner = fragment.viewLifecycleOwnerLiveData.value ?: return
+    owner.lifecycleScope.launch {
         val message = try {
             if (context.appServices().bookmarkMirror.saveFollowingSnapshot(ownerUid)) {
                 R.string.snapshot_following_saved
@@ -212,6 +213,7 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
                         val resetScroll = history.selected != null && history.selected?.id != next.selected?.id
                         history = next
                         render(resetScroll)
+                        if (id != null && next.selected?.id != id) requestedId.value = null
                     }
                 }
             }
@@ -312,7 +314,7 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
         }
 
         if (author.name.isNotBlank()) addCopyItem(R.string.snapshot_following_copy_name, author.name)
-        val account = author.account.orEmpty().trim().trimStart('@')
+        val account = normalizeAccount(author.account)
         if (account.isNotBlank()) addCopyItem(R.string.snapshot_following_copy_account, "@$account")
         addCopyItem(R.string.snapshot_following_copy_id, author.id.toString())
         activeDialog = menu.show()
@@ -367,10 +369,11 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
             val author = getItem(position)
             val context = holder.itemView.context
             val id = context.getString(R.string.snapshot_following_author_id, author.id)
+            val account = normalizeAccount(author.account)
             holder.name.text = author.name
             holder.name.isVisible = author.name.isNotBlank()
-            holder.accountAndId.text = if (author.account.isNullOrBlank()) id else {
-                context.getString(R.string.snapshot_following_author_account, author.account, id)
+            holder.accountAndId.text = if (account.isBlank()) id else {
+                context.getString(R.string.snapshot_following_author_account, account, id)
             }
             holder.itemView.setOnLongClickListener {
                 onAuthorLongClick(author)
@@ -386,5 +389,7 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
         private const val STATE_PRIVATE = "followingSnapshotPrivate"
 
         private fun emptyHistory() = FollowingSnapshotHistory(emptyList(), null, null)
+
+        private fun normalizeAccount(raw: String?): String = raw.orEmpty().trim().trimStart('@')
     }
 }

@@ -441,7 +441,7 @@ class BookmarkMirrorService(
     }
 
     private fun autoSaveFollowingSnapshot(ownerUid: Long, createInitial: Boolean) {
-        if (Shaft.sSettings?.isAutoSnapshotOnFollowingChange() != true) return
+        if (!isFeatureEnabled() || Shaft.sSettings?.isAutoSnapshotOnFollowingChange() != true) return
         try {
             saveFollowingSnapshot(ownerUid, automatic = true, createInitial = createInitial)
         } catch (error: CancellationException) {
@@ -452,7 +452,9 @@ class BookmarkMirrorService(
     }
 
     private fun shouldCheckFollowingChange(contentType: MirrorContentType): Boolean =
-        contentType == MirrorContentType.USER && Shaft.sSettings?.isAutoSnapshotOnFollowingChange() == true
+        contentType == MirrorContentType.USER &&
+            isFeatureEnabled() &&
+            Shaft.sSettings?.isAutoSnapshotOnFollowingChange() == true
 
     // ─────────────────── 本地维护（不发请求就能把表改对） ───────────────────
 

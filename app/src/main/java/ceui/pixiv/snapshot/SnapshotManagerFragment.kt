@@ -25,6 +25,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentSnapshotManagerBinding
 import ceui.lisa.utils.Common
 import ceui.pixiv.services.appServices
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -304,6 +305,7 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        followingFiles.dismissDialogs()
         exitSelectionMode()
         quotaBanner = null
         super.onDestroyView()
@@ -322,7 +324,12 @@ class SnapshotManagerFragment : Fragment() {
         when (tab) {
             is FollowingSnapshotFragment -> {
                 if (!tab.enterSelectionMode()) {
-                    Common.showToast(getString(R.string.snapshot_following_no_history))
+                    val message = if (SessionManager.loggedInUid <= 0L) {
+                        R.string.snapshot_following_sign_in
+                    } else {
+                        R.string.snapshot_following_no_history
+                    }
+                    Common.showToast(getString(message))
                     return
                 }
                 tab.onSelectionCountChanged = { refreshSelectionToolbar() }

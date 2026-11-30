@@ -1,6 +1,12 @@
 package ceui.pixiv.snapshot
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.room.Room
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
@@ -25,10 +31,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -176,6 +184,57 @@ class FollowingSnapshotRepositoryTest {
         val malformed = FollowingSnapshotArchiveData(1, 2, FollowingSnapshot(listOf(duplicate, duplicate), null, false))
         val bytes = ByteArrayOutputStream().also { FollowingSnapshotArchive.write(it, malformed) }.toByteArray()
         assertThrows(SnapshotException::class.java) { FollowingSnapshotArchive.read(ByteArrayInputStream(bytes)) }
+    }
+
+    @Test
+    fun `write to uri requests truncating mode and falls back when provider rejects wt`() {
+        val target = temp.newFile("overwrite.shaftfollow").apply { writeBytes(ByteArray(16 * 1024) { 0x5A }) }
+        val modes = mutableListOf<String>()
+        var rejectWt = false
+        val provider = object : ContentProvider() {
+            override fun onCreate(): Boolean = true
+            override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+            override fun getType(uri: Uri): String? = null
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+            override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+                modes += mode
+                if (rejectWt && mode == "wt") throw UnsupportedOperationException("wt unsupported")
+                val parsed = if (mode == "wt") {
+                    ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE
+                } else {
+                    ParcelFileDescriptor.MODE_WRITE_ONLY
+                }
+                return ParcelFileDescriptor.open(target, parsed)
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        val authority = "ceui.pixiv.snapshot.test.overwrite"
+        provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+        val uri = Uri.parse("content://$authority/export.shaftfollow")
+        val data = FollowingSnapshotArchiveData(
+            sourceUid = 1L,
+            capturedAt = 2L,
+            snapshot = FollowingSnapshot(listOf(FollowingSnapshotAuthor(10L, "Author", "acct")), null, false),
+        )
+
+        FollowingSnapshotArchive.write(app, uri, data)
+        assertEquals(listOf("wt"), modes)
+        assertTrue(target.length() < 4096)
+        ZipFile(target).use { zip ->
+            assertEquals(1, zip.size())
+            assertEquals("following-snapshot.json", zip.entries().nextElement().name)
+        }
+        assertEquals(data, FollowingSnapshotArchive.read(target.inputStream()))
+
+        modes.clear()
+        rejectWt = true
+        target.writeBytes(ByteArray(0))
+        FollowingSnapshotArchive.write(app, uri, data)
+        assertEquals(listOf("wt", "w"), modes)
+        assertEquals(data, FollowingSnapshotArchive.read(target.inputStream()))
     }
 
     private fun row(shelf: BookmarkShelf, id: Long) = BookmarkMirrorMapper.fromUserPreview(

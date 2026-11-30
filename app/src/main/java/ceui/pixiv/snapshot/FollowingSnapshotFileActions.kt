@@ -27,6 +27,8 @@ internal class FollowingSnapshotFileActions(
 
     private var pendingImportOwnerUid = 0L
     private var pendingExport: ExportRequest? = null
+    private var activeDialog: WitDialog? = null
+    private var loadingDialog: WitDialog? = null
 
     private val importLauncher = fragment.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val ownerUid = pendingImportOwnerUid
@@ -75,12 +77,20 @@ internal class FollowingSnapshotFileActions(
         }
     }
 
+    fun dismissDialogs() {
+        activeDialog?.let { if (it.isShowing) it.dismiss() }
+        activeDialog = null
+        loadingDialog?.let { if (it.isShowing) it.dismiss() }
+        loadingDialog = null
+    }
+
     fun confirmDelete(records: List<FollowingSnapshotRecord>) {
         if (records.isEmpty()) return
         val ownerUid = currentOwner() ?: return
         val ids = records.mapTo(HashSet()) { it.id }
-        val context = fragment.requireContext()
-        WitDialog.MessageDialogBuilder(context)
+        val context = fragment.context ?: return
+        activeDialog?.let { if (it.isShowing) it.dismiss() }
+        val dialog = WitDialog.MessageDialogBuilder(context)
             .setTitle(R.string.snapshot_batch_delete)
             .setMessage(context.getString(R.string.snapshot_batch_delete_confirm, ids.size))
             .addAction(R.string.cancel) { dialog, _ -> dialog.dismiss() }
@@ -88,18 +98,25 @@ internal class FollowingSnapshotFileActions(
                 dialog.dismiss()
                 delete(ownerUid, ids)
             }
-            .show()
+            .create()
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun delete(ownerUid: Long, ids: Set<String>) {
-        val context = fragment.requireContext().applicationContext
-        fragment.viewLifecycleOwner.lifecycleScope.launch {
+        val owner = fragment.viewLifecycleOwnerLiveData.value ?: return
+        val uiContext = fragment.context ?: return
+        val appContext = uiContext.applicationContext
+        owner.lifecycleScope.launch {
             try {
-                val deleted = context.appServices().bookmarkMirror.deleteFollowingSnapshots(ownerUid, ids)
+                val deleted = appContext.appServices().bookmarkMirror.deleteFollowingSnapshots(ownerUid, ids)
                 val message = if (deleted == ids.size) {
-                    context.getString(R.string.snapshot_delete_success)
+                    uiContext.getString(R.string.snapshot_delete_success)
                 } else {
-                    context.getString(R.string.snapshot_following_delete_result, deleted, ids.size - deleted)
+                    uiContext.getString(R.string.snapshot_following_delete_result, deleted, ids.size - deleted)
                 }
                 Common.showToast(message)
                 if (deleted > 0) onSelectionFinished()
@@ -107,19 +124,19 @@ internal class FollowingSnapshotFileActions(
                 throw error
             } catch (error: Exception) {
                 Timber.w(error, "删除关注快照失败")
-                Common.showToast(context.getString(R.string.snapshot_delete_failed))
+                Common.showToast(uiContext.getString(R.string.snapshot_delete_failed))
             }
         }
     }
 
-    private fun importFiles(ownerUid: Long, uris: List<Uri>) = runFileOperation(R.string.snapshot_importing) { context ->
-        val mirror = context.appServices().bookmarkMirror
+    private fun importFiles(ownerUid: Long, uris: List<Uri>) = runFileOperation(R.string.snapshot_importing) { uiContext, appContext ->
+        val mirror = appContext.appServices().bookmarkMirror
         var added = 0
         var skipped = 0
         var failed = 0
         for (uri in uris) {
             try {
-                val data = withContext(Dispatchers.IO) { FollowingSnapshotArchive.read(context, uri) }
+                val data = withContext(Dispatchers.IO) { FollowingSnapshotArchive.read(appContext, uri) }
                 when (mirror.importFollowingSnapshot(ownerUid, data)) {
                     FollowingSnapshotImportResult.ADDED -> added++
                     FollowingSnapshotImportResult.DUPLICATE,
@@ -132,23 +149,23 @@ internal class FollowingSnapshotFileActions(
                 failed++
             }
         }
-        Common.showToast(context.getString(R.string.snapshot_following_import_result, added, skipped, failed))
+        Common.showToast(uiContext.getString(R.string.snapshot_following_import_result, added, skipped, failed))
     }
 
     private fun onExportDestination(uri: Uri?, folder: Boolean) {
         val request = pendingExport
         pendingExport = null
         if (uri == null || request == null) return
-        runFileOperation(R.string.snapshot_exporting) { context ->
-            val mirror = context.appServices().bookmarkMirror
+        runFileOperation(R.string.snapshot_exporting) { uiContext, appContext ->
+            val mirror = appContext.appServices().bookmarkMirror
             var exported = 0
             var failureReasonRes: Int? = null
             for (id in request.ids) {
                 try {
                     val data = mirror.exportFollowingSnapshot(request.ownerUid, id)
                     withContext(Dispatchers.IO) {
-                        if (folder) FollowingSnapshotArchive.writeToDirectory(context, uri, data)
-                        else FollowingSnapshotArchive.write(context, uri, data)
+                        if (folder) FollowingSnapshotArchive.writeToDirectory(appContext, uri, data)
+                        else FollowingSnapshotArchive.write(appContext, uri, data)
                     }
                     exported++
                 } catch (error: CancellationException) {
@@ -160,30 +177,37 @@ internal class FollowingSnapshotFileActions(
             }
             when {
                 exported == request.ids.size -> {
-                    Common.showToast(context.getString(R.string.snapshot_export_success))
+                    Common.showToast(uiContext.getString(R.string.snapshot_export_success))
                     onSelectionFinished()
                 }
                 request.ids.size == 1 -> {
                     val message = failureReasonRes?.let {
-                        context.getString(R.string.snapshot_export_failed, context.getString(it))
-                    } ?: context.getString(R.string.snapshot_following_export_failed)
+                        uiContext.getString(R.string.snapshot_export_failed, uiContext.getString(it))
+                    } ?: uiContext.getString(R.string.snapshot_following_export_failed)
                     Common.showToast(message)
                 }
                 else -> Common.showToast(
-                    context.getString(R.string.snapshot_following_export_result, exported, request.ids.size - exported),
+                    uiContext.getString(R.string.snapshot_following_export_result, exported, request.ids.size - exported),
                 )
             }
         }
     }
 
-    private fun runFileOperation(message: Int, action: suspend (Context) -> Unit) {
-        val context = fragment.requireContext().applicationContext
-        val dialog = fragment.showSnapshotLoadingDialog(context.getString(message))
-        fragment.viewLifecycleOwner.lifecycleScope.launch {
+    private fun runFileOperation(message: Int, action: suspend (uiContext: Context, appContext: Context) -> Unit) {
+        val owner = fragment.viewLifecycleOwnerLiveData.value ?: return
+        val uiContext = fragment.context ?: return
+        val appContext = uiContext.applicationContext
+        loadingDialog?.let { if (it.isShowing) it.dismiss() }
+        val dialog = fragment.showSnapshotLoadingDialog(uiContext.getString(message))
+        loadingDialog = dialog
+        owner.lifecycleScope.launch {
             try {
-                action(context)
+                action(uiContext, appContext)
             } finally {
-                dialog.dismiss()
+                if (loadingDialog === dialog) {
+                    loadingDialog = null
+                    if (dialog.isShowing) dialog.dismiss()
+                }
             }
         }
     }
