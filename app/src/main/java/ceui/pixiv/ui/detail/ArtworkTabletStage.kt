@@ -472,7 +472,7 @@ internal class ArtworkTabletStage(
         private val count: Int,
     ) : RecyclerView.Adapter<PageAdapter.Holder>() {
 
-        private val requests = Glide.with(fragment)
+        private val requests = lazy(LazyThreadSafetyMode.NONE) { Glide.with(fragment) }
 
         inner class Holder(val frame: RatioFitFrame, val image: ImageView, val layers: FrameLayout) : RecyclerView.ViewHolder(frame) {
             var localLookup: Job? = null
@@ -483,7 +483,7 @@ internal class ArtworkTabletStage(
         override fun onViewRecycled(holder: Holder) {
             holder.localLookup?.cancel()
             holder.localLookup = null
-            requests.clear(holder.image)
+            if (requests.isInitialized()) requests.value.clear(holder.image)
             super.onViewRecycled(holder)
         }
 
@@ -534,10 +534,11 @@ internal class ArtworkTabletStage(
                 val cached = IllustDownload.getUrl(illust, pageIndex)?.let {
                     ImageLoaderV3.peekFile(it, isOriginal = true)
                 }
-                val fallback = requests.load(pageUrl(illust, pageIndex))
-                    .thumbnail(requests.load(thumbnail))
-                val cachedOrFallback = cached?.let { requests.load(it).error(fallback) } ?: fallback
-                val request = downloaded?.let { requests.load(it).error(cachedOrFallback) } ?: cachedOrFallback
+                val requestManager = requests.value
+                val fallback = requestManager.load(pageUrl(illust, pageIndex))
+                    .thumbnail(requestManager.load(thumbnail))
+                val cachedOrFallback = cached?.let { requestManager.load(it).error(fallback) } ?: fallback
+                val request = downloaded?.let { requestManager.load(it).error(cachedOrFallback) } ?: cachedOrFallback
                 request.into(object : CustomViewTarget<ImageView, Drawable>(holder.image) {
                     override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
                         // 首页的宽高 bean 里就有，别让（可能是方形的）缩略图改比例；其余页按图到手的真实比例
