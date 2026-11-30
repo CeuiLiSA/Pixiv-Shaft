@@ -30,6 +30,7 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.common.PreviewImageTransitionFactory
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.pinHostGlide
@@ -37,6 +38,7 @@ import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.google.gson.reflect.TypeToken
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -81,6 +83,9 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
      * 都递归遍历 fragment 树找承载 fragment。
      */
     private val featureGlide: RequestManager by lazy { Glide.with(this) }
+    private val previewTransition by lazy(LazyThreadSafetyMode.NONE) {
+        DrawableTransitionOptions().transition(PreviewImageTransitionFactory(requireContext()))
+    }
 
     /** 卡片「yyyy年MM月dd日 HH:mm 添加」的日期格式化器（对齐 legacy FeatureAdapter，只在主线程绑卡用）。 */
     private val dateFormat by lazy {
@@ -169,7 +174,10 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                 if (url == null) {
                     featureGlide.clear(iv)
                 } else {
-                    featureGlide.load(url).placeholder(R.color.v3_surface_2).into(iv)
+                    featureGlide.load(url)
+                        .placeholder(R.color.v3_surface_2)
+                        .transition(previewTransition)
+                        .into(iv)
                 }
             }
     }
