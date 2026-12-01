@@ -157,6 +157,9 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
     /** 本次绑定实际使用的本地文件；无记录表示网络图。与扫描后来发现的文件分开比较。 */
     private final Map<RecyIllustDetailBinding, Uri> boundLocalPageUris = new HashMap<>();
 
+    /** 等待当前下载位置查询的 binding 原本算出的 changeSize，避免单 P 扁图被误重算或异步尺寸被吞掉。 */
+    private final Map<RecyIllustDetailBinding, Boolean> pendingDestinationChangeSizes = new HashMap<>();
+
     /** 已对当前 holder 显示过缓存原图 overlay 的页码，避免 onResume 重复触发淡入。 */
     private final Set<Integer> cachedOriginalShownPages = ConcurrentHashMap.newKeySet();
 
@@ -339,6 +342,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         shownPages.clear();
         boundBindings.clear();
         boundLocalPageUris.clear();
+        pendingDestinationChangeSizes.clear();
         cachedOriginalShownPages.clear();
         destinationChecks.clear();
         mainHandler.removeCallbacksAndMessages(null);
@@ -442,6 +446,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         // the bind and pile up on the per-URL task's LiveData.
         detachTaskObservers(holder);
         boundLocalPageUris.remove(holder.baseBind);
+        pendingDestinationChangeSizes.remove(holder.baseBind);
         holder.itemView.setTag(R.id.tag_kept_page_index, null);
         // Cancel any in-flight Glide load targeting these ImageViews so a late-arriving
         // bitmap from the previous bind can't leak into the recycled holder.
@@ -748,6 +753,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         // 记录真正用于取图的来源。仅清回收标记不够：扫描到文件后的异步 diff 会把
         // mCachedViews 里的旧 holder 再回收一次，重新写回那个标记，但旧图仍是网络预览。
         if (localUri != null) {
+            pendingDestinationChangeSizes.remove(holder.baseBind);
             boundLocalPageUris.put(holder.baseBind, localUri);
             loadFromLocalFile(holder, position, changeSize, localUri);
             return;
@@ -762,10 +768,12 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             Boolean checked = destinationChecks.putIfAbsent(position, false);
             if (checked == null) checkCurrentDestination(position);
             if (!Boolean.TRUE.equals(checked)) {
+                pendingDestinationChangeSizes.put(holder.baseBind, changeSize);
                 waitForLocalLookup(holder, position);
                 return;
             }
         }
+        pendingDestinationChangeSizes.remove(holder.baseBind);
         loadFromNetwork(holder, position, changeSize);
     }
 
@@ -776,12 +784,17 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             if (released) return;
             Uri uri = DownloadedPageIndex.currentDestination(context, illust, position);
             mainHandler.post(() -> {
-                if (released || snapshotId != null) return;
+                if (released || snapshotId != null || mFragment == null || mFragment.getView() == null) return;
                 destinationChecks.put(position, true);
                 if (uri != null) localPageUris.putIfAbsent(position, uri);
                 RecyIllustDetailBinding binding = boundBindings.get(position);
                 if (binding != null) {
-                    loadIllust(new ViewHolder<>(binding), position, !pageRatio.containsKey(position));
+                    Boolean pendingChangeSize = pendingDestinationChangeSizes.remove(binding);
+                    boolean changeSize = pendingChangeSize != null
+                            ? pendingChangeSize
+                            : !(position == 0 && allIllust.getWidth() > 0 && allIllust.getHeight() > 0)
+                                    && !pageRatio.containsKey(position);
+                    loadIllust(new ViewHolder<>(binding), position, changeSize);
                 }
             });
         });
@@ -1134,7 +1147,8 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                         holder.baseBind.illustHd.setVisibility(View.GONE);
                         if (onFailure != null) {
                             mainHandler.post(() -> {
-                                if (!released && boundBindings.get(position) == holder.baseBind
+                                if (!released && mFragment != null && mFragment.getView() != null
+                                        && boundBindings.get(position) == holder.baseBind
                                         && !localPageUris.containsKey(position)
                                         && guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) {
                                     onFailure.run();

@@ -30,6 +30,7 @@ import ceui.pixiv.download.DownloadedPageIndex
 import ceui.pixiv.imageloader.Disposable
 import ceui.pixiv.imageloader.ImageLoadState
 import ceui.pixiv.imageloader.ImageLoaderV3
+import ceui.pixiv.imageloader.PageImageSource
 import ceui.pixiv.imageloader.PageImageSourceResolver
 import ceui.pixiv.imageloader.awaitFile
 import ceui.pixiv.imageloader.observeState
@@ -620,7 +621,6 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         val imageUrl =
             IllustDownload.getUrl(illust, index, Params.IMAGE_RESOLUTION_ORIGINAL)
                 ?: IllustDownload.getUrl(illust, index, Params.IMAGE_RESOLUTION_LARGE)
-                ?: return
         // 圈选松手那一刻不能把用户丢进静默等待：只认本地（已缓存 / 已下载 / 本地 URL），
         // allowNetwork = false 保证一个网络动作都不发，未命中就立刻给结果。
         viewLifecycleOwner.lifecycleScope.launch {
@@ -628,6 +628,18 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
             val file =
                 PageImageSourceResolver.resolve(ctx, illust, index, imageUrl, allowNetwork = false)
                     .awaitFile(ctx)
+                    ?: if (!isSnapshotMode) {
+                        withContext(Dispatchers.IO) {
+                            DownloadedPageIndex.currentDestination(ctx, illust, index)
+                        }?.let { uri ->
+                            val directFile =
+                                if (uri.scheme == "file") uri.path?.let(::File)?.takeIf { it.isFile } else null
+                            PageImageSource.Local(uri, directFile, PageImageSource.Origin.Downloaded)
+                                .awaitFile(ctx)
+                        }
+                    } else {
+                        null
+                    }
             if (file == null) {
                 Toaster.showShort(R.string.string_ai_image_not_ready)
                 return@launch

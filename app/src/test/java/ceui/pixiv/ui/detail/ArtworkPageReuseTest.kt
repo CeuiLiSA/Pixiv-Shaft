@@ -4,8 +4,10 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
@@ -36,8 +38,12 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 35], application = ArtworkPageReuseTest.TestApplication::class)
@@ -343,6 +349,82 @@ class ArtworkPageReuseTest {
         adapter.onBindViewHolder(fresh, 1)
         assertNull("a holder without this page's image still waits for the scan",
             fresh.baseBind.illust.getTag(R.id.tag_image_url))
+    }
+
+    @Test
+    fun `destination lookup preserves fixed height for short single-page illust and ajax-raced changeSize`() {
+        val viewFragment = ViewBackedFragment()
+        host.supportFragmentManager.beginTransaction().add(android.R.id.content, viewFragment).commitNow()
+        // 1000x800 (ratio 0.8): short enough to pad to maxHeight=1600, not wide enough to trigger panorama.
+        val singleShort = Illust(id = 2233L, type = "illust", page_count = 1, width = 1000, height = 800)
+        val adapter = object : IllustAdapter(host, viewFragment, singleShort, 1600, false) {
+            override fun scanLocalDownloads() = Unit
+        }.also { delegates += it }
+        ReflectionHelpers.setField(adapter, "initialLocalScanPending", false)
+
+        val holder = ViewHolder(RecyIllustDetailBinding.inflate(LayoutInflater.from(host)))
+        adapter.onBindViewHolder(holder, 0)
+        val pageRatio = ReflectionHelpers.getField<Map<Int, Float>>(adapter, "pageRatio")
+        assertFalse("padded single-page illust intentionally omits pageRatio", pageRatio.containsKey(0))
+        val pending = ReflectionHelpers.getField<Map<RecyIllustDetailBinding, Boolean>>(
+            adapter, "pendingDestinationChangeSizes",
+        )
+        assertEquals(false, pending[holder.baseBind])
+
+        drainLocalScanExecutor()
+        shadowOf(Looper.getMainLooper()).idle()
+        val checks = ReflectionHelpers.getField<Map<Int, Boolean>>(adapter, "destinationChecks")
+        assertEquals(true, checks[0])
+        assertNull(pending[holder.baseBind])
+        assertEquals(0f, ReflectionHelpers.getField<Float>(holder.baseBind.illust, "mHeightRatio"))
+        assertEquals(1600, holder.baseBind.illust.layoutParams.height)
+        assertEquals(View.VISIBLE, holder.baseBind.reload.visibility)
+
+        // Multi-page page 1: seedPageDimensions arriving mid-lookup must not drop pending changeSize=true.
+        val multi = work.copy(page_count = 2)
+        val multiAdapter = object : IllustAdapter(host, viewFragment, multi, 1600, false) {
+            override fun scanLocalDownloads() = Unit
+        }.also { delegates += it }
+        ReflectionHelpers.setField(multiAdapter, "initialLocalScanPending", false)
+        val multiHolder = ViewHolder(RecyIllustDetailBinding.inflate(LayoutInflater.from(host)))
+        multiAdapter.onBindViewHolder(multiHolder, 1)
+        val multiPending = ReflectionHelpers.getField<Map<RecyIllustDetailBinding, Boolean>>(
+            multiAdapter, "pendingDestinationChangeSizes",
+        )
+        assertEquals(true, multiPending[multiHolder.baseBind])
+        multiAdapter.seedPageDimensions(listOf(intArrayOf(600, 800), intArrayOf(800, 1200)))
+        assertEquals(true, multiPending[multiHolder.baseBind])
+        drainLocalScanExecutor()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(multiPending[multiHolder.baseBind])
+    }
+
+    @Test
+    fun `destination lookup callback ignores destroyed fragment view without crashing`() {
+        val adapter = delegate(illust = work.copy(page_count = 1))
+        ReflectionHelpers.setField(adapter, "initialLocalScanPending", false)
+        // `owner` has no view (owner.view == null), matching a Fragment after onDestroyView without release().
+        val holder = ViewHolder(RecyIllustDetailBinding.inflate(LayoutInflater.from(host)))
+        adapter.onBindViewHolder(holder, 0)
+        drainLocalScanExecutor()
+        shadowOf(Looper.getMainLooper()).idle()
+        val checks = ReflectionHelpers.getField<Map<Int, Boolean>>(adapter, "destinationChecks")
+        assertEquals(false, checks[0])
+    }
+
+    private fun drainLocalScanExecutor() {
+        val executor = ReflectionHelpers.getStaticField<ExecutorService>(IllustAdapter::class.java, "LOCAL_SCAN_EXECUTOR")
+        val barrier = CyclicBarrier(2)
+        val futures = List(2) { executor.submit { barrier.await(5, TimeUnit.SECONDS) } }
+        futures.forEach { it.get(5, TimeUnit.SECONDS) }
+    }
+
+    class ViewBackedFragment : Fragment() {
+        override fun onCreateView(
+            inflater: LayoutInflater,
+            container: ViewGroup?,
+            savedInstanceState: Bundle?,
+        ): View = FrameLayout(requireContext())
     }
 
     private fun delegate(pinned: Boolean = true, illust: Illust = work): IllustAdapter =
