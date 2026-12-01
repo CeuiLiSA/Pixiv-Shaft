@@ -59,19 +59,25 @@ object AutoSnapshotEngine {
      */
     class ArtworkVisit internal constructor(val illustId: Long, startedAt: Long) {
         private var accumulatedMs = 0L
+        private var effectiveMs = 0.0
+        private var weight = 1f
         private var runningSince = startedAt
         private var running = true
         private var finished = false
 
-        /** 停表但保留凭证。已结束 / 已挂起时是空操作 —— 滚动回调每帧都可能调它。 */
+        internal data class Dwell(val elapsedMs: Long, val effectiveMs: Long) {
+            val excludedFraction: Float
+                get() = if (elapsedMs == 0L) 0f else (elapsedMs - effectiveMs).toFloat() / elapsedMs
+        }
+
+        /** 停表但保留凭证。已结束 / 已挂起时是空操作。 */
         @Synchronized
         internal fun suspend(now: Long) {
             if (finished || !running) return
-            accumulatedMs += (now - runningSince).coerceAtLeast(0L)
+            accumulate(now)
             running = false
         }
 
-        /** 从此刻接着累加。从没挂起过（表一直在走）时是空操作。 */
         @Synchronized
         internal fun resume(now: Long) {
             if (finished || running) return
@@ -80,10 +86,25 @@ object AutoSnapshotEngine {
         }
 
         @Synchronized
-        internal fun finish(now: Long): Long? {
+        internal fun updateWeight(now: Long, weight: Float) {
+            if (finished || this.weight == weight) return
+            if (running) accumulate(now)
+            this.weight = weight
+        }
+
+        @Synchronized
+        internal fun finish(now: Long): Dwell? {
             if (finished) return null
+            if (running) accumulate(now)
             finished = true
-            return accumulatedMs + if (running) (now - runningSince).coerceAtLeast(0L) else 0L
+            return Dwell(accumulatedMs, effectiveMs.toLong().coerceAtMost(accumulatedMs))
+        }
+
+        private fun accumulate(now: Long) {
+            val elapsed = (now - runningSince).coerceAtLeast(0L)
+            accumulatedMs += elapsed
+            effectiveMs += elapsed.toDouble() * weight
+            runningSince = now
         }
     }
 
@@ -146,9 +167,10 @@ object AutoSnapshotEngine {
      * 凭证只消费一次，所以 onStop 之后接着走 onDestroyView 是空操作。
      */
     fun onArtworkPageLeft(visit: ArtworkVisit?, evaluate: Boolean) {
-        val dwellMs = visit?.finish(SystemClock.elapsedRealtime()) ?: return
+        val dwell = visit?.finish(SystemClock.elapsedRealtime()) ?: return
         if (!Shaft.sSettings.isAutoSnapshotOnIllustManga) return
-        if (dwellMs <= 0L) return
+        if (dwell.elapsedMs <= 0L) return
+        val dwellMs = dwell.effectiveMs
         val now = System.currentTimeMillis()
         scope.launch(behaviorDispatcher) {
             if (!Shaft.sSettings.isAutoSnapshotOnIllustManga) return@launch
@@ -156,9 +178,10 @@ object AutoSnapshotEngine {
             // 每次真离开都留一条：验收时能直接看出「结算了多少秒」和「是不是真离开」，
             // 不必靠最终那条 generated 反推。
             Timber.tag(TAG).i(
-                "auto snapshot settle, illustId=%d, dwellMs=%d, evaluate=%s",
+                "auto snapshot settle, illustId=%d, dwellMs=%d, elapsedMs=%d, evaluate=%s",
                 visit.illustId,
                 dwellMs,
+                dwell.elapsedMs,
                 evaluate,
             )
             if (!evaluate) return@launch
@@ -166,10 +189,11 @@ object AutoSnapshotEngine {
                 record = AutoSnapshotBehaviorStore.read(visit.illustId),
                 dwellMs = dwellMs,
                 now = now,
+                excludedDwellFraction = dwell.excludedFraction,
             )
             // 分项日志是这套评分唯一的验收手段：能直接看出「为什么触发 / 为什么没触发」。
             Timber.tag(TAG).i(
-                "auto snapshot score, illustId=%d, total=%d, core=%d, strongest=%s, dwell=%d, revisit=%d, coverage=%d, attention=%d, zoom=%d, dwellMs=%d",
+                "auto snapshot score, illustId=%d, total=%d, core=%d, strongest=%s, dwell=%d, revisit=%d, coverage=%d, attention=%d, zoom=%d, dwellMs=%d, loadingPenaltyFraction=%.3f",
                 visit.illustId,
                 breakdown.total,
                 breakdown.core,
@@ -180,6 +204,7 @@ object AutoSnapshotEngine {
                 breakdown.attention,
                 breakdown.zoom,
                 dwellMs,
+                dwell.excludedFraction * AutoSnapshotScoring.MAX_LOADING_PENALTY,
             )
             if (breakdown.total < AutoSnapshotScoring.SCORE_THRESHOLD) return@launch
             Timber.tag(TAG).i(
@@ -212,7 +237,7 @@ object AutoSnapshotEngine {
     /**
      * 二级大图会话结束时调用：把逐页浏览观测（每页驻留 + 是否缩放过）与本次覆盖率写进行为库。
      *
-     * **只观测，不评估、不触发** —— 与 [onArtworkPageLeft] 的启动点无关，不参与生成判定。
+     * 供下次 [onArtworkPageLeft] 评分使用，结束查看器时只记录样本。
      * 与其它入口一样，只在「插画/漫画自动生成快照」开启时采集。
      */
     fun onViewerSessionEnd(

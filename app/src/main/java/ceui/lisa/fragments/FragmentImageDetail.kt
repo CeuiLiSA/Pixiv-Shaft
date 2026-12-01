@@ -66,6 +66,15 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
+    private var snapshotImageSeen = false
+
+    /** 一旦本页出过画面，自动升级原图期间继续按可看处理。 */
+    internal fun hasSnapshotImage(): Boolean {
+        if (view == null) return false
+        if (baseBind.image.drawable != null) snapshotImageSeen = true
+        return snapshotImageSeen
+    }
+
     private var ugoiraPlayer: UgoiraPlayerView? = null
     private val gestureImage: ZoomImageView
         get() = ugoiraPlayer?.imageView ?: baseBind.image
@@ -512,6 +521,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        snapshotImageSeen = false
         // 翻远再翻回会复用 ZoomImageView，但分块解码需要跟随新建的视图生命周期。
         gestureImage.subsampling.setLifecycle(viewLifecycleOwner.lifecycle)
         // 换底图（large 占位 → 原图 / 译图）会改变 contentSize，增量模式记的绝对倍率随之失真，

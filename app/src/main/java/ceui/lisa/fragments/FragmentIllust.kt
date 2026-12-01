@@ -82,7 +82,9 @@ import ceui.pixiv.utils.combineLatest
 import ceui.pixiv.utils.toTagsBeans
 import ceui.loxia.User
 import ceui.pixiv.ui.flag.FlagDescFragment
-import ceui.pixiv.snapshot.AutoSnapshotEngine
+import ceui.pixiv.ui.detail.ArtworkAutoSnapshotTracker
+import ceui.pixiv.ui.detail.observeSnapshotFrames
+import ceui.pixiv.ui.detail.visibleIllustPageWeight
 import ceui.pixiv.snapshot.AutoSnapshotRepository
 import ceui.pixiv.snapshot.SnapshotImageSaver
 import ceui.pixiv.snapshot.SnapshotManagerFragment
@@ -122,19 +124,7 @@ import timber.log.Timber
 import ceui.pixiv.ui.navigation.TemplateRoute
 
 class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
-    private var autoSnapshotVisit: AutoSnapshotEngine.ArtworkVisit? = null
-
-    /**
-     * 本页实例是否已经计过一次「进入」：切后台回来、横滑滑回都不重复计。
-     * 过 onSaveInstanceState 带过旋屏重建 —— 否则旋几次就能凭空凑满「反复进入」阈值。
-     */
-    private var autoSnapshotEntered = false
-
-    /**
-     * 本页被横滑降级（onPause 时宿主仍 RESUMED）、还没被滑回来。这样的页视觉上已经离开，
-     * 旋屏时也要评估 —— 否则它挂起着的那段停留只结算不评估，触发就丢了。
-     */
-    private var autoSnapshotDemoted = false
+    private val autoSnapshot = ArtworkAutoSnapshotTracker()
 
     private val safeArgs by lazy { IllustArgs(requireArguments()) }
 
@@ -860,6 +850,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                     }
                     item(getString(R.string.string_0), R.drawable.ic_remove_red_eye_black_24dp) {
                         val adapter = IllustAdapter(mActivity, this@FragmentIllust, illust, recyHeight, true)
+                        adapter.setViewerIntentListener(autoSnapshot::attachViewerVisit)
                         baseBind.recyclerView.adapter = adapter
                         vm.pageDimensions.value?.let { adapter.seedPageDimensions(it) }
                     }
@@ -1375,6 +1366,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 )
             } else {
                 val adapter = IllustAdapter(mActivity, this@FragmentIllust, illust, recyHeight, false)
+                if (!isSnapshotMode) adapter.setViewerIntentListener(autoSnapshot::attachViewerVisit)
                 baseBind.recyclerView.adapter = adapter
                 if (isSnapshotMode) {
                     adapter.setSnapshotId(snapshotId)
@@ -1514,38 +1506,24 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        autoSnapshotEntered = savedInstanceState?.getBoolean(KEY_AUTO_SNAPSHOT_ENTERED, false) ?: false
+        autoSnapshot.restore(savedInstanceState)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_AUTO_SNAPSHOT_ENTERED, autoSnapshotEntered)
+        autoSnapshot.save(outState)
     }
 
     override fun onResume() {
         super.onResume()
         activeMoreMenu?.refreshToggles()
-        autoSnapshotDemoted = false
         // 大图会话已结束（退出动画播完才 finish、这里才 resume）：联动状态归零。否则
         // viewerSyncedPage 会一直 ≥ 0，让 publishViewportRect 在之后每一次排版空跑。
         viewerViewportSynced = false
         viewerSyncedPage = -1
         if (!isSnapshotMode) {
-            // 凭证还在手里说明上一次「可见」还没结算（进二级大图页 / 横滑离开再回来）：表不重开、
-            // 不重复计进入，只把停过的那一段接着算。
-            if (autoSnapshotVisit == null) {
-                val autoSnapshotIllust = ObjectPool.get<Illust>(safeArgs.illustId).value
-                autoSnapshotVisit = AutoSnapshotEngine.onArtworkPageVisible(
-                    illustId = safeArgs.illustId,
-                    type = autoSnapshotIllust?.type,
-                    pageCount = autoSnapshotIllust?.page_count ?: 0,
-                    countAsEntry = !autoSnapshotEntered,
-                )
-                autoSnapshotEntered = true
-            } else {
-                // 横滑回来：表被挂起过，从这里接着走（被半透明层盖住时它从没停过，这里是空操作）。
-                AutoSnapshotEngine.onArtworkPageResumed(autoSnapshotVisit)
-            }
+            autoSnapshot.onResume(safeArgs.illustId, ObjectPool.get<Illust>(safeArgs.illustId).value)
+            syncAutoSnapshotViewport()
             // 从二级大图页返回后，把进程内已缓存 ORIGINAL 的页直接回填，不重绑列表。
             (baseBind.recyclerView.adapter as? IllustAdapter)?.showCachedOriginalOverlays()
         }
@@ -1557,34 +1535,20 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         if (hostStillResumed) {
             activeMoreMenu?.dismiss(animated = false)
         }
-        if (!isSnapshotMode) {
-            // 宿主还 RESUMED ⇒ 是「本页被降级」（横滑到相邻作品），宿主还在、随时会滑回来：
-            // 挂起表，不结算也不评估。被自家半透明层（二级大图页及更上层）盖住、或切后台时
-            // 宿主自己先 paused，这里什么都不做：计时继续走，不结算也不评估。
-            if (autoSnapshotVisit != null && hostStillResumed) {
-                AutoSnapshotEngine.onArtworkPageSuspended(autoSnapshotVisit)
-                autoSnapshotDemoted = true
-            }
-        }
+        if (!isSnapshotMode) autoSnapshot.onPause(hostStillResumed)
         super.onPause()
     }
 
-    /**
-     * 结算并停表。凭证只消费一次，所以 onStop 之后接着来的 onDestroyView 是空操作。
-     *
-     * [evaluate] 为假用于旋屏：视觉没离开，不该触发生成，但停留确实发生了，记下来不丢。
-     */
-    private fun settleAutoSnapshot(evaluate: Boolean) {
-        val visit = autoSnapshotVisit ?: return
-        autoSnapshotVisit = null
-        AutoSnapshotEngine.onArtworkPageLeft(visit, evaluate)
+    override fun onStop() {
+        autoSnapshot.onStop(changingConfigurations = activity?.isChangingConfigurations == true)
+        super.onStop()
     }
 
-    override fun onStop() {
-        // 宿主停止 = 切后台 / 页面结束；旋屏也走这里，但不算离开，只结算不评估。
-        // 横滑走的页例外：旋屏前它就已经不在视线里了。
-        settleAutoSnapshot(evaluate = autoSnapshotDemoted || activity?.isChangingConfigurations != true)
-        super.onStop()
+    private fun syncAutoSnapshotViewport() {
+        autoSnapshot.syncViewport(isResumed, imageWeight = {
+            val list = baseBind.recyclerView
+            list.visibleIllustPageWeight(list.adapter as? IllustAdapter, list::getChildAdapterPosition)
+        }) { true }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -1604,6 +1568,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             }
             return
         }
+        view.observeSnapshotFrames(viewLifecycleOwner.lifecycle, ::syncAutoSnapshotViewport)
         val intentFilter = IntentFilter()
         val illust = ObjectPool.get<Illust>(safeArgs.illustId).value ?: return
         mReceiver = CallBackReceiver { context, intent ->
@@ -1643,8 +1608,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     }
 
     override fun onDestroyView() {
-        // 兜底：页面被销毁（pager 页回收 / 进程内导航销毁）时把还没结算的那一段交出去。
-        settleAutoSnapshot(evaluate = true)
+        autoSnapshot.onDestroyView()
         try {
             baseBind.recyclerView.adapter = null
         } catch (e: Exception) {
@@ -1678,9 +1642,6 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     }
 
     companion object {
-        /** 旋屏重建时把「已计过进入」带过去，见 autoSnapshotEntered。 */
-        private const val KEY_AUTO_SNAPSHOT_ENTERED = "auto_snapshot_entered"
-
         @JvmStatic
         fun newInstance(illustId: Long): FragmentIllust {
             return FragmentIllust().apply {

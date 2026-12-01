@@ -6,6 +6,7 @@ import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.util.Consumer;
 import androidx.recyclerview.widget.RecyclerView;
 
 import ceui.lisa.activities.ImageDetailActivity;
@@ -18,6 +19,11 @@ public abstract class AbstractIllustAdapter<VH extends RecyclerView.ViewHolder>
     protected Context mContext;
     protected int imageSize;
     protected boolean isForceOriginal;
+    private Consumer<Intent> viewerIntentListener;
+
+    public void setViewerIntentListener(@Nullable Consumer<Intent> listener) {
+        viewerIntentListener = listener;
+    }
 
     /**
      * 快照模式：非 null 表示这份 adapter 渲染的是离线快照。
@@ -84,6 +90,7 @@ public abstract class AbstractIllustAdapter<VH extends RecyclerView.ViewHolder>
             v.getLocationOnScreen(loc);
             intent.putExtra(ImageDetailActivity.EXTRA_ENTER_BOUNDS, new int[]{
                     loc[0], loc[1], loc[0] + v.getWidth(), loc[1] + v.getHeight()});
+            if (viewerIntentListener != null) viewerIntentListener.accept(intent);
             mContext.startActivity(intent);
         });
     }

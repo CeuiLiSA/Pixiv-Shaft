@@ -324,4 +324,18 @@ class AutoSnapshotScoringTest {
         val breakdown = AutoSnapshotScoring.score(r, dwellMs = 33_525L, now = now)
         assertTrue("total=${breakdown.total}", breakdown.total >= AutoSnapshotScoring.SCORE_THRESHOLD)
     }
+
+    @Test
+    fun `visible loading lightly reduces the total without changing its other terms`() {
+        val base = AutoSnapshotScoring.score(null, dwellMs = 60_000L, now = now)
+        val someWait = AutoSnapshotScoring.score(
+            null, dwellMs = 60_000L, now = now, excludedDwellFraction = 0.5f,
+        )
+        val allWait = AutoSnapshotScoring.score(
+            null, dwellMs = 60_000L, now = now, excludedDwellFraction = 1f,
+        )
+
+        assertEquals(base.copy(total = 48), someWait)
+        assertEquals(base.copy(total = 47), allWait)
+    }
 }

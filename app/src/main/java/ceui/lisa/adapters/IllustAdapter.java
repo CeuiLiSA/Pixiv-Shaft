@@ -276,6 +276,24 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         return boundBindings.get(position);
     }
 
+    /** 当前绑定在屏上能看到的画面，以及手动请求原图是否仍在等待。 */
+    public float snapshotPageWeight(@NonNull RecyIllustDetailBinding binding, int position) {
+        boolean overlayReady = binding.illustHd.getVisibility() == View.VISIBLE
+                && binding.illustHd.getDrawable() != null;
+        boolean localPage = boundLocalPageUris.containsKey(binding);
+        boolean baseReady = binding.illust.getDrawable() != null
+                && (localPage || showsPageImage(binding, position));
+        if (!overlayReady && !baseReady) return 0f;
+
+        boolean waitingForManualOriginal = isForceOriginal
+                && !Shaft.sSettings.isShowOriginalPreviewImage()
+                && !panoramaPages.contains(position)
+                && !overlayReady
+                && !localPage
+                && binding.reload.getVisibility() != View.VISIBLE;
+        return waitingForManualOriginal ? 0.5f : 1f;
+    }
+
     @Nullable
     @Override
     protected Uri entryLocalUri(int position) {
@@ -802,7 +820,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
 
     private void waitForLocalLookup(ViewHolder<RecyIllustDetailBinding> holder, int position) {
         // 换清晰度时保留仍属于本页的底图，回收后若是上一页的内容则清掉。
-        if (showsPageImage(holder, position)) return;
+        if (showsPageImage(holder.baseBind, position)) return;
         fragmentRequestManager.clear(holder.baseBind.illust);
         holder.baseBind.illust.setImageDrawable(null);
         holder.baseBind.illust.setTag(R.id.tag_image_url, null);
@@ -811,9 +829,9 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         holder.baseBind.progressLayout.donutProgress.setProgress(0);
     }
 
-    private boolean showsPageImage(ViewHolder<RecyIllustDetailBinding> holder, int position) {
-        Object shownUrl = holder.baseBind.illust.getTag(R.id.tag_image_url);
-        return shownUrl != null && holder.baseBind.illust.getDrawable() != null
+    private boolean showsPageImage(RecyIllustDetailBinding binding, int position) {
+        Object shownUrl = binding.illust.getTag(R.id.tag_image_url);
+        return shownUrl != null && binding.illust.getDrawable() != null
                 && (shownUrl.equals(IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_LARGE))
                 || shownUrl.equals(IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_ORIGINAL)));
     }
