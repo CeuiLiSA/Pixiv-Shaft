@@ -30,6 +30,7 @@ import ceui.lisa.helper.ShortcutHelper;
 import ceui.lisa.helper.ThemeHelper;
 import ceui.lisa.notification.NetWorkStateReceiver;
 import ceui.lisa.utils.Local;
+import ceui.lisa.utils.SafeToastStrategy;
 import ceui.lisa.utils.Settings;
 import ceui.lisa.viewmodel.AppLevelState;
 import ceui.pixiv.services.ServicesProvider;
@@ -568,7 +569,8 @@ public class Shaft extends Application implements ServicesProvider {
         // Toast 必须同步初始化：Common.showToast 遍布全 app，首帧路径上（未登录提示、
         // deep link 解析失败等）就可能弹，晚于它初始化就是一次没人看见的 toast。
         // 自身只有 ~2ms，不值得为它冒这个险。
-        Toaster.init(this);
+        // 用 SafeToastStrategy 兜底 Android 11+ 无前台 Activity 时 SystemToast 的 setView 崩溃。
+        Toaster.init(this, new SafeToastStrategy(this));
         int bottomOffset = BarUtils.getNavBarHeight() + (int) (48 * getResources().getDisplayMetrics().density);
         Toaster.setGravity(Gravity.BOTTOM, 0, bottomOffset);
 
