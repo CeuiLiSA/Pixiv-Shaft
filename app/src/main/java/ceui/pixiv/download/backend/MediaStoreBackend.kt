@@ -86,6 +86,13 @@ class MediaStoreBackend(
         return legacyFile(relPath).exists()
     }
 
+    override fun findExistingUri(relPath: RelativePath): Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            findUri(relPath, publishedOnly = true)
+        } else {
+            legacyFile(relPath).takeIf { it.isFile }?.let(Uri::fromFile)
+        }
+
     private enum class ProbeResult { Present, Missing, Unknown }
 
     /**
@@ -444,12 +451,13 @@ class MediaStoreBackend(
         return StorageBackend.WriteHandle(Uri.fromFile(file), stream, onFinish, onAbort)
     }
 
-    private fun findUri(relPath: RelativePath): Uri? {
+    private fun findUri(relPath: RelativePath, publishedOnly: Boolean = false): Uri? {
         val relativeDir = (listOf(collectionRoot()) + relPath.directory).joinToString("/") + "/"
         // Canonical lookup: the row we just inserted (or one written by an
         // earlier session of this app) is keyed by (DISPLAY_NAME,
         // RELATIVE_PATH). Hits in the steady state.
-        queryUri(collectionUri(), relPath.filename, relativeDir)?.let { return it }
+        val published = if (publishedOnly) " AND ${MediaStore.MediaColumns.IS_PENDING}=0" else ""
+        queryUri(collectionUri(), relPath.filename, relativeDir, published)?.let { return it }
         // Fallback: locate orphan rows whose RELATIVE_PATH doesn't match
         // our canonical form. Seen in practice when:
         //   - app was reinstalled and the existing row's owner became "no
@@ -462,13 +470,15 @@ class MediaStoreBackend(
         // OEM skins MediaStore reacts to the on-disk collision by
         // auto-renaming the *directory* — scattering files into
         // `ShaftImages (1)/`, `ShaftImages (2)/`, ... silently.
-        return queryUriByData(collectionUri(), legacyFile(relPath).absolutePath)
+        return queryUriByData(collectionUri(), legacyFile(relPath).absolutePath, published)
     }
 
-    private fun queryUri(collectionUri: Uri, displayName: String, relativeDir: String): Uri? {
+    private fun queryUri(
+        collectionUri: Uri, displayName: String, relativeDir: String, published: String,
+    ): Uri? {
         val projection = arrayOf(MediaStore.MediaColumns._ID)
         val selection =
-            "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?"
+            "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?$published"
         val args = arrayOf(displayName, relativeDir)
         context.contentResolver.query(collectionUri, projection, selection, args, null)?.use { c ->
             if (c.moveToFirst()) {
@@ -563,9 +573,9 @@ class MediaStoreBackend(
     }
 
     @Suppress("DEPRECATION")
-    private fun queryUriByData(collectionUri: Uri, absolutePath: String): Uri? {
+    private fun queryUriByData(collectionUri: Uri, absolutePath: String, published: String = ""): Uri? {
         val projection = arrayOf(MediaStore.MediaColumns._ID)
-        val selection = "${MediaStore.MediaColumns.DATA}=?"
+        val selection = "${MediaStore.MediaColumns.DATA}=?$published"
         val args = arrayOf(absolutePath)
         context.contentResolver.query(collectionUri, projection, selection, args, null)?.use { c ->
             if (c.moveToFirst()) {

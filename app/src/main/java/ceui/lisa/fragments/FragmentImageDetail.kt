@@ -30,6 +30,7 @@ import ceui.pixiv.download.DownloadedPageIndex
 import ceui.pixiv.imageloader.Disposable
 import ceui.pixiv.imageloader.ImageLoadState
 import ceui.pixiv.imageloader.ImageLoaderV3
+import ceui.pixiv.imageloader.PageImageSource
 import ceui.pixiv.imageloader.PageImageSourceResolver
 import ceui.pixiv.imageloader.awaitFile
 import ceui.pixiv.imageloader.observeState
@@ -58,6 +59,7 @@ import com.github.panpf.zoomimage.zoom.ScalesCalculator
 import com.hjq.toast.Toaster
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +93,8 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
      * [onDestroyView] 的注释）。
      */
     private var lastZoomContentSize: IntSizeCompat = IntSizeCompat.Zero
-    private var plazaLoadJob: kotlinx.coroutines.Job? = null
+    private var plazaLoadJob: Job? = null
+    private var localLookupJob: Job? = null
     private var imageDisposable: Disposable? = null
     // large 占位任务的观察句柄：原图就绪后摘掉，避免晚到的 large 回盖已显示的原图。
     private var largeDisposable: Disposable? = null
@@ -163,6 +166,8 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         }
         plazaLoadJob?.cancel()
         plazaLoadJob = null
+        localLookupJob?.cancel()
+        localLookupJob = null
         // 下次 onViewCreated 由译图观察重放重新判定,别让旧路径挡住新 view 上的译图
         shownTranslatedPath = null
         super.onDestroyView()
@@ -616,7 +621,6 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         val imageUrl =
             IllustDownload.getUrl(illust, index, Params.IMAGE_RESOLUTION_ORIGINAL)
                 ?: IllustDownload.getUrl(illust, index, Params.IMAGE_RESOLUTION_LARGE)
-                ?: return
         // 圈选松手那一刻不能把用户丢进静默等待：只认本地（已缓存 / 已下载 / 本地 URL），
         // allowNetwork = false 保证一个网络动作都不发，未命中就立刻给结果。
         viewLifecycleOwner.lifecycleScope.launch {
@@ -624,6 +628,18 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
             val file =
                 PageImageSourceResolver.resolve(ctx, illust, index, imageUrl, allowNetwork = false)
                     .awaitFile(ctx)
+                    ?: if (!isSnapshotMode) {
+                        withContext(Dispatchers.IO) {
+                            DownloadedPageIndex.currentDestination(ctx, illust, index)
+                        }?.let { uri ->
+                            val directFile =
+                                if (uri.scheme == "file") uri.path?.let(::File)?.takeIf { it.isFile } else null
+                            PageImageSource.Local(uri, directFile, PageImageSource.Origin.Downloaded)
+                                .awaitFile(ctx)
+                        }
+                    } else {
+                        null
+                    }
             if (file == null) {
                 Toaster.showShort(R.string.string_ai_image_not_ready)
                 return@launch
@@ -645,23 +661,15 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     }
 
     /**
-     * 二级看图页的取图分流。**有意不走 [PageImageSourceResolver]** —— 这里的三段式与那套四规则等价，
-     * 而重写它要动 zoomimage 的 transform 状态、large→原图竞态（[originalShown] / [largeDisposable]）
-     * 与观察者生命周期，收益只是少两个守卫，不划算。逐条对应关系（改这里前请先核对还成立）：
-     *
-     * - 第 1 段 `content://` 特判 ＝ 规则 1
-     * - `shaftsnap://` 前置分流 ＝ 规则 1；通过 resolver 解析真实 File 交给 Sketch。
-     *   `isSnapshotMode` 继续防止下载记录顶掉存档。
-     * - `peekFile(imageUrl) == null` 前置 ＝ 规则 2。原图已在任务表里就跳过查库走同步快路径，零 DB 开销。
-     * - 协程里的 `DownloadedPageIndex.page()` ＝ 规则 3
-     * - 兜底 `loadFromNetwork` ＝ 规则 4
-     *
-     * 所以这四种情况都不会出现「本地已有却单飞网络请求」。**前提**是上面的等价关系不被改坏 ——
-     * 一旦给 `isSnapshotMode` 加了别的语义、或 url 模式开始出现 Glide 认不出的本地路径形态，
-     * 就得回头把这段换成 `resolve()`。
+     * 快照和显式本地 URI 直接交给 Sketch。普通作品先用入口传来的下载文件，
+     * 再由 [DownloadedPageIndex.pageForDisplay] 查询记录和当前下载位置。
+     * 未找到下载文件时由原图任务复用缓存或下载，缓存命中时无需启动 large 占位。
      */
     private fun loadImage() {
         baseBind.emptyFrame.visibility = View.GONE
+        localLookupJob?.cancel()
+        imageDisposable?.dispose()
+        imageDisposable = null
         // 重新加载（重试 / onViewCreated 再进）时复位「large 占位 → 原图」竞态状态。
         originalShown = false
         largeDisposable?.dispose()
@@ -690,10 +698,8 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         val shortUrl = imageUrl?.substringAfterLast('/') ?: "null"
         Timber.d("[ImageDetail] loadImage index=$index, isUrlMode=$isUrlMode, url=$shortUrl")
 
-        if (imageUrl.isNullOrEmpty()) return
-
         // 快照 URL 先解析为本地 File：Sketch 不认识 shaftsnap://，原图任务也只接受 HTTP(S)。
-        if (imageUrl.startsWith(SNAPSHOT_LOCAL_URL_PREFIX)) {
+        if (imageUrl?.startsWith(SNAPSHOT_LOCAL_URL_PREFIX) == true) {
             val source = PageImageSourceResolver.resolveCheap(imageUrl) ?: return
             originalShown = true
             baseBind.progressCircular.visibility = View.GONE
@@ -703,7 +709,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
 
         // content:// / file:// URI（下载完成页的 SAF 路径、本地漫画 OCR 翻译选图）直接用 Sketch 加载，
         // 不走 TaskPool/Glide，因为 Glide 没有 SAF URI 的访问权限。
-        if (imageUrl.startsWith("content://") || imageUrl.startsWith("file://")) {
+        if (imageUrl != null && (imageUrl.startsWith("content://") || imageUrl.startsWith("file://"))) {
             originalShown = true
             baseBind.progressCircular.visibility = View.GONE
             if (shownTranslatedPath == null) {
@@ -730,42 +736,26 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
             return
         }
 
-        // 这一页原图若已下载到本地，直读本地文件秒展示，跳过 TaskPool 重新下原图。
-        // 判定统一走 DownloadedPageIndex —— 与一级详情页 B 的批量扫描是**同一份规则**，
-        // 不再各写一遍两段式。命中即用 Sketch 直读。
-        // 修复用户反馈：多 P 未展开时点下载已下好原图，进二级详情大图却仍走进度条重新下原图。
-        //
-        // 仅当原图还没在查看器缓存里时才查库：正常浏览(原图已在 TaskPool 缓存)直接走原同步
-        // 快路径，零 DB 开销、即时显示；真正要修的「下载过但查看器没缓存」才值得多查一次库。
         val illust = mIllust
-        if (
-            !isSnapshotMode &&
-                !isUrlMode &&
-                illust != null &&
-                !illust.isGif() &&
-                ImageLoaderV3.peekFile(imageUrl) == null
-        ) {
-            // 原图尚未就绪（典型：一级详情页 B「展示原图」关，只显了 large）。原图已在缓存
-            // （peekFile 命中，通常是「展示原图」开时 B 已下好）则不进本分支，直接秒显原图，无需占位。
-            //
-            // 先查下载库、落空才铺 large 占位：占位的 large 只有 B 真显示过的页才在 Glide 磁盘缓存里，
-            // 多 P 折叠着的后几页从没显示过，先铺占位就等于给一张本地已下好的页单飞一次网络请求。
-            // 一次查库是毫秒级，本地命中直接显原图，用不着占位。
-            viewLifecycleOwner.lifecycleScope.launch {
-                val localUri = DownloadedPageIndex.page(requireContext(), illust, index)
+        if (!isSnapshotMode && illust != null) {
+            // 先找下载文件和原图缓存，落空才启动占位图和原图请求。
+            localLookupJob = viewLifecycleOwner.lifecycleScope.launch {
+                val localUri = DownloadedPageIndex.pageForDisplay(requireContext(), illust, index)
+                if (shownTranslatedPath != null) return@launch
                 if (localUri != null) {
                     Timber.d("[ImageDetail] local download HIT index=$index uri=$localUri")
                     loadFromLocal(localUri, imageUrl, isUrlMode)
-                } else {
-                    // 用 B 已加载的 large 秒铺底，原图并行下好再盖上 —— 避免大图页只剩一个转圈的空白等待。
-                    showLargePlaceholder(illust, imageUrl)
+                } else if (!imageUrl.isNullOrEmpty()) {
+                    if (ImageLoaderV3.peekFile(imageUrl, isOriginal = true) == null) {
+                        showLargePlaceholder(illust, imageUrl)
+                    }
                     loadFromNetwork(imageUrl, isUrlMode)
                 }
             }
             return
         }
 
-        loadFromNetwork(imageUrl, isUrlMode)
+        if (!imageUrl.isNullOrEmpty()) loadFromNetwork(imageUrl, isUrlMode)
     }
 
     /**
@@ -800,8 +790,15 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
      * 直接 Sketch 读已下载的本地文件（content:// 或 file://），不走 TaskPool 网络下载。 读失败（文件被移动/删除/无权限）就回退网络路径重新下，行为与
      * IllustAdapter 一致。
      */
-    private fun loadFromLocal(localUri: Uri, imageUrl: String, isUrlMode: Boolean, isRetry: Boolean = false) {
+    private fun loadFromLocal(localUri: Uri, imageUrl: String?, isUrlMode: Boolean, isRetry: Boolean = false) {
         val owner = viewLifecycleOwner
+        fun fallback() {
+            if (imageUrl.isNullOrEmpty()) {
+                baseBind.emptyFrame.visibility = View.VISIBLE
+            } else {
+                loadFromNetwork(imageUrl, isUrlMode)
+            }
+        }
         // 本地已有原图，直读即最终图 —— 摘掉 large 占位观察，别让晚到的 large 回盖已显示的原图。
         originalShown = true
         largeDisposable?.dispose()
@@ -829,11 +826,11 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                                 loadFromLocal(localUri, imageUrl, isUrlMode, isRetry = true)
                             } else {
                                 Timber.w("[ImageDetail] local file ECC unrepairable, fall back to network")
-                                loadFromNetwork(imageUrl, isUrlMode)
+                                fallback()
                             }
                         } else {
                             Timber.w("[ImageDetail] local file load failed after ECC retry, fall back to network")
-                            loadFromNetwork(imageUrl, isUrlMode)
+                            fallback()
                         }
                     }
                 }

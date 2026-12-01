@@ -20,18 +20,22 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import ceui.lisa.R
 import ceui.lisa.activities.ImageDetailActivity
 import ceui.lisa.activities.Shaft
+import ceui.lisa.download.IllustDownload
 import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUtil
-import ceui.pixiv.api.model.Illust
-import ceui.pixiv.ui.upscale.IllustAiStore
 import ceui.lisa.view.SeamlessCircularProgressIndicator
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.DownloadedPageIndex
+import ceui.pixiv.imageloader.ImageLoaderV3
 import ceui.pixiv.ui.common.resolveIllustThumbnailUrl
+import ceui.pixiv.ui.upscale.IllustAiStore
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -46,6 +50,8 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.request.target.CustomViewTarget
 import com.bumptech.glide.request.transition.Transition
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -466,9 +472,20 @@ internal class ArtworkTabletStage(
         private val count: Int,
     ) : RecyclerView.Adapter<PageAdapter.Holder>() {
 
-        inner class Holder(val frame: RatioFitFrame, val image: ImageView, val layers: FrameLayout) : RecyclerView.ViewHolder(frame)
+        private val requests = lazy(LazyThreadSafetyMode.NONE) { Glide.with(fragment) }
+
+        inner class Holder(val frame: RatioFitFrame, val image: ImageView, val layers: FrameLayout) : RecyclerView.ViewHolder(frame) {
+            var localLookup: Job? = null
+        }
 
         override fun getItemCount(): Int = count
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.localLookup?.cancel()
+            holder.localLookup = null
+            if (requests.isInitialized()) requests.value.clear(holder.image)
+            super.onViewRecycled(holder)
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val image = ImageView(ctx).apply {
@@ -511,10 +528,18 @@ internal class ArtworkTabletStage(
             } else {
                 illust.meta_pages?.getOrNull(pageIndex)?.image_urls?.medium?.let(GlideUtil::getUrl)
             }
-            Glide.with(fragment)
-                .load(pageUrl(illust, pageIndex))
-                .thumbnail(Glide.with(fragment).load(thumbnail))
-                .into(object : CustomViewTarget<ImageView, Drawable>(holder.image) {
+            holder.localLookup?.cancel()
+            holder.localLookup = fragment.viewLifecycleOwner.lifecycleScope.launch {
+                val downloaded = DownloadedPageIndex.pageForDisplay(ctx, illust, pageIndex)
+                val cached = IllustDownload.getUrl(illust, pageIndex)?.let {
+                    ImageLoaderV3.peekFile(it, isOriginal = true)
+                }
+                val requestManager = requests.value
+                val fallback = requestManager.load(pageUrl(illust, pageIndex))
+                    .thumbnail(requestManager.load(thumbnail))
+                val cachedOrFallback = cached?.let { requestManager.load(it).error(fallback) } ?: fallback
+                val request = downloaded?.let { requestManager.load(it).error(cachedOrFallback) } ?: cachedOrFallback
+                request.into(object : CustomViewTarget<ImageView, Drawable>(holder.image) {
                     override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
                         // 首页的宽高 bean 里就有，别让（可能是方形的）缩略图改比例；其余页按图到手的真实比例
                         val w = resource.intrinsicWidth
@@ -534,6 +559,7 @@ internal class ArtworkTabletStage(
                         holder.image.setImageDrawable(placeholder)
                     }
                 })
+            }
             bindAiOverlayAndPills(holder, position)
         }
 
