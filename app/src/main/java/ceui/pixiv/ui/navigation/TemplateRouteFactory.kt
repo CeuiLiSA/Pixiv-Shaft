@@ -85,6 +85,9 @@ import ceui.pixiv.ui.novel.local.LocalLibraryFragment
 import ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment
 import ceui.pixiv.ui.pinned.PinnedTabsFragment
 import ceui.pixiv.ui.prime.CorpusTagDetailFragment
+import ceui.pixiv.ui.prime.CorpusTopicAuthorsFragment
+import ceui.pixiv.ui.prime.CorpusTopicNavigation
+import ceui.pixiv.ui.prime.CorpusTopicUpdatesFragment
 import ceui.pixiv.ui.prime.CorpusTagsFragment
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment
 import ceui.pixiv.ui.prime.PrimeTagsFragment
@@ -425,6 +428,10 @@ object TemplateRouteFactory {
                 CorpusTagDetailFragment.newInstance(
                     intent.requireString(CorpusTagsFragment.ARG_TAG),
                 )
+            TemplateRoute.CORPUS_TOPIC_AUTHORS ->
+                CorpusTopicAuthorsFragment.newInstance(intent.requireString(CorpusTagsFragment.ARG_TAG))
+            TemplateRoute.CORPUS_TOPIC_UPDATES ->
+                CorpusTopicUpdatesFragment.newInstance(intent.getStringArrayListExtra(CorpusTopicNavigation.TAGS) ?: arrayListOf())
             // 已注册或首次在线访问 → 进入本地库，边回填边浏览；全量完成后再开放筛选。
             // 带 Params.FLAG 的 intent 是本地库自己的「原始收藏列表」入口发来的，必须原样给老页面，
             // 否则用户从库里点进去会被立刻重定向回来，两个页面互相踢皮球。

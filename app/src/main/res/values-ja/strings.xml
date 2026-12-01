@@ -1182,6 +1182,10 @@
     <string name="pinned_user_added">「%1$s」をピン留めしました</string>
     <string name="unpin_user_confirm_message">「%1$s」のピン留めを解除しますか？</string>
     <string name="unpin_user_success">ピン留めを解除しました</string>
+    <string name="corpus_topic_authors">タグの作者</string>
+    <string name="corpus_topic_updates">タグの新着ピックアップ</string>
+    <string name="corpus_topic_updates_partial">一部のタグの結果がまだありません。更新して再試行してください。</string>
+    <string name="corpus_topic_updates_empty">このタグの新着ピックアップはありません</string>
     <string name="pinned_content">ピン留めした項目</string>
     <string name="clear_pinned_users_msg">ピン留めした作者をすべて解除します。</string>
     <string name="pinned_users_cleared">作者のピン留めをすべて解除しました</string>

@@ -154,6 +154,15 @@ interface PixshaftApi {
     @GET("v1/corpus/stats")
     suspend fun corpusStats(): CorpusStats
 
+    @GET("v1/corpus/topic-authors")
+    suspend fun corpusTopicAuthors(
+        @Query("tag") tag: String,
+        @Query("r18") r18: Int,
+    ): CorpusTopicAuthors
+
+    @POST("v1/corpus/topic-updates")
+    suspend fun corpusTopicUpdates(@Body body: CorpusTopicUpdatesQuery): CorpusTopicUpdates
+
     // ── account backup / Nana7mi ──
     // All account calls are signed with X-Shaft-Sign by the OkHttp interceptor in
     // ClientManager (the `/v1/account/` path match). Server: src/account.js.
@@ -514,6 +523,20 @@ data class CorpusStats(
     val novels: Int = 0,
     val artists: Int = 0,
     val tags: Int = 0,
+)
+
+data class CorpusTopicAuthors(
+    val authors: List<ceui.pixiv.api.model.UserPreview> = emptyList(),
+    val pending: Boolean = false,
+    val incomplete: Boolean = false,
+)
+
+data class CorpusTopicUpdatesQuery(val tags: List<String>, val r18: Int)
+
+data class CorpusTopicUpdates(
+    val illusts: List<Illust> = emptyList(),
+    val pending: Boolean = false,
+    val incomplete: Boolean = false,
 )
 
 data class PrimeTagIllustPage(

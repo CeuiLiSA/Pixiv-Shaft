@@ -1191,6 +1191,10 @@
     <string name="pinned_user_added">Автор \u00ab%1$s\u00bb закреплён</string>
     <string name="unpin_user_confirm_message">Открепить автора \u00ab%1$s\u00bb?</string>
     <string name="unpin_user_success">Автор откреплён</string>
+    <string name="corpus_topic_authors">Авторы по теме</string>
+    <string name="corpus_topic_updates">Новинки по тегам</string>
+    <string name="corpus_topic_updates_partial">Для некоторых тегов пока нет результатов. Обновите список.</string>
+    <string name="corpus_topic_updates_empty">Для этих тегов пока нет новых работ в подборке</string>
     <string name="pinned_content">Мои закреплённые</string>
     <string name="clear_pinned_users_msg">Все авторы будут откреплены.</string>
     <string name="pinned_users_cleared">Все авторы откреплены</string>

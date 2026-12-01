@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.prime
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
 import androidx.core.os.bundleOf
 import ceui.lisa.R
@@ -79,7 +80,15 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
-        binding.toolbarTitle.text = requireArguments().getString(CorpusTagsFragment.ARG_TAG)
+        val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
+        binding.toolbarTitle.text = tag
+        binding.toolbar.menu.add(R.string.corpus_topic_authors).apply {
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+            setOnMenuItemClickListener {
+                CorpusTopicNavigation.openAuthors(requireContext(), tag)
+                true
+            }
+        }
     }
 
     companion object {

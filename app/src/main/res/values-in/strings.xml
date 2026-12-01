@@ -1190,6 +1190,10 @@
     <string name="pinned_user_added">«%1$s» disematkan</string>
     <string name="unpin_user_confirm_message">Lepas sematan pembuat «%1$s»?</string>
     <string name="unpin_user_success">Sematan dilepas</string>
+    <string name="corpus_topic_authors">Kreator topik</string>
+    <string name="corpus_topic_updates">Sorotan tag</string>
+    <string name="corpus_topic_updates_partial">Hasil beberapa tag belum tersedia. Muat ulang untuk mencoba lagi.</string>
+    <string name="corpus_topic_updates_empty">Belum ada sorotan terbaru untuk tag ini</string>
     <string name="pinned_content">Konten yang saya sematkan</string>
     <string name="clear_pinned_users_msg">Ini akan melepas semua pembuat tersemat</string>
     <string name="pinned_users_cleared">Semua pembuat tersemat dilepas</string>

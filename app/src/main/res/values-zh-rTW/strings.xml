@@ -1183,6 +1183,10 @@
     <string name="pinned_user_added">已釘選「%1$s」</string>
     <string name="unpin_user_confirm_message">確定取消釘選作者「%1$s」嗎？</string>
     <string name="unpin_user_success">已取消釘選</string>
+    <string name="corpus_topic_authors">題材作者</string>
+    <string name="corpus_topic_updates">精選更新</string>
+    <string name="corpus_topic_updates_partial">部分標籤暫未傳回結果，重新整理再試。</string>
+    <string name="corpus_topic_updates_empty">這些標籤近期暫無精選作品</string>
     <string name="pinned_content">我釘選的內容</string>
     <string name="clear_pinned_users_msg">這將會取消所有釘選作者</string>
     <string name="pinned_users_cleared">已取消所有釘選作者</string>

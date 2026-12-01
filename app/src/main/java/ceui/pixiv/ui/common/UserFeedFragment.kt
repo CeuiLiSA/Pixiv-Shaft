@@ -26,6 +26,7 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedRenderer
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -69,6 +70,7 @@ private val PAYLOAD_USER_FOLLOW = Any()
 abstract class UserFeedFragment(
     @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
     private val fadePreviewImagesOnLoad: Boolean = false,
+    private val requireKnownFollowState: Boolean = false,
 ) : FeedFragment(contentLayoutId) {
 
     /**
@@ -147,7 +149,7 @@ abstract class UserFeedFragment(
         bindPayloads = { cell, payloads ->
             if (payloads.all { it === PAYLOAD_USER_FOLLOW }) {
                 val user = cell.item.user
-                renderFollow(cell.binding, user?.id ?: 0L, user?.is_followed == true)
+                renderFollow(cell.binding, user?.id ?: 0L, user?.is_followed)
                 true
             } else {
                 false
@@ -192,12 +194,17 @@ abstract class UserFeedFragment(
         if (b.userAccount.isVisible) b.userAccount.text = "@$account" // 同画师主页 / 作品页作者栏
         userGlide.load(GlideUtil.getUrl(user?.profile_image_urls?.medium))
             .error(R.drawable.no_profile).into(b.userHead)
-        renderFollow(b, user?.id ?: 0L, user?.is_followed == true)
+        renderFollow(b, user?.id ?: 0L, user?.is_followed)
     }
 
     /** 关注胶囊（与小说详情作者行共用，见 [renderFollowPill]）。 */
-    private fun renderFollow(b: RecyUserPreviewBinding, userId: Long, followed: Boolean) {
-        b.postLikeUser.renderFollowPill(palette, userId, followed)
+    private fun rendersProfileLink(followed: Boolean?): Boolean =
+        requireKnownFollowState && (followed == null || !SessionManager.isLoggedIn)
+
+    private fun renderFollow(b: RecyUserPreviewBinding, userId: Long, followed: Boolean?) {
+        val profileLink = rendersProfileLink(followed)
+        b.postLikeUser.renderFollowPill(palette, userId, followed == true && !profileLink)
+        if (profileLink) b.postLikeUser.setText(R.string.user_main_page)
     }
 
     /** 屏幕上这位用户的卡（若在）按 VM 当前关注态重画胶囊；只改了可见性时用。 */
@@ -208,7 +215,7 @@ abstract class UserFeedFragment(
             val b = cell.binding as? RecyUserPreviewBinding ?: continue
             val item = cell.itemOrNull as? UserFeedItem ?: continue
             if (item.user?.id != userId) continue
-            val followed = (currentUserItem(userId) ?: item).user?.is_followed == true
+            val followed = (currentUserItem(userId) ?: item).user?.is_followed
             renderFollow(b, userId, followed)
         }
     }
@@ -226,6 +233,10 @@ abstract class UserFeedFragment(
         val tapped = cell.itemOrNull?.user ?: return
         val userId = tapped.id
         val user = currentUserItem(userId)?.user ?: tapped
+        if (rendersProfileLink(user.is_followed)) {
+            openUserActivity(userId)
+            return
+        }
         val target = user.is_followed != true
         playToggleHaptic(cell.binding.postLikeUser, target)
         applyFollow(userId, target)
@@ -247,6 +258,10 @@ abstract class UserFeedFragment(
     private fun privateFollow(cell: FeedCell<UserFeedItem, RecyUserPreviewBinding>) {
         val user = cell.itemOrNull?.user ?: return
         val userId = user.id
+        if (rendersProfileLink((currentUserItem(userId)?.user ?: user).is_followed)) {
+            openUserActivity(userId)
+            return
+        }
         // 长按恒为「私密关注」（目标态固定 true），所以不必像 toggleFollow 那样回 VM 读当前态；
         // 失败回滚同 toggleFollow，由队列的 LIKED_USER 广播完成。
         applyFollow(userId, true)

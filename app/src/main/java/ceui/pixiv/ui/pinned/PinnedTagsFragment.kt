@@ -22,6 +22,7 @@ import ceui.lisa.databinding.CellItemPinnedTagBinding
 import ceui.lisa.databinding.FragmentPinnedTabListBinding
 import ceui.lisa.utils.Common
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.prime.CorpusTopicNavigation
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -106,6 +107,10 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
         if (!item.isCombo && translated != null) {
             labels += ctx.getString(R.string.v3_tag_menu_copy_translation)
             actions += { Common.copy(ctx, translated) }
+        }
+        item.terms.singleOrNull()?.takeIf { it.length <= 128 }?.let { tag ->
+            labels += ctx.getString(R.string.corpus_topic_updates)
+            actions += { CorpusTopicNavigation.openUpdates(ctx, listOf(tag)) }
         }
         labels += ctx.getString(R.string.string_443)
         actions += { onClickDeletePinnedTag(item) }

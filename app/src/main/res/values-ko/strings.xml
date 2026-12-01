@@ -1182,6 +1182,10 @@
     <string name="pinned_user_added">「%1$s」을(를) 고정했습니다</string>
     <string name="unpin_user_confirm_message">「%1$s」의 고정을 해제하시겠습니까?</string>
     <string name="unpin_user_success">고정이 해제되었습니다</string>
+    <string name="corpus_topic_authors">태그의 작가</string>
+    <string name="corpus_topic_updates">태그 추천 신작</string>
+    <string name="corpus_topic_updates_partial">일부 태그 결과가 아직 없습니다. 새로고침하여 다시 시도하세요.</string>
+    <string name="corpus_topic_updates_empty">이 태그의 최근 추천 작품이 없습니다</string>
     <string name="pinned_content">내가 고정한 항목</string>
     <string name="clear_pinned_users_msg">고정한 작가를 모두 해제합니다.</string>
     <string name="pinned_users_cleared">모든 작가의 고정을 해제했습니다</string>

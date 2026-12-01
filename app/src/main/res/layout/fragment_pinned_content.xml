@@ -128,6 +128,23 @@
             </LinearLayout>
         </FrameLayout>
 
+        <TextView
+            android:id="@+id/topic_updates"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginHorizontal="16dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="8dp"
+            android:text="@string/corpus_topic_updates"
+            android:textSize="14sp"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
         <androidx.viewpager2.widget.ViewPager2
             android:id="@+id/view_pager"
             android:layout_width="match_parent"
