@@ -211,10 +211,10 @@ class DownloadManagerV3Fragment : Fragment() {
                 // 补成下载记录。全程只读所选目录、不改不删文件,写库也只增不覆盖。
                 R.id.action_more -> {
                     val anchor = toolbar.findViewById<View>(R.id.action_more) ?: toolbar
-                    val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+                    val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
                     WitLiquidGlassMenu.show(anchor) {
                         borderless = true
-                        startPlatterColor = primary
+                        startPlatterColor = barBg
                         anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
                         item(getString(R.string.dlmgr_import_title)) {
                             importFlow.start { intent -> launchImportPicker(intent) }

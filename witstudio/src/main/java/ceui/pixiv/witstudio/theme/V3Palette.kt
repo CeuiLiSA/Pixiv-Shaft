@@ -38,27 +38,34 @@ public class V3Palette @JvmOverloads public constructor(
 ) {
 
     // ── derived alphas ──────────────────────────────────────────────
+    // 当 primary 本身接近纯白（如自定义 #FFFFFF 或白色预设直传）且处于浅色模式时，
+    // 直接对 primary 取 8%–35% alpha 叠在 #FAFAFA 页面底上会完全隐形；此时把透明底/描边的
+    // 基色压到柔和石墨灰，深色模式及现有十档彩色主题（最高亮度盛夏黄 0.785 < 0.85）保持原值。
+    private val isNearWhitePrimary: Boolean = ColorUtils.calculateLuminance(primary) > 0.85
+
+    @ColorInt private val surfaceTintBase: Int =
+        if (!isDark && isNearWhitePrimary) ensureDarkEnough(primary, 0.35f) else primary
 
     /** 8 % — tag locked background tint */
-    @ColorInt public val alpha08: Int = withAlpha(primary, 0.08f)
+    @ColorInt public val alpha08: Int = withAlpha(surfaceTintBase, 0.08f)
 
     /** 10 % — very subtle tint (tag count badge, shimmer) */
-    @ColorInt public val alpha10: Int = withAlpha(primary, 0.10f)
+    @ColorInt public val alpha10: Int = withAlpha(surfaceTintBase, 0.10f)
 
     /** 15 % — tag locked border, slight surfaces */
-    @ColorInt public val alpha15: Int = withAlpha(primary, 0.15f)
+    @ColorInt public val alpha15: Int = withAlpha(surfaceTintBase, 0.15f)
 
     /** 20 % — secondary button / chip fill */
-    @ColorInt public val alpha20: Int = withAlpha(primary, 0.20f)
+    @ColorInt public val alpha20: Int = withAlpha(surfaceTintBase, 0.20f)
 
     /** 30 % — secondary button stroke */
-    @ColorInt public val alpha30: Int = withAlpha(primary, 0.30f)
+    @ColorInt public val alpha30: Int = withAlpha(surfaceTintBase, 0.30f)
 
     /** 50 % — accent line, medium emphasis */
-    @ColorInt public val alpha50: Int = withAlpha(primary, 0.50f)
+    @ColorInt public val alpha50: Int = withAlpha(surfaceTintBase, 0.50f)
 
     /** 60 % — artist banner overlay */
-    @ColorInt public val alpha60: Int = withAlpha(primary, 0.60f)
+    @ColorInt public val alpha60: Int = withAlpha(surfaceTintBase, 0.60f)
 
     // ── 卡片底 ──────────────────────────────────────────────────────
     // 声明位置刻意排在文字色**之前**：Kotlin 属性按书写顺序初始化，textAccent 要拿
@@ -104,7 +111,7 @@ public class V3Palette @JvmOverloads public constructor(
 
     /** 标签原文按选中态的 20% 染色底校正；仅限制 HSL 亮度会让浅色黄/绿标签难以阅读。 */
     @ColorInt public val textTag: Int = tagTextColor(
-        if (isDark) ensureLightEnough(primary, 0.70f) else ensureDarkEnough(primary, 0.38f),
+        if (isDark) darkTagSeed(primary) else ensureDarkEnough(primary, 0.38f),
     )
 
     /** 译文可独立选色，仍须按当前主题的标签底色校验，而非译文色自己的背景。 */
@@ -125,7 +132,7 @@ public class V3Palette @JvmOverloads public constructor(
      * 取 0 档的值，因此与开启增强之前**逐位相同**：增强前后这些元素纹丝不动。
      */
     @ColorInt public val textTagAux: Int = tagAuxTextColor(
-        if (isDark) ensureLightEnough(primary, 0.70f) else ensureDarkEnough(primary, 0.38f),
+        if (isDark) darkTagSeed(primary) else ensureDarkEnough(primary, 0.38f),
     )
 
     /** [tagTextColor] 的未增强版本，给胶囊内的非原文元素用。 */
@@ -169,6 +176,9 @@ public class V3Palette @JvmOverloads public constructor(
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
             setColor(primary)
+            if (!isDark && isNearWhitePrimary) {
+                setStroke(1, alpha30)
+            }
         }
 
     /** Semi-transparent pill with stroke — unfollow / secondary button */
@@ -224,7 +234,7 @@ public class V3Palette @JvmOverloads public constructor(
     public fun artistBannerBg(): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.BL_TR,
-            intArrayOf(alpha60, withAlpha(hueShift(primary, 30f), 0.50f))
+            intArrayOf(alpha60, withAlpha(hueShift(surfaceTintBase, 30f), 0.50f))
         )
 
     /** Series strip gradient background */
@@ -232,8 +242,8 @@ public class V3Palette @JvmOverloads public constructor(
         GradientDrawable(
             GradientDrawable.Orientation.BL_TR,
             intArrayOf(
-                withAlpha(primary, 0.35f),
-                withAlpha(hueShift(primary, 25f), 0.30f)
+                withAlpha(surfaceTintBase, 0.35f),
+                withAlpha(hueShift(surfaceTintBase, 25f), 0.30f)
             )
         ).apply {
             cornerRadius = radiusPx
@@ -370,6 +380,22 @@ public class V3Palette @JvmOverloads public constructor(
             val hsl = FloatArray(3)
             ColorUtils.colorToHSL(color, hsl)
             if (hsl[2] < minL) hsl[2] = minL
+            return ColorUtils.HSLToColor(hsl)
+        }
+
+        /**
+         * 深色模式标签原文起跳点：常规主题下限 L=0.70（与既有十档逐位相同），近纯白（L>0.84）
+         * 收在柔和银白 L=0.82，既避免刺眼纯白，也为「标签原文亮暗度」滑条保留向纯白提亮的空间。
+         */
+        @ColorInt
+        private fun darkTagSeed(@ColorInt color: Int): Int {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(color, hsl)
+            hsl[2] = when {
+                hsl[2] > 0.84f -> 0.82f
+                hsl[2] < 0.70f -> 0.70f
+                else -> hsl[2]
+            }
             return ColorUtils.HSLToColor(hsl)
         }
 

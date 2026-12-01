@@ -305,13 +305,33 @@
     <color name="m3_settings_icon_circle">#ECEAF6</color>
 
     <!--
-      自定义主题色（issue #1014）的两个「占位」色资源：AppTheme.Custom 的 colorPrimary /
-      colorPrimaryDark 指向它们，运行时由 ceui.pixiv.ui.settings.CustomThemeColor 用
-      ResourcesLoader 覆盖成用户选的色值。这里写的字面量只在覆盖失败时兜底，所以取 0 号预设
-      （诗音紫）—— 与 updateTheme 的 default 分支同一个颜色，看起来就是「没设过自定义色」。
+      内置白色主题「初雪白」（AppTheme.Index10，issue #1413）—— 日间值（夜间见 values-night/colors.xml）。
+      日间：纯瓷白顶栏 (#FFFFFF) 配深墨前景 (#1A1A2E)；交互强调色取冷调瓷墨灰 (#4A4F5A)，
+      压在纯白/浅灰页面底上对比度 8.1:1（WCAG AAA），压在实色按钮/开关上配白字同为 8.1:1，
+      同时 V3Palette 派生出的卡片底 (#F5F5F6) 与标签胶囊 (#ECECEE) 保持纯净瓷白无色偏。
+    -->
+    <color name="white_theme_accent">#4A4F5A</color>
+    <color name="white_theme_accent_dark">#353942</color>
+    <color name="white_theme_toolbar_bg">#FFFFFF</color>
+    <color name="white_theme_on_toolbar">#1A1A2E</color>
+    <color name="white_theme_on_toolbar_muted">#A81A1A2E</color>
+    <color name="white_theme_toolbar_segment_track">#121A1A2E</color>
+    <color name="white_theme_toolbar_segment_pill_stroke">#141A1A2E</color>
+    <color name="white_theme_toolbar_search_bg">#F2F3F6</color>
+    <color name="white_theme_toolbar_search_stroke">#141A1A2E</color>
+
+    <!--
+      自定义主题色（issue #1014）的「占位」色资源：AppTheme.Custom 指向它们，运行时由
+      ceui.pixiv.ui.settings.CustomThemeColor 用 ResourcesLoader 覆盖。主色默认取 0 号预设
+      （矢尹紫），顶栏前景等默认取暗底配白字；当用户选出高亮度自定义色（如 #FFFFFF）时一并覆写为深墨前景。
       别把它们改成引用或加进任何 values-night：ResourcesLoader 只换这一条 entry。
     -->
     <color name="custom_theme_primary">#686bdd</color>
     <color name="custom_theme_primary_dark">#4749a0</color>
+    <color name="custom_theme_on_toolbar">#FFFFFF</color>
+    <color name="custom_theme_on_toolbar_muted">#ECEFF1</color>
+    <color name="custom_theme_toolbar_segment_track">#33FFFFFF</color>
+    <color name="custom_theme_toolbar_segment_pill_stroke">#00000000</color>
+    <color name="custom_theme_toolbar_search_stroke">#00000000</color>
 </resources>
 

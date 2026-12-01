@@ -35,6 +35,7 @@ object AppThemeStyle {
                 7 -> R.style.AppTheme_Index7
                 8 -> R.style.AppTheme_Index8
                 9 -> R.style.AppTheme_Index9
+                10 -> R.style.AppTheme_Index10
                 else -> R.style.AppTheme_Default
             },
         )

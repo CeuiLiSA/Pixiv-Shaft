@@ -9,7 +9,6 @@ import ceui.lisa.databinding.ViewpagerWithTablayoutBinding
 import ceui.lisa.utils.Common
 import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.ui.common.viewBinding
-import android.graphics.Color
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.ui.slideshow.SlideshowLauncher
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -41,8 +40,9 @@ class WatchLaterTabsFragment : Fragment(R.layout.viewpager_with_tablayout) {
         binding.toolbarTitle.text = getString(R.string.watch_later)
         binding.toolbar.setNavigationOnClickListener { activity?.finish() }
         binding.toolbar.inflateMenu(R.menu.watch_later)
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         binding.toolbar.menu.findItem(R.id.action_more)?.let { item ->
-            item.icon = item.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+            item.icon = item.icon?.mutate()?.also { it.setTint(onBar) }
         }
         binding.toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_more) {
@@ -70,10 +70,10 @@ class WatchLaterTabsFragment : Fragment(R.layout.viewpager_with_tablayout) {
 
     private fun showActionMenu(anchor: View) {
         val position = binding.viewPager.currentItem
-        val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             if (position == 0) {
                 item(getString(R.string.watch_later_play_all), R.drawable.ic_baseline_play_arrow_24) {

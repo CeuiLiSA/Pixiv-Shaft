@@ -648,9 +648,17 @@ class ChatMessageAdapter(
  * the same accent.
  */
 internal fun chatPalette(ctx: Context): V3Palette {
-    val brand = runCatching { Color.parseColor(Shaft.getThemeColor()) }
-        .getOrDefault(ContextCompat.getColor(ctx, R.color.v3_purple))
     val isDark = (ctx.resources.configuration.uiMode and
         Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val settings = Shaft.sSettings
+    val brand = if (!ceui.pixiv.ui.settings.CustomThemeColor.isActive() &&
+        settings != null &&
+        settings.themeIndex == ceui.pixiv.ui.settings.ThemeColorCatalog.INDEX_SNOW_WHITE
+    ) {
+        ContextCompat.getColor(ctx, R.color.white_theme_accent)
+    } else {
+        runCatching { Color.parseColor(Shaft.getThemeColor()) }
+            .getOrDefault(ContextCompat.getColor(ctx, R.color.v3_purple))
+    }
     return V3Palette(brand, isDark)
 }

@@ -313,7 +313,8 @@ internal class BookmarkLibraryUi(
         val moreItem = binding.toolbar.menu.add(0, R.id.action_more, 100, R.string.more_actions)
         moreItem.setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
         moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        moreItem.icon = moreItem.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
+        moreItem.icon = moreItem.icon?.mutate()?.also { it.setTint(onBar) }
 
         binding.toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_more) {
@@ -327,10 +328,10 @@ internal class BookmarkLibraryUi(
     }
 
     private fun showLibraryMoreMenu(anchor: View) {
-        val primary = Common.resolveThemeAttribute(context, androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(context)
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(context.getString(profile.openClassic), R.drawable.ic_history_black_24dp) {
                 openClassicCollection()

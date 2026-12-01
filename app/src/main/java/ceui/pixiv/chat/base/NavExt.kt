@@ -1,12 +1,12 @@
 package ceui.pixiv.chat.base
 
-import android.graphics.Color
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.ContextCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import com.blankj.utilcode.util.BarUtils
 
 /**
@@ -35,13 +35,23 @@ import com.blankj.utilcode.util.BarUtils
  */
 fun Fragment.setupToolbar(title: String, showBack: Boolean = false) {
     val v = view ?: return
-    v.findViewById<TextView>(R.id.toolbar_title)?.text = title
+    // 聊天页根视图叠了 M3 全主题，必须从宿主 Activity 读真实 AppTheme_IndexN 的顶栏底色与前景色。
+    val hostContext = activity ?: requireContext()
+    val barBg = ToolbarThemeColors.background(hostContext)
+    val onBar = ToolbarThemeColors.foreground(hostContext)
+    v.findViewById<TextView>(R.id.toolbar_title)?.apply {
+        text = title
+        setTextColor(onBar)
+    }
+    v.findViewById<TextView>(R.id.toolbar_subtitle)?.setTextColor(onBar)
 
     val toolbar = v.findViewById<Toolbar>(R.id.toolbar) ?: return
-    toolbar.setBackgroundColor(Color.parseColor(Shaft.getThemeColor()))
+    toolbar.setBackgroundColor(barBg)
     toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
 
     if (showBack) {
+        toolbar.navigationIcon = ContextCompat.getDrawable(hostContext, R.drawable.ic_toolbar_back_24)
+            ?.mutate()?.apply { setTint(onBar) }
         toolbar.setNavigationOnClickListener {
             requireActivity().onBackPressedDispatcher.onBackPressed()
         }

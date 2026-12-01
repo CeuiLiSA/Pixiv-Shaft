@@ -1024,6 +1024,7 @@
     <string name="color_classicGreen">Classic Green</string>
     <string name="color_classicPurple">Classic Purple</string>
     <string name="color_peachPink">Peach Pink</string>
+    <string name="color_snowWhite">Snow White</string>
     <string name="theme_nowUsing">(In use)</string>
     <string name="core_string_novel_marker">Markers</string>
     <string name="download_toast_entry_title">Download notices</string>

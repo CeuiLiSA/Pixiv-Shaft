@@ -139,7 +139,7 @@ class SnapshotManagerFragment : Fragment() {
                 if (position == FOLLOWING_TAB) getString(R.string.snapshot_following_tab) else tabs[position].first
         }
         binding.tabLayout.setupWithViewPager(binding.viewPager)
-        val onBar = V3Palette.from(requireContext()).onPrimary
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         binding.tabLayout.setTabTextColors(V3Palette.withAlpha(onBar, 0.85f), onBar)
         binding.tabLayout.setSelectedTabIndicatorColor(onBar)
 
@@ -154,10 +154,10 @@ class SnapshotManagerFragment : Fragment() {
                 }
                 R.id.action_more -> {
                     val anchor = binding.toolbar.findViewById<View>(R.id.action_more) ?: binding.toolbar
-                    val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+                    val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
                     WitLiquidGlassMenu.show(anchor) {
                         borderless = true
-                        startPlatterColor = primary
+                        startPlatterColor = barBg
                         anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
                         item(getString(R.string.snapshot_backfill_title)) {
                             openBackfill()
@@ -223,7 +223,7 @@ class SnapshotManagerFragment : Fragment() {
      */
     private fun observeBackfill() {
         val ctx = requireContext()
-        val onBar = V3Palette.from(ctx).onPrimary
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(ctx)
         binding.snapshotBackfillStripTitle.setTextColor(onBar)
         binding.snapshotBackfillStripValue.setTextColor(onBar)
         binding.snapshotBackfillStripChevron.imageTintList = ColorStateList.valueOf(onBar)
@@ -378,9 +378,10 @@ class SnapshotManagerFragment : Fragment() {
         menu.findItem(R.id.action_export_selected)?.isVisible = selectionPurpose != SelectionPurpose.DELETE
         menu.findItem(R.id.action_delete_selected)?.isVisible = selectionPurpose != SelectionPurpose.EXPORT
         tintMenuIconsWhite()
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         binding.toolbar.navigationIcon =
             ContextCompat.getDrawable(requireContext(), R.drawable.ic_close_black_24dp)
-                ?.mutate()?.apply { setTint(Color.WHITE) }
+                ?.mutate()?.apply { setTint(onBar) }
         binding.toolbar.setNavigationOnClickListener { exitSelectionMode() }
         refreshSelectionToolbar()
     }
@@ -392,7 +393,7 @@ class SnapshotManagerFragment : Fragment() {
         tintMenuIconsWhite()
         binding.toolbarTitle.text = getString(R.string.snapshot_manager_title)
         binding.toolbar.navigationIcon =
-            ContextCompat.getDrawable(requireContext(), R.drawable.ic_arrow_back_white_shadow)
+            ContextCompat.getDrawable(requireContext(), R.drawable.ic_toolbar_back_24)
         binding.toolbar.setNavigationOnClickListener { requireActivity().finish() }
     }
 
@@ -449,9 +450,10 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     private fun tintMenuIconsWhite() {
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         val menu = binding.toolbar.menu
         for (i in 0 until menu.size()) {
-            menu.getItem(i)?.icon?.mutate()?.setTint(Color.WHITE)
+            menu.getItem(i)?.icon?.mutate()?.setTint(onBar)
         }
     }
 

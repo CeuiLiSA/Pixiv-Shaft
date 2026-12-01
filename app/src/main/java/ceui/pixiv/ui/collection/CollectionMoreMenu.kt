@@ -7,7 +7,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.lisa.fragments.FragmentCollection
 import ceui.pixiv.ui.bulk.startBookmarkIllustBulkDownload
-import ceui.lisa.utils.Common
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import ceui.lisa.utils.Params
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.session.SessionManager
@@ -22,10 +22,10 @@ fun showCollectionMoreMenu(
     libraryContentType: MirrorContentType,
 ) {
     val context = fragment.context ?: return
-    val primary = Common.resolveThemeAttribute(context, androidx.appcompat.R.attr.colorPrimary)
+    val barBg = ToolbarThemeColors.background(context)
     WitLiquidGlassMenu.show(anchor) {
         borderless = true
-        startPlatterColor = primary
+        startPlatterColor = barBg
         anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
 
         if (type == 0) {

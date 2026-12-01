@@ -6,5 +6,5 @@
 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:color="#1F1F1F" android:state_selected="true" />
-    <item android:color="@android:color/white" />
+    <item android:color="?attr/shaftToolbarSegmentUnselectedText" />
 </selector>

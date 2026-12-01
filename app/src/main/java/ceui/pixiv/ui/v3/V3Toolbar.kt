@@ -11,6 +11,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.lisa.fragments.BaseFragment
+import ceui.pixiv.ui.common.ToolbarThemeColors
 
 /**
  * 独立 V3 页面的顶栏接线：`<include layout="@layout/toolbar_layout" />` 之后调一次。
@@ -32,7 +33,9 @@ internal fun Fragment.setupV3Toolbar(
     toolbar.setNavigationOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
     ViewGroupCompat.installCompatInsetsDispatch(root as ViewGroup)
     BaseFragment.applyToolbarInsets(requireActivity(), root)
-    WindowInsetsControllerCompat(requireActivity().window, root).isAppearanceLightStatusBars = false
+    val barBg = ToolbarThemeColors.background(requireContext())
+    WindowInsetsControllerCompat(requireActivity().window, root).isAppearanceLightStatusBars =
+        ToolbarThemeColors.isLightBackground(barBg)
     if (content != null) {
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
             val bottom = insets.getInsets(

@@ -1024,6 +1024,7 @@
     <string name="color_classicGreen">Классический зелёный</string>
     <string name="color_classicPurple">Классический фиолетовый</string>
     <string name="color_peachPink">Персиковый</string>
+    <string name="color_snowWhite">Снежно-белый</string>
     <string name="theme_nowUsing">(используется)</string>
     <string name="core_string_novel_marker">Метки</string>
     <string name="download_toast_entry_title">Уведомления о загрузках</string>

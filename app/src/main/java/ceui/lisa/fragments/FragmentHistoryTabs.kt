@@ -2,7 +2,6 @@ package ceui.lisa.fragments
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -148,9 +147,10 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
      * 写入共享 query；delete 按钮触发一键清空弹窗 (#886)。
      */
     private fun setupSearchMenu() {
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         binding.toolbar.inflateMenu(R.menu.history_v3)
         binding.toolbar.menu.findItem(R.id.action_more)?.let { item ->
-            item.icon = item.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+            item.icon = item.icon?.mutate()?.also { it.setTint(onBar) }
         }
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -178,13 +178,10 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
             }
         }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
-        // toolbar 背景 = ?attr/colorPrimary（用户主题色,中等亮度紫/蓝/绿等），
-        // SearchView 默认 text/hint 是 ?attr/textColorPrimary/Hint，在浅色 day
-        // theme 下解出来是黑/深灰,叠在彩色 toolbar 上完全看不清。强制白字 +
-        // 70% 白 hint,跟周围的 navigationIcon (ic_arrow_back_white_shadow) 一致。
+        // SearchView 文字/提示色跟随当前顶栏前景色：彩色顶栏为白字，白色主题日间为深墨字。
         searchView.findViewById<EditText>(androidx.appcompat.R.id.search_src_text)?.apply {
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xB3FFFFFF.toInt())
+            setTextColor(onBar)
+            setHintTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(onBar, 0xB3))
         }
 
         MenuItemCompat.setOnActionExpandListener(searchItem, object : MenuItemCompat.OnActionExpandListener {
@@ -229,10 +226,10 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
     }
 
     private fun showHistoryMoreMenu(anchor: View) {
-        val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(getString(R.string.history_multi_select), R.drawable.ic_select_all_24) {
                 enterSelectionMode()
@@ -279,12 +276,13 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
     }
 
     private fun applySelectionToolbar() {
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         val menu = binding.toolbar.menu
         menu.setGroupVisible(R.id.group_normal, false)
         menu.setGroupVisible(R.id.group_selection, true)
         binding.toolbar.navigationIcon =
             ContextCompat.getDrawable(requireContext(), R.drawable.ic_close_black_24dp)
-                ?.mutate()?.apply { setTint(Color.WHITE) }
+                ?.mutate()?.apply { setTint(onBar) }
         binding.toolbar.setNavigationOnClickListener { exitSelectionMode() }
         refreshSelectionToolbar()
     }
@@ -295,7 +293,7 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         menu.setGroupVisible(R.id.group_normal, true)
         binding.toolbarTitle.text = getString(R.string.view_history)
         binding.toolbar.navigationIcon =
-            ContextCompat.getDrawable(requireContext(), R.drawable.ic_arrow_back_white_shadow)
+            ContextCompat.getDrawable(requireContext(), R.drawable.ic_toolbar_back_24)
         binding.toolbar.setNavigationOnClickListener { activity?.finish() }
     }
 
@@ -314,12 +312,13 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         tintSelectionIcons()
     }
 
-    /** 选择态菜单图标强制白色:彩色 toolbar 上 ic_select_all/ic_delete 默认色看不清。 */
+    /** 选择态菜单图标跟随当前顶栏前景色。 */
     private fun tintSelectionIcons() {
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         val menu = binding.toolbar.menu
         intArrayOf(R.id.action_select_all_toggle, R.id.action_delete_selected).forEach { id ->
             menu.findItem(id)?.let { item ->
-                item.icon = item.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+                item.icon = item.icon?.mutate()?.also { it.setTint(onBar) }
             }
         }
     }

@@ -1,9 +1,11 @@
 package ceui.pixiv.ui.settings
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.View
 import androidx.annotation.StringRes
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -99,7 +101,23 @@ class ThemeColorFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     ) { cell ->
         val item = cell.item
         // 卡片本身就是色块；hex 全部来自目录里的字面量，parseColor 不会抛。
-        cell.binding.root.setCardBackgroundColor(Color.parseColor(item.hex))
+        val bgColor = Color.parseColor(item.hex)
+        val fgColor = contrastingTextColor(bgColor)
+        cell.binding.root.setCardBackgroundColor(bgColor)
+        cell.binding.name.setTextColor(fgColor)
+        cell.binding.value.setTextColor(fgColor)
+        // 纯白/极浅色块在浅色列表底上补一圈 1dp 冷银描边，保证卡片轮廓利落可辨。
+        val content = cell.binding.root.getChildAt(0)
+        if (content != null && ColorUtils.calculateLuminance(bgColor) > 0.85) {
+            val density = content.resources.displayMetrics.density
+            content.background = GradientDrawable().apply {
+                cornerRadius = content.resources.getDimension(R.dimen.six_dp)
+                setColor(Color.TRANSPARENT)
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0x1F1A1A2E)
+            }
+        } else {
+            content?.background = null
+        }
         cell.binding.name.text = if (item.selected) {
             getString(item.nameRes) + getString(R.string.theme_nowUsing)
         } else {

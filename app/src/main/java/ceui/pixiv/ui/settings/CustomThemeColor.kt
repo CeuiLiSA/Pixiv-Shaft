@@ -96,9 +96,20 @@ object CustomThemeColor {
             val cached = loader?.takeIf { loadedColor == color }
             // 显式 HashMap 而不是 mapOf(id to color)：Pair 里一个是资源 id、一个带 @ColorInt，
             // Kotlin 把这俩推成同一个类型参数后 lint 的 ResourceAsColor 会误报「别拿资源 id 当色值」。
-            val overrides = HashMap<Int, Int>(2)
+            val isLight = ColorUtils.calculateLuminance(color) > 0.5
+            val overrides = HashMap<Int, Int>(7)
             overrides[R.color.custom_theme_primary] = color
             overrides[R.color.custom_theme_primary_dark] = darkVariantOf(color)
+            overrides[R.color.custom_theme_on_toolbar] =
+                if (isLight) 0xFF1A1A2E.toInt() else Color.WHITE
+            overrides[R.color.custom_theme_on_toolbar_muted] =
+                if (isLight) 0xA81A1A2E.toInt() else 0xFFECEFF1.toInt()
+            overrides[R.color.custom_theme_toolbar_segment_track] =
+                if (isLight) 0x121A1A2E else 0x33FFFFFF
+            overrides[R.color.custom_theme_toolbar_segment_pill_stroke] =
+                if (isLight) 0x141A1A2E else Color.TRANSPARENT
+            overrides[R.color.custom_theme_toolbar_search_stroke] =
+                if (isLight) 0x141A1A2E else Color.TRANSPARENT
             val ready = cached ?: ShaftColorResourcesLoader.create(context, overrides) ?: return
             loader = ready
             loadedColor = color

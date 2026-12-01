@@ -1,7 +1,6 @@
 package ceui.lisa.fragments;
 
 import android.content.Intent;
-import android.graphics.Color;
 import ceui.pixiv.ui.collection.CollectionMoreMenuKt;
 import android.os.Bundle;
 import android.view.Menu;
@@ -231,7 +230,7 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
         MenuItem moreItem = baseBind.toolbar.getMenu().findItem(R.id.action_more);
         if (moreItem != null && moreItem.getIcon() != null) {
             moreItem.setIcon(moreItem.getIcon().mutate());
-            moreItem.getIcon().setTint(Color.WHITE);
+            moreItem.getIcon().setTint(ceui.pixiv.ui.common.ToolbarThemeColors.foreground(mContext));
         }
     }
 

@@ -10,7 +10,7 @@
         android:id="@+id/top_rela"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:orientation="vertical">
 
         <ImageView
@@ -80,7 +80,7 @@
                 android:layout_centerVertical="true"
                 android:layout_marginEnd="@dimen/sixteen_dp"
                 android:text="@string/string_86"
-                android:textColor="@color/white">
+                android:textColor="?attr/shaftOnToolbar">
 
             </TextView>
 

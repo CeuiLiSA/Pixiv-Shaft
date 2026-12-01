@@ -2,7 +2,7 @@ package ceui.pixiv.ui.muted
 
 import android.view.View
 import ceui.lisa.R
-import ceui.lisa.utils.Common
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 
 /**
@@ -18,10 +18,10 @@ object MutedHistoryMenu {
         onImport: Runnable,
     ) {
         val context = anchor.context
-        val primary = Common.resolveThemeAttribute(context, androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ToolbarThemeColors.background(context)
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(context.getString(R.string.mute_records_export)) {
                 onExport.run()

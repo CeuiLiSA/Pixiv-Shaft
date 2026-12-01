@@ -119,7 +119,7 @@ class DiscoverSocialSectionTest {
     @Test fun `native theme presets produce readable text on both actual card fills`() {
         val themes = listOf(R.style.AppTheme_Index0, R.style.AppTheme_Index1, R.style.AppTheme_Index2,
             R.style.AppTheme_Index3, R.style.AppTheme_Index4, R.style.AppTheme_Index5, R.style.AppTheme_Index6,
-            R.style.AppTheme_Index7, R.style.AppTheme_Index8, R.style.AppTheme_Index9)
+            R.style.AppTheme_Index7, R.style.AppTheme_Index8, R.style.AppTheme_Index9, R.style.AppTheme_Index10)
         for (dark in listOf(false, true)) for (theme in themes) {
             val ctx = context(dark = dark, theme = theme)
             val colors = DiscoverSocialColors(ctx)

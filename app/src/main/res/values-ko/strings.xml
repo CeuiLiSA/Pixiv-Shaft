@@ -1024,6 +1024,7 @@
     <string name="color_classicGreen">클래식 그린</string>
     <string name="color_classicPurple">클래식 퍼플</string>
     <string name="color_peachPink">피치 핑크</string>
+    <string name="color_snowWhite">스노우 화이트</string>
     <string name="theme_nowUsing">(사용 중)</string>
     <string name="core_string_novel_marker">책갈피</string>
     <string name="download_toast_entry_title">다운로드 관련 알림</string>

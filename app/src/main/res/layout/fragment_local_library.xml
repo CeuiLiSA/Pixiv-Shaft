@@ -17,13 +17,13 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:elevation="@dimen/six_dp"
-        android:theme="@style/AppTheme.AppBarOverlay"
+        android:theme="?attr/shaftAppBarOverlay"
         app:popupTheme="@style/AppTheme.PopupOverlay"
-        app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+        app:navigationIcon="@drawable/ic_toolbar_back_24"
         app:title="@string/local_novel_entry"
-        app:titleTextColor="@color/white" />
+        app:titleTextColor="?attr/shaftOnToolbar" />
 
     <TextView
         android:id="@+id/breadcrumb"

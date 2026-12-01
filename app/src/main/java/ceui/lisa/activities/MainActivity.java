@@ -721,8 +721,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         if (isGlassActive) {
             boolean isDark = palette.isDark();
 
-            // 文本和图标的选中颜色：恢复为主题色
-            int selectedColor = isDark && ColorUtils.calculateLuminance(palette.getPrimary()) < 0.35f
+            // 文本和图标的选中颜色：深色下过暗或浅色下过亮（如白色自定义色、盛夏黄）时走对比度校正过的 textAccent
+            double primaryLum = ColorUtils.calculateLuminance(palette.getPrimary());
+            int selectedColor = (isDark ? primaryLum < 0.35 : primaryLum > 0.65)
                     ? palette.getTextAccent()
                     : palette.getPrimary();
             int unselectedColor = isDark

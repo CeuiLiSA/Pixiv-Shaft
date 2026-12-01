@@ -36,7 +36,6 @@ import ceui.lisa.activities.MainActivity;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.databinding.FragmentLeftBinding;
-import ceui.lisa.utils.Common;
 import ceui.lisa.utils.DensityUtil;
 import ceui.lisa.utils.Dev;
 import ceui.lisa.utils.MyOnTabSelectedListener;
@@ -235,9 +234,10 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
                 WitLiquidGlassQuality.fromOrdinal(Shaft.sSettings.getLiquidGlassQuality());
         boolean softEdge = isSoftEdgeFloatingMode();
         V3Palette palette = V3Palette.from(mContext);
+        int barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(mContext);
         boolean useAvatar = Shaft.sSettings.isUseAccountAvatarAsDrawerIcon();
         String key = railModeShown + "|" + quality.ordinal() + "|" + softEdge + "|"
-                + palette.isDark() + "|" + palette.getPrimary() + "|" + useAvatar;
+                + palette.isDark() + "|" + palette.getPrimary() + "|" + barBg + "|" + useAvatar;
         if (key.equals(lastChromeStyleKey)) {
             syncTopEdgeMetrics();
             return;
@@ -275,7 +275,8 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
 
             int textPrimary = ContextCompat.getColor(mContext, R.color.v3_text_1);
             int textSecondary = ContextCompat.getColor(mContext, R.color.v3_text_2);
-            int selectedAccent = palette.isDark() && ColorUtils.calculateLuminance(palette.getPrimary()) < 0.35
+            double primaryLum = ColorUtils.calculateLuminance(palette.getPrimary());
+            int selectedAccent = (palette.isDark() ? primaryLum < 0.35 : primaryLum > 0.65)
                     ? palette.getTextAccent()
                     : palette.getPrimary();
 
@@ -293,20 +294,23 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
                 pagerLp.setBehavior(new StatusBarAwareScrollingBehavior(statusBarHeightPx));
                 baseBind.viewPager.setLayoutParams(pagerLp);
             }
-            int primaryColor = Common.resolveThemeAttribute(mContext, androidx.appcompat.R.attr.colorPrimary);
-            baseBind.head.setBackgroundColor(primaryColor);
-            baseBind.appBar.setBackgroundColor(primaryColor);
+            int onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(mContext);
+            int onBarMuted = ceui.pixiv.ui.common.ToolbarThemeColors.mutedForeground(mContext);
+            baseBind.head.setBackgroundColor(barBg);
+            baseBind.appBar.setBackgroundColor(barBg);
+            baseBind.appBar.setElevation(
+                    ceui.pixiv.ui.common.ToolbarThemeColors.isLightBackground(barBg)
+                            ? ceui.lisa.utils.DensityUtil.dp2px(2.0f)
+                            : 0f);
             baseBind.appBar.setClipBounds(null);
             baseBind.toolbar.setBackgroundColor(Color.TRANSPARENT);
             baseBind.toolbar.setAlpha(1f);
-            baseBind.tabLayout.setBackgroundColor(primaryColor);
+            baseBind.tabLayout.setBackgroundColor(barBg);
 
-            int white = Color.WHITE;
-            int unselected = ContextCompat.getColor(mContext, R.color.light_new_primary_color);
-            baseBind.toolbarTitle.setTextColor(white);
-            baseBind.tabLayout.setTabTextColors(unselected, white);
-            baseBind.tabLayout.setSelectedTabIndicatorColor(white);
-            tintToolbarIcons(white, !useAvatar);
+            baseBind.toolbarTitle.setTextColor(onBar);
+            baseBind.tabLayout.setTabTextColors(onBarMuted, onBar);
+            baseBind.tabLayout.setSelectedTabIndicatorColor(onBar);
+            tintToolbarIcons(onBar, !useAvatar);
         }
         syncTopEdgeMetrics();
     }

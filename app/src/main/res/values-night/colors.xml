@@ -144,4 +144,20 @@
     <color name="m3_settings_switch_track_off">#33323C</color>
     <color name="m3_settings_switch_outline">#94919E</color>
     <color name="m3_settings_icon_circle">#282640</color>
+
+    <!--
+      内置白色主题「初雪白」（AppTheme.Index10，issue #1413）—— 夜间值。
+      夜间切为黑曜石炭黑顶栏 (#14151A) + 雪白前景 (#F4F4F8)，避免深色模式下顶栏刺眼；
+      强调色取冷调铂银灰 (#6B717E)，白字/开关白球压在上面对比度 4.84:1（WCAG AA），
+      V3Palette 派生的 textAccent 自动提亮为明银白 (#9398A4)，卡片底为纯净无色偏炭黑 (#222223)。
+    -->
+    <color name="white_theme_accent">#6B717E</color>
+    <color name="white_theme_accent_dark">#545A66</color>
+    <color name="white_theme_toolbar_bg">#14151A</color>
+    <color name="white_theme_on_toolbar">#F4F4F8</color>
+    <color name="white_theme_on_toolbar_muted">#9EF4F4F8</color>
+    <color name="white_theme_toolbar_segment_track">#1FFFFFFF</color>
+    <color name="white_theme_toolbar_segment_pill_stroke">#00000000</color>
+    <color name="white_theme_toolbar_search_bg">#FFFFFF</color>
+    <color name="white_theme_toolbar_search_stroke">#00000000</color>
 </resources>

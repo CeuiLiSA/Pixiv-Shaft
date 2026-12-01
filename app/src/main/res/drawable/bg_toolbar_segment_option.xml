@@ -5,7 +5,7 @@
   ripple 用同半径 mask 裁形，按压反馈不外溢成方角。
 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#33FFFFFF">
+    android:color="?attr/shaftToolbarSegmentTrack">
     <item android:id="@android:id/mask">
         <shape android:shape="rectangle">
             <corners android:radius="14dp" />
@@ -18,6 +18,9 @@
                 <shape android:shape="rectangle">
                     <corners android:radius="14dp" />
                     <solid android:color="#FFFFFF" />
+                    <stroke
+                        android:width="0.5dp"
+                        android:color="?attr/shaftToolbarSegmentPillStroke" />
                 </shape>
             </item>
             <item>

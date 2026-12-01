@@ -22,7 +22,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorPrimary"
+    android:background="?attr/shaftToolbarBackground"
     android:orientation="vertical">
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -43,14 +43,14 @@
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="?attr/colorPrimary"
+                android:background="?attr/shaftToolbarBackground"
                 android:elevation="@dimen/six_dp"
-                android:theme="@style/AppTheme.AppBarOverlay"
+                android:theme="?attr/shaftAppBarOverlay"
                 app:layout_scrollFlags="scroll|enterAlways"
-                app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+                app:navigationIcon="@drawable/ic_toolbar_back_24"
                 app:popupTheme="@style/AppTheme.PopupOverlay"
                 app:title=" "
-                app:titleTextColor="@android:color/white">
+                app:titleTextColor="?attr/shaftOnToolbar">
 
                 <!--
                   toolbar 里只放这一个东西：公开 / 悄悄收藏的切换。

@@ -10,7 +10,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorPrimary"
+    android:background="?attr/shaftToolbarBackground"
     android:orientation="vertical">
 
     <LinearLayout
@@ -23,13 +23,13 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorPrimary"
+            android:background="?attr/shaftToolbarBackground"
             android:elevation="@dimen/six_dp"
-            android:theme="@style/AppTheme.AppBarOverlay"
-            app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+            android:theme="?attr/shaftAppBarOverlay"
+            app:navigationIcon="@drawable/ic_toolbar_back_24"
             app:popupTheme="@style/AppTheme.PopupOverlay"
             app:title=" "
-            app:titleTextColor="@android:color/white">
+            app:titleTextColor="?attr/shaftOnToolbar">
 
             <TextView
                 android:id="@+id/toolbar_title"
@@ -38,7 +38,7 @@
                 android:layout_gravity="center"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:textColor="@color/always_white"
+                android:textColor="?attr/shaftOnToolbar"
                 android:textSize="18sp"
                 tools:text="我置顶的内容" />
         </androidx.appcompat.widget.Toolbar>

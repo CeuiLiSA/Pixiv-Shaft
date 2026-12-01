@@ -4,7 +4,7 @@ import androidx.annotation.StringRes
 import ceui.lisa.R
 
 /**
- * 十种主题色的目录：索引 → (名称, 色值)。
+ * 内置主题色的目录：索引 → (名称, 色值)。
  *
  * 索引就是 [ceui.lisa.utils.Settings.getThemeIndex] 持久化的那个值，也是
  * `R.style.AppTheme_IndexN` 的 N（见 [ceui.lisa.activities.BaseActivity] / [ceui.lisa.activities.Shaft]
@@ -15,6 +15,9 @@ import ceui.lisa.R
  * 的 switch），而且已经漂了 —— 6 号一处写 `#f44336` 一处写 `#F44336`。现在两边都读这里。
  */
 object ThemeColorCatalog {
+
+    /** 内置白色主题（「初雪白」，issue #1413）的预设下标。 */
+    const val INDEX_SNOW_WHITE = 10
 
     data class Entry(@StringRes val nameRes: Int, val hex: String)
 
@@ -29,6 +32,7 @@ object ThemeColorCatalog {
         Entry(R.string.color_classicPurple, "#673AB7"),
         Entry(R.string.color_classicGreen, "#4CAF50"),
         Entry(R.string.color_girlPink, "#E91E63"),
+        Entry(R.string.color_snowWhite, "#FFFFFF"),
     )
 
     /** 越界一律回落 0 号，与 updateTheme 的 `default -> AppTheme_Default` 分支同义。 */
