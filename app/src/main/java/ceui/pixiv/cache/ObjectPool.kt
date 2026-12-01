@@ -9,7 +9,6 @@ import ceui.lisa.models.ObjectSpec
 import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.model.Article
-import ceui.pixiv.api.model.GifInfoResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.api.model.UserResponse
@@ -495,10 +494,6 @@ object ObjectPool {
 
             Article::class -> {
                 ObjectSpec.ARTICLE
-            }
-
-            GifInfoResponse::class -> {
-                ObjectSpec.GIF_INFO
             }
 
             UserResponse::class -> {

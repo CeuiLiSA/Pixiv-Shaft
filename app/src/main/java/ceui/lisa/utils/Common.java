@@ -7,30 +7,21 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
-import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
-import android.view.View;
-import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 
-import com.blankj.utilcode.util.AppUtils;
 import com.blankj.utilcode.util.FileIOUtils;
 import com.blankj.utilcode.util.FileUtils;
 import com.blankj.utilcode.util.Utils;
 import com.hjq.toast.Toaster;
-import ceui.pixiv.witstudio.dialog.WitDialog;
-import ceui.pixiv.witstudio.dialog.WitDialogAction;
 
 import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -41,11 +32,9 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.stream.IntStream;
 
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import ceui.lisa.R;
@@ -253,34 +242,6 @@ public class Common {
         }
     }
 
-    public static void createDialog(Context context){
-        WitDialog qmuiDialog = new WitDialog.MessageDialogBuilder(context)
-                .setTitle(context.getString(R.string.string_188))
-                .setMessage(context.getString(R.string.dont_catch_me))
-                .addAction(context.getString(R.string.string_189), new WitDialogAction.ActionListener() {
-                    @Override
-                    public void onClick(WitDialog dialog, int index) {
-                        //保存SHOW_DIALOG 为false，不再提示
-                        Shaft.getMMKV().encode(Params.SHOW_DIALOG, false);
-                        dialog.dismiss();
-                    }
-                })
-                .addAction(context.getString(R.string.string_190), new WitDialogAction.ActionListener() {
-                    @Override
-                    public void onClick(WitDialog dialog, int index) {
-                        //保存SHOW_DIALOG 为true，需要继续提示
-                        Shaft.getMMKV().encode(Params.SHOW_DIALOG, true);
-                        dialog.dismiss();
-                    }
-                })
-                .create();
-        Window window = qmuiDialog.getWindow();
-        if (window != null) {
-            window.setWindowAnimations(R.style.dialog_animation_scale);
-        }
-        qmuiDialog.show();
-    }
-
     public static String getResponseBody(Response response) {
 
         Charset UTF8 = StandardCharsets.UTF_8;
@@ -338,25 +299,6 @@ public class Common {
         intent.setComponent(new ComponentName(Utils.getApp(), realActivityClassName));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         Utils.getApp().startActivity(intent);
-    }
-
-    /**
-     * left 0, right 5
-     *
-     * 结果只有 0 1 2 3 4
-     *
-     *
-     * @param left
-     * @param right
-     * @return
-     */
-    public static int flatRandom(int left, int right) {
-        Random r = new Random();
-        return r.nextInt(right - left) + left;
-    }
-
-    public static int flatRandom(int right) {
-        return flatRandom(0, right);
     }
 
     /**
@@ -448,51 +390,6 @@ public class Common {
     }
 
     /**
-     * 根据ISO8601格式的时间字符串获取年月日时分秒格式的字符串
-     */
-    public static String getLocalYYYYMMDDHHMMSSString(String source) {
-        try {
-            return ZonedDateTime.parse(source).withZoneSameInstant(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return source;
-        }
-    }
-
-    /**
-     * 根据ISO8601格式的时间字符串获取年月日时分秒格式的字符串（文件用）
-     */
-    public static String getLocalYYYYMMDDHHMMSSFileString(String source) {
-        try {
-            return ZonedDateTime.parse(source).withZoneSameInstant(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return source;
-        }
-    }
-
-    /**
-     * 获取小说文字颜色配置
-     */
-    public static int getNovelTextColor(){
-        int color = Shaft.sSettings.getNovelHolderTextColor();
-        if(color == 0){
-            return ContextCompat.getColor(Shaft.getContext(), R.color.white);
-        }
-        return color;
-    }
-
-    public static int getNovelTextSize() {
-        int size = Shaft.sSettings.getNovelHolderTextSize();
-        if (size == 0) {
-            return 16;  // 默认大小
-        }
-        return size;
-    }
-
-    /**
      * 文件大小是否满足反向搜索条件。
      *
      * <p>查不到大小时放行，而不是拦下：SIZE 这一列不是 content provider 的义务，分享进来的
@@ -556,23 +453,5 @@ public class Common {
             e.printStackTrace();
             return null;
         }
-    }
-
-    public static Uri copyBitmapToImageCacheFolder(Bitmap bitmap, String fileName){
-        try {
-            // shared_images
-            File cachePath = new File(Utils.getApp().getExternalCacheDir(), "images");
-            cachePath.mkdirs();
-            File file = new File(cachePath, fileName);
-            FileOutputStream fileOutputStream = new FileOutputStream(file);
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fileOutputStream);
-            fileOutputStream.close();
-            return FileProvider.getUriForFile(Utils.getApp(), Utils.getApp().getPackageName() + ".provider", file);
-        } catch (FileNotFoundException e) {
-            e.printStackTrace();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        return null;
     }
 }

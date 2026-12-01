@@ -13,7 +13,6 @@
     <string name="referral_hero_note">За первое успешное приглашение\nоба получат 7 дней PRO</string>
     <string name="referral_tasks">Задания</string>
     <string name="referral_tasks_subtitle">Условия заданий и прогресс выполнения.</string>
-    <string name="referral_once">Каждая награда доступна один раз</string>
     <string name="referral_all">Все задания</string>
     <string name="referral_progress">В процессе</string>
     <string name="referral_ready">Можно забрать</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%1$d дн. %2$s</string>
     <string name="referral_submit">Отправить ссылку на публикацию</string>
     <string name="referral_submit_review">Отправить на проверку</string>
-    <string name="referral_resubmit">Дополнить и отправить повторно</string>
     <string name="referral_received">Отправлено</string>
     <string name="referral_submitted_note">После одобрения можно забрать награду. Ответ ожидается в течение 2 рабочих дней.\nЭто демонстрационная отправка. Пример результата доступен в демо-консоли.</string>
     <string name="referral_status_pending">Отправлено, ожидает проверки</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">Активируйте до %1$s</string>
     <string name="referral_card_active">Активировано %1$s · Привилегии продлены (демо)</string>
     <string name="referral_card_expired">Срок активации истёк</string>
-    <string name="referral_card_active_badge">Активировано</string>
     <string name="referral_activate">Активировать %1$d дн. %2$s</string>
     <string name="referral_activate_title">Активировать %1$d дн. %2$s</string>
     <string name="referral_activate_desc">Отсчёт начнётся сразу после подтверждения; уже имеющиеся привилегии того же уровня будут продлены.\nОжидаемое окончание: %1$s.</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">Мой опыт с Pixiv-Shaft\nФункция: [чем вы реально пользовались]\nВпечатления: [плюсы, минусы, кому подойдёт]\nСкриншоты: [добавьте снимки экрана]\nСкачать: [официальная ссылка или ваша ссылка-приглашение]\nОб акции: одобренные материалы в программе рекомендаций приносят пробный пропуск.</string>
     <string name="referral_week_caption">Доступ на 7 дней</string>
     <string name="referral_day_unit">дн.</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">Пробный</string>
     <string name="referral_invite_category">Приглашение друга</string>
     <string name="referral_invite_description">После установки приложения другом и выполнения условий использования оба получат 7 дней PRO.</string>
     <string name="referral_invite_caption">Друзья, выполнившие условия</string>
@@ -157,9 +152,7 @@
     <string name="referral_rules_title">Правила программы</string>
     <string name="referral_rules_body">Пробный период\nЗа каждое задание выдаётся пробный абонемент PRO или MAX на 7 × 24 часа. Активируйте его в течение %6$d дней после получения. Просроченные абонементы не активируются автоматически. Автопродления нет.\n\nЛимиты получения\nПервое успешное приглашение и рекомендация приложения приносят по 7 дней PRO; 3 регулярно активных друга и вводное руководство — по 7 дней MAX. За этот период можно получить до 28 дней. Приглашённый новый пользователь отдельно получает 7 дней PRO один раз.\n\nУсловия успешного приглашения\nНовый пользователь должен установить приложение, войти и самостоятельно привязать одного пригласившего; пользоваться приложением в %2$d разных календарных дня в течение %1$d дней и хотя бы раз добавить работу в закладки. Для регулярной активности дополнительно нужны %4$d дня использования за первые %3$d дней, включая один из дней %5$d–%3$d.\n\nПолучение и активация\nКогда абонемент станет доступен, сохраните его в кошелёк, а затем активируйте самостоятельно. Активация продлевает действующие привилегии того же уровня, не заменяя оплаченные дни. Во время подписки Max нельзя активировать PRO. Срок активации продлевается до даты после окончания Max.\n\nПроверка и дополнения\nОтвет ожидается в течение 2 рабочих дней. Будут указаны конкретные причины доработки, повторная отправка разрешена. Число подписчиков и лайков не влияет на решение, положительный отзыв не требуется.\n\nЧестное участие\nЗапрещены самоприглашения, массовые аккаунты, повторные материалы и спам. Подозрительная активность проверяется вручную; общая сеть сама по себе не является причиной отказа.\n\nВыполнение условий определяется по данным сервера. Программа может измениться или завершиться; уже заработанные награды сохраняются.</string>
     <string name="referral_invite_condition">Новый пользователь должен использовать приложение в %2$d дня за %1$d дней и один раз добавить работу в закладки</string>
-    <string name="referral_cancel">Отмена</string>
     <string name="referral_bind_confirm">Привязать пригласившего</string>
-    <string name="referral_bind_detected">Найден код приглашения %1$s</string>
     <string name="referral_bind_entry">Меня пригласили</string>
     <string name="referral_bind_field">Код приглашения</string>
     <string name="referral_bind_hint">Например, K7M2QX4P</string>

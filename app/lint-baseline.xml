@@ -4669,28 +4669,6 @@
     <issue
         id="NotifyDataSetChanged"
         message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="        notifyDataSetChanged();"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/ceui/lisa/adapters/FileNameAdapter.java"
-            line="58"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="                    mAdapter.notifyDataSetChanged();"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/ceui/lisa/fragments/FragmentFileName.java"
-            line="73"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
         errorLine1="            notifyDataSetChanged()"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
         <location
@@ -5140,28 +5118,6 @@
     </issue>
 
     <issue
-        id="UseCompoundDrawables"
-        message="This tag and its children can be replaced by one `&lt;TextView/>` and a compound drawable"
-        errorLine1="&lt;LinearLayout"
-        errorLine2=" ~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/small_tag_cell.xml"
-            line="2"
-            column="2"/>
-    </issue>
-
-    <issue
-        id="UseCompoundDrawables"
-        message="This tag and its children can be replaced by one `&lt;TextView/>` and a compound drawable"
-        errorLine1="&lt;LinearLayout"
-        errorLine2=" ~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/tag_cell.xml"
-            line="3"
-            column="2"/>
-    </issue>
-
-    <issue
         id="VectorPath"
         message="Very long vector path (1065 characters), which is bad for performance. Considering reducing precision, removing minor details or rasterizing vector."
         errorLine1="      android:pathData=&quot;M916.78,780.69L698.82,780.69c-18.68,0 -31.14,12.45 -31.14,31.14 0,18.68 12.46,31.14 31.14,31.14h217.96c18.68,0 31.14,-12.45 31.14,-31.14 0,-12.46 -12.46,-31.14 -31.14,-31.14zM916.78,606.32L698.82,606.32c-18.68,0 -31.14,12.45 -31.14,31.14 0,18.69 12.46,31.14 31.14,31.14h217.96c18.68,0 31.14,-12.45 31.14,-31.14 0,-12.45 -12.46,-31.14 -31.14,-31.14zM916.78,438.18L698.82,438.18c-18.68,0 -31.14,12.46 -31.14,31.14s12.46,31.14 31.14,31.14h217.96c18.68,0 31.14,-12.46 31.14,-31.14s-12.46,-31.14 -31.14,-31.14zM561.81,936.38c-18.68,0 -31.13,-12.46 -31.13,-31.14L530.68,419.49c0,-6.23 0,-18.68 6.22,-24.91l211.74,-236.64L181.93,157.94l211.74,236.64c6.22,6.23 6.22,12.46 6.22,24.91v292.7l49.82,43.59c12.46,12.45 18.68,31.14 6.23,43.59 -12.46,12.46 -31.14,18.68 -43.59,6.23L350.08,755.78c-6.23,-6.23 -12.46,-12.45 -12.46,-24.91L337.62,431.95L88.52,145.48c-12.45,-12.45 -12.45,-24.91 -12.45,-37.36 6.23,-12.45 18.68,-18.68 31.14,-18.68h716.16c12.46,0 24.91,6.23 31.14,18.68 6.23,12.46 0,24.91 -6.23,37.36L599.17,431.95v473.29c0,18.68 -18.68,31.14 -37.36,31.14zM561.81,936.38&quot;/>"
@@ -5544,28 +5500,6 @@
             file="src/main/res/drawable/ic_pixivision_color_logo.xml"
             line="204"
             column="78"/>
-    </issue>
-
-    <issue
-        id="VectorPath"
-        message="Very long vector path (992 characters), which is bad for performance. Considering reducing precision, removing minor details or rasterizing vector."
-        errorLine1="      android:pathData=&quot;M4.3232,0.918C4.7513,0.9706 5.0562,1.3557 5.0044,1.7782L4.803,3.414L8.134,3.414L8.3572,1.5956C8.4091,1.1731 8.7982,0.8732 9.2262,0.9257C9.6543,0.9783 9.9593,1.3634 9.9074,1.7859L9.707,3.414L11.2191,3.4148C11.6504,3.4148 12,3.7644 12,4.1957C12,4.627 11.6504,4.9766 11.2191,4.9766L9.515,4.976L9.146,7.982L10.7077,7.9821C11.1389,7.9821 11.4886,8.3318 11.4886,8.763C11.4886,9.1943 11.1389,9.5439 10.7077,9.5439L8.954,9.543L8.7254,11.4122C8.6735,11.8347 8.2845,12.1345 7.8564,12.082C7.4284,12.0294 7.1234,11.6443 7.1753,11.2218L7.381,9.543L4.051,9.543L3.8224,11.4044C3.7705,11.8269 3.3815,12.1268 2.9534,12.0743C2.5253,12.0217 2.2204,11.6366 2.2723,11.2141L2.477,9.543L0.7809,9.5439C0.3496,9.5439 0,9.1943 0,8.763C0,8.3318 0.3496,7.9821 0.7809,7.9821L2.669,7.982L3.038,4.976L1.2923,4.9766C0.861,4.9766 0.5114,4.627 0.5114,4.1957C0.5114,3.7644 0.861,3.4148 1.2923,3.4148L3.23,3.414L3.4542,1.5878C3.5061,1.1653 3.8952,0.8655 4.3232,0.918ZM7.942,4.976L4.611,4.976L4.242,7.982L7.573,7.982L7.942,4.976Z&quot;"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/drawable/ic_pound.xml"
-            line="7"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="VectorPath"
-        message="Very long vector path (990 characters), which is bad for performance. Considering reducing precision, removing minor details or rasterizing vector."
-        errorLine1="      android:pathData=&quot;M4.3232,0.918C4.7513,0.9706 5.0562,1.3557 5.0044,1.7782L4.803,3.414L8.134,3.414L8.3572,1.5956C8.4091,1.1731 8.7982,0.8732 9.2262,0.9257C9.6543,0.9783 9.9593,1.3634 9.9074,1.7859L9.707,3.414L11.2191,3.4148C11.6504,3.4148 12,3.7644 12,4.1957C12,4.627 11.6504,4.9766 11.2191,4.9766L9.515,4.976L9.146,7.982L10.7077,7.9821C11.139,7.9821 11.4886,8.3318 11.4886,8.763C11.4886,9.1943 11.139,9.5439 10.7077,9.5439L8.954,9.543L8.7254,11.4122C8.6735,11.8347 8.2845,12.1345 7.8564,12.082C7.4284,12.0294 7.1234,11.6443 7.1753,11.2218L7.381,9.543L4.051,9.543L3.8224,11.4044C3.7705,11.8269 3.3815,12.1268 2.9534,12.0743C2.5253,12.0217 2.2204,11.6366 2.2723,11.2141L2.477,9.543L0.7809,9.5439C0.3496,9.5439 0,9.1943 0,8.763C0,8.3318 0.3496,7.9821 0.7809,7.9821L2.669,7.982L3.038,4.976L1.2923,4.9766C0.861,4.9766 0.5114,4.627 0.5114,4.1957C0.5114,3.7644 0.861,3.4148 1.2923,3.4148L3.23,3.414L3.4542,1.5878C3.5061,1.1653 3.8952,0.8655 4.3232,0.918ZM7.942,4.976L4.611,4.976L4.242,7.982L7.573,7.982L7.942,4.976Z&quot;"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/drawable/ic_pound_dark.xml"
-            line="7"
-            column="25"/>
     </issue>
 
     <issue
@@ -5994,17 +5928,6 @@
         <location
             file="src/main/res/layout/cell_search_filter_row.xml"
             line="9"
-            column="5"/>
-    </issue>
-
-    <issue
-        id="Overdraw"
-        message="Possible overdraw: Root element paints background `@color/v3_surface_1` with a theme that also paints a background (inferred theme is `@style/AppTheme`)"
-        errorLine1="    android:background=&quot;@color/v3_surface_1&quot;>"
-        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/cell_v3_related_work.xml"
-            line="7"
             column="5"/>
     </issue>
 
@@ -6515,72 +6438,6 @@
             file="src/main/res/layout/view_ai_upscale_overlay.xml"
             line="7"
             column="5"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.integer.h_slide` appears to be unused"
-        errorLine1="    &lt;integer name=&quot;h_slide&quot;>1000&lt;/integer>"
-        errorLine2="             ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/anim.xml"
-            line="4"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.integer.v_slide` appears to be unused"
-        errorLine1="    &lt;integer name=&quot;v_slide&quot;>200&lt;/integer>"
-        errorLine2="             ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/anim.xml"
-            line="5"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.integer.slideOffset` appears to be unused"
-        errorLine1="    &lt;integer name=&quot;slideOffset&quot;>100&lt;/integer>"
-        errorLine2="             ~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/anim.xml"
-            line="6"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.bg_radio_tab` appears to be unused"
-        errorLine1="&lt;selector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/bg_radio_tab.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.layout.cell_v3_author_work` appears to be unused"
-        errorLine1="&lt;LinearLayout xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/layout/cell_v3_author_work.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.layout.cell_v3_related_work` appears to be unused"
-        errorLine1="&lt;FrameLayout xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/layout/cell_v3_related_work.xml"
-            line="2"
-            column="1"/>
     </issue>
 
     <issue
@@ -7795,17 +7652,6 @@
 
     <issue
         id="UnusedResources"
-        message="The resource `R.menu.delete_all` appears to be unused"
-        errorLine1="&lt;menu xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/menu/delete_all.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
         message="The resource `R.dimen.activity_horizontal_margin` appears to be unused"
         errorLine1="    &lt;dimen name=&quot;activity_horizontal_margin&quot;>16dp&lt;/dimen>"
         errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -8109,72 +7955,6 @@
         <location
             file="src/main/res/drawable/ic_favorite_border_black_24dp.xml"
             line="1"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_pound` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_pound.xml"
-            line="1"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_pound_dark` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_pound_dark.xml"
-            line="1"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.layout.item_loading` appears to be unused"
-        errorLine1="&lt;layout xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/layout/item_loading.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.round_corner_shining_btn_blue_r4` appears to be unused"
-        errorLine1="&lt;shape xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/round_corner_shining_btn_blue_r4.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.round_corner_white08_r4` appears to be unused"
-        errorLine1="&lt;shape xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/round_corner_white08_r4.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.layout.small_tag_cell` appears to be unused"
-        errorLine1="&lt;LinearLayout"
-        errorLine2="^">
-        <location
-            file="src/main/res/layout/small_tag_cell.xml"
-            line="2"
             column="1"/>
     </issue>
 
@@ -12239,39 +12019,6 @@
 
     <issue
         id="UnusedResources"
-        message="The resource `R.color.tab_text_color` appears to be unused"
-        errorLine1="&lt;selector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/color/tab_text_color.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.tag_add_background` appears to be unused"
-        errorLine1="&lt;shape xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/tag_add_background.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.layout.tag_cell` appears to be unused"
-        errorLine1="&lt;LinearLayout"
-        errorLine2="^">
-        <location
-            file="src/main/res/layout/tag_cell.xml"
-            line="3"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
         message="The resource `R.style.V3StatsChip` appears to be unused"
         errorLine1="    &lt;style name=&quot;V3StatsChip&quot;>"
         errorLine2="           ~~~~~~~~~~~~~~~~~~">
@@ -12283,17 +12030,6 @@
 
     <issue
         id="UnusedResources"
-        message="The resource `R.drawable.v3_stat_chip_bg` appears to be unused"
-        errorLine1="&lt;shape xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/v3_stat_chip_bg.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
         message="The resource `R.string.offset_behavior` appears to be unused"
         errorLine1="    &lt;string name=&quot;offset_behavior&quot; translatable=&quot;false&quot;>com.google.android.material.appbar.ViewOffsetBehavior&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
@@ -12301,13 +12037,6 @@
             file="src/main/res/values/values.xml"
             line="3"
             column="13"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.mipmap.zip` appears to be unused">
-        <location
-            file="src/main/res/mipmap-xxhdpi/zip.png"/>
     </issue>
 
     <issue
@@ -12329,17 +12058,6 @@
         <location
             file="src/main/res/layout/cell_flag_reason_header.xml"
             line="16"
-            column="6"/>
-    </issue>
-
-    <issue
-        id="UselessParent"
-        message="This `LinearLayout` layout or its `FrameLayout` parent is unnecessary; transfer the `background` attribute to the other view"
-        errorLine1="    &lt;LinearLayout"
-        errorLine2="     ~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/cell_v3_related_work.xml"
-            line="9"
             column="6"/>
     </issue>
 
@@ -12407,17 +12125,6 @@
             file="src/main/res/layout/dialog_rembg_model_picker.xml"
             line="8"
             column="6"/>
-    </issue>
-
-    <issue
-        id="UselessParent"
-        message="This `RelativeLayout` layout or its `FrameLayout` parent is unnecessary"
-        errorLine1="            &lt;RelativeLayout"
-        errorLine2="             ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/fragment_file_name.xml"
-            line="24"
-            column="14"/>
     </issue>
 
     <issue
@@ -13222,17 +12929,6 @@
 
     <issue
         id="SmallSp"
-        message="Avoid using sizes smaller than `11sp`: `9sp`"
-        errorLine1="            android:textSize=&quot;9sp&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/cell_v3_author_work.xml"
-            line="47"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="SmallSp"
         message="Avoid using sizes smaller than `11sp`: `10sp`"
         errorLine1="            android:textSize=&quot;10sp&quot;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
@@ -13559,17 +13255,6 @@
             file="src/main/java/ceui/pixiv/ui/novel/reader/render/ReaderTextBlockView.kt"
             line="284"
             column="43"/>
-    </issue>
-
-    <issue
-        id="AlwaysShowAction"
-        message="Prefer &quot;`ifRoom`&quot; instead of &quot;`always`&quot;"
-        errorLine1="        app:showAsAction=&quot;always&quot; />"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/menu/delete_all.xml"
-            line="9"
-            column="9"/>
     </issue>
 
     <issue
@@ -14639,17 +14324,6 @@
         errorLine1="            &lt;ImageButton"
         errorLine2="             ~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/recy_file_name.xml"
-            line="19"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ContentDescription"
-        message="Missing `contentDescription` attribute on image"
-        errorLine1="            &lt;ImageButton"
-        errorLine2="             ~~~~~~~~~~~">
-        <location
             file="src/main/res/layout/recy_illust_stagger.xml"
             line="162"
             column="14"/>
@@ -14840,28 +14514,6 @@
             file="src/main/res/layout/sheet_account_actions.xml"
             line="116"
             column="14"/>
-    </issue>
-
-    <issue
-        id="ContentDescription"
-        message="Missing `contentDescription` attribute on image"
-        errorLine1="    &lt;ImageView"
-        errorLine2="     ~~~~~~~~~">
-        <location
-            file="src/main/res/layout/small_tag_cell.xml"
-            line="13"
-            column="6"/>
-    </issue>
-
-    <issue
-        id="ContentDescription"
-        message="Missing `contentDescription` attribute on image"
-        errorLine1="    &lt;ImageView"
-        errorLine2="     ~~~~~~~~~">
-        <location
-            file="src/main/res/layout/tag_cell.xml"
-            line="14"
-            column="6"/>
     </issue>
 
     <issue

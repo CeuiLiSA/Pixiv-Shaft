@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plaza_close">Закрыть</string>
-    <string name="plaza_back">Назад</string>
-    <string name="plaza_loading">Загрузка…</string>
-    <string name="plaza_loading_more">Загрузка ещё…</string>
-    <string name="plaza_retry_message">%1$s · Нажмите, чтобы повторить</string>
-    <string name="plaza_feed_empty">Публикаций пока нет. Поделитесь первой.</string>
     <string name="plaza_mine_empty">Вы ещё ничего не опубликовали</string>
     <string name="plaza_not_found">Публикация удалена или не существует</string>
     <string name="plaza_auth_error">Не удалось войти в Площадь. Повторите попытку.</string>
@@ -18,8 +13,6 @@
     <string name="plaza_generic_error">Не удалось выполнить действие. Повторите попытку.</string>
     <string name="plaza_reply">Ответить</string>
     <string name="plaza_reply_post">Ответить на публикацию</string>
-    <string name="plaza_react_post">Реакция на публикацию</string>
-    <string name="plaza_view_comments">Посмотреть комментарии</string>
     <string name="plaza_view_profile">Открыть профиль %1$s</string>
     <string name="plaza_like">Нравится</string>
     <string name="plaza_unlike">Убрать отметку «Нравится»</string>

@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plaza_close">Kapat</string>
-    <string name="plaza_back">Geri</string>
-    <string name="plaza_loading">Yükleniyor…</string>
-    <string name="plaza_loading_more">Daha fazla yükleniyor…</string>
-    <string name="plaza_retry_message">%1$s · Yeniden denemek için dokunun</string>
-    <string name="plaza_feed_empty">Henüz gönderi yok. İlk gönderinizi paylaşın.</string>
     <string name="plaza_mine_empty">Henüz gönderi paylaşmadınız</string>
     <string name="plaza_not_found">Gönderi silinmiş veya mevcut değil</string>
     <string name="plaza_auth_error">Meydan kimlik doğrulaması başarısız. Yeniden deneyin.</string>
@@ -18,8 +13,6 @@
     <string name="plaza_generic_error">İşlem başarısız. Yeniden deneyin.</string>
     <string name="plaza_reply">Yanıtla</string>
     <string name="plaza_reply_post">Gönderiyi yanıtla</string>
-    <string name="plaza_react_post">Gönderiye tepki ver</string>
-    <string name="plaza_view_comments">Yorumları görüntüle</string>
     <string name="plaza_view_profile">%1$s profilini görüntüle</string>
     <string name="plaza_like">Beğen</string>
     <string name="plaza_unlike">Beğeniyi kaldır</string>

@@ -12,7 +12,6 @@ import java.util.stream.Collectors;
 
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.http.LegacyApiCalls;
-import ceui.lisa.models.ReplyCommentBean;
 import timber.log.Timber;
 
 public class CommentFilter {
@@ -21,13 +20,6 @@ public class CommentFilter {
 
     static {
         updateRules();
-    }
-
-    public static boolean judge(ReplyCommentBean commentsBean) {
-        return rules.stream()
-                .anyMatch(rule -> rule.judge(commentsBean.getComment()) ||
-                        ((commentsBean.getParent_comment().getId() > 0) && rule.judge(commentsBean.getParent_comment().getComment()))
-                );
     }
 
     public static boolean judgeText(String text) {

@@ -2,10 +2,7 @@ package ceui.pixiv.api
 
 import ceui.pixiv.api.model.BlockListBody
 import ceui.pixiv.api.model.BlockSaveRequest
-import ceui.pixiv.api.model.CircleResponse
-import ceui.pixiv.api.model.FrequentTag
 import ceui.pixiv.api.model.NovelRecommendInitBody
-import ceui.pixiv.api.model.SquareResponse
 import ceui.pixiv.api.model.StreetRequest
 import ceui.pixiv.api.model.StreetResponse
 import ceui.pixiv.api.model.UserTagIllustBody
@@ -44,11 +41,6 @@ interface PixivWebApi {
         @Query("max") max: Int = 18,
         @Header("Cookie") cookie: String? = null,
     ): WebResponse<WebLegacyDiscoveryBody>
-
-    //
-
-    @GET("/rpc/index.php?mode=latest_message_threads2&num=10&offset=0")
-    suspend fun getMessageList()
 
     /**
      * issue #592: 作品详情。app-api 对部分作品返回 visible=false 的空壳时用它兜底,
@@ -100,12 +92,6 @@ interface PixivWebApi {
         @Query("lang") lang: String = "zh",
     ): WebResponse<UserTagNovelBody>
 
-    @GET("/ajax/tags/frequent/illust")
-    suspend fun getFrequentTags(
-        @Query("ids[]") ids: List<Long>,
-        @Query("lang") lang: String = "zh",
-    ): WebResponse<List<FrequentTag>>
-
     /**
      * 画师的**全量**作品标签(网页版画师页「高级搜索」面板的数据源)。
      *
@@ -156,30 +142,6 @@ interface PixivWebApi {
         @Query("mode") mode: String,
         @Query("lang") lang: String = "zh",
     ): WebResponse<WebTopBody>
-
-
-    @GET("/touch/ajax/user/bookmarks?p=1&lang=zh&version=eb51bf32f166e48a193f081b66211ef5cc643d6e")
-    suspend fun getBookmarkedIllust(
-        @Query("id") id: Long,
-        @Query("type") type: String,
-        @Query("rest") rest: String,
-    ): SquareResponse
-
-    @GET("/touch/ajax/user/related?p=1&lang=zh&version=eb51bf32f166e48a193f081b66211ef5cc643d6e")
-    suspend fun getRelatedUsers(
-        @Query("id") id: Long,
-        @Query("type") type: String,
-        @Query("rest") rest: String,
-    ): SquareResponse
-
-    @GET("/touch/ajax/recommender/top_items?mode=safe&lang=zh")
-    suspend fun getMessageListBBBB()
-
-
-    @GET("/touch/ajax/search/illusts?include_meta=1&type=all&csw=0&s_mode=s_tag_full&lang=zh&version=eb51bf32f166e48a193f081b66211ef5cc643d6e")
-    suspend fun getCircleDetail(
-        @Query("word") word: String,
-    ): CircleResponse
 
     /**
      * issue #1016: 网页版小说搜索的「シリーズ単位で表示」（前端叫 groupBySeries，落到 `gs=1`）。

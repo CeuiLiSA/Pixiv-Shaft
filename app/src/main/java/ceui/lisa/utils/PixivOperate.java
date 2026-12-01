@@ -6,8 +6,6 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageView;
@@ -18,7 +16,6 @@ import com.blankj.utilcode.util.FileUtils;
 import com.blankj.utilcode.util.ZipUtils;
 import ceui.pixiv.witstudio.dialog.WitTipDialog;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
@@ -47,7 +44,6 @@ import ceui.lisa.file.OutPut;
 import ceui.pixiv.login.PixivOAuthConfig;
 import ceui.lisa.http.ErrorCtrl;
 import ceui.lisa.http.Retro;
-import ceui.lisa.interfaces.Back;
 import ceui.lisa.model.ListIllust;
 import ceui.lisa.model.ListNovel;
 import ceui.lisa.models.FramesBean;
@@ -80,7 +76,6 @@ import ceui.pixiv.ui.navigation.TemplateRoute;
  */
 public class PixivOperate {
 
-    private static final Map<Long, Back> sBack = new HashMap<>();
     private static final Map<Long, Long> gifEncodingWorkSet = new HashMap<>();
     private static final long reEncodeTimeThresholdMillis = 60 * 1000;
 
@@ -638,21 +633,13 @@ public class PixivOperate {
                     if (frameCount == framesBeans.size()) {
                         Common.showLog("使用返回的delay 00");
 
-                        Handler mainHandler = new Handler(Looper.getMainLooper());
                         for (int i = 0; i < frameCount; i++) {
                             Bitmap bitmap = BitmapFactory.decodeFile(allFiles.get(i).getPath());
                             Common.showLog("编码中 00 " + frameCount + " " + (i + 1));
                             animatedGifEncoder.setDelay(framesBeans.get(i).getDelay());
                             animatedGifEncoder.addFrame(bitmap);
                             if (bitmap != null) bitmap.recycle();
-
-                            Back back = sBack.get(illustsBean.getId());
-                            if (back != null) {
-                                float proc = i / (float) (frameCount - 1);
-                                mainHandler.post(() -> back.invoke(proc));
-                            }
                         }
-                        sBack.remove(illustsBean.getId());
                     } else {
                         delayMs = gifResponse.getDelay();
                         Common.showLog("使用返回的delay 11");
@@ -724,14 +711,6 @@ public class PixivOperate {
         } catch (Exception e) {
             e.printStackTrace();
         }
-    }
-
-    public static void setBack(long illustId, Back back) {
-        sBack.put(illustId, back);
-    }
-
-    public static void clearBack() {
-        sBack.clear();
     }
 
     // postNovelMarker(NovelDetail.NovelMarkerBean, ...) 已删除：全仓无调用方（旧小说详情页书签按钮已下线）。

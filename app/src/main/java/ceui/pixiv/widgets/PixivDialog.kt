@@ -5,21 +5,13 @@ import android.view.View
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import ceui.lisa.R
 import ceui.pixiv.ui.common.NavFragmentViewModel
-import ceui.pixiv.utils.Event
 import kotlinx.coroutines.CompletableDeferred
 
 class DialogViewModel : ViewModel() {
     val alertTaskPool = hashMapOf<String, CompletableDeferred<Boolean>>()
-
-    val choosenOffsetPage = MutableLiveData<Int>()
-    val triggerOffsetPageEvent = MutableLiveData<Event<Int>>()
-
-    val chosenUsersYoriCount = MutableLiveData<Int>()
-    val triggerUsersYoriEvent = MutableLiveData<Event<Long>>()
 }
 
 open class PixivDialog(layoutId: Int) : DialogFragment(layoutId) {

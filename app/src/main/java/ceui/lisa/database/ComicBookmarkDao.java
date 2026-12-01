@@ -22,7 +22,4 @@ public interface ComicBookmarkDao {
 
     @Query("SELECT * FROM comic_bookmark_table WHERE illustId = :illustId ORDER BY createdTime DESC")
     LiveData<List<ComicBookmarkEntity>> observeForIllust(long illustId);
-
-    @Query("SELECT * FROM comic_bookmark_table WHERE illustId = :illustId ORDER BY createdTime DESC")
-    List<ComicBookmarkEntity> listForIllust(long illustId);
 }

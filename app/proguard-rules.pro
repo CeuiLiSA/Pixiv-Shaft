@@ -141,7 +141,6 @@
 -keepclassmembers class ceui.pixiv.snapshot.AutoSnapshotViewerSessionSample { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.prime.PrimeTagIndexItem { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.account.EmailBackupV3ViewModel$ErrorBody { <fields>; }
--keepclassmembers class ceui.pixiv.ui.debug.PopularTagExportViewModel$Envelope { <fields>; }
 
 # Field rules alone do NOT protect a class that only Gson ever instantiates: R8 full mode marks it
 # uninstantiated, deletes its "dead" instance fields despite -keepclassmembers, and folds reads to
@@ -180,7 +179,6 @@
 -keep,allowobfuscation class ceui.pixiv.ui.pinned.PreviewResp
 -keep,allowobfuscation class ceui.pixiv.ui.prime.PrimeTagIndexItem
 -keep,allowobfuscation class ceui.pixiv.ui.account.EmailBackupV3ViewModel$ErrorBody
--keep,allowobfuscation class ceui.pixiv.ui.debug.PopularTagExportViewModel$Envelope
 
 # These classes use AndroidX fields by exact string name. Keep only the reflected fields;
 # DrawerLayoutHelper / StaggeredManager already degrade safely if an AndroidX release removes

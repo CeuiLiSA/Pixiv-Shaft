@@ -13,7 +13,6 @@
     <string name="referral_hero_note">İlk geçerli davetten sonra\nİkinize de 7 günlük PRO</string>
     <string name="referral_tasks">Tavsiye görevleri</string>
     <string name="referral_tasks_subtitle">Görev koşullarını ve ilerlemeyi inceleyin.</string>
-    <string name="referral_once">Her ödül yalnızca bir kez alınabilir</string>
     <string name="referral_all">Tüm görevler</string>
     <string name="referral_progress">Devam eden</string>
     <string name="referral_ready">Alınabilir</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%1$d gün %2$s</string>
     <string name="referral_submit">İçerik bağlantısını gönder</string>
     <string name="referral_submit_review">İncelemeye gönder</string>
-    <string name="referral_resubmit">Tamamla ve yeniden gönder</string>
     <string name="referral_received">Gönderildi</string>
     <string name="referral_submitted_note">Onaydan sonra ödülünüzü alabilirsiniz. Geri bildirim 2 iş günü içinde beklenir.\nBu bir demo gönderimidir. Örnek sonuçları demo konsolunda görebilirsiniz.</string>
     <string name="referral_status_pending">Gönderildi, inceleme bekleniyor</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">%1$s tarihine kadar etkinleştirin</string>
     <string name="referral_card_active">%1$s tarihinde etkinleştirildi · Haklar uzatıldı (demo)</string>
     <string name="referral_card_expired">Etkinleştirme süresi doldu</string>
-    <string name="referral_card_active_badge">Etkinleştirildi</string>
     <string name="referral_activate">%1$d gün %2$s etkinleştir</string>
     <string name="referral_activate_title">%1$d gün %2$s etkinleştir</string>
     <string name="referral_activate_desc">Onayladığın anda süre işlemeye başlar; aynı seviyedeki mevcut hakların otomatik olarak uzatılır.\nTahmini bitiş: %1$s.</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">Pixiv-Shaft deneyimim\nÖzellik: [gerçekten kullandığın bir özellik]\nİzlenim: [artıları, eksileri, kime uygun]\nEkran görüntüleri: [uygulama görüntüleri ekle]\nİndirme: [resmî indirme veya kendi davet bağlantın]\nEtkinlik hakkında: App Tavsiye Programı’nda onaylanan içerikler üyelik deneme kartı kazandırır.</string>
     <string name="referral_week_caption">7 günlük kullanım</string>
     <string name="referral_day_unit">gün</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">Deneme</string>
     <string name="referral_invite_category">Arkadaş daveti</string>
     <string name="referral_invite_description">Arkadaşınız uygulamayı kurup kullanım koşullarını tamamladığında ikiniz de 7 günlük PRO alırsınız.</string>
     <string name="referral_invite_caption">Kullanım koşullarını tamamlayan arkadaşlar</string>
@@ -157,9 +152,7 @@
     <string name="referral_rules_title">Program kuralları</string>
     <string name="referral_rules_body">Deneme süresi\nHer görev 7 × 24 saat geçerli bir PRO veya MAX deneme kartı kazandırır. Aldıktan sonra %6$d gün içinde etkinleştirin. Süresi dolan kartlar otomatik etkinleşmez ve otomatik yenilenmez.\n\nAlım sınırları\nİlk geçerli davet ve uygulama tavsiye yazısının her biri 7 gün PRO; 3 düzenli aktif arkadaş ve başlangıç rehberi görevlerinin her biri 7 gün MAX kazandırır. Bu dönemde en fazla 28 gün kazanılabilir. Davet edilen yeni kullanıcı ayrıca bir kez 7 gün PRO alabilir.\n\nGeçerli davet koşulları\nYeni kullanıcı uygulamayı kurmalı, giriş yapmalı ve kendi isteğiyle tek bir davet edenle eşleşmelidir; %1$d gün içinde %2$d farklı takvim gününde kullanmalı ve en az bir kez yer imi eklemelidir. Düzenli kullanım için ilk %3$d günde %4$d gün aktif olmalı, bunlardan biri %5$d–%3$d. günler arasında olmalıdır.\n\nAlım ve etkinleştirme\nKart alınabilir duruma geldiğinde önce cüzdana kaydedilir, ardından kullanıcı tarafından etkinleştirilir. Etkinleştirme, ücretli günlerin üzerine yazmadan aynı düzeydeki mevcut hakları uzatır. Max üyeliği sırasında PRO kartları etkinleştirilemez; etkinleştirme süresi Max sona erdikten sonrasına uzatılır.\n\nİnceleme ve tamamlama\nGeri bildirim 2 iş günü içinde beklenir. Gerekli ek bilgilerin nedenleri açıkça gösterilir ve yeniden gönderim desteklenir. Takipçi veya beğeni sayısına göre karar verilmez, olumlu değerlendirme istenmez.\n\nAdil katılım\nKendini davet etme, toplu hesaplar, tekrarlanan içerik ve rahatsız edici paylaşımlar yasaktır. Şüpheli durumlar elle incelenir; yalnızca ortak ağ kullanımı ret nedeni değildir.\n\nKoşulların tamamlanması sunucu kayıtlarına göre belirlenir. Program değişebilir veya sona erebilir; kazanılmış ödüller geçerliliğini korur.</string>
     <string name="referral_invite_condition">Yeni kullanıcı %1$d gün içinde %2$d gün kullanmalı ve bir kez yer imi eklemelidir</string>
-    <string name="referral_cancel">İptal</string>
     <string name="referral_bind_confirm">Davet edeni bağla</string>
-    <string name="referral_bind_detected">%1$s davet kodu algılandı</string>
     <string name="referral_bind_entry">Davet edildim</string>
     <string name="referral_bind_field">Davet kodu</string>
     <string name="referral_bind_hint">Örn. K7M2QX4P</string>

@@ -13,7 +13,6 @@
     <string name="referral_hero_note">첫 초대가 조건을 충족하면\n두 사람 모두 PRO 7일</string>
     <string name="referral_tasks">추천 미션</string>
     <string name="referral_tasks_subtitle">미션 조건과 진행 상황을 확인하세요.</string>
-    <string name="referral_once">각 보상은 1회만 수령 가능</string>
     <string name="referral_all">모든 미션</string>
     <string name="referral_progress">진행 중</string>
     <string name="referral_ready">수령 가능</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%2$s %1$d일</string>
     <string name="referral_submit">콘텐츠 링크 제출</string>
     <string name="referral_submit_review">심사 요청</string>
-    <string name="referral_resubmit">보완 후 다시 제출</string>
     <string name="referral_received">제출 완료</string>
     <string name="referral_submitted_note">심사 통과 후 보상을 받을 수 있으며, 영업일 기준 2일 이내에 결과를 안내할 예정입니다.\n현재는 데모 제출입니다. 데모 콘솔에서 모의 결과를 확인할 수 있습니다.</string>
     <string name="referral_status_pending">제출 완료, 심사 대기 중</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">%1$s까지 활성화해 주세요</string>
     <string name="referral_card_active">%1$s 활성화 · 혜택 기간 연장됨(데모)</string>
     <string name="referral_card_expired">활성화 기한 만료</string>
-    <string name="referral_card_active_badge">활성화됨</string>
     <string name="referral_activate">%2$s %1$d일 활성화</string>
     <string name="referral_activate_title">%2$s %1$d일 활성화</string>
     <string name="referral_activate_desc">확인하면 바로 시간이 흐르기 시작하며, 이미 가진 같은 등급 혜택은 자동으로 연장됩니다.\n예상 만료: %1$s.</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">Pixiv-Shaft 사용 후기\n기능: [실제로 써 본 기능]\n사용감: [장점, 아쉬운 점, 어울리는 사람]\n스크린샷: [앱 화면 첨부]\n다운로드: [공식 다운로드 또는 내 초대 링크]\n이벤트 안내: App 추천 프로그램에서 심사를 통과하면 멤버십 체험권을 받습니다.</string>
     <string name="referral_week_caption">7일 이용</string>
     <string name="referral_day_unit">일</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">체험</string>
     <string name="referral_invite_category">친구 초대</string>
     <string name="referral_invite_description">친구가 앱을 설치하고 이용 조건을 충족하면 두 사람 모두 PRO 7일을 받습니다.</string>
     <string name="referral_invite_caption">이용 조건을 충족한 친구</string>
@@ -157,9 +152,7 @@
     <string name="referral_rules_title">프로그램 규칙</string>
     <string name="referral_rules_body">체험 기간\n모든 미션은 7 × 24시간 동안 유효한 PRO 또는 MAX 체험권을 보상으로 제공합니다. 수령 후 %6$d일 이내에 활성화해야 하며, 기한이 지나도 자동 활성화되지 않고 자동 갱신도 없습니다.\n\n수령 횟수\n첫 유효 초대와 앱 추천 게시물은 각각 PRO 7일, 꾸준히 이용하는 친구 3명과 입문 가이드는 각각 MAX 7일을 보상으로 제공합니다. 이번 기간에 최대 28일을 받을 수 있으며, 초대된 신규 사용자는 별도로 PRO 7일을 한 번 받을 수 있습니다.\n\n유효한 초대 조건\n신규 사용자가 앱을 설치하고 로그인한 후 한 명의 초대자에게 직접 연결해야 합니다. %1$d일 이내 서로 다른 날짜에 %2$d일 이용하고 북마크를 한 번 이상 해야 합니다. 꾸준한 이용은 첫 %3$d일 동안 %4$d일 활동해야 하며, 그중 하루는 %5$d~%3$d일 차여야 합니다.\n\n수령과 활성화\n수령 가능한 이용권을 보관함에 저장한 다음 직접 활성화하세요. 활성화 시 같은 등급의 기존 혜택이 연장되며 유료 이용 일수를 덮어쓰지 않습니다. Max 이용 중에는 PRO 체험권을 활성화할 수 없으며, 활성화 기한이 Max 만료 이후로 연장됩니다.\n\n심사와 보완\n영업일 기준 2일 이내에 결과를 안내할 예정입니다. 구체적인 보완 사유를 표시하며 재제출할 수 있습니다. 팔로워 수나 좋아요 수로 판단하지 않고 긍정적인 평가도 요구하지 않습니다.\n\n공정한 참여\n자기 초대, 대량 계정, 중복 콘텐츠, 스팸성 게시를 금지합니다. 이상 활동은 수동으로 재검토하며 네트워크 공유만으로 거절하지 않습니다.\n\n참여 조건 충족 여부는 서버 기록을 기준으로 합니다. 프로그램이 변경되거나 종료되어도 이미 획득한 보상은 유지됩니다.</string>
     <string name="referral_invite_condition">신규 사용자가 %1$d일 이내에 %2$d일 이용하고 북마크 1회 완료</string>
-    <string name="referral_cancel">취소</string>
     <string name="referral_bind_confirm">초대자 등록</string>
-    <string name="referral_bind_detected">초대 코드 %1$s를 확인했습니다</string>
     <string name="referral_bind_entry">초대를 받았어요</string>
     <string name="referral_bind_field">초대 코드</string>
     <string name="referral_bind_hint">예: K7M2QX4P</string>

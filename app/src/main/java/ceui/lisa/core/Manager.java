@@ -909,9 +909,6 @@ public class Manager {
         downloadOne(mContext, next);
     }
 
-    /** 兼容老调用点：等价于 pumpAvailableSlots()。 */
-    private void loop() { pumpAvailableSlots(); }
-
     /** 当前正在传输的 page 数（state=DOWNLOADING 且 !paused）。 */
     private int activeCount() {
         int n = 0;

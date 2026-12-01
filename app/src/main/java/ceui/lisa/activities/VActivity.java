@@ -286,7 +286,6 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
         if (mFrameQueue != null) {
             mFrameQueue.clear();
         }
-        PixivOperate.clearBack();
         if (isFinishing()) {
             Container.get().removePage(pageUUID);
         }

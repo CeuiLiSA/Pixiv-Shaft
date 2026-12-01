@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plaza_close">閉じる</string>
-    <string name="plaza_back">戻る</string>
-    <string name="plaza_loading">読み込み中…</string>
-    <string name="plaza_loading_more">さらに読み込み中…</string>
-    <string name="plaza_retry_message">%1$s · タップして再試行</string>
-    <string name="plaza_feed_empty">まだ投稿がありません。最初の投稿を共有しましょう。</string>
     <string name="plaza_mine_empty">まだ投稿していません</string>
     <string name="plaza_not_found">投稿は削除されたか、存在しません</string>
     <string name="plaza_auth_error">広場の認証に失敗しました。再試行してください。</string>
@@ -18,8 +13,6 @@
     <string name="plaza_generic_error">操作に失敗しました。再試行してください。</string>
     <string name="plaza_reply">返信</string>
     <string name="plaza_reply_post">投稿に返信</string>
-    <string name="plaza_react_post">投稿にリアクション</string>
-    <string name="plaza_view_comments">コメントを見る</string>
     <string name="plaza_view_profile">%1$s のプロフィールを見る</string>
     <string name="plaza_like">いいね</string>
     <string name="plaza_unlike">いいねを取り消す</string>

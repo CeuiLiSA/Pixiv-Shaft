@@ -11,7 +11,6 @@ import ceui.lisa.fragments.FragmentAboutApp
 import ceui.lisa.fragments.FragmentCollection
 import ceui.lisa.fragments.FragmentEditAccount
 import ceui.lisa.fragments.FragmentEditFile
-import ceui.lisa.fragments.FragmentFileName
 import ceui.lisa.fragments.FragmentHistoryTabs
 import ceui.lisa.fragments.FragmentIllust
 import ceui.lisa.fragments.FragmentImageDetail
@@ -20,7 +19,6 @@ import ceui.lisa.fragments.FragmentMarkdown
 import ceui.lisa.fragments.FragmentNew
 import ceui.lisa.fragments.FragmentNewNovel
 import ceui.lisa.fragments.FragmentPv
-import ceui.lisa.fragments.FragmentSAF
 import ceui.lisa.fragments.FragmentSearch
 import ceui.lisa.fragments.FragmentSettingsHub
 import ceui.lisa.fragments.FragmentUserInfo
@@ -120,7 +118,6 @@ import ceui.pixiv.ui.settings.ViewerDismissTuningFragment
 import ceui.pixiv.ui.synonym.SynonymDictFragment
 import ceui.pixiv.ui.translate.ComicTextDetectorDownloadFragment
 import ceui.pixiv.ui.translate.MangaOcrDownloadFragment
-import ceui.pixiv.ui.translate.TranslationModelDownloadFragment
 import ceui.pixiv.ui.upscale.FragmentAiUpscale
 import ceui.pixiv.ui.upscale.RembgHighlightFragment
 import ceui.pixiv.ui.upscale.RembgModelDownloadFragment
@@ -365,10 +362,8 @@ object TemplateRouteFactory {
                 RembgPreviewFragment.newInstance(intent.requireString("rembg_path"))
             TemplateRoute.REMBG_MODEL_DOWNLOAD ->
                 RembgModelDownloadFragment.newInstance(intent.requireString("model_name"))
-            TemplateRoute.TRANSLATION_MODEL_DOWNLOAD ->
-                TranslationModelDownloadFragment.newInstance(
-                    intent.requireString("translation_model_name")
-                )
+            // 旧 key 是线上契约不能删；已下线的离线翻译模型下载页安全降级到翻译设置页。
+            TemplateRoute.TRANSLATION_MODEL_DOWNLOAD -> AiTranslateSettingsFragment()
             TemplateRoute.RIFE_MODEL_DOWNLOAD ->
                 RifeDownloadFragment.newInstance(intent.requireString("rife_model_name"))
             TemplateRoute.MANGA_OCR_MODEL_DOWNLOAD ->
@@ -388,7 +383,8 @@ object TemplateRouteFactory {
                 }
             TemplateRoute.EDIT_PROFILE -> FragmentEditFile()
             TemplateRoute.MUTED_TAGS -> FragmentViewPager.newInstance(Params.VIEW_PAGER_MUTED)
-            TemplateRoute.FILE_NAME_FORMAT -> FragmentFileName.newInstance()
+            // 旧 key 是线上契约不能删；已由下载路径与文件名设置页替代。
+            TemplateRoute.FILE_NAME_FORMAT -> DownloadPathSettingsFragment()
             TemplateRoute.DOWNLOAD_PATH_SETTINGS -> DownloadPathSettingsFragment()
             TemplateRoute.MANAGE_STORAGE_SETTINGS -> ManageStorageSettingsFragment()
             TemplateRoute.ARIA2_SETTINGS -> Aria2SettingsFragment()
@@ -514,7 +510,8 @@ object TemplateRouteFactory {
                         false,
                     )
                 )
-            TemplateRoute.SAF_TEST -> FragmentSAF()
+            // 旧 key 是线上契约不能删；历史 SAF 调试页已下线，安全降级到存储位置设置页。
+            TemplateRoute.SAF_TEST -> ManageStorageSettingsFragment()
             // flagObjectId 是插画/用户等真实业务 ID，必须走 long——曾经这里用 getIntExtra 读，
             // 跟 Illust.id(Long) 类型不匹配，Bundle 类型不符时静默返回 0，导致举报的 illust_id 恒为 0。
             TemplateRoute.FLAG_REASON ->

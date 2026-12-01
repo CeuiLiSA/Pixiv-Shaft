@@ -128,16 +128,6 @@
         <item name="android:background">@android:color/transparent</item>
     </style>
 
-    <style name="ComicSheetSection">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">12dp</item>
-        <item name="android:layout_marginBottom">4dp</item>
-        <item name="android:textColor">@color/rank_text_color</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
     <style name="PixivBottomSheetStyle" parent="Widget.Design.BottomSheet.Modal">
     </style>
 
@@ -281,11 +271,6 @@
         <item name="shaftToolbarSearchStroke">@color/custom_theme_toolbar_search_stroke</item>
     </style>
 
-    <style name="AppTheme.NoActionBar">
-        <item name="windowActionBar">false</item>
-        <item name="windowNoTitle">true</item>
-    </style>
-
     <style name="AppTheme.AppBarOverlay" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
         <item name="actionOverflowButtonStyle">@style/AppTheme.OverflowButtonStyle</item>
     </style>
@@ -314,79 +299,9 @@
         <item name="android:src">@drawable/ic_toolbar_more_24</item>
     </style>
 
-    <style name="shadowText">
-        <item name="android:shadowColor">#FF666666</item>
-        <item name="android:shadowDx">3.5</item>
-        <item name="android:shadowDy">3.5</item>
-        <item name="android:shadowRadius">3.5</item>
-    </style>
-
-    <style name="FullscreenTheme" parent="AppTheme">
-        <item name="android:actionBarStyle">@style/FullscreenActionBarStyle</item>
-        <item name="android:windowActionBarOverlay">true</item>
-        <item name="android:windowBackground">@null</item>
-        <item name="metaButtonBarStyle">?android:attr/buttonBarStyle</item>
-        <item name="metaButtonBarButtonStyle">?android:attr/buttonBarButtonStyle</item>
-    </style>
-
-    <style name="FullscreenActionBarStyle" parent="Widget.AppCompat.ActionBar">
-        <item name="android:background">@color/black_overlay</item>
-    </style>
-
-
-    <style name="My_CheckBox" parent="@android:style/Widget.Material.CompoundButton.CheckBox">
-        <item name="android:colorControlActivated">?attr/colorPrimary</item>
-        <item name="android:colorControlNormal">?attr/colorPrimaryDark</item>
-    </style>
-
     <style name="dialog_animation_scale" parent="@android:style/Animation.Dialog">
         <item name="android:windowEnterAnimation">@anim/zoom_enter</item>
         <item name="android:windowExitAnimation">@anim/zoom_exit</item>
-    </style>
-
-
-
-    <style name="dialog_animation" parent="@android:style/Animation.Dialog">
-        <item name="android:windowEnterAnimation">@anim/dialog_enter_anim</item>
-        <item name="android:windowExitAnimation">@anim/dialog_exit_anim</item>
-    </style>
-
-
-    <style name="setting_text_left_and_center" parent="setting_text_left">
-        <item name="android:layout_centerVertical">true</item>
-    </style>
-
-    <style name="setting_text_left">
-        <item name="android:textColor">@color/black_to_grey</item>
-        <item name="android:layout_marginStart">@dimen/sixteen_dp</item>
-        <item name="android:layout_marginTop">@dimen/twelve_dp</item>
-        <item name="android:layout_marginBottom">@dimen/twelve_dp</item>
-        <item name="android:layout_marginEnd">@dimen/eighty_dp</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-    </style>
-
-    <style name="setting_text_head">
-        <item name="android:textColor">?attr/colorPrimary</item>
-        <item name="android:layout_marginStart">@dimen/sixteen_dp</item>
-        <item name="android:layout_marginTop">30dp</item>
-        <item name="android:layout_marginBottom">@dimen/eight_dp</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-    </style>
-
-    <style name="setting_right_arrow">
-        <item name="android:layout_marginEnd">@dimen/sixteen_dp</item>
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_centerVertical">true</item>
-        <item name="android:layout_alignParentEnd">true</item>
-        <item name="android:drawableEnd">@drawable/ic_arrow_right</item>
-        <item name="android:drawablePadding">@dimen/six_dp</item>
-        <item name="android:textColor">?attr/colorPrimary</item>
-        <item name="android:textSize">13sp</item>
     </style>
 
     <style name="setting_right_switch">
@@ -399,32 +314,12 @@
         <item name="android:colorForeground">#434343</item>
     </style>
 
-    <style name="full_divider">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">0.5dp</item>
-        <item name="android:background">@color/settings_divider</item>
-    </style>
-
     <style name="half_divider">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_marginStart">@dimen/sixteen_dp</item>
         <item name="android:layout_height">0.5dp</item>
         <item name="android:background">@color/settings_divider</item>
     </style>
-
-    <style name="ripple_rela">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">70dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:background">?android:attr/selectableItemBackground</item>
-    </style>
-
-    <style name="BarTheme">
-        <item name="android:textSize">16sp</item>
-        <item name="android:textColor">@color/white</item>
-    </style>
-
 
     <style name="AboutUserLeft">
         <item name="android:layout_width">80dp</item>
@@ -649,14 +544,6 @@
         <item name="windowNoTitle">true</item>
     </style>
 
-
-
-    <declare-styleable name="SlidingCursorView">
-        <attr name="scv_cursor_height" format="dimension" />
-        <attr name="scv_cursor_width" format="dimension" />
-        <attr name="scv_cursor_color" format="color" />
-    </declare-styleable>
-
     <style name="TransparentDialogTheme" parent="Theme.AppCompat.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
@@ -842,22 +729,6 @@
     <style name="ShapeAppearance.Chat.Avatar" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>
-    </style>
-
-    <style name="ShapeAppearance.Chat.Bubble.Sent" parent="ShapeAppearance.Material3.SmallComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSizeTopLeft">20dp</item>
-        <item name="cornerSizeTopRight">20dp</item>
-        <item name="cornerSizeBottomLeft">20dp</item>
-        <item name="cornerSizeBottomRight">4dp</item>
-    </style>
-
-    <style name="ShapeAppearance.Chat.Bubble.Received" parent="ShapeAppearance.Material3.SmallComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSizeTopLeft">20dp</item>
-        <item name="cornerSizeTopRight">20dp</item>
-        <item name="cornerSizeBottomLeft">4dp</item>
-        <item name="cornerSizeBottomRight">20dp</item>
     </style>
 
     <!--

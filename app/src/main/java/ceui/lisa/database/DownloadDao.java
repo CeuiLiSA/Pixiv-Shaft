@@ -11,7 +11,6 @@ import androidx.room.Query;
 import java.util.List;
 
 import ceui.lisa.feature.FeatureEntity;
-import kotlinx.coroutines.flow.Flow;
 
 //保存下载历史记录
 // 抽象类而不是接口：Room 2.7 的 KSP 处理器会把 Java 接口里的 default 方法误当成 Kotlin 接口的
@@ -197,14 +196,6 @@ public abstract class DownloadDao {
     @Query("DELETE FROM illust_download_table WHERE instr(fileName, :novelKey) = 0 AND " +
             "(illustId = :illustId OR (illustId = 0 AND (" + DONE_ID + ") = :illustId))")
     public abstract void deleteDoneIllust(long illustId, String novelKey);
-
-    /**
-     * Reactive 列表：Room InvalidationTracker 在 illust_download_table 任意
-     * 变更时自动 emit 新快照。已完成 tab 用这个替代 1.5s 轮询 + DOWNLOAD_FINISH
-     * 广播兜底 —— Manager 写 DownloadEntity 时 Room 自己就会通知 collector。
-     */
-    @Query("SELECT * FROM illust_download_table ORDER BY downloadTime DESC LIMIT :limit")
-    public abstract Flow<List<DownloadEntity>> flowAll(int limit);
 
     /**
      * 判断是否存在指定插画 id 的下载记录（通过 illustGson 中的 "id":xxx 片段匹配）。
@@ -446,17 +437,6 @@ public abstract class DownloadDao {
     @Query("SELECT * FROM illust_table WHERE type = :type AND time < :beforeTime ORDER BY time DESC LIMIT :limit")
     public abstract List<IllustHistoryEntity> getViewHistoryByTypeBefore(int type, long beforeTime, int limit);
 
-    @Query("DELETE FROM illust_table WHERE type = :type")
-    public abstract void deleteAllHistoryByType(int type);
-
-    /**
-     * 全库模糊搜索浏览历史。LIKE 命中 illustJson 字段 —— Pixiv 的 title /
-     * user.name / tags 都会落在序列化后的 JSON 文本里，搜索词命中其中任意
-     * 子串即返回。限 200 条，避免内存爆。
-     */
-    @Query("SELECT * FROM illust_table WHERE illustJson LIKE '%' || :keyword || '%' ORDER BY time DESC LIMIT 200")
-    public abstract List<IllustHistoryEntity> searchViewHistory(String keyword);
-
     /**
      * type-aware 全库模糊搜索：浏览历史 tabs 的「插画」「小说」分 tab 各自要
      * 按 type 单独过滤。LIKE illustJson 命中 title/user.name 等子串。
@@ -485,18 +465,9 @@ public abstract class DownloadDao {
     @Query("SELECT * FROM user_table ORDER BY loginTime DESC")
     public abstract List<UserEntity> getAllUser();
 
-    @Query("SELECT * FROM user_table limit 1")
-    public abstract UserEntity getCurrentUser();
-
     /** 按 uid 取账号表里的一行；没有就返回 null（调用方据此判断「这个号没在本机登录过」）。 */
     @Query("SELECT * FROM user_table WHERE userID = :uid limit 1")
     public abstract UserEntity getUserByUid(long uid);
-
-    @Query("SELECT * FROM upload_image_table ORDER BY uploadTime DESC")
-    public abstract List<ImageEntity> getUploadedImage();
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    public abstract void insertUploadedImage(ImageEntity imageEntity);
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     public abstract void insertFeature(FeatureEntity holder);

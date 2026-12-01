@@ -150,10 +150,6 @@ interface PixshaftApi {
         @Query("cursor") cursor: String? = null,
     ): TagRankPage
 
-    /** 作品库规模，只为在标题下写一句「已收录 N 件」，失败就不显示。 */
-    @GET("v1/corpus/stats")
-    suspend fun corpusStats(): CorpusStats
-
     @GET("v1/corpus/topic-authors")
     suspend fun corpusTopicAuthors(
         @Query("tag") tag: String,
@@ -515,14 +511,6 @@ data class CorpusWorkPage(
     val illusts: List<Illust> = emptyList(),
     val limit: Int = 0,
     val next_cursor: String? = null,
-)
-
-/** `/v1/corpus/stats`。库不可用时服务端回 503，这里拿不到就当没有。 */
-data class CorpusStats(
-    val illusts: Int = 0,
-    val novels: Int = 0,
-    val artists: Int = 0,
-    val tags: Int = 0,
 )
 
 data class CorpusTopicAuthors(
