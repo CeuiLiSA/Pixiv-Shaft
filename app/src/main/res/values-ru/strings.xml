@@ -1195,6 +1195,13 @@
     <string name="corpus_topic_updates">Новинки по тегам</string>
     <string name="corpus_topic_updates_partial">Для некоторых тегов пока нет результатов. Обновите список.</string>
     <string name="corpus_topic_updates_empty">Для этих тегов пока нет новых работ в подборке</string>
+    <string name="corpus_topic_authors_for_tag">Авторы по тегу #%1$s</string>
+    <string name="corpus_topic_authors_empty">Для этого тега пока нет подборки авторов</string>
+    <string name="corpus_topic_authors_empty_action">Искать этот тег</string>
+    <string name="corpus_topic_updates_pinned_title">Подборка закреплённых тегов</string>
+    <string name="corpus_topic_updates_recent_title">Подборка недавних тегов</string>
+    <string name="corpus_topic_updates_profile_title">Подборка по интересам</string>
+    <string name="corpus_topic_tag_summary_more">%1$s · %2$s и ещё из %3$d тегов</string>
     <string name="pinned_content">Мои закреплённые</string>
     <string name="clear_pinned_users_msg">Все авторы будут откреплены.</string>
     <string name="pinned_users_cleared">Все авторы откреплены</string>

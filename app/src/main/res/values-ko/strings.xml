@@ -1186,6 +1186,13 @@
     <string name="corpus_topic_updates">태그 추천 신작</string>
     <string name="corpus_topic_updates_partial">일부 태그 결과가 아직 없습니다. 새로고침하여 다시 시도하세요.</string>
     <string name="corpus_topic_updates_empty">이 태그의 최근 추천 작품이 없습니다</string>
+    <string name="corpus_topic_authors_for_tag">\'%1$s\' 주제 작가</string>
+    <string name="corpus_topic_authors_empty">이 태그의 주제 작가가 아직 없습니다</string>
+    <string name="corpus_topic_authors_empty_action">이 태그 검색</string>
+    <string name="corpus_topic_updates_pinned_title">고정 태그 추천</string>
+    <string name="corpus_topic_updates_recent_title">최근 검색 태그 추천</string>
+    <string name="corpus_topic_updates_profile_title">선호 태그 추천</string>
+    <string name="corpus_topic_tag_summary_more">%1$s · %2$s 외 %3$d개 태그</string>
     <string name="pinned_content">내가 고정한 항목</string>
     <string name="clear_pinned_users_msg">고정한 작가를 모두 해제합니다.</string>
     <string name="pinned_users_cleared">모든 작가의 고정을 해제했습니다</string>

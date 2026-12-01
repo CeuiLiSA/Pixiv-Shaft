@@ -9,6 +9,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellTagRankBinding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.lisa.utils.Common
 import ceui.pixiv.api.Client
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
@@ -23,7 +24,10 @@ import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.prime.CorpusTagsFragment
+import ceui.pixiv.ui.prime.CorpusTopicNavigation
+import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.witstudio.dialog.WitDialog
 import com.bumptech.glide.Glide
 import java.text.NumberFormat
 
@@ -63,6 +67,10 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                     }
                     it.context.startActivity(intent)
                 }
+                cell.binding.root.setOnLongClickListener {
+                    showTagQuickMenu(cell.item.tag.name)
+                    true
+                }
             },
             recycle = { cell -> cell.binding.clearRankImagePreviews() },
         ) { cell ->
@@ -72,6 +80,35 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             cell.binding.bindRankImagePreviews(tag.preview, previewGlide)
         },
     )
+
+    private fun showTagQuickMenu(tagName: String) {
+        val ctx = context ?: return
+        val topicTag = CorpusTopicSupport.normalizeSingleTopicTag(tagName)
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        if (CorpusTopicSupport.isAvailable() && topicTag != null) {
+            labels += ctx.getString(R.string.corpus_topic_authors)
+            actions += { CorpusTopicNavigation.openAuthors(ctx, topicTag) }
+            labels += ctx.getString(R.string.corpus_topic_updates)
+            actions += {
+                CorpusTopicNavigation.openUpdates(
+                    ctx,
+                    listOf(topicTag),
+                    ctx.getString(R.string.corpus_topic_updates),
+                    "#$topicTag",
+                )
+            }
+        }
+        labels += ctx.getString(R.string.v3_tag_menu_copy_original)
+        actions += { Common.copy(ctx, tagName) }
+        WitDialog.MenuDialogBuilder(ctx)
+            .setTitle(tagName)
+            .addItems(labels.toTypedArray()) { dialog, which ->
+                dialog.dismiss()
+                actions[which].invoke()
+            }
+            .show()
+    }
 
     companion object {
         @JvmStatic

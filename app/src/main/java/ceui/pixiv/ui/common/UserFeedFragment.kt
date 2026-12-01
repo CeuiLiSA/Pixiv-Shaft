@@ -79,7 +79,7 @@ abstract class UserFeedFragment(
      * 就是 8 次递归遍历 fragment 树找承载 fragment，全在 fling 帧路径上。`Glide.with(Fragment)`
      * 直接命中、无查找，解析出的是同一个 RequestManager，行为等价。
      */
-    private val userGlide: RequestManager by lazy { Glide.with(this) }
+    internal val userGlide: RequestManager by lazy { Glide.with(this) }
     private val previewImageTransition by lazy(LazyThreadSafetyMode.NONE) {
         DrawableTransitionOptions().transition(UserPreviewTransitionFactory(requireContext()))
     }

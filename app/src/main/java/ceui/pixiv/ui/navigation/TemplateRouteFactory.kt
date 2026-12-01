@@ -422,6 +422,7 @@ object TemplateRouteFactory {
                 PrimeTagDetailFragment.newInstance(
                     intent.requireString("name"),
                     intent.requireString("key"),
+                    intent.getStringExtra(PrimeTagDetailFragment.ARG_ORIG_TAG),
                 )
             TemplateRoute.CORPUS_LIBRARY -> CorpusTagsFragment()
             TemplateRoute.CORPUS_TAG_DETAIL ->
@@ -431,7 +432,11 @@ object TemplateRouteFactory {
             TemplateRoute.CORPUS_TOPIC_AUTHORS ->
                 CorpusTopicAuthorsFragment.newInstance(intent.requireString(CorpusTagsFragment.ARG_TAG))
             TemplateRoute.CORPUS_TOPIC_UPDATES ->
-                CorpusTopicUpdatesFragment.newInstance(intent.getStringArrayListExtra(CorpusTopicNavigation.TAGS) ?: arrayListOf())
+                CorpusTopicUpdatesFragment.newInstance(
+                    tags = intent.getStringArrayListExtra(CorpusTopicNavigation.TAGS) ?: arrayListOf(),
+                    title = intent.getStringExtra(CorpusTopicNavigation.ARG_TITLE),
+                    subtitle = intent.getStringExtra(CorpusTopicNavigation.ARG_SUBTITLE),
+                )
             // 已注册或首次在线访问 → 进入本地库，边回填边浏览；全量完成后再开放筛选。
             // 带 Params.FLAG 的 intent 是本地库自己的「原始收藏列表」入口发来的，必须原样给老页面，
             // 否则用户从库里点进去会被立刻重定向回来，两个页面互相踢皮球。

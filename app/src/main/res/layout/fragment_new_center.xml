@@ -168,6 +168,83 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
+                <!-- ============ 我的标签精选(pixshaft-api 本地语料快照,Lite / 无标签时 GONE) ============ -->
+                <LinearLayout
+                    android:id="@+id/topicUpdatesSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="20dp"
+                        android:paddingTop="24dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/topicUpdatesTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:letterSpacing="0.01"
+                                android:maxLines="1"
+                                android:text="@string/corpus_topic_updates"
+                                android:textColor="@color/v3_text_1"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/topicUpdatesSubtitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="@color/v3_text_2"
+                                android:textSize="12sp"
+                                android:visibility="gone" />
+
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/topicUpdatesMore"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:minHeight="48dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="0dp"
+                            android:stateListAnimator="@animator/button_press_alpha"
+                            android:text="@string/string_167"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="13sp"
+                            app:drawableEndCompat="@drawable/ic_chevron_right_black_24dp"
+                            app:drawableTint="?attr/colorPrimary" />
+
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/topicUpdatesRail"
+                        android:layout_width="match_parent"
+                        android:layout_height="180dp"
+                        android:clipToPadding="false"
+                        android:overScrollMode="never"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="8dp" />
+
+                </LinearLayout>
+
                 <!-- ============ 热度标签 ============ -->
                 <LinearLayout
                     android:id="@+id/tagSection"

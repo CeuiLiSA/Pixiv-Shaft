@@ -1236,6 +1236,13 @@
     <string name="corpus_topic_updates">精选更新</string>
     <string name="corpus_topic_updates_partial">部分标签暂未返回结果，刷新重试。</string>
     <string name="corpus_topic_updates_empty">这些标签近期暂无精选作品</string>
+    <string name="corpus_topic_authors_for_tag">「%1$s」题材作者</string>
+    <string name="corpus_topic_authors_empty">该标签暂未收录题材作者</string>
+    <string name="corpus_topic_authors_empty_action">搜索该标签</string>
+    <string name="corpus_topic_updates_pinned_title">置顶标签精选</string>
+    <string name="corpus_topic_updates_recent_title">常搜标签精选</string>
+    <string name="corpus_topic_updates_profile_title">偏好题材精选</string>
+    <string name="corpus_topic_tag_summary_more">%1$s · %2$s 等 %3$d 个标签</string>
     <string name="pinned_content">我置顶的内容</string>
     <string name="clear_pinned_users_msg">这将会取消所有置顶作者</string>
     <string name="pinned_users_cleared">已取消所有置顶作者</string>

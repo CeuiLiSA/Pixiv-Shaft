@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- V3 题材作者横滑小卡：52dp 圆头像（主题色细描边）+ 12sp 中等字重作者名。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="76dp"
+    android:layout_height="wrap_content"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_horizontal"
+    android:minHeight="48dp"
+    android:orientation="vertical"
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="6dp">
+
+    <de.hdodenhof.circleimageview.CircleImageView
+        android:id="@+id/author_avatar"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        app:civ_border_color="@color/v3_border_1"
+        app:civ_border_width="1.5dp"
+        tools:src="@drawable/no_profile" />
+
+    <TextView
+        android:id="@+id/author_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:gravity="center_horizontal"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/v3_text_1"
+        android:textSize="12sp"
+        tools:text="Artist" />
+
+</LinearLayout>

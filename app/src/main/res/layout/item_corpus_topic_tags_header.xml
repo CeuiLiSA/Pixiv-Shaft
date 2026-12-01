@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「精选更新」页顶部横滑标签条：直观交代本页汇总了哪些标签，点击搜标签、长按看题材作者。 -->
+<HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/topic_tags_scroll"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipToPadding="false"
+    android:overScrollMode="never"
+    android:paddingHorizontal="12dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="2dp"
+    android:scrollbars="none">
+
+    <ceui.pixiv.widgets.V3TagFlowView
+        android:id="@+id/topic_tags_flow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:flexWrap="nowrap" />
+
+</HorizontalScrollView>

@@ -1186,6 +1186,13 @@
     <string name="corpus_topic_updates">タグの新着ピックアップ</string>
     <string name="corpus_topic_updates_partial">一部のタグの結果がまだありません。更新して再試行してください。</string>
     <string name="corpus_topic_updates_empty">このタグの新着ピックアップはありません</string>
+    <string name="corpus_topic_authors_for_tag">「%1$s」の関連作家</string>
+    <string name="corpus_topic_authors_empty">このタグの関連作家はまだありません</string>
+    <string name="corpus_topic_authors_empty_action">このタグを検索</string>
+    <string name="corpus_topic_updates_pinned_title">ピン留めタグのピックアップ</string>
+    <string name="corpus_topic_updates_recent_title">よく検索するタグのピックアップ</string>
+    <string name="corpus_topic_updates_profile_title">好みのタグのピックアップ</string>
+    <string name="corpus_topic_tag_summary_more">%1$s・%2$s ほか %3$d 件のタグ</string>
     <string name="pinned_content">ピン留めした項目</string>
     <string name="clear_pinned_users_msg">ピン留めした作者をすべて解除します。</string>
     <string name="pinned_users_cleared">作者のピン留めをすべて解除しました</string>

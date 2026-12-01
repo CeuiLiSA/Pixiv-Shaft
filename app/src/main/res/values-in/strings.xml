@@ -1194,6 +1194,13 @@
     <string name="corpus_topic_updates">Sorotan tag</string>
     <string name="corpus_topic_updates_partial">Hasil beberapa tag belum tersedia. Muat ulang untuk mencoba lagi.</string>
     <string name="corpus_topic_updates_empty">Belum ada sorotan terbaru untuk tag ini</string>
+    <string name="corpus_topic_authors_for_tag">Kreator untuk #%1$s</string>
+    <string name="corpus_topic_authors_empty">Belum ada kreator topik untuk tag ini</string>
+    <string name="corpus_topic_authors_empty_action">Cari tag ini</string>
+    <string name="corpus_topic_updates_pinned_title">Sorotan Tag Disematkan</string>
+    <string name="corpus_topic_updates_recent_title">Sorotan Tag Terbaru</string>
+    <string name="corpus_topic_updates_profile_title">Sorotan Tag Minat</string>
+    <string name="corpus_topic_tag_summary_more">%1$s · %2$s (%3$d tag)</string>
     <string name="pinned_content">Konten yang saya sematkan</string>
     <string name="clear_pinned_users_msg">Ini akan melepas semua pembuat tersemat</string>
     <string name="pinned_users_cleared">Semua pembuat tersemat dilepas</string>

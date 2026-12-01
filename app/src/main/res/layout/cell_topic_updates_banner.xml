@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  V3 精选更新入口卡：
+  22dp 静谧主题染色卡底 + 42dp 17/17/17/7 异形图标容器 + 标题与标签摘要 + 末端箭头。
+  「我置顶的内容 → 标签」首卡与「搜索首页」置顶区共用这一张卡。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/banner_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="68dp"
+    android:orientation="horizontal"
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="14dp">
+
+    <FrameLayout
+        android:id="@+id/banner_icon_tile"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:importantForAccessibility="no">
+
+        <ImageView
+            android:id="@+id/banner_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/baseline_auto_awesome_24" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/banner_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/corpus_topic_updates"
+            android:textColor="@color/v3_text_1"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/banner_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/v3_text_2"
+            android:textSize="13sp"
+            tools:text="フリーナ · 原神 等 6 个标签" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/banner_chevron"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_v3_chevron_24" />
+
+</LinearLayout>

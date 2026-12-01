@@ -27,11 +27,9 @@ import ceui.lisa.databinding.FragmentPinnedContentBinding
 import ceui.lisa.utils.Common
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
-import ceui.pixiv.ui.prime.CorpusTopicNavigation
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
-import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
@@ -39,7 +37,6 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -104,27 +101,8 @@ class PinnedTabsFragment : Fragment(R.layout.fragment_pinned_content) {
         binding.tabHairline.setBackgroundColor(palette.cardHairline)
 
         setupSearchBar(palette)
-        setupTopicUpdates(palette)
         setupPager()
         observeState()
-    }
-
-    private fun setupTopicUpdates(palette: V3Palette) {
-        binding.topicUpdates.apply {
-            typeface = context.v3Font(600)
-            setTextColor(palette.textAccent)
-            background = context.ripple(palette.pillSecondary(999f), shape(999f, Color.WHITE))
-            pressScale()
-            setOnClickListener {
-                val tags = viewModel.pinnedTopicTags.value
-                if (tags.isNotEmpty()) CorpusTopicNavigation.openUpdates(context, tags)
-            }
-        }
-    }
-
-    private fun updateTopicUpdatesVisibility() {
-        binding.topicUpdates.isVisible = binding.viewPager.currentItem == PinnedContentViewModel.TAB_TAGS &&
-            !viewModel.tabCounts.value.isFiltering && viewModel.pinnedTopicTags.value.isNotEmpty()
     }
 
     private fun setupSearchBar(palette: V3Palette) {
@@ -252,7 +230,6 @@ class PinnedTabsFragment : Fragment(R.layout.fragment_pinned_content) {
         pageCallback = object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 updateSearchHint(position)
-                updateTopicUpdatesVisibility()
             }
         }.also { pager.registerOnPageChangeCallback(it) }
     }
@@ -262,11 +239,10 @@ class PinnedTabsFragment : Fragment(R.layout.fragment_pinned_content) {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // 每次回到前台（用户从详情/作者/搜索页置顶或新增搜索后返回）刷新三份本地数据。
                 viewModel.refreshAll()
-                combine(viewModel.tabCounts, viewModel.pinnedTopicTags) { counts, _ -> counts }.collect { counts ->
+                viewModel.tabCounts.collect { counts ->
                     for (pos in 0 until PinnedContentViewModel.TAB_COUNT) {
                         binding.tabLayout.getTabAt(pos)?.text = buildTabLabel(pos, counts)
                     }
-                    updateTopicUpdatesVisibility()
                 }
             }
         }

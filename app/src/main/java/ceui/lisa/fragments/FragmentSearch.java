@@ -58,7 +58,12 @@ import ceui.lisa.utils.PixivOperate;
 import ceui.lisa.utils.SearchTypeUtil;
 import ceui.loxia.User;
 import ceui.pixiv.services.ServiceProviderKt;
+import ceui.pixiv.ui.pinned.PinnedSearchTermsKt;
 import ceui.pixiv.ui.pinned.PinnedUsers;
+import ceui.pixiv.ui.prime.CorpusTopicNavigation;
+import ceui.pixiv.ui.prime.CorpusTopicSupport;
+import ceui.pixiv.ui.prime.PersonalTopicSourceKind;
+import ceui.pixiv.ui.prime.TopicUpdatesBannerBinder;
 import ceui.pixiv.ui.search.SearchHintViewModel;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.TemplateRoute;
@@ -84,11 +89,20 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         final List<User> pinnedUsers;
         final List<SearchEntity> pinned;
         final List<SearchEntity> recent;
+        final List<String> pinnedTopicTags;
+        final List<String> recentTopicTags;
 
-        HistorySnapshot(List<User> pinnedUsers, List<SearchEntity> pinned, List<SearchEntity> recent) {
+        HistorySnapshot(
+                List<User> pinnedUsers,
+                List<SearchEntity> pinned,
+                List<SearchEntity> recent,
+                List<String> pinnedTopicTags,
+                List<String> recentTopicTags) {
             this.pinnedUsers = pinnedUsers;
             this.pinned = pinned;
             this.recent = recent;
+            this.pinnedTopicTags = pinnedTopicTags;
+            this.recentTopicTags = recentTopicTags;
         }
     }
 
@@ -434,7 +448,16 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     List<SearchEntity> pinned = dao.getAllPinned();
                     List<SearchEntity> recent = dao.getRecentUnpinned(50);
                     List<User> users = PinnedUsers.loadForSearchRow(appContext);
-                    return new HistorySnapshot(users, pinned, recent);
+                    List<String> pinnedTopicTags = Collections.emptyList();
+                    List<String> recentTopicTags = Collections.emptyList();
+                    if (CorpusTopicSupport.isAvailable()) {
+                        List<ceui.lisa.models.TagsBean> mutedTags = IllustNovelFilter.getMutedTags();
+                        pinnedTopicTags = CorpusTopicSupport.extractTopicTagsFromPinned(pinned, mutedTags);
+                        if (pinnedTopicTags.isEmpty()) {
+                            recentTopicTags = CorpusTopicSupport.extractTopicTagsFromHistory(recent, mutedTags);
+                        }
+                    }
+                    return new HistorySnapshot(users, pinned, recent, pinnedTopicTags, recentTopicTags);
                 },
                 snapshot -> {
                     if (generation != historyLoadGeneration || getView() == null) {
@@ -443,8 +466,8 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     if (usersGeneration == pinnedUsersGeneration) {
                         bindPinnedUsersSection(snapshot.pinnedUsers);
                     }
-                    bindPinnedSection(snapshot.pinned);
-                    bindHistorySection(snapshot.recent);
+                    bindPinnedSection(snapshot.pinned, snapshot.pinnedTopicTags);
+                    bindHistorySection(snapshot.recent, snapshot.pinnedTopicTags.isEmpty() ? snapshot.recentTopicTags : Collections.emptyList());
                 },
                 err -> Timber.w(err, "FragmentSearch.loadHistory failed")
         );
@@ -515,13 +538,26 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         return true;
     }
 
-    private void bindPinnedSection(final List<SearchEntity> pinned) {
+    private void bindPinnedSection(final List<SearchEntity> pinned, final List<String> topicTags) {
         if (pinned.isEmpty()) {
             baseBind.pinnedSection.setVisibility(View.GONE);
+            baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.GONE);
             return;
         }
         baseBind.pinnedSection.setVisibility(View.VISIBLE);
         bindHistoryFlow(baseBind.pinnedTagsFlow, pinned);
+        if (CorpusTopicSupport.isAvailable() && !topicTags.isEmpty()) {
+            String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, PersonalTopicSourceKind.PINNED);
+            String summary = CorpusTopicSupport.formatTagSummary(mContext, topicTags);
+            baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.VISIBLE);
+            TopicUpdatesBannerBinder.bind(
+                    baseBind.pinnedTopicUpdatesCard,
+                    title,
+                    summary,
+                    v -> CorpusTopicNavigation.INSTANCE.openUpdates(mContext, topicTags, title, summary));
+        } else {
+            baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.GONE);
+        }
         baseBind.clearPinned.setOnClickListener(v -> new WitDialog.MessageDialogBuilder(getActivity())
                 .setTitle(getString(R.string.string_143))
                 .setMessage(getString(R.string.clear_pinned_tags_msg))
@@ -552,13 +588,26 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         });
     }
 
-    private void bindHistorySection(final List<SearchEntity> history) {
+    private void bindHistorySection(final List<SearchEntity> history, final List<String> recentTopicTags) {
         if (history.isEmpty()) {
             baseBind.historySection.setVisibility(View.GONE);
+            baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.GONE);
             return;
         }
         baseBind.historySection.setVisibility(View.VISIBLE);
         bindHistoryFlow(baseBind.searchHistory, history);
+        if (CorpusTopicSupport.isAvailable() && !recentTopicTags.isEmpty()) {
+            String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, PersonalTopicSourceKind.RECENT_SEARCH);
+            String summary = CorpusTopicSupport.formatTagSummary(mContext, recentTopicTags);
+            baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.VISIBLE);
+            TopicUpdatesBannerBinder.bind(
+                    baseBind.historyTopicUpdatesCard,
+                    title,
+                    summary,
+                    v -> CorpusTopicNavigation.INSTANCE.openUpdates(mContext, recentTopicTags, title, summary));
+        } else {
+            baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.GONE);
+        }
         baseBind.clearHistory.setOnClickListener(v -> new WitDialog.MessageDialogBuilder(getActivity())
                 .setTitle(getString(R.string.string_143))
                 .setMessage(getString(R.string.string_144))
@@ -600,7 +649,8 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         flow.setOnItemLongClickListener((item, position) -> {
             SearchEntity entity = data.get(position);
             if (entity.getSearchType() == SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD) {
-                flow.showTagActionMenu(item.getName(), item.getTranslation());
+                boolean isSingleTag = PinnedSearchTermsKt.splitSearchTerms(item.getName()).size() == 1;
+                flow.showTagActionMenu(item.getName(), item.getTranslation(), isSingleTag);
                 return true;
             }
             // ID、URL、作者名仍按原搜索类型处理，不能变成 Pixiv 标签的屏蔽/翻译入口。

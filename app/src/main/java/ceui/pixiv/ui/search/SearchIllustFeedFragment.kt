@@ -4,25 +4,40 @@ import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListIllust
 import ceui.lisa.repo.SearchIllustRepo
+import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.PixivSearchParamUtil
+import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.services.appServices
 import ceui.pixiv.feeds.FeedCacheBypass
+import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.JustifiedItemDecoration
+import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.observeR18FilterChanges
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.TopicAuthorsStripItem
+import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.ui.prime.topicAuthorsStripRenderer
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -114,6 +129,20 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
      */
     override val detailContinuationCursor: String?
         get() = null
+
+    override fun onListReady(listView: RecyclerView) {
+        val manager = listView.layoutManager
+        listView.addItemDecoration(
+            if (manager is JustifiedLayoutManager) {
+                JustifiedItemDecoration(manager, edgeHeaderAtTop = true)
+            } else {
+                SpacesItemWithOptionalHeadDecoration(DensityUtil.dp2px(8.0f))
+            }
+        )
+    }
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -217,17 +246,49 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
         val onlyAi = searchModel.onlyAi.value == true
         val excludeAi = searchModel.sessionExcludeAi.value
             ?: (runCatching { Shaft.sSettings?.isDeleteAIIllust }.getOrNull() ?: false)
-        return applyItemVisibility { item ->
-            val illustItem = item as? IllustFeedItem ?: return@applyItemVisibility item
-            val wantHidden = shouldHideSearchIllust(
-                illust = illustItem.illust,
+        val hasVisibleIllust = feedViewModel.uiState.value.items.any { item ->
+            item is IllustFeedItem && !shouldHideSearchIllust(
+                illust = item.illust,
                 bookmarkFilter = bookmarkFilter,
                 r18Restriction = r18Restriction,
                 globalR18FilterOn = globalR18Filter,
                 onlyAi = onlyAi,
                 excludeAi = excludeAi,
             )
-            if (illustItem.hidden == wantHidden) item else illustItem.withHidden(wantHidden)
+        }
+        return applyItemVisibility { item ->
+            when (item) {
+                is TopicAuthorsStripItem -> {
+                    val filteredAuthors = if (r18Restriction == 1 || globalR18Filter) {
+                        item.allAuthors.filter { preview ->
+                            preview.illusts.any { illust ->
+                                !illust.isR18File() &&
+                                    !(globalR18Filter && IllustNovelFilter.hitsR18Filter(illust))
+                            }
+                        }
+                    } else {
+                        item.allAuthors
+                    }
+                    val wantHidden = !hasVisibleIllust || filteredAuthors.isEmpty()
+                    if (item.hidden == wantHidden && item.authors == filteredAuthors) {
+                        item
+                    } else {
+                        item.copy(authors = filteredAuthors, hidden = wantHidden)
+                    }
+                }
+                is IllustFeedItem -> {
+                    val wantHidden = shouldHideSearchIllust(
+                        illust = item.illust,
+                        bookmarkFilter = bookmarkFilter,
+                        r18Restriction = r18Restriction,
+                        globalR18FilterOn = globalR18Filter,
+                        onlyAi = onlyAi,
+                        excludeAi = excludeAi,
+                    )
+                    if (item.hidden == wantHidden) item else item.withHidden(wantHidden)
+                }
+                else -> item
+            }
         }.also { changed -> if (!changed) refreshEmptyState() }
     }
 
@@ -322,21 +383,35 @@ class SearchIllustFeedSource(
         // 这里不用再包 withContext(IO)。（搜索历史写入已上移到 SearchActivity，update 不做 Room I/O。）
         var fromCache: Boolean? = null
         val onBorrowedResult: (Boolean) -> Unit = { fromCache = it }
-        val list: ListIllust = if (cursor == null) {
-            r.update(searchModel, keywordSnapshot) // 与上面的策略判断共用同一 keyword 快照
-            // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
-            // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
-            val spec = buildIllustNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
-            r.initApi(evidence.bypassCache, onBorrowedResult).also {
-                currentCoroutineContext().ensureActive()
-                loadedSpec.spec = spec
-            }
+        val singleTag = if (cursor == null) {
+            CorpusTopicSupport.extractSingleSearchTag(keywordSnapshot)
         } else {
-            r.nextUrl = cursor
-            r.initNextApi(evidence.bypassCache, onBorrowedResult)
+            null
+        }
+        val stripR18 = if (searchModel.r18Restriction.value == 1) 0 else corpusMaxRestrict()
+        val (list, stripAuthors) = coroutineScope {
+            val authorsDeferred = if (singleTag != null) {
+                async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, stripR18) }
+            } else {
+                null
+            }
+            val pageList: ListIllust = if (cursor == null) {
+                r.update(searchModel, keywordSnapshot) // 与上面的策略判断共用同一 keyword 快照
+                // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
+                // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
+                val spec = buildIllustNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
+                r.initApi(evidence.bypassCache, onBorrowedResult).also {
+                    currentCoroutineContext().ensureActive()
+                    loadedSpec.spec = spec
+                }
+            } else {
+                r.nextUrl = cursor
+                r.initNextApi(evidence.bypassCache, onBorrowedResult)
+            }
+            pageList to authorsDeferred?.await().orEmpty()
         }
         val confirmedZeroR18 = list.illusts.hasConfirmedZeroR18 { it.x_restrict }
-        val items = withContext(Dispatchers.Default) {
+        val illustItems = withContext(Dispatchers.Default) {
             @Suppress("UNCHECKED_CAST")
             val filtered = r.mapper().apply(list)
             // FilterMapper 已做完搜索通用过滤。R-18 限制与过滤已收藏改为 feeds 侧「只打标记、不丢条目」
@@ -360,6 +435,17 @@ class SearchIllustFeedSource(
                 )
                 item.withHidden(isHidden)
             }
+        }
+        val items: List<FeedItem> = if (singleTag != null && stripAuthors.isNotEmpty() && illustItems.isNotEmpty()) {
+            listOf(
+                TopicAuthorsStripItem(
+                    tag = singleTag,
+                    authors = stripAuthors,
+                    hidden = illustItems.none { !it.hidden },
+                ),
+            ) + illustItems
+        } else {
+            illustItems
         }
         return FeedPage(
             items,

@@ -19,6 +19,8 @@ import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.loxia.Tag
+import ceui.pixiv.ui.prime.CorpusTopicNavigation
+import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.settings.CustomThemeColor
 import ceui.pixiv.ui.settings.ThemeColorCatalog
 import ceui.pixiv.ui.synonym.SynonymOperate
@@ -88,12 +90,13 @@ class V3TagFlowView @JvmOverloads constructor(
         return true
     }
 
-    fun showTagActionMenu(name: String, translation: String?) {
+    @JvmOverloads
+    fun showTagActionMenu(name: String, translation: String?, allowTopicAuthors: Boolean = true) {
         val existing = PixivOperate.getSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
         val translated = translation?.takeIf { it.isNotBlank() }
             ?: knownTranslations.get(name) ?: pinnedTagTranslation(existing?.previewIllustsJson)
         val hasTranslation = !translated.isNullOrBlank()
-        // 顺序：添加到搜索词（可选）/ 原文 / 译文（可选）/ 翻译 / 固定 / 添加为同义词 / 屏蔽 / 该作者相关作品
+        // 顺序：添加到搜索词（可选）/ 原文 / 译文（可选）/ 翻译 / 固定 / 添加为同义词 / 屏蔽 / 该作者相关作品 / 题材作者
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
         onAppendToSearch?.let { handler ->
@@ -161,6 +164,13 @@ class V3TagFlowView @JvmOverloads constructor(
         onViewAuthorWorks?.let { handler ->
             labels.add(context.getString(R.string.tag_menu_author_works))
             actions.add { handler(name) }
+        }
+
+        if (allowTopicAuthors && CorpusTopicSupport.isAvailable()) {
+            CorpusTopicSupport.normalizeSingleTopicTag(name)?.let { topicTag ->
+                labels.add(context.getString(R.string.corpus_topic_authors))
+                actions.add { CorpusTopicNavigation.openAuthors(context, topicTag) }
+            }
         }
 
         // 标题写明按中的是哪个 tag（issue #1003：列表卡片的 chip 小，容易误按）。
