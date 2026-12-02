@@ -1041,7 +1041,7 @@ public class Manager {
             final String dlUrl = downloadItem.getUrl();
             // content:// 目标（MediaStore / SAF）走 staging + 断点续传：目标行延迟到 commit
             // 才建（见 startDownloadChain / runStagedTransfer）。file:// / gif 走直写。
-            final boolean staged = factory.targetIsContent();
+            final boolean staged = shouldUseStaging(factory);
 
             final long passSize;
             final Uri targetUri;
@@ -1154,7 +1154,8 @@ public class Manager {
         d.start(IO);
     }
 
-    private void startDownloadChain(Context context, DownloadItem downloadItem,
+    /** package-private：供同包单测直接驱动真实下载链。 */
+    void startDownloadChain(Context context, DownloadItem downloadItem,
             DownloadFileFactory factory, Uri targetUri, String dlUrl,
             long passSize, boolean staged) {
         // 下载专用 H1.1 client，规避 H2 stream priority 串行化（详见 getDownloadOkHttpClient）。
@@ -1453,7 +1454,8 @@ public class Manager {
      * 暂停 / 取消（{@code emitter.isDisposed()}）时**保留** {@code .part} + manifest，
      * 供下次续传；只有 finishWrite 成功或 ABORT 才清理。
      */
-    private void runStagedTransfer(Context context, DownloadItem downloadItem,
+    /** package-private：供同包单测直接驱动真实 staged 传输逻辑。 */
+    void runStagedTransfer(Context context, DownloadItem downloadItem,
             DownloadFileFactory factory, File cachedFile, String dlUrl,
             java.io.File stageDir, String stageKey, java.io.File stageFile, java.io.File metaFile,
             OkHttpClient client, DownloadEmitter emitter, boolean allowResume) throws Exception {
@@ -1934,6 +1936,17 @@ public class Manager {
         if (f != null) {
             try { f.delete(); } catch (Exception ignored) {}
         }
+    }
+
+    /**
+     * 判定本次下载是否走本地 staging（先落 {@code .part}，commit 时才 {@link DownloadFileFactory#insert()}）：
+     * 仅由目标是否 {@code content://} 语义决定，与并发数无关 —— 单流 content:// 同样走 staging，
+     * 避免暂停/失败留下 0 字节 {@code .pending} 行并提供统一续传落点；{@code file://} 与动图 zip 走直写。
+     *
+     * package-private 供同包单测直接校验生产判定口径。
+     */
+    static boolean shouldUseStaging(DownloadFileFactory factory) {
+        return factory != null && factory.targetIsContent();
     }
 
     /**
