@@ -35,8 +35,10 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.FileProvider;
 
+import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.MainActivity;
 import ceui.lisa.activities.Shaft;
@@ -56,6 +58,7 @@ import okhttp3.ResponseBody;
 import okio.Buffer;
 import okio.BufferedSource;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import timber.log.Timber;
 
 public class Common {
 
@@ -157,7 +160,15 @@ public class Common {
     }
 
     public static <T> void showLog(T t) {
-        Log.d("==SHAFT==>", String.valueOf(t));
+        showLog(t, BuildConfig.IS_DEBUG_MODE);
+    }
+
+    @VisibleForTesting
+    static <T> void showLog(T t, boolean debugMode) {
+        if (!debugMode || Timber.treeCount() == 0) {
+            return;
+        }
+        Timber.tag("==SHAFT==>").d("%s", String.valueOf(t));
     }
 
     public static <T> void showToast(T t) {

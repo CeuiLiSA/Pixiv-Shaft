@@ -354,7 +354,6 @@ public class OutWakeActivity extends BaseActivity<ActivityOutWakeBinding> {
 
         PixivOAuthResult.Success success = (PixivOAuthResult.Success) result;
         AccountResponse userModel = Shaft.sGson.fromJson(success.getRawBody(), AccountResponse.class);
-        Common.showLog(userModel.toString());
         Common.showToast("登录成功");
         Local.persistLoggedInUser(userModel);
 

@@ -32,9 +32,25 @@ data class AccountResponse(
     companion object {
         // 保持与 4.8.9 相同：UserContainer.getUserId 改签不破坏旧账号快照。
         private const val serialVersionUID: Long = 1370286510125849777L
+
+        private fun redact(secret: String?): String =
+            if (secret == null) "null" else "<redacted>"
     }
 
     override fun getUserId(): Long = user?.id ?: 0L
+
+    // 屏蔽 OAuth 令牌与完整 User（含邮箱/旧密码字段），避免被日志或崩溃上下文意外打印明文。
+    override fun toString(): String =
+        "AccountResponse(" +
+            "access_token=${redact(access_token)}, " +
+            "expires_in=$expires_in, " +
+            "refresh_token=${redact(refresh_token)}, " +
+            "scope=$scope, " +
+            "token_type=$token_type, " +
+            "userId=${user?.id}, " +
+            "device_token=${redact(device_token)}, " +
+            "local_user=$local_user" +
+            ")"
 }
 
 data class IllustResponse(
