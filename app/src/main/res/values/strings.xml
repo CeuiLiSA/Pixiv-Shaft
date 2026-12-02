@@ -1172,7 +1172,7 @@
     <string name="user_link">作者链接：%1$s</string>
     <string name="prime_tags">热度标签</string>
     <string name="pixiv_comic">pixiv 漫画</string>
-    <string name="fanbox_entry">pixiv FANBOX</string>
+    <string name="fanbox_entry" translatable="false">pixiv FANBOX</string>
     <string name="fanbox_tab_posts">投稿</string>
     <string name="fanbox_tab_creators">推荐创作者</string>
     <string name="fanbox_fee_badge">%1$d 日元</string>

@@ -1132,7 +1132,6 @@
     <string name="user_link">Tautan pembuat: %1$s</string>
     <string name="prime_tags">Tag populer</string>
     <string name="pixiv_comic">pixiv Comic</string>
-    <string name="fanbox_entry">pixiv FANBOX</string>
     <string name="fanbox_tab_posts">Postingan</string>
     <string name="fanbox_tab_creators">Kreator rekomendasi</string>
     <string name="fanbox_fee_badge">%1$d yen</string>

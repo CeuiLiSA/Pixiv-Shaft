@@ -2,6 +2,7 @@ package ceui.pixiv.ui.novel.reader.paginate
 
 import android.content.Context
 import android.graphics.Paint
+import android.graphics.text.LineBreaker
 import android.os.Build
 import android.text.Layout
 import android.text.SpannableString
@@ -108,7 +109,8 @@ class TextMeasurer(context: Context) {
                 .setAlignment(alignment)
                 .setLineSpacing(lineSpacingExtra, lineSpacingMultiplier.coerceAtLeast(0.8f))
                 .setIncludePad(false)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                // Value 0 matches Layout.BREAK_STRATEGY_SIMPLE (API 23+) and is inlined at compile time.
+                .setBreakStrategy(@Suppress("InlinedApi") LineBreaker.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .build()
         }
@@ -138,7 +140,9 @@ class TextMeasurer(context: Context) {
         fun applyLayoutSettings(tv: TextView) {
             tv.setPadding(0, 0, 0, 0)
             tv.includeFontPadding = false
-            tv.breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+            // Value 0 matches Layout.BREAK_STRATEGY_SIMPLE (API 23+) and is inlined at compile time.
+            @Suppress("InlinedApi")
+            tv.breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
             tv.hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 // TextView defaults this to true on API 28+, which expands

@@ -32,7 +32,7 @@
         android:padding="12dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_baseline_refresh_48"
-        android:tint="@color/white_to_gray"
+        app:tint="@color/white_to_gray"
         android:visibility="gone"
         android:contentDescription="@string/comic_reader_retry" />
 </FrameLayout>

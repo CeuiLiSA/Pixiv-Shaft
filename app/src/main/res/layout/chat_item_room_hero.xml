@@ -34,7 +34,7 @@
             android:layout_gravity="center"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_setcat_globe"
-            android:tint="@android:color/white" />
+            app:tint="@android:color/white" />
     </FrameLayout>
 
     <LinearLayout
@@ -98,6 +98,6 @@
         android:layout_marginStart="6dp"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_chevron_right_black_24dp"
-        android:tint="#80FFFFFF" />
+        app:tint="#80FFFFFF" />
 
 </LinearLayout>

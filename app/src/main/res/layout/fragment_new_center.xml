@@ -73,7 +73,7 @@
                                 android:layout_gravity="center"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_baseline_palette_24"
-                                android:tint="@android:color/white" />
+                                app:tint="@android:color/white" />
                         </FrameLayout>
 
                         <LinearLayout
@@ -127,7 +127,7 @@
                                 android:layout_gravity="center"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_baseline_menu_book_24"
-                                android:tint="@android:color/white" />
+                                app:tint="@android:color/white" />
                         </FrameLayout>
 
                         <LinearLayout

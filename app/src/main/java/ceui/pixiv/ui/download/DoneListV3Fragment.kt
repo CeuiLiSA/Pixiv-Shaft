@@ -132,7 +132,7 @@ class DoneListV3Fragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        val list = view.findViewById<RecyclerView>(R.id.list)
+        val list = view.findViewById<RecyclerView>(R.id.download_list)
         (parentFragment as? DownloadManagerV3Fragment)?.let {
             list.setRecycledViewPool(it.doneRecycledViewPool)
         }
@@ -332,7 +332,7 @@ class DoneListV3Fragment : Fragment() {
     private fun submitDoneGroups(list: RecyclerView) {
         adapter.submitList(loadedGroups.toList()) {
             list.post {
-                if (view?.findViewById<RecyclerView>(R.id.list) === list &&
+                if (view?.findViewById<RecyclerView>(R.id.download_list) === list &&
                     sharedVm.selectedTab.value == 2 &&
                     !list.canScrollVertically(1)
                 ) {

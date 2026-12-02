@@ -40,7 +40,7 @@
                     android:layout_width="72dp"
                     android:layout_height="72dp"
                     android:src="@drawable/baseline_auto_awesome_24"
-                    android:tint="#7B6CF6"
+                    app:tint="#7B6CF6"
                     tools:ignore="ContentDescription" />
 
                 <!-- Title -->

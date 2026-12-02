@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/comic_bottom_bar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -55,7 +56,7 @@
             android:padding="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_reader_series"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/series_sheet_title" />
 
@@ -67,7 +68,7 @@
             android:padding="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_reader_chapters"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/comic_reader_pages" />
 
@@ -79,7 +80,7 @@
             android:padding="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_reader_settings"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/comic_reader_settings" />
 
@@ -91,7 +92,7 @@
             android:padding="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_reader_theme"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/comic_reader_theme" />
 
