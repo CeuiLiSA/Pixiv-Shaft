@@ -1,0 +1,263 @@
+package ceui.pixiv.utils
+
+import android.app.Application
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.testing.TestLifecycleOwner
+import ceui.lisa.interfaces.Callback
+import ceui.loxia.User
+import ceui.pixiv.api.Client
+import ceui.pixiv.api.PixivWebApi
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.cache.ObjectPool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class IllustDetailSupportTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var mainExecutor: java.util.concurrent.ExecutorService
+    private lateinit var mainDispatcher: kotlinx.coroutines.ExecutorCoroutineDispatcher
+    private var previousWebApi: PixivWebApi? = null
+
+    @Before
+    fun setUp() {
+        mainExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "illust-detail-test-main")
+        }
+        mainDispatcher = mainExecutor.asCoroutineDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+
+        server = MockWebServer()
+        server.start()
+
+        val webApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(PixivWebApi::class.java)
+
+        previousWebApi = ReflectionHelpers.getField(Client, "_webApi")
+        ReflectionHelpers.setField(Client, "_webApi", webApi)
+    }
+
+    @After
+    fun tearDown() {
+        ReflectionHelpers.setField(Client, "_webApi", previousWebApi)
+        server.shutdown()
+        Dispatchers.resetMain()
+        mainDispatcher.close()
+        mainExecutor.shutdownNow()
+    }
+
+    private fun validIllustJson(illustId: Long, userId: Long, title: String): String =
+        """
+        {
+          "error": false,
+          "message": "",
+          "body": {
+            "illustId": "$illustId",
+            "illustTitle": "$title",
+            "illustType": 0,
+            "description": "hello",
+            "restrict": 0,
+            "xRestrict": 0,
+            "sl": 2,
+            "aiType": 1,
+            "createDate": "2026-01-01T00:00:00+00:00",
+            "pageCount": 1,
+            "width": 800,
+            "height": 600,
+            "viewCount": 100,
+            "bookmarkCount": 10,
+            "userId": "$userId",
+            "userName": "artist-$userId",
+            "userAccount": "acc_$userId",
+            "urls": {
+              "thumb": "https://i.pximg.net/thumb/$illustId.jpg",
+              "small": "https://i.pximg.net/small/$illustId.jpg",
+              "regular": "https://i.pximg.net/regular/$illustId.jpg",
+              "original": "https://i.pximg.net/original/${illustId}_p0.jpg"
+            }
+          }
+        }
+        """.trimIndent()
+
+    @Test
+    fun `fetchWebIllustFallbackAsync with LifecycleOwner caches full illust and invokes callback on main`() = runBlocking {
+        val illustId = 980_000_001L
+        val userId = 880_000_001L
+        server.enqueue(MockResponse().setBody(validIllustJson(illustId, userId, "web-fallback")))
+
+        val owner = TestLifecycleOwner(Lifecycle.State.RESUMED, mainDispatcher)
+        val callbackThread = AtomicReference<String>()
+        val resultRef = AtomicReference<Illust?>()
+        val done = CountDownLatch(1)
+
+        val job = fetchWebIllustFallbackAsync(
+            owner = owner,
+            illustId = illustId,
+            onResult = Callback { illust ->
+                callbackThread.set(Thread.currentThread().name)
+                resultRef.set(illust)
+                done.countDown()
+            },
+        )
+
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        job.join()
+
+        val result = resultRef.get()
+        assertNotNull(result)
+        assertEquals(illustId, result!!.id)
+        assertEquals("web-fallback", result.title)
+        assertTrue(callbackThread.get().orEmpty().startsWith("illust-detail-test-main"))
+        assertEquals(result, ObjectPool.current<Illust>(illustId))
+        assertTrue(ObjectPool.hasFullIllustVersion(illustId))
+        assertEquals(userId, ObjectPool.current<User>(userId)?.id)
+    }
+
+    @Test
+    fun `destroying LifecycleOwner cancels in-flight fallback and skips callback and pool write`() = runBlocking {
+        val illustId = 980_000_002L
+        val userId = 880_000_002L
+        val requestArrived = CountDownLatch(1)
+        val releaseResponse = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestArrived.countDown()
+                releaseResponse.await(5, TimeUnit.SECONDS)
+                return MockResponse().setBody(validIllustJson(illustId, userId, "should-be-cancelled"))
+            }
+        }
+
+        val owner = TestLifecycleOwner(Lifecycle.State.RESUMED, mainDispatcher)
+        val callbackInvoked = AtomicBoolean(false)
+
+        val job = fetchWebIllustFallbackAsync(
+            owner = owner,
+            illustId = illustId,
+            onResult = Callback { callbackInvoked.set(true) },
+        )
+
+        assertTrue(requestArrived.await(5, TimeUnit.SECONDS))
+        // TestLifecycleOwner internally dispatches onto mainDispatcher via runBlocking; call from test thread.
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        releaseResponse.countDown()
+        job.join()
+        // Drain main thread queue to ensure no pending callback was posted.
+        withContext(mainDispatcher) {}
+
+        assertTrue(job.isCancelled)
+        assertTrue(!callbackInvoked.get())
+        assertNull(ObjectPool.current<Illust>(illustId))
+    }
+
+    @Test
+    fun `already destroyed LifecycleOwner does not start request or invoke callback`() = runBlocking {
+        val illustId = 980_000_003L
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED, mainDispatcher)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        val callbackInvoked = AtomicBoolean(false)
+
+        val job = fetchWebIllustFallbackAsync(
+            owner = owner,
+            illustId = illustId,
+            onResult = Callback { callbackInvoked.set(true) },
+        )
+        job.join()
+        withContext(mainDispatcher) {}
+
+        assertTrue(job.isCancelled)
+        assertEquals(0, server.requestCount)
+        assertTrue(!callbackInvoked.get())
+    }
+
+    @Test
+    fun `cancelling external CoroutineScope stops fallback and error response delivers null`() = runBlocking {
+        // 1) Error response delivers null to callback and does not write ObjectPool.
+        val errorIllustId = 980_000_004L
+        server.enqueue(MockResponse().setBody("""{"error":true,"message":"deleted","body":null}"""))
+
+        val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
+        try {
+            val done = CountDownLatch(1)
+            val resultRef = AtomicReference<Illust?>(Illust(id = -1L))
+            val job = fetchWebIllustFallbackAsync(
+                scope = scope,
+                illustId = errorIllustId,
+                onResult = Callback { illust ->
+                    resultRef.set(illust)
+                    done.countDown()
+                },
+            )
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            job.join()
+            assertNull(resultRef.get())
+            assertNull(ObjectPool.current<Illust>(errorIllustId))
+
+            // 2) Cancelling external scope aborts in-flight request cleanly.
+            val cancelledIllustId = 980_000_005L
+            val requestArrived = CountDownLatch(1)
+            val releaseResponse = CountDownLatch(1)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    requestArrived.countDown()
+                    releaseResponse.await(5, TimeUnit.SECONDS)
+                    return MockResponse().setBody(validIllustJson(cancelledIllustId, 880_000_005L, "cancelled"))
+                }
+            }
+            val callbackInvoked = AtomicBoolean(false)
+            val inFlightJob = fetchWebIllustFallbackAsync(
+                scope = scope,
+                illustId = cancelledIllustId,
+                onResult = Callback { callbackInvoked.set(true) },
+            )
+            assertTrue(requestArrived.await(5, TimeUnit.SECONDS))
+            scope.cancel()
+            releaseResponse.countDown()
+            inFlightJob.join()
+            withContext(mainDispatcher) {}
+
+            assertTrue(inFlightJob.isCancelled)
+            assertTrue(!callbackInvoked.get())
+            assertNull(ObjectPool.current<Illust>(cancelledIllustId))
+        } finally {
+            scope.cancel()
+        }
+    }
+}

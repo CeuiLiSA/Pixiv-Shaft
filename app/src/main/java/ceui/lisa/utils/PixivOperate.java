@@ -2,6 +2,7 @@ package ceui.lisa.utils;
 
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -9,6 +10,9 @@ import android.graphics.BitmapFactory;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageView;
+
+import androidx.annotation.Nullable;
+import androidx.lifecycle.LifecycleOwner;
 
 import com.blankj.utilcode.util.FileUtils;
 import com.blankj.utilcode.util.ZipUtils;
@@ -195,7 +199,7 @@ public class PixivOperate {
             //Check the permission to view the illustration
             if (illust.getId() == 0 || !Boolean.TRUE.equals(illust.getVisible())) {
                 // #592: app-api 屏蔽(visible=false)的作品走网页 ajax 兜底
-                IllustDetailSupportKt.fetchWebIllustFallbackAsync(illustID, webIllust -> {
+                fetchWebIllustFallback(illustID, context, webIllust -> {
                     if (webIllust != null) {
                         openIllustDetail(context, webIllust);
                     } else {
@@ -224,7 +228,7 @@ public class PixivOperate {
             if (illust.getId() == 0 || !Boolean.TRUE.equals(illust.getVisible())) {
                 // #592: 深链接/搜索打开被 app-api 屏蔽的作品,原先会直接进
                 // 占位图页;改走网页 ajax 兜底,拿不到才报「无法显示」
-                IllustDetailSupportKt.fetchWebIllustFallbackAsync(illustID, webIllust -> {
+                fetchWebIllustFallback(illustID, context, webIllust -> {
                     if (webIllust != null) {
                         openIllustDetail(context, webIllust);
                         if (success != null) {
@@ -248,6 +252,35 @@ public class PixivOperate {
             ErrorCtrl.handleError(e);
             if (fail != null) fail.doSomething(null);
         });
+    }
+
+    /** 优先绑定调用方宿主 [LifecycleOwner] 的 lifecycleScope；无 UI 宿主时回退到受管应用级作用域。 */
+    private static void fetchWebIllustFallback(
+            long illustId,
+            @Nullable Context context,
+            ceui.lisa.interfaces.Callback<Illust> onResult) {
+        LifecycleOwner owner = findLifecycleOwner(context);
+        if (owner != null) {
+            IllustDetailSupportKt.fetchWebIllustFallbackAsync(owner, illustId, onResult);
+        } else {
+            IllustDetailSupportKt.fetchWebIllustFallbackAsync(JavaAsync.getAppScope(), illustId, onResult);
+        }
+    }
+
+    @Nullable
+    static LifecycleOwner findLifecycleOwner(@Nullable Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof LifecycleOwner) {
+                return (LifecycleOwner) current;
+            }
+            Context next = ((ContextWrapper) current).getBaseContext();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return current instanceof LifecycleOwner ? (LifecycleOwner) current : null;
     }
 
     /** 按 ID 打开作品详情页的公共尾段:同步作品/作者态进 ObjectPool → 建单作品 PageData → 进 VActivity。 */
