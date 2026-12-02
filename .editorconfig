@@ -1,0 +1,28 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+# 对齐 .idea/codeStyles/Project.xml 的 KOTLIN_OFFICIAL，避免与 Android Studio 自动格式化打架。
+ktlint_code_style = intellij_idea
+max_line_length = 140
+ij_kotlin_imports_layout = *
+# 放宽与现有 Android / JUnit 惯例冲突的主观规则；保留缩进、空白、导入排序、分号、修饰符顺序等核心门禁
+# （no-unused-imports 沿用 ktlint 1.8 默认关闭，避免单文件分析误删扩展/操作符导入）。
+ktlint_standard_max-line-length = disabled
+ktlint_standard_no-wildcard-imports = disabled
+ktlint_standard_function-naming = disabled
+ktlint_standard_package-name = disabled
+ktlint_standard_filename = disabled
+ktlint_standard_property-naming = disabled
+ktlint_standard_trailing-comma-on-call-site = disabled
+ktlint_standard_trailing-comma-on-declaration-site = disabled
+ktlint_standard_function-signature = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_blank-line-between-when-conditions = disabled

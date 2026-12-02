@@ -31,6 +31,7 @@ hilt = "2.60.1"
 interpolator = "1.0.0"
 jsoup = "1.18.1"
 junit4 = "4.13.2"
+ktlint = "1.8.0"
 lifecycle = "2.8.7"
 markwon = "4.6.2"
 material = "1.14.0"
@@ -112,6 +113,7 @@ hiltAndroid = { module = "com.google.dagger:hilt-android", version.ref = "hilt" 
 hiltCompiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
+ktlintCli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
 markwon = { module = "io.noties.markwon:core", version.ref = "markwon" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
 mmkv = { module = "com.tencent:mmkv-static", version.ref = "mmkv" }

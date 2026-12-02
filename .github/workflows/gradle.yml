@@ -15,7 +15,6 @@ on:
       - '**.md'
       - '**.txt'
       - 'renovate.json'
-      - '.editorconfig'
       - '.gitignore'
       - '.github/**'
       - '.idea/**'
@@ -106,15 +105,25 @@ jobs:
 
       - name: Detect branch
         if: github.ref_type == 'branch'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          BRANCH_NAME=${GITHUB_REF#refs/heads/}
-          echo "BRANCH_NAME=$BRANCH_NAME" >> $GITHUB_ENV
-
-          if [ "$BRANCH_NAME" = "master" ]; then
-            echo "APK_SUFFIX=master" >> $GITHUB_ENV
-          elif [ "$BRANCH_NAME" = "classic" ]; then
-            echo "APK_SUFFIX=classic" >> $GITHUB_ENV
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            BRANCH_NAME="${GITHUB_HEAD_REF:-pr-${PR_NUMBER:-unknown}}"
+            APK_SUFFIX="pr-${PR_NUMBER:-unknown}"
+          else
+            BRANCH_NAME="${GITHUB_REF_NAME:-${GITHUB_REF#refs/heads/}}"
+            if [ "$BRANCH_NAME" = "master" ]; then
+              APK_SUFFIX="master"
+            elif [ "$BRANCH_NAME" = "classic" ]; then
+              APK_SUFFIX="classic"
+            else
+              APK_SUFFIX="$(printf '%s' "$BRANCH_NAME" | sed 's/[^A-Za-z0-9._-]/-/g; s/^-*//; s/-*$//')"
+              APK_SUFFIX="${APK_SUFFIX:-branch}"
+            fi
           fi
+          echo "BRANCH_NAME=$BRANCH_NAME" >> "$GITHUB_ENV"
+          echo "APK_SUFFIX=$APK_SUFFIX" >> "$GITHUB_ENV"
 
       # 官方仓库的包必须带正确的 HMAC 密钥，否则广场/聊天会被 shaft-api-v2 401，
       # 而 build.gradle 对空密钥是静默降级的（fork 友好），CI 不会自己红。
@@ -138,6 +147,25 @@ jobs:
             exit 1
           fi
           echo "SHAFT_EVENTS_HMAC fingerprint OK"
+
+      # 使用独立 JVM 进程的 ktlint-cli 校验本次变更涉及的 Kotlin 代码风格（新增文件全量、修改文件增量行），
+      # 既避免 kotlinter 污染 buildscript classpath，也防止旧文件历史风格债阻塞小改动 PR。
+      - name: Check Kotlin formatting (ktlint)
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git rev-parse --verify -q HEAD^2 >/dev/null; then
+              python3 scripts/ktlint_changed.py --base HEAD^1 --head HEAD
+            else
+              python3 scripts/ktlint_changed.py --base "$PR_BASE_SHA" --head HEAD --triple-dot
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ]; then
+            python3 scripts/ktlint_changed.py --base "$PUSH_BEFORE_SHA" --head HEAD
+          else
+            python3 scripts/ktlint_changed.py --base HEAD~1 --head HEAD
+          fi
 
       # Robolectric 在单测运行时下载 SDK，默认使用独立的 Maven 本地仓库。
       - name: Restore Robolectric SDK cache
@@ -165,7 +193,10 @@ jobs:
           test_exit=0
           ./gradlew \
             :app:testGithubDebugUnitTest \
+            :app:testGoogleDebugUnitTest \
             :actionqueue:testDebugUnitTest \
+            :applock:testDebugUnitTest \
+            :communication:test \
             :feeds:testDebugUnitTest \
             :websocket:testDebugUnitTest \
             :banner:testDebugUnitTest \
@@ -194,19 +225,22 @@ jobs:
       # 文件并照样通过，最终却丢失可供未来迁移使用的版本历史。
       - name: Verify Room schemas are committed
         run: |
-          changes="$(git status --porcelain --untracked-files=all -- app/schemas)"
+          changes="$(git status --porcelain --untracked-files=all -- app/schemas actionqueue/schemas)"
           if [ -n "$changes" ]; then
-            echo "::error::Room schemas changed during compilation; regenerate and commit app/schemas"
+            echo "::error::Room schemas changed during compilation; regenerate and commit app/schemas and actionqueue/schemas"
             printf '%s\n' "$changes"
             exit 1
           fi
 
-      # app lint 只分析宿主自身；各 library 必须显式列出，才能阻止模块内新问题绕过门禁。
+      # app lint 只分析宿主自身；各 Android library（:communication 为纯 JVM 模块无 Android lint）
+      # 以及 github/google 双渠道均需显式列出，才能阻止模块或渠道内新问题绕过门禁。
       - name: Run Android lint
         run: >-
           ./gradlew
           :app:lintGithubDebug
+          :app:lintGoogleDebug
           :actionqueue:lintDebug
+          :applock:lintDebug
           :feeds:lintDebug
           :websocket:lintDebug
           :banner:lintDebug
@@ -224,7 +258,9 @@ jobs:
           failed=0
           reports=(
             app/build/reports/lint-results-githubDebug.xml
+            app/build/reports/lint-results-googleDebug.xml
             actionqueue/build/reports/lint-results-debug.xml
+            applock/build/reports/lint-results-debug.xml
             feeds/build/reports/lint-results-debug.xml
             websocket/build/reports/lint-results-debug.xml
             banner/build/reports/lint-results-debug.xml
@@ -272,11 +308,11 @@ jobs:
             **/build/test-results/
           if-no-files-found: ignore
 
-      - name: Build debug apk
+      - name: Build debug apks
         if: github.ref_type == 'branch'
         env:
           SHAFT_EVENTS_HMAC: ${{ secrets.SHAFT_EVENTS_HMAC }}
-        run: ./gradlew assembleGithubDebug
+        run: ./gradlew assembleGithubDebug assembleGoogleDebug
 
       - name: Upload debug artifact
         if: github.ref_type == 'branch'
@@ -398,7 +434,7 @@ jobs:
       pull-requests: read
     env:
       DEBUG_TEST_CLASS: ceui.lisa.database.AppDatabaseMigrationTest
-      RELEASE_TEST_CLASSES: ceui.lisa.ExampleInstrumentedTest,ceui.lisa.model.AppApiGsonR8InstrumentedTest,ceui.pixiv.shaftapi.ShaftHmacInstrumentedTest,ceui.pixiv.ui.search.SearchRiskPolicyInstrumentedTest
+      RELEASE_TEST_CLASSES: ceui.lisa.model.AppApiGsonR8InstrumentedTest,ceui.pixiv.shaftapi.ShaftHmacInstrumentedTest,ceui.pixiv.ui.search.SearchRiskPolicyInstrumentedTest
 
     steps:
       - name: Clone repo
@@ -421,7 +457,6 @@ jobs:
               - '**/dao/**'
               - '**/entity/**'
               - 'app/src/main/cpp/**'
-              - 'app/libs/**'
               - '**/CMakeLists.txt'
               - '**/proguard*.pro'
               - '**/consumer-rules.pro'
