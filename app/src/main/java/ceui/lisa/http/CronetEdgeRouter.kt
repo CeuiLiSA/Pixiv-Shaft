@@ -1,0 +1,1204 @@
+package ceui.lisa.http
+
+import android.content.Context
+import android.os.SystemClock
+import ceui.lisa.activities.Shaft
+import com.tencent.mmkv.MMKV
+import timber.log.Timber
+import org.chromium.net.CronetEngine
+import org.chromium.net.CronetException
+import org.chromium.net.NetworkException
+import org.chromium.net.UrlRequest
+import org.chromium.net.UrlResponseInfo
+import java.io.File
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * 直连 Cronet 引擎的域名规则单一事实源、多边缘 IP 候选池与自动探活容灾调度器。
+ *
+ * 解决两个现网问题：
+ * 1. 所有受直连保护的 Pixiv / FANBOX 域名统一从 [DIRECT_CONNECT_HOST_LIST] 生成
+ *    `HostResolverRules` 与 `QuicHint`，避免 allowlist 与映射规则漂移。
+ * 2. 不再把直连绑死在单个 Cloudflare IP 上：保留多网段 Anycast 候选（并按需吸收 DoH
+ *    结果），在连续传输失败或网络诊断时并发探活，快速切换到可用边缘节点，同时通过引用计数
+ *    与独立存储目录避免切换期间触发 Cronet 的 storage path 占用冲突或提前 shutdown。
+ */
+internal class CronetEdgeRouter(
+    private val engineFactory: EngineFactory,
+    private val edgeProbe: EdgeProbe,
+    private val dohIpProvider: DohIpProvider,
+    private val preferredIpStore: PreferredIpStore,
+    private val storageAllocator: StorageAllocator,
+    private val defaultCandidates: List<String> = DEFAULT_EDGE_IPS,
+    private val failureThreshold: Int = DEFAULT_FAILURE_THRESHOLD,
+    private val switchCooldownMs: Long = DEFAULT_SWITCH_COOLDOWN_MS,
+    private val allFailedCooldownMs: Long = DEFAULT_ALL_FAILED_COOLDOWN_MS,
+    private val probeTotalTimeoutMs: Long = DEFAULT_PROBE_TOTAL_TIMEOUT_MS,
+    private val perProbeTimeoutMs: Long = DEFAULT_PER_PROBE_TIMEOUT_MS,
+    private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val probeExecutor: ExecutorService = defaultProbeExecutor,
+    private val shutdownExecutor: ExecutorService = defaultShutdownExecutor,
+    private val dohEnabledProvider: () -> Boolean = {
+        Shaft.sSettings != null && Shaft.sSettings.isUseSecureDns
+    },
+) {
+
+    interface EngineFactory {
+        @Throws(UnsatisfiedLinkError::class)
+        fun create(edgeIp: String, storageDir: File?): CronetEngine
+    }
+
+    interface EdgeProbe {
+        fun probe(edgeIp: String, timeoutMs: Long, cancelSignal: AtomicBoolean): ProbeAttempt
+    }
+
+    interface DohIpProvider {
+        /** 零耗时读取已缓存的 DoH 公网 IPv4（不发网络请求）。 */
+        fun getCachedCandidateIps(): List<String> = emptyList()
+
+        /** 兜底实时拉取 DoH 候选 IP（仅在首轮内置 + 缓存候选全挂时触发）。 */
+        fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean = { false }): List<String>
+    }
+
+    interface PreferredIpStore {
+        fun load(): String?
+        fun save(ip: String)
+    }
+
+    interface StorageAllocator {
+        fun allocate(): File?
+        fun release(dir: File?)
+    }
+
+    data class ProbeAttempt(
+        val ip: String,
+        val httpCode: Int?,
+        val protocol: String?,
+        val elapsedMs: Long,
+        val error: String? = null,
+    ) {
+        /**
+         * 分级评分，数值越小越优：
+         * - 1: HTTP 200 且协商为 QUIC/HTTP3（目标直连路径全通）
+         * - 2: HTTP 200（其他协议，如代理/无阻断环境下的 H2/H1.1）
+         * - 3: 非 200 但拿到有效 HTTP 响应（如 403/429，说明边缘节点传输层可达）
+         * - null: 传输失败，不可用
+         */
+        val tier: Int?
+            get() = when {
+                httpCode == 200 && isQuicProtocol(protocol) -> 1
+                httpCode == 200 -> 2
+                httpCode != null && httpCode in 201..499 -> 3
+                else -> null
+            }
+
+        val isReachable: Boolean get() = tier != null
+        val isBestQuicOk: Boolean get() = tier == 1
+    }
+
+    data class ProbeOutcome(
+        val previousIp: String,
+        val selectedIp: String?,
+        val switched: Boolean,
+        val selectedAttempt: ProbeAttempt?,
+        val attempts: List<ProbeAttempt>,
+        val engineUnavailable: Boolean = false,
+        val skippedByCooldown: Boolean = false,
+    )
+
+    data class FailoverOutcome(
+        val shouldRetryIdempotent: Boolean,
+        val activeIp: String,
+        val probeOutcome: ProbeOutcome? = null,
+    )
+
+    /**
+     * 带引用计数的活跃 CronetEngine 句柄：
+     * 切换新边缘节点后旧引擎不会立刻 shutdown，而是等所有在途请求 [release] 归零后
+     * 在独立的 [shutdownExecutor] 线程中关闭并归还存储目录。
+     */
+    inner class ManagedEngine(
+        val edgeIp: String,
+        val engine: CronetEngine,
+        private val storageDir: File?,
+    ) {
+        private val stateLock = Any()
+        private var inFlight = 0
+        private var retired = false
+        private var shutdownScheduled = false
+
+        fun tryAcquire(): Boolean = synchronized(stateLock) {
+            if (retired) {
+                false
+            } else {
+                inFlight++
+                true
+            }
+        }
+
+        fun release() {
+            val shouldShutdown = synchronized(stateLock) {
+                if (inFlight > 0) {
+                    inFlight--
+                }
+                if (retired && inFlight == 0 && !shutdownScheduled) {
+                    shutdownScheduled = true
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldShutdown) {
+                scheduleShutdown()
+            }
+        }
+
+        fun retire() {
+            val shouldShutdown = synchronized(stateLock) {
+                retired = true
+                if (inFlight == 0 && !shutdownScheduled) {
+                    shutdownScheduled = true
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldShutdown) {
+                scheduleShutdown()
+            }
+        }
+
+        private fun scheduleShutdown() {
+            shutdownExecutor.execute {
+                try {
+                    engine.shutdown()
+                } catch (t: Throwable) {
+                    Timber.tag(TAG).w("Shutdown retired CronetEngine(%s) failed: %s", edgeIp, t.message)
+                } finally {
+                    storageAllocator.release(storageDir)
+                }
+            }
+        }
+    }
+
+    private val lock = Any()
+    @Volatile
+    private var engineUnavailable = false
+    private var activeEngine: ManagedEngine? = null
+    @Volatile
+    private var activeEdgeIp: String = resolveInitialEdgeIp()
+    private var consecutiveFailures = 0
+    private var lastSwitchAtMs = Long.MIN_VALUE
+    private var lastAllFailedAtMs = Long.MIN_VALUE
+    private var inFlightProbe: CompletableFuture<ProbeOutcome>? = null
+
+    private fun resolveInitialEdgeIp(): String {
+        val persisted = runCatching { preferredIpStore.load() }.getOrNull()
+        if (persisted != null && isValidPublicIpv4(persisted)) {
+            return persisted
+        }
+        return defaultCandidates.firstOrNull { isValidIpv4Syntax(it) } ?: CronetInterceptor.CF_IP_PRIMARY
+    }
+
+    fun isUnavailable(): Boolean = engineUnavailable
+
+    fun getActiveEdgeIp(): String = activeEdgeIp
+
+    /** 网络切换（如 Wi-Fi ↔ 蜂窝）后清空冷却期，允许新网络下立刻探活。 */
+    fun onNetworkChanged() {
+        synchronized(lock) {
+            consecutiveFailures = 0
+            lastAllFailedAtMs = Long.MIN_VALUE
+            lastSwitchAtMs = Long.MIN_VALUE
+        }
+    }
+
+    /** 仅用于测试或诊断，强制把当前活跃引擎切到指定 IP（允许 TEST-NET IP 模拟黑洞故障）。 */
+    fun forceEdgeIpForTest(edgeIp: String): Boolean {
+        require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax: $edgeIp" }
+        synchronized(lock) {
+            lastAllFailedAtMs = Long.MIN_VALUE
+            lastSwitchAtMs = Long.MIN_VALUE
+            consecutiveFailures = 0
+            return switchActiveEngineLocked(edgeIp, persist = false)
+        }
+    }
+
+    fun acquireActiveEngine(): ManagedEngine? {
+        if (engineUnavailable) return null
+        while (true) {
+            val current = synchronized(lock) {
+                if (engineUnavailable) return null
+                activeEngine
+            }
+            if (current != null && current.tryAcquire()) {
+                return current
+            }
+            val acquired = synchronized(lock) {
+                if (engineUnavailable) return null
+                val existing = activeEngine
+                if (existing != null && existing.tryAcquire()) {
+                    return existing
+                }
+                val created = createAndInstallEngineLocked(activeEdgeIp) ?: return null
+                if (created.tryAcquire()) created else null
+            }
+            if (acquired != null) {
+                return acquired
+            }
+        }
+    }
+
+    private fun createAndInstallEngineLocked(edgeIp: String): ManagedEngine? {
+        val storageDir = storageAllocator.allocate()
+        val engine = try {
+            engineFactory.create(edgeIp, storageDir)
+        } catch (e: UnsatisfiedLinkError) {
+            storageAllocator.release(storageDir)
+            engineUnavailable = true
+            Timber.tag(TAG).e(e, "Cronet native library unavailable, direct connect disabled")
+            return null
+        } catch (t: Throwable) {
+            storageAllocator.release(storageDir)
+            throw t
+        }
+        val managed = ManagedEngine(edgeIp, engine, storageDir)
+        val previous = activeEngine
+        activeEngine = managed
+        activeEdgeIp = edgeIp
+        previous?.retire()
+        return managed
+    }
+
+    private fun switchActiveEngineLocked(newIp: String, persist: Boolean): Boolean {
+        if (engineUnavailable) return false
+        val current = activeEngine
+        if (current != null && current.edgeIp == newIp) {
+            activeEdgeIp = newIp
+            if (persist && isValidPublicIpv4(newIp)) {
+                runCatching { preferredIpStore.save(newIp) }
+            }
+            return true
+        }
+        val created = try {
+            createAndInstallEngineLocked(newIp)
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "Failed to switch CronetEngine to %s", newIp)
+            return false
+        }
+        if (created == null) return false
+        if (persist && isValidPublicIpv4(newIp)) {
+            runCatching { preferredIpStore.save(newIp) }
+        }
+        return true
+    }
+
+    fun onRequestSucceeded(edgeIp: String) {
+        synchronized(lock) {
+            if (activeEdgeIp == edgeIp) {
+                consecutiveFailures = 0
+            }
+        }
+    }
+
+    /**
+     * 上报一次传输层失败（调用方已排除主动取消、设备断网和业务 HTTP 响应）。
+     * 达到连续失败阈值且不在冷却期时，执行 single-flight 并发探活并尝试切换边缘节点。
+     */
+    fun onTransportFailure(
+        failedIp: String,
+        cancelCheck: () -> Boolean = { false },
+    ): FailoverOutcome {
+        if (engineUnavailable) {
+            return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+        }
+
+        val joinFuture: CompletableFuture<ProbeOutcome>?
+        val isLeader: Boolean
+        synchronized(lock) {
+            // 另一条并发请求已经完成了边缘切换：当前调用方可以直接按新边缘重试一次。
+            if (activeEdgeIp != failedIp) {
+                return FailoverOutcome(shouldRetryIdempotent = true, activeIp = activeEdgeIp)
+            }
+
+            val existing = inFlightProbe
+            if (existing != null) {
+                joinFuture = existing
+                isLeader = false
+            } else {
+                consecutiveFailures++
+                if (consecutiveFailures < failureThreshold) {
+                    return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+                }
+                val now = clockMs()
+                if (isInCooldownLocked(now)) {
+                    return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+                }
+                val future = CompletableFuture<ProbeOutcome>()
+                inFlightProbe = future
+                joinFuture = future
+                isLeader = true
+            }
+        }
+
+        val outcome = if (isLeader) {
+            executeProbeAsLeader(joinFuture!!, failedIp, force = false, cancelCheck = cancelCheck)
+        } else {
+            awaitProbeFuture(joinFuture!!, cancelCheck)
+        }
+
+        val currentIp = activeEdgeIp
+        val retry = outcome != null && (outcome.switched || currentIp != failedIp)
+        return FailoverOutcome(
+            shouldRetryIdempotent = retry,
+            activeIp = currentIp,
+            probeOutcome = outcome,
+        )
+    }
+
+    /**
+     * 主动探活并切换边缘节点（供网络诊断页或显式容灾调用）。
+     * [force] 为 true 时跳过冷却期并优先探测当前边缘以外的候选节点。
+     */
+    fun probeAndSwitch(
+        force: Boolean,
+        cancelCheck: () -> Boolean = { false },
+    ): ProbeOutcome {
+        if (engineUnavailable) {
+            return ProbeOutcome(
+                previousIp = activeEdgeIp,
+                selectedIp = null,
+                switched = false,
+                selectedAttempt = null,
+                attempts = emptyList(),
+                engineUnavailable = true,
+            )
+        }
+
+        val leaderFuture: CompletableFuture<ProbeOutcome>
+        val isLeader: Boolean
+        val currentIp: String
+        synchronized(lock) {
+            currentIp = activeEdgeIp
+            val existing = inFlightProbe
+            if (existing != null) {
+                leaderFuture = existing
+                isLeader = false
+            } else {
+                val now = clockMs()
+                if (!force && isInCooldownLocked(now)) {
+                    return ProbeOutcome(
+                        previousIp = currentIp,
+                        selectedIp = null,
+                        switched = false,
+                        selectedAttempt = null,
+                        attempts = emptyList(),
+                        skippedByCooldown = true,
+                    )
+                }
+                val future = CompletableFuture<ProbeOutcome>()
+                inFlightProbe = future
+                leaderFuture = future
+                isLeader = true
+            }
+        }
+
+        return if (isLeader) {
+            executeProbeAsLeader(leaderFuture, currentIp, force = force, cancelCheck = cancelCheck)
+        } else {
+            awaitProbeFuture(leaderFuture, cancelCheck) ?: ProbeOutcome(
+                previousIp = currentIp,
+                selectedIp = null,
+                switched = false,
+                selectedAttempt = null,
+                attempts = emptyList(),
+            )
+        }
+    }
+
+    private fun isInCooldownLocked(nowMs: Long): Boolean {
+        if (lastAllFailedAtMs != Long.MIN_VALUE && nowMs - lastAllFailedAtMs < allFailedCooldownMs) {
+            return true
+        }
+        if (lastSwitchAtMs != Long.MIN_VALUE && nowMs - lastSwitchAtMs < switchCooldownMs) {
+            return true
+        }
+        return false
+    }
+
+    private fun awaitProbeFuture(
+        future: CompletableFuture<ProbeOutcome>,
+        cancelCheck: () -> Boolean,
+    ): ProbeOutcome? {
+        val deadline = clockMs() + probeTotalTimeoutMs + 1000L
+        while (!future.isDone) {
+            if (cancelCheck()) return null
+            val remaining = deadline - clockMs()
+            if (remaining <= 0L) return null
+            try {
+                return future.get(minOf(100L, remaining), TimeUnit.MILLISECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                // 继续检查取消状态
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            } catch (_: Throwable) {
+                return null
+            }
+        }
+        return runCatching { future.get() }.getOrNull()
+    }
+
+    private fun executeProbeAsLeader(
+        future: CompletableFuture<ProbeOutcome>,
+        failedIp: String,
+        force: Boolean,
+        cancelCheck: () -> Boolean,
+    ): ProbeOutcome {
+        val outcome = try {
+            // 第一轮仅使用 0ms 可得的 DoH 缓存 + 内置跨网段 Anycast 候选并发探活，
+            // 避免在 DoH 端点被阻断的网络下无谓等待 2s DoH 超时才开始探活。
+            val initialCandidates = collectInitialCandidates(failedIp)
+            val allAttempts = mutableListOf<ProbeAttempt>()
+            allAttempts.addAll(runParallelProbe(initialCandidates, cancelCheck))
+            var best = pickBestAttempt(allAttempts)
+
+            // 仅当首轮候选全部不可达且启用安全 DNS、未取消时，再实时查一次 DoH 补探新 IP。
+            if (best == null && !engineUnavailable && !cancelCheck() && dohEnabledProvider()) {
+                val liveDohIps = runCatching {
+                    dohIpProvider.fetchCandidateIps(DOH_QUERY_TIMEOUT_MS, cancelCheck)
+                }.getOrDefault(emptyList())
+                val triedSet = initialCandidates.toHashSet()
+                val extraCandidates = buildCandidateList(
+                    dohIps = liveDohIps.filterNot { it in triedSet },
+                    defaultIps = emptyList(),
+                    deprioritizedIp = failedIp,
+                )
+                if (extraCandidates.isNotEmpty() && !cancelCheck()) {
+                    allAttempts.addAll(runParallelProbe(extraCandidates, cancelCheck))
+                    best = pickBestAttempt(allAttempts)
+                }
+            }
+
+            val attempts = allAttempts.toList()
+            val now = clockMs()
+            if (best != null) {
+                val switched: Boolean
+                val installed: Boolean
+                synchronized(lock) {
+                    val targetChanged = best.ip != activeEdgeIp
+                    installed = if (targetChanged) {
+                        switchActiveEngineLocked(best.ip, persist = true)
+                    } else {
+                        if (isValidPublicIpv4(best.ip)) {
+                            runCatching { preferredIpStore.save(best.ip) }
+                        }
+                        true
+                    }
+                    switched = targetChanged && installed
+                    consecutiveFailures = 0
+                    lastAllFailedAtMs = Long.MIN_VALUE
+                    if (switched) {
+                        lastSwitchAtMs = now
+                    }
+                }
+                Timber.tag(TAG).i(
+                    "Edge probe finished: %s -> %s (switched=%s, installed=%s, HTTP %s, proto=%s, %dms)",
+                    failedIp,
+                    best.ip,
+                    switched,
+                    installed,
+                    best.httpCode,
+                    best.protocol,
+                    best.elapsedMs,
+                )
+                ProbeOutcome(
+                    previousIp = failedIp,
+                    selectedIp = if (installed) best.ip else null,
+                    switched = switched,
+                    selectedAttempt = if (installed) best else null,
+                    attempts = attempts,
+                    engineUnavailable = engineUnavailable,
+                )
+            } else {
+                synchronized(lock) {
+                    consecutiveFailures = 0
+                    if (!force && !cancelCheck()) {
+                        lastAllFailedAtMs = now
+                    }
+                }
+                Timber.tag(TAG).w("Edge probe failed on all %d candidates (previous=%s)", attempts.size, failedIp)
+                ProbeOutcome(
+                    previousIp = failedIp,
+                    selectedIp = null,
+                    switched = false,
+                    selectedAttempt = null,
+                    attempts = attempts,
+                    engineUnavailable = engineUnavailable,
+                )
+            }
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "Edge probe error")
+            ProbeOutcome(
+                previousIp = failedIp,
+                selectedIp = null,
+                switched = false,
+                selectedAttempt = null,
+                attempts = emptyList(),
+                engineUnavailable = engineUnavailable,
+            )
+        } finally {
+            synchronized(lock) {
+                if (inFlightProbe === future) {
+                    inFlightProbe = null
+                }
+            }
+        }
+        future.complete(outcome)
+        return outcome
+    }
+
+    internal fun collectInitialCandidates(deprioritizedIp: String?): List<String> {
+        val cachedDohIps = if (dohEnabledProvider()) {
+            runCatching { dohIpProvider.getCachedCandidateIps() }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        return buildCandidateList(
+            dohIps = cachedDohIps,
+            defaultIps = defaultCandidates,
+            deprioritizedIp = deprioritizedIp,
+        )
+    }
+
+    private fun runParallelProbe(
+        candidates: List<String>,
+        cancelCheck: () -> Boolean,
+    ): List<ProbeAttempt> {
+        if (candidates.isEmpty()) return emptyList()
+        val cancelSignal = AtomicBoolean(false)
+        val results = CopyOnWriteArrayList<ProbeAttempt>()
+        val winner = AtomicReference<ProbeAttempt?>(null)
+        val remaining = AtomicInteger(candidates.size)
+        val earlyStopLatch = CountDownLatch(1)
+
+        for (ip in candidates) {
+            probeExecutor.execute {
+                try {
+                    if (cancelSignal.get() || cancelCheck()) return@execute
+                    val attempt = edgeProbe.probe(ip, perProbeTimeoutMs, cancelSignal)
+                    results.add(attempt)
+                    if (attempt.isBestQuicOk && winner.compareAndSet(null, attempt)) {
+                        cancelSignal.set(true)
+                        earlyStopLatch.countDown()
+                    }
+                } catch (e: UnsatisfiedLinkError) {
+                    engineUnavailable = true
+                    cancelSignal.set(true)
+                    earlyStopLatch.countDown()
+                } catch (t: Throwable) {
+                    results.add(
+                        ProbeAttempt(
+                            ip = ip,
+                            httpCode = null,
+                            protocol = null,
+                            elapsedMs = 0L,
+                            error = t.message ?: t.javaClass.simpleName,
+                        ),
+                    )
+                } finally {
+                    if (remaining.decrementAndGet() == 0) {
+                        earlyStopLatch.countDown()
+                    }
+                }
+            }
+        }
+
+        val deadline = clockMs() + probeTotalTimeoutMs
+        while (earlyStopLatch.count > 0L) {
+            if (cancelCheck()) {
+                cancelSignal.set(true)
+                break
+            }
+            val waitLeft = deadline - clockMs()
+            if (waitLeft <= 0L) {
+                cancelSignal.set(true)
+                break
+            }
+            try {
+                earlyStopLatch.await(minOf(100L, waitLeft), TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                cancelSignal.set(true)
+                Thread.currentThread().interrupt()
+                break
+            }
+        }
+        cancelSignal.set(true)
+        return results.toList()
+    }
+
+    companion object {
+        private const val TAG = "CronetEdgeRouter"
+
+        private const val PREF_KEY_PREFERRED_EDGE_IP = "cronet_preferred_edge_ip_v1"
+        private const val PROBE_HOST = "app-api.pixiv.net"
+        private const val PROBE_URL = "https://app-api.pixiv.net/v1/walkthrough/illusts"
+        private const val PROBE_USER_AGENT = "PixivAndroidApp/5.0.234"
+        private const val DOH_QUERY_TIMEOUT_MS = 2000L
+
+        internal const val DEFAULT_FAILURE_THRESHOLD = 2
+        internal const val DEFAULT_SWITCH_COOLDOWN_MS = 30_000L
+        internal const val DEFAULT_ALL_FAILED_COOLDOWN_MS = 60_000L
+        internal const val DEFAULT_PROBE_TOTAL_TIMEOUT_MS = 6_000L
+        internal const val DEFAULT_PER_PROBE_TIMEOUT_MS = 3_500L
+
+        /**
+         * 受 Cronet 直连保护的精确域名列表（唯一事实源）。
+         * 实测以下 6 个域名均托管在 Cloudflare 上，且同一组 Anycast 边缘 IP 可按 SNI
+         * 正确路由，因此 `shouldInterceptHost`、`HostResolverRules` 与 `addQuicHint`
+         * 全部由此列表统一生成，避免配置漂移。
+         */
+        @JvmField
+        val DIRECT_CONNECT_HOST_LIST: List<String> = Collections.unmodifiableList(
+            listOf(
+                "app-api.pixiv.net",
+                "oauth.secure.pixiv.net",
+                "www.pixiv.net",
+                "accounts.pixiv.net",
+                "comic.pixiv.net",
+                "api.fanbox.cc",
+            ),
+        )
+
+        @JvmField
+        val DIRECT_CONNECT_HOSTS: Set<String> = Collections.unmodifiableSet(
+            LinkedHashSet(DIRECT_CONNECT_HOST_LIST),
+        )
+
+        /**
+         * 多网段 Cloudflare Anycast 候选池：
+         * 先排 Pixiv / FANBOX 官方 DNS 解析返回的边缘地址，后接跨网段 Anycast 兜底地址，
+         * 避免单网段路由劣化或丢包时直连整体不可用。
+         */
+        @JvmField
+        val DEFAULT_EDGE_IPS: List<String> = Collections.unmodifiableList(
+            listOf(
+                CronetInterceptor.CF_IP_PRIMARY,
+                CronetInterceptor.CF_IP_SECONDARY,
+                "104.18.41.140",
+                "172.64.146.116",
+                "104.16.100.1",
+                "104.18.0.1",
+                "162.159.0.1",
+                "188.114.96.1",
+            ),
+        )
+
+        private val defaultProbeExecutor: ExecutorService by lazy {
+            val counter = AtomicInteger(1)
+            Executors.newFixedThreadPool(3, daemonThreadFactory("cronet-edge-probe-", counter))
+        }
+
+        private val defaultDohExecutor: ExecutorService by lazy {
+            val counter = AtomicInteger(1)
+            Executors.newFixedThreadPool(2, daemonThreadFactory("cronet-doh-", counter))
+        }
+
+        private val defaultShutdownExecutor: ExecutorService by lazy {
+            val counter = AtomicInteger(1)
+            Executors.newSingleThreadExecutor(daemonThreadFactory("cronet-engine-shutdown-", counter))
+        }
+
+        private val defaultProbeCallbackExecutor: ExecutorService by lazy {
+            val counter = AtomicInteger(1)
+            Executors.newFixedThreadPool(3, daemonThreadFactory("cronet-probe-cb-", counter))
+        }
+
+        private fun daemonThreadFactory(prefix: String, counter: AtomicInteger): ThreadFactory =
+            ThreadFactory { r ->
+                Thread(r, prefix + counter.getAndIncrement()).apply { isDaemon = true }
+            }
+
+        @JvmStatic
+        fun buildHostResolverRules(edgeIp: String): String {
+            require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax for HostResolverRules: $edgeIp" }
+            return DIRECT_CONNECT_HOST_LIST.joinToString(", ") { host -> "MAP $host $edgeIp" }
+        }
+
+        @JvmStatic
+        fun buildExperimentalOptions(edgeIp: String): String {
+            val rules = buildHostResolverRules(edgeIp)
+            // 1. HostResolverRules：把全部 6 个白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
+            // 2. QUIC 参数（经 libcronet url_request_context_config 确认支持）：
+            //    - retry_without_alt_svc_on_quic_errors=false：QUIC 偶发失败时不要静默退回必遭
+            //      TCP RST 的路径，让故障清晰上浮给 CronetEdgeRouter 计次与容灾切节点；
+            //    - initial_delay_for_broken_alternative_service_seconds=1：避免单次 UDP 抖动把
+            //      该域名的 QUIC 封禁默认的 300 秒；
+            //    - store_server_configs_in_properties=true + max_server_configs_stored_in_properties=16：
+            //      持久化 6 个域名的 QUIC ServerConfig，加速复连握手。
+            return "{\"HostResolverRules\":{\"host_resolver_rules\":\"$rules\"}," +
+                "\"QUIC\":{" +
+                "\"retry_without_alt_svc_on_quic_errors\":false," +
+                "\"initial_delay_for_broken_alternative_service_seconds\":1," +
+                "\"store_server_configs_in_properties\":true," +
+                "\"max_server_configs_stored_in_properties\":16" +
+                "}}"
+        }
+
+        @JvmStatic
+        fun isQuicProtocol(protocol: String?): Boolean {
+            if (protocol.isNullOrEmpty()) return false
+            val lower = protocol.lowercase(Locale.US)
+            return lower == "h3" || lower.startsWith("h3-") || lower.startsWith("quic")
+        }
+
+        @JvmStatic
+        fun isFailoverTrigger(error: Throwable?): Boolean {
+            var current = error
+            var depth = 0
+            while (current != null && depth < 8) {
+                when (current) {
+                    is NetworkException -> {
+                        val code = current.errorCode
+                        return code != NetworkException.ERROR_INTERNET_DISCONNECTED &&
+                            code != NetworkException.ERROR_NETWORK_CHANGED
+                    }
+                    is SocketTimeoutException -> return true
+                    is CronetException -> return true
+                    is InterruptedIOException -> return false
+                }
+                current = current.cause
+                depth++
+            }
+            return false
+        }
+
+        @JvmStatic
+        fun isValidIpv4Syntax(ip: String?): Boolean {
+            return parseIpv4Octets(ip) != null
+        }
+
+        /**
+         * 过滤掉私网、回环、链路本地、CGNAT、代理 fake-ip（198.18.0.0/15）、文档保留段与组播地址，
+         * 防止本地 DNS 污染或代理假地址混入边缘候选池。
+         */
+        @JvmStatic
+        fun isValidPublicIpv4(ip: String?): Boolean {
+            val o = parseIpv4Octets(ip) ?: return false
+            val a = o[0]
+            val b = o[1]
+            val c = o[2]
+            if (a == 0 || a == 10 || a == 127) return false
+            if (a == 100 && b in 64..127) return false // CGNAT 100.64.0.0/10
+            if (a == 169 && b == 254) return false // Link-local 169.254.0.0/16
+            if (a == 172 && b in 16..31) return false // RFC1918 172.16.0.0/12
+            if (a == 192 && b == 0 && c == 0) return false // IETF protocol assignments
+            if (a == 192 && b == 0 && c == 2) return false // TEST-NET-1
+            if (a == 192 && b == 168) return false // RFC1918 192.168.0.0/16
+            if (a == 198 && b in 18..19) return false // Benchmark / fake-ip 198.18.0.0/15
+            if (a == 198 && b == 51 && c == 100) return false // TEST-NET-2
+            if (a == 203 && b == 0 && c == 113) return false // TEST-NET-3
+            if (a >= 224) return false // Multicast & Reserved
+            return true
+        }
+
+        private fun parseIpv4Octets(ip: String?): IntArray? {
+            if (ip.isNullOrEmpty() || ip.length > 15) return null
+            val parts = ip.split('.')
+            if (parts.size != 4) return null
+            val out = IntArray(4)
+            for (i in 0..3) {
+                val part = parts[i]
+                if (part.isEmpty() || part.length > 3) return null
+                if (part.length > 1 && part[0] == '0') return null
+                var value = 0
+                for (ch in part) {
+                    if (ch !in '0'..'9') return null
+                    value = value * 10 + (ch - '0')
+                }
+                if (value > 255) return null
+                out[i] = value
+            }
+            return out
+        }
+
+        internal fun buildCandidateList(
+            dohIps: List<String>,
+            defaultIps: List<String>,
+            deprioritizedIp: String?,
+        ): List<String> {
+            val ordered = LinkedHashSet<String>()
+            for (ip in dohIps) {
+                if (isValidPublicIpv4(ip)) ordered.add(ip)
+            }
+            for (ip in defaultIps) {
+                if (isValidPublicIpv4(ip)) ordered.add(ip)
+            }
+            if (deprioritizedIp != null && ordered.size > 1 && ordered.remove(deprioritizedIp)) {
+                ordered.add(deprioritizedIp)
+            }
+            return ordered.toList()
+        }
+
+        internal fun pickBestAttempt(attempts: List<ProbeAttempt>): ProbeAttempt? {
+            return attempts
+                .filter { it.isReachable }
+                .minWithOrNull(compareBy<ProbeAttempt> { it.tier ?: Int.MAX_VALUE }.thenBy { it.elapsedMs })
+        }
+
+        /** 轻量读取上次持久化的优选边缘 IP（不初始化 CronetEngine，不加载原生库）。 */
+        @JvmStatic
+        fun peekPreferredEdgeIp(): String {
+            val persisted = runCatching {
+                MMKV.defaultMMKV()?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
+            }.getOrNull()
+            return if (persisted != null && isValidPublicIpv4(persisted)) {
+                persisted
+            } else {
+                CronetInterceptor.CF_IP_PRIMARY
+            }
+        }
+
+        @JvmStatic
+        fun createDefault(context: Context): CronetEdgeRouter {
+            val appContext = context.applicationContext ?: context
+            val allocator = DirectoryStorageAllocator(File(appContext.cacheDir, "cronet"))
+            val engineFactory = object : EngineFactory {
+                override fun create(edgeIp: String, storageDir: File?): CronetEngine {
+                    return buildCronetEngine(appContext, edgeIp, storageDir)
+                }
+            }
+            val edgeProbe = object : EdgeProbe {
+                override fun probe(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelSignal: AtomicBoolean,
+                ): ProbeAttempt {
+                    return probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal)
+                }
+            }
+            val dohProvider = DefaultDohIpProvider()
+            val store = MmkvPreferredIpStore()
+            return CronetEdgeRouter(
+                engineFactory = engineFactory,
+                edgeProbe = edgeProbe,
+                dohIpProvider = dohProvider,
+                preferredIpStore = store,
+                storageAllocator = allocator,
+            )
+        }
+
+        @Suppress("DEPRECATION")
+        private fun buildCronetEngine(
+            context: Context,
+            edgeIp: String,
+            storageDir: File?,
+        ): CronetEngine {
+            val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
+                .enableQuic(true)
+                .enableHttp2(true)
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+            if (storageDir != null) {
+                if (!storageDir.exists()) {
+                    storageDir.mkdirs()
+                }
+                builder.setStoragePath(storageDir.absolutePath)
+            }
+            for (host in DIRECT_CONNECT_HOST_LIST) {
+                builder.addQuicHint(host, 443, 443)
+            }
+            return builder.build()
+        }
+
+        /**
+         * 用无盘临时 CronetEngine 对指定边缘 IP 发起真实业务探活：
+         * 仅读取响应头（拿到状态码和协商协议即取消响应体读取），等待终态回调后再安全 shutdown。
+         */
+        @Suppress("DEPRECATION")
+        private fun probeEdgeWithCronet(
+            context: Context,
+            edgeIp: String,
+            timeoutMs: Long,
+            cancelSignal: AtomicBoolean,
+        ): ProbeAttempt {
+            val startMs = SystemClock.elapsedRealtime()
+            if (cancelSignal.get()) {
+                return ProbeAttempt(edgeIp, null, null, 1L, "cancelled")
+            }
+            val probeEngine = org.chromium.net.ExperimentalCronetEngine.Builder(context)
+                .enableQuic(true)
+                .enableHttp2(true)
+                .addQuicHint(PROBE_HOST, 443, 443)
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .build()
+
+            val responseInfoRef = AtomicReference<UrlResponseInfo?>(null)
+            val errorRef = AtomicReference<Throwable?>(null)
+            val finishedLatch = CountDownLatch(1)
+            val shutdownSubmitted = AtomicBoolean(false)
+
+            fun scheduleProbeShutdown() {
+                if (shutdownSubmitted.compareAndSet(false, true)) {
+                    defaultShutdownExecutor.execute {
+                        runCatching { probeEngine.shutdown() }
+                    }
+                }
+            }
+
+            if (cancelSignal.get()) {
+                scheduleProbeShutdown()
+                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+                return ProbeAttempt(edgeIp, null, null, elapsed, "cancelled")
+            }
+
+            var requestStarted = false
+            try {
+                val request = probeEngine.newUrlRequestBuilder(
+                    PROBE_URL,
+                    object : UrlRequest.Callback() {
+                        override fun onRedirectReceived(
+                            req: UrlRequest,
+                            info: UrlResponseInfo,
+                            newLocationUrl: String,
+                        ) {
+                            responseInfoRef.compareAndSet(null, info)
+                            req.cancel()
+                        }
+
+                        override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
+                            responseInfoRef.compareAndSet(null, info)
+                            // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
+                            req.cancel()
+                        }
+
+                        override fun onReadCompleted(
+                            req: UrlRequest,
+                            info: UrlResponseInfo,
+                            byteBuffer: ByteBuffer,
+                        ) {
+                            req.cancel()
+                        }
+
+                        override fun onSucceeded(req: UrlRequest, info: UrlResponseInfo) {
+                            responseInfoRef.compareAndSet(null, info)
+                            finishedLatch.countDown()
+                            scheduleProbeShutdown()
+                        }
+
+                        override fun onFailed(
+                            req: UrlRequest,
+                            info: UrlResponseInfo?,
+                            error: CronetException,
+                        ) {
+                            errorRef.compareAndSet(null, error)
+                            finishedLatch.countDown()
+                            scheduleProbeShutdown()
+                        }
+
+                        override fun onCanceled(req: UrlRequest, info: UrlResponseInfo?) {
+                            if (info != null) {
+                                responseInfoRef.compareAndSet(null, info)
+                            }
+                            finishedLatch.countDown()
+                            scheduleProbeShutdown()
+                        }
+                    },
+                    defaultProbeCallbackExecutor,
+                )
+                    .addHeader("User-Agent", PROBE_USER_AGENT)
+                    .build()
+
+                request.start()
+                requestStarted = true
+                val deadline = startMs + timeoutMs
+                while (finishedLatch.count > 0L) {
+                    if (cancelSignal.get()) {
+                        request.cancel()
+                        break
+                    }
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    if (remaining <= 0L) {
+                        request.cancel()
+                        break
+                    }
+                    try {
+                        finishedLatch.await(minOf(100L, remaining), TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        request.cancel()
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+
+                // 最多再短暂等待一次终态回调，保证取消时也能及时触发 shutdown。
+                if (finishedLatch.count > 0L) {
+                    runCatching { finishedLatch.await(300L, TimeUnit.MILLISECONDS) }
+                }
+                if (finishedLatch.count == 0L) {
+                    scheduleProbeShutdown()
+                }
+            } finally {
+                if (!requestStarted) {
+                    scheduleProbeShutdown()
+                }
+            }
+
+            val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+            val info = responseInfoRef.get()
+            if (info != null) {
+                return ProbeAttempt(
+                    ip = edgeIp,
+                    httpCode = info.httpStatusCode,
+                    protocol = info.negotiatedProtocol,
+                    elapsedMs = elapsed,
+                )
+            }
+            val err = errorRef.get()
+            val errMsg = when {
+                err != null -> err.message ?: err.javaClass.simpleName
+                cancelSignal.get() -> "cancelled"
+                else -> "timeout"
+            }
+            return ProbeAttempt(
+                ip = edgeIp,
+                httpCode = null,
+                protocol = null,
+                elapsedMs = elapsed,
+                error = errMsg,
+            )
+        }
+    }
+
+    /**
+     * 主引擎存储目录分配器：
+     * 优先复用固定目录 `cronet/active` 保留跨进程 QUIC 缓存；若容灾切换瞬间旧引擎仍在
+     * 排空在途请求而占用 `active`，自动分配独立 `cronet/slot_<n>`，规避 Cronet
+     * `Disk cache storage path already in use` 异常。
+     */
+    internal class DirectoryStorageAllocator(
+        private val rootDir: File,
+    ) : StorageAllocator {
+        private val inUse = ConcurrentHashMap.newKeySet<String>()
+        private val slotSeq = AtomicInteger(1)
+        private val cleanedStaleSlots = AtomicBoolean(false)
+
+        override fun allocate(): File {
+            if (!rootDir.exists()) {
+                rootDir.mkdirs()
+            }
+            if (cleanedStaleSlots.compareAndSet(false, true)) {
+                cleanupStaleSlots()
+            }
+            val primary = File(rootDir, "active")
+            if (inUse.add(primary.absolutePath)) {
+                primary.mkdirs()
+                return primary
+            }
+            while (true) {
+                val slot = File(rootDir, "slot_${slotSeq.getAndIncrement()}")
+                if (inUse.add(slot.absolutePath)) {
+                    slot.mkdirs()
+                    return slot
+                }
+            }
+        }
+
+        override fun release(dir: File?) {
+            if (dir == null) return
+            inUse.remove(dir.absolutePath)
+            if (dir.name.startsWith("slot_")) {
+                runCatching { dir.deleteRecursively() }
+            }
+        }
+
+        private fun cleanupStaleSlots() {
+            val children = rootDir.listFiles() ?: return
+            for (child in children) {
+                if (child.isDirectory && child.name.startsWith("slot_")) {
+                    runCatching { child.deleteRecursively() }
+                }
+            }
+        }
+    }
+
+    private class MmkvPreferredIpStore : PreferredIpStore {
+        override fun load(): String? = runCatching {
+            MMKV.defaultMMKV()?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
+        }.getOrNull()
+
+        override fun save(ip: String) {
+            runCatching {
+                MMKV.defaultMMKV()?.encode(PREF_KEY_PREFERRED_EDGE_IP, ip)
+            }
+        }
+    }
+
+    /**
+     * 安全 DNS（DoH）开启时，优先零开销读取 [HttpDns] 已缓存的解析结果；
+     * 若缓存为空，则向已知纯净 DoH 端点并发短超时拉取 A 记录作为候选补充。
+     */
+    private class DefaultDohIpProvider : DohIpProvider {
+        private val endpoints = listOf(
+            CloudFlareDNSService.CLOUDFLARE_DOH_POINT,
+            CloudFlareDNSService.DNSSB_DOH_POINT,
+        )
+
+        override fun getCachedCandidateIps(): List<String> {
+            return runCatching { HttpDns.getInstance().cachedApiIpv4s }
+                .getOrDefault(emptyList())
+                .filter { isValidPublicIpv4(it) }
+        }
+
+        override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> {
+            val collected = CopyOnWriteArrayList<String>()
+            val latch = CountDownLatch(endpoints.size)
+            for (endpoint in endpoints) {
+                defaultDohExecutor.execute {
+                    try {
+                        if (cancelCheck()) return@execute
+                        val response = CloudFlareDNSService.invoke(endpoint)
+                            .query(PROBE_HOST, "A")
+                            .execute()
+                        val answers = response.body()?.Answer.orEmpty()
+                        for (answer in answers) {
+                            if (answer.type == 1 && isValidPublicIpv4(answer.data)) {
+                                collected.add(answer.data)
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // DoH 不可达时静默跳过，由内置 Anycast 候选池兜底
+                    } finally {
+                        latch.countDown()
+                    }
+                }
+            }
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            while (latch.count > 0L && !cancelCheck()) {
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                try {
+                    latch.await(minOf(100L, remaining), TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+            return collected.distinct()
+        }
+    }
+}

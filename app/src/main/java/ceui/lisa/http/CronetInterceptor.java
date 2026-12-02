@@ -5,26 +5,24 @@ import android.util.Log;
 
 import org.chromium.net.CronetEngine;
 import org.chromium.net.CronetException;
-import org.chromium.net.ExperimentalCronetEngine;
 import org.chromium.net.UrlRequest;
 import org.chromium.net.UrlResponseInfo;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
-import java.nio.ByteBuffer;
 import java.net.SocketTimeoutException;
-import java.util.Arrays;
-import java.util.HashSet;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.Headers;
 import okhttp3.Interceptor;
@@ -39,6 +37,10 @@ import okio.Buffer;
 /**
  * OkHttp Interceptor 将请求通过 Cronet (QUIC/HTTP3) 发送。
  * GFW 对 pixiv SNI 做了 TCP RST，QUIC 走 UDP 可绕过。
+ *
+ * 边缘 IP 选择、域名映射规则与失败容灾由 {@link CronetEdgeRouter} 统一管理：
+ * 所有通过 {@link #installOn(OkHttpClient.Builder, Context)} 安装的客户端共享同一份
+ * 活跃边缘引擎，容灾切换后全应用立即可用，无需重启或重建客户端。
  */
 public class CronetInterceptor implements Interceptor {
 
@@ -47,91 +49,164 @@ public class CronetInterceptor implements Interceptor {
     private static final long CANCEL_POLL_MILLIS = 100L;
     private static final long REQUEST_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30L);
 
-    /**
-     * Cronet direct-connect exists only to reach Pixiv-owned endpoints that are blocked by SNI.
-     * Keeping this as an exact allowlist is also defense in depth for callers: a client that
-     * accidentally installs the interceptor must never reroute pixshaft, a user proxy, or another
-     * third-party origin through Cronet and silently lose that client's OkHttp policy.
-     */
-    private static final Set<String> DIRECT_CONNECT_HOSTS = new HashSet<>(Arrays.asList(
-            "app-api.pixiv.net",
-            "oauth.secure.pixiv.net",
-            "www.pixiv.net",
-            "accounts.pixiv.net",
-            "comic.pixiv.net",
-            "api.fanbox.cc"
-    ));
-
     // Cloudflare Anycast IPs for Pixiv API — shared with HttpDns
     public static final String CF_IP_PRIMARY = "104.18.42.239";
     public static final String CF_IP_SECONDARY = "172.64.145.17";
 
-    private static volatile CronetEngine sEngine;
-    // 原生库加载失败只试一次：同一安装包里坏掉的 .so 不会自己好，每建一个 client 都重新 dlopen 没有意义。
-    private static volatile boolean sEngineUnavailable;
+    private static volatile CronetEdgeRouter sRouter;
     private static final ExecutorService sExecutor = Executors.newFixedThreadPool(4);
+
+    /** 边缘探活取消回调（避免依赖高 API level 的函数式接口）。 */
+    public interface CancelSignal {
+        boolean isCanceled();
+    }
+
+    /** 边缘节点探活结果摘要（暴露给网络诊断等调用方，隐藏内部引擎细节）。 */
+    public static final class EdgeProbeSummary {
+        public final String previousIp;
+        public final String selectedIp;
+        public final boolean switched;
+        public final String protocol;
+        public final int httpCode;
+        public final long elapsedMs;
+        public final boolean engineUnavailable;
+        public final List<String> attemptLogs;
+
+        EdgeProbeSummary(
+                String previousIp,
+                String selectedIp,
+                boolean switched,
+                String protocol,
+                int httpCode,
+                long elapsedMs,
+                boolean engineUnavailable,
+                List<String> attemptLogs
+        ) {
+            this.previousIp = previousIp;
+            this.selectedIp = selectedIp;
+            this.switched = switched;
+            this.protocol = protocol;
+            this.httpCode = httpCode;
+            this.elapsedMs = elapsedMs;
+            this.engineUnavailable = engineUnavailable;
+            this.attemptLogs = attemptLogs;
+        }
+    }
 
     /**
      * 直连开启时给 client 挂上 Cronet。libcronet 加载失败（安装包里的 .so 损坏、ABI 缺失等）时
      * 不挂，client 退回普通 OkHttp：直连不可用，但不能因此每次发请求都崩。
      */
     public static void installOn(OkHttpClient.Builder builder, Context context) {
-        CronetEngine engine = getEngine(context);
-        if (engine != null) {
-            builder.addInterceptor(new CronetInterceptor(engine));
+        CronetEdgeRouter router = getRouter(context);
+        CronetEdgeRouter.ManagedEngine handle = router.acquireActiveEngine();
+        if (handle != null) {
+            handle.release();
+            builder.addInterceptor(new CronetInterceptor(router));
         }
     }
 
-    private static CronetEngine getEngine(Context context) {
-        if (sEngine == null && !sEngineUnavailable) {
+    private static CronetEdgeRouter getRouter(Context context) {
+        CronetEdgeRouter current = sRouter;
+        if (current == null) {
             synchronized (CronetInterceptor.class) {
-                if (sEngine == null && !sEngineUnavailable) {
-                    try {
-                        sEngine = buildEngine(context);
-                    } catch (UnsatisfiedLinkError e) {
-                        sEngineUnavailable = true;
-                        Log.e(TAG, "Cronet native library unavailable, direct connect disabled", e);
-                    }
+                current = sRouter;
+                if (current == null) {
+                    current = CronetEdgeRouter.createDefault(context);
+                    sRouter = current;
                 }
             }
         }
-        return sEngine;
+        return current;
     }
 
-    private final CronetEngine engine;
+    private final CronetEngine fixedEngine;
+    private final CronetEdgeRouter router;
 
     public CronetInterceptor(CronetEngine engine) {
-        this.engine = engine;
+        this.fixedEngine = engine;
+        this.router = null;
+    }
+
+    CronetInterceptor(CronetEdgeRouter router) {
+        this.fixedEngine = null;
+        this.router = router;
     }
 
     public static boolean shouldInterceptHost(String host) {
-        return host != null && DIRECT_CONNECT_HOSTS.contains(host.toLowerCase(Locale.US));
+        return host != null && CronetEdgeRouter.DIRECT_CONNECT_HOSTS.contains(host.toLowerCase(Locale.US));
+    }
+
+    /** 当前直连活跃的边缘 IP；尚未初始化引擎时读取已持久化的优选 IP（不触发原生库加载）。 */
+    public static String getActiveEdgeIp() {
+        CronetEdgeRouter current = sRouter;
+        return current != null ? current.getActiveEdgeIp() : CronetEdgeRouter.peekPreferredEdgeIp();
+    }
+
+    /** 网络切换后清空容灾冷却，让新网络可以立即触发探活切换。 */
+    public static void onNetworkChanged() {
+        CronetEdgeRouter current = sRouter;
+        if (current != null) {
+            current.onNetworkChanged();
+        }
+    }
+
+    /**
+     * 主动探活并尝试切换到可用边缘节点（供网络诊断页或显式恢复调用）。
+     * {@code force} 为 true 时跳过冷却期，优先探测当前节点之外的候选地址。
+     */
+    public static EdgeProbeSummary probeAndSwitchEdgeIp(Context context, boolean force) {
+        return probeAndSwitchEdgeIp(context, force, null);
+    }
+
+    public static EdgeProbeSummary probeAndSwitchEdgeIp(
+            Context context,
+            boolean force,
+            CancelSignal cancelSignal
+    ) {
+        CronetEdgeRouter router = getRouter(context);
+        CronetEdgeRouter.ProbeOutcome outcome = router.probeAndSwitch(
+                force,
+                () -> cancelSignal != null && cancelSignal.isCanceled()
+        );
+        List<String> logs = new ArrayList<>();
+        for (CronetEdgeRouter.ProbeAttempt a : outcome.getAttempts()) {
+            if (a.getHttpCode() != null) {
+                String proto = a.getProtocol() != null ? a.getProtocol() : "-";
+                logs.add(a.getIp() + " -> HTTP " + a.getHttpCode() + " (" + proto + ", " + a.getElapsedMs() + "ms)");
+            } else {
+                logs.add(a.getIp() + " -> 失败 (" + (a.getError() != null ? a.getError() : "unknown")
+                        + ", " + a.getElapsedMs() + "ms)");
+            }
+        }
+        CronetEdgeRouter.ProbeAttempt best = outcome.getSelectedAttempt();
+        return new EdgeProbeSummary(
+                outcome.getPreviousIp(),
+                outcome.getSelectedIp(),
+                outcome.getSwitched(),
+                best != null ? best.getProtocol() : null,
+                best != null && best.getHttpCode() != null ? best.getHttpCode() : -1,
+                best != null ? best.getElapsedMs() : 0L,
+                outcome.getEngineUnavailable(),
+                Collections.unmodifiableList(logs)
+        );
     }
 
     static long requestTimeoutMillis() {
         return REQUEST_TIMEOUT_MILLIS;
     }
 
-    private static CronetEngine buildEngine(Context context) {
-        // www.pixiv.net 与 API 域名同在 Cloudflare 上,同一组 anycast IP 按 SNI 分流即可命中
-        // (issue #959:黑名单等网页端专属接口要在直连下可用)。
-        String rules = "MAP app-api.pixiv.net " + CF_IP_PRIMARY + ","
-                + " MAP oauth.secure.pixiv.net " + CF_IP_PRIMARY + ","
-                + " MAP www.pixiv.net " + CF_IP_PRIMARY;
-        String experimental = "{\"HostResolverRules\":{\"host_resolver_rules\":\"" + rules + "\"}}";
+    static String buildHostResolverRules(String edgeIp) {
+        return CronetEdgeRouter.buildHostResolverRules(edgeIp);
+    }
 
-        File cacheDir = new File(context.getCacheDir(), "cronet");
-        if (!cacheDir.exists()) cacheDir.mkdirs();
+    /** 仅用于仪器化测试模拟当前边缘节点黑洞故障。 */
+    static boolean forceEdgeIpForTest(Context context, String edgeIp) {
+        return getRouter(context).forceEdgeIpForTest(edgeIp);
+    }
 
-        return new ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
-                .setStoragePath(cacheDir.getAbsolutePath())
-                .addQuicHint("app-api.pixiv.net", 443, 443)
-                .addQuicHint("oauth.secure.pixiv.net", 443, 443)
-                .addQuicHint("www.pixiv.net", 443, 443)
-                .setExperimentalOptions(experimental)
-                .build();
+    private static boolean isIdempotentMethod(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
     }
 
     @Override
@@ -140,201 +215,287 @@ public class CronetInterceptor implements Interceptor {
         if (!shouldInterceptHost(request.url().host())) {
             return chain.proceed(request);
         }
-        String url = request.url().toString();
-        String method = request.method();
-        String path = request.url().encodedPath();
-        String query = request.url().encodedQuery();
-        String shortUrl = path + (query != null ? "?" + query : "");
 
-        long startTime = System.nanoTime();
-        Log.d(TAG, "──→ " + method + " " + shortUrl);
-
-        CountDownLatch latch = new CountDownLatch(1);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        final Throwable[] error = {null};
-        final UrlResponseInfo[] responseInfo = {null};
-        final long[] ttfb = {0};
-
-        UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
-            @Override
-            public void onRedirectReceived(UrlRequest req, UrlResponseInfo info, String newUrl) {
-                long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.d(TAG, "  ↳ redirect [" + elapsed + "ms] → " + newUrl);
-                req.followRedirect();
-            }
-
-            @Override
-            public void onResponseStarted(UrlRequest req, UrlResponseInfo info) {
-                responseInfo[0] = info;
-                ttfb[0] = (System.nanoTime() - startTime) / 1_000_000;
-                Log.d(TAG, "  ↳ response started [TTFB " + ttfb[0] + "ms] "
-                        + info.getHttpStatusCode() + " " + info.getNegotiatedProtocol());
-                req.read(ByteBuffer.allocateDirect(32768));
-            }
-
-            @Override
-            public void onReadCompleted(UrlRequest req, UrlResponseInfo info, ByteBuffer buf) {
-                buf.flip();
-                int remaining = buf.remaining();
-                if (bos.size() + remaining > MAX_RESPONSE_BYTES) {
-                    error[0] = new IOException("Response exceeds " + MAX_RESPONSE_BYTES + " bytes");
-                    req.cancel();
-                    return;
-                }
-                byte[] tmp = new byte[remaining];
-                buf.get(tmp);
-                bos.write(tmp, 0, remaining);
-                buf.clear();
-                req.read(buf);
-            }
-
-            @Override
-            public void onSucceeded(UrlRequest req, UrlResponseInfo info) {
-                latch.countDown();
-            }
-
-            @Override
-            public void onFailed(UrlRequest req, UrlResponseInfo info, CronetException e) {
-                long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.e(TAG, "  ✗ failed [" + elapsed + "ms] " + e.getMessage());
-                error[0] = e;
-                latch.countDown();
-            }
-
-            @Override
-            public void onCanceled(UrlRequest req, UrlResponseInfo info) {
-                long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.w(TAG, "  ✗ cancelled [" + elapsed + "ms]");
-                if (error[0] == null) {
-                    error[0] = new IOException("Request cancelled");
-                }
-                latch.countDown();
-            }
-        }, sExecutor);
-
-        // 转发 OkHttp headers
-        Headers headers = request.headers();
-        for (int i = 0; i < headers.size(); i++) {
-            builder.addHeader(headers.name(i), headers.value(i));
+        if (fixedEngine != null) {
+            return executeWithEngine(chain, request, fixedEngine, null, null);
         }
 
-        // 设置 HTTP method 和 body
-        if (request.body() != null) {
-            Buffer buf = new Buffer();
-            request.body().writeTo(buf);
-            byte[] bodyBytes = buf.readByteArray();
-            MediaType contentType = request.body().contentType();
-            builder.setUploadDataProvider(
-                    org.chromium.net.UploadDataProviders.create(bodyBytes),
-                    sExecutor
-            );
-            if (contentType != null) {
-                builder.addHeader("Content-Type", contentType.toString());
-            }
-            builder.setHttpMethod(method);
-        } else if (!"GET".equals(method)) {
-            builder.setHttpMethod(method);
+        CronetEdgeRouter activeRouter = this.router;
+        if (activeRouter == null) {
+            return chain.proceed(request);
         }
 
-        UrlRequest urlRequest = builder.build();
-        urlRequest.start();
+        CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireActiveEngine();
+        if (handle == null) {
+            return chain.proceed(request);
+        }
 
-        // Keep the existing 30-second Cronet deadline: the owning clients' connect/read timeouts
-        // were never applied to this fully-buffered path, and shortening the total here would
-        // change successful slow Pixiv/FANBOX/comic requests into failures. Polling the OkHttp call
-        // still propagates Retrofit/coroutine cancellation instead of leaving Cronet running after
-        // the screen has gone away.
-        long timeoutMillis = requestTimeoutMillis();
-        long deadlineNanos = startTime + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
-        while (latch.getCount() != 0L) {
+        String edgeIp = handle.getEdgeIp();
+        Response firstResponse;
+        IOException firstError = null;
+        try {
+            firstResponse = executeWithEngine(chain, request, handle.getEngine(), edgeIp, handle);
+        } catch (IOException e) {
+            firstResponse = null;
+            firstError = e;
+        }
+
+        if (firstError == null) {
+            activeRouter.onRequestSucceeded(edgeIp);
+            return firstResponse;
+        }
+
+        if (chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(firstError)) {
+            throw firstError;
+        }
+
+        CronetEdgeRouter.FailoverOutcome failover = activeRouter.onTransportFailure(
+                edgeIp,
+                () -> chain.call().isCanceled()
+        );
+        if (!failover.getShouldRetryIdempotent()
+                || !isIdempotentMethod(request.method())
+                || request.body() != null
+                || chain.call().isCanceled()) {
+            throw firstError;
+        }
+
+        CronetEdgeRouter.ManagedEngine retryHandle = activeRouter.acquireActiveEngine();
+        if (retryHandle == null) {
+            throw firstError;
+        }
+        String retryEdgeIp = retryHandle.getEdgeIp();
+        Log.i(TAG, "↻ retry " + request.method() + " " + request.url().encodedPath()
+                + " via edge " + retryEdgeIp + " (from " + edgeIp + ")");
+        Response retryResponse = executeWithEngine(chain, request, retryHandle.getEngine(), retryEdgeIp, retryHandle);
+        activeRouter.onRequestSucceeded(retryEdgeIp);
+        return retryResponse;
+    }
+
+    private Response executeWithEngine(
+            Chain chain,
+            Request request,
+            CronetEngine engine,
+            String edgeIp,
+            CronetEdgeRouter.ManagedEngine managedHandle
+    ) throws IOException {
+        AtomicBoolean handleReleased = new AtomicBoolean(false);
+        Runnable releaseHandleOnce = () -> {
+            if (managedHandle != null && handleReleased.compareAndSet(false, true)) {
+                managedHandle.release();
+            }
+        };
+
+        boolean requestStarted = false;
+        try {
+            String url = request.url().toString();
+            String method = request.method();
+            String path = request.url().encodedPath();
+            String query = request.url().encodedQuery();
+            String shortUrl = path + (query != null ? "?" + query : "");
+            String edgeSuffix = edgeIp != null ? " @" + edgeIp : "";
+
+            long startTime = System.nanoTime();
+            Log.d(TAG, "──→ " + method + " " + request.url().host() + shortUrl + edgeSuffix);
+
+            CountDownLatch latch = new CountDownLatch(1);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            final Throwable[] error = {null};
+            final UrlResponseInfo[] responseInfo = {null};
+            final long[] ttfb = {0};
+
+            UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
+                @Override
+                public void onRedirectReceived(UrlRequest req, UrlResponseInfo info, String newUrl) {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.d(TAG, "  ↳ redirect [" + elapsed + "ms] → " + newUrl);
+                    req.followRedirect();
+                }
+
+                @Override
+                public void onResponseStarted(UrlRequest req, UrlResponseInfo info) {
+                    responseInfo[0] = info;
+                    ttfb[0] = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.d(TAG, "  ↳ response started [TTFB " + ttfb[0] + "ms] "
+                            + info.getHttpStatusCode() + " " + info.getNegotiatedProtocol() + edgeSuffix);
+                    req.read(ByteBuffer.allocateDirect(32768));
+                }
+
+                @Override
+                public void onReadCompleted(UrlRequest req, UrlResponseInfo info, ByteBuffer buf) {
+                    buf.flip();
+                    int remaining = buf.remaining();
+                    if (bos.size() + remaining > MAX_RESPONSE_BYTES) {
+                        error[0] = new IOException("Response exceeds " + MAX_RESPONSE_BYTES + " bytes");
+                        req.cancel();
+                        return;
+                    }
+                    byte[] tmp = new byte[remaining];
+                    buf.get(tmp);
+                    bos.write(tmp, 0, remaining);
+                    buf.clear();
+                    req.read(buf);
+                }
+
+                @Override
+                public void onSucceeded(UrlRequest req, UrlResponseInfo info) {
+                    latch.countDown();
+                    releaseHandleOnce.run();
+                }
+
+                @Override
+                public void onFailed(UrlRequest req, UrlResponseInfo info, CronetException e) {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.e(TAG, "  ✗ failed [" + elapsed + "ms]" + edgeSuffix + " " + e.getMessage());
+                    error[0] = e;
+                    latch.countDown();
+                    releaseHandleOnce.run();
+                }
+
+                @Override
+                public void onCanceled(UrlRequest req, UrlResponseInfo info) {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.w(TAG, "  ✗ cancelled [" + elapsed + "ms]" + edgeSuffix);
+                    if (error[0] == null) {
+                        error[0] = new IOException("Request cancelled");
+                    }
+                    latch.countDown();
+                    releaseHandleOnce.run();
+                }
+            }, sExecutor);
+
+            // 转发 OkHttp headers
+            Headers headers = request.headers();
+            for (int i = 0; i < headers.size(); i++) {
+                builder.addHeader(headers.name(i), headers.value(i));
+            }
+
+            // 设置 HTTP method 和 body
+            if (request.body() != null) {
+                Buffer buf = new Buffer();
+                request.body().writeTo(buf);
+                byte[] bodyBytes = buf.readByteArray();
+                MediaType contentType = request.body().contentType();
+                builder.setUploadDataProvider(
+                        org.chromium.net.UploadDataProviders.create(bodyBytes),
+                        sExecutor
+                );
+                if (contentType != null) {
+                    builder.addHeader("Content-Type", contentType.toString());
+                }
+                builder.setHttpMethod(method);
+            } else if (!"GET".equals(method)) {
+                builder.setHttpMethod(method);
+            }
+
+            UrlRequest urlRequest = builder.build();
+            urlRequest.start();
+            requestStarted = true;
+
+            // Keep the existing 30-second Cronet deadline: the owning clients' connect/read timeouts
+            // were never applied to this fully-buffered path, and shortening the total here would
+            // change successful slow Pixiv/FANBOX/comic requests into failures. Polling the OkHttp call
+            // still propagates Retrofit/coroutine cancellation instead of leaving Cronet running after
+            // the screen has gone away.
+            long timeoutMillis = requestTimeoutMillis();
+            long deadlineNanos = startTime + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+            while (latch.getCount() != 0L) {
+                if (chain.call().isCanceled()) {
+                    urlRequest.cancel();
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.w(TAG, "←── " + method + " " + shortUrl + " CANCELLED [" + elapsed + "ms]" + edgeSuffix);
+                    throw new IOException("Canceled");
+                }
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    urlRequest.cancel();
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.e(TAG, "←── " + method + " " + shortUrl + " TIMEOUT [" + elapsed + "ms]" + edgeSuffix);
+                    throw new SocketTimeoutException("Cronet request timed out after " + timeoutMillis + "ms");
+                }
+                long waitMillis = Math.min(
+                        CANCEL_POLL_MILLIS,
+                        Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos))
+                );
+                try {
+                    latch.await(waitMillis, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    urlRequest.cancel();
+                    Thread.currentThread().interrupt();
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.e(TAG, "←── " + method + " " + shortUrl + " INTERRUPTED [" + elapsed + "ms]" + edgeSuffix);
+                    InterruptedIOException interrupted =
+                            new InterruptedIOException("Cronet request interrupted");
+                    interrupted.initCause(e);
+                    throw interrupted;
+                }
+            }
+
             if (chain.call().isCanceled()) {
                 urlRequest.cancel();
-                long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.w(TAG, "←── " + method + " " + shortUrl + " CANCELLED [" + elapsed + "ms]");
                 throw new IOException("Canceled");
             }
-            long remainingNanos = deadlineNanos - System.nanoTime();
-            if (remainingNanos <= 0L) {
-                urlRequest.cancel();
+            if (error[0] != null) {
                 long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.e(TAG, "←── " + method + " " + shortUrl + " TIMEOUT [" + elapsed + "ms]");
-                throw new SocketTimeoutException("Cronet request timed out after " + timeoutMillis + "ms");
+                Log.e(TAG, "←── " + method + " " + shortUrl + " FAILED [" + elapsed + "ms]"
+                        + edgeSuffix + " " + error[0].getMessage());
+                throw new IOException("Cronet failed: " + error[0].getMessage(), error[0]);
             }
-            long waitMillis = Math.min(
-                    CANCEL_POLL_MILLIS,
-                    Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos))
-            );
-            try {
-                latch.await(waitMillis, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                urlRequest.cancel();
-                Thread.currentThread().interrupt();
+
+            if (responseInfo[0] == null) {
                 long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.e(TAG, "←── " + method + " " + shortUrl + " INTERRUPTED [" + elapsed + "ms]");
-                InterruptedIOException interrupted =
-                        new InterruptedIOException("Cronet request interrupted");
-                interrupted.initCause(e);
-                throw interrupted;
+                Log.e(TAG, "←── " + method + " " + shortUrl + " NO_RESPONSE [" + elapsed + "ms]" + edgeSuffix);
+                throw new IOException("No response received");
+            }
+
+            long totalTime = (System.nanoTime() - startTime) / 1_000_000;
+
+            // 构建 OkHttp Response
+            UrlResponseInfo info = responseInfo[0];
+            Headers.Builder responseHeaders = new Headers.Builder();
+            for (Map.Entry<String, List<String>> entry : info.getAllHeaders().entrySet()) {
+                String key = entry.getKey();
+                if ("content-encoding".equalsIgnoreCase(key) || "content-length".equalsIgnoreCase(key)) {
+                    continue;
+                }
+                for (String value : entry.getValue()) {
+                    responseHeaders.add(key, value);
+                }
+            }
+
+            String protocol = info.getNegotiatedProtocol();
+            Protocol okProtocol;
+            if (CronetEdgeRouter.isQuicProtocol(protocol)) {
+                okProtocol = Protocol.QUIC;
+            } else if ("h2".equalsIgnoreCase(protocol)) {
+                okProtocol = Protocol.HTTP_2;
+            } else {
+                okProtocol = Protocol.HTTP_1_1;
+            }
+
+            byte[] body = bos.toByteArray();
+            long bodyReadTime = totalTime - ttfb[0];
+            Log.d(TAG, "←── " + method + " " + shortUrl + " " + info.getHttpStatusCode()
+                    + " " + protocol + edgeSuffix + " [total " + totalTime + "ms | TTFB " + ttfb[0]
+                    + "ms | body " + bodyReadTime + "ms | " + body.length + " bytes]");
+
+            return new Response.Builder()
+                    .request(request)
+                    .protocol(okProtocol)
+                    .code(info.getHttpStatusCode())
+                    .message(info.getHttpStatusText() != null ? info.getHttpStatusText() : "")
+                    .headers(responseHeaders.build())
+                    .body(ResponseBody.create(body, MediaType.parse(
+                            info.getAllHeaders().containsKey("content-type")
+                                    ? info.getAllHeaders().get("content-type").get(0)
+                                    : "application/json")))
+                    .build();
+        } finally {
+            // 只有在请求未能启动时才在这里兜底释放；一旦已 start，由 UrlRequest 终态回调
+            // (onSucceeded / onFailed / onCanceled) 精确释放，防止在途请求尚未排空时触发 shutdown。
+            if (!requestStarted) {
+                releaseHandleOnce.run();
             }
         }
-
-        if (chain.call().isCanceled()) {
-            urlRequest.cancel();
-            throw new IOException("Canceled");
-        }
-        if (error[0] != null) {
-            long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-            Log.e(TAG, "←── " + method + " " + shortUrl + " FAILED [" + elapsed + "ms] " + error[0].getMessage());
-            throw new IOException("Cronet failed: " + error[0].getMessage(), error[0]);
-        }
-
-        if (responseInfo[0] == null) {
-            long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-            Log.e(TAG, "←── " + method + " " + shortUrl + " NO_RESPONSE [" + elapsed + "ms]");
-            throw new IOException("No response received");
-        }
-
-        long totalTime = (System.nanoTime() - startTime) / 1_000_000;
-
-        // 构建 OkHttp Response
-        UrlResponseInfo info = responseInfo[0];
-        Headers.Builder responseHeaders = new Headers.Builder();
-        for (Map.Entry<String, List<String>> entry : info.getAllHeaders().entrySet()) {
-            String key = entry.getKey();
-            if ("content-encoding".equalsIgnoreCase(key) || "content-length".equalsIgnoreCase(key)) {
-                continue;
-            }
-            for (String value : entry.getValue()) {
-                responseHeaders.add(key, value);
-            }
-        }
-
-        String protocol = info.getNegotiatedProtocol();
-        Protocol okProtocol;
-        if ("h3".equals(protocol) || "quic".equals(protocol)) {
-            okProtocol = Protocol.QUIC;
-        } else if ("h2".equals(protocol)) {
-            okProtocol = Protocol.HTTP_2;
-        } else {
-            okProtocol = Protocol.HTTP_1_1;
-        }
-
-        byte[] body = bos.toByteArray();
-        long bodyReadTime = totalTime - ttfb[0];
-        Log.d(TAG, "←── " + method + " " + shortUrl + " " + info.getHttpStatusCode()
-                + " " + protocol + " [total " + totalTime + "ms | TTFB " + ttfb[0]
-                + "ms | body " + bodyReadTime + "ms | " + body.length + " bytes]");
-
-        return new Response.Builder()
-                .request(request)
-                .protocol(okProtocol)
-                .code(info.getHttpStatusCode())
-                .message(info.getHttpStatusText() != null ? info.getHttpStatusText() : "")
-                .headers(responseHeaders.build())
-                .body(ResponseBody.create(body, MediaType.parse(
-                        info.getAllHeaders().containsKey("content-type")
-                                ? info.getAllHeaders().get("content-type").get(0)
-                                : "application/json")))
-                .build();
     }
 }

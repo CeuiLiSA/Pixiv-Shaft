@@ -2449,6 +2449,12 @@
     <string name="network_test_trace_step">CDN 命中節點 · 目前位置 -> 節點</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">未取得有效欄位</string>
+    <string name="network_test_edge_probe_step">直連邊緣節點探活</string>
+    <string name="network_test_edge_probing">正在探測可用 Cloudflare 邊緣節點…</string>
+    <string name="network_test_edge_probe_switched">已切換 %1$s → %2$s（%3$s，%4$dms）</string>
+    <string name="network_test_edge_probe_recovered">節點 %1$s 已恢復可達（%2$s，%3$dms）</string>
+    <string name="network_test_edge_probe_failed">候選邊緣節點皆不可達（目前網路可能限制了 UDP 443）</string>
+    <string name="network_test_edge_probe_unavailable">直連引擎不可用</string>
     <string name="network_test_web_step">網頁請求 · /ajax/illust/%1$d</string>
     <string name="network_test_requesting">請求中…</string>
     <string name="network_test_web_ok">HTTP %1$d · %2$dms · 作品 #%3$d 已返回圖片位址</string>

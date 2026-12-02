@@ -417,8 +417,13 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val directDesc = if (direct) {
+                    "${onOff(true)} (边缘IP ${CronetInterceptor.getActiveEdgeIp()})"
+                } else {
+                    onOff(false)
+                }
                 log(
-                    "环境: 安全 DNS(DoH) ${onOff(doh)} · 直连 ${onOff(direct)} · " +
+                    "环境: 安全 DNS(DoH) ${onOff(doh)} · 直连 $directDesc · " +
                         "App API 代理 ${appApiCfg.rootUrl?.let { maskProxyUrl(it) } ?: onOff(proxyEnabled)}",
                 )
                 log("")
@@ -910,7 +915,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                         StepStatus.WARN,
                     ),
                 )
-                val hs = httpsHandshakeSampled(idx, cfg, null, direct, bypassDns = true)
+                val hs = httpsHandshakeWithCronetFailover(idx, cfg, null, direct, bypassDns = true)
                 val status = when {
                     !hs.ok -> TargetStatus.POLLUTED
                     hs.maxMs > EXTREME_LATENCY_MS -> TargetStatus.EXTREME_LATENCY
@@ -945,7 +950,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
         tcpPing(idx, targetIp.hostAddress ?: "", connPort)
         if (direct) icmpPing(idx, targetIp)
-        val hs = httpsHandshakeSampled(idx, cfg, targetIp, direct)
+        val hs = httpsHandshakeWithCronetFailover(idx, cfg, targetIp, direct)
         // www.pixiv.net 握手后再发一次真实网页请求，验证 web 端点；失败只降级不算握手失败。
         var webDegraded = false
         if (cfg.kind == TargetKind.WEB_API && hs.ok) {
@@ -1089,6 +1094,90 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     }
 
     /**
+     * 直连模式下官方 Pixiv 域名的握手包装：
+     * 首次采样失败时，自动触发一轮跨网段 Cloudflare 边缘 IP 强制探活；
+     * 命中可用节点后立即切换全局活跃引擎并复测，避免单个边缘节点异常导致诊断误报。
+     */
+    private fun httpsHandshakeWithCronetFailover(
+        idx: Int,
+        cfg: TargetConfig,
+        ip: Inet4Address?,
+        direct: Boolean,
+        bypassDns: Boolean = false,
+    ): HandshakeResult {
+        val canProbeCronet = direct &&
+            cfg.rootUrl == null &&
+            (cfg.kind == TargetKind.APP_API || cfg.kind == TargetKind.WEB_API)
+        // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
+        val first = httpsHandshakeSampled(
+            idx,
+            cfg,
+            ip,
+            direct,
+            bypassDns = bypassDns,
+            skipTraceWhenFailed = canProbeCronet,
+        )
+        if (first.ok || !canProbeCronet || !viewModelScope.isActive) {
+            return first
+        }
+
+        val stepIdx = work[idx].steps.size
+        addStep(
+            idx,
+            TestStep(
+                strRes(R.string.network_test_edge_probe_step),
+                strRes(R.string.network_test_edge_probing),
+                StepStatus.RUNNING,
+            ),
+        )
+        val summary = CronetInterceptor.probeAndSwitchEdgeIp(
+            Shaft.getContext(),
+            true,
+            CronetInterceptor.CancelSignal { !viewModelScope.isActive },
+        )
+        // 页面已销毁/诊断已取消：直接退出，避免把中断中的探活写成「所有节点均不可达」。
+        if (!viewModelScope.isActive) {
+            return first
+        }
+        summary.attemptLogs.forEach { log("边缘探活: $it") }
+        if (summary.selectedIp != null) {
+            val proto = summary.protocol?.takeIf { it.isNotBlank() } ?: "-"
+            val detail = if (summary.switched) {
+                strRes(
+                    R.string.network_test_edge_probe_switched,
+                    summary.previousIp,
+                    summary.selectedIp,
+                    proto,
+                    summary.elapsedMs,
+                )
+            } else {
+                strRes(
+                    R.string.network_test_edge_probe_recovered,
+                    summary.selectedIp,
+                    proto,
+                    summary.elapsedMs,
+                )
+            }
+            updateStep(idx, stepIdx, detail, StepStatus.OK)
+            log(
+                "直连边缘切换: ${summary.previousIp} -> ${summary.selectedIp} " +
+                    "(switched=${summary.switched}, $proto, ${summary.elapsedMs}ms)",
+            )
+            if (!viewModelScope.isActive) return first
+            return httpsHandshakeSampled(idx, cfg, ip, direct, bypassDns = bypassDns)
+        }
+
+        val failDetail = if (summary.engineUnavailable) {
+            strRes(R.string.network_test_edge_probe_unavailable)
+        } else {
+            strRes(R.string.network_test_edge_probe_failed)
+        }
+        updateStep(idx, stepIdx, failDetail, StepStatus.FAIL)
+        log("直连边缘探活失败: ${summary.attemptLogs.size} 个候选节点均不可达")
+        return first
+    }
+
+    /**
      * HTTPS 握手：用 [buildHandshakeClient] 复刻该目标的真实连接，持续 5s 反复建连
      * （连接池 0 空闲，每次都重新握手），实时刷新 min/avg/max/抖动。
      */
@@ -1099,6 +1188,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         direct: Boolean,
         fakeIp: Boolean = false,
         bypassDns: Boolean = false,
+        skipTraceWhenFailed: Boolean = false,
     ): HandshakeResult {
         val pathDesc = when {
             fakeIp -> strRes(R.string.network_test_path_fakeip)
@@ -1157,7 +1247,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
             // CDN 命中节点：握手之后的附加信息，失败不代表连通性（见 probeCdnTrace）。
             // 只认官方 app-api.pixiv.net —— PxveAPI 代理目标的 host 是自建源，语义不同。
-            if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null) {
+            if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null &&
+                !(skipTraceWhenFailed && samples.isEmpty())
+            ) {
                 probeCdnTrace(idx, cfg, client)
             }
         } finally {

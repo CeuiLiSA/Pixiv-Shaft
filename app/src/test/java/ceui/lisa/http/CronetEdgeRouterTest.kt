@@ -1,0 +1,701 @@
+package ceui.lisa.http
+
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.chromium.net.CronetEngine
+import org.chromium.net.CronetException
+import org.chromium.net.NetworkException
+import org.chromium.net.UploadDataProvider
+import org.chromium.net.UrlRequest
+import org.chromium.net.UrlResponseInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.IOException
+import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandlerFactory
+import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class CronetEdgeRouterTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `public ipv4 validator rejects private fake-ip reserved and malformed inputs`() {
+        assertTrue(CronetEdgeRouter.isValidPublicIpv4("104.18.42.239"))
+        assertTrue(CronetEdgeRouter.isValidPublicIpv4("172.64.145.17"))
+        assertTrue(CronetEdgeRouter.isValidPublicIpv4("162.159.0.1"))
+        assertTrue(CronetEdgeRouter.isValidPublicIpv4("188.114.96.1"))
+
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("127.0.0.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("10.0.0.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("172.16.0.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("172.31.255.255"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("192.168.1.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("198.18.0.1")) // fake-ip
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("198.19.255.254")) // fake-ip
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("100.64.0.1")) // CGNAT
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("169.254.1.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("192.0.2.1")) // TEST-NET-1
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("224.0.0.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("0.0.0.0"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("104.18.42.239, MAP evil.com 1.1.1.1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("2001:db8::1"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4("01.2.3.4"))
+        assertFalse(CronetEdgeRouter.isValidPublicIpv4(null))
+    }
+
+    @Test
+    fun `candidate builder deduplicates filters invalid ips and moves failed ip last`() {
+        val list = CronetEdgeRouter.buildCandidateList(
+            dohIps = listOf("198.18.0.2", "104.18.42.239", "162.159.1.2"),
+            defaultIps = listOf("104.18.42.239", "172.64.145.17", "104.16.100.1"),
+            deprioritizedIp = "104.18.42.239",
+        )
+        assertEquals(
+            listOf("162.159.1.2", "172.64.145.17", "104.16.100.1", "104.18.42.239"),
+            list,
+        )
+    }
+
+    @Test
+    fun `pickBestAttempt prefers quic 200 over h2 200 over waf 403 and faster latency`() {
+        val attempts = listOf(
+            CronetEdgeRouter.ProbeAttempt("104.18.0.1", null, null, 50, "timeout"),
+            CronetEdgeRouter.ProbeAttempt("104.16.100.1", 403, "h3", 40),
+            CronetEdgeRouter.ProbeAttempt("172.64.145.17", 200, "h2", 30),
+            CronetEdgeRouter.ProbeAttempt("162.159.0.1", 200, "h3", 120),
+            CronetEdgeRouter.ProbeAttempt("188.114.96.1", 200, "h3-29", 80),
+        )
+        val best = CronetEdgeRouter.pickBestAttempt(attempts)
+        assertEquals("188.114.96.1", best?.ip)
+
+        val noQuicBest = CronetEdgeRouter.pickBestAttempt(attempts.take(3))
+        assertEquals("172.64.145.17", noQuicBest?.ip)
+
+        val onlyWafBest = CronetEdgeRouter.pickBestAttempt(attempts.take(2))
+        assertEquals("104.16.100.1", onlyWafBest?.ip)
+
+        assertNull(CronetEdgeRouter.pickBestAttempt(attempts.take(1)))
+    }
+
+    @Test
+    fun `consecutive failures reach threshold switch edge persist ip and reset on success`() {
+        val now = AtomicLong(100_000L)
+        val store = InMemoryIpStore()
+        val probes = AtomicInteger(0)
+        val createdEngines = mutableListOf<FakeCronetEngine>()
+
+        val router = newTestRouter(
+            clockMs = { now.get() },
+            store = store,
+            candidates = listOf("104.18.42.239", "172.64.145.17", "104.16.100.1"),
+            engineCreator = { ip, _ -> FakeCronetEngine(ip).also { createdEngines += it } },
+            prober = { ip, _, _ ->
+                probes.incrementAndGet()
+                if (ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 45)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 200, "timed out")
+                }
+            },
+        )
+
+        val h1 = router.acquireActiveEngine()!!
+        assertEquals("104.18.42.239", h1.edgeIp)
+        h1.release()
+
+        // 第一次失败不触发切换
+        val firstFail = router.onTransportFailure("104.18.42.239")
+        assertFalse(firstFail.shouldRetryIdempotent)
+        assertEquals("104.18.42.239", router.getActiveEdgeIp())
+        assertEquals(0, probes.get())
+
+        // 中间成功一次会清零连续失败计数
+        router.onRequestSucceeded("104.18.42.239")
+        assertFalse(router.onTransportFailure("104.18.42.239").shouldRetryIdempotent)
+        assertEquals(0, probes.get())
+
+        // 第二次连续失败触发探活并切到 172.64.145.17
+        val secondFail = router.onTransportFailure("104.18.42.239")
+        assertTrue(secondFail.shouldRetryIdempotent)
+        assertEquals("172.64.145.17", secondFail.activeIp)
+        assertEquals("172.64.145.17", router.getActiveEdgeIp())
+        assertEquals("172.64.145.17", store.savedIp)
+        assertTrue(createdEngines.first().shutdownCalled.get())
+    }
+
+    @Test
+    fun `concurrent transport failures share one single-flight probe`() {
+        val probeStarts = AtomicInteger(0)
+        val probeGate = CountDownLatch(1)
+        val router = newTestRouter(
+            failureThreshold = 1,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            prober = { ip, _, _ ->
+                if (ip == "172.64.145.17") {
+                    probeStarts.incrementAndGet()
+                    probeGate.await(2, TimeUnit.SECONDS)
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 30)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 30, "fail")
+                }
+            },
+        )
+        router.acquireActiveEngine()!!.release()
+
+        val callerPool = Executors.newFixedThreadPool(4)
+        try {
+            val ready = CountDownLatch(4)
+            val start = CountDownLatch(1)
+            val futures = (0 until 4).map {
+                callerPool.submit<CronetEdgeRouter.FailoverOutcome> {
+                    ready.countDown()
+                    start.await(2, TimeUnit.SECONDS)
+                    router.onTransportFailure("104.18.42.239")
+                }
+            }
+            assertTrue(ready.await(2, TimeUnit.SECONDS))
+            start.countDown()
+            Thread.sleep(100)
+            probeGate.countDown()
+
+            val outcomes = futures.map { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(1, probeStarts.get())
+            assertTrue(outcomes.all { it.shouldRetryIdempotent && it.activeIp == "172.64.145.17" })
+        } finally {
+            callerPool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `all-failed cooldown blocks repeated scans until elapsed network changed or forced`() {
+        val now = AtomicLong(10_000L)
+        val probeCalls = AtomicInteger(0)
+        val shouldSucceed = AtomicBoolean(false)
+
+        val router = newTestRouter(
+            clockMs = { now.get() },
+            failureThreshold = 1,
+            allFailedCooldownMs = 60_000L,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                if (shouldSucceed.get() && ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 25)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 50, "timeout")
+                }
+            },
+        )
+        router.acquireActiveEngine()!!.release()
+
+        // 首次全挂 → 进入 60s 冷却
+        val fail1 = router.onTransportFailure("104.18.42.239")
+        assertFalse(fail1.shouldRetryIdempotent)
+        val countAfterFirst = probeCalls.get()
+        assertTrue(countAfterFirst >= 1)
+
+        // 冷却期内不再重复探活
+        now.addAndGet(15_000L)
+        val fail2 = router.onTransportFailure("104.18.42.239")
+        assertFalse(fail2.shouldRetryIdempotent)
+        assertEquals(countAfterFirst, probeCalls.get())
+
+        // 强制探活（网络诊断页）绕过冷却并成功切节点
+        shouldSucceed.set(true)
+        val forced = router.probeAndSwitch(force = true)
+        assertTrue(forced.switched)
+        assertEquals("172.64.145.17", forced.selectedIp)
+        assertEquals("172.64.145.17", router.getActiveEdgeIp())
+
+        // 切节点后的 30s 切换冷却期可由 onNetworkChanged() 立即重置
+        router.onNetworkChanged()
+        shouldSucceed.set(false)
+        val afterNetChange = router.onTransportFailure("172.64.145.17")
+        assertNotNull(afterNetChange.probeOutcome)
+    }
+
+    @Test
+    fun `retired engine waits for in-flight requests and allocates separate storage slot`() {
+        val rootDir = tempFolder.newFolder("cronet")
+        val allocator = CronetEdgeRouter.DirectoryStorageAllocator(rootDir)
+        val created = mutableListOf<Pair<FakeCronetEngine, File?>>()
+
+        val router = newTestRouter(
+            storageAllocator = allocator,
+            failureThreshold = 1,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, dir ->
+                FakeCronetEngine(ip).also { created += it to dir }
+            },
+            prober = { ip, _, _ ->
+                if (ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 20)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 20, "fail")
+                }
+            },
+        )
+
+        // 模拟一个在途请求握着旧引擎不放
+        val inFlightOld = router.acquireActiveEngine()!!
+        val oldEngine = created[0].first
+        val oldDir = created[0].second!!
+        assertEquals("active", oldDir.name)
+
+        // 触发切换到新边缘 IP：旧目录仍在占用，新引擎必须分配隔离槽位且旧引擎尚未 shutdown
+        val outcome = router.probeAndSwitch(force = true)
+        assertTrue(outcome.switched)
+        assertEquals(2, created.size)
+        val newDir = created[1].second!!
+        assertNotEquals(oldDir.absolutePath, newDir.absolutePath)
+        assertTrue(newDir.name.startsWith("slot_"))
+        assertFalse(oldEngine.shutdownCalled.get())
+
+        // 最后一个在途请求释放后，旧引擎立即 shutdown 并归还 active 目录
+        inFlightOld.release()
+        assertTrue(oldEngine.shutdownCalled.get())
+    }
+
+    @Test
+    fun `interceptor retries idempotent GET once after failover but never auto-retries POST`() {
+        val goodEdgeTotalRequests = AtomicInteger(0)
+        val router = newTestRouter(
+            failureThreshold = 1,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, _ ->
+                FakeCronetEngine(
+                    edgeIp = ip,
+                    failWith = if (ip == "104.18.42.239") {
+                        fakeNetworkException(NetworkException.ERROR_QUIC_PROTOCOL_FAILED)
+                    } else {
+                        null
+                    },
+                    responseBody = """{"ok":true,"edge":"$ip"}""",
+                    onRequestStart = if (ip == "172.64.145.17") {
+                        { goodEdgeTotalRequests.incrementAndGet() }
+                    } else {
+                        null
+                    },
+                )
+            },
+            prober = { ip, _, _ ->
+                if (ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 15)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 15, "quic failed")
+                }
+            },
+        )
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(CronetInterceptor(router))
+            .build()
+
+        // 1) GET 请求失败 → 触发探活切到 172.64.145.17 → 自动重试 1 次并成功返回 QUIC 响应
+        client.newCall(
+            Request.Builder().url("https://app-api.pixiv.net/v1/walkthrough/illusts").get().build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals(Protocol.QUIC, resp.protocol)
+            assertTrue(resp.body!!.string().contains("172.64.145.17"))
+        }
+        assertEquals(1, goodEdgeTotalRequests.get())
+
+        // 2) 重置到故障节点再发 POST：触发切换，但绝不自动重发非幂等 POST
+        router.forceEdgeIpForTest("104.18.42.239")
+        var postThrew = false
+        try {
+            client.newCall(
+                Request.Builder()
+                    .url("https://app-api.pixiv.net/v2/illust/bookmark/add")
+                    .post("illust_id=1".toRequestBody())
+                    .build(),
+            ).execute().close()
+        } catch (_: IOException) {
+            postThrew = true
+        }
+        assertTrue(postThrew)
+        assertEquals("172.64.145.17", router.getActiveEdgeIp())
+        assertEquals(1, goodEdgeTotalRequests.get())
+    }
+
+    @Test
+    fun `http 403 response does not trigger failover and resets failure count`() {
+        val probeCalls = AtomicInteger(0)
+        val router = newTestRouter(
+            failureThreshold = 2,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, _ ->
+                FakeCronetEngine(edgeIp = ip, statusCode = 403, responseBody = "Forbidden")
+            },
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 10)
+            },
+        )
+        val client = OkHttpClient.Builder()
+            .addInterceptor(CronetInterceptor(router))
+            .build()
+
+        // 先累计 1 次传输失败
+        router.acquireActiveEngine()!!.release()
+        router.onTransportFailure("104.18.42.239")
+
+        // 收到 403 业务响应：说明边缘节点可达，不触发探活且清零连续失败计数
+        client.newCall(
+            Request.Builder().url("https://comic.pixiv.net/api/app/top/v8").get().build(),
+        ).execute().use { resp ->
+            assertEquals(403, resp.code)
+        }
+        assertEquals(0, probeCalls.get())
+
+        // 再次单次失败也不会立刻触发阈值 2 的探活
+        assertFalse(router.onTransportFailure("104.18.42.239").shouldRetryIdempotent)
+        assertEquals(0, probeCalls.get())
+    }
+
+    @Test
+    fun `cached doh candidates are only read when secure dns is enabled`() {
+        val cachedCalls = AtomicInteger(0)
+        val routerDisabled = newTestRouter(
+            dohEnabled = false,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            cachedDohProviderOverride = {
+                cachedCalls.incrementAndGet()
+                listOf("104.18.99.99")
+            },
+        )
+        assertEquals(
+            listOf("172.64.145.17", "104.18.42.239"),
+            routerDisabled.collectInitialCandidates("104.18.42.239"),
+        )
+        assertEquals(0, cachedCalls.get())
+
+        val routerEnabled = newTestRouter(
+            dohEnabled = true,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            cachedDohProviderOverride = {
+                cachedCalls.incrementAndGet()
+                listOf("198.18.0.5", "104.18.99.99")
+            },
+        )
+        assertEquals(
+            listOf("104.18.99.99", "172.64.145.17", "104.18.42.239"),
+            routerEnabled.collectInitialCandidates("104.18.42.239"),
+        )
+        assertEquals(1, cachedCalls.get())
+    }
+
+    @Test
+    fun `live doh query is skipped when built-in candidates succeed and only runs as fallback`() {
+        val liveDohCalls = AtomicInteger(0)
+        val builtInHealthy = AtomicBoolean(true)
+        val router = newTestRouter(
+            dohEnabled = true,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            dohProviderOverride = {
+                liveDohCalls.incrementAndGet()
+                listOf("104.18.99.99")
+            },
+            prober = { ip, _, _ ->
+                when {
+                    builtInHealthy.get() && ip == "172.64.145.17" ->
+                        CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 30)
+                    !builtInHealthy.get() && ip == "104.18.99.99" ->
+                        CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 40)
+                    else -> CronetEdgeRouter.ProbeAttempt(ip, null, null, 50, "timeout")
+                }
+            },
+        )
+
+        // 首轮内置候选直接命中：绝不阻塞做实时 DoH 查询
+        val first = router.probeAndSwitch(force = true)
+        assertTrue(first.switched)
+        assertEquals("172.64.145.17", first.selectedIp)
+        assertEquals(0, liveDohCalls.get())
+
+        // 当全部内置候选不可达时，兜底触发实时 DoH 查询并切到新发现的边缘 IP
+        builtInHealthy.set(false)
+        val second = router.probeAndSwitch(force = true)
+        assertTrue(second.switched)
+        assertEquals("104.18.99.99", second.selectedIp)
+        assertEquals(1, liveDohCalls.get())
+    }
+
+    @Test
+    fun `failed engine creation during switch clears selectedIp instead of reporting recovery`() {
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, _ ->
+                if (ip == "172.64.145.17") {
+                    throw IllegalStateException("disk full")
+                }
+                FakeCronetEngine(ip)
+            },
+            prober = { ip, _, _ ->
+                if (ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 20)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 20, "fail")
+                }
+            },
+        )
+        router.acquireActiveEngine()!!.release()
+
+        val outcome = router.probeAndSwitch(force = true)
+        assertFalse(outcome.switched)
+        assertNull(outcome.selectedIp)
+        assertNull(outcome.selectedAttempt)
+        assertEquals("104.18.42.239", router.getActiveEdgeIp())
+    }
+
+    @Test
+    fun `canceled probe skips live doh fallback and does not trigger all-failed cooldown`() {
+        val now = AtomicLong(10_000L)
+        val liveDohCalls = AtomicInteger(0)
+        val probeCalls = AtomicInteger(0)
+        val canceled = AtomicBoolean(true)
+
+        val router = newTestRouter(
+            clockMs = { now.get() },
+            failureThreshold = 1,
+            dohEnabled = true,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            dohProviderOverride = {
+                liveDohCalls.incrementAndGet()
+                listOf("104.18.99.99")
+            },
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 10)
+            },
+        )
+        router.acquireActiveEngine()!!.release()
+
+        // 已取消时触发失败：不跑实时 DoH，且不进入 60s 全失败冷却期
+        val canceledFail = router.onTransportFailure("104.18.42.239") { canceled.get() }
+        assertFalse(canceledFail.shouldRetryIdempotent)
+        assertEquals(0, liveDohCalls.get())
+
+        // 随后非取消请求失败仍可立即探活切换，不会被刚才的取消拉进冷却期
+        canceled.set(false)
+        val recovered = router.onTransportFailure("104.18.42.239") { false }
+        assertTrue(recovered.shouldRetryIdempotent)
+        assertEquals("172.64.145.17", recovered.activeIp)
+        assertTrue(probeCalls.get() >= 1)
+    }
+
+    @Test
+    fun `unsatisfied link error disables router once without repeated attempts`() {
+        val createAttempts = AtomicInteger(0)
+        val router = newTestRouter(
+            engineCreator = { _, _ ->
+                createAttempts.incrementAndGet()
+                throw UnsatisfiedLinkError("libcronet.so missing")
+            },
+        )
+
+        assertNull(router.acquireActiveEngine())
+        assertTrue(router.isUnavailable())
+        assertNull(router.acquireActiveEngine())
+        assertEquals(1, createAttempts.get())
+
+        val probeOutcome = router.probeAndSwitch(force = true)
+        assertTrue(probeOutcome.engineUnavailable)
+        assertFalse(probeOutcome.switched)
+    }
+
+    private fun newTestRouter(
+        clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+        store: InMemoryIpStore = InMemoryIpStore(),
+        storageAllocator: CronetEdgeRouter.StorageAllocator = NoOpStorageAllocator(),
+        candidates: List<String> = listOf("104.18.42.239", "172.64.145.17"),
+        failureThreshold: Int = CronetEdgeRouter.DEFAULT_FAILURE_THRESHOLD,
+        switchCooldownMs: Long = CronetEdgeRouter.DEFAULT_SWITCH_COOLDOWN_MS,
+        allFailedCooldownMs: Long = CronetEdgeRouter.DEFAULT_ALL_FAILED_COOLDOWN_MS,
+        dohIps: List<String> = emptyList(),
+        dohEnabled: Boolean = false,
+        cachedDohProviderOverride: (() -> List<String>)? = null,
+        dohProviderOverride: (() -> List<String>)? = null,
+        engineCreator: (String, File?) -> CronetEngine = { ip, _ -> FakeCronetEngine(ip) },
+        prober: (String, Long, AtomicBoolean) -> CronetEdgeRouter.ProbeAttempt = { ip, _, _ ->
+            CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 20)
+        },
+    ): CronetEdgeRouter {
+        val directExecutor = Executor { it.run() }
+        val directService = DirectExecutorService(directExecutor)
+        return CronetEdgeRouter(
+            engineFactory = object : CronetEdgeRouter.EngineFactory {
+                override fun create(edgeIp: String, storageDir: File?): CronetEngine =
+                    engineCreator(edgeIp, storageDir)
+            },
+            edgeProbe = object : CronetEdgeRouter.EdgeProbe {
+                override fun probe(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelSignal: AtomicBoolean,
+                ): CronetEdgeRouter.ProbeAttempt = prober(edgeIp, timeoutMs, cancelSignal)
+            },
+            dohIpProvider = object : CronetEdgeRouter.DohIpProvider {
+                override fun getCachedCandidateIps(): List<String> =
+                    cachedDohProviderOverride?.invoke() ?: emptyList()
+
+                override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> =
+                    dohProviderOverride?.invoke() ?: dohIps
+            },
+            preferredIpStore = store,
+            storageAllocator = storageAllocator,
+            defaultCandidates = candidates,
+            failureThreshold = failureThreshold,
+            switchCooldownMs = switchCooldownMs,
+            allFailedCooldownMs = allFailedCooldownMs,
+            clockMs = clockMs,
+            probeExecutor = directService,
+            shutdownExecutor = directService,
+            dohEnabledProvider = { dohEnabled },
+        )
+    }
+
+    private class InMemoryIpStore(var savedIp: String? = null) : CronetEdgeRouter.PreferredIpStore {
+        override fun load(): String? = savedIp
+        override fun save(ip: String) {
+            savedIp = ip
+        }
+    }
+
+    private class NoOpStorageAllocator : CronetEdgeRouter.StorageAllocator {
+        override fun allocate(): File? = null
+        override fun release(dir: File?) {}
+    }
+
+    private class DirectExecutorService(private val delegate: Executor) :
+        java.util.concurrent.AbstractExecutorService() {
+        private var shutdown = false
+        override fun shutdown() { shutdown = true }
+        override fun shutdownNow(): MutableList<Runnable> { shutdown = true; return mutableListOf() }
+        override fun isShutdown(): Boolean = shutdown
+        override fun isTerminated(): Boolean = shutdown
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+        override fun execute(command: Runnable) { delegate.execute(command) }
+    }
+
+    private class FakeCronetEngine(
+        val edgeIp: String,
+        private val failWith: CronetException? = null,
+        private val statusCode: Int = 200,
+        private val responseBody: String = """{"ok":true}""",
+        private val protocol: String = "h3",
+        private val onRequestStart: (() -> Unit)? = null,
+    ) : CronetEngine() {
+        val shutdownCalled = AtomicBoolean(false)
+        val requestCount = AtomicInteger(0)
+
+        override fun getVersionString(): String = "fake-cronet"
+        override fun shutdown() { shutdownCalled.set(true) }
+        override fun startNetLogToFile(fileName: String?, logAll: Boolean) {}
+        override fun stopNetLog() {}
+        @Deprecated("Deprecated in CronetEngine")
+        override fun getGlobalMetricsDeltas(): ByteArray = ByteArray(0)
+        override fun openConnection(url: URL?): URLConnection = throw UnsupportedOperationException()
+        override fun createURLStreamHandlerFactory(): URLStreamHandlerFactory = throw UnsupportedOperationException()
+
+        override fun newUrlRequestBuilder(
+            url: String,
+            callback: UrlRequest.Callback,
+            executor: Executor,
+        ): UrlRequest.Builder = object : UrlRequest.Builder() {
+            override fun setHttpMethod(method: String?): UrlRequest.Builder = this
+            override fun addHeader(header: String?, value: String?): UrlRequest.Builder = this
+            override fun disableCache(): UrlRequest.Builder = this
+            override fun setPriority(priority: Int): UrlRequest.Builder = this
+            override fun setUploadDataProvider(
+                uploadDataProvider: UploadDataProvider?,
+                executor: Executor?,
+            ): UrlRequest.Builder = this
+            override fun allowDirectExecutor(): UrlRequest.Builder = this
+
+            override fun build(): UrlRequest = object : UrlRequest() {
+                private val bytes = responseBody.toByteArray()
+                private var offset = 0
+                private val info = object : UrlResponseInfo() {
+                    override fun getUrl(): String = url
+                    override fun getUrlChain(): MutableList<String> = mutableListOf(url)
+                    override fun getHttpStatusCode(): Int = statusCode
+                    override fun getHttpStatusText(): String = if (statusCode == 200) "OK" else "ERR"
+                    override fun getAllHeadersAsList(): MutableList<MutableMap.MutableEntry<String, String>> =
+                        mutableListOf()
+                    override fun getAllHeaders(): MutableMap<String, MutableList<String>> =
+                        Collections.singletonMap("content-type", mutableListOf("application/json"))
+                    override fun wasCached(): Boolean = false
+                    override fun getNegotiatedProtocol(): String = protocol
+                    override fun getProxyServer(): String = ""
+                    override fun getReceivedByteCount(): Long = bytes.size.toLong()
+                }
+
+                override fun start() {
+                    requestCount.incrementAndGet()
+                    onRequestStart?.invoke()
+                    executor.execute {
+                        if (failWith != null) {
+                            callback.onFailed(this, null, failWith)
+                        } else {
+                            callback.onResponseStarted(this, info)
+                        }
+                    }
+                }
+
+                override fun followRedirect() {}
+
+                override fun read(buffer: ByteBuffer) {
+                    executor.execute {
+                        if (offset < bytes.size) {
+                            val n = minOf(buffer.remaining(), bytes.size - offset)
+                            buffer.put(bytes, offset, n)
+                            offset += n
+                            callback.onReadCompleted(this, info, buffer)
+                        } else {
+                            callback.onSucceeded(this, info)
+                        }
+                    }
+                }
+
+                override fun cancel() {}
+                override fun isDone(): Boolean = true
+                override fun getStatus(listener: StatusListener?) {}
+            }
+        }
+    }
+
+    private fun fakeNetworkException(code: Int): NetworkException =
+        object : NetworkException("net error $code", null) {
+            override fun getErrorCode(): Int = code
+            override fun getCronetInternalErrorCode(): Int = -1
+            override fun immediatelyRetryable(): Boolean = false
+        }
+}
