@@ -1,9 +1,7 @@
 package ceui.lisa.fragments
 
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
-import androidx.lifecycle.lifecycleScope
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
 import kotlinx.coroutines.launch
@@ -31,9 +29,10 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import ceui.pixiv.events.ContentReactionChanged
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.lisa.helper.replaceWithCustomTabSpans
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
@@ -62,7 +61,6 @@ import ceui.pixiv.ui.muted.MuteTagSheet
 import ceui.lisa.download.IllustDownload
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.models.ObjectSpec
-import ceui.lisa.notification.CallBackReceiver
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.SystemBarMetrics
 import ceui.lisa.utils.DensityUtil
@@ -144,7 +142,6 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     private val vm by viewModels<FragmentIllustViewModel> {
         FragmentIllustViewModel.Factory(safeArgs.illustId, requireContext())
     }
-    private var mReceiver: CallBackReceiver? = null
     private var recyHeight = 0
     private var aiHelper: IllustAiHelper? = null
 
@@ -1575,42 +1572,25 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             return
         }
         view.observeSnapshotFrames(viewLifecycleOwner.lifecycle, ::syncAutoSnapshotViewport)
-        val intentFilter = IntentFilter()
-        val illust = ObjectPool.get<Illust>(safeArgs.illustId).value ?: return
-        mReceiver = CallBackReceiver { context, intent ->
-            val bundle = intent.extras
-            if (bundle != null) {
-                val id = bundle.getInt(Params.ID)
-                if (illust.id == id.toLong()) {
-                    val isLiked = bundle.getBoolean(Params.IS_LIKED)
-                    // Illust 不可变:收藏态 / 计数已由 PixivActions.writeIllustBookmarkLocally 写进
-                    // ObjectPool(本页 observer 会重跑 updateIllust),这里只按广播即时刷一下 UI。
-                    val latest = ObjectPool.get<Illust>(illust.id).value ?: illust
-                    if (isLiked) {
-                        baseBind.postLike.setImageResource(R.drawable.ic_favorite_red_24dp)
-                    } else {
-                        baseBind.postLike.setImageResource(R.drawable.ic_favorite_grey_24dp)
-                    }
-                    // 信息区是 ViewStub，非当前页会晚一个消息才建出来 —— 广播有可能先到。
-                    // 建好之后 updateIllust → setupStats 会补上正确值，这里漏一次不影响终态。
-                    if (secondLinearView != null) {
-                        totalLikeText.text = (latest.total_bookmarks ?: 0).toString()
+        val illust = ObjectPool.current<Illust>(safeArgs.illustId) ?: return
+        mContext.appEventBusOrNull()?.contentReactions?.let { reactions ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                reactions.events.collect { event ->
+                    if (event is ContentReactionChanged.IllustBookmark && event.id == illust.id) {
+                        val latest = ObjectPool.current<Illust>(illust.id) ?: illust
+                        if (event.active) {
+                            baseBind.postLike.setImageResource(R.drawable.ic_favorite_red_24dp)
+                        } else {
+                            baseBind.postLike.setImageResource(R.drawable.ic_favorite_grey_24dp)
+                        }
+                        if (secondLinearView != null) {
+                            totalLikeText.text = (latest.total_bookmarks ?: 0).toString()
+                        }
                     }
                 }
             }
         }
-        intentFilter.addAction(Params.LIKED_ILLUST)
-        mReceiver?.let {
-            LocalBroadcastManager.getInstance(mContext).registerReceiver(it, intentFilter)
-        }
         aiHelper?.restoreUpscaleIfRunning(safeArgs.illustId)
-    }
-
-    override fun onDestroy() {
-        mReceiver?.let {
-            LocalBroadcastManager.getInstance(mContext).unregisterReceiver(it)
-        }
-        super.onDestroy()
     }
 
     override fun onDestroyView() {

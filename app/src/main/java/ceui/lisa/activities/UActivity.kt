@@ -28,7 +28,6 @@ import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SystemBarMetrics
-import ceui.lisa.viewmodel.AppLevelState
 import ceui.pixiv.db.EntityWrapper
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -62,7 +61,6 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
     private var userId = 0L
     private lateinit var mUserViewModel: UserViewModel
 
-    @Inject lateinit var appLevelState: AppLevelState
     @Inject lateinit var entityWrapper: EntityWrapper
     @Inject lateinit var searchDaoLazy: dagger.Lazy<SearchDao>
     override fun initLayout(): Int {
@@ -179,13 +177,6 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
                 runCatching {
                     entityWrapper.visitUser(this@UActivity, userResponse.user)
                 }
-                appLevelState.updateFollowUserStatus(
-                    userId,
-                    if (userResponse.user.is_followed == true)
-                        AppLevelState.FollowUserStatus.FOLLOWED
-                    else
-                        AppLevelState.FollowUserStatus.NOT_FOLLOW
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -197,7 +188,6 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
         lifecycleScope.launch {
             try {
                 val userFollowDetail = withContext(Dispatchers.IO) { Client.appApi.getFollowDetail(userId) }
-                appLevelState.updateFollowUserStatus(userId, followStatusOf(userFollowDetail))
                 // 本地动过的话 writeRemote 自己会丢弃；真写进去了它会发通知，重绘不用这里操心。
                 FollowVisibility.writeRemote(userId, followRestrictOf(userFollowDetail))
             } catch (e: CancellationException) {
@@ -480,14 +470,6 @@ fun followedLabelRes(userId: Long): Int =
     } else {
         R.string.user_followed
     }
-
-/** user/follow/detail 响应 → [AppLevelState.FollowUserStatus]。V2/V3 画师主页共用。 */
-fun followStatusOf(followDetail: UserFollowDetail): Int = when {
-    followDetail.isPublicFollow -> AppLevelState.FollowUserStatus.FOLLOWED_PUBLIC
-    followDetail.isPrivateFollow -> AppLevelState.FollowUserStatus.FOLLOWED_PRIVATE
-    followDetail.isFollow -> AppLevelState.FollowUserStatus.FOLLOWED
-    else -> AppLevelState.FollowUserStatus.NOT_FOLLOW
-}
 
 /** user/follow/detail 响应里的可见性；未关注时为 null。 */
 fun followRestrictOf(followDetail: UserFollowDetail): String? = when {

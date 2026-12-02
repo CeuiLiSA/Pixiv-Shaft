@@ -1,12 +1,10 @@
 package ceui.pixiv.db.queue
 
-import androidx.lifecycle.LiveData
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DownloadQueueDao {
@@ -83,16 +81,6 @@ interface DownloadQueueDao {
      */
     @Query("UPDATE download_queue SET status = '${QueueStatus.PENDING}' WHERE status = '${QueueStatus.DOWNLOADING}'")
     suspend fun resurrectInProgress(): Int
-
-    @Query("SELECT COUNT(*) FROM download_queue WHERE status = :status")
-    fun observeCountByStatus(status: String): LiveData<Int>
-
-    /**
-     * Reactive 计数：Room InvalidationTracker 在 download_queue 表 INSERT/UPDATE/DELETE
-     * 时自动 emit 新值。配合 [combine] / [Flow.collect] 替代原来的 timer 轮询。
-     */
-    @Query("SELECT COUNT(*) FROM download_queue WHERE status = :status")
-    fun flowCountByStatus(status: String): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM download_queue WHERE status = :status")
     suspend fun countByStatus(status: String): Int

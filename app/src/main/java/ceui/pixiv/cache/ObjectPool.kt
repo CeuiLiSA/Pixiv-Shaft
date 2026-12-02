@@ -1,19 +1,25 @@
 package ceui.pixiv.cache
 
 import android.os.Looper
-import timber.log.Timber
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import ceui.lisa.models.ModelObject
 import ceui.lisa.models.ObjectSpec
 import ceui.loxia.Novel
 import ceui.loxia.User
+import ceui.pixiv.actions.FollowVisibility
 import ceui.pixiv.api.model.Article
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.api.model.UserResponse
 import ceui.pixiv.plaza.PlazaPostCacheEntry
 import com.google.gson.Gson
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import timber.log.Timber
 import java.io.Serializable
 import kotlin.reflect.KClass
 
@@ -24,28 +30,31 @@ data class ObjectKey(
 ) : Serializable
 
 /**
+ * 单个画师的统一关注态快照（单一真源 = [ObjectPool] 的 `User.is_followed` + [FollowVisibility] 的私密标记）。
+ */
+data class UserFollowState(
+    val isFollowed: Boolean?,
+    val isPrivate: Boolean,
+)
+
+/**
  * 进程级的「同一实体只有一份可观察状态」池：列表页 / 详情页 / 收藏动作对同一 Illust、User、
- * Novel 的更新都汇到同一个 [MutableLiveData]，谁订阅谁就看到最新值。这是它必须是进程级的
+ * Novel 的更新都汇到同一个 [MutableStateFlow]，谁订阅谁就看到最新值。这是它必须是进程级的
  * 理由——它的价值就在于跨页面共享。
+ *
+ * ## 响应式原语（StateFlow 为主，LiveData 仅作老页懒桥接）
+ *
+ * - 池内主存储是每个 key 一份 [MutableStateFlow]：任意线程写入都线程安全且立即可见；
+ *   新代码通过 [observe] / [observeIllust] / [observeUser] / [observeNovel] / [observeFollowState]
+ *   及 [current] 消费，不触碰、不分配 `LiveData`。
+ * - 老页面调用 [get] / [getIllust] / [getNovel] 时，才为该条目懒挂一份同步镜像的 [MutableLiveData]
+ *   作为兼容桥接（无观察者时 `LiveData.value` 依然立即可读，与历史行为完全一致）。
  *
  * ## 有界 + LRU
  *
- * 池按访问序 LRU，上限 [MAX_ENTRIES]。为什么要有上限：每条 Illust / Novel 连 caption、tags、
- * meta_pages 在内存里 ~10-15KB，一次长时间刷推荐/搜索会灌进上万条，无界的池会把这些对象在
- * 列表页早已销毁之后继续钉在内存里。2048 条 ≈ 70 页 × 30 条，够覆盖「从列表进详情再返回」
- * 这种共享场景；最坏情况 ~30MB，且大多数条目和仍存活的列表共享同一实例，实际增量远小于此。
- *
- * ## 被淘汰的条目的语义
- *
- * 淘汰只是把 `key → LiveData` 这条映射从池里移除，**不会**碰那份 LiveData 本身：仍在观察它的
- * 页面继续持有并收到自己那份的更新（不会崩、不会丢已有值）。为了不让「旧页面和新页面各看各的」
- * 发生，**仍有观察者的条目不会被淘汰**（见 [trimLocked]），被踢的只有已经没人看的。
- *
- * ## 线程
- *
- * 池内 map 由 [lock] 守护，任何线程 [get] / [update] 都不会再撞 ConcurrentModificationException；
- * 但 `LiveData.setValue` 仍只能在主线程调，所以 [update] 一律**在主线程**调用
- * （后台线程灌池的先例见 HistoryFeed：回主线程再喂）。
+ * 池按访问序 LRU，上限 [MAX_ENTRIES]。淘汰只是把 `key → PoolEntry` 这条映射从池里移除，
+ * 不会碰已交付出去的 `StateFlow` / `LiveData`；**仍有任意活跃 Flow 订阅者或 LiveData 观察者的条目
+ * 不会被淘汰**（见 [trimLocked]），被踢的只有已经没人看的。
  */
 object ObjectPool {
 
@@ -56,15 +65,44 @@ object ObjectPool {
 
     private val lock = Any()
 
+    /**
+     * 单个条目的权威状态容器：[stateFlow] 是唯一真源；[bridgeLiveData] 仅在旧代码调用
+     * [getFromMap] 时按需创建，并与 [stateFlow] 保持同步。
+     */
+    private class PoolEntry(initial: Any? = null) {
+        val stateFlow: MutableStateFlow<Any?> = MutableStateFlow(initial)
+
+        @Volatile
+        var bridgeLiveData: MutableLiveData<Any>? = null
+
+        fun getOrCreateLiveData(): MutableLiveData<Any> = synchronized(this) {
+            bridgeLiveData?.let { return it }
+            val current = stateFlow.value
+            val created = if (current != null) MutableLiveData(current) else MutableLiveData()
+            bridgeLiveData = created
+            created
+        }
+
+        fun publish(value: Any, isMain: Boolean) {
+            val live = synchronized(this) {
+                stateFlow.value = value
+                bridgeLiveData
+            }
+            if (live != null) {
+                dispatchValue(live, value, isMain)
+            }
+        }
+
+        fun hasActiveObservers(): Boolean =
+            stateFlow.subscriptionCount.value > 0 || (bridgeLiveData?.hasObservers() == true)
+    }
+
     /** 访问序 LinkedHashMap 实现 LRU；只在 [lock] 内碰。淘汰见 [trimLocked]。 */
-    private val store: LinkedHashMap<ObjectKey, MutableLiveData<Any>> =
+    private val store: LinkedHashMap<ObjectKey, PoolEntry> =
         LinkedHashMap(MAX_ENTRIES, 0.75f, true)
 
     /**
-     * 超限时从最旧的一端起淘汰，但**跳过仍有观察者的条目**：详情 pager 里离屏页的 ViewModel
-     * 会 `observeForever` 自己那份 LiveData，如果把它踢出池，翻回来时 Fragment 重新 [get]
-     * 会拿到另一份新 LiveData，VM 和 Fragment 从此各看各的（收藏爱心不翻转、简介不渲染）。
-     * 有人在看的对象不该被踢；没人看的才是真正的垃圾。极端情况下全池都有观察者则暂不淘汰。
+     * 超限时从最旧的一端起淘汰，但**跳过仍有观察者（StateFlow 订阅者或 LiveData 观察者）的条目**。
      * 必须在 [lock] 内调用。
      */
     private fun trimLocked() {
@@ -72,7 +110,7 @@ object ObjectPool {
         val it = store.entries.iterator()
         while (store.size > MAX_ENTRIES && it.hasNext()) {
             val entry = it.next()
-            if (entry.value.hasObservers()) continue
+            if (entry.value.hasActiveObservers()) continue
             it.remove()
             // 条目走了，「detail 确认过」的标记也没有存在意义（下次 update 会重新置）。
             fullVersionKeys.remove(entry.key)
@@ -87,15 +125,53 @@ object ObjectPool {
     /** Main thread: safety changes invalidate every retained plaza view, including offscreen details. */
     fun invalidatePlaza(viewerUid: Long, revision: Long) {
         val entries = synchronized(lock) {
-            store.values.mapNotNull { live ->
-                (live.value as? PlazaPostCacheEntry)?.takeIf { it.viewerUid == viewerUid }
-                    ?.let { live to it }
+            store.values.mapNotNull { poolEntry ->
+                (poolEntry.stateFlow.value as? PlazaPostCacheEntry)
+                    ?.takeIf { it.viewerUid == viewerUid }
+                    ?.let { poolEntry to it }
             }
         }
-        entries.forEach { (live, entry) ->
-            live.value =
-                PlazaPostCacheEntry(entry.id, viewerUid, null, System.currentTimeMillis(), revision)
+        val isMain = isMainThread()
+        entries.forEach { (poolEntry, entry) ->
+            poolEntry.publish(
+                PlazaPostCacheEntry(entry.id, viewerUid, null, System.currentTimeMillis(), revision),
+                isMain,
+            )
         }
+    }
+
+    /**
+     * 账号切换 / 退出登录时清理上一账号的 viewer 视角态（收藏 / 关注），
+     * 避免账号 A 的红心与关注态跨账号泄露到账号 B。
+     */
+    fun resetViewerStateOnAccountSwitch() {
+        val updates = ArrayList<Pair<PoolEntry, Any>>()
+        synchronized(lock) {
+            store.forEach { (key, entry) ->
+                when (val value = entry.stateFlow.value) {
+                    is Illust -> {
+                        untrustedViewerKeys.add(key)
+                        val sanitized = value.withoutViewerState()
+                        if (sanitized != value) updates.add(entry to sanitized)
+                    }
+
+                    is User -> {
+                        untrustedViewerKeys.add(key)
+                        val sanitized = value.withoutViewerState()
+                        if (sanitized != value) updates.add(entry to sanitized)
+                    }
+
+                    is Novel -> {
+                        untrustedViewerKeys.add(key)
+                        if (value.is_bookmarked != null) {
+                            updates.add(entry to value.copy(is_bookmarked = null))
+                        }
+                    }
+                }
+            }
+        }
+        val isMain = isMainThread()
+        updates.forEach { (entry, sanitized) -> entry.publish(sanitized, isMain) }
     }
 
     fun putUserPreview(preview: UserPreview) {
@@ -149,10 +225,54 @@ object ObjectPool {
         updateIllusts(illusts, isTrusted = true)
     }
 
+    // ── 主响应式 API（StateFlow / Flow） ───────────────────────────────────────
+
+    inline fun <reified ObjectT : ModelObject> observe(id: Long): StateFlow<ObjectT?> =
+        observeFromMap(ObjectT::class, id)
+
+    fun <ObjectT : ModelObject> observeFromMap(objClass: KClass<ObjectT>, id: Long): StateFlow<ObjectT?> {
+        val key = ObjectKey(id, findObjectSpec(objClass))
+        @Suppress("UNCHECKED_CAST")
+        return synchronized(lock) {
+            store.getOrPut(key) { PoolEntry() }.also { trimLocked() }.stateFlow
+        } as StateFlow<ObjectT?>
+    }
+
+    fun observeIllust(illustId: Long): StateFlow<Illust?> = observe(illustId)
+
+    fun observeNovel(novelId: Long): StateFlow<Novel?> = observe(novelId)
+
+    fun observeUser(userId: Long): StateFlow<User?> = observe(userId)
+
+    /** 统一观察单个画师的「是否关注 + 是否悄悄关注」，合并 [ObjectPool] 与 [FollowVisibility] 两条通道。 */
+    fun observeFollowState(userId: Long): Flow<UserFollowState> =
+        combine(
+            observeUser(userId),
+            FollowVisibility.observeIsPrivate(userId),
+        ) { user, isPrivate ->
+            val followed = user?.is_followed
+            UserFollowState(
+                isFollowed = followed,
+                isPrivate = followed == true && isPrivate,
+            )
+        }.distinctUntilChanged()
+
+    /** 同步读取当前池中快照（不新建空条目、不分配 LiveData）。 */
+    inline fun <reified ObjectT : ModelObject> current(id: Long): ObjectT? =
+        currentFromMap(ObjectT::class, id)
+
+    fun <ObjectT : ModelObject> currentFromMap(objClass: KClass<ObjectT>, id: Long): ObjectT? {
+        val key = ObjectKey(id, findObjectSpec(objClass))
+        @Suppress("UNCHECKED_CAST")
+        return synchronized(lock) { store[key]?.stateFlow?.value } as? ObjectT
+    }
+
+    // ── 老页兼容 API（按需懒建 LiveData 桥接） ──────────────────────────────────
+
     /**
      * @param illustId The id of specified illustration
-     * @return
-     * */
+     * @return LiveData bridge backed by [observeIllust]
+     */
     fun getIllust(illustId: Long): LiveData<Illust> {
         return get(illustId)
     }
@@ -166,7 +286,7 @@ object ObjectPool {
     }
 
     fun followUser(userId: Long) {
-        get<User>(userId).value?.let { exist ->
+        current<User>(userId)?.let { exist ->
             // 用户自己的关注动作（服务端确认 / 乐观 + 回滚）本身就是权威值。
             markViewerStateTrusted(userId, ObjectSpec.KUser)
             update(exist.copy(is_followed = true))
@@ -174,30 +294,30 @@ object ObjectPool {
     }
 
     fun unFollowUser(userId: Long) {
-        get<User>(userId).value?.let { exist ->
+        current<User>(userId)?.let { exist ->
             markViewerStateTrusted(userId, ObjectSpec.KUser)
             update(exist.copy(is_followed = false))
         }
     }
 
     /**
-     * @param id The id of the illustration
-     * @return
-     * */
+     * @param id The id of the object
+     * @return LiveData compatibility bridge backed by the internal [StateFlow]
+     */
     inline fun <reified ObjectT : ModelObject> get(id: Long): LiveData<ObjectT> {
         return getFromMap(ObjectT::class, id)
     }
 
     /**
      * @param objClass The data source
-     * @param id The id of the illustration
-     * @return
-     * */
+     * @param id The id of the object
+     * @return LiveData compatibility bridge backed by the internal [StateFlow]
+     */
     fun <ObjectT : ModelObject> getFromMap(objClass: KClass<ObjectT>, id: Long): LiveData<ObjectT> {
         val key = ObjectKey(id, findObjectSpec(objClass))
         @Suppress("UNCHECKED_CAST")
         return synchronized(lock) {
-            store.getOrPut(key) { MutableLiveData<Any>() }.also { trimLocked() }
+            store.getOrPut(key) { PoolEntry() }.also { trimLocked() }.getOrCreateLiveData()
         } as LiveData<ObjectT>
     }
 
@@ -208,10 +328,10 @@ object ObjectPool {
         return updateObjectPool(obj, isFullVersion)
     }
 
-    /** 主线程调用（内部走 `setValue`，见类注释「线程」）。 */
+    /** 更新对象池（内部 StateFlow 任意线程安全；若挂了兼容 LiveData 桥则自动区分主/后台线程分发）。 */
     fun <ObjectT : ModelObject> updateObjectPool(obj: ObjectT, isFullVersion: Boolean) {
         val key = ObjectKey(obj.objectUniqueId, obj.objectType)
-        val storedObject: MutableLiveData<Any>
+        val storedEntry: PoolEntry
         val created: Boolean
         synchronized(lock) {
             if (isFullVersion) {
@@ -221,21 +341,17 @@ object ObjectPool {
             }
             val existing = store[key]
             created = existing == null
-            storedObject =
-                existing ?: MutableLiveData<Any>(obj).also { store[key] = it; trimLocked() }
+            storedEntry = existing ?: PoolEntry(obj).also { store[key] = it; trimLocked() }
         }
         if (!created) {
-            // setValue 放在锁外：observer 回调里可能再 get/update，锁内回调会重入同一把锁
-            // (synchronized 可重入不死锁，但没必要把 UI 回调关在锁里)。
-            val lastValue = storedObject.value
-            // lastValue === obj:同一实例(典型 followUser 原地改字段后再 update),
-            // merge 自己跟自己无意义,直接赋值以保留 observer 通知,省掉 Gson 开销。
+            // 写入与回调放在 lock 外：observer 回调里可能再 get/update，避免持锁重入。
+            val lastValue = storedEntry.stateFlow.value
             val toSet = if (isFullVersion || lastValue == null || lastValue === obj) {
                 obj
             } else {
                 mergeKeepingExisting(obj.javaClass, lastValue, obj)
             }
-            dispatchValue(storedObject, toSet, isMainThread())
+            storedEntry.publish(toSet, isMainThread())
         }
         Timber.tag(TAG).d("对象池大小：%d", size)
     }
@@ -250,7 +366,7 @@ object ObjectPool {
     }
 
     /**
-     * 分发 LiveData 值：主线程优先使用同步 setValue，后台线程直接走异步 postValue，
+     * 分发兼容 LiveData 值：主线程优先使用同步 setValue，后台线程直接走异步 postValue，
      * 避免后台线程触发 IllegalStateException 产生高频异常调用栈开销。
      */
     private fun dispatchValue(storedObject: MutableLiveData<Any>, value: Any, isMain: Boolean) {
@@ -269,8 +385,8 @@ object ObjectPool {
      * 批量合池通用事务接口。
      *
      * 一次性加锁：
-     *  - 计算并写入新对象的 MutableLiveData；
-     *  - 收集已存在对象的 LiveData 引用（更新与 merge 留到锁外做，避免 observer 回调死锁）；
+     *  - 计算并写入新对象的 [PoolEntry]（只建 StateFlow，不分配 LiveData）；
+     *  - 收集已存在条目的引用（更新与 merge 留到锁外做，避免回调持锁）；
      *  - 若 isTrusted / isFullVersion 为真，同步维护权威/可信度标记；
      *  - 整个批次只在最后调用一次 [trimLocked]；
      *  - 统一打印单条聚合日志，避免整页列表打池时产生几十条高频 Logcat。
@@ -290,7 +406,7 @@ object ObjectPool {
             }
             return
         }
-        val toUpdateOutsideLock = ArrayList<Pair<MutableLiveData<Any>, ModelObject>>()
+        val toUpdateOutsideLock = ArrayList<Pair<PoolEntry, ModelObject>>()
         synchronized(lock) {
             for (obj in objects) {
                 val key = ObjectKey(obj.objectUniqueId, obj.objectType)
@@ -302,7 +418,7 @@ object ObjectPool {
                 }
                 val existing = store[key]
                 if (existing == null) {
-                    store[key] = MutableLiveData<Any>(obj)
+                    store[key] = PoolEntry(obj)
                 } else {
                     toUpdateOutsideLock.add(existing to obj)
                 }
@@ -310,14 +426,14 @@ object ObjectPool {
             trimLocked()
         }
         val isMain = isMainThread()
-        for ((storedObject, obj) in toUpdateOutsideLock) {
-            val lastValue = storedObject.value
+        for ((storedEntry, obj) in toUpdateOutsideLock) {
+            val lastValue = storedEntry.stateFlow.value
             val toSet = if (isFullVersion || lastValue == null || lastValue === obj) {
                 obj
             } else {
                 mergeKeepingExisting(obj.javaClass, lastValue, obj)
             }
-            dispatchValue(storedObject, toSet, isMain)
+            storedEntry.publish(toSet, isMain)
         }
         Timber.tag(TAG).d(
             "批量事务合池完成：合入 %d 个条目，当前对象池大小：%d",
@@ -382,7 +498,7 @@ object ObjectPool {
     fun seedUntrusted(illust: Illust) {
         val sanitized = illust.withoutViewerState()
         val authorId = sanitized.user?.id ?: 0L
-        val authorAbsent = authorId > 0L && get<User>(authorId).value == null
+        val authorAbsent = authorId > 0L && current<User>(authorId) == null
         markViewerStateUntrusted(sanitized.id, ObjectSpec.Illust)
         updateIllust(sanitized)
         if (authorAbsent) {
@@ -392,11 +508,6 @@ object ObjectPool {
 
     /**
      * 官方列表页合池：写入后把 viewer 态重新标成可信。
-     *
-     * 标记的语义是「**最近一次写入者**是否权威」：列表 bean 在各自 source 里已经洗过（自建源
-     * 页面一律不喂池、借号页清成未知），所以这里写进去的收藏 / 关注态要么是当前用户视角、
-     * 要么是未知，两种都不该再被镜像的「不知道」覆盖。少了这一下，官方列表刚补进来的真值会被
-     * 详情页的镜像校正抹回 null（镜像没就绪时就是「明明收藏了却一直灰心」）。
      */
     fun updateIllustTrusted(illust: Illust) {
         updateIllust(illust)
@@ -407,41 +518,26 @@ object ObjectPool {
 
     /**
      * 用镜像结论覆盖池里这条作品的 viewer 态，**绕过 [mergeKeepingExisting]**。
-     *
-     * 为什么要绕过：merge 只把 null 当空值，false 会照盖。镜像的语义是「只升不降」——
-     * 有就是 true，没有就写 null（未知），绝不写 false。整体替换这两个字段才能把历史上
-     * 混进来的脏 true 真正抹掉。
-     *
-     * 主线程调用（内部 `setValue`，见类注释「线程」）。
      */
     fun applyMirroredViewerState(illustId: Long, bookmarked: Boolean?, followed: Boolean?) {
-        val illustLive =
+        val illustEntry =
             synchronized(lock) { store[ObjectKey(illustId, ObjectSpec.Illust)] } ?: return
-        val current = illustLive.value as? Illust ?: return
+        val current = illustEntry.stateFlow.value as? Illust ?: return
         val author = current.user
-        // 值没变就别发（LiveData 不看相等性，每次都全量通知观察者）。
+        val isMain = isMainThread()
         val nextIllust = current.copy(
             is_bookmarked = bookmarked,
             user = author?.copy(is_followed = followed),
         )
         if (nextIllust != current) {
-            try {
-                illustLive.value = nextIllust
-            } catch (ex: Exception) {
-                illustLive.postValue(nextIllust)
-            }
+            illustEntry.publish(nextIllust, isMain)
         }
         if (author == null) return
-        val userLive =
+        val userEntry =
             synchronized(lock) { store[ObjectKey(author.id, ObjectSpec.KUser)] } ?: return
-        val currentUser = userLive.value as? User ?: return
+        val currentUser = userEntry.stateFlow.value as? User ?: return
         if (currentUser.is_followed == followed) return
-        val nextUser = currentUser.copy(is_followed = followed)
-        try {
-            userLive.value = nextUser
-        } catch (ex: Exception) {
-            userLive.postValue(nextUser)
-        }
+        userEntry.publish(currentUser.copy(is_followed = followed), isMain)
     }
 
     private val gson: Gson = Gson()

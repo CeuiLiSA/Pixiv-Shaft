@@ -10,8 +10,6 @@ import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageView;
 
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
-
 import com.blankj.utilcode.util.FileUtils;
 import com.blankj.utilcode.util.ZipUtils;
 import ceui.pixiv.witstudio.dialog.WitTipDialog;
@@ -54,8 +52,7 @@ import ceui.lisa.models.TagsBean;
 import ceui.pixiv.api.model.AccountResponse;
 import ceui.pixiv.api.model.Illust;
 import ceui.loxia.User;
-import ceui.lisa.viewmodel.AppLevelState;
-import ceui.pixiv.services.ServicesProvider;
+import ceui.pixiv.events.AppEventBus;
 import ceui.pixiv.utils.IllustDetailSupportKt;
 import ceui.pixiv.cache.ObjectPool;
 import retrofit2.Call;
@@ -157,16 +154,10 @@ public class PixivOperate {
         // 收藏的时候，顺便请求这个作品的相关作品
         if (willBookmark && showRelated) {
             PixivOps.relatedIllust(illustsBean.getId(), listIllust -> {
-                Intent intent = new Intent(Params.FRAGMENT_ADD_RELATED_DATA);
-                intent.putExtra(Params.CONTENT, listIllust);
-                intent.putExtra(Params.INDEX, index);
-                // feeds 版推荐页按被收藏作品 id 锚定插入位置（index 是 legacy
-                // adapter 位置语义，跨列表广播时不可靠）
-                intent.putExtra(Params.ID, (int) illustsBean.getId());
-                if (sourcePageUuid != null) {
-                    intent.putExtra(Params.PAGE_UUID, sourcePageUuid);
+                AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+                if (bus != null) {
+                    bus.publishFeedAppendRelated(illustsBean.getId(), sourcePageUuid, listIllust);
                 }
-                LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
 
                 // 寄生收集：收藏时的相关作品进发现池
                 Common.showLog("Discovery/Hook postLike star_related illust=" + illustsBean.getId() + " got " + (listIllust.getIllusts() != null ? listIllust.getIllusts().size() : 0) + " related");
@@ -259,12 +250,9 @@ public class PixivOperate {
         });
     }
 
-    /** 按 ID 打开作品详情页的公共尾段:同步关注态 → 建单作品 PageData → 进 VActivity。 */
+    /** 按 ID 打开作品详情页的公共尾段:同步作品/作者态进 ObjectPool → 建单作品 PageData → 进 VActivity。 */
     static void openIllustDetail(Context context, Illust illust) {
-        User user = illust.getUser();
-        if (user != null) {
-            ((ServicesProvider) Shaft.getContext()).getAppLevelState().updateFollowUserStatus(user.getId(), Boolean.TRUE.equals(user.is_followed()) ? AppLevelState.FollowUserStatus.FOLLOWED : AppLevelState.FollowUserStatus.NOT_FOLLOW);
-        }
+        ObjectPool.INSTANCE.updateIllustTrusted(illust);
 
         final PageData pageData = new PageData(Collections.singletonList(illust));
         Container.get().addPageToMap(pageData);

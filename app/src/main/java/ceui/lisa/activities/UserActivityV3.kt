@@ -38,7 +38,6 @@ import ceui.pixiv.actions.FollowVisibility
 import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.widgets.FeedBackToTopFab
 import ceui.pixiv.widgets.applyV3RefreshTheme
-import ceui.lisa.viewmodel.AppLevelState
 import ceui.pixiv.db.EntityWrapper
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -110,7 +109,6 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
     private var userId = 0L
     private lateinit var mUserViewModel: UserViewModel
 
-    @Inject lateinit var appLevelState: AppLevelState
     @Inject lateinit var entityWrapper: EntityWrapper
     @Inject lateinit var searchDaoLazy: dagger.Lazy<SearchDao>
     private lateinit var palette: V3Palette
@@ -524,13 +522,6 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 runCatching {
                     entityWrapper.visitUser(this@UserActivityV3, userResponse.user)
                 }
-                appLevelState.updateFollowUserStatus(
-                    userId,
-                    if (userResponse.user.is_followed == true)
-                        AppLevelState.FollowUserStatus.FOLLOWED
-                    else
-                        AppLevelState.FollowUserStatus.NOT_FOLLOW
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -548,15 +539,11 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 baseBind.progress.visibility = View.INVISIBLE
             }
         }
-        // user/follow/detail:把「已关注」细分成 公开/非公开 写进 AppLevelState。这个请求
-        // 一度被删掉,理由是 getFollowUserLiveData 全仓没有读者 —— 现在关注按钮读它来区分
-        // 「已关注」/「悄悄关注中」(issue #997),理由不再成立。user/detail 的 is_followed 只是
-        // 个 bool,给不出可见性,而开了「关注作者默认私人关注」之后短按也可能是私密的。
-        // 失败不管:精确态拿不到时 followedLabelRes 保守回落「已关注」。
+        // user/follow/detail:把「已关注」细分成 公开/非公开 写进 FollowVisibility，关注按钮据此
+        // 区分「已关注」/「悄悄关注中」(issue #997)。失败时 followedLabelRes 保守回落「已关注」。
         lifecycleScope.launch {
             try {
                 val followDetail = withContext(Dispatchers.IO) { Client.appApi.getFollowDetail(userId) }
-                appLevelState.updateFollowUserStatus(userId, followStatusOf(followDetail))
                 // 本地动过的话 writeRemote 自己会丢弃；真写进去了它会发通知，重绘不用这里操心。
                 FollowVisibility.writeRemote(userId, followRestrictOf(followDetail))
             } catch (e: CancellationException) {

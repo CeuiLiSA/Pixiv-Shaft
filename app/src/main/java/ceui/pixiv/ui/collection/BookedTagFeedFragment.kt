@@ -12,9 +12,10 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
+import ceui.pixiv.events.BookmarkFilterChanged
+import ceui.pixiv.events.appEventBusOrNull
 import kotlinx.coroutines.CancellationException
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
@@ -157,13 +158,13 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
         create = { cell ->
             cell.binding.root.setOnClickListener {
                 val tag = cell.item.tag
-                val intent = Intent(
-                    if (type == 1) Params.FILTER_NOVEL else Params.FILTER_ILLUST,
-                ).apply {
-                    putExtra(Params.CONTENT, tag.name)
-                    putExtra(Params.STAR_TYPE, starType)
+                val star = starType.orEmpty()
+                val event = if (type == 1) {
+                    BookmarkFilterChanged.Novel(tag.name, star)
+                } else {
+                    BookmarkFilterChanged.Illust(tag.name, star)
                 }
-                LocalBroadcastManager.getInstance(requireContext()).sendBroadcast(intent)
+                requireContext().appEventBusOrNull()?.publishBookmarkFilter(event)
                 activity?.finish()
             }
         },

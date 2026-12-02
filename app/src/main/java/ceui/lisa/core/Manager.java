@@ -8,7 +8,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+import ceui.pixiv.events.AppEventBus;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonDeserializer;
@@ -1386,19 +1386,11 @@ public class Manager {
                     DownloadToasts.show(DownloadToastKind.DOWNLOAD_DONE,
                             downloadItem.getName() + mContext.getString(R.string.has_been_downloaded));
                 }
-                {
-                    Intent intent = new Intent(Params.DOWNLOAD_ING);
-                    Holder holder = new Holder();
-                    holder.setCode(Params.DOWNLOAD_SUCCESS);
-                    holder.setDownloadItem(downloadItem);
-                    intent.putExtra(Params.CONTENT, holder);
-                    LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
-                    Common.showLog("[DL-REMOVE] DOWNLOAD_ING broadcast sent");
-                }
                 if (finalEntity != null) {
-                    Intent intent = new Intent(Params.DOWNLOAD_FINISH);
-                    intent.putExtra(Params.CONTENT, finalEntity);
-                    LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
+                    AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+                    if (bus != null) {
+                        bus.publishDownloadFinished(finalEntity);
+                    }
                 }
             });
         }, throwable -> {
@@ -1423,20 +1415,6 @@ public class Manager {
             if (StorageSpaceGuard.isOutOfSpace(throwable)
                     || !StorageSpaceGuard.hasRoomForDownload(context)) {
                 StorageSpaceGuard.pauseDownloadsForLowStorage(context);
-            }
-            {
-                //通知 DOWNLOAD_ING 有一项下载失败
-                Intent intent = new Intent(Params.DOWNLOAD_ING);
-                Holder holder = new Holder();
-                holder.setCode(Params.DOWNLOAD_FAILED);
-                int idx;
-                synchronized (Manager.this) {
-                    idx = content.indexOf(downloadItem);
-                }
-                holder.setIndex(idx);
-                holder.setDownloadItem(downloadItem);
-                intent.putExtra(Params.CONTENT, holder);
-                LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
             }
         }, () -> {
             // 这条传完了：释放 stage 单主锁 + 把句柄从表里移除，主线程上 pump 下一个

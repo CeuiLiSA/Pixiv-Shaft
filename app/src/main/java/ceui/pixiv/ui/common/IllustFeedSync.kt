@@ -1,20 +1,16 @@
 package ceui.pixiv.ui.common
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import ceui.lisa.helper.AppLevelStateHelper
 import ceui.lisa.model.ListIllust
 import ceui.pixiv.api.model.Illust
-import ceui.lisa.utils.Params
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.events.ContentReactionChanged
+import ceui.pixiv.events.FeedDetailSyncEvent
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
@@ -27,20 +23,15 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * 插画列表与 legacy 详情链路的广播协同，从 [IllustFeedFragment] 拆出的独立协作件
- * （不依赖 Fragment 继承，混排页等任何 feeds 页面都能挂）：
+ * 插画列表与详情链路的事件协同，从 [IllustFeedFragment] 拆出的独立协作件
+ * （基于 `:communication` 的 [ceui.pixiv.events.AppEventBus]）：
  *
- * - FRAGMENT_ADD_DATA：详情 pager 用 nextUrl 续拉的页追加回列表并接管游标；
- * - FRAGMENT_SCROLL_TO_POSITION：返回时列表跟到详情页正在看的那张。
+ * - [FeedDetailSyncEvent.AppendPage]：详情 pager 用 nextUrl 续拉的页追加回列表并接管游标；
+ * - [FeedDetailSyncEvent.ScrollToPosition]：返回时列表跟到详情页正在看的那张。
  *
- * 收藏态回流（LIKED_ILLUST）不在这里：它与小说 / 画师那两条广播是同一件事，统一走
- * [FeedLikeSync]（本类 [bind] 内一并挂上，调用方无感）。
+ * 收藏态回流（[ContentReactionChanged.IllustBookmark]）统一走 [FeedLikeSync]（本类 [bind] 内一并挂上）。
  *
- * ADD_DATA 的 bean→条目映射是整页 gson 往返，不允许占主线程（广播恰恰在详情页
- * 滑动动画进行中到达）；这里经 [Channel] 单消费者搬到 Default 线程执行——
- * 单消费者保证按广播到达顺序追加 + 交接游标，晚到的旧页不会覆盖新游标。
- *
- * 生命周期随 viewLifecycleOwner：DESTROYED 时注销接收器并关闭队列，无需手动清理。
+ * 生命周期随 `viewLifecycleOwner.lifecycleScope`：DESTROYED 时协程与队列自动释放，无需手动清理。
  */
 class IllustFeedDetailSync(
     private val feedViewModel: FeedViewModel<String>,
@@ -51,53 +42,48 @@ class IllustFeedDetailSync(
 ) {
 
     fun bind(context: Context, viewLifecycleOwner: LifecycleOwner) {
-        val broadcastManager = LocalBroadcastManager.getInstance(context)
         val addDataQueue = Channel<ListIllust>(Channel.UNLIMITED)
 
-        // 收藏态回流与小说 / 画师两条广播同形，收口在 FeedLikeSync（自带注销）
-        feedLikeSync<IllustFeedItem>(
+        // 收藏态回流与小说 / 画师两条事件同形，收口在 FeedLikeSync（自带生命周期取消）
+        feedLikeSync<IllustFeedItem, ContentReactionChanged.IllustBookmark>(
             feedViewModel = feedViewModel,
-            action = Params.LIKED_ILLUST,
             idOf = { it.illust.id },
             transform = { item, liked -> item.withBookmarked(liked) },
         ).bind(context, viewLifecycleOwner)
 
-        val addDataReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val extras = intent?.extras ?: return
-                if (extras.getString(Params.PAGE_UUID) != listPageUuid) return
-                val listIllust = extras.getSerializable(Params.CONTENT) as? ListIllust ?: return
-                addDataQueue.trySend(listIllust)
+        val detailSyncEvents = context.appEventBusOrNull()?.feedDetailSync
+        if (detailSyncEvents != null) {
+            // 用 lifecycleScope 而不是 repeatOnLifecycle：事件到达时本页通常在详情页背后
+            // （STOPPED），追加与定位要照做，返回列表时数据已就位。
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    detailSyncEvents.events.collect { event ->
+                        when (event) {
+                            is FeedDetailSyncEvent.AppendPage -> {
+                                if (event.pageUuid == listPageUuid) {
+                                    addDataQueue.trySend(event.listIllust)
+                                }
+                            }
+
+                            is FeedDetailSyncEvent.ScrollToPosition -> {
+                                if (event.pageUuid == listPageUuid) {
+                                    onDetailScrolledTo(event.illustId, event.index)
+                                }
+                            }
+
+                            is FeedDetailSyncEvent.AppendRelated -> Unit
+                        }
+                    }
+                } finally {
+                    addDataQueue.close()
+                }
             }
-        }
-        val scrollReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val extras = intent?.extras ?: return
-                if (extras.getString(Params.PAGE_UUID) != listPageUuid) return
-                onDetailScrolledTo(
-                    extras.getInt(Params.ID).toLong(),
-                    extras.getInt(Params.INDEX, -1),
-                )
-            }
+        } else {
+            addDataQueue.close()
         }
 
-        broadcastManager.registerReceiver(addDataReceiver, IntentFilter(Params.FRAGMENT_ADD_DATA))
-        broadcastManager.registerReceiver(
-            scrollReceiver, IntentFilter(Params.FRAGMENT_SCROLL_TO_POSITION)
-        )
-
-        // 用 lifecycleScope 而不是 repeatOnLifecycle：广播到达时本页通常在详情页背后
-        // （STOPPED），追加要照做，返回列表时数据已就位
         viewLifecycleOwner.lifecycleScope.launch {
             for (listIllust in addDataQueue) {
-                // itemFromBean 会跑用户 mapper（子类可覆写）→ passesContentFilters，那里面是三次
-                // 同步 Room 查询（IllustNovelFilter 的 judgeTag/judgeID/judgeUserID）。它抛出来的话
-                // 后果有两层，都很糟：lifecycleScope 没有 CoroutineExceptionHandler，异常直奔线程
-                // 默认处理器 → 崩进程（Shaft 那个重入 Looper.loop 的兜底接不住协程异常）；而且这个
-                // for 循环会**永久终止**，此后本 view 生命周期内所有详情续拉的页全部静默丢弃、
-                // adoptCursor 再不执行，用户看不到任何错误。
-                // 框架对同一个 mapper 在别处都显式兜了（FeedViewModel.refresh/loadMore/loadFromCache
-                // 全包了 try/catch，注释写着「绝不能崩进程」），这里是唯一漏的一处。取消照常传播。
                 val fresh = try {
                     withContext(Dispatchers.Default) {
                         listIllust.list.orEmpty().mapNotNull(itemFromBean)
@@ -112,14 +98,6 @@ class IllustFeedDetailSync(
                 feedViewModel.adoptCursor(listIllust.nextUrl?.takeIf { it.isNotEmpty() })
             }
         }
-
-        viewLifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                broadcastManager.unregisterReceiver(addDataReceiver)
-                broadcastManager.unregisterReceiver(scrollReceiver)
-                addDataQueue.close()
-            }
-        })
     }
 }
 
@@ -235,7 +213,6 @@ class IllustFeedPoolSync(
                                 // 走批量事务单次加锁合池，并在批次内自动对作者去重，避免重复合入画师条目。
                                 ObjectPool.updateIllustsTrusted(freshBeans)
                             }
-                            AppLevelStateHelper.fill(freshBeans)
                         }
                     } catch (ce: CancellationException) {
                         throw ce

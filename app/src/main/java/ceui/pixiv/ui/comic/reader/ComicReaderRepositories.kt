@@ -1,21 +1,28 @@
 package ceui.pixiv.ui.comic.reader
 
 import androidx.lifecycle.LiveData
-import ceui.lisa.activities.Shaft
-import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.ComicBookmarkDao
 import ceui.lisa.database.ComicBookmarkEntity
 import ceui.lisa.database.ComicReadingStatsDao
 import ceui.lisa.database.ComicReadingStatsEntity
+import dagger.Lazy
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Repository 层：把 DAO 与协程作用域细节封死在里面，调用方只看到"add / delete / observe / flush"
  * 这种业务语义。所有写入都走 [ComicReaderScope.io] + NonCancellable，跨 Fragment 生命周期可靠落库。
  */
-class ComicBookmarkRepository(private val dao: ComicBookmarkDao) {
+@Singleton
+class ComicBookmarkRepository @Inject constructor(
+    private val daoLazy: Lazy<ComicBookmarkDao>,
+) {
+    constructor(dao: ComicBookmarkDao) : this(Lazy { dao })
+
+    private val dao: ComicBookmarkDao get() = daoLazy.get()
 
     fun observeFor(illustId: Long): LiveData<List<ComicBookmarkEntity>> = dao.observeForIllust(illustId)
 
@@ -36,15 +43,16 @@ class ComicBookmarkRepository(private val dao: ComicBookmarkDao) {
             withContext(NonCancellable) { dao.clearForIllust(illustId) }
         }
     }
-
-    companion object {
-        fun fromContext(): ComicBookmarkRepository =
-            ComicBookmarkRepository(AppDatabase.getAppDatabase(Shaft.getContext()).comicBookmarkDao())
-    }
 }
 
 /** 阅读统计 Repository。同样把 IO + NonCancellable 细节封住。 */
-class ComicStatsRepository(private val dao: ComicReadingStatsDao) {
+@Singleton
+class ComicStatsRepository @Inject constructor(
+    private val daoLazy: Lazy<ComicReadingStatsDao>,
+) {
+    constructor(dao: ComicReadingStatsDao) : this(Lazy { dao })
+
+    private val dao: ComicReadingStatsDao get() = daoLazy.get()
 
     /** 把一次会话的累计写入对应 illust 的统计行，读改写一气呵成。 */
     fun flushSession(
@@ -73,10 +81,5 @@ class ComicStatsRepository(private val dao: ComicReadingStatsDao) {
                 dao.upsert(existing)
             }
         }
-    }
-
-    companion object {
-        fun fromContext(): ComicStatsRepository =
-            ComicStatsRepository(AppDatabase.getAppDatabase(Shaft.getContext()).comicReadingStatsDao())
     }
 }

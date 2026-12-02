@@ -120,10 +120,10 @@ class TagEditSheet : BottomSheetDialogFragment() {
         binding.btnConfirmDelete.setOnClickListener { viewModel.confirmDelete() }
         binding.stateAction.setOnClickListener { viewModel.onBlockedAction() }
 
-        viewModel.state.observe(viewLifecycleOwner) { render(it) }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.effects.collect { handle(it) }
+                launch { viewModel.state.collect { render(it) } }
+                launch { viewModel.effects.collect { handle(it) } }
             }
         }
     }

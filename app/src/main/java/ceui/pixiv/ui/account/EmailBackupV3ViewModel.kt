@@ -1,7 +1,5 @@
 package ceui.pixiv.ui.account
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.utils.Local
@@ -14,17 +12,25 @@ import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.shaftapi.RestoreConfirmReq
 import ceui.pixiv.shaftapi.UidReq
 import com.google.gson.Gson
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import timber.log.Timber
+import javax.inject.Provider
 
 /**
  * Email-bound account backup / restore. Talks to pixshaft-api's account
@@ -38,10 +44,29 @@ import timber.log.Timber
  *    account JSON, which we persist exactly like a fresh OAuth login, then ask
  *    the UI to relaunch.
  */
-class EmailBackupV3ViewModel(
+@HiltViewModel(assistedFactory = EmailBackupV3ViewModel.Factory::class)
+class EmailBackupV3ViewModel internal constructor(
     initialMode: Mode,
-    private val api: () -> PixshaftApi = { Client.pixshaft },
+    private val api: () -> PixshaftApi,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
+
+    @AssistedInject
+    constructor(
+        @Assisted initialMode: Mode,
+        apiProvider: Provider<PixshaftApi>,
+        sessionManager: SessionManager,
+    ) : this(initialMode, { apiProvider.get() }, sessionManager)
+
+    internal constructor(
+        initialMode: Mode,
+        api: () -> PixshaftApi = { Client.pixshaft },
+    ) : this(initialMode, api, SessionManager)
+
+    @AssistedFactory
+    interface Factory {
+        fun create(initialMode: Mode): EmailBackupV3ViewModel
+    }
 
     enum class Mode { BACKUP, RESTORE }
 
@@ -80,8 +105,8 @@ class EmailBackupV3ViewModel(
 
     private val gson = Gson()
 
-    private val _state = MutableLiveData(UiState(mode = initialMode))
-    val state: LiveData<UiState> = _state
+    private val _state = MutableStateFlow(UiState(mode = initialMode))
+    val state: StateFlow<UiState> = _state.asStateFlow()
 
     // 页面 STOP 时仍需保留恢复完成事件；单消费者队列只交付一次，不重放已处理导航。
     private val _effects = Channel<Effect>(Channel.BUFFERED)
@@ -95,7 +120,7 @@ class EmailBackupV3ViewModel(
         if (initialMode == Mode.BACKUP) checkBoundStatus()
     }
 
-    private fun cur() = _state.value!!
+    private fun cur() = _state.value
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(cur())
     }
@@ -122,7 +147,7 @@ class EmailBackupV3ViewModel(
 
     /** BACKUP only: ask the server whether this logged-in account is already backed up. */
     private fun checkBoundStatus() {
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return // not logged in → leave the empty form as-is
         val version = flowVersion
         update { it.copy(checkingStatus = true) }
@@ -151,7 +176,7 @@ class EmailBackupV3ViewModel(
 
     /** Unbind: delete this account's cloud backup, then fall back to the empty form. */
     fun unbind() {
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L || cur().loading) return
         update { it.copy(loading = true, status = null, statusIsError = false) }
         viewModelScope.launch {
@@ -183,7 +208,7 @@ class EmailBackupV3ViewModel(
     fun requestCode() {
         val st = cur()
         if (!st.canRequestCode) return
-        if (st.mode == Mode.BACKUP && !SessionManager.isLoggedIn) {
+        if (st.mode == Mode.BACKUP && !sessionManager.isLoggedIn) {
             emit(Effect.Toast("请先登录 Pixiv 账号后再备份"))
             return
         }
@@ -223,7 +248,7 @@ class EmailBackupV3ViewModel(
     }
 
     private suspend fun doBackup(st: UiState) {
-        val account = SessionManager.loggedInAccount.value
+        val account = sessionManager.loggedInAccount.value
         if (account?.access_token == null) {
             showError("登录状态已失效，请重新登录")
             return

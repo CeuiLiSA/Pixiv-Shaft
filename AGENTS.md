@@ -12,6 +12,20 @@
 
 这份文件仅约定 V3 设计工作，不改变其他任务的流程。
 
+## 依赖注入、响应式与通信规范
+
+- **单一 DI 规范（Hilt）**：
+  - 新增 `Fragment` / `Activity` / `ViewModel` / 进程级服务统一使用 Hilt（`@AndroidEntryPoint`、`@HiltViewModel` / `@AssistedInject`、`@Singleton @Inject constructor`）；不要新增自建 `*Graph` 手工服务定位器。
+  - 禁止新增 `Shaft` 静态字段 / 静态 getter，禁止新增承载可变进程状态的顶层 Kotlin `object` 单例。
+  - 老单例如 `Client` / `SessionManager` / `ObjectPool` / `FollowVisibility` / Room DAO 已通过 `ServicesModule` 接入 Hilt 图；新代码直接构造注入，不新增 `.appServices()` 调用点。
+- **单一响应式原语（`StateFlow` / `SharedFlow`）**：
+  - 新代码全面统一 Kotlin `StateFlow`（状态）与 `SharedFlow` / `Channel.receiveAsFlow()`（一次性 UI 效果）；禁止在同一类 / 文件内混用 `LiveData` 与 `Flow`。
+  - `ObjectPool` 内部以 `StateFlow` 为真源；新代码使用 `ObjectPool.observe<T>(id)` / `ObjectPool.current<T>(id)`，旧 `ObjectPool.get<T>(id): LiveData<T>` 仅用于兼容未迁移老页。
+- **单一进程内事件总线（`:communication`）**：
+  - 禁止新增 `LocalBroadcastManager`；跨页面瞬时事件统一经 `AppEventBus`（基于 `:communication` 的类型化 `EventTopic`）发布与订阅。
+- **关注 / 收藏状态单一真源**：
+  - 关注与收藏态由 `ObjectPool`（`is_followed` / `is_bookmarked`）与 `FollowVisibility`（公开 / 悄悄关注可见性）统一承载，可通过 `ObjectPool.observeFollowState(userId)` 单流订阅；账号切换或登出时同步清理会话态。
+
 ## 部署拓扑
 
 - `pixshaft-api` 中 media API 部署到 `ssh tokyo`。

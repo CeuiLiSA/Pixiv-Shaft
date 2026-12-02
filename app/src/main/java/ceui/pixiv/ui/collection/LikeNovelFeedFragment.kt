@@ -1,17 +1,16 @@
 package ceui.pixiv.ui.collection
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.ViewModel
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.pixiv.events.BookmarkFilterChanged
+import ceui.pixiv.events.appEventBusOrNull
+import kotlinx.coroutines.launch
 import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.Params
@@ -82,16 +81,6 @@ class LikeNovelFeedFragment : NovelFeedFragment() {
     // (裸 feed 形态才生效,不会重复套)。
     override val applyBottomSafeInset: Boolean = true
 
-    /** 「按标签筛选」页的选择回流：公开/私密两 tab 并存，匹配本页 starType 才认领。 */
-    private val filterReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val extras = intent?.extras ?: return
-            if (extras.getString(Params.STAR_TYPE) != starType) return
-            filterViewModel.tag = extras.getString(Params.CONTENT).orEmpty()
-            forceRefresh()
-        }
-    }
-
     // showToolbar 是运行时参数：系统重建 Fragment 只走无参构造，不能靠构造器传
     // contentLayoutId，改在这里按参数选骨架（两张布局都带同结构的 feed_root）
     override fun onCreateView(
@@ -110,8 +99,17 @@ class LikeNovelFeedFragment : NovelFeedFragment() {
             setUpToolbar(binding, feedBinding.feedListView)
             binding.toolbarTitle.setText(R.string.string_192) // 小说收藏
         }
-        LocalBroadcastManager.getInstance(requireContext())
-            .registerReceiver(filterReceiver, IntentFilter(Params.FILTER_NOVEL))
+        // 「按标签筛选」页的选择回流：公开/私密两 tab 并存，匹配本页 starType 才认领。
+        requireContext().appEventBusOrNull()?.bookmarkFilters?.let { filters ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                filters.events.collect { event ->
+                    if (event is BookmarkFilterChanged.Novel && event.starType == starType) {
+                        filterViewModel.tag = event.tag.orEmpty()
+                        forceRefresh()
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -126,11 +124,6 @@ class LikeNovelFeedFragment : NovelFeedFragment() {
     override fun onResume() {
         super.onResume()
         requireContext().trackBookmarkShelfVisit(userId, starType, MirrorContentType.NOVEL)
-    }
-
-    override fun onDestroyView() {
-        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(filterReceiver)
-        super.onDestroyView()
     }
 
     companion object {

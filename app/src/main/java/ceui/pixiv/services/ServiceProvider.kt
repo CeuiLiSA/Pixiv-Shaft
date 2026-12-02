@@ -3,7 +3,6 @@ package ceui.pixiv.services
 import android.content.Context
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
-import ceui.lisa.viewmodel.AppLevelState
 import ceui.pixiv.actions.AccountOnlineReportOutbox
 import ceui.pixiv.actions.Nana7miSearchTelemetry
 import ceui.pixiv.actions.PixivActionQueue
@@ -42,6 +41,9 @@ interface ServicesProvider {
     /** 通用进程内通信容器；业务在组合根创建类型化 topic，再按读写能力注入。 */
     val communicationScope: ceui.pixiv.communication.CommunicationScope
 
+    /** 跨页面类型化进程内事件总线（基于 `:communication`，替代 LocalBroadcastManager）。 */
+    val appEventBus: ceui.pixiv.events.AppEventBus
+
     /** 动图播放变体失效通知的发布端，只给 [ceui.pixiv.ui.bulk.UgoiraEngine.invalidateAll]。 */
     val ugoiraVariantChangePublisher:
         ceui.pixiv.communication.EventPublisher<ceui.pixiv.ui.bulk.UgoiraVariantChanged>
@@ -53,9 +55,6 @@ interface ServicesProvider {
     val prefStore: MMKV
     val networkStateManager: NetworkStateManager
     val entityWrapper: EntityWrapper
-
-    /** 关注/收藏态的进程级内存表（原 static `Shaft.appViewModel`）。 */
-    val appLevelState: AppLevelState
 
     /** 漫画翻译用的 OCR / 文本检测模型会话，批量与单页共用一份。 */
     val mangaTranslateModels: MangaTranslateModels

@@ -38,7 +38,6 @@ import ceui.lisa.download.IllustDownload
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.Settings
-import ceui.pixiv.actions.FollowVisibility
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
@@ -1665,14 +1664,13 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun attachArtistFollowObserver(authorId: Long) {
         if (authorId <= 0L || authorId == artistObservedUserId) return
         artistObservedUserId = authorId
-        // 关注了没：统一观察 ObjectPool 的 User。
-        ObjectPool.get<ceui.loxia.User>(authorId).observe(viewLifecycleOwner) {
-            refreshArtistFollowItem()
-        }
-        // 怎么关的：FollowVisibility。两条渠道缺一不可 —— 画师主页拿 user/follow/detail 补上
-        // 「原来是私密关注」时 is_followed 一个字节都没变，上面那条不会响（issue #997 追加反馈）。
-        FollowVisibility.changes.observe(viewLifecycleOwner) { changed ->
-            if (changed == authorId) refreshArtistFollowItem()
+        // 单一关注真源流：合并 ObjectPool 的 User.is_followed 与 FollowVisibility 的私密标记。
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ObjectPool.observeFollowState(authorId).collect {
+                    refreshArtistFollowItem()
+                }
+            }
         }
     }
 
@@ -1707,17 +1705,32 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             }
         }
 
-        artworkViewModel.isBookmarked.observe(viewLifecycleOwner) { bookmarked ->
-            fabBarController.setBookmarked(bookmarked)
-        }
-        artworkViewModel.downloadFabState.observe(viewLifecycleOwner) { state ->
-            if (view == null) return@observe
-            fabBarController.renderDownload(state)
-        }
-        // 网页 ajax 的每页真实宽高到达 → 喂给顶部大图 adapter,预置各页展示 ratio(下载前就摆准高度)。
-        // adapter 懒建:值先到就由 ensurePageAdapter 补,adapter 先建就由这里补——两序都覆盖。
-        artworkViewModel.pageDimensions.observe(viewLifecycleOwner) { dims ->
-            pageAdapter?.seedPageDimensions(dims)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    artworkViewModel.isBookmarked.collect { bookmarked ->
+                        if (bookmarked != null) {
+                            fabBarController.setBookmarked(bookmarked)
+                        }
+                    }
+                }
+                launch {
+                    artworkViewModel.downloadFabState.collect { state ->
+                        if (view != null) {
+                            fabBarController.renderDownload(state)
+                        }
+                    }
+                }
+                // 网页 ajax 的每页真实宽高到达 → 喂给顶部大图 adapter,预置各页展示 ratio(下载前就摆准高度)。
+                // adapter 懒建:值先到就由 ensurePageAdapter 补,adapter 先建就由这里补——两序都覆盖。
+                launch {
+                    artworkViewModel.pageDimensions.collect { dims ->
+                        if (dims != null) {
+                            pageAdapter?.seedPageDimensions(dims)
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -1,13 +1,12 @@
 package ceui.pixiv.db
 
 import android.content.Context
-import android.content.Intent
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.events.appEventBusOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -285,23 +284,12 @@ class EntityWrapper(
     }
 
     /**
-     * 稍后再看列表变更后发本地广播，对应 tab 收到重新拉 DB。
-     * LocalBroadcastManager.sendBroadcast 内部 post 到主线程，IO 线程调也安全。
+     * 稍后再看列表变更后经 `:communication` 发布事件，对应 tab 收到后在主线程重新拉 DB。
+     * [ceui.pixiv.communication.EventPublisher.tryPublish] 线程安全，IO 线程调用无阻塞。
      *
-     * 带上 [EXTRA_ENTITY_TYPE]：插画 tab 和小说 tab 是同时活着的（ViewPager 离屏页也建视图），
-     * 不分流的话，加一本小说会连带把整张插画表重读一遍并逐条 Gson 反序列化 —— 那边一个字节
-     * 都没变。收方按类型早退即可。
+     * 带上 `entityType`：插画 tab 和小说 tab 同时活着，收方按类型早退，避免跨 tab 整表重读。
      */
     private fun notifyWatchLaterChanged(entityType: Int) {
-        LocalBroadcastManager.getInstance(context).sendBroadcast(
-            Intent(ACTION_WATCH_LATER_CHANGED).putExtra(EXTRA_ENTITY_TYPE, entityType)
-        )
-    }
-
-    companion object {
-        const val ACTION_WATCH_LATER_CHANGED = "ceui.pixiv.action.WATCH_LATER_CHANGED"
-
-        /** 本次变更的作品类型（[EntityType]）。读不到就当「两边都可能变了」，各自照常刷。 */
-        const val EXTRA_ENTITY_TYPE = "entityType"
+        context.appEventBusOrNull()?.publishWatchLaterChanged(entityType)
     }
 }

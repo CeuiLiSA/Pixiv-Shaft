@@ -46,7 +46,6 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.viewpager.widget.ViewPager;
 
 import ceui.lisa.R;
@@ -192,15 +191,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     /** 开屏是否已放行。实例字段：每个 MainActivity 实例天然从 false 起，不需要 reset。 */
     private volatile boolean splashResolved = false;
 
-    private final android.content.BroadcastReceiver profileReadyReceiver =
-            new android.content.BroadcastReceiver() {
-                @Override
-                public void onReceive(android.content.Context context, Intent intent) {
-                    android.util.Log.d("Discovery/Gate", "received PROFILE_READY broadcast");
-                    buildDrawerMenu();
-                }
-            };
-
     /**
      * installSplashScreen 必须在 super.onCreate 之前调用（AndroidX SplashScreen 契约）。 keepOnScreenCondition
      * 只等 splashResolved（首页推荐插画 tab 经 ColdStartSplashHost 回调的本地优先裁决）， 不等网络；安全超时兜底见
@@ -290,12 +280,14 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     }
                 });
 
-        // 监听画像构建完成，刷新发现入口可见性
-        android.content.IntentFilter profileFilter =
-                new android.content.IntentFilter(
-                        ceui.pixiv.db.discovery.ProfileManager.ACTION_PROFILE_READY);
-        LocalBroadcastManager.getInstance(this)
-                .registerReceiver(profileReadyReceiver, profileFilter);
+        // 监听画像构建完成，刷新发现入口可见性（走 :communication AppEventBus，随 Activity 生命周期自动取消）
+        ceui.pixiv.events.AppEventBus eventBus = ceui.pixiv.events.AppEventBus.fromOrNull(this);
+        if (eventBus != null) {
+            eventBus.observeDiscoveryProfileReady(this, () -> {
+                timber.log.Timber.tag("Discovery/Gate").d("received DiscoveryProfileReady event");
+                buildDrawerMenu();
+            });
+        }
 
         // 侧边栏账号区完全由会话驱动：observe 在 onStart 先回放当前账号完成首绑,
         // 之后登录/切号/编辑资料/前台静默同步的每次写回都会自动重绑,不再需要
@@ -329,8 +321,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                         boolean filterEnable = Shaft.sSettings.isR18FilterTempEnable();
                         Shaft.sSettings.setR18FilterTempEnable(!filterEnable);
                         // 抽屉此刻是开着的，底下的列表不会经过 onResume：显式通知它们按新设置重算显隐
-                        LocalBroadcastManager.getInstance(MainActivity.this)
-                                .sendBroadcast(new Intent(Params.R18_FILTER_CHANGED));
+                        ceui.pixiv.events.AppEventBus bus =
+                                ceui.pixiv.events.AppEventBus.fromOrNull(MainActivity.this);
+                        if (bus != null) {
+                            bus.publishR18FilterChanged();
+                        }
                         Common.showToast(filterEnable ? "ԅ(♡﹃♡ԅ)" : "X﹏X");
                         return true;
                     }
@@ -1690,7 +1685,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        LocalBroadcastManager.getInstance(this).unregisterReceiver(profileReadyReceiver);
         // View.postDelayed 不随 Activity 销毁撤回;handleDrawerAction 里有弹框的分支
         // (以图搜图、敏感内容警示),在已销毁的 Activity 上弹会 BadTokenException。
         if (pendingDrawerLeave != null) {

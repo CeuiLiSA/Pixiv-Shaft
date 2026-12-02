@@ -32,7 +32,6 @@ import ceui.lisa.notification.NetWorkStateReceiver;
 import ceui.lisa.utils.Local;
 import ceui.lisa.utils.SafeToastStrategy;
 import ceui.lisa.utils.Settings;
-import ceui.lisa.viewmodel.AppLevelState;
 import ceui.pixiv.services.ServicesProvider;
 import ceui.pixiv.db.EntityWrapper;
 import ceui.pixiv.debug.TimberFileLog;
@@ -84,7 +83,6 @@ public class Shaft extends Application implements ServicesProvider {
     private static MMKV mmkv;
     // 进程级服务由 Hilt 以 @Singleton 构造，在 super.onCreate() 那一刻注入（Hilt 不能注入 private 字段）。
     // 构造契约见 ServicesProvider：廉价、不做 IO、不依赖本类 onCreate 里后续才就绪的状态。
-    @Inject AppLevelState appLevelState;
     @Inject ceui.pixiv.ui.translate.MangaTranslateModels mangaTranslateModels;
     @Inject ceui.pixiv.ui.translate.MangaBatchTranslateCenter mangaBatchTranslateCenter;
     @Inject ceui.pixiv.ui.fanbox.FanboxWebBridge fanboxWebBridge;
@@ -98,6 +96,7 @@ public class Shaft extends Application implements ServicesProvider {
     // 必须排在 communicationScope 之后：字段按声明顺序初始化。
     private final ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic =
             ceui.pixiv.ui.bulk.UgoiraVariantChangesKt.ugoiraVariantChangeTopic(communicationScope);
+    @Inject ceui.pixiv.events.AppEventBus appEventBus;
     @Inject ceui.pixiv.db.discovery.ProfileManager profileManager;
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
     @Inject ceui.pixiv.actions.AccountOnlineReportOutbox accountOnlineReportOutbox;
@@ -117,6 +116,11 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public ceui.pixiv.communication.CommunicationScope getCommunicationScope() {
         return communicationScope;
+    }
+
+    @Override
+    public @NotNull ceui.pixiv.events.AppEventBus getAppEventBus() {
+        return appEventBus;
     }
 
     @Override
@@ -1053,11 +1057,6 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public @NotNull EntityWrapper getEntityWrapper() {
         return entityWrapper;
-    }
-
-    @Override
-    public @NotNull AppLevelState getAppLevelState() {
-        return appLevelState;
     }
 
     @Override

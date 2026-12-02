@@ -343,6 +343,8 @@ object SessionManager {
         val currentUid = _loggedInAccount.value?.user?.id ?: 0L
         val nextUid = next?.user?.id ?: 0L
         if (currentUid > 0L && currentUid != nextUid) {
+            ceui.pixiv.actions.FollowVisibility.clearAll()
+            ObjectPool.resetViewerStateOnAccountSwitch()
             AuthSessionManager.logoutCurrentSession()
             ceui.pixiv.auth.MediaAuthSessionManager.logoutCurrentSession()
         }

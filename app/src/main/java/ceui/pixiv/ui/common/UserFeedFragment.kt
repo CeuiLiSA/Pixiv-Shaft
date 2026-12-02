@@ -93,10 +93,9 @@ abstract class UserFeedFragment(
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         pinHostGlide(userGlide)
-        // 关注态跨列表同步：其它页/本页关注某用户 → LIKED_USER 广播回流
-        feedLikeSync<UserFeedItem>(
+        // 关注态跨列表同步：其它页/本页关注某用户 → 事件回流
+        feedLikeSync<UserFeedItem, ceui.pixiv.events.ContentReactionChanged.UserFollow>(
             feedViewModel = feedViewModel,
-            action = Params.LIKED_USER,
             idOf = { it.user?.id },
             transform = { item, followed -> item.withFollowed(followed) },
         ).bind(requireContext(), viewLifecycleOwner)

@@ -187,10 +187,9 @@ abstract class NovelFeedFragment(
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         pinHostGlide(novelGlide)
-        // 其它列表/详情页收藏某小说 → 广播回流本列表(双向同步;沿用 legacy CommonReceiver 的广播契约)
-        feedLikeSync<NovelFeedItem>(
+        // 其它列表/详情页收藏某小说 → 事件回流本列表（双向同步）
+        feedLikeSync<NovelFeedItem, ceui.pixiv.events.ContentReactionChanged.NovelBookmark>(
             feedViewModel = feedViewModel,
-            action = Params.LIKED_NOVEL,
             idOf = { it.novel.id },
             transform = { item, liked -> item.withBookmarked(liked) },
         ).bind(requireContext(), viewLifecycleOwner)

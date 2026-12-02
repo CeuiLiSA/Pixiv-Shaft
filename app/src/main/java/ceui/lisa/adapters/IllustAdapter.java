@@ -17,7 +17,6 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.LifecycleOwner;
-import androidx.lifecycle.Observer;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -64,9 +63,11 @@ import ceui.lisa.view.DynamicHeightImageView;
 import ceui.lisa.view.PanoramaDragListener;
 import ceui.lisa.view.PanoramaPan;
 import com.blankj.utilcode.util.SizeUtils;
+import ceui.pixiv.imageloader.Disposable;
 import ceui.pixiv.imageloader.ImageLoadState;
 import ceui.pixiv.imageloader.ImageLoadTask;
 import ceui.pixiv.imageloader.ImageLoaderV3;
+import ceui.pixiv.imageloader.ImageViewBindingKt;
 import ceui.pixiv.ui.task.TaskStatus;
 
 public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDetailBinding>> {
@@ -900,9 +901,9 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         Timber.d("[IllustAdapter] loadIllust original pos=%d, state=%s, url=%s",
                 position, task.getState().getValue(), shortUrl);
 
-        final Observer<ImageLoadState> stateObserver = state -> {
+        Disposable observation = ImageViewBindingKt.observeState(task, mFragment.getViewLifecycleOwner(), state -> {
             if (!targetUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) {
-                return;
+                return kotlin.Unit.INSTANCE;
             }
             if (state instanceof ImageLoadState.Loading) {
                 int percent = ((ImageLoadState.Loading) state).getPercent();
@@ -921,11 +922,10 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                 reportPageStatus(position, new TaskStatus.Error(
                         (cause instanceof Exception) ? (Exception) cause : new Exception(cause)));
             }
-        };
+            return kotlin.Unit.INSTANCE;
+        });
 
-        task.getStateLiveData().observe(mFragment.getViewLifecycleOwner(), stateObserver);
-        holder.itemView.setTag(R.id.tag_task_observers,
-                (Runnable) () -> task.getStateLiveData().removeObserver(stateObserver));
+        holder.itemView.setTag(R.id.tag_task_observers, (Runnable) observation::dispose);
     }
 
     /**

@@ -1,13 +1,12 @@
 package ceui.pixiv.ui.user
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
+import ceui.pixiv.events.ContentReactionChanged
+import ceui.pixiv.events.appEventBusOrNull
+import kotlinx.coroutines.launch
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
@@ -84,20 +83,6 @@ class LikeUsersFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
      */
     private val userGlide: RequestManager by lazy { Glide.with(this) }
 
-    /**
-     * 其他页（如画师页）关注 / 取关本列表里的用户 → 同步按钮态。对齐 legacy：NetListFragment 曾为
-     * SimpleUserAdapter 注册 LIKED_USER 的 CommonReceiver，feeds 版自己补一个。
-     * PixivOperate.postFollowUser/postUnFollowUser 成功后广播 LIKED_USER（ID + IS_LIKED）。
-     */
-    private val followSyncReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val id = intent?.getIntExtra(Params.ID, 0) ?: return
-            if (id == 0) return
-            val liked = intent.getBooleanExtra(Params.IS_LIKED, false)
-            applyFollowed(feedViewModel, id.toLong(), liked)
-        }
-    }
-
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         return listOf(likeUserRenderer())
     }
@@ -119,13 +104,16 @@ class LikeUsersFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             ?: (args.getSerializable(Params.CONTENT) as? Illust)?.title
         binding.toolbarTitle.text = "喜欢" + title.orEmpty() + "的用户"
 
-        LocalBroadcastManager.getInstance(requireContext())
-            .registerReceiver(followSyncReceiver, IntentFilter(Params.LIKED_USER))
-    }
-
-    override fun onDestroyView() {
-        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(followSyncReceiver)
-        super.onDestroyView()
+        // 其他页（如画师页）关注 / 取关本列表里的用户 → 同步按钮态。
+        requireContext().appEventBusOrNull()?.contentReactions?.let { reactions ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                reactions.events.collect { event ->
+                    if (event is ContentReactionChanged.UserFollow && event.id != 0L) {
+                        applyFollowed(feedViewModel, event.id, event.active)
+                    }
+                }
+            }
+        }
     }
 
     private fun likeUserRenderer() = feedRenderer<LikeUserFeedItem, RecySimpleUserBinding>(

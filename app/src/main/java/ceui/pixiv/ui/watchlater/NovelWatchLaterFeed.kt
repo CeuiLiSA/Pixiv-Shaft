@@ -1,19 +1,15 @@
 package ceui.pixiv.ui.watchlater
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.pixiv.db.EntityType
-import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
@@ -21,6 +17,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -44,24 +41,17 @@ class NovelWatchLaterFeedFragment : NovelFeedFragment() {
     override val emptyStateText: CharSequence
         get() = getString(R.string.watch_later_empty)
 
-    private val changeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            // 插画那半边的增删跟本页无关，重拉一次是整表 Gson 反序列化，白花。
-            // 读不到类型（老广播）就照常刷，不赌。
-            if (intent?.getIntExtra(EntityWrapper.EXTRA_ENTITY_TYPE, -1) == EntityType.ILLUST) return
-            feedViewModel.refresh()
-        }
-    }
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        LocalBroadcastManager.getInstance(requireContext())
-            .registerReceiver(changeReceiver, IntentFilter(EntityWrapper.ACTION_WATCH_LATER_CHANGED))
-    }
-
-    override fun onDestroyView() {
-        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(changeReceiver)
-        super.onDestroyView()
+        requireContext().appEventBusOrNull()?.watchLaterChanges?.let { source ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                source.events.collect { event ->
+                    // 插画那半边的增删跟本页无关，重拉一次是整表 Gson 反序列化，白花。
+                    if (event.entityType == EntityType.ILLUST) return@collect
+                    feedViewModel.refresh()
+                }
+            }
+        }
     }
 }
 

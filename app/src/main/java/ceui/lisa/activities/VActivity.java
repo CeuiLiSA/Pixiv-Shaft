@@ -11,8 +11,8 @@ import androidx.annotation.Nullable;
 import android.view.ViewTreeObserver;
 
 import androidx.fragment.app.Fragment;
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.viewpager.widget.ViewPager;
+import ceui.pixiv.events.AppEventBus;
 
 import ceui.lisa.adapters.LazyFragmentStatePagerAdapter;
 import ceui.pixiv.utils.FrameQueue;
@@ -201,10 +201,10 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                                     Mapper<ListIllust> mapper = new Mapper<>();
                                     ListIllust listIllust = mapper.apply(raw);
                                     Common.showLog("Container 下一页请求成功 ");
-                                    Intent intent = new Intent(Params.FRAGMENT_ADD_DATA);
-                                    intent.putExtra(Params.PAGE_UUID, originPageUUID);
-                                    intent.putExtra(Params.CONTENT, listIllust);
-                                    LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
+                                    AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+                                    if (bus != null) {
+                                        bus.publishFeedAppendPage(originPageUUID, listIllust);
+                                    }
 
                                     // pageData.getList().addAll(listIllust.getList());
                                     DeduplicateArrayList.addAllWithNoRepeat(pageData.getList(), listIllust.getList());
@@ -294,19 +294,17 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     @Override
     protected void onPause() {
-        //通知外界列表，滚动到正确的位置
-        Intent intent = new Intent(Params.FRAGMENT_SCROLL_TO_POSITION);
+        // 通知外界列表，滚动到正确的位置
         int current = baseBind.viewPager.getCurrentItem();
-        intent.putExtra(Params.INDEX, current);
-        // feeds 版列表按作品 id 锚定回滚位置：INDEX 是 pager 快照内的下标，列表带
-        // header（推荐页排行榜头）或收藏后相关作品插到中段时会漂移；
-        // legacy 接收侧（NetListFragment 等）只读 INDEX，不受影响
+        long currentIllustId = 0L;
         PageData currentPage = pageData != null ? pageData : Container.get().getPage(pageUUID);
         if (currentPage != null && current >= 0 && current < currentPage.getList().size()) {
-            intent.putExtra(Params.ID, (int) currentPage.getList().get(current).getId());
+            currentIllustId = currentPage.getList().get(current).getId();
         }
-        intent.putExtra(Params.PAGE_UUID, originPageUUID);
-        LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
+        AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+        if (bus != null) {
+            bus.publishFeedScrollToPosition(originPageUUID, current, currentIllustId);
+        }
         super.onPause();
     }
 

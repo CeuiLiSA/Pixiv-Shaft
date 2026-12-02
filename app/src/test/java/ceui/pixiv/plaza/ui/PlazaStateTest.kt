@@ -497,6 +497,7 @@ class PlazaStateTest {
         detail.enter(cached.id)
         runCurrent()
         PlazaRepository.cache(cached.copy(reactions = emptyList()), 42)
+        runCurrent()
         assertTrue(detail.state.value.parent!!.reactions.isEmpty())
         api.postFailure = retrofit2.HttpException(retrofit2.Response.error<PlazaPost>(
             404, "not found".toResponseBody(),

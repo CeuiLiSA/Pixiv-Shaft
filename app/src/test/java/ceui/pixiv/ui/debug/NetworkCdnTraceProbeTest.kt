@@ -9,6 +9,7 @@ import java.io.IOException
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -54,7 +55,8 @@ class NetworkCdnTraceProbeTest {
                 TargetReport("app-api.pixiv.net", "", TargetStatus.HIGH_LATENCY),
             ),
         )
-        vm.overall.value = OverallStatus.HIGH_LATENCY
+        ReflectionHelpers.getField<MutableStateFlow<OverallStatus?>>(vm, "_overall").value =
+            OverallStatus.HIGH_LATENCY
     }
 
     @After

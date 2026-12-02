@@ -8,8 +8,10 @@ import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
-import ceui.pixiv.services.appServices
+import ceui.pixiv.services.ServicesProvider
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.utils.NetworkStateManager
 import ceui.pixiv.snapshot.FollowingSnapshotArchiveData
 import ceui.pixiv.snapshot.FollowingSnapshotException
 import ceui.pixiv.snapshot.FollowingSnapshotHistory
@@ -42,6 +44,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.random.Random
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -95,19 +98,50 @@ import javax.inject.Singleton
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
-class BookmarkMirrorService(
+class BookmarkMirrorService internal constructor(
     app: Context,
+    private val daoLazy: Lazy<BookmarkMirrorDao>,
+    private val networkStateManagerProvider: () -> NetworkStateManager?,
+    private val settingsProvider: SettingsProvider,
+    private val sessionManager: SessionManager,
     /** 书架 → 翻页实现。只为单测留的缝：生产恒为 [fetcherFor]。 */
     private val fetchers: (BookmarkShelf) -> BookmarkShelfFetcher,
 ) {
 
-    @Inject constructor(@ApplicationContext app: Context) : this(app, ::fetcherFor)
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        daoLazy: Lazy<BookmarkMirrorDao>,
+        networkStateManager: NetworkStateManager,
+        settingsProvider: SettingsProvider,
+        sessionManager: SessionManager,
+    ) : this(
+        app = app,
+        daoLazy = daoLazy,
+        networkStateManagerProvider = { networkStateManager },
+        settingsProvider = settingsProvider,
+        sessionManager = sessionManager,
+        fetchers = ::fetcherFor,
+    )
+
+    /** 单测兼容构造器：保留旧单测 `BookmarkMirrorService(context)` / `(context) { fetcher }` 写法。 */
+    internal constructor(
+        app: Context,
+        fetchers: (BookmarkShelf) -> BookmarkShelfFetcher = ::fetcherFor,
+    ) : this(
+        app = app,
+        daoLazy = Lazy { AppDatabase.getAppDatabase(app.applicationContext).bookmarkMirrorDao() },
+        networkStateManagerProvider = {
+            (app.applicationContext as? ServicesProvider)?.networkStateManager
+        },
+        settingsProvider = SettingsProvider { Shaft.sSettings },
+        sessionManager = SessionManager,
+        fetchers = fetchers,
+    )
 
     private val appContext: Context = app.applicationContext
 
-    private val dao: BookmarkMirrorDao by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AppDatabase.getAppDatabase(appContext).bookmarkMirrorDao()
-    }
+    private val dao: BookmarkMirrorDao get() = daoLazy.get()
 
     /**
      * 单线程串行：**全局限速的物理保证**。所有书架、所有本地维护共用这一条流水线，
@@ -288,7 +322,7 @@ class BookmarkMirrorService(
      */
     suspend fun bookmarkedAmong(contentType: MirrorContentType, targetIds: List<Long>): Set<Long> {
         if (targetIds.isEmpty() || !isFeatureEnabled()) return emptySet()
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return emptySet()
         return withContext(Dispatchers.IO) {
             try {
@@ -383,7 +417,7 @@ class BookmarkMirrorService(
         ownerUid: Long,
         requestedId: String?,
     ): FollowingSnapshotHistory = withContext(engineDispatcher) {
-        if (ownerUid > 0 && ownerUid == SessionManager.loggedInUid) {
+        if (ownerUid > 0 && ownerUid == sessionManager.loggedInUid) {
             followingSnapshots.history(ownerUid, requestedId)
         } else {
             FollowingSnapshotHistory(emptyList(), null, null)
@@ -392,7 +426,7 @@ class BookmarkMirrorService(
 
     internal suspend fun followingSnapshotSummaries(ownerUid: Long): List<FollowingSnapshotSummary> =
         withContext(engineDispatcher) {
-            if (ownerUid > 0 && ownerUid == SessionManager.loggedInUid) followingSnapshots.summaries(ownerUid)
+            if (ownerUid > 0 && ownerUid == sessionManager.loggedInUid) followingSnapshots.summaries(ownerUid)
             else emptyList()
         }
 
@@ -421,13 +455,13 @@ class BookmarkMirrorService(
         }
 
     private fun requireFollowingSnapshotOwner(ownerUid: Long) {
-        if (ownerUid <= 0 || ownerUid != SessionManager.loggedInUid) {
+        if (ownerUid <= 0 || ownerUid != sessionManager.loggedInUid) {
             throw FollowingSnapshotException(R.string.snapshot_following_account_changed, "Active Pixiv account changed")
         }
     }
 
     private fun saveFollowingSnapshot(ownerUid: Long, automatic: Boolean, createInitial: Boolean): Boolean {
-        if (ownerUid <= 0 || ownerUid != SessionManager.loggedInUid) return false
+        if (ownerUid <= 0 || ownerUid != sessionManager.loggedInUid) return false
         fun readyShelf(restrict: MirrorRestrict): BookmarkShelf? =
             BookmarkShelf(ownerUid, MirrorContentType.USER, restrict)
                 .takeIf { dao.findState(it.key)?.isFirstSyncDone == true }
@@ -441,7 +475,7 @@ class BookmarkMirrorService(
     }
 
     private fun autoSaveFollowingSnapshot(ownerUid: Long, createInitial: Boolean) {
-        if (!isFeatureEnabled() || Shaft.sSettings?.isAutoSnapshotOnFollowingChange() != true) return
+        if (!isFeatureEnabled() || settingsProvider.current()?.isAutoSnapshotOnFollowingChange() != true) return
         try {
             saveFollowingSnapshot(ownerUid, automatic = true, createInitial = createInitial)
         } catch (error: CancellationException) {
@@ -454,7 +488,7 @@ class BookmarkMirrorService(
     private fun shouldCheckFollowingChange(contentType: MirrorContentType): Boolean =
         contentType == MirrorContentType.USER &&
             isFeatureEnabled() &&
-            Shaft.sSettings?.isAutoSnapshotOnFollowingChange() == true
+            settingsProvider.current()?.isAutoSnapshotOnFollowingChange() == true
 
     // ─────────────────── 本地维护（不发请求就能把表改对） ───────────────────
 
@@ -503,7 +537,7 @@ class BookmarkMirrorService(
      * 「仍在收藏」（收藏库里还在、搜索结果回填红心），直到 14 天后的全量重扫才被发现。
      */
     fun onUnbookmarked(contentType: MirrorContentType, targetId: Long) {
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return
         scope.launch {
             val shelfKeys = shelfKeysOf(uid, contentType)
@@ -526,7 +560,7 @@ class BookmarkMirrorService(
         build: (BookmarkShelf, Long, Int, Long) -> MirrorRow,
     ) {
         if (!isFeatureEnabled()) return
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return
         val shelf = BookmarkShelf(uid, contentType, restrict)
         scope.launch {
@@ -606,7 +640,7 @@ class BookmarkMirrorService(
     /** 一次心跳：要么翻一页，要么说明为什么不翻。 */
     private suspend fun tick(): Tick {
         if (!isFeatureEnabled()) return Tick.Idle
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return Tick.Idle
         if (!isOnline()) {
             Timber.tag(TAG).v("离线，暂停镜像")
@@ -1219,10 +1253,10 @@ class BookmarkMirrorService(
     private fun transientBackoffMs(failures: Int): Long =
         min(TRANSIENT_BASE_BACKOFF_MS shl min(failures - 1, 5), MAX_TRANSIENT_BACKOFF_MS)
 
-    private fun isFeatureEnabled(): Boolean = Shaft.sSettings?.isBookmarkMirrorEnabled ?: false
+    private fun isFeatureEnabled(): Boolean = settingsProvider.current()?.isBookmarkMirrorEnabled ?: false
 
     private fun isOnline(): Boolean =
-        appContext.appServices().networkStateManager.networkState.value?.isOnline == true
+        networkStateManagerProvider()?.networkState?.value?.isOnline == true
 
     private fun abbreviate(url: String?): String = when {
         url == null -> "首页"
