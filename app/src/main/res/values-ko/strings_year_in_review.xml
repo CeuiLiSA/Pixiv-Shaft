@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">연간 결산</string>
+    <string name="year_review_banner_subtitle">올해 열람한 작품과 북마크, 다운로드를 돌아보세요</string>
+    <string name="year_review_hero">%1$d년 연간 결산</string>
+    <string name="year_review_as_of">%1$s까지 집계</string>
+    <string name="year_review_sign_in">로그인하여 연간 결산 보기</string>
+    <string name="year_review_auth_error">PixShaft 세션을 가져올 수 없습니다. 다시 시도해 주세요.</string>
+    <string name="year_review_try_later">연간 결산을 일시적으로 볼 수 없습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="year_review_error">연간 결산을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.</string>
+    <string name="year_review_browsing">열람 기록</string>
+    <string name="year_review_actions">나의 작품 활동</string>
+    <string name="year_review_history_records">저장된 열람 기록</string>
+    <string name="year_review_active_days">열람한 날</string>
+    <string name="year_review_longest_streak">최장 연속 열람 일수</string>
+    <string name="year_review_empty_browsing">이 기간에 클라우드 열람 기록이 없습니다.</string>
+    <string name="year_review_bookmarks">북마크 추가</string>
+    <string name="year_review_downloads">다운로드</string>
+    <string name="year_review_follows">팔로우</string>
+    <string name="year_review_unbookmarks">북마크 삭제</string>
+    <string name="year_review_unfollows">팔로우 취소</string>
+    <string name="year_review_latest_view">최근 열람</string>
+    <string name="year_review_revisited">여러 번 본 작품</string>
+    <string name="year_review_first_bookmark">처음 기록된 북마크</string>
+    <string name="year_review_latest_bookmark">최근 기록된 북마크</string>
+    <string name="year_review_item_fallback">ID %1$s</string>
+    <string name="year_review_retained_views">%1$s · 총 %2$s회 열람</string>
+    <string name="year_review_overlap">열람과 활동</string>
+    <string name="year_review_browsed_bookmarked">열람하고 북마크한 작품</string>
+    <string name="year_review_browsed_downloaded">열람하고 다운로드한 작품</string>
+    <string name="year_review_browsed_followed">프로필을 열람하고 팔로우한 작가</string>
+    <string name="year_review_browsing_favorites">열람 표본의 작가와 태그</string>
+    <string name="year_review_bookmark_favorites">북마크 표본의 작가와 태그</string>
+    <string name="year_review_monthly">월별 열람 및 북마크</string>
+    <string name="year_review_month_detail">%1$s · 열람 기록 %2$s · 북마크 %3$s</string>
+    <string name="year_review_counted_since">%1$s부터 집계합니다.</string>
+    <string name="year_review_truncated">기록이 많아 %1$s부터의 최근 기록을 집계합니다.</string>
+    <string name="year_review_source_disabled">열람 기록 클라우드 동기화가 꺼져 있습니다.</string>
+    <string name="year_review_source_pending">열람 기록을 동기화하고 있습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="year_review_source_not_linked">아직 이 계정에 연결할 수 있는 기기 활동이 없습니다.</string>
+    <string name="year_review_source_no_coverage">이 기간의 기기 활동 기록이 없습니다.</string>
+    <string name="year_review_source_unavailable">이 데이터는 일시적으로 불러올 수 없습니다.</string>
+</resources>

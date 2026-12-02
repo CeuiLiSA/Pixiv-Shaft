@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">Year in review</string>
+    <string name="year_review_banner_subtitle">Revisit what you browsed, bookmarked and downloaded</string>
+    <string name="year_review_hero">Your %1$d in review</string>
+    <string name="year_review_as_of">Through %1$s</string>
+    <string name="year_review_sign_in">Sign in to see your year in review</string>
+    <string name="year_review_auth_error">Your PixShaft session is temporarily unavailable. Try again.</string>
+    <string name="year_review_try_later">Your year in review is temporarily unavailable. Try again in a moment.</string>
+    <string name="year_review_error">Couldn’t load your year in review. Check your connection and try again.</string>
+    <string name="year_review_browsing">Browsing history</string>
+    <string name="year_review_actions">Your activity</string>
+    <string name="year_review_history_records">Saved browsing records</string>
+    <string name="year_review_active_days">Days with browsing activity</string>
+    <string name="year_review_longest_streak">Longest browsing streak in days</string>
+    <string name="year_review_empty_browsing">There are no cloud browsing records for this period.</string>
+    <string name="year_review_bookmarks">Bookmarks added</string>
+    <string name="year_review_downloads">Downloads</string>
+    <string name="year_review_follows">Follows</string>
+    <string name="year_review_unbookmarks">Bookmarks removed</string>
+    <string name="year_review_unfollows">Unfollows</string>
+    <string name="year_review_latest_view">Most recent view</string>
+    <string name="year_review_revisited">Revisited</string>
+    <string name="year_review_first_bookmark">Earliest recorded bookmark</string>
+    <string name="year_review_latest_bookmark">Latest recorded bookmark</string>
+    <string name="year_review_item_fallback">ID %1$s</string>
+    <string name="year_review_retained_views">%1$s · %2$s total views</string>
+    <string name="year_review_overlap">Browsing and activity</string>
+    <string name="year_review_browsed_bookmarked">Works viewed and bookmarked</string>
+    <string name="year_review_browsed_downloaded">Works viewed and downloaded</string>
+    <string name="year_review_browsed_followed">Artists followed whose profiles you viewed</string>
+    <string name="year_review_browsing_favorites">Artists and tags from sampled browsing</string>
+    <string name="year_review_bookmark_favorites">Artists and tags from sampled bookmarks</string>
+    <string name="year_review_monthly">Browsing and bookmarks by month</string>
+    <string name="year_review_month_detail">%1$s · Browsing records %2$s · Bookmarks %3$s</string>
+    <string name="year_review_counted_since">Coverage starts on %1$s.</string>
+    <string name="year_review_truncated">This report includes the most recent records, starting on %1$s.</string>
+    <string name="year_review_source_disabled">Browsing history cloud sync is off.</string>
+    <string name="year_review_source_pending">Browsing history is still syncing. Try again in a moment.</string>
+    <string name="year_review_source_not_linked">No device activity can be attributed to this account yet.</string>
+    <string name="year_review_source_no_coverage">Device activity is unavailable for this period.</string>
+    <string name="year_review_source_unavailable">This data is temporarily unavailable.</string>
+</resources>

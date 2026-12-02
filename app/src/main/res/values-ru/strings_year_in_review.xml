@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">Итоги года</string>
+    <string name="year_review_banner_subtitle">Вспомните просмотры, закладки и загрузки за год</string>
+    <string name="year_review_hero">Ваши итоги %1$d года</string>
+    <string name="year_review_as_of">Данные по %1$s</string>
+    <string name="year_review_sign_in">Войдите, чтобы посмотреть итоги года</string>
+    <string name="year_review_auth_error">Не удалось получить сеанс PixShaft. Попробуйте ещё раз.</string>
+    <string name="year_review_try_later">Итоги года временно недоступны. Попробуйте чуть позже.</string>
+    <string name="year_review_error">Не удалось загрузить итоги года. Проверьте подключение и повторите попытку.</string>
+    <string name="year_review_browsing">История просмотров</string>
+    <string name="year_review_actions">Ваши действия</string>
+    <string name="year_review_history_records">Сохранённые записи о просмотрах</string>
+    <string name="year_review_active_days">Дней с просмотрами</string>
+    <string name="year_review_longest_streak">Больше всего дней с просмотрами подряд</string>
+    <string name="year_review_empty_browsing">За этот период в облачной истории нет записей.</string>
+    <string name="year_review_bookmarks">Добавление закладок</string>
+    <string name="year_review_downloads">Загрузки</string>
+    <string name="year_review_follows">Подписки</string>
+    <string name="year_review_unbookmarks">Удаление закладок</string>
+    <string name="year_review_unfollows">Отписки</string>
+    <string name="year_review_latest_view">Последний просмотр</string>
+    <string name="year_review_revisited">Повторные просмотры</string>
+    <string name="year_review_first_bookmark">Первая записанная закладка</string>
+    <string name="year_review_latest_bookmark">Последняя записанная закладка</string>
+    <string name="year_review_item_fallback">ID %1$s</string>
+    <string name="year_review_retained_views">%1$s · всего просмотров: %2$s</string>
+    <string name="year_review_overlap">Просмотры и действия</string>
+    <string name="year_review_browsed_bookmarked">Просмотренные работы в закладках</string>
+    <string name="year_review_browsed_downloaded">Просмотренные и скачанные работы</string>
+    <string name="year_review_browsed_followed">Подписки на авторов, чьи профили вы смотрели</string>
+    <string name="year_review_browsing_favorites">Авторы и теги из выборки просмотров</string>
+    <string name="year_review_bookmark_favorites">Авторы и теги из выборки закладок</string>
+    <string name="year_review_monthly">Просмотры и закладки по месяцам</string>
+    <string name="year_review_month_detail">%1$s · Записи о просмотрах: %2$s · Закладки: %3$s</string>
+    <string name="year_review_counted_since">Учтены данные начиная с %1$s.</string>
+    <string name="year_review_truncated">Из-за большого объёма учтены только записи начиная с %1$s.</string>
+    <string name="year_review_source_disabled">Облачная синхронизация истории просмотров выключена.</string>
+    <string name="year_review_source_pending">История просмотров синхронизируется. Попробуйте чуть позже.</string>
+    <string name="year_review_source_not_linked">Пока нет действий на устройствах, которые можно связать с этим аккаунтом.</string>
+    <string name="year_review_source_no_coverage">За этот период нет данных о действиях на устройствах.</string>
+    <string name="year_review_source_unavailable">Эти данные временно недоступны.</string>
+</resources>

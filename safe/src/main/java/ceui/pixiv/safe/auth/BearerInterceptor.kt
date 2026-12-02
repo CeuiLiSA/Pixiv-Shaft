@@ -8,6 +8,7 @@ internal object AuthRoutes {
         path.contains("/v1/account/") ||
             path.startsWith("/v1/media/") ||
             path.startsWith("/v1/plaza/") ||
+            path == "/v1/year-in-review" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             // 推介计划**只**收 Bearer，没有旧 HMAC 的退路：那把密钥打在 APK 里，谁都能
             // 替任何 uid 说话，而这条路的尽头是真的发出去几天 PRO。拿不到 token 时请求
@@ -30,7 +31,8 @@ class BearerInterceptor(private val sessions: SessionProvider) : Interceptor {
             return chain.proceed(request)
         }
 
-        val token = sessions.accessTokenOrBootstrap()
+        val requestSessions = request.tag(SessionProvider::class.java) ?: sessions
+        val token = requestSessions.accessTokenOrBootstrap()
         val authenticated =
             if (token.isNullOrBlank()) {
                 AuthLog.warning("bearer unavailable; continuing migration fallback path=$path")

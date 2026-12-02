@@ -4,6 +4,7 @@ import ceui.loxia.Tag
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.safe.auth.SessionProvider
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,9 @@ interface PixshaftApi {
     /** Always HTTP 426; exercises the real upgrade prompt without gating a live feature. */
     @GET("v1/probe/upgrade-required")
     suspend fun probeUpgradeRequired(): Response<Unit>
+
+    @GET("v1/year-in-review")
+    suspend fun yearInReview(@retrofit2.http.Tag account: SessionProvider): Response<YearInReviewReport>
 
     @POST("v1/history/{uid}")
     suspend fun reportHistory(

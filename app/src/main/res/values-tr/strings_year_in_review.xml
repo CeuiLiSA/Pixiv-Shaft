@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">Yıl özeti</string>
+    <string name="year_review_banner_subtitle">Bu yılki görüntülemelerini, yer işaretlerini ve indirmelerini hatırla</string>
+    <string name="year_review_hero">%1$d yılı özetin</string>
+    <string name="year_review_as_of">%1$s tarihine kadar</string>
+    <string name="year_review_sign_in">Yıl özetini görmek için oturum aç</string>
+    <string name="year_review_auth_error">PixShaft oturumu alınamadı. Tekrar dene.</string>
+    <string name="year_review_try_later">Yıl özeti geçici olarak kullanılamıyor. Biraz sonra tekrar dene.</string>
+    <string name="year_review_error">Yıl özeti yüklenemedi. Bağlantını kontrol edip tekrar dene.</string>
+    <string name="year_review_browsing">Görüntüleme geçmişi</string>
+    <string name="year_review_actions">Eser etkinliklerin</string>
+    <string name="year_review_history_records">Saklanan görüntüleme kayıtları</string>
+    <string name="year_review_active_days">Görüntüleme yapılan günler</string>
+    <string name="year_review_longest_streak">Arka arkaya en çok görüntüleme yapılan gün sayısı</string>
+    <string name="year_review_empty_browsing">Bu dönem için bulutta görüntüleme kaydı yok.</string>
+    <string name="year_review_bookmarks">Eklenen yer işaretleri</string>
+    <string name="year_review_downloads">İndirmeler</string>
+    <string name="year_review_follows">Takipler</string>
+    <string name="year_review_unbookmarks">Kaldırılan yer işaretleri</string>
+    <string name="year_review_unfollows">Takipten çıkmalar</string>
+    <string name="year_review_latest_view">En son görüntüleme</string>
+    <string name="year_review_revisited">Tekrar görüntülenenler</string>
+    <string name="year_review_first_bookmark">Kayda geçen ilk yer işareti</string>
+    <string name="year_review_latest_bookmark">Kayda geçen son yer işareti</string>
+    <string name="year_review_item_fallback">Kimlik %1$s</string>
+    <string name="year_review_retained_views">%1$s · toplam %2$s görüntüleme</string>
+    <string name="year_review_overlap">Görüntüleme ve etkinlik</string>
+    <string name="year_review_browsed_bookmarked">Görüntülenen ve yer işaretine eklenen eserler</string>
+    <string name="year_review_browsed_downloaded">Görüntülenen ve indirilen eserler</string>
+    <string name="year_review_browsed_followed">Profili görüntülenen ve takip edilen sanatçılar</string>
+    <string name="year_review_browsing_favorites">Görüntüleme örneklerindeki sanatçılar ve etiketler</string>
+    <string name="year_review_bookmark_favorites">Yer işareti örneklerindeki sanatçılar ve etiketler</string>
+    <string name="year_review_monthly">Aylık görüntülemeler ve yer işaretleri</string>
+    <string name="year_review_month_detail">%1$s · Görüntüleme kaydı %2$s · Yer işareti %3$s</string>
+    <string name="year_review_counted_since">Kapsam %1$s tarihinde başlıyor.</string>
+    <string name="year_review_truncated">Kayıtlar çok olduğu için %1$s tarihinden sonraki yakın dönem kayıtları kullanılıyor.</string>
+    <string name="year_review_source_disabled">Görüntüleme geçmişinin bulut eşitlemesi kapalı.</string>
+    <string name="year_review_source_pending">Görüntüleme geçmişi eşitleniyor. Biraz sonra tekrar dene.</string>
+    <string name="year_review_source_not_linked">Bu hesapla ilişkilendirilebilen cihaz etkinliği henüz yok.</string>
+    <string name="year_review_source_no_coverage">Bu dönem için cihaz etkinliği kaydı yok.</string>
+    <string name="year_review_source_unavailable">Bu veriler geçici olarak kullanılamıyor.</string>
+</resources>

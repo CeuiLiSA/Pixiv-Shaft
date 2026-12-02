@@ -21,6 +21,7 @@ import ceui.pixiv.api.ComicApi
 import ceui.pixiv.api.FanboxApi
 import ceui.pixiv.api.MoonAPI
 import ceui.pixiv.api.PixivWebApi
+import ceui.pixiv.auth.AuthSessionManager
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.chat.data.ChatDatabase
 import ceui.pixiv.chat.data.ChatMessageDao
@@ -139,6 +140,9 @@ object ServicesModule {
 
     @Provides
     fun sessionManager(): SessionManager = SessionManager
+
+    @Provides
+    fun authSessionManager(): AuthSessionManager = AuthSessionManager
 
     @Provides
     fun objectPool(): ObjectPool = ObjectPool

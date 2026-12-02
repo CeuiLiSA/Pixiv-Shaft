@@ -26,6 +26,7 @@ enum class TemplateRoute(@JvmField val key: String) {
     WATCH_LATER("稍后再看"),
     WEB_LINK("网页链接"),
     REFERRAL_PLAN("App推介计划"),
+    YEAR_IN_REVIEW("YearInReview"),
     NANA7MI_USAGE("借号用量"),
     SETTINGS("设置"),
     SETTINGS_CATEGORY("设置分类"),

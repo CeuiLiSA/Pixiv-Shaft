@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">年間まとめ</string>
+    <string name="year_review_banner_subtitle">今年の閲覧、ブックマーク、ダウンロードを振り返る</string>
+    <string name="year_review_hero">%1$d年のまとめ</string>
+    <string name="year_review_as_of">%1$sまでの集計</string>
+    <string name="year_review_sign_in">ログインして年間まとめを見る</string>
+    <string name="year_review_auth_error">PixShaftのセッションを取得できませんでした。もう一度お試しください。</string>
+    <string name="year_review_try_later">年間まとめを表示できません。しばらくしてからもう一度お試しください。</string>
+    <string name="year_review_error">年間まとめを読み込めませんでした。接続を確認してもう一度お試しください。</string>
+    <string name="year_review_browsing">閲覧の記録</string>
+    <string name="year_review_actions">作品へのアクション</string>
+    <string name="year_review_history_records">保存された閲覧記録</string>
+    <string name="year_review_active_days">閲覧した日数</string>
+    <string name="year_review_longest_streak">最長連続閲覧日数</string>
+    <string name="year_review_empty_browsing">この期間のクラウド閲覧記録はありません。</string>
+    <string name="year_review_bookmarks">ブックマークした回数</string>
+    <string name="year_review_downloads">ダウンロード回数</string>
+    <string name="year_review_follows">フォローした回数</string>
+    <string name="year_review_unbookmarks">ブックマークを解除した回数</string>
+    <string name="year_review_unfollows">フォローを解除した回数</string>
+    <string name="year_review_latest_view">最近の閲覧</string>
+    <string name="year_review_revisited">繰り返し閲覧した作品</string>
+    <string name="year_review_first_bookmark">最初に記録されたブックマーク</string>
+    <string name="year_review_latest_bookmark">最後に記録されたブックマーク</string>
+    <string name="year_review_item_fallback">ID %1$s</string>
+    <string name="year_review_retained_views">%1$s · 累計%2$s回閲覧</string>
+    <string name="year_review_overlap">閲覧とアクション</string>
+    <string name="year_review_browsed_bookmarked">閲覧とブックマークをした作品</string>
+    <string name="year_review_browsed_downloaded">閲覧とダウンロードをした作品</string>
+    <string name="year_review_browsed_followed">プロフィールを閲覧し、フォローした作者</string>
+    <string name="year_review_browsing_favorites">閲覧記録から抽出した作者とタグ</string>
+    <string name="year_review_bookmark_favorites">ブックマークから抽出した作者とタグ</string>
+    <string name="year_review_monthly">月別の閲覧とブックマーク</string>
+    <string name="year_review_month_detail">%1$s · 閲覧記録 %2$s · ブックマーク %3$s</string>
+    <string name="year_review_counted_since">%1$sからの記録を集計しています。</string>
+    <string name="year_review_truncated">記録が多いため、%1$s以降の新しい記録を集計しています。</string>
+    <string name="year_review_source_disabled">閲覧履歴のクラウド同期はオフです。</string>
+    <string name="year_review_source_pending">閲覧履歴を同期しています。しばらくしてからもう一度お試しください。</string>
+    <string name="year_review_source_not_linked">このアカウントに紐づけられる端末の記録がまだありません。</string>
+    <string name="year_review_source_no_coverage">この期間の端末のアクション記録はありません。</string>
+    <string name="year_review_source_unavailable">このデータは現在読み込めません。</string>
+</resources>

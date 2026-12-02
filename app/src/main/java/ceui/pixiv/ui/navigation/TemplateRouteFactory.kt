@@ -160,6 +160,7 @@ object TemplateRouteFactory {
                 ceui.pixiv.ui.referral.ReferralPlanFragment.newInstance(
                     intent.getStringExtra(ceui.pixiv.ui.referral.ReferralPlanFragment.ARG_CODE),
                 )
+            TemplateRoute.YEAR_IN_REVIEW -> ceui.pixiv.ui.yearreview.YearInReviewFragment()
             TemplateRoute.LOGIN -> FragmentLogin()
             TemplateRoute.RELATED_ILLUSTS ->
                 RelatedIllustFeedFragment.newInstance(

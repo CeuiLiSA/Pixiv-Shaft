@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">Kilasan tahun</string>
+    <string name="year_review_banner_subtitle">Lihat lagi karya yang kamu lihat, tandai, dan unduh tahun ini</string>
+    <string name="year_review_hero">Kilasan tahun %1$d</string>
+    <string name="year_review_as_of">Data hingga %1$s</string>
+    <string name="year_review_sign_in">Masuk untuk melihat kilasan tahunmu</string>
+    <string name="year_review_auth_error">Sesi PixShaft tidak tersedia untuk sementara. Coba lagi.</string>
+    <string name="year_review_try_later">Kilasan tahun tidak tersedia untuk sementara. Coba lagi nanti.</string>
+    <string name="year_review_error">Kilasan tahun tidak dapat dimuat. Periksa koneksi dan coba lagi.</string>
+    <string name="year_review_browsing">Riwayat penelusuran</string>
+    <string name="year_review_actions">Aktivitasmu pada karya</string>
+    <string name="year_review_history_records">Catatan penelusuran tersimpan</string>
+    <string name="year_review_active_days">Hari dengan aktivitas penelusuran</string>
+    <string name="year_review_longest_streak">Rangkaian hari penelusuran terpanjang</string>
+    <string name="year_review_empty_browsing">Tidak ada catatan penelusuran di cloud untuk periode ini.</string>
+    <string name="year_review_bookmarks">Penanda ditambahkan</string>
+    <string name="year_review_downloads">Unduhan</string>
+    <string name="year_review_follows">Diikuti</string>
+    <string name="year_review_unbookmarks">Penanda dihapus</string>
+    <string name="year_review_unfollows">Batal mengikuti</string>
+    <string name="year_review_latest_view">Terakhir dilihat</string>
+    <string name="year_review_revisited">Dilihat berulang kali</string>
+    <string name="year_review_first_bookmark">Penanda pertama yang tercatat</string>
+    <string name="year_review_latest_bookmark">Penanda terakhir yang tercatat</string>
+    <string name="year_review_item_fallback">ID %1$s</string>
+    <string name="year_review_retained_views">%1$s · total %2$s kali dilihat</string>
+    <string name="year_review_overlap">Penelusuran dan aktivitas</string>
+    <string name="year_review_browsed_bookmarked">Karya yang dilihat dan ditandai</string>
+    <string name="year_review_browsed_downloaded">Karya yang dilihat dan diunduh</string>
+    <string name="year_review_browsed_followed">Kreator yang profilnya dilihat dan diikuti</string>
+    <string name="year_review_browsing_favorites">Kreator dan tag dari sampel penelusuran</string>
+    <string name="year_review_bookmark_favorites">Kreator dan tag dari sampel penanda</string>
+    <string name="year_review_monthly">Penelusuran dan penanda per bulan</string>
+    <string name="year_review_month_detail">%1$s · Catatan penelusuran %2$s · Penanda %3$s</string>
+    <string name="year_review_counted_since">Data dihitung mulai %1$s.</string>
+    <string name="year_review_truncated">Karena jumlah catatan banyak, laporan ini memakai catatan terbaru sejak %1$s.</string>
+    <string name="year_review_source_disabled">Sinkronisasi cloud untuk riwayat penelusuran dimatikan.</string>
+    <string name="year_review_source_pending">Riwayat penelusuran sedang disinkronkan. Coba lagi nanti.</string>
+    <string name="year_review_source_not_linked">Belum ada aktivitas perangkat yang dapat dikaitkan dengan akun ini.</string>
+    <string name="year_review_source_no_coverage">Tidak ada catatan aktivitas perangkat untuk periode ini.</string>
+    <string name="year_review_source_unavailable">Data ini tidak tersedia untuk sementara.</string>
+</resources>

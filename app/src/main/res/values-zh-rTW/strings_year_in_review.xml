@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="year_review_title">年度總結</string>
+    <string name="year_review_banner_subtitle">回顧這一年的瀏覽、收藏與下載</string>
+    <string name="year_review_hero">%1$d 年度總結</string>
+    <string name="year_review_as_of">統計截至 %1$s</string>
+    <string name="year_review_sign_in">登入後查看你的年度總結</string>
+    <string name="year_review_auth_error">暫時無法取得 PixShaft 工作階段，請重試。</string>
+    <string name="year_review_try_later">年度總結暫時無法載入，請稍後重試。</string>
+    <string name="year_review_error">無法載入年度總結，請檢查網路後重試。</string>
+    <string name="year_review_browsing">瀏覽足跡</string>
+    <string name="year_review_actions">我的作品互動</string>
+    <string name="year_review_history_records">保留的瀏覽紀錄</string>
+    <string name="year_review_active_days">有瀏覽紀錄的天數</string>
+    <string name="year_review_longest_streak">最長連續瀏覽天數</string>
+    <string name="year_review_empty_browsing">這段期間沒有雲端瀏覽紀錄。</string>
+    <string name="year_review_bookmarks">收藏次數</string>
+    <string name="year_review_downloads">下載次數</string>
+    <string name="year_review_follows">追蹤次數</string>
+    <string name="year_review_unbookmarks">取消收藏次數</string>
+    <string name="year_review_unfollows">取消追蹤次數</string>
+    <string name="year_review_latest_view">最近瀏覽</string>
+    <string name="year_review_revisited">重複瀏覽</string>
+    <string name="year_review_first_bookmark">最早記錄的收藏</string>
+    <string name="year_review_latest_bookmark">最近記錄的收藏</string>
+    <string name="year_review_item_fallback">編號 %1$s</string>
+    <string name="year_review_retained_views">%1$s · 累計瀏覽 %2$s 次</string>
+    <string name="year_review_overlap">瀏覽與互動</string>
+    <string name="year_review_browsed_bookmarked">瀏覽過且收藏過的作品</string>
+    <string name="year_review_browsed_downloaded">瀏覽過且下載過的作品</string>
+    <string name="year_review_browsed_followed">瀏覽過主頁且追蹤過的繪師</string>
+    <string name="year_review_browsing_favorites">瀏覽樣本中的繪師與標籤</string>
+    <string name="year_review_bookmark_favorites">收藏樣本中的繪師與標籤</string>
+    <string name="year_review_monthly">每月瀏覽與收藏</string>
+    <string name="year_review_month_detail">%1$s · 瀏覽紀錄 %2$s · 收藏 %3$s</string>
+    <string name="year_review_counted_since">統計範圍從 %1$s 開始。</string>
+    <string name="year_review_truncated">紀錄較多，本次採計從 %1$s 起的近期紀錄。</string>
+    <string name="year_review_source_disabled">瀏覽紀錄雲端同步已關閉。</string>
+    <string name="year_review_source_pending">瀏覽紀錄正在同步，請稍後重試。</string>
+    <string name="year_review_source_not_linked">這個帳號目前沒有可歸屬的裝置互動紀錄。</string>
+    <string name="year_review_source_no_coverage">目前沒有涵蓋這段期間的裝置互動紀錄。</string>
+    <string name="year_review_source_unavailable">這部分資料暫時無法載入。</string>
+</resources>

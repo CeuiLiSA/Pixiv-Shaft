@@ -101,6 +101,39 @@ internal constructor(
         }
     }
 
+    /** Restricts both the initial request and any 401 replay to the account that opened the page. */
+    internal fun forAccount(uid: Long): SessionProvider = object : SessionProvider {
+        private var requestToken: String? = null
+
+        override fun currentAccessToken(): String? = tokenForAccount(uid) {
+            this@BackendSessionManager.currentAccessToken()
+        }
+
+        override fun accessTokenOrBootstrap(): String? = tokenForAccount(uid) {
+            this@BackendSessionManager.accessTokenOrBootstrap()
+        }.also { requestToken = it }
+
+        override fun refreshAfter401(staleAccessToken: String): String? = tokenForAccount(uid) {
+            this@BackendSessionManager.refreshAfter401(staleAccessToken)
+        }.also { requestToken = it }
+
+        override fun clearCurrentSession() {
+            synchronized(loadLock) {
+                val session = currentSession()
+                if (SessionManager.loggedInUid == uid && session?.uid == uid && session.accessToken == requestToken) {
+                    this@BackendSessionManager.clearCurrentSession()
+                }
+            }
+        }
+    }
+
+    private inline fun tokenForAccount(uid: Long, getToken: () -> String?): String? {
+        if (SessionManager.loggedInUid != uid) return null
+        val token = getToken() ?: return null
+        val session = currentSession()
+        return token.takeIf { session?.uid == uid && session.accessToken == it }
+    }
+
     /** Clears immediately, then revokes the server-side refresh family best-effort. */
     fun logoutCurrentSession() {
         val session =

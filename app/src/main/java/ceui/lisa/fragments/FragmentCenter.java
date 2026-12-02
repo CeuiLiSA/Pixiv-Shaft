@@ -10,6 +10,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.ViewModelProvider;
@@ -106,6 +107,8 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             }
         });
         baseBind.searchBar.setOnClickListener(v -> openFragment(TemplateRoute.SEARCH));
+        ViewCompat.setScreenReaderFocusable(baseBind.yearInReviewBanner, true);
+        baseBind.yearInReviewBanner.setOnClickListener(v -> openFragment(TemplateRoute.YEAR_IN_REVIEW));
         DrawerAvatarHelper.bindImageView(baseBind.drawerButton, getViewLifecycleOwner());
         // 宽窗口下侧边导航栏自带菜单入口，标题行不再放抽屉按钮（#1087）
         HomeShellHost.observe(
@@ -199,6 +202,10 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         // 更多分类 / Shaft 榜单 chip 提升存在感:主题色 tint 胶囊 + accent 文字 + 前导图标,跟随主题色、日夜双模,
         // 从原来"淡灰几乎隐形"变成清晰可点(pillSecondary=20% 主题色底 + 30% 描边,不刺眼)。
         V3Palette palette = V3Palette.from(mContext);
+        baseBind.yearInReviewBanner.setBackground(palette.seriesStripBg(DensityUtil.dp2px(22f)));
+        baseBind.yearInReviewIconWrap.setBackground(palette.pillPrimary(DensityUtil.dp2px(15f)));
+        baseBind.yearInReviewIcon.setImageTintList(ColorStateList.valueOf(palette.getOnPrimary()));
+        baseBind.yearInReviewChevron.setImageTintList(ColorStateList.valueOf(palette.getTextAccent()));
         baseBind.topicUpdatesMore.setTextColor(palette.getTextAccent());
         TextViewCompat.setCompoundDrawableTintList(
                 baseBind.topicUpdatesMore,
