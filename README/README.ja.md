@@ -40,15 +40,18 @@
 
 ## 3.スクリーンショット
 
-
-|イラスト表示ページ|おすすめの小説|コメント欄|
-|:---:|:---:|:---:|
-|![](https://github.com/CeuiLiSA/Pixiv-Shaft/blob/master/snap/ja/illust.jpg)|![](https://github.com/CeuiLiSA/Pixiv-Shaft/blob/master/snap/QQ20200106-1.jpg)|![](https://github.com/CeuiLiSA/Pixiv-Shaft/blob/master/snap/ja/comment.jpg)
-
-
-|新着作品のタブ|イラスト表示ページ|人気のタグ|
-|:---:|:---:|:---:|
-|![](https://github.com/CeuiLiSA/Pixiv-Shaft/blob/master/snap/QQ20200106-3.jpg)|![](https://github.com/CeuiLiSA/Pixiv-Shaft/blob/master/snap/QQ20200106-4.jpg)|![](https://github.com/CeuiLiSA/Pixiv-Shaft/blob/master/snap/ja/hotTag.jpg)
+<table>
+<tr>
+<td align="center" width="33%"><img src="../snap/pixshaft/frames/home.webp" width="260" alt="ホーム"><br><b>ホーム</b></td>
+<td align="center" width="33%"><img src="../snap/pixshaft/frames/detail.webp" width="260" alt="イラスト詳細"><br><b>イラスト詳細</b></td>
+<td align="center" width="33%"><img src="../snap/pixshaft/frames/filters.webp" width="260" alt="検索フィルター"><br><b>検索フィルター</b></td>
+</tr>
+<tr>
+<td align="center"><img src="../snap/pixshaft/frames/profile.webp" width="260" alt="ユーザープロフィール"><br><b>ユーザープロフィール</b></td>
+<td align="center"><img src="../snap/pixshaft/frames/tags.webp" width="260" alt="人気のタグ"><br><b>人気のタグ</b></td>
+<td align="center"><img src="../snap/pixshaft/frames/novel.webp" width="260" alt="小説リーダー"><br><b>小説リーダー</b></td>
+</tr>
+</table>
 
 ## 4. Google Playからダウンロード
 
