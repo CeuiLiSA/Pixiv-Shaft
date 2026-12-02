@@ -68,7 +68,11 @@ internal class CronetEdgeRouter(
     }
 
     interface DohIpProvider {
-        fun fetchCandidateIps(timeoutMs: Long): List<String>
+        /** 零耗时读取已缓存的 DoH 公网 IPv4（不发网络请求）。 */
+        fun getCachedCandidateIps(): List<String> = emptyList()
+
+        /** 兜底实时拉取 DoH 候选 IP（仅在首轮内置 + 缓存候选全挂时触发）。 */
+        fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean = { false }): List<String>
     }
 
     interface PreferredIpStore {
@@ -245,17 +249,17 @@ internal class CronetEdgeRouter(
             if (current != null && current.tryAcquire()) {
                 return current
             }
-            val created = synchronized(lock) {
+            val acquired = synchronized(lock) {
                 if (engineUnavailable) return null
                 val existing = activeEngine
                 if (existing != null && existing.tryAcquire()) {
                     return existing
                 }
-                createAndInstallEngineLocked(activeEdgeIp)
+                val created = createAndInstallEngineLocked(activeEdgeIp) ?: return null
+                if (created.tryAcquire()) created else null
             }
-            if (created == null) return null
-            if (created.tryAcquire()) {
-                return created
+            if (acquired != null) {
+                return acquired
             }
         }
     }
@@ -467,15 +471,38 @@ internal class CronetEdgeRouter(
         cancelCheck: () -> Boolean,
     ): ProbeOutcome {
         val outcome = try {
-            val candidates = collectCandidates(failedIp)
-            val attempts = runParallelProbe(candidates, cancelCheck)
-            val best = pickBestAttempt(attempts)
+            // 第一轮仅使用 0ms 可得的 DoH 缓存 + 内置跨网段 Anycast 候选并发探活，
+            // 避免在 DoH 端点被阻断的网络下无谓等待 2s DoH 超时才开始探活。
+            val initialCandidates = collectInitialCandidates(failedIp)
+            val allAttempts = mutableListOf<ProbeAttempt>()
+            allAttempts.addAll(runParallelProbe(initialCandidates, cancelCheck))
+            var best = pickBestAttempt(allAttempts)
+
+            // 仅当首轮候选全部不可达且启用安全 DNS、未取消时，再实时查一次 DoH 补探新 IP。
+            if (best == null && !engineUnavailable && !cancelCheck() && dohEnabledProvider()) {
+                val liveDohIps = runCatching {
+                    dohIpProvider.fetchCandidateIps(DOH_QUERY_TIMEOUT_MS, cancelCheck)
+                }.getOrDefault(emptyList())
+                val triedSet = initialCandidates.toHashSet()
+                val extraCandidates = buildCandidateList(
+                    dohIps = liveDohIps.filterNot { it in triedSet },
+                    defaultIps = emptyList(),
+                    deprioritizedIp = failedIp,
+                )
+                if (extraCandidates.isNotEmpty() && !cancelCheck()) {
+                    allAttempts.addAll(runParallelProbe(extraCandidates, cancelCheck))
+                    best = pickBestAttempt(allAttempts)
+                }
+            }
+
+            val attempts = allAttempts.toList()
             val now = clockMs()
             if (best != null) {
                 val switched: Boolean
+                val installed: Boolean
                 synchronized(lock) {
                     val targetChanged = best.ip != activeEdgeIp
-                    val installed = if (targetChanged) {
+                    installed = if (targetChanged) {
                         switchActiveEngineLocked(best.ip, persist = true)
                     } else {
                         if (isValidPublicIpv4(best.ip)) {
@@ -491,25 +518,27 @@ internal class CronetEdgeRouter(
                     }
                 }
                 Timber.tag(TAG).i(
-                    "Edge probe finished: %s -> %s (switched=%s, HTTP %s, proto=%s, %dms)",
+                    "Edge probe finished: %s -> %s (switched=%s, installed=%s, HTTP %s, proto=%s, %dms)",
                     failedIp,
                     best.ip,
                     switched,
+                    installed,
                     best.httpCode,
                     best.protocol,
                     best.elapsedMs,
                 )
                 ProbeOutcome(
                     previousIp = failedIp,
-                    selectedIp = best.ip,
+                    selectedIp = if (installed) best.ip else null,
                     switched = switched,
-                    selectedAttempt = best,
+                    selectedAttempt = if (installed) best else null,
                     attempts = attempts,
+                    engineUnavailable = engineUnavailable,
                 )
             } else {
                 synchronized(lock) {
                     consecutiveFailures = 0
-                    if (!force) {
+                    if (!force && !cancelCheck()) {
                         lastAllFailedAtMs = now
                     }
                 }
@@ -544,15 +573,14 @@ internal class CronetEdgeRouter(
         return outcome
     }
 
-    internal fun collectCandidates(deprioritizedIp: String?): List<String> {
-        val dohIps = if (dohEnabledProvider()) {
-            runCatching { dohIpProvider.fetchCandidateIps(DOH_QUERY_TIMEOUT_MS) }
-                .getOrDefault(emptyList())
+    internal fun collectInitialCandidates(deprioritizedIp: String?): List<String> {
+        val cachedDohIps = if (dohEnabledProvider()) {
+            runCatching { dohIpProvider.getCachedCandidateIps() }.getOrDefault(emptyList())
         } else {
             emptyList()
         }
         return buildCandidateList(
-            dohIps = dohIps,
+            dohIps = cachedDohIps,
             defaultIps = defaultCandidates,
             deprioritizedIp = deprioritizedIp,
         )
@@ -833,6 +861,19 @@ internal class CronetEdgeRouter(
                 .minWithOrNull(compareBy<ProbeAttempt> { it.tier ?: Int.MAX_VALUE }.thenBy { it.elapsedMs })
         }
 
+        /** 轻量读取上次持久化的优选边缘 IP（不初始化 CronetEngine，不加载原生库）。 */
+        @JvmStatic
+        fun peekPreferredEdgeIp(): String {
+            val persisted = runCatching {
+                MMKV.defaultMMKV()?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
+            }.getOrNull()
+            return if (persisted != null && isValidPublicIpv4(persisted)) {
+                persisted
+            } else {
+                CronetInterceptor.CF_IP_PRIMARY
+            }
+        }
+
         @JvmStatic
         fun createDefault(context: Context): CronetEdgeRouter {
             val appContext = context.applicationContext ?: context
@@ -896,6 +937,9 @@ internal class CronetEdgeRouter(
             cancelSignal: AtomicBoolean,
         ): ProbeAttempt {
             val startMs = SystemClock.elapsedRealtime()
+            if (cancelSignal.get()) {
+                return ProbeAttempt(edgeIp, null, null, 1L, "cancelled")
+            }
             val probeEngine = org.chromium.net.ExperimentalCronetEngine.Builder(context)
                 .enableQuic(true)
                 .enableHttp2(true)
@@ -916,88 +960,102 @@ internal class CronetEdgeRouter(
                 }
             }
 
-            val request = probeEngine.newUrlRequestBuilder(
-                PROBE_URL,
-                object : UrlRequest.Callback() {
-                    override fun onRedirectReceived(
-                        req: UrlRequest,
-                        info: UrlResponseInfo,
-                        newLocationUrl: String,
-                    ) {
-                        responseInfoRef.compareAndSet(null, info)
-                        req.cancel()
-                    }
-
-                    override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
-                        responseInfoRef.compareAndSet(null, info)
-                        // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
-                        req.cancel()
-                    }
-
-                    override fun onReadCompleted(
-                        req: UrlRequest,
-                        info: UrlResponseInfo,
-                        byteBuffer: ByteBuffer,
-                    ) {
-                        req.cancel()
-                    }
-
-                    override fun onSucceeded(req: UrlRequest, info: UrlResponseInfo) {
-                        responseInfoRef.compareAndSet(null, info)
-                        finishedLatch.countDown()
-                        scheduleProbeShutdown()
-                    }
-
-                    override fun onFailed(
-                        req: UrlRequest,
-                        info: UrlResponseInfo?,
-                        error: CronetException,
-                    ) {
-                        errorRef.compareAndSet(null, error)
-                        finishedLatch.countDown()
-                        scheduleProbeShutdown()
-                    }
-
-                    override fun onCanceled(req: UrlRequest, info: UrlResponseInfo?) {
-                        if (info != null) {
-                            responseInfoRef.compareAndSet(null, info)
-                        }
-                        finishedLatch.countDown()
-                        scheduleProbeShutdown()
-                    }
-                },
-                defaultProbeCallbackExecutor,
-            )
-                .addHeader("User-Agent", PROBE_USER_AGENT)
-                .build()
-
-            request.start()
-            val deadline = startMs + timeoutMs
-            while (finishedLatch.count > 0L) {
-                if (cancelSignal.get()) {
-                    request.cancel()
-                    break
-                }
-                val remaining = deadline - SystemClock.elapsedRealtime()
-                if (remaining <= 0L) {
-                    request.cancel()
-                    break
-                }
-                try {
-                    finishedLatch.await(minOf(100L, remaining), TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    request.cancel()
-                    Thread.currentThread().interrupt()
-                    break
-                }
-            }
-
-            // 最多再短暂等待一次终态回调，保证取消时也能及时触发 shutdown。
-            if (finishedLatch.count > 0L) {
-                runCatching { finishedLatch.await(300L, TimeUnit.MILLISECONDS) }
-            }
-            if (finishedLatch.count == 0L) {
+            if (cancelSignal.get()) {
                 scheduleProbeShutdown()
+                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+                return ProbeAttempt(edgeIp, null, null, elapsed, "cancelled")
+            }
+
+            var requestStarted = false
+            try {
+                val request = probeEngine.newUrlRequestBuilder(
+                    PROBE_URL,
+                    object : UrlRequest.Callback() {
+                        override fun onRedirectReceived(
+                            req: UrlRequest,
+                            info: UrlResponseInfo,
+                            newLocationUrl: String,
+                        ) {
+                            responseInfoRef.compareAndSet(null, info)
+                            req.cancel()
+                        }
+
+                        override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
+                            responseInfoRef.compareAndSet(null, info)
+                            // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
+                            req.cancel()
+                        }
+
+                        override fun onReadCompleted(
+                            req: UrlRequest,
+                            info: UrlResponseInfo,
+                            byteBuffer: ByteBuffer,
+                        ) {
+                            req.cancel()
+                        }
+
+                        override fun onSucceeded(req: UrlRequest, info: UrlResponseInfo) {
+                            responseInfoRef.compareAndSet(null, info)
+                            finishedLatch.countDown()
+                            scheduleProbeShutdown()
+                        }
+
+                        override fun onFailed(
+                            req: UrlRequest,
+                            info: UrlResponseInfo?,
+                            error: CronetException,
+                        ) {
+                            errorRef.compareAndSet(null, error)
+                            finishedLatch.countDown()
+                            scheduleProbeShutdown()
+                        }
+
+                        override fun onCanceled(req: UrlRequest, info: UrlResponseInfo?) {
+                            if (info != null) {
+                                responseInfoRef.compareAndSet(null, info)
+                            }
+                            finishedLatch.countDown()
+                            scheduleProbeShutdown()
+                        }
+                    },
+                    defaultProbeCallbackExecutor,
+                )
+                    .addHeader("User-Agent", PROBE_USER_AGENT)
+                    .build()
+
+                request.start()
+                requestStarted = true
+                val deadline = startMs + timeoutMs
+                while (finishedLatch.count > 0L) {
+                    if (cancelSignal.get()) {
+                        request.cancel()
+                        break
+                    }
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    if (remaining <= 0L) {
+                        request.cancel()
+                        break
+                    }
+                    try {
+                        finishedLatch.await(minOf(100L, remaining), TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        request.cancel()
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+
+                // 最多再短暂等待一次终态回调，保证取消时也能及时触发 shutdown。
+                if (finishedLatch.count > 0L) {
+                    runCatching { finishedLatch.await(300L, TimeUnit.MILLISECONDS) }
+                }
+                if (finishedLatch.count == 0L) {
+                    scheduleProbeShutdown()
+                }
+            } finally {
+                if (!requestStarted) {
+                    scheduleProbeShutdown()
+                }
             }
 
             val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
@@ -1100,18 +1158,19 @@ internal class CronetEdgeRouter(
             CloudFlareDNSService.DNSSB_DOH_POINT,
         )
 
-        override fun fetchCandidateIps(timeoutMs: Long): List<String> {
-            val cached = runCatching { HttpDns.getInstance().cachedApiIpv4s }.getOrDefault(emptyList())
-            val validCached = cached.filter { isValidPublicIpv4(it) }
-            if (validCached.isNotEmpty()) {
-                return validCached
-            }
+        override fun getCachedCandidateIps(): List<String> {
+            return runCatching { HttpDns.getInstance().cachedApiIpv4s }
+                .getOrDefault(emptyList())
+                .filter { isValidPublicIpv4(it) }
+        }
 
+        override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> {
             val collected = CopyOnWriteArrayList<String>()
             val latch = CountDownLatch(endpoints.size)
             for (endpoint in endpoints) {
                 defaultDohExecutor.execute {
                     try {
+                        if (cancelCheck()) return@execute
                         val response = CloudFlareDNSService.invoke(endpoint)
                             .query(PROBE_HOST, "A")
                             .execute()
@@ -1128,7 +1187,17 @@ internal class CronetEdgeRouter(
                     }
                 }
             }
-            runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            while (latch.count > 0L && !cancelCheck()) {
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                try {
+                    latch.await(minOf(100L, remaining), TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
             return collected.distinct()
         }
     }

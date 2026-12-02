@@ -381,36 +381,134 @@ class CronetEdgeRouterTest {
     }
 
     @Test
-    fun `doh candidates are only queried when secure dns is enabled`() {
-        val dohCalls = AtomicInteger(0)
+    fun `cached doh candidates are only read when secure dns is enabled`() {
+        val cachedCalls = AtomicInteger(0)
         val routerDisabled = newTestRouter(
             dohEnabled = false,
-            dohIps = listOf("104.18.99.99"),
             candidates = listOf("104.18.42.239", "172.64.145.17"),
-            dohProviderOverride = {
-                dohCalls.incrementAndGet()
+            cachedDohProviderOverride = {
+                cachedCalls.incrementAndGet()
                 listOf("104.18.99.99")
             },
         )
         assertEquals(
             listOf("172.64.145.17", "104.18.42.239"),
-            routerDisabled.collectCandidates("104.18.42.239"),
+            routerDisabled.collectInitialCandidates("104.18.42.239"),
         )
-        assertEquals(0, dohCalls.get())
+        assertEquals(0, cachedCalls.get())
 
         val routerEnabled = newTestRouter(
             dohEnabled = true,
             candidates = listOf("104.18.42.239", "172.64.145.17"),
-            dohProviderOverride = {
-                dohCalls.incrementAndGet()
+            cachedDohProviderOverride = {
+                cachedCalls.incrementAndGet()
                 listOf("198.18.0.5", "104.18.99.99")
             },
         )
         assertEquals(
             listOf("104.18.99.99", "172.64.145.17", "104.18.42.239"),
-            routerEnabled.collectCandidates("104.18.42.239"),
+            routerEnabled.collectInitialCandidates("104.18.42.239"),
         )
-        assertEquals(1, dohCalls.get())
+        assertEquals(1, cachedCalls.get())
+    }
+
+    @Test
+    fun `live doh query is skipped when built-in candidates succeed and only runs as fallback`() {
+        val liveDohCalls = AtomicInteger(0)
+        val builtInHealthy = AtomicBoolean(true)
+        val router = newTestRouter(
+            dohEnabled = true,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            dohProviderOverride = {
+                liveDohCalls.incrementAndGet()
+                listOf("104.18.99.99")
+            },
+            prober = { ip, _, _ ->
+                when {
+                    builtInHealthy.get() && ip == "172.64.145.17" ->
+                        CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 30)
+                    !builtInHealthy.get() && ip == "104.18.99.99" ->
+                        CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 40)
+                    else -> CronetEdgeRouter.ProbeAttempt(ip, null, null, 50, "timeout")
+                }
+            },
+        )
+
+        // 首轮内置候选直接命中：绝不阻塞做实时 DoH 查询
+        val first = router.probeAndSwitch(force = true)
+        assertTrue(first.switched)
+        assertEquals("172.64.145.17", first.selectedIp)
+        assertEquals(0, liveDohCalls.get())
+
+        // 当全部内置候选不可达时，兜底触发实时 DoH 查询并切到新发现的边缘 IP
+        builtInHealthy.set(false)
+        val second = router.probeAndSwitch(force = true)
+        assertTrue(second.switched)
+        assertEquals("104.18.99.99", second.selectedIp)
+        assertEquals(1, liveDohCalls.get())
+    }
+
+    @Test
+    fun `failed engine creation during switch clears selectedIp instead of reporting recovery`() {
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, _ ->
+                if (ip == "172.64.145.17") {
+                    throw IllegalStateException("disk full")
+                }
+                FakeCronetEngine(ip)
+            },
+            prober = { ip, _, _ ->
+                if (ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 20)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 20, "fail")
+                }
+            },
+        )
+        router.acquireActiveEngine()!!.release()
+
+        val outcome = router.probeAndSwitch(force = true)
+        assertFalse(outcome.switched)
+        assertNull(outcome.selectedIp)
+        assertNull(outcome.selectedAttempt)
+        assertEquals("104.18.42.239", router.getActiveEdgeIp())
+    }
+
+    @Test
+    fun `canceled probe skips live doh fallback and does not trigger all-failed cooldown`() {
+        val now = AtomicLong(10_000L)
+        val liveDohCalls = AtomicInteger(0)
+        val probeCalls = AtomicInteger(0)
+        val canceled = AtomicBoolean(true)
+
+        val router = newTestRouter(
+            clockMs = { now.get() },
+            failureThreshold = 1,
+            dohEnabled = true,
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            dohProviderOverride = {
+                liveDohCalls.incrementAndGet()
+                listOf("104.18.99.99")
+            },
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 10)
+            },
+        )
+        router.acquireActiveEngine()!!.release()
+
+        // 已取消时触发失败：不跑实时 DoH，且不进入 60s 全失败冷却期
+        val canceledFail = router.onTransportFailure("104.18.42.239") { canceled.get() }
+        assertFalse(canceledFail.shouldRetryIdempotent)
+        assertEquals(0, liveDohCalls.get())
+
+        // 随后非取消请求失败仍可立即探活切换，不会被刚才的取消拉进冷却期
+        canceled.set(false)
+        val recovered = router.onTransportFailure("104.18.42.239") { false }
+        assertTrue(recovered.shouldRetryIdempotent)
+        assertEquals("172.64.145.17", recovered.activeIp)
+        assertTrue(probeCalls.get() >= 1)
     }
 
     @Test
@@ -443,6 +541,7 @@ class CronetEdgeRouterTest {
         allFailedCooldownMs: Long = CronetEdgeRouter.DEFAULT_ALL_FAILED_COOLDOWN_MS,
         dohIps: List<String> = emptyList(),
         dohEnabled: Boolean = false,
+        cachedDohProviderOverride: (() -> List<String>)? = null,
         dohProviderOverride: (() -> List<String>)? = null,
         engineCreator: (String, File?) -> CronetEngine = { ip, _ -> FakeCronetEngine(ip) },
         prober: (String, Long, AtomicBoolean) -> CronetEdgeRouter.ProbeAttempt = { ip, _, _ ->
@@ -464,7 +563,10 @@ class CronetEdgeRouterTest {
                 ): CronetEdgeRouter.ProbeAttempt = prober(edgeIp, timeoutMs, cancelSignal)
             },
             dohIpProvider = object : CronetEdgeRouter.DohIpProvider {
-                override fun fetchCandidateIps(timeoutMs: Long): List<String> =
+                override fun getCachedCandidateIps(): List<String> =
+                    cachedDohProviderOverride?.invoke() ?: emptyList()
+
+                override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> =
                     dohProviderOverride?.invoke() ?: dohIps
             },
             preferredIpStore = store,

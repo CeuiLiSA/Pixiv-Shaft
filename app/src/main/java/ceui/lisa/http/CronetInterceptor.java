@@ -56,6 +56,11 @@ public class CronetInterceptor implements Interceptor {
     private static volatile CronetEdgeRouter sRouter;
     private static final ExecutorService sExecutor = Executors.newFixedThreadPool(4);
 
+    /** 边缘探活取消回调（避免依赖高 API level 的函数式接口）。 */
+    public interface CancelSignal {
+        boolean isCanceled();
+    }
+
     /** 边缘节点探活结果摘要（暴露给网络诊断等调用方，隐藏内部引擎细节）。 */
     public static final class EdgeProbeSummary {
         public final String previousIp;
@@ -132,10 +137,10 @@ public class CronetInterceptor implements Interceptor {
         return host != null && CronetEdgeRouter.DIRECT_CONNECT_HOSTS.contains(host.toLowerCase(Locale.US));
     }
 
-    /** 当前直连活跃的边缘 IP；尚未初始化引擎时返回默认首选项，不触发原生库加载。 */
+    /** 当前直连活跃的边缘 IP；尚未初始化引擎时读取已持久化的优选 IP（不触发原生库加载）。 */
     public static String getActiveEdgeIp() {
         CronetEdgeRouter current = sRouter;
-        return current != null ? current.getActiveEdgeIp() : CF_IP_PRIMARY;
+        return current != null ? current.getActiveEdgeIp() : CronetEdgeRouter.peekPreferredEdgeIp();
     }
 
     /** 网络切换后清空容灾冷却，让新网络可以立即触发探活切换。 */
@@ -151,8 +156,19 @@ public class CronetInterceptor implements Interceptor {
      * {@code force} 为 true 时跳过冷却期，优先探测当前节点之外的候选地址。
      */
     public static EdgeProbeSummary probeAndSwitchEdgeIp(Context context, boolean force) {
+        return probeAndSwitchEdgeIp(context, force, null);
+    }
+
+    public static EdgeProbeSummary probeAndSwitchEdgeIp(
+            Context context,
+            boolean force,
+            CancelSignal cancelSignal
+    ) {
         CronetEdgeRouter router = getRouter(context);
-        CronetEdgeRouter.ProbeOutcome outcome = router.probeAndSwitch(force, () -> false);
+        CronetEdgeRouter.ProbeOutcome outcome = router.probeAndSwitch(
+                force,
+                () -> cancelSignal != null && cancelSignal.isCanceled()
+        );
         List<String> logs = new ArrayList<>();
         for (CronetEdgeRouter.ProbeAttempt a : outcome.getAttempts()) {
             if (a.getHttpCode() != null) {
@@ -239,6 +255,7 @@ public class CronetInterceptor implements Interceptor {
         );
         if (!failover.getShouldRetryIdempotent()
                 || !isIdempotentMethod(request.method())
+                || request.body() != null
                 || chain.call().isCanceled()) {
             throw firstError;
         }

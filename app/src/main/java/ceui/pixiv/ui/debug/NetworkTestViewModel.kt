@@ -1090,10 +1090,18 @@ class NetworkTestViewModel : ViewModel() {
         direct: Boolean,
         bypassDns: Boolean = false,
     ): HandshakeResult {
-        val first = httpsHandshakeSampled(idx, cfg, ip, direct, bypassDns = bypassDns)
         val canProbeCronet = direct &&
             cfg.rootUrl == null &&
             (cfg.kind == TargetKind.APP_API || cfg.kind == TargetKind.WEB_API)
+        // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
+        val first = httpsHandshakeSampled(
+            idx,
+            cfg,
+            ip,
+            direct,
+            bypassDns = bypassDns,
+            skipTraceWhenFailed = canProbeCronet,
+        )
         if (first.ok || !canProbeCronet || !viewModelScope.isActive) {
             return first
         }
@@ -1107,7 +1115,15 @@ class NetworkTestViewModel : ViewModel() {
                 StepStatus.RUNNING,
             ),
         )
-        val summary = CronetInterceptor.probeAndSwitchEdgeIp(Shaft.getContext(), true)
+        val summary = CronetInterceptor.probeAndSwitchEdgeIp(
+            Shaft.getContext(),
+            true,
+            CronetInterceptor.CancelSignal { !viewModelScope.isActive },
+        )
+        // 页面已销毁/诊断已取消：直接退出，避免把中断中的探活写成「所有节点均不可达」。
+        if (!viewModelScope.isActive) {
+            return first
+        }
         summary.attemptLogs.forEach { log("边缘探活: $it") }
         if (summary.selectedIp != null) {
             val proto = summary.protocol?.takeIf { it.isNotBlank() } ?: "-"
@@ -1157,6 +1173,7 @@ class NetworkTestViewModel : ViewModel() {
         direct: Boolean,
         fakeIp: Boolean = false,
         bypassDns: Boolean = false,
+        skipTraceWhenFailed: Boolean = false,
     ): HandshakeResult {
         val pathDesc = when {
             fakeIp -> strRes(R.string.network_test_path_fakeip)
@@ -1215,7 +1232,9 @@ class NetworkTestViewModel : ViewModel() {
 
             // CDN 命中节点：握手之后的附加信息，失败不代表连通性（见 probeCdnTrace）。
             // 只认官方 app-api.pixiv.net —— PxveAPI 代理目标的 host 是自建源，语义不同。
-            if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null) {
+            if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null &&
+                !(skipTraceWhenFailed && samples.isEmpty())
+            ) {
                 probeCdnTrace(idx, cfg, client)
             }
         } finally {
