@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -403,6 +404,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         _chromeBind = FragmentArtworkV3Binding.bind(view)
+        if (!isSnapshotMode) view.observeSnapshotFrames(viewLifecycleOwner.lifecycle, ::syncAutoSnapshotViewport)
         _fabBarController = V3FabBarController(chromeBind.fabBar)
         // 快照模式没有舞台、也不增删页条目，列表形状不随排版变，交给 RecyclerView 自己恢复
         pendingReadingAnchor = savedInstanceState?.takeUnless { isSnapshotMode }?.let {
@@ -554,7 +556,6 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (dy > 8) hideFabBar() else if (dy < -8) showFabBar()
                     refreshPageProgressPill()
-                    syncAutoSnapshotViewport()
                 }
 
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
@@ -813,6 +814,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             }
         // p0 的 holder 常驻:见 IllustAdapter.setKeepPinnedPages 与 ArtworkPinnedFirstPageItem。
         adapter.setKeepPinnedPages(true)
+        adapter.setViewerIntentListener(autoSnapshot::attachViewerVisit)
         adapter.setPageStatusListener { position, status ->
             retryController.reportStatus(position, status)
         }
@@ -1134,16 +1136,24 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         return false
     }
 
-    /**
-     * 按视口把自动快照的表挂起 / 续算。挂在滚动与排版回调上（与 [refreshPageProgressPill] 同源），
-     * 所以「滚到相关作品」「滚回作品区」「从上层页返回时列表本来就停在相关作品」三种情况都覆盖。
-     *
-     * 平板不看视口、一律按「在看」：作品钉在 [ArtworkTabletStage] 里始终可见（见其类注释），信息栏滚到哪都不代表
-     * 作品离开视线；而且 [usesTabletStage] 命中时列表里压根没有页条目（见
-     * [ArtworkV3FeedSource] 的 includePages），照手机判据会一进页就挂起、整段会话都不恢复。
-     */
+    internal fun attachSnapshotViewerVisit(intent: Intent) = autoSnapshot.attachViewerVisit(intent)
+
+    /** 每个绘制帧同步视口与出图状态，平板从独立舞台取图。 */
     private fun syncAutoSnapshotViewport() {
-        autoSnapshot.syncViewport(isResumed) { usesTabletStage() || isArtworkInViewport() }
+        autoSnapshot.syncViewport(isResumed, imageWeight = ::snapshotImageWeight) {
+            usesTabletStage() || isArtworkInViewport()
+        }
+    }
+
+    private fun snapshotImageWeight(): Float {
+        tabletStage?.let { return it.snapshotImageWeight() }
+        val list = feedBinding.feedListView
+        val items = feedAdapter?.currentList
+        if (items.isNullOrEmpty() || list.isEmpty()) return 0f
+        val layoutManager = list.layoutManager ?: return 0f
+        return list.visibleIllustPageWeight(pageAdapter) { child ->
+            (items.getOrNull(layoutManager.getPosition(child)) as? ArtworkPageItem)?.pageIndex ?: -1
+        }
     }
 
     /**
@@ -1472,11 +1482,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      */
     private fun attachPageProgressPill() {
         val listView = feedBinding.feedListView
-        // 同一趟排版回调顺带对齐自动快照的视口判据：从上层页返回、回退栈重显时列表可能就停在
-        // 相关作品那一段，没有任何滚动事件，只有排版回调能发现「已经不是在看这个作品了」。
         val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
             refreshPageProgressPill()
-            syncAutoSnapshotViewport()
             publishViewportRect()
         }
         listView.addOnAttachStateChangeListener(
