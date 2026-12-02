@@ -191,23 +191,26 @@ class CronetDirectConnectInstrumentedTest {
             .get()
             .build()
 
-        var firstThrew = false
-        try {
-            client.newCall(req).execute().close()
-        } catch (e: IOException) {
-            firstThrew = true
-            Log.i(TAG, "auto-failover call#1 failed as expected: ${e.message}")
+        // 最多连续发起 2 次请求：若宿主进程无并发后台请求，call#1 累计失败 1 次后由 call#2
+        // 触发自动探活切换并重试恢复；若宿主后台请求已并发达阈值并抢先切换，call#1 即自动重试恢复 200。
+        var recovered = false
+        for (attempt in 1..2) {
+            try {
+                client.newCall(req).execute().use { resp ->
+                    val newEdge = CronetInterceptor.getActiveEdgeIp()
+                    Log.i(TAG, "auto-failover call#$attempt recovered! HTTP ${resp.code} proto=${resp.protocol} edge=$newEdge")
+                    assertEquals(200, resp.code)
+                    assertEquals(Protocol.QUIC, resp.protocol)
+                    assertNotEquals("192.0.2.1", newEdge)
+                    assertTrue(CronetEdgeRouter.isValidPublicIpv4(newEdge))
+                    recovered = true
+                }
+                break
+            } catch (e: IOException) {
+                Log.i(TAG, "auto-failover call#$attempt failed before failover threshold: ${e.message}")
+            }
         }
-        assertTrue("First call to blackhole IP should fail", firstThrew)
-
-        client.newCall(req).execute().use { resp ->
-            val newEdge = CronetInterceptor.getActiveEdgeIp()
-            Log.i(TAG, "auto-failover call#2 recovered! HTTP ${resp.code} proto=${resp.protocol} edge=$newEdge")
-            assertEquals(200, resp.code)
-            assertEquals(Protocol.QUIC, resp.protocol)
-            assertNotEquals("192.0.2.1", newEdge)
-            assertTrue(CronetEdgeRouter.isValidPublicIpv4(newEdge))
-        }
+        assertTrue("Expected automatic failover to recover within 2 attempts", recovered)
     }
 
     private fun extractColo(traceBody: String): String =
