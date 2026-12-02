@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -1147,8 +1148,9 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun snapshotImageWeight(): Float {
         tabletStage?.let { return it.snapshotImageWeight() }
         val list = feedBinding.feedListView
-        val items = feedAdapter?.currentList ?: return 1f
-        val layoutManager = list.layoutManager ?: return 1f
+        val items = feedAdapter?.currentList
+        if (items.isNullOrEmpty() || list.isEmpty()) return 0f
+        val layoutManager = list.layoutManager ?: return 0f
         return list.visibleIllustPageWeight(pageAdapter) { child ->
             (items.getOrNull(layoutManager.getPosition(child)) as? ArtworkPageItem)?.pageIndex ?: -1
         }

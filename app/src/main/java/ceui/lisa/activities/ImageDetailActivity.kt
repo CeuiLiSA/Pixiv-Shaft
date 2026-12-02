@@ -291,8 +291,14 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
 
                     override fun setPrimaryItem(container: ViewGroup, position: Int, item: Any) {
                         super.setPrimaryItem(container, position, item)
-                        viewerPage = item as? FragmentImageDetail
-                        viewerPageIndex = position
+                        val fragment = item as? FragmentImageDetail
+                        if (viewerPage !== fragment || viewerPageIndex != position) {
+                            viewerPage = fragment
+                            viewerPageIndex = position
+                            if (position == baseBind?.viewPager?.currentItem) {
+                                syncViewerSnapshotFrame(position)
+                            }
+                        }
                     }
                 }
             baseBind!!.viewPager.currentItem = index
@@ -1024,11 +1030,14 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         }
     }
 
-    /** FragmentPagerAdapter 内建 tag 规则定位当前页 fragment(三种 dataType 的页面都是它)。 */
-    private fun currentImageFragment(): FragmentImageDetail? =
+    /** FragmentPagerAdapter 内建 tag 规则定位指定页 fragment(三种 dataType 的页面都是它)。 */
+    private fun imageFragmentAt(page: Int): FragmentImageDetail? =
         supportFragmentManager.findFragmentByTag(
-            "android:switcher:" + R.id.view_pager + ":" + baseBind!!.viewPager.currentItem
+            "android:switcher:" + R.id.view_pager + ":" + page
         ) as? FragmentImageDetail
+
+    private fun currentImageFragment(): FragmentImageDetail? =
+        imageFragmentAt(baseBind!!.viewPager.currentItem)
 
     /**
      * 「二级详情」装配底部下载 + 收藏胶囊(布局/着色/顺序偏好/底距逻辑与一级 V3 详情页 共用 [V3FabBarController];点击语义归本页:下载 =
@@ -1400,7 +1409,10 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
 
     private fun syncViewerSnapshotFrame(page: Int) {
         val tracker = viewerTracker ?: return
-        val hasImage = viewerPageIndex == page && viewerPage?.hasSnapshotImage() == true
+        // 手势翻页时 ViewPager 会把 setPrimaryItem 延后到滚动收尾，直接按页查已预加载的 Fragment，
+        // 避免缓存页在整段切页动画期间被误判为未出图。
+        val fragment = if (viewerPageIndex == page) viewerPage else imageFragmentAt(page)
+        val hasImage = fragment?.hasSnapshotImage() == true
         tracker.onPageVisible(page, SystemClock.elapsedRealtime(), hasImage)
         if (reportedViewerImage != hasImage) {
             reportedViewerImage = hasImage

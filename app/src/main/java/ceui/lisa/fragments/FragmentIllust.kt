@@ -24,6 +24,7 @@ import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.viewModels
@@ -1547,7 +1548,12 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     private fun syncAutoSnapshotViewport() {
         autoSnapshot.syncViewport(isResumed, imageWeight = {
             val list = baseBind.recyclerView
-            list.visibleIllustPageWeight(list.adapter as? IllustAdapter, list::getChildAdapterPosition)
+            val adapter = list.adapter as? IllustAdapter
+            if (adapter == null || list.isEmpty()) {
+                0f
+            } else {
+                list.visibleIllustPageWeight(adapter, pageIndex = list::getChildAdapterPosition)
+            }
         }) { true }
     }
 

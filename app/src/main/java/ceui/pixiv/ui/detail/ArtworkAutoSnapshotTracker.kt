@@ -209,10 +209,13 @@ internal fun View.observeSnapshotFrames(lifecycle: Lifecycle, update: () -> Unit
     })
 }
 
-/** 只平均真正进入视口的页，没看到页图时仍可按原规则阅读作品详情。 */
-internal inline fun RecyclerView.visiblePageWeight(page: (View) -> Pair<View, Float>?): Float {
+/** 只平均真正进入视口的页；[emptyWeight] 为视口内无页图时的回退权重（阅读详情文字区用 1f，空白舞台用 0f）。 */
+internal inline fun RecyclerView.visiblePageWeight(
+    emptyWeight: Float = 1f,
+    page: (View) -> Pair<View, Float>?,
+): Float {
     val viewport = Rect()
-    if (!getGlobalVisibleRect(viewport)) return 1f
+    if (!getGlobalVisibleRect(viewport)) return emptyWeight
     val rect = Rect()
     var weight = 0f
     var count = 0
@@ -222,15 +225,16 @@ internal inline fun RecyclerView.visiblePageWeight(page: (View) -> Pair<View, Fl
         weight += imageWeight
         count++
     }
-    return if (count == 0) 1f else weight / count
+    return if (count == 0) emptyWeight else weight / count
 }
 
 internal inline fun RecyclerView.visibleIllustPageWeight(
     adapter: IllustAdapter?,
+    emptyWeight: Float = 1f,
     pageIndex: (View) -> Int,
 ): Float {
-    if (adapter == null) return 1f
-    return visiblePageWeight { child ->
+    if (adapter == null) return emptyWeight
+    return visiblePageWeight(emptyWeight) { child ->
         val index = pageIndex(child)
         val binding = adapter.boundBinding(index) ?: return@visiblePageWeight null
         if (binding.root !== child) return@visiblePageWeight null

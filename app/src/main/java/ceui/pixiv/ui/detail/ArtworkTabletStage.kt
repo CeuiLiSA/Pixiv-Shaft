@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
@@ -348,8 +349,9 @@ internal class ArtworkTabletStage(
     }
 
     fun snapshotImageWeight(): Float {
-        val list = pager.getChildAt(0) as? RecyclerView ?: return 1f
-        return list.visiblePageWeight { child ->
+        val list = pager.getChildAt(0) as? RecyclerView ?: return 0f
+        if (pager.adapter == null || list.isEmpty()) return 0f
+        return list.visiblePageWeight(emptyWeight = 0f) { child ->
             val holder = list.getChildViewHolder(child) as? PageAdapter.Holder ?: return@visiblePageWeight null
             if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return@visiblePageWeight null
             val weight = when {
