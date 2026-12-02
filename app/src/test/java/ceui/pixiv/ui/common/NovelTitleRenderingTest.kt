@@ -27,7 +27,6 @@ import ceui.pixiv.ui.translate.CloudTranslator
 import ceui.pixiv.utils.Event
 import ceui.pixiv.ui.translate.Translator
 import ceui.pixiv.ui.translate.appTranslateTargetLang
-import com.blankj.utilcode.util.Utils
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -64,7 +63,6 @@ class NovelTitleRenderingTest {
 
     private fun initApp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
     }
@@ -184,7 +182,6 @@ class NovelTitleRenderingTest {
 
     @Test fun `translated title survives holder reuse and never reveals a muted card`() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         val wasLoaded = ReflectionHelpers.getField<Boolean>(NovelMuteStore, "loaded")

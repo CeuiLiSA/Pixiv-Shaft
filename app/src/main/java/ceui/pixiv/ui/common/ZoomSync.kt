@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.view.MotionEvent
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import com.github.panpf.zoomimage.SketchZoomImageView
+import com.github.panpf.zoomimage.ZoomImageView
 import com.github.panpf.zoomimage.util.IntSizeCompat
 import com.github.panpf.zoomimage.util.OffsetCompat
 import com.github.panpf.zoomimage.zoom.ContentScaleCompat
@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * 把两张 SketchZoomImageView 的缩放/位移做单向同步：
+ * 把两张 ZoomImageView 的缩放/位移做单向同步：
  * 当前触控流先落在哪张图，哪张就是 source；被动图上的真实触控直到抬手都忽略。
  *
  * 同步的是 **userTransform**(用户手势相对 fit 的倍率/位移),不是 final
@@ -34,15 +34,15 @@ import kotlinx.coroutines.launch
 @SuppressLint("ClickableViewAccessibility")
 fun setupZoomSync(
     lifecycleOwner: LifecycleOwner,
-    left: SketchZoomImageView,
-    right: SketchZoomImageView,
+    left: ZoomImageView,
+    right: ZoomImageView,
 ) {
-    var source: SketchZoomImageView? = null
-    val activeTouch = MutableStateFlow<SketchZoomImageView?>(null)
-    var ignoredTouch: SketchZoomImageView? = null
+    var source: ZoomImageView? = null
+    val activeTouch = MutableStateFlow<ZoomImageView?>(null)
+    var ignoredTouch: ZoomImageView? = null
     var mirroringPinch = false
     var pinchRollbackPending = false
-    fun forwardTouch(dst: SketchZoomImageView, event: MotionEvent) {
+    fun forwardTouch(dst: ZoomImageView, event: MotionEvent) {
         MotionEvent.obtain(event).also {
             dst.onTouchEvent(it) // Bypass OnTouchListener so the follower never becomes source.
             it.recycle()
@@ -50,7 +50,7 @@ fun setupZoomSync(
     }
 
     val tracker = android.view.View.OnTouchListener { v, event ->
-        val touched = v as SketchZoomImageView
+        val touched = v as ZoomImageView
         val action = event.actionMasked
         if (touched === ignoredTouch) {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) ignoredTouch = null
@@ -134,7 +134,7 @@ fun setupZoomSync(
         }
     }
 
-    fun shouldMirror(active: SketchZoomImageView, transform: TransformCompat): Boolean {
+    fun shouldMirror(active: ZoomImageView, transform: TransformCompat): Boolean {
         if (source !== active || mirroringPinch) return false
         if (pinchRollbackPending) {
             if (transform.scaleX > active.zoomable.maxScaleState.value + 0.001f) return false
@@ -165,8 +165,8 @@ fun setupZoomSync(
  * 的 final 值(API 接收 final, 内部再除回 dst 自己的 baseScale)。
  */
 private suspend fun mirrorUserTransform(
-    src: SketchZoomImageView,
-    dst: SketchZoomImageView,
+    src: ZoomImageView,
+    dst: ZoomImageView,
     srcTransform: TransformCompat,
 ) {
     val srcBase = src.zoomable.baseTransformState.value
@@ -189,7 +189,7 @@ private suspend fun mirrorUserTransform(
     dst.zoomable.offset(dstFinalOffset, animated = false)
 }
 
-private fun naturalMaxUserScale(image: SketchZoomImageView): Float {
+private fun naturalMaxUserScale(image: ZoomImageView): Float {
     val zoomable = image.zoomable
     val baseScale = zoomable.baseTransformState.value.scaleX
     // The compare page uses fit transforms, without ReadMode.
@@ -203,7 +203,7 @@ private fun naturalMaxUserScale(image: SketchZoomImageView): Float {
     ).maxScale / baseScale
 }
 
-private suspend fun setSyncedZoomRange(image: SketchZoomImageView, maxUserScale: Float) {
+private suspend fun setSyncedZoomRange(image: ZoomImageView, maxUserScale: Float) {
     val calculator = image.zoomable.scalesCalculatorState.value
     if (calculator is SyncedUserMaxScalesCalculator &&
         kotlin.math.abs(calculator.maxUserScale - maxUserScale) <= 0.001f

@@ -13,7 +13,6 @@ import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.novel.reader.model.TranslationRole
 import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.MemoryMMKV
 import ceui.pixiv.ui.translate.appTranslateTargetLang
-import com.blankj.utilcode.util.Utils
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -46,7 +45,6 @@ class NovelReaderTargetLanguageTest {
     @Test
     fun `changing configured target language invalidates body translation and retranslates in new language`() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         val server = MockWebServer().apply { start() }
         Shaft.sSettings = Settings().apply {
@@ -115,7 +113,6 @@ class NovelReaderTargetLanguageTest {
     @Test
     fun `restarting an in-flight translation with a new target language bumps runId and ignores cancelled job failure`() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         val server = MockWebServer().apply { start() }
         Shaft.sSettings = Settings().apply {

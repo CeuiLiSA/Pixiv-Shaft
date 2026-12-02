@@ -37,7 +37,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,7 +98,7 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
         super.onViewCreated(view, savedInstanceState)
 
         binding.toolbar.apply {
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { activity?.finish() }
         }
         binding.toolbarTitle.text = getString(R.string.string_244)

@@ -87,7 +87,7 @@ object NovelExportManager {
         }
         val exporter = exporters[format]
             ?: return@withContext ExportResult.Failure(context.getString(ceui.lisa.R.string.msg_unknown_format, context.getString(format.displayNameResId)))
-        val effectivePolicy = retryPolicy ?: if (com.blankj.utilcode.util.AppUtils.isAppForeground()) {
+        val effectivePolicy = retryPolicy ?: if (ceui.pixiv.utils.AppProcessUtils.isAppForeground()) {
             EpubImageRetryPolicy.Foreground(context as? android.app.Activity)
         } else {
             EpubImageRetryPolicy.Auto

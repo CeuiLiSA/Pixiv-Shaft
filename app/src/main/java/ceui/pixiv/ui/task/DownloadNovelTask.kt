@@ -15,7 +15,6 @@ import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.download.model.RelativePath
 import ceui.pixiv.download.toast.DownloadToastKind
 import ceui.pixiv.download.toast.DownloadToasts
-import com.blankj.utilcode.util.PathUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay

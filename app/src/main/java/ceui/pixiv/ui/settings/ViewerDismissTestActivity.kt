@@ -11,7 +11,8 @@ import ceui.lisa.databinding.ActivityViewerDismissTestBinding
 import ceui.lisa.helper.ImageViewerTransition
 import ceui.lisa.helper.isAtInitialScale
 import ceui.lisa.view.DragDismissLayout
-import com.github.panpf.sketch.loadImage
+import ceui.pixiv.utils.loadZoomImage
+import com.bumptech.glide.Glide
 
 /**
  * 「大图拖动退出控制」测试页点图后进入的精简大图页。
@@ -112,7 +113,7 @@ class ViewerDismissTestActivity : BaseActivity<ActivityViewerDismissTestBinding?
             finish()
             return
         }
-        image.loadImage(Uri.parse("file:///android_asset/$assetPath"))
+        image.loadZoomImage(Uri.parse("file:///android_asset/$assetPath"), requestManager = Glide.with(this))
 
         if (restoredFromSavedState) {
             transition.showImmediately()

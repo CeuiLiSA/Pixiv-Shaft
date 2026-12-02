@@ -15,7 +15,6 @@ import ceui.lisa.R
 import ceui.lisa.core.GlideConfiguration
 import ceui.loxia.Novel
 import ceui.pixiv.api.model.Illust
-import com.blankj.utilcode.util.Utils
 import com.bumptech.glide.Glide
 import com.bumptech.glide.Registry
 import org.junit.After
@@ -27,7 +26,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
@@ -44,7 +42,6 @@ class BulkSelectRecreationTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         controller = Robolectric.buildActivity(HostActivity::class.java).setup()
     }
 

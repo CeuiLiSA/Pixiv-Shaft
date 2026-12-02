@@ -1,6 +1,7 @@
 package ceui.pixiv.chat.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
@@ -98,8 +99,9 @@ class ChatRoomListAdapter(
 
             val unread = item.unreadCount > 0
             // Unread rows get a theme-accent avatar ring; read rows a faint hairline.
-            binding.ivAvatar.borderColor =
-                if (unread) palette.primary else ContextCompat.getColor(ctx, R.color.v3_border_2)
+            binding.ivAvatar.strokeColor = ColorStateList.valueOf(
+                if (unread) palette.primary else ContextCompat.getColor(ctx, R.color.v3_border_2),
+            )
 
             binding.tvName.text = item.title
             binding.tvPreview.text = buildPreview(ctx, item).ifBlank { "—" }

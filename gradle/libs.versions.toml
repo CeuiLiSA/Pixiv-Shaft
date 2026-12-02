@@ -8,7 +8,6 @@ archCore = "2.2.0"
 biometric = "1.1.0"
 browser = "1.8.0"
 cardview = "1.0.0"
-circleImageView = "3.1.0"
 constraintLayout = "2.2.0"
 core = "1.13.1"
 coroutines = "1.10.2"
@@ -49,14 +48,12 @@ relinker = "1.4.5"
 retrofit = "2.11.0"
 robolectric = "4.14.1"
 room = "2.7.2"
-roundView = "1.8.0"
 runner = "1.6.2"
 splashScreen = "1.0.1"
 swipeRefreshLayout = "1.1.0"
 timber = "5.0.1"
 toaster = "15.0"
 tracing = "1.2.0"
-utilCode = "1.31.1"
 webkit = "1.17.1"
 work = "2.9.1"
 zoomImage = "1.4.0"
@@ -93,7 +90,6 @@ androidxTracing = { module = "androidx.tracing:tracing", version.ref = "tracing"
 androidxWebkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 androidxWork = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 agentwebCore = { module = "com.github.Justson.AgentWeb:agentweb-core", version.ref = "agentweb" }
-circleImageView = { module = "de.hdodenhof:circleimageview", version.ref = "circleImageView" }
 coroutinesAndroid = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutinesCore = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 androidxLifecycleRuntimeTesting = { module = "androidx.lifecycle:lifecycle-runtime-testing", version.ref = "lifecycle" }
@@ -131,11 +127,9 @@ relinker = { module = "com.getkeepsafe.relinker:relinker", version.ref = "relink
 retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
 retrofitGson = { module = "com.squareup.retrofit2:converter-gson", version.ref = "retrofit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
-roundView = { module = "io.github.csdn-mobile:RoundView", version.ref = "roundView" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 toaster = { module = "com.github.getActivity:Toaster", version.ref = "toaster" }
-utilCode = { module = "com.blankj:utilcodex", version.ref = "utilCode" }
-zoomImage = { module = "io.github.panpf.zoomimage:zoomimage-view-sketch4", version.ref = "zoomImage" }
+zoomImage = { module = "io.github.panpf.zoomimage:zoomimage-view-glide", version.ref = "zoomImage" }
 ncnn-android-shaft = { module = "io.github.wangwang-code:ncnn-android-shaft", version.ref = "ncnn-shaft" }
 
 [plugins]

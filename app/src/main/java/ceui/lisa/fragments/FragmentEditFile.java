@@ -13,7 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.blankj.utilcode.util.UriUtils;
+import ceui.pixiv.utils.AppFileUtils;
 import com.bumptech.glide.Glide;
 import ceui.pixiv.utils.ShaftDatePicker;
 
@@ -54,7 +54,7 @@ public class FragmentEditFile extends BaseLazyFragment<FragmentEditFileBinding> 
     private final ActivityResultLauncher<PickVisualMediaRequest> pickMedia =
             registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
                 if (uri != null) {
-                    imageFile = UriUtils.uri2File(uri);
+                    imageFile = AppFileUtils.uriToCacheFile(mContext, uri);
                     Glide.with(mContext)
                             .load(imageFile)
                             .into(baseBind.userHead);

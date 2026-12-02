@@ -87,7 +87,7 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassTabBar;
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView;
 import android.util.TypedValue;
 
-import com.blankj.utilcode.util.BarUtils;
+import ceui.pixiv.utils.SystemBars;
 import com.bumptech.glide.Glide;
 
 /** 主页 */
@@ -262,9 +262,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 抽屉整体 edge-to-edge:顶部补 status bar,底部补 nav bar(BaseActivity 开了 EdgeToEdge)
         baseBind.drawerContent.setPaddingRelative(
                 baseBind.drawerContent.getPaddingStart(),
-                BarUtils.getStatusBarHeight() + dp(12),
+                SystemBars.statusBarHeight() + dp(12),
                 baseBind.drawerContent.getPaddingEnd(),
-                BarUtils.getNavBarHeight() + dp(24));
+                SystemBars.navBarHeight() + dp(24));
         // MD3 modal drawer:容器右缘 28dp 圆角(outline 来自 bg_drawer_sheet)
         baseBind.navView.setClipToOutline(true);
         // 抽屉菜单整块（实测 226ms）排到首帧之后再建：抽屉是关着的，用户根本看不到，

@@ -25,7 +25,7 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 
-import com.blankj.utilcode.util.FileUtils;
+import ceui.pixiv.utils.AppFileUtils;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
 import ceui.pixiv.witstudio.dialog.WitDialogView;
@@ -211,7 +211,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         // 缓存
         loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
         baseBind.clearImageCache.setOnClickListener(v -> {
-            FileUtils.deleteAllInDir(LegacyFile.imageCacheFolder(mContext));
+            AppFileUtils.deleteAllInDir(LegacyFile.imageCacheFolder(mContext));
             Common.showToast(getString(R.string.success_clearImageCache));
             loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
         });
@@ -241,7 +241,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             final TextView sizeText = baseBind.gifCacheSize;
             sizeText.setText("…");
             new Thread(() -> {
-                FileUtils.deleteAllInDir(gifCache);
+                AppFileUtils.deleteAllInDir(gifCache);
                 // 播放引擎的内存表还指着刚被删掉的文件。不清的话回详情页会命中
                 // peekReadyInMemory → Glide 加载失败 → 用户看到一个莫名其妙的「重试」。
                 UgoiraEngine.invalidateAll();
@@ -690,7 +690,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     private void loadCacheSizeAsync(TextView target, File folder) {
         target.setText("…");
         new Thread(() -> {
-            String size = FileUtils.getSize(folder);
+            String size = AppFileUtils.formatSize(folder);
             target.post(() -> {
                 if (isAdded()) {
                     target.setText(size);

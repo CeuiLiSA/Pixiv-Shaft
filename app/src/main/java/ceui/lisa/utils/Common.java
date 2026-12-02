@@ -16,9 +16,7 @@ import android.util.TypedValue;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 
-import com.blankj.utilcode.util.FileIOUtils;
-import com.blankj.utilcode.util.FileUtils;
-import com.blankj.utilcode.util.Utils;
+import ceui.pixiv.utils.AppFileUtils;
 import com.hjq.toast.Toaster;
 
 import java.io.File;
@@ -153,10 +151,11 @@ public class Common {
      */
     private static void finishLogOut() {
         SessionManager.INSTANCE.updateSession(null);
-        Intent intent = new Intent(Utils.getApp(), TemplateActivity.class);
+        Context app = Shaft.getContext();
+        Intent intent = new Intent(app, TemplateActivity.class);
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN.key);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        Utils.getApp().startActivity(intent);
+        app.startActivity(intent);
     }
 
     public static <T> void showLog(T t) {
@@ -305,11 +304,12 @@ public class Common {
     }
 
     public static void restart() {
+        Context app = Shaft.getContext();
         Intent intent = new Intent();
         String realActivityClassName = MainActivity.class.getName();
-        intent.setComponent(new ComponentName(Utils.getApp(), realActivityClassName));
+        intent.setComponent(new ComponentName(app, realActivityClassName));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        Utils.getApp().startActivity(intent);
+        app.startActivity(intent);
     }
 
     /**
@@ -447,19 +447,20 @@ public class Common {
      * @return FileProvider Uri，复制失败时为 null
      */
     public static Uri copyUriToReverseSearchCache(Uri uri) {
-        File folder = LegacyFile.reverseSearchCacheFolder(Utils.getApp());
+        Context app = Shaft.getContext();
+        File folder = LegacyFile.reverseSearchCacheFolder(app);
         // 只留最新那一张。这个目录不在设置页的「清理图片缓存」范围里，不清就是每搜一次
         // 留一个最大 15MB 的文件、永远不掉。
-        FileUtils.deleteAllInDir(folder);
-        try (InputStream is = Utils.getApp().getContentResolver().openInputStream(uri)) {
+        AppFileUtils.deleteAllInDir(folder);
+        try (InputStream is = app.getContentResolver().openInputStream(uri)) {
             if (is == null) {
                 return null;
             }
             File file = new File(folder, String.valueOf(System.currentTimeMillis()));
-            if (!FileIOUtils.writeFileFromIS(file.getAbsolutePath(), is)) {
+            if (!AppFileUtils.writeStreamToFile(file, is)) {
                 return null;
             }
-            return FileProvider.getUriForFile(Utils.getApp(), Utils.getApp().getPackageName() + ".provider", file);
+            return FileProvider.getUriForFile(app, app.getPackageName() + ".provider", file);
         } catch (Exception e) {
             e.printStackTrace();
             return null;

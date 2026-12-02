@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.core.view.isVisible
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellItemCorpusTagBinding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
@@ -30,7 +31,6 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.witstudio.dialog.WitDialog
-import com.blankj.utilcode.util.Utils
 import java.text.NumberFormat
 
 /**
@@ -150,7 +150,7 @@ data class CorpusTagItemHolder(val tag: CorpusTag) : FeedItem {
     override val feedKey: Any get() = tag.name
 
     val countText: String
-        get() = Utils.getApp().getString(
+        get() = Shaft.getContext().getString(
             R.string.corpus_tag_work_count,
             NumberFormat.getIntegerInstance().format(tag.count),
         )

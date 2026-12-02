@@ -8,7 +8,6 @@ import androidx.appcompat.view.ContextThemeWrapper
 import ceui.lisa.R
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.V3TagLegibility
-import com.blankj.utilcode.util.Utils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -18,7 +17,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -43,7 +41,6 @@ class TagLegibilityOptOutTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         // 两条都拉满：深浅两种模式都该看得出差异，断言不会因为"恰好落在 0 档"而空转。
         V3TagLegibility.setBoosts(1f, 1f)
     }

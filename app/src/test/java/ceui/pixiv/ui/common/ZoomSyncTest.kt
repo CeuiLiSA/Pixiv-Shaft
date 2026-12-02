@@ -10,19 +10,24 @@ import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.activities.Shaft
-import com.github.panpf.zoomimage.SketchZoomImageView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.GlideBuilder
+import com.github.panpf.zoomimage.GlideZoomImageView
 import com.github.panpf.zoomimage.util.IntSizeCompat
 import com.github.panpf.zoomimage.util.OffsetCompat
 import com.github.panpf.zoomimage.view.zoom.ZoomAnimationSpec
 import com.github.panpf.zoomimage.zoom.ContinuousTransformType
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
@@ -36,12 +41,22 @@ class ZoomSyncTest {
         override fun onCreate() = Unit
     }
 
+    @Before
+    fun setUp() {
+        Glide.init(RuntimeEnvironment.getApplication(), GlideBuilder())
+    }
+
+    @After
+    fun tearDown() {
+        Glide.tearDown()
+    }
+
     @Test
     fun enhancedImageKeepsOriginalAlignedBeyondItsDefaultZoomLimit() {
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         try {
-            val original = SketchZoomImageView(host.get())
-            val enhanced = SketchZoomImageView(host.get())
+            val original = GlideZoomImageView(host.get())
+            val enhanced = GlideZoomImageView(host.get())
             host.get().setContentView(FrameLayout(host.get()).apply {
                 addView(original, FrameLayout.LayoutParams(100, 100))
                 addView(enhanced, FrameLayout.LayoutParams(100, 100))
@@ -383,11 +398,11 @@ class ZoomSyncTest {
         }
     }
 
-    private fun withSyncedImages(block: (SketchZoomImageView, SketchZoomImageView) -> Unit) {
+    private fun withSyncedImages(block: (GlideZoomImageView, GlideZoomImageView) -> Unit) {
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         try {
-            val original = SketchZoomImageView(host.get())
-            val enhanced = SketchZoomImageView(host.get())
+            val original = GlideZoomImageView(host.get())
+            val enhanced = GlideZoomImageView(host.get())
             host.get().setContentView(FrameLayout(host.get()).apply {
                 addView(original, FrameLayout.LayoutParams(100, 100))
                 addView(enhanced, FrameLayout.LayoutParams(100, 100))
@@ -409,7 +424,7 @@ class ZoomSyncTest {
     }
 
     private fun touch(
-        image: SketchZoomImageView,
+        image: GlideZoomImageView,
         start: Long,
         delay: Long,
         action: Int,

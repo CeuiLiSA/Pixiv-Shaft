@@ -1,6 +1,5 @@
 package ceui.lisa.utils
 
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,7 +8,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -21,7 +19,7 @@ import org.robolectric.annotation.Config
  *  2. 旧备份缺 key 时读出默认值；磁盘上的越界值（手改备份、以后收窄可调范围）
  *     由 getter 回落默认，而不是夹到边界。
  *
- * 走 Robolectric 而不是纯 JVM：`Settings` 的 static 字段要 blankj `PathUtils` 取外部路径，
+ * 走 Robolectric 而不是纯 JVM：`Settings` 的 static 字段要 `AppPaths` 取外部路径，
  * 没有 Android 环境时类初始化直接抛 ExceptionInInitializerError。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -30,7 +28,6 @@ class ViewerDismissSettingsTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
     }
 
     @Test

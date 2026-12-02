@@ -198,7 +198,11 @@ abstract class NovelFeedFragment(
         titleTranslations.state.observe(viewLifecycleOwner) { state ->
             onNovelTitleTranslationsChanged()
             state.error?.getContentIfNotHandled()?.let { error ->
-                promptTranslateFailedIfPossible(error, titleTranslations.translationEngine() ?: currentTranslator())
+                promptTranslateFailedIfPossible(
+                    error,
+                    titleTranslations.translationEngine() ?: currentTranslator(),
+                    activity,
+                )
             }
         }
     }

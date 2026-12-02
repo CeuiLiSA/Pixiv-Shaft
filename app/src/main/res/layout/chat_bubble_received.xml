@@ -42,11 +42,14 @@
             android:layout_width="40dp"
             android:layout_height="40dp">
 
-            <de.hdodenhof.circleimageview.CircleImageView
+            <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/iv_avatar"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:src="@drawable/chat_avatar_placeholder" />
+                android:src="@drawable/chat_avatar_placeholder"
+                android:scaleType="centerCrop"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                app:strokeColor="@android:color/transparent" />
 
             <!-- 匿名用户身份字:白色首字压在同色圆头像上 -->
             <TextView

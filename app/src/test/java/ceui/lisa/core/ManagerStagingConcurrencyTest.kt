@@ -19,7 +19,6 @@ import ceui.pixiv.download.backend.StorageBackend
 import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.download.config.OverwritePolicy
 import ceui.pixiv.download.model.RelativePath
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -96,7 +95,6 @@ class ManagerStagingConcurrencyTest {
         previousSettings = Shaft.sSettings
         previousGson = Shaft.sGson
         previousContext = Shaft.getContext()
-        Utils.init(context)
         Shaft.sSettings = Settings().apply { downloadLimitType = 2 }
         Shaft.sGson = Gson()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", context)

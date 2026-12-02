@@ -715,7 +715,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
                 is NovelReaderV3ViewModel.TranslationState.Failed -> {
                     if (wasRunning) {
                         if (state.translator === AiTranslator || state.error is java.io.IOException) {
-                            promptTranslateFailedIfPossible(state.error, state.translator)
+                            promptTranslateFailedIfPossible(state.error, state.translator, activity)
                         } else {
                             Toaster.showLong(getString(R.string.msg_reader_translate_failed, state.error.message.orEmpty()))
                         }

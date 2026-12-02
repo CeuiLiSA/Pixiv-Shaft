@@ -58,11 +58,11 @@ import ceui.lisa.utils.GlideUrlChild;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
 import ceui.pixiv.download.DownloadedPageIndex;
-import ceui.pixiv.utils.SketchPreloader;
+import ceui.pixiv.utils.ZoomImagePreloader;
 import ceui.lisa.view.DynamicHeightImageView;
 import ceui.lisa.view.PanoramaDragListener;
 import ceui.lisa.view.PanoramaPan;
-import com.blankj.utilcode.util.SizeUtils;
+import ceui.lisa.utils.DensityUtil;
 import ceui.pixiv.imageloader.Disposable;
 import ceui.pixiv.imageloader.ImageLoadState;
 import ceui.pixiv.imageloader.ImageLoadTask;
@@ -245,7 +245,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         allIllust = illustsBean;
         this.maxHeight = maxHeight;
         imageSize = mContext.getResources().getDisplayMetrics().widthPixels;
-        int panoramaDefault = SizeUtils.dp2px(PANORAMA_BOX_HEIGHT_DP);
+        int panoramaDefault = DensityUtil.dp2px(PANORAMA_BOX_HEIGHT_DP);
         panoramaBoxHeight = maxHeight > 0 ? Math.min(panoramaDefault, maxHeight) : panoramaDefault;
         this.isForceOriginal = isForceOriginal;
         this.mFragment = fragment;
@@ -668,7 +668,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             return false;
         }
         return isPanoramaRatio((float) height / width,
-                res.getDisplayMetrics().widthPixels, SizeUtils.dp2px(PANORAMA_BOX_HEIGHT_DP));
+                res.getDisplayMetrics().widthPixels, DensityUtil.dp2px(PANORAMA_BOX_HEIGHT_DP));
     }
 
     /**
@@ -1065,10 +1065,10 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
      * 不共享/回收 bitmap → 大图换原图零闪烁。尺寸随底层 illust(布局四边对齐)。原图失败则保留底层 large、亮重载。
      */
     private void renderOverlay(ViewHolder<RecyIllustDetailBinding> holder, File file, String guardUrl, int position) {
-        // 仅对首图(pos 0,点进去最常打开的那张)且「详情展示原图」设置开启时,把原图预热进 Sketch 内存缓存,
+        // 仅对首图(pos 0,点进去最常打开的那张)且「详情展示原图」设置开启时,把原图预热进 Glide 内存缓存,
         // 让二级大图页 C 首次打开秒开不黑屏。只挂 pos 0 是为避免翻多图时每页都多解一遍原图的性能开销。
         if (position == 0 && Shaft.sSettings.isShowOriginalPreviewImage()) {
-            SketchPreloader.warm(mContext, file);
+            ZoomImagePreloader.warm(mContext, file);
         }
         String shortUrl = guardUrl.substring(guardUrl.lastIndexOf('/') + 1);
         // 真正贴图前:首次为该页拿原图真尺寸(bounds-only 解码,不分配像素、只读文件头,几乎零开销),
@@ -1289,7 +1289,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                         reportPageStatus(position, TaskStatus.Finished.INSTANCE);
                         rememberDecodedRatio(holder, position, changeSize, resource);
                         if (position == 0 && snapshotId == null) {
-                            SketchPreloader.warmUri(mContext, localUri);
+                            ZoomImagePreloader.warmUri(mContext, localUri);
                         }
                         return false;
                     }

@@ -3,7 +3,6 @@ package ceui.pixiv.ui.bulk
 import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteException
-import com.blankj.utilcode.util.Utils
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.utils.Settings
@@ -40,7 +39,6 @@ class QueueDownloadManagerEventsTest {
         oldContext = Shaft.getContext()
         Shaft.sSettings = Settings().apply { downloadLimitType = 0 }
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", RuntimeEnvironment.getApplication())
-        Utils.init(RuntimeEnvironment.getApplication())
     }
 
     @After fun tearDown() {

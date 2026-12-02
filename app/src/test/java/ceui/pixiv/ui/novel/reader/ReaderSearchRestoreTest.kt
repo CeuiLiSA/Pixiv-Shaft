@@ -20,7 +20,6 @@ import ceui.pixiv.ui.novel.reader.paginate.TypeStyle
 import ceui.pixiv.ui.novel.reader.render.NovelReaderView
 import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.MemoryMMKV
 import ceui.pixiv.ui.novel.reader.settings.ReaderSettings
-import com.blankj.utilcode.util.Utils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -48,7 +47,6 @@ class ReaderSearchRestoreTest {
 
     @Before fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)

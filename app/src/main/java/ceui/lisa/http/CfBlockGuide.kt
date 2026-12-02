@@ -7,10 +7,9 @@ import androidx.lifecycle.LifecycleOwner
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.JavaAsync
+import ceui.pixiv.utils.AppProcessUtils
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
-import com.blankj.utilcode.util.ActivityUtils
-import com.blankj.utilcode.util.AppUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,7 +70,7 @@ object CfBlockGuide {
     @JvmStatic
     fun maybeGuide(response: okhttp3.Response?) {
         // 已经在主线程就立即执行（Main.immediate），否则先切回主线程：
-        // ActivityUtils.getTopActivity() 与弹窗都必须在主线程碰。
+        // AppProcessUtils.topActivity() 与弹窗都必须在主线程碰。
         JavaAsync.appScope.launch { runGuide(response) }
     }
 
@@ -89,9 +88,9 @@ object CfBlockGuide {
     }
 
     private fun foregroundActivity(): Activity? {
-        // getTopActivity 在后台也可能返回最后一个 Activity，不能单独代表前台。
-        if (!AppUtils.isAppForeground()) return null
-        val activity = ActivityUtils.getTopActivity() ?: return null
+        // topActivity 在后台也可能返回最后一个 Activity，不能单独代表前台。
+        if (!AppProcessUtils.isAppForeground()) return null
+        val activity = AppProcessUtils.topActivity() ?: return null
         if (activity.isFinishing || activity.isDestroyed) return null
         if (activity is LifecycleOwner &&
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)

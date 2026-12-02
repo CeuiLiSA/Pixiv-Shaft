@@ -136,11 +136,14 @@
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp">
 
-                    <de.hdodenhof.circleimageview.CircleImageView
+                    <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/author_avatar"
                         android:layout_width="20dp"
                         android:layout_height="20dp"
-                        android:importantForAccessibility="no" />
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                        app:strokeColor="@android:color/transparent" />
 
                     <!-- weight 只为名字超长时从名字上扣宽度（省略号），行本身仍是 wrap_content -->
                     <TextView

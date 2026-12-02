@@ -7,7 +7,7 @@ import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.pixiv.ui.common.ToolbarThemeColors
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 
 /**
  * Wires the chat toolbar (`chat_layout_toolbar.xml` — same shape as the app-wide `toolbar_layout.xml`).
@@ -47,7 +47,7 @@ fun Fragment.setupToolbar(title: String, showBack: Boolean = false) {
 
     val toolbar = v.findViewById<Toolbar>(R.id.toolbar) ?: return
     toolbar.setBackgroundColor(barBg)
-    toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+    toolbar.updatePadding(top = SystemBars.statusBarHeight())
 
     if (showBack) {
         toolbar.navigationIcon = ContextCompat.getDrawable(hostContext, R.drawable.ic_toolbar_back_24)

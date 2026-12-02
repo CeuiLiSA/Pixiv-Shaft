@@ -213,7 +213,7 @@ class ArtworkV3ViewModel(
         val isPausedMode = Shaft.sSettings?.downloadLimitType == 2
         val isWifiOnlyWaiting =
             ceui.lisa.utils.DownloadLimitTypeUtil.requiresWifi(Shaft.sSettings?.downloadLimitType ?: 0) &&
-                !com.blankj.utilcode.util.NetworkUtils.isWifiConnected()
+                !ceui.pixiv.utils.AppNetworkUtils.isWifiConnected()
         if (isPausedMode) {
             _downloadFabState.value = DownloadFab.Paused(0)
             // 模式 2 下条目初始即处于暂停/未启动态，直接显示暂停图标，不开启无意义的 300ms 轮询。
@@ -440,7 +440,7 @@ sealed interface DownloadFab {
 internal fun resolveDownloadFabState(
     myItems: List<ceui.lisa.core.DownloadItem>,
     pageCount: Int,
-    isWifiConnected: Boolean = com.blankj.utilcode.util.NetworkUtils.isWifiConnected(),
+    isWifiConnected: Boolean = ceui.pixiv.utils.AppNetworkUtils.isWifiConnected(),
     downloadLimitType: Int = ceui.lisa.activities.Shaft.sSettings?.downloadLimitType ?: 0,
     dispatchScheduled: Boolean = false,
 ): DownloadFab {

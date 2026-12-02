@@ -91,7 +91,7 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import ceui.pixiv.ui.detail.OfflineUgoira
 import ceui.pixiv.ui.detail.frames.openUgoiraFrames
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import java.io.File
 import java.io.UnsupportedEncodingException
 import java.net.URLDecoder
@@ -200,7 +200,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         // 让图片渲染在刘海/挖孔下方而不是铺满顶部被遮挡。用固定状态栏高度（而非 statusBars inset）
         // 是为了在双击进入沉浸/隐藏系统栏后顶部留白依旧保持。默认关闭，体验与原来完全一致。
         if (Shaft.sSettings.isKeepStatusBarWhenViewImage) {
-            baseBind!!.viewPager.setPadding(0, BarUtils.getStatusBarHeight(), 0, 0)
+            baseBind!!.viewPager.setPadding(0, SystemBars.statusBarHeight(), 0, 0)
         }
         val windowInsetsController =
             WindowInsetsControllerCompat(

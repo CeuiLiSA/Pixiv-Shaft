@@ -47,7 +47,7 @@ import ceui.pixiv.ui.user.UserActionReceiver
 import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 
 /**
  * 评论页(feeds 框架版):数据全部住在 feedViewModel（FeedViewModel<String>，见
@@ -124,7 +124,7 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
 
         // 标准 feeds toolbar 打法(对齐 PixivFragment.setUpToolbar(FragmentToolbarFeedBinding,…)):
         // 顶部状态栏高度一次性 padding,不用实时 insets(本页不再浮在模糊图上,无需每帧跟随)
-        binding.toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+        binding.toolbar.updatePadding(top = SystemBars.statusBarHeight())
         binding.toolbar.setNavigationOnClickListener { requireActivity().finish() }
         binding.toolbarTitle.text = getString(
             if (isSnapshotMode) R.string.snapshot_comments_title else R.string.comments

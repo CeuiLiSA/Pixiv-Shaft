@@ -14,7 +14,6 @@ import ceui.lisa.interfaces.FeedBack
 import ceui.lisa.utils.Settings
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.witstudio.dialog.WitDialog
-import com.blankj.utilcode.util.Utils
 import com.hjq.toast.Toaster
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -60,7 +59,6 @@ class IllustDownloadSafCheckTest {
     @Before
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Toaster.init(app)
         prevSettings = Shaft.sSettings
         prevContext = Shaft.getContext()

@@ -44,14 +44,17 @@
                 android:paddingEnd="20dp"
                 android:paddingBottom="72dp">
 
-                <de.hdodenhof.circleimageview.CircleImageView
+                <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/avatar"
                     android:layout_width="64dp"
                     android:layout_height="64dp"
-                    app:civ_border_color="@color/always_white"
-                    app:civ_border_width="2dp"
+                    app:strokeColor="@color/always_white"
+                    app:strokeWidth="2dp"
                     android:contentDescription="@null"
-                    android:src="@drawable/no_profile" />
+                    android:src="@drawable/no_profile"
+                    android:scaleType="centerCrop"
+                    android:padding="1dp"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                 <LinearLayout
                     android:layout_width="0dp"

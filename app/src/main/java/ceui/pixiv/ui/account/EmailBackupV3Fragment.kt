@@ -12,7 +12,7 @@ import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.view.updatePadding
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import androidx.fragment.app.Fragment
@@ -84,7 +84,7 @@ class EmailBackupV3Fragment : Fragment() {
 
         view.findViewById<Toolbar>(R.id.toolbar).apply {
             // EdgeToEdge host: pad the status bar at runtime instead of fitsSystemWindows.
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { requireActivity().finish() }
         }
 

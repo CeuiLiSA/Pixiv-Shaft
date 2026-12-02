@@ -124,8 +124,7 @@ class RecmdUserRailFeedFragment : FeedFragment() {
     }
 
     companion object {
-        // CircleImageView 会把 Drawable 合成静态位图，Glide 的 DrawableCrossFade 会定格在首帧。
-        // 改为对头像 View 做短淡入：Glide 仍交付原图，且此 factory 对 MEMORY_CACHE 自动跳过。
+        // 对头像 View 做短淡入：Glide 交付原图，且此 factory 对 MEMORY_CACHE 自动跳过。
         private val avatarTransition = DrawableTransitionOptions.with(
             ViewPropertyAnimationFactory<Drawable> { avatar ->
                 avatar.alpha = 0f

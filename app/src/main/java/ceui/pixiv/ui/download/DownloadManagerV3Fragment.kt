@@ -35,7 +35,7 @@ import ceui.lisa.utils.Common
 import ceui.pixiv.ui.bulk.QueueDownloadManager
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Dispatchers
@@ -152,7 +152,7 @@ class DownloadManagerV3Fragment : Fragment() {
         //     host 直接调,不绕 SharedVM (Active fragment 不需要参与)。
         // 统一 toolbar 的 inset 打法(同 setUpToolbar(FragmentToolbarFeedBinding)):toolbar 自己
         // 顶到状态栏下面,底部导航 inset 作根布局 paddingBottom(原 fitsSystemWindows 的效果)。
-        toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+        toolbar.updatePadding(top = SystemBars.statusBarHeight())
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.updatePadding(bottom = insets.bottom)

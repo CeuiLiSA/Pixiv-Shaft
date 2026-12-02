@@ -14,7 +14,6 @@ import ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV
 import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.translate.AiTranslator
 import ceui.pixiv.ui.translate.GoogleWebTranslator
-import com.blankj.utilcode.util.Utils
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -34,7 +33,6 @@ import java.util.concurrent.TimeUnit
 class NovelReaderTranslationConfigTest {
     @Test fun `new AI prompt invalidates body translations instead of reporting stale text as done`() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         val server = MockWebServer().apply { start() }
         Shaft.sSettings = Settings().apply {
@@ -88,7 +86,6 @@ class NovelReaderTranslationConfigTest {
 
     @Test fun `started translation state reports active AI model name for toast`() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         val server = MockWebServer().apply { start() }
         Shaft.sSettings = Settings().apply {
@@ -133,7 +130,6 @@ class NovelReaderTranslationConfigTest {
 
     @Test fun `disabled AI reports Google channel and blank AI model never claims Google`() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         Shaft.sSettings = Settings().apply {
             isAiTranslateEnabled = false

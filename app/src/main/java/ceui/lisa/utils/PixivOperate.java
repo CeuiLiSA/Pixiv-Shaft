@@ -14,8 +14,8 @@ import android.widget.ImageView;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LifecycleOwner;
 
-import com.blankj.utilcode.util.FileUtils;
-import com.blankj.utilcode.util.ZipUtils;
+import androidx.core.content.ContextCompat;
+import ceui.pixiv.utils.AppFileUtils;
 import ceui.pixiv.witstudio.dialog.WitTipDialog;
 
 import java.io.File;
@@ -68,8 +68,6 @@ import ceui.lisa.helper.IllustNovelFilter;
 import ceui.pixiv.ui.common.IllustMuteStore;
 import ceui.pixiv.ui.common.MutedUserStore;
 
-import static com.blankj.utilcode.util.ColorUtils.getColor;
-import static com.blankj.utilcode.util.StringUtils.getString;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 
 /**
@@ -185,7 +183,7 @@ public class PixivOperate {
     public static void getIllustByID(long illustID, Context context) {
         //Show "Loading" icon
         WitTipDialog tipDialog = new WitTipDialog.Builder(context)
-                .setTipWord(getString(R.string.string_429))
+                .setTipWord(context.getString(R.string.string_429))
                 .create();
         tipDialog.show();
         //Get response data
@@ -585,7 +583,7 @@ public class PixivOperate {
 
     public static void justUnzipFile(File fromZipFile, File toFolder) {
         try {
-            ZipUtils.unzipFile(fromZipFile, toFolder);
+            AppFileUtils.unzipFile(fromZipFile, toFolder);
             Common.showLog("justUnzipFile 解压成功");
         } catch (Exception e) {
             e.printStackTrace();
@@ -695,7 +693,7 @@ public class PixivOperate {
                     OutPut.outPutUgoira(context, gifFile, illustsBean, false);
                 }
 
-                Common.showLog("gifFile gifFile " + FileUtils.getSize(gifFile));
+                Common.showLog("gifFile gifFile " + AppFileUtils.formatSize(gifFile));
                 gifEncodingWorkSet.remove(illustsBean.getId());
 
                 // 旧的 FragmentSingleUgora 靠 PLAY_GIF 广播刷新播放,页面已删、无接收方;
@@ -743,17 +741,19 @@ public class PixivOperate {
             marker.setCancelled(false);
             PixivOps.postAddNovelMarker(novelId, page, nullResponse -> {
                 if (view instanceof ImageView) {
-                    ((ImageView) view).setImageTintList(ColorStateList.valueOf(getColor(R.color.novel_marker_add)));
+                    ((ImageView) view).setImageTintList(
+                            ColorStateList.valueOf(ContextCompat.getColor(view.getContext(), R.color.novel_marker_add)));
                 }
-                Common.showToast(getString(R.string.string_368, page));
+                Common.showToast(Shaft.getContext().getString(R.string.string_368, page));
             });
         } else {
             marker.setCancelled(true);
             PixivOps.postDeleteNovelMarker(novelId, nullResponse -> {
                 if (view instanceof ImageView) {
-                    ((ImageView) view).setImageTintList(ColorStateList.valueOf(getColor(R.color.novel_marker_none)));
+                    ((ImageView) view).setImageTintList(
+                            ColorStateList.valueOf(ContextCompat.getColor(view.getContext(), R.color.novel_marker_none)));
                 }
-                Common.showToast(getString(R.string.string_369));
+                Common.showToast(Shaft.getContext().getString(R.string.string_369));
             });
         }
     }

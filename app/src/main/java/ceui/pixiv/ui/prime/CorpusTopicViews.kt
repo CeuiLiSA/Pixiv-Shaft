@@ -219,7 +219,7 @@ private class TopicAuthorMiniAdapter(
         val ctx = binding.root.context
         binding.root.background = ctx.ripple(null, shape(ctx.dpF(14f), Color.WHITE))
         binding.root.pressScale()
-        binding.authorAvatar.borderColor = palette.alpha50
+        binding.authorAvatar.strokeColor = ColorStateList.valueOf(palette.alpha50)
         binding.authorName.typeface = ctx.v3Font(500)
         val holder = Holder(binding)
         binding.root.setOnClickListener {

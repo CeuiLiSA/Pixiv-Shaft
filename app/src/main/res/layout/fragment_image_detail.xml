@@ -6,7 +6,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <com.github.panpf.zoomimage.SketchZoomImageView
+    <com.github.panpf.zoomimage.GlideZoomImageView
         android:id="@+id/image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

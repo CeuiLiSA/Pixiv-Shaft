@@ -17,7 +17,6 @@ import ceui.pixiv.ui.prime.PersonalTopicSource
 import ceui.pixiv.ui.prime.PrimeTagIndexItem
 import ceui.pixiv.ui.prime.corpusMaxRestrict
 import ceui.pixiv.shaftapi.CorpusTopicUpdatesQuery
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
@@ -254,7 +253,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val items = withContext(Dispatchers.IO) {
                 try {
-                    val json = Utils.getApp().assets.open(INDEX_FILE)
+                    val json = getApplication<Application>().assets.open(INDEX_FILE)
                         .bufferedReader().use { it.readText() }
                     val type = object : TypeToken<List<PrimeTagIndexItem>>() {}.type
                     Gson().fromJson<List<PrimeTagIndexItem>>(json, type) ?: emptyList()

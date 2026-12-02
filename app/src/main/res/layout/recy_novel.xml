@@ -196,12 +196,15 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <de.hdodenhof.circleimageview.CircleImageView
+                    <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/user_head"
                         android:layout_width="22dp"
                         android:layout_height="22dp"
-                        app:civ_border_color="@color/v3_surface_2"
-                        app:civ_border_width="1dp" />
+                        app:strokeColor="@color/v3_surface_2"
+                        app:strokeWidth="1dp"
+                        android:scaleType="centerCrop"
+                        android:padding="0.5dp"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                     <!-- 作者名:medium 字重(500)+ 次级色,比日期更有存在感又不抢标题 -->
                     <TextView

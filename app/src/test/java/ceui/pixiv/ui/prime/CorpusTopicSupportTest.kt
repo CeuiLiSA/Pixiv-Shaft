@@ -30,7 +30,6 @@ import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.widgets.V3TagFlowView
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.hjq.toast.Toaster
 import com.hjq.toast.config.IToastInterceptor
@@ -67,7 +66,6 @@ class CorpusTopicSupportTest {
     @Before
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Toaster.init(app)
         prevToastInterceptor = Toaster.getInterceptor()
         Toaster.setInterceptor { true }

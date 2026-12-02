@@ -10,7 +10,6 @@ import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.download.repairablePngBytes
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -59,7 +58,6 @@ class ManagerDirectTransferTest {
     private val bodies = mutableListOf<PausedBody>()
 
     @Before fun setUp() {
-        Utils.init(context)
         Shaft.sSettings = Settings().apply { downloadLimitType = 2 }
         Shaft.sGson = Gson()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", context)

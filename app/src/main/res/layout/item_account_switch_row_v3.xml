@@ -39,11 +39,13 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/row_avatar"
             android:layout_width="46dp"
             android:layout_height="46dp"
-            android:scaleType="centerCrop" />
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+            app:strokeColor="@android:color/transparent" />
 
         <FrameLayout
             android:id="@+id/row_premium_badge"

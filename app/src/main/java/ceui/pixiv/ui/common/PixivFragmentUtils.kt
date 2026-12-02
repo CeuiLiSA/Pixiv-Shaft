@@ -9,7 +9,7 @@ import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.loxia.Novel
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 
 /**
  * 旧 PixivFragment 框架清理后保留下来的共享工具方法。
@@ -17,11 +17,11 @@ import com.blankj.utilcode.util.BarUtils
 
 /**
  * fragment_toolbar_feed 的设置页式 AppCompat Toolbar(fragment_webview 5 件套)。
- * BaseActivity 开了 EdgeToEdge:状态栏 inset 走 BarUtils 手动 padding,不用
+ * BaseActivity 开了 EdgeToEdge:状态栏 inset 走 SystemBars 手动 padding,不用
  * fitsSystemWindows(会把 status + nav 两个 inset 都当 padding 套上);[content] 底部让出导航栏。
  */
 fun Fragment.setUpToolbar(binding: FragmentToolbarFeedBinding, content: ViewGroup) {
-    binding.toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+    binding.toolbar.updatePadding(top = SystemBars.statusBarHeight())
     binding.toolbar.setNavigationOnClickListener {
         requireActivity().finish()
     }

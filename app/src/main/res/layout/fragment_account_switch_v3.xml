@@ -84,13 +84,15 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content">
 
-                        <de.hdodenhof.circleimageview.CircleImageView
+                        <com.google.android.material.imageview.ShapeableImageView
                             android:id="@+id/current_avatar"
                             android:layout_width="64dp"
                             android:layout_height="64dp"
                             android:scaleType="centerCrop"
-                            app:civ_border_color="?attr/colorPrimary"
-                            app:civ_border_width="2dp" />
+                            app:strokeColor="?attr/colorPrimary"
+                            app:strokeWidth="2dp"
+                            android:padding="1dp"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                         <!-- 徽章贴在头像方框的右下角，但不外扩：外层 FrameLayout 默认 clipChildren，
                              负 margin 会把徽章的右、下各裁掉 1dp，圆边被切成平口。 -->

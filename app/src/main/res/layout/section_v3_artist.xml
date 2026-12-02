@@ -29,13 +29,15 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content">
 
-                <de.hdodenhof.circleimageview.CircleImageView
+                <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/artist_avatar"
                     android:layout_width="58dp"
                     android:layout_height="58dp"
                     android:scaleType="centerCrop"
-                    app:civ_border_color="?attr/colorPrimary"
-                    app:civ_border_width="1.5dp" />
+                    app:strokeColor="?attr/colorPrimary"
+                    app:strokeWidth="1.5dp"
+                    android:padding="0.75dp"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                 <!-- 徽章不外扩：外层 FrameLayout 默认 clipChildren，负 margin 会把徽章的
                      右、下各裁掉，圆边变平口（同账号管理页 hero 卡）。 -->

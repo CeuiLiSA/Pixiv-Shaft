@@ -768,7 +768,7 @@ fun novelAuthorRenderer(
         create = { cell ->
             val b = cell.binding
             ViewCompat.setAccessibilityHeading(b.authorTitle, true)
-            b.authorAvatar.borderColor = palette.primary
+            b.authorAvatar.strokeColor = ColorStateList.valueOf(palette.primary)
             b.follow.pressScale()
             b.authorRow.setOnClick { v ->
                 val userId = cell.itemOrNull?.user?.id ?: return@setOnClick

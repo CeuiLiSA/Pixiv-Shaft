@@ -204,9 +204,7 @@ class MuteTagSheet : BottomSheetDialogFragment() {
         val trackOff = MaterialColors.getColor(sw, MaterialR.attr.colorSurfaceContainerHighest)
 
         // 头像描边：主题色，和 section 标题同一档（[V3Palette.textAccent]，暗色下会提亮到够看见）。
-        // 写在这里而不是 XML：CircleImageView 用 TypedArray.getColor 读 civ_border_color，
-        // 主题属性一旦没解析上，它的默认值是**纯黑**——在暗色 sheet 上就成了「看不见的 border」。
-        binding.authorAvatar.borderColor = palette.textAccent
+        binding.authorAvatar.strokeColor = ColorStateList.valueOf(palette.textAccent)
         val switchStates = arrayOf(
             intArrayOf(android.R.attr.state_checked),
             intArrayOf(-android.R.attr.state_checked),
@@ -236,7 +234,7 @@ class MuteTagSheet : BottomSheetDialogFragment() {
         binding.authorName.text = listOfNotNull(user.name, user.account)
             .firstOrNull { it.isNotBlank() } ?: user.id.toString()
         // getUrl 对空 URL 返回 null（见其注释），所以缺头像的精简 bean 走 fallback 而不是 error。
-        // 切圆交给 CircleImageView，不用 circleCrop——见布局里的注释。
+        // 切圆交给 ShapeableImageView，不用 circleCrop——见布局里的注释。
         Glide.with(this)
             .load(GlideUtil.getUrl(user.profile_image_urls?.medium))
             .placeholder(R.drawable.no_profile)

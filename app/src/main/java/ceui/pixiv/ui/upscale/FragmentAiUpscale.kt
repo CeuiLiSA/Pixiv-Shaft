@@ -17,7 +17,8 @@ import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
-import com.github.panpf.sketch.loadImage
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.engine.DiskCacheStrategy
 import ceui.lisa.view.SeamlessCircularProgressIndicator
 import java.io.File
 import java.io.FileOutputStream
@@ -167,7 +168,10 @@ class FragmentAiUpscale : Fragment() {
         // Update UI: show preview
         emptyState.visibility = View.GONE
         previewState.visibility = View.VISIBLE
-        imagePreview.loadImage(tempFile)
+        Glide.with(this)
+            .load(tempFile)
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .into(imagePreview)
 
         resolutionText.text = getString(
             R.string.string_ai_upscale_resolution,

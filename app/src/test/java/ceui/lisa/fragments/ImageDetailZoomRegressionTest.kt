@@ -11,9 +11,9 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import ceui.lisa.view.DragDismissLayout
-import com.blankj.utilcode.util.Utils
-import com.github.panpf.sketch.disposeLoad
-import com.github.panpf.zoomimage.SketchZoomImageView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.GlideBuilder
+import com.github.panpf.zoomimage.GlideZoomImageView
 import com.github.panpf.zoomimage.util.OffsetCompat
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -38,19 +38,22 @@ class ImageDetailZoomRegressionTest {
 
     private lateinit var host: ActivityController<FragmentActivity>
     private lateinit var fragment: FragmentImageDetail
-    private lateinit var image: SketchZoomImageView
+    private lateinit var image: GlideZoomImageView
 
     @Before
     fun setUp() {
         host = Robolectric.buildActivity(FragmentActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
-        Utils.init(host.get().application)
+        Glide.init(host.get().application, GlideBuilder())
         Shaft.sSettings = Settings()
         host.setup()
     }
 
     @After
-    fun tearDown() { host.pause().stop().destroy() }
+    fun tearDown() {
+        host.pause().stop().destroy()
+        Glide.tearDown()
+    }
 
     @Test
     fun `default double tap still toggles fit and zoom`() {
@@ -183,7 +186,7 @@ class ImageDetailZoomRegressionTest {
         fragment = FragmentImageDetail.newInstance("content://zoom-test/still")
         host.get().supportFragmentManager.beginTransaction().add(container.id, fragment).commitNow()
         image = fragment.requireView().findViewById(R.id.image)
-        image.disposeLoad()
+        Glide.with(fragment).clear(image)
         assertEquals(View.VISIBLE, image.visibility)
         image.layoutParams = android.widget.RelativeLayout.LayoutParams(400, 600)
         image.setImageBitmap(bitmap(imageWidth, imageHeight))

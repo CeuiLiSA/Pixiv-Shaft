@@ -112,14 +112,16 @@
                                 android:background="@drawable/bg_v3_avatar_ring_premium"
                                 android:visibility="gone" />
 
-                            <de.hdodenhof.circleimageview.CircleImageView
+                            <com.google.android.material.imageview.ShapeableImageView
                                 android:id="@+id/user_avatar"
                                 android:layout_width="88dp"
                                 android:layout_height="88dp"
                                 android:layout_gravity="center"
                                 android:scaleType="centerCrop"
-                                app:civ_border_color="?attr/colorPrimary"
-                                app:civ_border_width="1.5dp" />
+                                app:strokeColor="?attr/colorPrimary"
+                                app:strokeWidth="1.5dp"
+                                android:padding="0.75dp"
+                                app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                             <FrameLayout
                                 android:id="@+id/premium_badge"

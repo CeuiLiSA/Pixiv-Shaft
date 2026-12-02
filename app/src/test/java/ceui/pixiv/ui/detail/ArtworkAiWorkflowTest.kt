@@ -17,7 +17,6 @@ import ceui.lisa.databinding.RecyIllustDetailBinding
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.upscale.*
-import com.blankj.utilcode.util.Utils
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import org.junit.After
@@ -43,7 +42,6 @@ class ArtworkAiWorkflowTest {
 
     @Before fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         com.hjq.toast.Toaster.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)

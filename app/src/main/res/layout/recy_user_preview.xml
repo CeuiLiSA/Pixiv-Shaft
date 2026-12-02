@@ -71,13 +71,16 @@
         android:paddingEnd="16dp"
         android:paddingBottom="10dp">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/user_head"
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:importantForAccessibility="no"
-            app:civ_border_color="?attr/colorPrimary"
-            app:civ_border_width="1.5dp" />
+            app:strokeColor="?attr/colorPrimary"
+            app:strokeWidth="1.5dp"
+            android:scaleType="centerCrop"
+            android:padding="0.75dp"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
         <LinearLayout
             android:layout_width="0dp"

@@ -14,7 +14,6 @@ import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.synonym.SynonymDictBackup
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,7 +38,6 @@ class DeviceTransferBackupTest {
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         Shaft.sGson = Gson()
         Shaft.sPreferences = app.getSharedPreferences("device-transfer-test", 0)

@@ -4,10 +4,11 @@
     android:layout_height="match_parent"
     android:background="@color/always_white">
 
-    <com.github.panpf.zoomimage.SketchZoomImageView
+    <com.github.panpf.zoomimage.GlideZoomImageView
         android:id="@+id/image_preview"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
 
     <!-- Bottom bar -->
     <LinearLayout

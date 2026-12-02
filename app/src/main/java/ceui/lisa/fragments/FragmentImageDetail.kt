@@ -43,8 +43,9 @@ import ceui.pixiv.ui.common.saveImageToGallery
 import ceui.pixiv.ui.detail.UgoiraPlayerView
 import ceui.pixiv.ui.translate.MangaOcrModel
 import ceui.pixiv.ui.works.ToggleToolnarViewModel
+import ceui.pixiv.utils.loadZoomImage
 import ceui.pixiv.utils.setOnClick
-import com.github.panpf.sketch.loadImage
+import com.bumptech.glide.Glide
 import com.github.panpf.zoomimage.ZoomImageView
 import com.github.panpf.zoomimage.util.IntSizeCompat
 import com.github.panpf.zoomimage.util.OffsetCompat
@@ -109,6 +110,10 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     private var largeDisposable: Disposable? = null
     // 原图是否已显示（网络成功 / 本地直读）。large 占位仅在其为 false 时才铺，兜住 large/原图竞态。
     private var originalShown: Boolean = false
+
+    // 已铺到底图上的 large 占位文件：原图解码期间挂给 Glide thumbnail，避免切换时闪黑。
+    private var shownLargePlaceholderFile: File? = null
+
     // 当前盖在图上的译图路径；非 null 时原图/large 的异步回调不再往上盖，取消「显示译图」时据此切回原图。
     private var shownTranslatedPath: String? = null
     // 不再放进 arguments / savedInstanceState，避免每个 Fragment 重复持久化 80KB Illust
@@ -549,7 +554,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                     if (path == shownTranslatedPath) return@observe
                     shownTranslatedPath = path
                     baseBind.progressCircular.visibility = View.GONE
-                    baseBind.image.loadImage(File(path))
+                    baseBind.image.loadZoomImage(File(path), requestManager = Glide.with(this))
                 }
                 shownTranslatedPath != null -> {
                     shownTranslatedPath = null
@@ -671,7 +676,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     }
 
     /**
-     * 快照和显式本地 URI 直接交给 Sketch。普通作品先用入口传来的下载文件，
+     * 快照和显式本地 URI 直接交给 GlideZoomImageView。普通作品先用入口传来的下载文件，
      * 再由 [DownloadedPageIndex.pageForDisplay] 查询记录和当前下载位置。
      * 未找到下载文件时由原图任务复用缓存或下载，缓存命中时无需启动 large 占位。
      */
@@ -682,6 +687,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         imageDisposable = null
         // 重新加载（重试 / onViewCreated 再进）时复位「large 占位 → 原图」竞态状态。
         originalShown = false
+        shownLargePlaceholderFile = null
         largeDisposable?.dispose()
         largeDisposable = null
         val plazaSource = (activity as? ImageDetailActivity)?.plazaImageSource
@@ -708,30 +714,32 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         val shortUrl = imageUrl?.substringAfterLast('/') ?: "null"
         Timber.d("[ImageDetail] loadImage index=$index, isUrlMode=$isUrlMode, url=$shortUrl")
 
-        // 快照 URL 先解析为本地 File：Sketch 不认识 shaftsnap://，原图任务也只接受 HTTP(S)。
+        // 快照 URL 先解析为本地 File：GlideZoomImageView 分块解码需要真实本地 File，原图任务也只接受 HTTP(S)。
         if (imageUrl?.startsWith(SNAPSHOT_LOCAL_URL_PREFIX) == true) {
             val source = PageImageSourceResolver.resolveCheap(imageUrl) ?: return
             originalShown = true
             baseBind.progressCircular.visibility = View.GONE
-            if (shownTranslatedPath == null) baseBind.image.loadImage(source.renderModel)
+            if (shownTranslatedPath == null) {
+                baseBind.image.loadZoomImage(source.renderModel, requestManager = Glide.with(this))
+            }
             return
         }
 
-        // content:// / file:// URI（下载完成页的 SAF 路径、本地漫画 OCR 翻译选图）直接用 Sketch 加载，
-        // 不走 TaskPool/Glide，因为 Glide 没有 SAF URI 的访问权限。
+        // content:// / file:// URI（下载完成页的 SAF 路径、本地漫画 OCR 翻译选图）直接走本地加载，
+        // 不走 ImageLoaderV3 网络任务，由 Glide ContentResolver + ZoomImage ContentImageSource 直读。
         if (imageUrl != null && (imageUrl.startsWith("content://") || imageUrl.startsWith("file://"))) {
             originalShown = true
             baseBind.progressCircular.visibility = View.GONE
             if (shownTranslatedPath == null) {
-                baseBind.image.loadImage(Uri.parse(imageUrl)) {
-                    addListener(
-                        onError = { _, _ ->
-                            if (shownTranslatedPath == null && isGestureTargetAlive) {
-                                baseBind.emptyFrame.visibility = View.VISIBLE
-                            }
+                baseBind.image.loadZoomImage(
+                    model = Uri.parse(imageUrl),
+                    requestManager = Glide.with(this),
+                    onError = {
+                        if (shownTranslatedPath == null && isGestureTargetAlive) {
+                            baseBind.emptyFrame.visibility = View.VISIBLE
                         }
-                    )
-                }
+                    },
+                )
             }
             return
         }
@@ -784,21 +792,25 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         // large 上显示原图下载进度（与一级详情页 B 的 large + 进度环体验一致），Success 后再换原图。
         val cached = largeTask.currentFile
         if (cached != null) {
-            if (!originalShown && shownTranslatedPath == null) baseBind.image.loadImage(cached)
+            if (!originalShown && shownTranslatedPath == null) {
+                shownLargePlaceholderFile = cached
+                baseBind.image.loadZoomImage(cached, requestManager = Glide.with(this))
+            }
             return
         }
         largeDisposable?.dispose()
         largeDisposable =
             largeTask.observeState(viewLifecycleOwner) { state ->
                 if (state is ImageLoadState.Success && !originalShown && shownTranslatedPath == null) {
-                    baseBind.image.loadImage(state.file)
+                    shownLargePlaceholderFile = state.file
+                    baseBind.image.loadZoomImage(state.file, requestManager = Glide.with(this))
                 }
             }
     }
 
     /**
-     * 直接 Sketch 读已下载的本地文件（content:// 或 file://），不走 TaskPool 网络下载。 读失败（文件被移动/删除/无权限）就回退网络路径重新下，行为与
-     * IllustAdapter 一致。
+     * 直接由 GlideZoomImageView 读已下载的本地文件（content:// 或 file://），不走网络下载。
+     * 读失败（文件被移动/删除/无权限）就回退网络路径重新下，行为与 IllustAdapter 一致。
      */
     private fun loadFromLocal(localUri: Uri, imageUrl: String?, isUrlMode: Boolean, isRetry: Boolean = false) {
         val owner = viewLifecycleOwner
@@ -815,37 +827,40 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         baseBind.progressCircular.visibility = View.GONE
         if (shownTranslatedPath != null) return
         val loadStartMs = SystemClock.elapsedRealtime()
-        baseBind.image.loadImage(localUri) {
-            addListener(
-                onSuccess = { _, result ->
-                    Timber.d("[ImageDetail] local image READY index=$index ms=${SystemClock.elapsedRealtime() - loadStartMs} source=${result.dataFrom}")
-                },
-                onError = { _, result ->
-                    // 捕获发起请求的 owner，晚到的解码失败不能再向已销毁的 View 索取 owner。
-                    owner.lifecycleScope.launch {
+        baseBind.image.loadZoomImage(
+            model = localUri,
+            requestManager = Glide.with(this),
+            skipMemoryCache = isRetry,
+            onSuccess = { dataSource ->
+                Timber.d("[ImageDetail] local image READY index=$index ms=${SystemClock.elapsedRealtime() - loadStartMs} source=$dataSource")
+            },
+            onError = { error ->
+                // 捕获发起请求的 owner，晚到的解码失败不能再向已销毁的 View 索取 owner；
+                // 使用非 immediate 的 Dispatchers.Main 切到下一帧再触发重试/回退，避免在 Glide
+                // RequestListener 回调栈内同步启动新加载抛 IllegalStateException。
+                owner.lifecycleScope.launch(Dispatchers.Main) {
+                    if (shownTranslatedPath != null) return@launch
+                    if (!isRetry) {
+                        Timber.w(error, "[ImageDetail] local file load FAIL uri=$localUri, try ECC self-healing")
+                        val ctx = context ?: Shaft.getContext()
+                        val healed = withContext(Dispatchers.IO) {
+                            ceui.pixiv.download.ImageIntegrityValidator.repairUriIfPossible(ctx, localUri)
+                        }
                         if (shownTranslatedPath != null) return@launch
-                        if (!isRetry) {
-                            Timber.w(result.throwable, "[ImageDetail] local file load FAIL uri=$localUri, try ECC self-healing")
-                            val ctx = context ?: Shaft.getContext()
-                            val healed = withContext(Dispatchers.IO) {
-                                ceui.pixiv.download.ImageIntegrityValidator.repairUriIfPossible(ctx, localUri)
-                            }
-                            if (shownTranslatedPath != null) return@launch
-                            if (healed) {
-                                Timber.i("[ImageDetail] local file ECC repaired successfully: %s", localUri)
-                                loadFromLocal(localUri, imageUrl, isUrlMode, isRetry = true)
-                            } else {
-                                Timber.w("[ImageDetail] local file ECC unrepairable, fall back to network")
-                                fallback()
-                            }
+                        if (healed) {
+                            Timber.i("[ImageDetail] local file ECC repaired successfully: %s", localUri)
+                            loadFromLocal(localUri, imageUrl, isUrlMode, isRetry = true)
                         } else {
-                            Timber.w("[ImageDetail] local file load failed after ECC retry, fall back to network")
+                            Timber.w("[ImageDetail] local file ECC unrepairable, fall back to network")
                             fallback()
                         }
+                    } else {
+                        Timber.w("[ImageDetail] local file load failed after ECC retry, fall back to network")
+                        fallback()
                     }
                 }
-            )
-        }
+            },
+        )
     }
 
     private fun loadPlazaImage(source: ceui.pixiv.plaza.ui.PlazaImageSource) {
@@ -858,7 +873,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                 try {
                     val file = source.file(requireContext(), index)
                     originalShown = true
-                    baseBind.image.loadImage(file)
+                    baseBind.image.loadZoomImage(file, requestManager = Glide.with(this@FragmentImageDetail))
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -885,36 +900,41 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
             "[ImageDetail] task acquired. state=${task.state.value}, hasResult=${task.currentFile != null}, url=$shortUrl"
         )
 
-        fun renderOriginal(file: File) {
-            baseBind.image.loadImage(file) {
-                addListener(
-                    onError = { _, _ ->
-                        owner.lifecycleScope.launch {
-                            if (shownTranslatedPath != null) return@launch
-                            // 共享任务也可能直接返回快照/本地源文件；这些不是可删除的网络缓存。
-                            if (recoveryAttempted || isSnapshotMode ||
-                                !(imageUrl.startsWith("https://") || imageUrl.startsWith("http://"))) {
-                                baseBind.emptyFrame.visibility = View.VISIBLE
-                                return@launch
-                            }
-                            recoveryAttempted = true
-                            Timber.w("[ImageDetail] cached original file load FAIL: ${file.absolutePath}, try ECC")
-                            val result = withContext(Dispatchers.IO) {
-                                ceui.pixiv.download.ImageIntegrityValidator.repairIfPossible(file)
-                            }
-                            if (shownTranslatedPath != null) return@launch
-                            if (result.repaired) {
-                                Timber.i("[ImageDetail] cached original file repaired, reload: ${file.absolutePath}")
-                                renderOriginal(file)
-                            } else {
-                                Timber.w("[ImageDetail] cached file ECC unrepairable, deleting cache and retrying")
-                                withContext(Dispatchers.IO) { file.delete() }
-                                task.retry()
-                            }
+        fun renderOriginal(file: File, skipMemoryCache: Boolean = false) {
+            baseBind.image.loadZoomImage(
+                model = file,
+                requestManager = Glide.with(this),
+                skipMemoryCache = skipMemoryCache,
+                thumbnailModel = shownLargePlaceholderFile,
+                onError = { error ->
+                    owner.lifecycleScope.launch(Dispatchers.Main) {
+                        if (shownTranslatedPath != null) return@launch
+                        // 共享任务也可能直接返回快照/本地源文件；这些不是可删除的网络缓存。
+                        if (recoveryAttempted ||
+                            isSnapshotMode ||
+                            !(imageUrl.startsWith("https://") || imageUrl.startsWith("http://"))
+                        ) {
+                            Timber.w(error, "[ImageDetail] cached original file load FAIL (final): ${file.absolutePath}")
+                            baseBind.emptyFrame.visibility = View.VISIBLE
+                            return@launch
+                        }
+                        recoveryAttempted = true
+                        Timber.w(error, "[ImageDetail] cached original file load FAIL: ${file.absolutePath}, try ECC")
+                        val result = withContext(Dispatchers.IO) {
+                            ceui.pixiv.download.ImageIntegrityValidator.repairIfPossible(file)
+                        }
+                        if (shownTranslatedPath != null) return@launch
+                        if (result.repaired) {
+                            Timber.i("[ImageDetail] cached original file repaired, reload: ${file.absolutePath}")
+                            renderOriginal(file, skipMemoryCache = true)
+                        } else {
+                            Timber.w("[ImageDetail] cached file ECC unrepairable, deleting cache and retrying")
+                            withContext(Dispatchers.IO) { file.delete() }
+                            task.retry()
                         }
                     }
-                )
-            }
+                },
+            )
         }
 
         // 复用观察前先摘掉上一次（重试等重复调用），避免观察者叠加。
@@ -942,7 +962,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                             "[ImageDetail] result callback. file=${file.absolutePath}, size=${file.length()}, url=$shortUrl"
                         )
                         if (shownTranslatedPath == null) {
-                            renderOriginal(file)
+                            renderOriginal(file, skipMemoryCache = recoveryAttempted)
                         }
                         if (isUrlMode) {
                             baseBind.downloadButton.visibility = View.VISIBLE

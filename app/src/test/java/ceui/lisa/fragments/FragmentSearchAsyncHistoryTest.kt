@@ -14,7 +14,6 @@ import ceui.lisa.database.SearchEntity
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListTrendingtag
 import ceui.lisa.utils.Settings
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.hjq.toast.Toaster
 import com.hjq.toast.config.IToastInterceptor
@@ -52,7 +51,6 @@ class FragmentSearchAsyncHistoryTest {
     @Before
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Toaster.init(app)
         prevToastInterceptor = Toaster.getInterceptor()
         Toaster.setInterceptor { true }

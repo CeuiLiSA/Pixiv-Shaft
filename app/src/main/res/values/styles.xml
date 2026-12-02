@@ -562,6 +562,43 @@
          UnsupportedOperationException 并打一条 "Failed to inflate ColorStateList" WARN。
          显式透明色不改观感（strokeWidth 恒为 0，drawStroke 本来就不画），只是不再解析那个属性。 -->
 
+    <!-- 通用圆形头像 / 圆形图 —— 替代停更的 CircleImageView。 -->
+    <style name="ShapeAppearance.Circle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- 通用圆角图 —— 替代 RoundImageView。 -->
+    <style name="ShapeAppearance.Rounded.2dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">2dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.8dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.10dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.12dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.14dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.18dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">18dp</item>
+    </style>
+
     <!-- "下载管理" 三 tab 缩略图圆角 —— ShapeableImageView 的 shapeAppearanceOverlay：
          空 parent 让所有四角都用同一个 cornerSize；不影响外层 CardView 的圆角。 -->
     <style name="ShapeAppearance.V3DownloadThumb" parent="">

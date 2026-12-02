@@ -25,7 +25,7 @@ import ceui.lisa.R
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.utils.Common
 import ceui.pixiv.utils.hideKeyboard
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import dagger.hilt.android.AndroidEntryPoint
@@ -74,7 +74,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
 
         view.findViewById<Toolbar>(R.id.toolbar).apply {
             // EdgeToEdge host: pad the status bar at runtime instead of fitsSystemWindows.
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { activity?.finish() }
         }
 

@@ -14,7 +14,6 @@ import ceui.lisa.R
 import ceui.lisa.utils.Settings
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.Assert.*
 import org.junit.Test
@@ -106,7 +105,6 @@ class DiscoverSocialSectionTest {
     }
 
     @Test fun `legacy entry switches are ignored and no longer exported with settings`() {
-        Utils.init(RuntimeEnvironment.getApplication())
         val gson = Gson()
         val settings = gson.fromJson("""{"showChatRoomEntry":false,"showPlazaEntry":false,"showChatRoomPushBanner":true}""", Settings::class.java)
         val exported = gson.toJsonTree(settings).asJsonObject

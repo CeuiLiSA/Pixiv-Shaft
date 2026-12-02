@@ -122,11 +122,14 @@
         app:layout_constraintTop_toBottomOf="@id/title"
         app:layout_constraintWidth_max="720dp">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/author_avatar"
             android:layout_width="20dp"
             android:layout_height="20dp"
-            android:importantForAccessibility="no" />
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+            app:strokeColor="@android:color/transparent" />
 
         <!-- 行本身 wrap_content 居中；weight 只为名字超长时把多出的宽度从名字上扣（省略号），不是分配空间 -->
         <TextView

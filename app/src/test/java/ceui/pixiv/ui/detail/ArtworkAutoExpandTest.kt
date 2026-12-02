@@ -21,7 +21,6 @@ import ceui.pixiv.snapshot.SnapshotManifest
 import ceui.pixiv.snapshot.SnapshotRuntimeCache
 import ceui.pixiv.snapshot.SnapshotViewerData
 import ceui.pixiv.utils.NetworkStateManager
-import com.blankj.utilcode.util.Utils
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.google.gson.Gson
@@ -63,7 +62,6 @@ class ArtworkAutoExpandTest {
     fun setUp() {
         host = Robolectric.buildActivity(FragmentActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
-        Utils.init(host.get().application)
         Shaft.sSettings = Settings()
         host.setup()
     }

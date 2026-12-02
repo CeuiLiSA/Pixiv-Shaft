@@ -28,7 +28,6 @@ import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.witstudio.dialog.WitDialog
-import com.blankj.utilcode.util.Utils
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,7 +47,7 @@ class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     override val feedViewModel by feedViewModels<String> {
         FeedSource { _ ->
             val items = withContext(Dispatchers.IO) {
-                val json = Utils.getApp().assets.open(INDEX_FILE).bufferedReader().use { it.readText() }
+                val json = Shaft.getContext().assets.open(INDEX_FILE).bufferedReader().use { it.readText() }
                 val type = object : TypeToken<List<PrimeTagIndexItem>>() {}.type
                 val indexItems: List<PrimeTagIndexItem> = Shaft.sGson.fromJson(json, type)
                 indexItems.map { PrimeTagItemHolder(it) }
