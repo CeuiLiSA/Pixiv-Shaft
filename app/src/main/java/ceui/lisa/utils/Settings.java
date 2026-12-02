@@ -1239,7 +1239,7 @@ public class Settings {
     }
 
     public String getWebDownloadPath() {
-        return TextUtils.isEmpty(webDownloadPath) ? WEB_DOWNLOAD_PATH : "webDownloadPath";
+        return TextUtils.isEmpty(webDownloadPath) ? WEB_DOWNLOAD_PATH : webDownloadPath;
     }
 
     public void setWebDownloadPath(String webDownloadPath) {
