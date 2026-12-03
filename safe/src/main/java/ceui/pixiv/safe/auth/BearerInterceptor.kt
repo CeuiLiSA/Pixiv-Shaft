@@ -8,6 +8,7 @@ internal object AuthRoutes {
         path.contains("/v1/account/") ||
             path.startsWith("/v1/media/") ||
             path.startsWith("/v1/plaza/") ||
+            path.startsWith("/moon/v1/settings/") ||
             path == "/v1/year-in-review" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             // 推介计划**只**收 Bearer，没有旧 HMAC 的退路：那把密钥打在 APK 里，谁都能
