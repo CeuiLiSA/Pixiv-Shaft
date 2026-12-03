@@ -1,11 +1,11 @@
 package ceui.pixiv.chat.api
 
 import ceui.pixiv.auth.ShaftSourceAuthorization
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import java.util.concurrent.TimeUnit
 
 /**
  * Retrofit client for [ShaftChatApi]. Separate from [ShaftEventsClient][ceui.pixiv.events.ShaftEventsClient]

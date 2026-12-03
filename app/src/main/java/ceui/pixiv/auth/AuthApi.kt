@@ -102,8 +102,10 @@ internal fun TokenResponse.toSession(
     val debug = authorizationId != null
     if (debug != accessToken.startsWith("ps_at_dbg_") || debug != refreshToken.startsWith("ps_rt_dbg_")) return null
     if (accessExpiresAt <= 0L || refreshExpiresAt < accessExpiresAt ||
-        (!debug && refreshExpiresAt == accessExpiresAt) || generation <= 0L)
+        (!debug && refreshExpiresAt == accessExpiresAt) || generation <= 0L
+    ) {
         return null
+    }
     return AuthSession(
         uid = uid,
         sessionId = sessionId,
@@ -144,9 +146,9 @@ internal object AuthNetwork {
                     val body = request.body
                     if (
                         !request.url.encodedPath.endsWith("/v1/auth/session") ||
-                            body == null ||
-                            request.header("Authorization") != null ||
-                            !ShaftHmac.isConfigured
+                        body == null ||
+                        request.header("Authorization") != null ||
+                        !ShaftHmac.isConfigured
                     ) {
                         chain.proceed(request)
                     } else {

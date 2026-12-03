@@ -247,29 +247,27 @@ internal constructor(
         }
     }
 
-    private fun createSession(uid: Long, deviceId: String, grant: DebugAppGrant?): TokenResponse? {
-        return try {
-            val response =
-                api.createSession(
-                        CreateSessionRequest(
-                            uid = uid,
-                            deviceId = deviceId,
-                            grantType = if (grant != null) "debug_app" else "app_hmac",
-                        ),
-                        grant?.authorization,
-                    )
-                    .execute()
-            if (response.isSuccessful) {
-                response.body()
-            } else {
-                AuthLog.warning("session bootstrap rejected uid=$uid status=${response.code()}")
-                response.errorBody()?.close()
-                null
-            }
-        } catch (t: Throwable) {
-            AuthLog.warning("session bootstrap failed uid=$uid", t)
+    private fun createSession(uid: Long, deviceId: String, grant: DebugAppGrant?): TokenResponse? = try {
+        val response =
+            api.createSession(
+                CreateSessionRequest(
+                    uid = uid,
+                    deviceId = deviceId,
+                    grantType = if (grant != null) "debug_app" else "app_hmac",
+                ),
+                grant?.authorization,
+            )
+                .execute()
+        if (response.isSuccessful) {
+            response.body()
+        } else {
+            AuthLog.warning("session bootstrap rejected uid=$uid status=${response.code()}")
+            response.errorBody()?.close()
             null
         }
+    } catch (t: Throwable) {
+        AuthLog.warning("session bootstrap failed uid=$uid", t)
+        null
     }
 
     private fun performRefresh(): String? {
@@ -346,7 +344,8 @@ internal constructor(
     private fun persistAndPublish(session: AuthSession, expectedStateVersion: Long): AuthSession? {
         return synchronized(loadLock) {
             if (stateVersion != expectedStateVersion || SessionManager.loggedInUid != session.uid ||
-                session.authorizationId != DebugAppAuthorization.forUid(session.uid)?.id) {
+                session.authorizationId != DebugAppAuthorization.forUid(session.uid)?.id
+            ) {
                 return@synchronized null
             }
             try {

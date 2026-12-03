@@ -1,6 +1,7 @@
 package ceui.pixiv.events
 
 import ceui.pixiv.auth.ShaftSourceAuthorization
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.RequestBody
@@ -9,7 +10,6 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
-import java.util.concurrent.TimeUnit
 
 /**
  * shaft-api-v2 — community trending events.

@@ -43,10 +43,14 @@ object DebugAppAuthorizationSettings {
             status.text = when {
                 grant == null -> text
                 state == R.string.app_authorization_unconfirmed -> context.getString(
-                    R.string.app_authorization_status_checked, text, format.format(Date(grant.checkedAt)),
+                    R.string.app_authorization_status_checked,
+                    text,
+                    format.format(Date(grant.checkedAt)),
                 )
                 else -> context.getString(
-                    R.string.app_authorization_status_deadline, text, format.format(Date(grant.expiresAt)),
+                    R.string.app_authorization_status_deadline,
+                    text,
+                    format.format(Date(grant.expiresAt)),
                 )
             }
         }

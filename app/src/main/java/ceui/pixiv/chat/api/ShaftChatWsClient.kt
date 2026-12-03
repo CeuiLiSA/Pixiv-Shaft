@@ -44,33 +44,37 @@ object ShaftChatWsClient {
         val debug = ShaftSourceAuthorization.grantFor(uid) != null
         val base = if (debug) ShaftSourceAuthorization.baseUrl else BuildConfig.SHAFT_EVENTS_BASE_URL
         val placeholderUrl = ShaftHmacAuthProvider.deriveWsBase(base) + "/api/v1/chat/ws"
-        val authProvider = if (debug) object : WebSocketAuthProvider {
-            override fun headers(): Map<String, String> {
-                check(SessionManager.loggedInUid == uid && ShaftSourceAuthorization.grantFor(uid) != null)
-                val token = AuthSessionManager.accessTokenForSourceSocket()
-                    ?: throw IllegalStateException("Shaft session unavailable")
-                return mapOf("Authorization" to "Bearer $token")
-            }
+        val authProvider = if (debug) {
+            object : WebSocketAuthProvider {
+                override fun headers(): Map<String, String> {
+                    check(SessionManager.loggedInUid == uid && ShaftSourceAuthorization.grantFor(uid) != null)
+                    val token = AuthSessionManager.accessTokenForSourceSocket()
+                        ?: throw IllegalStateException("Shaft session unavailable")
+                    return mapOf("Authorization" to "Bearer $token")
+                }
 
-            override fun dynamicUrl(): String = "$placeholderUrl?uid=$uid&v=${BuildConfig.VERSION_CODE}"
+                override fun dynamicUrl(): String = "$placeholderUrl?uid=$uid&v=${BuildConfig.VERSION_CODE}"
 
-            override fun onAuthFailure(failedHeaders: Map<String, String>): Boolean {
-                val stale = failedHeaders["Authorization"]?.removePrefix("Bearer ") ?: return false
-                return AuthSessionManager.refreshAfter401(stale) != null
+                override fun onAuthFailure(failedHeaders: Map<String, String>): Boolean {
+                    val stale = failedHeaders["Authorization"]?.removePrefix("Bearer ") ?: return false
+                    return AuthSessionManager.refreshAfter401(stale) != null
+                }
             }
-        } else ShaftHmacAuthProvider(
-            baseHttpUrl = BuildConfig.SHAFT_EVENTS_BASE_URL,
-            // Pixiv login uid identifies the WS — handshake sig is over
-            // `${uid}|${ts}`. Server `UID_DECIMAL_RE` requires uid > 0; if
-            // SessionManager hasn't been populated yet the auth provider
-            // throws and RobustWebSocketClient routes through onFailure +
-            // exponential backoff until the user signs in.
-            uidProvider = { SessionManager.loggedInUid },
-            // Advertised as unsigned `&v=` so the server can version-gate
-            // `room:"global"` delivery (old builds send no `v` → no global →
-            // no blind public-chat push banner). See ShaftHmacAuthProvider.
-            appVersionCode = BuildConfig.VERSION_CODE,
-        )
+        } else {
+            ShaftHmacAuthProvider(
+                baseHttpUrl = BuildConfig.SHAFT_EVENTS_BASE_URL,
+                // Pixiv login uid identifies the WS — handshake sig is over
+                // `${uid}|${ts}`. Server `UID_DECIMAL_RE` requires uid > 0; if
+                // SessionManager hasn't been populated yet the auth provider
+                // throws and RobustWebSocketClient routes through onFailure +
+                // exponential backoff until the user signs in.
+                uidProvider = { SessionManager.loggedInUid },
+                // Advertised as unsigned `&v=` so the server can version-gate
+                // `room:"global"` delivery (old builds send no `v` → no global →
+                // no blind public-chat push banner). See ShaftHmacAuthProvider.
+                appVersionCode = BuildConfig.VERSION_CODE,
+            )
+        }
 
         val okHttpBuilder = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)

@@ -41,10 +41,14 @@ internal object DebugAppAuthorization {
     private val store by lazy { TokenStore("pixshaft-debug-app-authorization") }
     private val mutation = Mutex()
     private val saved by lazy {
-        MutableStateFlow(if (BuildConfig.DEBUG) {
-            runCatching { store.loadApplicationAuthorization()?.let { gson.fromJson(it, DebugAppGrant::class.java) } }
-                .getOrNull()
-        } else null)
+        MutableStateFlow(
+            if (BuildConfig.DEBUG) {
+                runCatching { store.loadApplicationAuthorization()?.let { gson.fromJson(it, DebugAppGrant::class.java) } }
+                    .getOrNull()
+            } else {
+                null
+            }
+        )
     }
     val changes get() = saved.asStateFlow()
 
@@ -77,8 +81,15 @@ internal object DebugAppAuthorization {
             if (body.boundUid?.let { it <= 0L } == true || body.serverTime <= 0L || body.expiresAt <= body.serverTime) {
                 throw IOException("Invalid authorization deadline")
             }
-            val grant = DebugAppGrant(credential, body.boundUid, deviceId, body.expiresAt,
-                now + (body.expiresAt - body.serverTime), now, "active")
+            val grant = DebugAppGrant(
+                credential,
+                body.boundUid,
+                deviceId,
+                body.expiresAt,
+                now + (body.expiresAt - body.serverTime),
+                now,
+                "active"
+            )
             val currentUid = SessionManager.loggedInUid
             if (grant.boundUid != null && currentUid > 0L && currentUid != grant.boundUid) {
                 revoke(grant)
@@ -100,8 +111,15 @@ internal object DebugAppAuthorization {
                     ?: return@withLock false
                 if (body.boundUid != snapshot.boundUid || body.serverTime <= 0L || body.expiresAt <= 0L) return@withLock false
                 val now = System.currentTimeMillis()
-                val checked = DebugAppGrant(snapshot.credential, snapshot.boundUid, snapshot.deviceId, body.expiresAt,
-                    now + (body.expiresAt - body.serverTime), now, state)
+                val checked = DebugAppGrant(
+                    snapshot.credential,
+                    snapshot.boundUid,
+                    snapshot.deviceId,
+                    body.expiresAt,
+                    now + (body.expiresAt - body.serverTime),
+                    now,
+                    state
+                )
                 replace(checked)
                 true
             } catch (cancelled: CancellationException) {
