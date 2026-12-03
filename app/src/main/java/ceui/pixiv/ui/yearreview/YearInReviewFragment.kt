@@ -2,6 +2,7 @@ package ceui.pixiv.ui.yearreview
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -526,9 +527,10 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
                 val uri = YearInReviewShareExporter.writeShareUri(appContext, bitmap, currentYear, page.id)
                 if (!isAdded) return@launch
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    setDataAndType(uri, "image/png")
+                    type = "image/png"
                     putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivity(Intent.createChooser(shareIntent, getString(R.string.share)))
             } catch (e: CancellationException) {

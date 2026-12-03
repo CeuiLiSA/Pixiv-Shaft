@@ -61,7 +61,11 @@ internal object YearInReviewShareExporter {
         val cardOffsetX = (EXPORT_WIDTH_PX - scaledW) / 2f
         val cardOffsetY = padTop + ((contentAreaH - scaledH) / 2f).coerceAtLeast(0f)
 
-        val bitmap = Bitmap.createBitmap(EXPORT_WIDTH_PX, totalH, Bitmap.Config.ARGB_8888)
+        val bitmap = try {
+            Bitmap.createBitmap(EXPORT_WIDTH_PX, totalH, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            return null
+        }
         val canvas = Canvas(bitmap)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)

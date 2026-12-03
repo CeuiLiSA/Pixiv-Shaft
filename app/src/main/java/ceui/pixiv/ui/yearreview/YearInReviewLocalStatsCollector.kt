@@ -20,7 +20,10 @@ import java.util.Calendar
 import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -35,17 +38,37 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
         asOf: Long,
         hideR18: Boolean,
     ): YearInReviewLocalStats = withContext(Dispatchers.IO) {
+        val ctx = currentCoroutineContext()
+        ctx.ensureActive()
         val db = runCatching { appDatabase.get().openHelper.readableDatabase }.getOrNull()
         val chatDb = runCatching { chatDatabase.get().openHelper.readableDatabase }.getOrNull()
         if (db == null) return@withContext YearInReviewLocalStats()
 
+        val library = runNonFatal { collectLibrary(db, uid, year, hideR18) }
+        ctx.ensureActive()
+        val following = runNonFatal { collectFollowing(db, uid) }
+        ctx.ensureActive()
+        val reading = runNonFatal { collectReading(db, year, startAt, asOf) }
+        ctx.ensureActive()
+        val downloads = runNonFatal { collectDownloads(db, startAt, asOf, ctx::ensureActive) }
+        ctx.ensureActive()
+        val habits = runNonFatal { collectHabits(db, chatDb, uid, startAt, asOf) }
+
         YearInReviewLocalStats(
-            library = runCatching { collectLibrary(db, uid, year, hideR18) }.getOrNull(),
-            following = runCatching { collectFollowing(db, uid) }.getOrNull(),
-            reading = runCatching { collectReading(db, year, startAt, asOf) }.getOrNull(),
-            downloads = runCatching { collectDownloads(db, startAt, asOf) }.getOrNull(),
-            habits = runCatching { collectHabits(db, chatDb, uid, startAt, asOf) }.getOrNull(),
+            library = library,
+            following = following,
+            reading = reading,
+            downloads = downloads,
+            habits = habits,
         )
+    }
+
+    private inline fun <T> runNonFatal(block: () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private fun collectLibrary(
@@ -163,13 +186,14 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
         }
 
         val r18Clause = if (hideR18) " AND xRestrict = 0" else ""
+        val highlightVisibilityClause = " AND isVisible = 1 AND isMuted = 0"
 
         val longestWork = querySingleMirrorWork(
             db,
             """
             SELECT workType, targetId, title, authorName, pageCount, textLength, totalBookmarks
             FROM bookmark_mirror_table
-            WHERE shelfKey IN ($shelfPlaceholders) AND contentType = 0 AND pageCount > 1$r18Clause
+            WHERE shelfKey IN ($shelfPlaceholders) AND contentType = 0 AND pageCount > 1$highlightVisibilityClause$r18Clause
             ORDER BY pageCount DESC, targetId ASC LIMIT 1
             """.trimIndent(),
             args,
@@ -180,7 +204,7 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
             """
             SELECT workType, targetId, title, authorName, pageCount, textLength, totalBookmarks
             FROM bookmark_mirror_table
-            WHERE shelfKey IN ($shelfPlaceholders) AND contentType = 1 AND textLength > 0$r18Clause
+            WHERE shelfKey IN ($shelfPlaceholders) AND contentType = 1 AND textLength > 0$highlightVisibilityClause$r18Clause
             ORDER BY textLength DESC, targetId ASC LIMIT 1
             """.trimIndent(),
             args,
@@ -191,7 +215,7 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
             """
             SELECT workType, targetId, title, authorName, pageCount, textLength, totalBookmarks
             FROM bookmark_mirror_table
-            WHERE shelfKey IN ($shelfPlaceholders) AND totalBookmarks > 0$r18Clause
+            WHERE shelfKey IN ($shelfPlaceholders) AND totalBookmarks > 0$highlightVisibilityClause$r18Clause
             ORDER BY totalBookmarks DESC, targetId ASC LIMIT 1
             """.trimIndent(),
             args,
@@ -202,7 +226,7 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
             """
             SELECT workType, targetId, title, authorName, pageCount, textLength, totalBookmarks
             FROM bookmark_mirror_table
-            WHERE shelfKey IN ($shelfPlaceholders) AND isVisible = 1 AND totalBookmarks >= 0$r18Clause
+            WHERE shelfKey IN ($shelfPlaceholders) AND totalBookmarks >= 0$highlightVisibilityClause$r18Clause
             ORDER BY totalBookmarks ASC, targetId ASC LIMIT 1
             """.trimIndent(),
             args,
@@ -679,6 +703,7 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
         db: SupportSQLiteDatabase,
         startAt: Long,
         asOf: Long,
+        checkActive: () -> Unit = {},
     ): LocalDownloadStats? {
         val limit = 50_000
         val byHour = IntArray(24)
@@ -702,6 +727,7 @@ internal class YearInReviewLocalStatsCollector @Inject constructor(
             ),
         ).use { c ->
             while (c.moveToNext()) {
+                if ((totalFiles and 0xFF) == 0) checkActive()
                 if (totalFiles >= limit) {
                     truncated = true
                     break

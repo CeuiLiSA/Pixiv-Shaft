@@ -210,9 +210,7 @@ internal class YearInReviewViewModel @Inject constructor(
                 null
             } else {
                 async {
-                    runCatching {
-                        localCollector.collect(uid, initialYear, initStart, initAsOf, hideR18)
-                    }.getOrDefault(YearInReviewLocalStats())
+                    collectLocalSafely(uid, initialYear, initStart, initAsOf, hideR18)
                 }
             }
 
@@ -233,9 +231,7 @@ internal class YearInReviewViewModel @Inject constructor(
                             val (exactStart, exactEnd) = shanghaiYearRange(report.year)
                             val startAt = reportPeriod.startAt.takeIf { it > 0L } ?: exactStart
                             val asOf = reportPeriod.asOf.takeIf { it > 0L } ?: minOf(System.currentTimeMillis(), exactEnd)
-                            runCatching {
-                                localCollector.collect(uid, report.year, startAt, asOf, hideR18)
-                            }.getOrDefault(YearInReviewLocalStats())
+                            collectLocalSafely(uid, report.year, startAt, asOf, hideR18)
                         }
                     }
                     val pages = buildYearInReviewDeck(
@@ -269,6 +265,20 @@ internal class YearInReviewViewModel @Inject constructor(
         throw e
     } catch (_: Exception) {
         YearInReviewState.Failed(R.string.year_review_error)
+    }
+
+    private suspend fun collectLocalSafely(
+        uid: Long,
+        year: Int,
+        startAt: Long,
+        asOf: Long,
+        hideR18: Boolean,
+    ): YearInReviewLocalStats = try {
+        localCollector.collect(uid, year, startAt, asOf, hideR18)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        YearInReviewLocalStats()
     }
 
     /**
