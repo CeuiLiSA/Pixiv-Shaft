@@ -16,6 +16,7 @@ internal data class YearInReviewChapterColors(
     val isDark: Boolean,
     @param:ColorInt val bgTop: Int,
     @param:ColorInt val bgBottom: Int,
+    @param:ColorInt val warpTint: Int,
     @param:ColorInt val orbPrimary: Int,
     @param:ColorInt val orbSecondary: Int,
     @param:ColorInt val orbTertiary: Int,
@@ -85,6 +86,10 @@ internal data class YearInReviewChapterColors(
             } else {
                 hslColor(hueOf(chapterSecondary), (satOf(chapterSecondary) * 0.36f).coerceIn(0.08f, 0.28f), 0.978f)
             }
+
+            // 扭曲（Warp / Light Tunnel）着色器主题着色：
+            // 常规彩色主题原汁原味跟随章节主色，极暗自定义色按 fived 规则抬升亮度，浅色模式收束高亮度色（如盛夏黄）保可读。
+            val warpTint = deriveWarpTint(chapterPrimary, isDark)
 
             val orbPrimary = if (isDark) {
                 ColorUtils.setAlphaComponent(adjustLightness(chapterPrimary, 0.56f), 96)
@@ -205,6 +210,7 @@ internal data class YearInReviewChapterColors(
                 isDark = isDark,
                 bgTop = bgTop,
                 bgBottom = bgBottom,
+                warpTint = warpTint,
                 orbPrimary = orbPrimary,
                 orbSecondary = orbSecondary,
                 orbTertiary = orbTertiary,
@@ -241,6 +247,7 @@ internal data class YearInReviewChapterColors(
                 isDark = if (t < 0.5f) start.isDark else end.isDark,
                 bgTop = ColorUtils.blendARGB(start.bgTop, end.bgTop, t),
                 bgBottom = ColorUtils.blendARGB(start.bgBottom, end.bgBottom, t),
+                warpTint = ColorUtils.blendARGB(start.warpTint, end.warpTint, t),
                 orbPrimary = ColorUtils.blendARGB(start.orbPrimary, end.orbPrimary, t),
                 orbSecondary = ColorUtils.blendARGB(start.orbSecondary, end.orbSecondary, t),
                 orbTertiary = ColorUtils.blendARGB(start.orbTertiary, end.orbTertiary, t),
@@ -278,6 +285,35 @@ internal data class YearInReviewChapterColors(
                 return hslColor(hue, 0.42f, if (isDark) 0.62f else 0.48f)
             }
             return primary or (0xFF shl 24)
+        }
+
+        /**
+         * 为 Warp 光纤隧道派生主题着色色值：
+         * - 深色模式：保持常规彩色主题原色，仅在最大 RGB 通道低于 0.5 时按 fived `validate-community-light-tunnel`
+         *   规则等量抬升，确保暗红/暗蓝等自定义深色在暗底上仍有清晰光纤；
+         * - 浅色模式：收束 HSL 亮度到 `[0.42, 0.56]`，避免盛夏黄/浅樱粉在浅底上过淡，或深色主题压暗正文区域。
+         */
+        @ColorInt
+        internal fun deriveWarpTint(@ColorInt chapterPrimary: Int, isDark: Boolean): Int {
+            val opaque = chapterPrimary or (0xFF shl 24)
+            if (isDark) {
+                val r = Color.red(opaque) / 255f
+                val g = Color.green(opaque) / 255f
+                val b = Color.blue(opaque) / 255f
+                val peak = maxOf(r, g, b)
+                if (peak >= 0.5f) return opaque
+                val lift = 0.5f - peak
+                return Color.rgb(
+                    ((r + lift).coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+                    ((g + lift).coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+                    ((b + lift).coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+                )
+            }
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(opaque, hsl)
+            hsl[1] = hsl[1].coerceAtLeast(0.38f)
+            hsl[2] = hsl[2].coerceIn(0.42f, 0.56f)
+            return ColorUtils.HSLToColor(hsl)
         }
 
         @ColorInt

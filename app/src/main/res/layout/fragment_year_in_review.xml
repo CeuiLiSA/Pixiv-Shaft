@@ -6,7 +6,7 @@
     android:clipChildren="false"
     android:clipToPadding="false">
 
-    <!-- 底层全屏流光极光画布，铺满状态栏与手势栏 -->
+    <!-- 底层全屏扭曲光纤隧道（Warp AGSL）背景画布，铺满状态栏与手势栏，API 33 以下优雅回退至流光渐变 -->
     <ceui.pixiv.ui.yearreview.YearInReviewBackdropView
         android:id="@+id/year_review_backdrop"
         android:layout_width="match_parent"

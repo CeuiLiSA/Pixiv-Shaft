@@ -1,6 +1,5 @@
 package ceui.pixiv.ui.yearreview
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,9 +9,10 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.View
-import android.view.animation.LinearInterpolator
 import androidx.annotation.ColorInt
 import androidx.core.graphics.ColorUtils
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -25,11 +25,14 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 全屏活态渐变背景舞台：
+ * 全屏活态背景舞台：
  *
- * - 底层垂直渐变 + 三层柔和径向光晕（Mesh-like Ambient Orbs）+ V3 标志性几何轨道与四角星芒；
- * - 跟随 `ViewPager2` 的连续滚动位置（[setScrollProgress]）做帧级色彩插值与视差平移；
- * - 静息时做克制的低频呼吸漂移；关闭系统动画或不可见时自动停帧，零后台耗电。
+ * - Android 13+（API 33+）硬件画布优先渲染移植自 `fived`「场景 - 扭曲（`ambient/Warp` / React Bits Light Tunnel）」
+ *   的 AGSL 实时着色器，按当前章节的 [YearInReviewChapterColors.warpTint] 与日夜模式实时着色，
+ *   并跟随 `ViewPager2` 滑动做连续色彩插值；
+ * - API 24–32、软件画布或着色器不可用时，优雅回退至原有垂直渐变 + 极光光晕 + 几何轨道与星芒；
+ * - 动画时钟按 30 FPS 节拍推进（与 fived `LumaShader` 一致，防止高刷屏过度消耗 GPU），
+ *   页面暂停、窗口不可见、离屏或关闭系统动画时立即停帧，零后台耗电。
  */
 internal class YearInReviewBackdropView @JvmOverloads constructor(
     context: Context,
@@ -40,7 +43,20 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
         listOf(YearInReviewChapterColors.forChapter(V3Palette.from(context), ChapterTone.COVER))
     private var activeColors: YearInReviewChapterColors = chapterPalettes.first()
     private var continuousPosition: Float = 0f
+
+    private val warpRenderer: YearInReviewWarpRenderer? =
+        if (!isInEditMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            YearInReviewWarpRenderer.createOrNull()
+        } else {
+            null
+        }
+
+    private var shaderTimeSeconds: Float = YearInReviewWarpShader.INITIAL_TIME_SECONDS
     private var driftPhase: Float = 0f
+    private var animationPaused: Boolean = false
+    private var animating: Boolean = false
+    private var lastFrameNanos: Long = 0L
+    private var pendingFrameNanos: Long = 0L
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -59,14 +75,32 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
     private var cachedBgTop = 0
     private var cachedBgBottom = 0
 
-    // 三个以原点为圆心的光球 Shader 缓存：静息漂移仅平移画布，每帧零 Shader/数组分配
+    // 三个以原点为圆心的光球 Shader 缓存（用于低版本/软件画布回退）：每帧零 Shader/数组分配
     private val orbShaders = arrayOfNulls<RadialGradient>(3)
     private val orbCachedColors = IntArray(3)
     private val orbCachedRadii = IntArray(3)
     private val orbStops = floatArrayOf(0f, 0.46f, 1f)
     private val orbColorBuf = IntArray(3)
 
-    private var driftAnimator: ValueAnimator? = null
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!animating) return
+            if (lastFrameNanos != 0L) {
+                val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceIn(0L, MAX_FRAME_DELTA_NANOS)
+                pendingFrameNanos += deltaNanos
+                if (pendingFrameNanos >= TARGET_FRAME_INTERVAL_NANOS) {
+                    val steps = pendingFrameNanos / TARGET_FRAME_INTERVAL_NANOS
+                    val advanceSeconds = (steps * TARGET_FRAME_INTERVAL_NANOS) / 1_000_000_000f
+                    pendingFrameNanos -= steps * TARGET_FRAME_INTERVAL_NANOS
+                    shaderTimeSeconds += advanceSeconds
+                    driftPhase = ((driftPhase + advanceSeconds * DRIFT_RAD_PER_SEC) % TWO_PI).toFloat()
+                    invalidate()
+                }
+            }
+            lastFrameNanos = frameTimeNanos
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -85,8 +119,23 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
         val clamped = (position + offset).coerceIn(0f, maxIndex.toFloat())
         if (continuousPosition == clamped) return
         continuousPosition = clamped
+        val prevTint = activeColors.warpTint
+        val prevDark = activeColors.isDark
         updateActiveColors()
-        invalidate()
+        // AGSL 动画运行期间，翻页中段的连续变色由 30 FPS 时钟统一重录离屏层，
+        // 避免 ViewPager2 120Hz 拖动回调每 8ms 重跑一次片元着色器；停稳在页边界或关闭动画时立即刷新。
+        val settled = offset == 0f
+        if (warpRenderer == null || !animating || settled) {
+            if (warpRenderer == null || settled || prevTint != activeColors.warpTint || prevDark != activeColors.isDark) {
+                invalidate()
+            }
+        }
+    }
+
+    fun setAnimationPaused(paused: Boolean) {
+        if (animationPaused == paused) return
+        animationPaused = paused
+        syncAnimationState()
     }
 
     private fun updateActiveColors() {
@@ -100,40 +149,45 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        startDriftIfNeeded()
+        syncAnimationState()
     }
 
     override fun onDetachedFromWindow() {
-        stopDrift()
+        stopAnimation()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            warpRenderer?.release()
+        }
         super.onDetachedFromWindow()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) {
-            startDriftIfNeeded()
+        syncAnimationState(windowVisible = visibility == VISIBLE)
+    }
+
+    private fun syncAnimationState(windowVisible: Boolean = windowVisibility == VISIBLE) {
+        val shouldRun = !isInEditMode && isAttachedToWindow && windowVisible && !animationPaused && motionEnabled()
+        if (shouldRun) {
+            startAnimation()
         } else {
-            stopDrift()
+            stopAnimation()
         }
     }
 
-    private fun startDriftIfNeeded() {
-        if (!motionEnabled() || driftAnimator != null) return
-        driftAnimator = ValueAnimator.ofFloat(0f, (2.0 * PI).toFloat()).apply {
-            duration = 16_000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                driftPhase = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
+    private fun startAnimation() {
+        if (animating) return
+        animating = true
+        lastFrameNanos = 0L
+        pendingFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
-    private fun stopDrift() {
-        driftAnimator?.cancel()
-        driftAnimator = null
+    private fun stopAnimation() {
+        if (!animating) return
+        animating = false
+        lastFrameNanos = 0L
+        pendingFrameNanos = 0L
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -143,6 +197,24 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val colors = activeColors
+        val renderer = warpRenderer
+        if (renderer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated) {
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            renderer.draw(
+                canvas = canvas,
+                width = w,
+                height = h,
+                density = density,
+                timeSeconds = shaderTimeSeconds,
+                colors = colors,
+            )
+            return
+        }
+
+        drawFallbackAmbient(canvas, w, h, colors)
+    }
+
+    private fun drawFallbackAmbient(canvas: Canvas, w: Float, h: Float, colors: YearInReviewChapterColors) {
         ensureBackgroundShader(w, h, colors.bgTop, colors.bgBottom)
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
@@ -154,7 +226,6 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
         val minDim = min(w, h)
         val maxDim = max(w, h)
 
-        // 三层极光光晕：随页码沿不同轨道慢速游走，产生“翻进下一幕”的空间感
         val orb1X = w * (0.18f + 0.14f * cos(parallax * 1.05f)) + driftX
         val orb1Y = h * (0.16f + 0.08f * sin(parallax * 0.85f)) + driftY
         drawSoftOrb(canvas, 0, orb1X, orb1Y, maxDim * 0.56f, colors.orbPrimary)
@@ -167,7 +238,6 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
         val orb3Y = h * (0.44f + 0.14f * cos(parallax * 1.15f)) - driftY * 0.5f
         drawSoftOrb(canvas, 2, orb3X, orb3Y, minDim * 0.72f, colors.orbTertiary)
 
-        // V3 标志性细轨道环与星芒（低对比度，不抢正文阅读）
         drawOrbits(canvas, w, h, parallax, driftPhase * motionFactor, colors)
         drawSparkles(canvas, w, h, parallax, driftPhase * motionFactor, colors)
         drawSubtleGridDots(canvas, w, h, colors)
@@ -297,7 +367,6 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
         dotPaint.color = dotColor
         val step = context.dpF(28f)
         val dotRadius = context.dpF(1f)
-        // 只在边角点缀局部点阵，营造杂志印刷版面感，避免全屏杂乱
         val cols = 5
         val rows = 4
         val startX = w - step * cols - context.dpF(12f)
@@ -307,5 +376,12 @@ internal class YearInReviewBackdropView @JvmOverloads constructor(
                 canvas.drawCircle(startX + c * step, startY + r * step, dotRadius, dotPaint)
             }
         }
+    }
+
+    private companion object {
+        private const val TARGET_FRAME_INTERVAL_NANOS = 33_333_333L // 30 FPS
+        private const val MAX_FRAME_DELTA_NANOS = 100_000_000L // 100 ms 上限，防止后台返回时跳帧
+        private const val TWO_PI = 2.0 * PI
+        private const val DRIFT_RAD_PER_SEC = (TWO_PI / 16.0).toFloat()
     }
 }

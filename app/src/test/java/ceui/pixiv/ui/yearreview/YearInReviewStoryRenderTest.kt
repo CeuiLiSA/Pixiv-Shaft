@@ -100,6 +100,8 @@ class YearInReviewStoryRenderTest {
         val backdrop = YearInReviewBackdropView(context)
         backdrop.setChapterPalettes(colors)
         backdrop.setScrollProgress(2, 0.5f)
+        backdrop.setAnimationPaused(true)
+        backdrop.setAnimationPaused(false)
         backdrop.measure(
             View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
@@ -120,6 +122,19 @@ class YearInReviewStoryRenderTest {
         )
         progress.layout(0, 0, 900, 72)
         assertTrue(progress.contentDescription.toString().contains("4"))
+    }
+
+    @Test
+    fun warpShaderSourcePreservesUpstreamLicenseAndUniformContract() {
+        val src = YearInReviewWarpShader.AGSL_SOURCE
+        assertTrue(src.contains("Copyright (c) 2026 David Haz"))
+        assertTrue(src.contains("uniform float2 resolution;"))
+        assertTrue(src.contains("uniform float pixelRatio;"))
+        assertTrue(src.contains("uniform float time;"))
+        assertTrue(src.contains("uniform float3 tint;"))
+        assertTrue(src.contains("uniform float dark;"))
+        assertTrue(src.contains("half4 main(float2 pixel)"))
+        assertTrue(!src.contains("vec2(") && !src.contains("vec3(") && !src.contains("vec4("))
     }
 
     private fun sampleReport(): YearInReviewReport = YearInReviewReport(

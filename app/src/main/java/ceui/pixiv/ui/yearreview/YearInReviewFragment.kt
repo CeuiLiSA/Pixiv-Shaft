@@ -168,7 +168,22 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::backdrop.isInitialized) {
+            backdrop.setAnimationPaused(false)
+        }
+    }
+
+    override fun onPause() {
+        if (::backdrop.isInitialized) {
+            backdrop.setAnimationPaused(true)
+        }
+        super.onPause()
+    }
+
     override fun onDestroyView() {
+        backdrop.setAnimationPaused(true)
         pager.unregisterOnPageChangeCallback(pageCallback)
         pager.adapter = null
         pendingLegacySave = null
