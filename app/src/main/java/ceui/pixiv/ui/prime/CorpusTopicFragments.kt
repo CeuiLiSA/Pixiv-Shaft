@@ -23,12 +23,14 @@ import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.databinding.ItemFeedAppendFooterBinding
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.CorpusTopicUpdatesQuery
+import ceui.pixiv.ui.common.IllustDetailFeedPagination
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.JustifiedItemDecoration
@@ -41,18 +43,21 @@ import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.navigation.TemplateRoute
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 private suspend fun <T> loadTopic(
     request: suspend () -> T,
     waitingForFirstItems: (T) -> Boolean,
+    waits: List<Long> = listOf(1500L, 3000L, 5500L),
 ): T {
     var page = request()
-    for (wait in listOf(1500L, 3000L, 5500L)) {
+    for (wait in waits) {
         if (!waitingForFirstItems(page)) break
         delay(wait)
         page = request()
@@ -200,43 +205,166 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
 
     override val feedViewModel by feedViewModels<String> {
         val raw = requireArguments().getStringArrayList(CorpusTopicNavigation.TAGS).orEmpty()
-        FeedSource {
-            val cleanTags = withContext(Dispatchers.Default) {
-                CorpusTopicSupport.collectCleanTags(raw, emptyList(), CorpusTopicNavigation.MAX_TAGS)
+        var generation = 0L
+        var step = 0L
+        var pendingHeader: List<FeedItem> = emptyList()
+        val cursorStore = LinkedHashMap<String, CorpusTopicCursor>()
+
+        fun storeCursor(cursor: CorpusTopicCursor?): String? {
+            if (cursor == null || !cursor.hasMore) return null
+            val token = "corpus_topic:$generation:${++step}"
+            cursorStore[token] = cursor
+            while (cursorStore.size > CURSOR_CACHE_LIMIT) {
+                val oldest = cursorStore.keys.firstOrNull() ?: break
+                cursorStore.remove(oldest)
             }
-            if (cleanTags.isEmpty()) return@FeedSource FeedPage(emptyList(), null)
+            return token
+        }
+
+        FeedSource { cursorToken ->
             val r18 = corpusMaxRestrict()
-            val singleTag = cleanTags.singleOrNull()
-            val (page, stripAuthors) = coroutineScope {
-                val authorsDeferred = if (singleTag != null) {
-                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, r18) }
-                } else {
-                    null
+            val excludeAi = CorpusTopicSupport.shouldExcludeAiOnServerForFeed()
+            if (cursorToken == null) {
+                generation++
+                step = 0L
+                pendingHeader = emptyList()
+                cursorStore.clear()
+                val cleanTags = withContext(Dispatchers.Default) {
+                    CorpusTopicSupport.collectCleanTags(raw, emptyList(), CorpusTopicNavigation.MAX_TAGS)
                 }
-                val updatesPage = loadTopic(
-                    request = { Client.pixshaft.corpusTopicUpdates(CorpusTopicUpdatesQuery(cleanTags, r18)) },
-                    waitingForFirstItems = { it.pending && it.illusts.isEmpty() },
-                )
-                updatesPage to authorsDeferred?.await().orEmpty()
+                if (cleanTags.isEmpty()) return@FeedSource FeedPage(emptyList(), null)
+                val singleTag = cleanTags.singleOrNull()
+                val (updatesResult, stripAuthors) = coroutineScope {
+                    val authorsDeferred = if (singleTag != null) {
+                        async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, r18) }
+                    } else {
+                        null
+                    }
+                    val updatesOutcome = try {
+                        val page = loadTopic(
+                            request = {
+                                Client.pixshaft.corpusTopicUpdates(
+                                    CorpusTopicUpdatesQuery(
+                                        tags = cleanTags,
+                                        r18 = r18,
+                                        limit = TOPIC_UPDATES_PAGE_LIMIT,
+                                        excludeAi = excludeAi.takeIf { it },
+                                    ),
+                                )
+                            },
+                            waitingForFirstItems = { page ->
+                                page.pending && page.illusts.size < INITIAL_MIN_TARGET
+                            },
+                            waits = listOf(1200L, 2000L),
+                        )
+                        Result.success(page)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Timber.d(t, "corpusTopicUpdates failed; falling back to corpusWorks")
+                        Result.failure(t)
+                    }
+                    updatesOutcome to authorsDeferred?.await().orEmpty()
+                }
+
+                val updatesPage = updatesResult.getOrNull()
+                val rawUpdates = updatesPage?.illusts.orEmpty()
+                val seenIds = LinkedHashSet<Long>(rawUpdates.size).apply {
+                    for (illust in rawUpdates) {
+                        if (illust.id > 0L) add(illust.id)
+                    }
+                }
+                val initialItems = withContext(Dispatchers.Default) {
+                    rawUpdates.mapNotNull { IllustFeedItem.of(it) }
+                }
+
+                var multiCursor = CorpusTopicCursor.initial(cleanTags, seenIds)
+                val allItems = ArrayList<IllustFeedItem>(initialItems.size + INITIAL_MIN_TARGET).apply {
+                    addAll(initialItems)
+                }
+                var backfillError: Throwable? = null
+                if (allItems.size < INITIAL_MIN_TARGET && multiCursor.hasMore) {
+                    try {
+                        val (extra, nextCursor) = CorpusTopicMultiTagPager.collectFiltered(
+                            startCursor = multiCursor,
+                            r18 = r18,
+                            excludeAi = excludeAi,
+                            targetCount = INITIAL_MIN_TARGET - allItems.size,
+                            maxRounds = INITIAL_BACKFILL_ROUNDS,
+                            transform = { batch ->
+                                withContext(Dispatchers.Default) {
+                                    batch.mapNotNull { IllustFeedItem.of(it) }
+                                }
+                            },
+                        )
+                        allItems += extra
+                        multiCursor = nextCursor
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        backfillError = t
+                        Timber.d(t, "corpusTopicUpdates initial backfill failed")
+                    }
+                }
+
+                val incomplete = updatesPage?.let { it.pending || it.incomplete } == true
+                if (allItems.isEmpty()) {
+                    val failure = updatesResult.exceptionOrNull() ?: backfillError
+                    if (failure != null) throw failure
+                    if (incomplete && !multiCursor.hasMore) {
+                        throw IOException("Corpus topic is still preparing")
+                    }
+                }
+
+                val works = allItems.withMirroredBookmarks()
+                val resolvedHeader: List<FeedItem> = when {
+                    singleTag != null && stripAuthors.isNotEmpty() ->
+                        listOf(TopicAuthorsStripItem(tag = singleTag, authors = stripAuthors))
+                    cleanTags.size > 1 ->
+                        listOf(TopicTagsHeaderItem(cleanTags))
+                    else -> emptyList()
+                }
+                val header: List<FeedItem> = if (works.isNotEmpty()) {
+                    pendingHeader = emptyList()
+                    resolvedHeader
+                } else {
+                    pendingHeader = resolvedHeader
+                    emptyList()
+                }
+                val nextToken = storeCursor(multiCursor)
+                val body: List<FeedItem> = if (nextToken == null && incomplete) works + PartialTopicUpdates else works
+                return@FeedSource FeedPage(header + body, nextToken)
             }
-            val items = withContext(Dispatchers.Default) {
-                page.illusts.mapNotNull { IllustFeedItem.of(it) }
+
+            val snapshot = cursorStore[cursorToken] ?: return@FeedSource FeedPage(emptyList(), null)
+            val (extra, nextCursor) = CorpusTopicMultiTagPager.collectFiltered(
+                startCursor = snapshot,
+                r18 = r18,
+                excludeAi = excludeAi,
+                targetCount = APPEND_MIN_TARGET,
+                maxRounds = APPEND_MAX_ROUNDS,
+                transform = { batch ->
+                    withContext(Dispatchers.Default) {
+                        batch.mapNotNull { IllustFeedItem.of(it) }
+                    }
+                },
+            )
+            val works = extra.withMirroredBookmarks()
+            val header = if (works.isNotEmpty() && pendingHeader.isNotEmpty()) {
+                val toEmit = pendingHeader
+                pendingHeader = emptyList()
+                toEmit
+            } else {
+                emptyList()
             }
-            val incomplete = page.pending || page.incomplete
-            if (items.isEmpty() && incomplete) throw IOException("Corpus topic is still preparing")
-            val works = items.withMirroredBookmarks()
-            val header: List<FeedItem> = when {
-                works.isEmpty() -> emptyList()
-                singleTag != null && stripAuthors.isNotEmpty() ->
-                    listOf(TopicAuthorsStripItem(tag = singleTag, authors = stripAuthors))
-                cleanTags.size > 1 ->
-                    listOf(TopicTagsHeaderItem(cleanTags))
-                else -> emptyList()
-            }
-            val body: List<FeedItem> = if (incomplete) works + PartialTopicUpdates else works
-            FeedPage(header + body, null)
+            FeedPage(header + works, storeCursor(nextCursor))
         }
     }
+
+    override val detailContinuationCursor: String? get() = null
+
+    override fun createDetailFeedPagination() =
+        IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
 
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
@@ -254,6 +382,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
     override fun onCreateRenderers() = super.onCreateRenderers() +
         topicAuthorsStripRenderer(illustGlide) +
         topicTagsHeaderRenderer() +
+        feedViewModel.corpusPagingContinuationRenderer() +
         feedRenderer<PartialTopicUpdates, ItemFeedAppendFooterBinding>(
             inflate = ItemFeedAppendFooterBinding::inflate,
             fullSpan = true,
@@ -265,6 +394,11 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 footer.root.setOnClickListener { feedViewModel.refresh() }
             },
         ) { }
+
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        feedViewModel.offerCorpusPagingContinuation()
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -303,6 +437,13 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
     }
 
     companion object {
+        private const val TOPIC_UPDATES_PAGE_LIMIT = 60
+        private const val INITIAL_MIN_TARGET = 24
+        private const val INITIAL_BACKFILL_ROUNDS = 2
+        private const val APPEND_MIN_TARGET = 20
+        private const val APPEND_MAX_ROUNDS = 2
+        private const val CURSOR_CACHE_LIMIT = 8
+
         fun newInstance(
             tags: ArrayList<String>,
             title: String? = null,

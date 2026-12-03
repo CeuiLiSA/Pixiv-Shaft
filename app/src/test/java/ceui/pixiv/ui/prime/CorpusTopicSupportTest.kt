@@ -103,6 +103,7 @@ class CorpusTopicSupportTest {
     fun `normalizeSingleTopicTag trims valid tags and rejects invalid or blocked terms`() {
         assertEquals("フリーナ", CorpusTopicSupport.normalizeSingleTopicTag("  フリーナ  "))
         assertEquals("Blue Archive", CorpusTopicSupport.normalizeSingleTopicTag("Blue Archive"))
+        assertEquals("-Project-", CorpusTopicSupport.normalizeSingleTopicTag("-Project-"))
         assertNull(CorpusTopicSupport.normalizeSingleTopicTag(""))
         assertNull(CorpusTopicSupport.normalizeSingleTopicTag("   "))
         assertNull(CorpusTopicSupport.normalizeSingleTopicTag("OR"))
@@ -113,6 +114,8 @@ class CorpusTopicSupportTest {
     @Test
     fun `extractSingleSearchTag rejects combos ids urls and accepts single keyword`() {
         assertEquals("フリーナ", CorpusTopicSupport.extractSingleSearchTag("フリーナ"))
+        assertNull(CorpusTopicSupport.extractSingleSearchTag("-R-18"))
+        assertNull(CorpusTopicSupport.extractSingleSearchTag("AND"))
         assertNull(CorpusTopicSupport.extractSingleSearchTag("原神 胡桃"))
         assertNull(CorpusTopicSupport.extractSingleSearchTag("12345678"))
         assertNull(CorpusTopicSupport.extractSingleSearchTag("https://www.pixiv.net/artworks/12345"))
@@ -127,14 +130,14 @@ class CorpusTopicSupportTest {
             filter_mode = 0
         })
         val pinned = listOf(
-            entity(1, "原神 胡桃", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, true),
+            entity(1, "原神 胡桃 5000users入り -AI", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, true),
             entity(2, "フリーナ", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, true),
             entity(3, "R-18G", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, true),
             entity(4, "123456", SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID, true),
-            entity(5, "フリーナ OR 雷電将軍", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, true),
+            entity(5, "(フリーナ OR 雷電将軍)", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, true),
         )
         val result = CorpusTopicSupport.extractTopicTagsFromPinned(pinned, muted)
-        // 单标签优先，其次组合拆词并去重，跳过 OR、屏蔽词和非关键词记录。
+        // 单标签优先，其次组合拆词并去重，跳过 OR、括号、users入り 阈值词、-排除词、屏蔽词和非关键词记录。
         assertEquals(listOf("フリーナ", "原神", "胡桃", "雷電将軍"), result)
     }
 

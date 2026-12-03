@@ -135,6 +135,9 @@ interface PixshaftApi {
         @Query("cursor") cursor: String? = null,
         @Query("r18") r18: Int = 0,
         @Query("tag") tag: String? = null,
+        @Query("keyword") keyword: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("ai") ai: String? = null,
         @Query("min_bookmarks") minBookmarks: Int? = null,
     ): CorpusWorkPage
 
@@ -526,7 +529,12 @@ data class CorpusTopicAuthors(
     val incomplete: Boolean = false,
 )
 
-data class CorpusTopicUpdatesQuery(val tags: List<String>, val r18: Int)
+data class CorpusTopicUpdatesQuery(
+    val tags: List<String>,
+    val r18: Int,
+    val limit: Int? = null,
+    val excludeAi: Boolean? = null,
+)
 
 data class CorpusTopicUpdates(
     val illusts: List<Illust> = emptyList(),

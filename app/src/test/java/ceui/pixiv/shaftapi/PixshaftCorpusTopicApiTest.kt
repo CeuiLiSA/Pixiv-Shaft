@@ -44,7 +44,9 @@ class PixshaftCorpusTopicApiTest {
             """))
 
             val tags = listOf("フリーナ", "初音ミク")
-            val page = api(server).corpusTopicUpdates(CorpusTopicUpdatesQuery(tags, 2))
+            val page = api(server).corpusTopicUpdates(
+                CorpusTopicUpdatesQuery(tags, 2, limit = 60, excludeAi = true),
+            )
             val request = server.takeRequest()
             assertEquals("POST", request.method)
             assertEquals("/v1/corpus/topic-updates", request.path)
@@ -52,9 +54,36 @@ class PixshaftCorpusTopicApiTest {
             assertEquals(tags, body.getAsJsonArray("tags").map { it.asString })
             assertTrue(body.getAsJsonPrimitive("r18").isNumber)
             assertEquals(2, body["r18"].asInt)
+            assertEquals(60, body["limit"].asInt)
+            assertTrue(body["excludeAi"].asBoolean)
             assertEquals(42L, page.illusts.single().id)
             assertTrue(page.pending)
             assertTrue(page.incomplete)
+        }
+    }
+
+    @Test
+    fun corpusWorksSupportsKeywordSortAndAiExcludeParams() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(json("""{"illusts":[{"id":99}],"limit":15,"next_cursor":"abc"}"""))
+            val page = api(server).corpusWorks(
+                limit = 15,
+                cursor = "prev",
+                r18 = 2,
+                keyword = "芙宁娜",
+                sort = "popular",
+                ai = "exclude",
+            )
+            val request = server.takeRequest()
+            assertEquals("/v1/corpus/works", request.requestUrl!!.encodedPath)
+            assertEquals("15", request.requestUrl!!.queryParameter("limit"))
+            assertEquals("prev", request.requestUrl!!.queryParameter("cursor"))
+            assertEquals("2", request.requestUrl!!.queryParameter("r18"))
+            assertEquals("芙宁娜", request.requestUrl!!.queryParameter("keyword"))
+            assertEquals("popular", request.requestUrl!!.queryParameter("sort"))
+            assertEquals("exclude", request.requestUrl!!.queryParameter("ai"))
+            assertEquals(99L, page.illusts.single().id)
+            assertEquals("abc", page.next_cursor)
         }
     }
 

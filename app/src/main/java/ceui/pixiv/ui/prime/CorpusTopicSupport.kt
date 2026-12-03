@@ -3,6 +3,7 @@ package ceui.pixiv.ui.prime
 import android.content.Context
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.SearchEntity
 import ceui.lisa.helper.IllustNovelFilter
@@ -57,6 +58,8 @@ object CorpusTopicSupport {
     private const val RECENT_HISTORY_SCAN_LIMIT = 40
     private const val STRIP_TIMEOUT_MS = 550L
     private const val OR_OPERATOR = "OR"
+    private const val AND_OPERATOR = "AND"
+    private val USERS_BOOKMARK_MODIFIER = Regex("^\\d+users入り$", RegexOption.IGNORE_CASE)
 
     @JvmStatic
     fun isAvailable(): Boolean = !BuildConfig.IS_LITE
@@ -72,13 +75,14 @@ object CorpusTopicSupport {
     }
 
     /**
-     * 从搜索框关键字提取单标签：多词组合（`原神 胡桃`）、纯数字 ID、链接和风控词一律返回 null。
+     * 从搜索框关键字提取单标签：多词组合（`原神 胡桃`）、排除词（`-AI`）、纯数字 ID、链接和风控词一律返回 null。
      */
     @JvmStatic
     fun extractSingleSearchTag(keyword: String?): String? {
         val terms = splitSearchTerms(keyword)
         if (terms.size != 1) return null
         val single = terms.single()
+        if (single.startsWith("-") || single.equals(AND_OPERATOR, ignoreCase = true)) return null
         if (Common.isNumeric(single)) return null
         if (single.startsWith("http://", ignoreCase = true) ||
             single.startsWith("https://", ignoreCase = true)
@@ -104,9 +108,22 @@ object CorpusTopicSupport {
             if (entity.searchType != SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD) continue
             val terms = splitSearchTerms(entity.keyword)
             if (terms.size == 1) {
-                singles += terms.single()
+                val single = terms.single()
+                if (!single.startsWith("-") && !single.equals(AND_OPERATOR, ignoreCase = true)) {
+                    singles += single
+                }
             } else if (terms.size > 1) {
-                comboTerms += terms
+                for (rawTerm in terms) {
+                    val cleaned = rawTerm.trim('(', ')', '（', '）')
+                    if (cleaned.isEmpty() ||
+                        cleaned.startsWith("-") ||
+                        cleaned.equals(AND_OPERATOR, ignoreCase = true) ||
+                        USERS_BOOKMARK_MODIFIER.matches(cleaned)
+                    ) {
+                        continue
+                    }
+                    comboTerms += cleaned
+                }
             }
         }
         return collectCleanTags(singles + comboTerms, mutedTags)
@@ -288,4 +305,20 @@ object CorpusTopicSupport {
             emptyList()
         }
     }
+
+    /** 瀑布流页（可走本地模糊/豁免）是否应直接请求服务端排除 AI 作品。 */
+    internal fun shouldExcludeAiOnServerForFeed(): Boolean {
+        val settings = Shaft.sSettings ?: return false
+        return settings.isDeleteAIIllust && !settings.isAiBlockClientSide
+    }
+
+    /** 发现页横向货架（不画模糊层，非豁免 AI 一律剔除）是否应直接请求服务端排除 AI 作品。 */
+    internal fun shouldExcludeAiOnServerForRail(): Boolean {
+        val settings = Shaft.sSettings ?: return false
+        return settings.isDeleteAIIllust &&
+            settings.enabledAiBlockExemptAuthorCount == 0 &&
+            !settings.isAiBlockExemptFollowedAuthors
+    }
+
+    internal fun corpusAiQueryParam(excludeAi: Boolean): String? = if (excludeAi) "exclude" else null
 }

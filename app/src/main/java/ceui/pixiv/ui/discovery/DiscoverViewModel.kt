@@ -12,16 +12,20 @@ import ceui.pixiv.cache.ObjectPool
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.prime.CorpusTopicCursor
+import ceui.pixiv.ui.prime.CorpusTopicMultiTagPager
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.PersonalTopicSource
 import ceui.pixiv.ui.prime.PrimeTagIndexItem
 import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.shaftapi.CorpusTopicUpdates
 import ceui.pixiv.shaftapi.CorpusTopicUpdatesQuery
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -113,7 +117,9 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         topicResolveJob = viewModelScope.launch {
             val source = CorpusTopicSupport.resolvePersonalTopicSource(getApplication())
             val r18 = corpusMaxRestrict()
-            val key = source?.let { "${it.signature}|r18=$r18" }
+            val deleteAi = Shaft.sSettings?.isDeleteAIIllust == true
+            val excludeAi = CorpusTopicSupport.shouldExcludeAiOnServerForRail()
+            val key = source?.let { "${it.signature}|r18=$r18|delAi=$deleteAi|srvAi=$excludeAi" }
             if (source == null || source.tags.isEmpty()) {
                 topicFetchJob?.cancel()
                 topicFetchJob = null
@@ -129,28 +135,92 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             inFlightTopicKey = key
             topicFetchJob = viewModelScope.launch {
                 try {
-                    val page = Client.pixshaft.corpusTopicUpdates(
-                        CorpusTopicUpdatesQuery(source.tags, r18),
-                    )
-                    val illusts = withContext(Dispatchers.Default) {
-                        page.illusts
-                            .filter { illust ->
-                                illust.user != null &&
-                                    IllustFeedItem.passesContentFilters(
-                                        illust,
-                                        skipR18Filter = false,
-                                    ) &&
-                                    !IllustNovelFilter.judgeID(illust) &&
-                                    !IllustNovelFilter.shouldBlurAi(illust)
+                    fun emitIfChanged(illusts: List<Illust>) {
+                        val current = _topicUpdates.value
+                        if (illusts.isEmpty()) {
+                            if (current != null) {
+                                _topicUpdates.value = null
                             }
-                            .take(RAIL_LIMIT)
-                            .map { it.withBookmarked(false) }
+                            return
+                        }
+                        if (current != null &&
+                            current.source.signature == source.signature &&
+                            current.illusts.size == illusts.size &&
+                            current.illusts.zip(illusts).all { (a, b) -> a.id == b.id }
+                        ) {
+                            return
+                        }
+                        _topicUpdates.value = TopicUpdatesShelf(source, illusts)
                     }
-                    // 仅成功返回时标记为已加载；若服务端尚在准备（pending/incomplete 且空）则不锁死，允许下次重进重试。
-                    if ((!page.pending && !page.incomplete) || illusts.isNotEmpty()) {
+
+                    var page = fetchTopicUpdatesPage(source.tags, r18, excludeAi)
+                    var rawUpdates = page?.illusts.orEmpty()
+                    var filtered = filterTopicRailIllusts(rawUpdates).take(TOPIC_RAIL_LIMIT)
+
+                    // 部分冷标签仍在服务端构建且当前未凑满货架：先立刻展示已有内容，再短等补拉一轮。
+                    if (page?.pending == true && filtered.size < TOPIC_RAIL_LIMIT) {
+                        if (filtered.isNotEmpty()) {
+                            emitIfChanged(filtered)
+                        }
+                        delay(TOPIC_PENDING_RETRY_MS)
+                        val retried = fetchTopicUpdatesPage(source.tags, r18, excludeAi)
+                        if (retried != null) {
+                            page = retried
+                            rawUpdates = retried.illusts
+                            filtered = filterTopicRailIllusts(rawUpdates).take(TOPIC_RAIL_LIMIT)
+                        }
+                    }
+
+                    // 精选条数不足时，用同批置顶标签从 /v1/corpus/works（tag → keyword）并发补满货架。
+                    var backfillSucceeded = false
+                    if (filtered.size < TOPIC_RAIL_LIMIT) {
+                        val seenIds = LinkedHashSet<Long>(rawUpdates.size).apply {
+                            for (illust in rawUpdates) {
+                                if (illust.id > 0L) add(illust.id)
+                            }
+                        }
+                        val extra = try {
+                            CorpusTopicMultiTagPager.collectFiltered(
+                                startCursor = CorpusTopicCursor.initial(source.tags, seenIds),
+                                r18 = r18,
+                                excludeAi = excludeAi,
+                                targetCount = TOPIC_RAIL_LIMIT - filtered.size,
+                                maxRounds = TOPIC_RAIL_BACKFILL_ROUNDS,
+                                transform = { batch -> filterTopicRailIllusts(batch) },
+                            ).first.also { backfillSucceeded = true }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            Timber.tag("Discover").d(t, "topic updates rail backfill skipped")
+                            emptyList()
+                        }
+                        if (extra.isNotEmpty()) {
+                            val merged = LinkedHashMap<Long, Illust>(TOPIC_RAIL_LIMIT)
+                            for (illust in filtered) merged[illust.id] = illust
+                            for (illust in extra) {
+                                if (merged.size >= TOPIC_RAIL_LIMIT) break
+                                merged.putIfAbsent(illust.id, illust)
+                            }
+                            filtered = merged.values.toList()
+                        }
+                    }
+
+                    // 仅当 topic-updates 自身完整返回时锁定 loadedTopicKey；
+                    // 若仍有标签 pending 或本次依赖兜底，则下次回到发现页允许无缝升级为完整精选。
+                    val topicComplete = page != null && !page.pending && !page.incomplete
+                    val previousLoadedKey = loadedTopicKey
+                    if (topicComplete) {
                         loadedTopicKey = key
                     }
-                    _topicUpdates.value = if (illusts.isEmpty()) null else TopicUpdatesShelf(source, illusts)
+
+                    if (filtered.isNotEmpty()) {
+                        emitIfChanged(filtered)
+                    } else if (page != null || backfillSucceeded) {
+                        // 服务端或补量已给出明确空结果（例如更换了无收录的置顶标签），必须立即收起旧货架。
+                        emitIfChanged(emptyList())
+                    } else if (previousLoadedKey != key) {
+                        _topicUpdates.value = null
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -165,6 +235,43 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun fetchTopicUpdatesPage(
+        tags: List<String>,
+        r18: Int,
+        excludeAi: Boolean,
+    ): CorpusTopicUpdates? = try {
+        Client.pixshaft.corpusTopicUpdates(
+            CorpusTopicUpdatesQuery(
+                tags = tags,
+                r18 = r18,
+                limit = TOPIC_UPDATES_REQUEST_LIMIT,
+                excludeAi = excludeAi.takeIf { it },
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Timber.tag("Discover").d(t, "topic updates request failed, will try corpus works backfill")
+        null
+    }
+
+    private suspend fun filterTopicRailIllusts(illusts: List<Illust>): List<Illust> {
+        if (illusts.isEmpty()) return emptyList()
+        return withContext(Dispatchers.Default) {
+            illusts
+                .filter { illust ->
+                    illust.user != null &&
+                        IllustFeedItem.passesContentFilters(
+                            illust,
+                            skipR18Filter = false,
+                        ) &&
+                        !IllustNovelFilter.judgeID(illust) &&
+                        !IllustNovelFilter.shouldBlurAi(illust)
+                }
+                .map { it.withBookmarked(false) }
         }
     }
 
@@ -270,6 +377,10 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     companion object {
         private const val INDEX_FILE = "pixiv_prime/prime_index.json"
         private const val RAIL_LIMIT = 12
+        private const val TOPIC_RAIL_LIMIT = 24
+        private const val TOPIC_UPDATES_REQUEST_LIMIT = 60
+        private const val TOPIC_PENDING_RETRY_MS = 1500L
+        private const val TOPIC_RAIL_BACKFILL_ROUNDS = 2
         private const val TAG_LIMIT = 15
     }
 }
