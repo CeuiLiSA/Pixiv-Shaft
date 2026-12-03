@@ -37,6 +37,7 @@
     <string name="year_review_truncated">Karena jumlah catatan banyak, laporan ini memakai catatan terbaru sejak %1$s.</string>
     <string name="year_review_source_disabled">Sinkronisasi cloud untuk riwayat penelusuran dimatikan.</string>
     <string name="year_review_source_pending">Riwayat penelusuran sedang disinkronkan. Coba lagi nanti.</string>
+    <string name="year_review_source_actions_pending">Aktivitas perangkat sedang disiapkan. Coba lagi nanti.</string>
     <string name="year_review_source_not_linked">Belum ada aktivitas perangkat yang dapat dikaitkan dengan akun ini.</string>
     <string name="year_review_source_no_coverage">Tidak ada catatan aktivitas perangkat untuk periode ini.</string>
     <string name="year_review_source_unavailable">Data ini tidak tersedia untuk sementara.</string>

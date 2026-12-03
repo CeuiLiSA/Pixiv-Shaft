@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -51,6 +52,7 @@ internal sealed interface YearInReviewState {
         val report: YearInReviewReport,
         val pages: List<YearInReviewPage>,
         val localStats: YearInReviewLocalStats = YearInReviewLocalStats(),
+        val retryAfterMs: Long = 5_000L,
     ) : YearInReviewState
 }
 
@@ -128,6 +130,25 @@ internal class YearInReviewViewModel @Inject constructor(
                         mutableState.value = result
                         if (result is YearInReviewState.Ready) {
                             launchMediaPrefetch(uid, result.report, result.localStats)
+                            var currentReady: YearInReviewState.Ready = result
+                            var pollAttempt = 0
+                            while (
+                                currentUid() == uid &&
+                                pollAttempt < MAX_PENDING_POLLS &&
+                                currentReady.report.sources?.actions?.status == "pending"
+                            ) {
+                                pollAttempt++
+                                delay(currentReady.retryAfterMs)
+                                val refreshed = request(uid, year, existingLocalStats = currentReady.localStats)
+                                if (currentUid() != uid) break
+                                if (refreshed is YearInReviewState.Ready) {
+                                    currentReady = refreshed
+                                    mutableState.value = refreshed
+                                    launchMediaPrefetch(uid, refreshed.report, refreshed.localStats)
+                                } else {
+                                    break
+                                }
+                            }
                         }
                     }
                 }
@@ -162,7 +183,11 @@ internal class YearInReviewViewModel @Inject constructor(
         reload.update { it + 1 }
     }
 
-    private suspend fun request(uid: Long, requestedYear: Int?): YearInReviewState = try {
+    private suspend fun request(
+        uid: Long,
+        requestedYear: Int?,
+        existingLocalStats: YearInReviewLocalStats? = null,
+    ): YearInReviewState = try {
         val hideR18 = settingsProvider.current()?.isR18FilterTempEnable == true
         val nowYear = currentShanghaiYear().coerceAtLeast(FIRST_SUPPORTED_YEAR)
         val availableYears = (FIRST_SUPPORTED_YEAR..nowYear).toList().reversed()
@@ -172,28 +197,37 @@ internal class YearInReviewViewModel @Inject constructor(
 
         coroutineScope {
             val cloudDeferred = async { api.yearInReview(auth.forAccount(uid), requestedYear) }
-            val localDeferred = async {
-                runCatching {
-                    localCollector.collect(uid, initialYear, initStart, initAsOf, hideR18)
-                }.getOrDefault(YearInReviewLocalStats())
+            val localDeferred = if (existingLocalStats != null) {
+                null
+            } else {
+                async {
+                    runCatching {
+                        localCollector.collect(uid, initialYear, initStart, initAsOf, hideR18)
+                    }.getOrDefault(YearInReviewLocalStats())
+                }
             }
 
             val response = cloudDeferred.await()
             response.errorBody()?.close()
             val report = response.body()
+            val retryAfterSeconds = response.headers()["Retry-After"]?.trim()?.toLongOrNull()
+            val retryAfterMs = ((retryAfterSeconds ?: (DEFAULT_PENDING_POLL_MS / 1000L)) * 1000L)
+                .coerceIn(MIN_PENDING_POLL_MS, MAX_PENDING_POLL_MS)
             when {
                 report != null && report.version == 1 && report.year >= FIRST_SUPPORTED_YEAR && report.period != null -> {
                     val reportPeriod = report.period
-                    val localStats = if (report.year == initialYear) {
-                        localDeferred.await()
-                    } else {
-                        localDeferred.cancel()
-                        val (exactStart, exactEnd) = shanghaiYearRange(report.year)
-                        val startAt = reportPeriod.startAt.takeIf { it > 0L } ?: exactStart
-                        val asOf = reportPeriod.asOf.takeIf { it > 0L } ?: minOf(System.currentTimeMillis(), exactEnd)
-                        runCatching {
-                            localCollector.collect(uid, report.year, startAt, asOf, hideR18)
-                        }.getOrDefault(YearInReviewLocalStats())
+                    val localStats = when {
+                        existingLocalStats != null -> existingLocalStats
+                        report.year == initialYear -> localDeferred?.await() ?: YearInReviewLocalStats()
+                        else -> {
+                            localDeferred?.cancel()
+                            val (exactStart, exactEnd) = shanghaiYearRange(report.year)
+                            val startAt = reportPeriod.startAt.takeIf { it > 0L } ?: exactStart
+                            val asOf = reportPeriod.asOf.takeIf { it > 0L } ?: minOf(System.currentTimeMillis(), exactEnd)
+                            runCatching {
+                                localCollector.collect(uid, report.year, startAt, asOf, hideR18)
+                            }.getOrDefault(YearInReviewLocalStats())
+                        }
                     }
                     val pages = buildYearInReviewDeck(
                         report = report,
@@ -201,18 +235,23 @@ internal class YearInReviewViewModel @Inject constructor(
                         hideR18 = hideR18,
                         availableYears = availableYears,
                     )
-                    YearInReviewState.Ready(report = report, pages = pages, localStats = localStats)
+                    YearInReviewState.Ready(
+                        report = report,
+                        pages = pages,
+                        localStats = localStats,
+                        retryAfterMs = retryAfterMs,
+                    )
                 }
                 response.code() == 401 -> {
-                    localDeferred.cancel()
+                    localDeferred?.cancel()
                     YearInReviewState.Failed(R.string.year_review_auth_error)
                 }
                 response.code() == 429 || response.code() == 503 -> {
-                    localDeferred.cancel()
+                    localDeferred?.cancel()
                     YearInReviewState.Failed(R.string.year_review_try_later)
                 }
                 else -> {
-                    localDeferred.cancel()
+                    localDeferred?.cancel()
                     YearInReviewState.Failed(R.string.year_review_error)
                 }
             }
@@ -427,6 +466,10 @@ internal class YearInReviewViewModel @Inject constructor(
         private const val KEY_PAGE_INDEX = "year_review_page_index"
         private const val PREFETCH_CONCURRENCY = 3
         private const val FIRST_SUPPORTED_YEAR = 2026
+        private const val MAX_PENDING_POLLS = 2
+        private const val DEFAULT_PENDING_POLL_MS = 5_000L
+        private const val MIN_PENDING_POLL_MS = 3_000L
+        private const val MAX_PENDING_POLL_MS = 8_000L
         private val SHANGHAI_TZ: TimeZone = TimeZone.getTimeZone("Asia/Shanghai")
 
         internal fun currentShanghaiYear(): Int = Calendar.getInstance(SHANGHAI_TZ).get(Calendar.YEAR)

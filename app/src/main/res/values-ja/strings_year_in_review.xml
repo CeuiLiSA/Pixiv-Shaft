@@ -37,6 +37,7 @@
     <string name="year_review_truncated">記録が多いため、%1$s以降の新しい記録を集計しています。</string>
     <string name="year_review_source_disabled">閲覧履歴のクラウド同期はオフです。</string>
     <string name="year_review_source_pending">閲覧履歴を同期しています。しばらくしてからもう一度お試しください。</string>
+    <string name="year_review_source_actions_pending">端末のアクション記録を集計しています。しばらくしてからもう一度お試しください。</string>
     <string name="year_review_source_not_linked">このアカウントに紐づけられる端末の記録がまだありません。</string>
     <string name="year_review_source_no_coverage">この期間の端末のアクション記録はありません。</string>
     <string name="year_review_source_unavailable">このデータは現在読み込めません。</string>

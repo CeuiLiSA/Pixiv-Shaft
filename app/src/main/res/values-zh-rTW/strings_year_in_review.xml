@@ -37,6 +37,7 @@
     <string name="year_review_truncated">紀錄較多，本次採計從 %1$s 起的近期紀錄。</string>
     <string name="year_review_source_disabled">瀏覽紀錄雲端同步已關閉。</string>
     <string name="year_review_source_pending">瀏覽紀錄正在同步，請稍後重試。</string>
+    <string name="year_review_source_actions_pending">裝置互動紀錄正在整理，請稍後重試。</string>
     <string name="year_review_source_not_linked">這個帳號目前沒有可歸屬的裝置互動紀錄。</string>
     <string name="year_review_source_no_coverage">目前沒有涵蓋這段期間的裝置互動紀錄。</string>
     <string name="year_review_source_unavailable">這部分資料暫時無法載入。</string>

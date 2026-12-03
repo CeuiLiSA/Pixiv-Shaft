@@ -37,6 +37,7 @@
     <string name="year_review_truncated">Kayıtlar çok olduğu için %1$s tarihinden sonraki yakın dönem kayıtları kullanılıyor.</string>
     <string name="year_review_source_disabled">Görüntüleme geçmişinin bulut eşitlemesi kapalı.</string>
     <string name="year_review_source_pending">Görüntüleme geçmişi eşitleniyor. Biraz sonra tekrar dene.</string>
+    <string name="year_review_source_actions_pending">Cihaz etkinliği hazırlanıyor. Biraz sonra tekrar dene.</string>
     <string name="year_review_source_not_linked">Bu hesapla ilişkilendirilebilen cihaz etkinliği henüz yok.</string>
     <string name="year_review_source_no_coverage">Bu dönem için cihaz etkinliği kaydı yok.</string>
     <string name="year_review_source_unavailable">Bu veriler geçici olarak kullanılamıyor.</string>

@@ -37,6 +37,7 @@
     <string name="year_review_truncated">This report includes the most recent records, starting on %1$s.</string>
     <string name="year_review_source_disabled">Browsing history cloud sync is off.</string>
     <string name="year_review_source_pending">Browsing history is still syncing. Try again in a moment.</string>
+    <string name="year_review_source_actions_pending">Device activity is still being prepared. Try again in a moment.</string>
     <string name="year_review_source_not_linked">No device activity can be attributed to this account yet.</string>
     <string name="year_review_source_no_coverage">Device activity is unavailable for this period.</string>
     <string name="year_review_source_unavailable">This data is temporarily unavailable.</string>

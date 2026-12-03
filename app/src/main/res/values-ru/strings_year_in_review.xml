@@ -37,6 +37,7 @@
     <string name="year_review_truncated">Из-за большого объёма учтены только записи начиная с %1$s.</string>
     <string name="year_review_source_disabled">Облачная синхронизация истории просмотров выключена.</string>
     <string name="year_review_source_pending">История просмотров синхронизируется. Попробуйте чуть позже.</string>
+    <string name="year_review_source_actions_pending">Данные о действиях на устройствах еще готовятся. Попробуйте чуть позже.</string>
     <string name="year_review_source_not_linked">Пока нет действий на устройствах, которые можно связать с этим аккаунтом.</string>
     <string name="year_review_source_no_coverage">За этот период нет данных о действиях на устройствах.</string>
     <string name="year_review_source_unavailable">Эти данные временно недоступны.</string>

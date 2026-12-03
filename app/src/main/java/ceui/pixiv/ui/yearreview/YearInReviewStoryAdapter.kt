@@ -956,7 +956,7 @@ internal class YearInReviewStoryAdapter(
 
             val totals = page.actions?.totals
             if (totals == null) {
-                addSourceStatusCard(page.source, c)
+                addSourceStatusCard(page.source, c, isActions = true)
                 return
             }
 
@@ -2038,10 +2038,14 @@ internal class YearInReviewStoryAdapter(
             return row
         }
 
-        internal fun addSourceStatusCard(source: YearInReviewSource?, c: YearInReviewChapterColors) {
+        internal fun addSourceStatusCard(
+            source: YearInReviewSource?,
+            c: YearInReviewChapterColors,
+            isActions: Boolean = false,
+        ) {
             val msgRes = when (source?.status) {
                 "disabled" -> R.string.year_review_source_disabled
-                "pending" -> R.string.year_review_source_pending
+                "pending" -> if (isActions) R.string.year_review_source_actions_pending else R.string.year_review_source_pending
                 "not_linked" -> R.string.year_review_source_not_linked
                 "no_coverage" -> R.string.year_review_source_no_coverage
                 else -> R.string.year_review_source_unavailable
@@ -2057,7 +2061,10 @@ internal class YearInReviewStoryAdapter(
                 },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(14) },
             )
-            if (msgRes == R.string.year_review_source_pending || msgRes == R.string.year_review_source_unavailable) {
+            if (msgRes == R.string.year_review_source_pending ||
+                msgRes == R.string.year_review_source_actions_pending ||
+                msgRes == R.string.year_review_source_unavailable
+            ) {
                 val retryBtn = context.label(context.getString(R.string.retry), 14f, 600, c.onAccentFill).apply {
                     gravity = Gravity.CENTER
                     minHeight = context.dp(48)

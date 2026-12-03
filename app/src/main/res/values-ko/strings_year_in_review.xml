@@ -37,6 +37,7 @@
     <string name="year_review_truncated">기록이 많아 %1$s부터의 최근 기록을 집계합니다.</string>
     <string name="year_review_source_disabled">열람 기록 클라우드 동기화가 꺼져 있습니다.</string>
     <string name="year_review_source_pending">열람 기록을 동기화하고 있습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="year_review_source_actions_pending">기기 활동 기록을 정리하고 있습니다. 잠시 후 다시 시도해 주세요.</string>
     <string name="year_review_source_not_linked">아직 이 계정에 연결할 수 있는 기기 활동이 없습니다.</string>
     <string name="year_review_source_no_coverage">이 기간의 기기 활동 기록이 없습니다.</string>
     <string name="year_review_source_unavailable">이 데이터는 일시적으로 불러올 수 없습니다.</string>

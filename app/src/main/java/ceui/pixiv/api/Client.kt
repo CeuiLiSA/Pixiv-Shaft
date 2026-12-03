@@ -317,9 +317,9 @@ class ClientManager {
                     when {
                         path.endsWith("/v1/account/translate") ->
                             chain.withReadTimeout(PIXSHAFT_TRANSLATE_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).proceed(request)
-                        // The server gives both recap sources up to 10 seconds before returning partial data.
+                        // The server gives recap sources up to 15s (with cache/SWR + detached cold warm-up).
                         path == "/v1/year-in-review" ->
-                            chain.withReadTimeout(12, TimeUnit.SECONDS).proceed(request)
+                            chain.withReadTimeout(20, TimeUnit.SECONDS).proceed(request)
                         else -> chain.proceed(request)
                     }
                 }

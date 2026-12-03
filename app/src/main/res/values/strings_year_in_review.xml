@@ -37,6 +37,7 @@
     <string name="year_review_truncated">记录较多，本次统计从 %1$s 起的近期记录。</string>
     <string name="year_review_source_disabled">浏览记录云同步已关闭。</string>
     <string name="year_review_source_pending">浏览记录正在同步，请稍后重试。</string>
+    <string name="year_review_source_actions_pending">设备操作记录正在整理，请稍后重试。</string>
     <string name="year_review_source_not_linked">这个账号暂无可归属的设备操作记录。</string>
     <string name="year_review_source_no_coverage">暂无覆盖这段时间的设备操作记录。</string>
     <string name="year_review_source_unavailable">这部分数据暂时无法加载。</string>
