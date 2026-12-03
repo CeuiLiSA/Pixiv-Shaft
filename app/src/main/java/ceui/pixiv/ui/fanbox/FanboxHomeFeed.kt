@@ -28,7 +28,6 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
-import ceui.pixiv.ui.common.ViewPagerFragment
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.utils.ppppx
@@ -46,7 +45,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  *
  * 点卡片进原生详情页(含正文),创作者卡片还没有原生页,仍然落回网页。
  */
-class FanboxHomeFragment : Fragment(R.layout.viewpager_with_tablayout), ViewPagerFragment {
+class FanboxHomeFragment : Fragment(R.layout.viewpager_with_tablayout) {
 
     private val binding by viewBinding(ViewpagerWithTablayoutBinding::bind)
 

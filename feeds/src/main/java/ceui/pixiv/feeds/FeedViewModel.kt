@@ -92,7 +92,21 @@ class FeedViewModel<Cursor : Any>(
      * 继续向后翻，直到拿到可展示内容或确定到底——否则空列表上没有任何 onBind，
      * loadMore 的预取信号永远不会点火。
      */
-    fun refresh() {
+    fun refresh() = refresh(bypassCache = false)
+
+    fun refreshBypassingCache() = refresh(bypassCache = true)
+
+    fun markItemsReused() {
+        _uiState.update { state ->
+            if (state.cacheBypass == FeedCacheBypass.WhenReused) {
+                state.copy(cacheBypass = FeedCacheBypass.Available)
+            } else {
+                state
+            }
+        }
+    }
+
+    private fun refresh(bypassCache: Boolean) {
         refreshJob?.cancel()
         appendJob?.cancel()
         refreshJob = viewModelScope.launch {
@@ -103,7 +117,7 @@ class FeedViewModel<Cursor : Any>(
             // loadFromCache 会跑用户 mapper（缓存恢复态），可能在 gson 还原出的边界数据上抛错。
             // 必须自兜底：缓存恢复失败绝不能崩进程，吞掉照常走网络刷新（与网络首屏路径对称——
             // 那条 mapper 抛错也只是转 Error，不炸）。取消照常向上传播。
-            val cached = if (coldStart) {
+            val cached = if (coldStart && !bypassCache) {
                 try {
                     // 本地优先是 FeedSource 的可选默认能力：无缓存的源默认返回 null，直接调不用 as? 探测
                     source.loadFromCache()
@@ -143,6 +157,7 @@ class FeedViewModel<Cursor : Any>(
                         //（IllustFeedPoolSync 喂 ObjectPool / 关注态）靠它门控，抹掉就会让陈旧
                         // bean 把更新的收藏 / 关注态盖回去。
                         itemsFromCache = true,
+                        cacheBypass = cached.cacheBypass,
                         // 整代替换：磁盘快照的条目实例与之前任何一代都无关
                         structureVersion = it.structureVersion + 1,
                         refreshGeneration = it.refreshGeneration + 1,
@@ -168,7 +183,7 @@ class FeedViewModel<Cursor : Any>(
             try {
                 // 刷新链路整条不节流、不计预算：首屏是用户的动作，追载有 MAX_EMPTY_PAGE_HOPS
                 // 硬上限跑不飞，节流它只会让重过滤用户（#729）的首屏多白等一两秒。
-                var page = source.load(null)
+                var page = if (bypassCache) source.loadFirstPageBypassingCache() else source.load(null)
                 // 新一代游标先记在局部，与 items 一起在成功时提交：中途失败（空页追载的
                 // 后续请求挂掉）不能让屏幕上的旧一代列表配上新一代游标，否则后续
                 // loadMore 会把两代内容混排进同一张列表
@@ -197,6 +212,7 @@ class FeedViewModel<Cursor : Any>(
                         appendPaused = false,
                         hasLoadedOnce = true,
                         itemsFromCache = false,
+                        cacheBypass = page.cacheBypass,
                         // 整代替换：新一代网络首屏与屏幕上的旧条目实例无关
                         structureVersion = it.structureVersion + 1,
                         refreshGeneration = it.refreshGeneration + 1,
@@ -276,6 +292,13 @@ class FeedViewModel<Cursor : Any>(
                             // 和下游按 identity 跳过的扫描（如 ObjectPool 合池）
                             items = if (fresh.isEmpty()) state.items else state.items + fresh,
                             reachedEnd = page.nextCursor == null,
+                            cacheBypass = if (page.cacheBypass == FeedCacheBypass.WhenReused &&
+                                state.cacheBypass == FeedCacheBypass.Available
+                            ) {
+                                FeedCacheBypass.Available
+                            } else {
+                                page.cacheBypass
+                            },
                         )
                     }
                     val next = page.nextCursor

@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plaza_close">Close</string>
-    <string name="plaza_back">Back</string>
-    <string name="plaza_loading">Loading…</string>
-    <string name="plaza_loading_more">Loading more…</string>
-    <string name="plaza_retry_message">%1$s · Tap to retry</string>
-    <string name="plaza_feed_empty">No posts yet. Share your first post.</string>
     <string name="plaza_mine_empty">You haven’t posted yet</string>
     <string name="plaza_not_found">This post was deleted or does not exist</string>
     <string name="plaza_auth_error">Plaza authentication failed. Please retry.</string>
@@ -18,8 +13,6 @@
     <string name="plaza_generic_error">Something went wrong. Please retry.</string>
     <string name="plaza_reply">Reply</string>
     <string name="plaza_reply_post">Reply to post</string>
-    <string name="plaza_react_post">React to post</string>
-    <string name="plaza_view_comments">View comments</string>
     <string name="plaza_view_profile">View %1$s’s profile</string>
     <string name="plaza_like">Like</string>
     <string name="plaza_unlike">Unlike</string>

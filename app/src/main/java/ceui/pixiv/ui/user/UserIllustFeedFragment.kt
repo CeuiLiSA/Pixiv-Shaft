@@ -118,6 +118,9 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
     /** 接口 type 参数：[Params.TYPE_ILLUST] / [Params.TYPE_MANGA]。 */
     protected open val workType: String get() = Params.TYPE_ILLUST
 
+    // 画师个人作品页全页均为同一作者，顶栏已有明确关注按钮，不在每张作品卡重复标「已关注」
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     /** 独立形态的 toolbar 标题。 */
     protected open val titleRes: Int get() = R.string.string_246
 

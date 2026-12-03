@@ -2,7 +2,6 @@ package ceui.lisa.transformer;
 
 import android.graphics.Bitmap;
 
-import com.blankj.utilcode.util.ImageUtils;
 import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool;
 import com.bumptech.glide.load.resource.bitmap.BitmapTransformation;
 
@@ -25,9 +24,9 @@ public class LargeBitmapScaleTransformer extends BitmapTransformation {
 
         if (byteCount > MAX_BITMAP_SIZE) {
             double scale = Math.sqrt((double) byteCount / MAX_BITMAP_SIZE);
-            width = (int) Math.floor(width / scale);
-            height = (int) Math.floor(height / scale);
-            toTransform = ImageUtils.compressByScale(toTransform, width, height);
+            width = Math.max(1, (int) Math.floor(width / scale));
+            height = Math.max(1, (int) Math.floor(height / scale));
+            toTransform = Bitmap.createScaledBitmap(toTransform, width, height, true);
         }
 
         return toTransform;

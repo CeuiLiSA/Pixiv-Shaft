@@ -5,7 +5,6 @@ import androidx.appcompat.view.ContextThemeWrapper
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentNewSearchBinding
 import ceui.lisa.viewmodel.SearchModel
-import com.blankj.utilcode.util.Utils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -27,7 +26,6 @@ class SearchChipEditingTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme)
         binding = FragmentNewSearchBinding.inflate(LayoutInflater.from(context))
         binding.searchTagsFlow.showRemoveIcon = true

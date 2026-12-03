@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-import com.blankj.utilcode.util.NetworkUtils;
+import ceui.pixiv.utils.AppNetworkUtils;
 
 import ceui.lisa.core.Manager;
 import ceui.lisa.utils.DownloadLimitTypeUtil;
@@ -27,7 +27,7 @@ public class NetWorkStateReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         System.out.println("网络状态发生变化");
 
-        boolean wifi = NetworkUtils.isWifiConnected();
+        boolean wifi = AppNetworkUtils.isWifiConnected(context);
         Boolean wasWifi = lastWifi;
         lastWifi = wifi;
 

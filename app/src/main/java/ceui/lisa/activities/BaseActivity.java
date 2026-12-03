@@ -85,16 +85,19 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             // 不再调 setDecorFitsSystemWindows(true) —— 它和 EdgeToEdge 互斥，
             // 在部分 OEM (HarmonyOS / EMUI) 上会让状态栏退回主题透明色而下方填 windowBackground (issue #853)。
             //
-            // 状态栏图标固定走 dark()（= 浅色/白色图标）：状态栏区始终压在 colorPrimary
-            // 这条深色头栏上，跟系统的日夜没关系。用 auto() 会在系统浅色模式下把图标转成
-            // 黑色，黑图标叠蓝头栏看不清（issue #926，迁 EdgeToEdge 前是 setStatusBarColor
-            // 直接配白图标）。导航栏仍走 auto()——它的背景跟随日夜内容色，图标该自适应。
+            // 状态栏图标按顶栏背景亮度自适应：深/彩色头栏走 dark()（白色图标，issue #926），
+            // 浅色/白色头栏（如初雪白日间 #FFFFFF、盛夏黄、白色自定义色，issue #1413）走 light()（深色图标）。
+            // 导航栏仍走 auto()——它的背景跟随日夜内容色，图标该自适应。
             if (hideStatusBar()) {
                 EdgeToEdge.enable(this);
             } else {
-                int primaryColor = Common.resolveThemeAttribute(mContext, androidx.appcompat.R.attr.colorPrimary);
+                int barColor = ceui.pixiv.ui.common.ToolbarThemeColors.background(mContext);
+                SystemBarStyle statusBarStyle =
+                        ceui.pixiv.ui.common.ToolbarThemeColors.isLightBackground(barColor)
+                                ? SystemBarStyle.light(barColor, barColor)
+                                : SystemBarStyle.dark(barColor);
                 EdgeToEdge.enable(this,
-                        SystemBarStyle.dark(primaryColor),
+                        statusBarStyle,
                         SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT));
             }
             try {

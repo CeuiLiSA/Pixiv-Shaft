@@ -28,7 +28,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.witstudio.theme.V3Palette
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -79,9 +79,9 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
         super.onViewCreated(view, savedInstanceState)
 
         toolbar = view.findViewById(R.id.toolbar)
-        // BaseActivity 开了 EdgeToEdge，状态栏 inset 走 BarUtils 手动 padding，
+        // BaseActivity 开了 EdgeToEdge，状态栏 inset 走 SystemBars 手动 padding，
         // 不用 fitsSystemWindows（会把 status + nav 两个 inset 都套上）。
-        toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+        toolbar.updatePadding(top = SystemBars.statusBarHeight())
         toolbar.setNavigationOnClickListener { if (!viewModel.goUp()) activity?.finish() }
         toolbar.menu.add(Menu.NONE, MENU_PICK, 0, getString(R.string.local_novel_pick_folder))
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)

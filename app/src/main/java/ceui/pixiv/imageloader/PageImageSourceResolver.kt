@@ -94,7 +94,7 @@ object PageImageSourceResolver {
     private fun localUrlSource(url: String): PageImageSource.Local? = when {
         url.startsWith(SNAPSHOT_LOCAL_URL_PREFIX) -> {
             // 快照存档就在私有目录里，能直接给出真实文件 —— 取文件型消费方因此零拷贝，
-            // 渲染型消费方也拿得到 Sketch / Glide 都认的 File。
+            // 渲染型消费方也拿得到 Glide / GlideZoomImageView 都认的 File。
             val file = parseSnapshotLocalUrl(url)?.let { (snapshotId, rel) ->
                 snapshotAssetFile(snapshotId, rel)
             }

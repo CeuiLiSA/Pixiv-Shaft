@@ -11,8 +11,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.viewpager.widget.ViewPager;
 
-import com.blankj.utilcode.util.ScreenUtils;
-
 import ceui.lisa.activities.Shaft;
 
 public class DrawerLayoutViewPager extends ViewPager {
@@ -23,7 +21,7 @@ public class DrawerLayoutViewPager extends ViewPager {
 
     private float startX;
     private float startY;
-    private final float leftThreshold = ScreenUtils.getScreenWidth() * 0.1f;
+    private float leftThreshold;
     private int touchSlop;
     private int minFlingVelocity;
     private int maxFlingVelocity;
@@ -46,6 +44,7 @@ public class DrawerLayoutViewPager extends ViewPager {
     }
 
     private void init(Context context) {
+        leftThreshold = context.getResources().getDisplayMetrics().widthPixels * 0.1f;
         ViewConfiguration vc = ViewConfiguration.get(context);
         touchSlop = vc.getScaledTouchSlop();
         minFlingVelocity = vc.getScaledMinimumFlingVelocity();

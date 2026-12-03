@@ -77,6 +77,25 @@ public class HttpDns implements Dns {
         return sHttpDns;
     }
 
+    /**
+     * 返回当前 DoH 已缓存的 API 域名 IPv4 列表（只读快照，不触发新网络请求），
+     * 供 Cronet 边缘节点探活补充候选地址。
+     */
+    public List<String> getCachedApiIpv4s() {
+        List<String> out = new ArrayList<>();
+        for (String domain : DOMAINS) {
+            List<InetAddress> addrs = resolvedHosts.get(domain);
+            if (addrs == null) continue;
+            for (InetAddress addr : addrs) {
+                String hostAddress = addr != null ? addr.getHostAddress() : null;
+                if (hostAddress != null && !out.contains(hostAddress)) {
+                    out.add(hostAddress);
+                }
+            }
+        }
+        return out;
+    }
+
     // 设置项切换时调用：Glide 等持有的 OkHttpClient 仍引用同一个 HttpDns 实例，
     // 所以这里清空已缓存的 DoH 结果，并按当前设置重新预热，让切换立即生效。
     public static void invalidate() {

@@ -29,16 +29,18 @@
         android:paddingHorizontal="14dp"
         android:paddingVertical="14dp">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/left_avatar"
             android:layout_width="46dp"
             android:layout_height="46dp"
             android:scaleType="centerCrop"
             android:src="@drawable/chat_avatar_placeholder"
-            app:civ_border_color="#1A08080C"
-            app:civ_border_width="2dp"
+            app:strokeColor="#1A08080C"
+            app:strokeWidth="2dp"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toTopOf="parent"
+            android:padding="1dp"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
         <TextView
             android:id="@+id/notification_text"
@@ -70,7 +72,7 @@
             app:layout_constraintTop_toBottomOf="@+id/notification_text"
             tools:text="2 hr · NEW" />
 
-        <net.csdn.roundview.RoundImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/right_thumb"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -79,8 +81,9 @@
             android:visibility="gone"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@+id/left_avatar"
-            app:rRadius="10dp"
-            tools:visibility="visible" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Rounded.10dp"
+            tools:visibility="visible"
+            app:strokeColor="@android:color/transparent" />
 
         <!-- view_more 展开按钮:玻璃 chip,跟 v3_detail_chip_bg 同款圆角 -->
         <TextView

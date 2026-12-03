@@ -17,7 +17,7 @@ import kotlin.math.max
  * 只做手势跟踪与跟手变换,不做动画:进场/回弹/收场动画统一归宿主(ImageViewerTransition),
  * 避免两处同时驱动同一组 view 属性打架。
  *
- * 与 ZoomImage 的配合:SketchZoomImageView 在 ACTION_DOWN 时 requestDisallowInterceptTouchEvent(true)。
+ * 与 ZoomImage 的配合:GlideZoomImageView 在 ACTION_DOWN 时 requestDisallowInterceptTouchEvent(true)。
  * 本布局从 dispatchTouchEvent 旁观完整事件流，只在图片已到边界时清掉该禁令并接管，
  * 因此可以在同一手势中从图片平移无缝转为整页收起，又不会抢缩放/长图滚动/翻页手势。
  */

@@ -1,88 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <color name="colorAccent">#009688</color>
 
 
     <color name="background">#8E8E8E</color>
     <color name="dark_bg">#999999</color>
 
     <color name="light_bg">#1B1B1B</color>
-    <color name="settings_divider_bg">#373737</color>
 
 
     <color name="second_light_bg">#141414</color>
 
-    <color name="follow_user_illust_divider">#ececec</color>
 
     <color name="loading_placeholder">#14FFFFFF</color>
 
     <color name="white">#FFFFFF</color>
-    <color name="white_and_black">#141414</color>
     <color name="f0_and_black">#141414</color>
 
     <color name="always_white">#FFFFFF</color>
 
-    <color name="pivision_logo_color">#BDBDBD</color>
 
     <color name="dark_text">#FFFFFF</color>
 
-    <color name="black_overlay">#66000000</color>
     <color name="deep_dark">#FFFFFF</color>
-    <color name="hito_bg">#000339</color>
     <color name="trans">#00eeeeee</color>
-    <color name="novel_text_unselect">#F0F0F0</color>
 
 
     <color name="rank_text_color">#A9A9A9</color>
     <color name="white_to_gray">#BDBDBD</color>
     <color name="view_history_title">#BDBDBD</color>
-    <color name="card_user_detail">#BDBDBD</color>
-    <color name="card_user_head">#666666</color>
-    <color name="normal_bg">#434343</color>
     <color name="second_text_color">#8E8E8E</color>
-    <color name="no_data_color">#BDBDBD</color>
     <color name="white_to_deep_dark">#040404</color>
-    <color name="comment_content">#8E8E8E</color>
-    <color name="comment_parent_bg">#607D8B</color>
 
 
     <color name="about_user_divider">#373737</color>
     <color name="about_user_left">#777777</color>
     <color name="about_user_right">#BBBBBB</color>
-    <color name="about_user_white">#434343</color>
-    <color name="rank_title">#A9A9A9</color>
     <color name="fragment_right_divider">#141414</color>
-    <color name="recmd_user_horizontal">#141414</color>
     <color name="settings_divider">#222222</color>
-    <color name="black_to_grey">#DEDEDE</color>
 <!--    <color name="primary_to_grey">#DEDEDE</color>-->
-    <color name="f5_to_deep_dark">#040404</color>
 <!--    <color name="primary_to_huise">#646464</color>-->
-    <color name="white_to_1414">#141414</color>
-    <color name="user_name_horizontal">#A9A9A9</color>
-    <color name="white_to_black">#000000</color>
     <color name="fragment_center">#2A2A2A</color>
     <!-- 插画详情页图片画布底色:夜间维持近黑,不改动原有暗场观感 -->
     <color name="illust_canvas_bg">#000000</color>
-    <color name="fragment_illust_divider">#e3e3e3</color>
     <color name="button_stroke">#434343</color>
 
     <color name="pixivision_logo_1">#A9A9A9</color>
     <color name="pixivision_logo_2">#AAAAAA</color>
-    <color name="panel_bg">#2A2A2A</color>
-    <color name="image_background">#1AFFFFFF</color>
 
     <color name="text00">#FFFFFF</color>
-    <color name="text10">#CCFFFFFF</color>
     <color name="text20">#99FFFFFF</color>
     <color name="white10">#1AFFFFFF</color>
-    <color name="white40">#66FFFFFF</color>
     <color name="list_divider">#26FFFFFF</color>
 
-    <color name="page_default_background">#0A001A</color>
 
-    <color name="view_pager_shoulder">#4D000000</color>
 
     <color name="secondary_text_color">#999999</color>
     <color name="divider_color">#1FFFFFFF</color>
@@ -106,33 +77,15 @@
     <!-- 评论毛玻璃卡片:抬升的炭黑 95%,从近黑背景上浮起,浅色文字可读 -->
     <!-- 聊天收到气泡底:夜=比 v3_bg(#08080C)亮一档的深靛蓝,读得出气泡边界 -->
     <color name="chat_received_bubble">#23232F</color>
-    <color name="v3_ambient_glow">#664D3F9E</color>
     <color name="v3_nav_btn_bg">#59000000</color>
     <color name="v3_hero_gradient_start">#08080C</color>
-    <color name="v3_hero_gradient_mid">#EB08080C</color>
     <color name="v3_hero_gradient_end">#0008080C</color>
     <color name="v3_stat_views_start">#C084FC</color>
     <color name="v3_stat_views_end">#E879A8</color>
-    <color name="v3_stat_likes_start">#F472B6</color>
-    <color name="v3_stat_likes_end">#C084FC</color>
     <color name="v3_stat_bookmarks_start">#818CF8</color>
     <color name="v3_stat_bookmarks_end">#A78BFA</color>
-    <color name="v3_stat_comments_start">#A5B4FC</color>
-    <color name="v3_stat_comments_end">#C4B5FD</color>
-    <color name="v3_tag_locked_bg">#143F3BA0</color>
-    <color name="v3_tag_locked_border">#263F3BA0</color>
-    <color name="v3_tag_locked_text">#B3A0E8</color>
-    <color name="v3_artist_banner_start">#993F3BA0</color>
-    <color name="v3_artist_banner_end">#993A2B6B</color>
-    <color name="v3_detail_chip_ambient">#B3A0E8</color>
-    <color name="v3_scroll_progress_start">#9F7AEA</color>
-    <color name="v3_scroll_progress_mid">#FF2D78</color>
-    <color name="v3_scroll_progress_end">#FFC233</color>
-    <color name="v3_shimmer_color">#0F8B7BDB</color>
     <color name="v3_premium_gold_start">#FFC233</color>
     <color name="v3_premium_gold_end">#FFAA00</color>
-    <color name="v3_accent_line_purple">#807C6BC4</color>
-    <color name="v3_accent_line_pink">#80C46BB7</color>
     <color name="v3_banner_placeholder_start">#1E1840</color>
     <color name="v3_banner_placeholder_center">#2A1440</color>
     <color name="v3_banner_placeholder_end">#161A38</color>
@@ -144,4 +97,20 @@
     <color name="m3_settings_switch_track_off">#33323C</color>
     <color name="m3_settings_switch_outline">#94919E</color>
     <color name="m3_settings_icon_circle">#282640</color>
+
+    <!--
+      内置白色主题「初雪白」（AppTheme.Index10，issue #1413）—— 夜间值。
+      夜间切为黑曜石炭黑顶栏 (#14151A) + 雪白前景 (#F4F4F8)，避免深色模式下顶栏刺眼；
+      强调色取冷调铂银灰 (#6B717E)，白字/开关白球压在上面对比度 4.84:1（WCAG AA），
+      V3Palette 派生的 textAccent 自动提亮为明银白 (#9398A4)，卡片底为纯净无色偏炭黑 (#222223)。
+    -->
+    <color name="white_theme_accent">#6B717E</color>
+    <color name="white_theme_accent_dark">#545A66</color>
+    <color name="white_theme_toolbar_bg">#14151A</color>
+    <color name="white_theme_on_toolbar">#F4F4F8</color>
+    <color name="white_theme_on_toolbar_muted">#9EF4F4F8</color>
+    <color name="white_theme_toolbar_segment_track">#1FFFFFFF</color>
+    <color name="white_theme_toolbar_segment_pill_stroke">#00000000</color>
+    <color name="white_theme_toolbar_search_bg">#FFFFFF</color>
+    <color name="white_theme_toolbar_search_stroke">#00000000</color>
 </resources>

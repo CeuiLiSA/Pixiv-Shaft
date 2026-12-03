@@ -27,6 +27,7 @@
         android:padding="1.5dp"
         android:scaleType="centerCrop"
         app:shapeAppearanceOverlay="@style/ShapeAppearance.Chat.Avatar"
+        app:strokeColor="@android:color/transparent"
         app:strokeWidth="1.5dp" />
 
     <LinearLayout

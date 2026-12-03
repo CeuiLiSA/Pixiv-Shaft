@@ -18,7 +18,6 @@ import ceui.lisa.utils.Settings
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.widgets.V3TagFlowView
 import ceui.pixiv.witstudio.dialog.WitDialog
-import com.blankj.utilcode.util.Utils
 import com.hjq.toast.Toaster
 import org.junit.After
 import org.junit.Assert.*
@@ -40,7 +39,6 @@ class SearchTagDeletionTest {
 
     @Before fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Toaster.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)

@@ -1,13 +1,10 @@
 package ceui.pixiv.actions
 
-import android.content.Intent
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.Params
 import ceui.lisa.models.ObjectSpec
-import ceui.lisa.viewmodel.AppLevelState
 import ceui.pixiv.services.appServices
 import ceui.pixiv.api.model.AccountResponse
 import ceui.loxia.Novel
@@ -16,6 +13,8 @@ import ceui.pixiv.cache.withoutViewerState
 import ceui.pixiv.actionqueue.ActionRequest
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.events.AppEventBus
+import ceui.pixiv.events.ContentReactionChanged
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.task.NovelAutoDownload
 import ceui.pixiv.ui.novel.reader.export.ExportFormat
@@ -674,16 +673,14 @@ object PixivActions {
         // 用户自己的收藏动作 = 当前用户视角的权威值，之前「来源不可信」的标记到此为止。
         ObjectPool.markViewerStateTrusted(illustId, ObjectSpec.Illust)
 
-        broadcast(Params.LIKED_ILLUST, illustId, bookmark)
+        publishReaction(ContentReactionChanged.IllustBookmark(illustId, bookmark))
     }
 
     /**
      * 小说版本的 [writeIllustBookmarkLocally]。同样幂等，回滚传相反的值复用。
      *
-     * 广播必须在这里发、而不是留给各个调用点：小说列表条目的收藏态是 FeedViewModel 自己的一份
-     * 拷贝，不读 [ObjectPool]，只认 [Params.LIKED_NOVEL]。此前只有 NovelFeedFragment 在自己的
-     * 点击处补了广播，于是从 V3 阅读器或 V3 详情流收藏同一部小说时，别处的小说列表永远不同步；
-     * 而队列回滚却是发广播的 —— 一侧发一侧不发，正是插画那支用共用函数消灭掉的那类裂缝。
+     * 事件必须在这里发、而不是留给各个调用点：小说列表条目的收藏态是 FeedViewModel 自己的一份
+     * 拷贝，不读 [ObjectPool]，只认 [ContentReactionChanged.NovelBookmark]。
      *
      * @param novel 调用方手上那份实例，仅在池里还没有这部小说时用作兜底数据源。
      */
@@ -692,7 +689,7 @@ object PixivActions {
         bookmark: Boolean,
         novel: Novel? = null,
     ) {
-        val current = ObjectPool.get<Novel>(novelId).value ?: novel
+        val current = ObjectPool.current<Novel>(novelId) ?: novel
         if (current != null && current.is_bookmarked != bookmark) {
             val delta = if (bookmark) 1 else -1
             ObjectPool.update(
@@ -702,14 +699,14 @@ object PixivActions {
                 )
             )
         }
-        broadcast(Params.LIKED_NOVEL, novelId, bookmark)
+        publishReaction(ContentReactionChanged.NovelBookmark(novelId, bookmark))
     }
 
     /**
      * 关注态版本的 [writeIllustBookmarkLocally]。同样幂等，回滚传相反的值复用。
      *
      * 只管「关注了没」；「怎么关的」由 [FollowVisibility] 单独存，且已经在
-     * [setUserFollow] 里先写好了 —— [ObjectPool] 这一下是**同步**分发给 User 观察者的，
+     * [setUserFollow] 里先写好了 —— [ObjectPool] 这一下是**同步**更新并分发给观察者的，
      * 作者栏就在这里重绘，那时可见性必须已经是新的。
      */
     internal fun writeUserFollowLocally(
@@ -718,44 +715,22 @@ object PixivActions {
         restrict: String = Params.TYPE_PUBLIC,
     ) {
         if (follow) {
-            Shaft.getContext().appServices().appLevelState.updateFollowUserStatus(
-                userId,
-                if (restrict == Params.TYPE_PUBLIC) {
-                    AppLevelState.FollowUserStatus.FOLLOWED_PUBLIC
-                } else {
-                    AppLevelState.FollowUserStatus.FOLLOWED_PRIVATE
-                },
-            )
             ObjectPool.followUser(userId)
         } else {
-            Shaft.getContext().appServices().appLevelState.updateFollowUserStatus(
-                userId,
-                AppLevelState.FollowUserStatus.NOT_FOLLOW,
-            )
             ObjectPool.unFollowUser(userId)
         }
-        broadcast(Params.LIKED_USER, userId, follow)
+        publishReaction(ContentReactionChanged.UserFollow(userId, follow))
     }
 
     private fun isFollowed(userId: Long): Boolean =
-        ObjectPool.get<ceui.loxia.User>(userId).value?.is_followed == true
+        ObjectPool.current<ceui.loxia.User>(userId)?.is_followed == true
 
     /**
-     * legacy 的三条跨列表同步广播（[Params.LIKED_ILLUST] / [Params.LIKED_NOVEL] /
-     * [Params.LIKED_USER]）共用的载荷契约：id 走 **int**，值放 [Params.IS_LIKED]。
-     * 接收侧（[ceui.pixiv.ui.common.FeedLikeSync]、legacy CommonReceiver）一直按 int 读，
-     * 这里不能自行加宽，否则对面读到 0。
-     *
-     * 过去这条广播是**请求成功之后**才发的；改走队列后它必须在点击这一刻就发出去 ——
-     * 否则列表要等几分钟（甚至一次冷却）才跟上乐观态。失败时队列回滚会带相反的值再发一次。
+     * 跨列表收藏 / 关注同步事件（基于 `:communication` 的 [AppEventBus]，替代 legacy `LIKED_*` 广播）。
+     * 走队列后必须在点击这一刻即刻发出去，失败时队列回滚会带相反的值再发一次。
      */
-    private fun broadcast(action: String, id: Long, liked: Boolean) {
-        val ctx = Shaft.getContext() ?: return
-        val intent = Intent(action).apply {
-            putExtra(Params.ID, id.toInt())
-            putExtra(Params.IS_LIKED, liked)
-        }
-        LocalBroadcastManager.getInstance(ctx).sendBroadcast(intent)
+    private fun publishReaction(event: ContentReactionChanged) {
+        AppEventBus.fromOrNull(Shaft.getContext())?.publishReaction(event)
     }
 
     /**

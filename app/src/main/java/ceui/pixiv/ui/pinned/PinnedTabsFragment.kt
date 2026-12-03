@@ -282,10 +282,10 @@ class PinnedTabsFragment : Fragment(R.layout.fragment_pinned_content) {
 
     private fun showActionMenu(anchor: View) {
         val position = binding.viewPager.currentItem
-        val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(getString(R.string.pinned_export_action), R.drawable.ic_v3_export_24) {
                 PinnedExportSheet.show(this@PinnedTabsFragment, viewModel, position)

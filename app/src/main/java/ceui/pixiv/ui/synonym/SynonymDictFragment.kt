@@ -40,7 +40,7 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.db.synonym.SynonymDao
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.session.SessionManager
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,7 +84,7 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
         view.findViewById<Toolbar>(R.id.toolbar).apply {
             // EdgeToEdge host：状态栏 inset 走 runtime padding，不用 fitsSystemWindows。
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { activity?.finish() }
             // 菜单：新建目标标签 / 导入内置词典 / 导出 / 导入 / 清空词典
             menu.add(getString(R.string.synonym_new_target)).setOnMenuItemClickListener {

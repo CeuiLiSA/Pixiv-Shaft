@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="?attr/colorPrimary">
+    android:background="?attr/shaftToolbarBackground">
 
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     android:layout_width="match_parent"
@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:id="@+id/app_bar"
-        android:background="?attr/colorPrimary">
+        android:background="?attr/shaftToolbarBackground">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
@@ -25,12 +25,12 @@
             app:layout_scrollFlags="scroll|enterAlways"
             android:layout_height="wrap_content"
             app:contentInsetStartWithNavigation="0dp"
-            android:background="?attr/colorPrimary"
+            android:background="?attr/shaftToolbarBackground"
             android:elevation="0dp"
-            android:theme="@style/AppTheme.AppBarOverlay"
+            android:theme="?attr/shaftAppBarOverlay"
             app:popupTheme="@style/AppTheme.PopupOverlay"
             app:title=" "
-            app:titleTextColor="@android:color/white">
+            app:titleTextColor="?attr/shaftOnToolbar">
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
@@ -54,10 +54,10 @@
             android:layout_width="match_parent"
             android:id="@+id/tab_layout"
             app:tabMode="fixed"
-            app:tabTextColor="@color/light_new_primary_color"
+            app:tabTextColor="?attr/shaftOnToolbarMuted"
             app:tabIndicatorFullWidth="false"
-            app:tabIndicatorColor="@android:color/white"
-            app:tabSelectedTextColor="@android:color/white"
+            app:tabIndicatorColor="?attr/shaftOnToolbar"
+            app:tabSelectedTextColor="?attr/shaftOnToolbar"
             android:layout_height="35dp">
 
         </com.google.android.material.tabs.TabLayout>

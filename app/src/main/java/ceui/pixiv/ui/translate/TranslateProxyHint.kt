@@ -8,7 +8,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.Nana7miQuotaFormat
 import ceui.lisa.utils.ClipBoardUtils
-import com.blankj.utilcode.util.ActivityUtils
+import ceui.pixiv.utils.AppProcessUtils
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import kotlinx.coroutines.CancellationException
@@ -20,13 +20,13 @@ import java.net.UnknownHostException
  * 翻译失败时弹一条 WitDialog 直接告诉用户「需要代理」— 避免只 toast 一句模糊的「翻译失败」
  * 让人以为是 app bug 反复重试。
  *
- * 拿当前 foreground Activity 用 [ActivityUtils.getTopActivity];AndroidUtilCode 内部维护
- * lifecycle callbacks,这里不用再自己注册。fallback:拿不到 activity / 已 finishing 就静默 —
+ * 拿当前 foreground Activity 用 [AppProcessUtils.topActivity]（复用 Shaft 的
+ * lifecycle callbacks）。fallback:拿不到 activity / 已 finishing 就静默 —
  * 调用方仍会走原 toast 路径,不会缺少错误反馈。
  */
-internal fun promptProxyNeededIfPossible() {
-    showTranslateDialogIfPossible { activity ->
-        WitDialog.MessageDialogBuilder(activity)
+internal fun promptProxyNeededIfPossible(activity: Activity? = null) {
+    showTranslateDialogIfPossible(activity) { host ->
+        WitDialog.MessageDialogBuilder(host)
             .setTitle(R.string.translate_proxy_required_title)
             .setMessage(R.string.translate_proxy_required_message)
     }
@@ -36,7 +36,11 @@ internal fun promptProxyNeededIfPossible() {
  * 翻译失败的统一提示:走自定义 AI 引擎(#975)时「需要代理」是误导 — 失败多半是
  * key 无效/模型名错/服务没起,把真实错误摆给用户;走 Google 引擎才提示代理。
  */
-internal fun promptTranslateFailedIfPossible(e: Exception?, translator: Translator? = null) {
+internal fun promptTranslateFailedIfPossible(
+    e: Exception?,
+    translator: Translator? = null,
+    activity: Activity? = null,
+) {
     // 取消异常(「Job was cancelled」之类)不是翻译失败:是页面/任务被取消,
     // 不该把原始 message 当错误弹给用户,静默跳过即可(调用方已按取消语义处理)。
     if (e is CancellationException) {
@@ -45,7 +49,7 @@ internal fun promptTranslateFailedIfPossible(e: Exception?, translator: Translat
     }
     // 云翻译额度用完：这不是「失败」而是「用到头了」，说清楚什么时候恢复、把用量页递过去。
     if (e is CloudTranslateQuotaException) {
-        promptCloudQuotaExhausted(e)
+        promptCloudQuotaExhausted(e, activity)
         return
     }
     // 异常本身说是云翻译的就按云翻译报：服务端刚关停时 CloudTranslator 会先把开关翻掉再抛，
@@ -53,12 +57,12 @@ internal fun promptTranslateFailedIfPossible(e: Exception?, translator: Translat
     val engine = translator ?: currentTranslator()
     val cloud = e is CloudTranslateException || engine === CloudTranslator
     if (engine !== AiTranslator && !cloud) {
-        promptProxyNeededIfPossible()
+        promptProxyNeededIfPossible(activity)
         return
     }
-    showTranslateDialogIfPossible { activity ->
+    showTranslateDialogIfPossible(activity) { host ->
         translateFailureDialog(
-            activity,
+            host,
             if (cloud) R.string.cloud_translate_failed_title else R.string.ai_translate_failed_title,
             e,
         )
@@ -85,8 +89,11 @@ internal fun translateFailureDialog(
         }
 }
 
-private fun promptCloudQuotaExhausted(e: CloudTranslateQuotaException) {
-    showTranslateDialogIfPossible { activity ->
+private fun promptCloudQuotaExhausted(
+    e: CloudTranslateQuotaException,
+    anchorActivity: Activity? = null,
+) {
+    showTranslateDialogIfPossible(anchorActivity) { activity ->
         val resetIn = e.resetInMs?.let { Nana7miQuotaFormat.duration(activity, it) }
         val message = when {
             resetIn == null -> activity.getString(R.string.cloud_translate_quota_unknown)
@@ -149,8 +156,11 @@ private fun failureMessage(e: Exception?, code: Int?, activity: Activity): Strin
     return stripped.ifBlank { activity.getString(R.string.ai_translate_failed_no_detail) }
 }
 
-private fun showTranslateDialogIfPossible(build: (Activity) -> WitDialog.MessageDialogBuilder) {
-    val activity: Activity? = ActivityUtils.getTopActivity()
+private fun showTranslateDialogIfPossible(
+    anchorActivity: Activity? = null,
+    build: (Activity) -> WitDialog.MessageDialogBuilder,
+) {
+    val activity: Activity? = anchorActivity ?: AppProcessUtils.topActivity()
     if (activity == null || activity.isFinishing || activity.isDestroyed) {
         Timber.tag("TranslateProxyHint").w("no resumed activity, skip dialog")
         return

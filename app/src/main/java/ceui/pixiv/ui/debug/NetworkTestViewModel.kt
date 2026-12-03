@@ -1,7 +1,5 @@
 package ceui.pixiv.ui.debug
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.BuildConfig
@@ -22,12 +20,17 @@ import ceui.pixiv.network.HeaderInterceptor
 import ceui.pixiv.network.WebHeaderInterceptor
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
@@ -240,11 +243,12 @@ enum class NetworkTestModule {
     PIXSHAFT,
 }
 
-class NetworkTestViewModel : ViewModel() {
+@HiltViewModel
+class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     /** 用户选中的测试模块集合，默认全选。仅在内存中记忆（旋转屏幕保留，不落盘持久化）。 */
-    private val _selectedModules = MutableLiveData<Set<NetworkTestModule>>(NetworkTestModule.entries.toSet())
-    val selectedModules: LiveData<Set<NetworkTestModule>> = _selectedModules
+    private val _selectedModules = MutableStateFlow<Set<NetworkTestModule>>(NetworkTestModule.entries.toSet())
+    val selectedModules: StateFlow<Set<NetworkTestModule>> = _selectedModules.asStateFlow()
 
     fun setSelectedModules(modules: Set<NetworkTestModule>) {
         if (modules.isEmpty()) return
@@ -252,24 +256,36 @@ class NetworkTestViewModel : ViewModel() {
     }
 
     fun isModuleSelected(module: NetworkTestModule): Boolean {
-        return _selectedModules.value?.contains(module) ?: true
+        return _selectedModules.value.contains(module)
     }
 
-    val running = MutableLiveData(false)
-    val illustRunning = MutableLiveData(false)
-    val targets = MutableLiveData<List<TargetReport>>(emptyList())
-    val overall = MutableLiveData<OverallStatus?>(null)
-    val overallSub = MutableLiveData<String?>(null)
-    val rawLog = MutableLiveData("")
-    val illustReport = MutableLiveData<TargetReport?>(null)
-    val imageDownloadRunning = MutableLiveData(false)
-    val imageDownloadReport = MutableLiveData<TargetReport?>(null)
-    val imageDownloadSlow = MutableLiveData(false)
-    val imageDimensionFailed = MutableLiveData(false)
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = _running.asStateFlow()
+    private val _illustRunning = MutableStateFlow(false)
+    val illustRunning: StateFlow<Boolean> = _illustRunning.asStateFlow()
+    private val _targets = MutableStateFlow<List<TargetReport>>(emptyList())
+    val targets: StateFlow<List<TargetReport>> = _targets.asStateFlow()
+    private val _overall = MutableStateFlow<OverallStatus?>(null)
+    val overall: StateFlow<OverallStatus?> = _overall.asStateFlow()
+    private val _overallSub = MutableStateFlow<String?>(null)
+    val overallSub: StateFlow<String?> = _overallSub.asStateFlow()
+    private val _rawLog = MutableStateFlow("")
+    val rawLog: StateFlow<String> = _rawLog.asStateFlow()
+    private val _illustReport = MutableStateFlow<TargetReport?>(null)
+    val illustReport: StateFlow<TargetReport?> = _illustReport.asStateFlow()
+    private val _imageDownloadRunning = MutableStateFlow(false)
+    private val _imageDownloadReport = MutableStateFlow<TargetReport?>(null)
+    val imageDownloadReport: StateFlow<TargetReport?> = _imageDownloadReport.asStateFlow()
+    private val _imageDownloadSlow = MutableStateFlow(false)
+    val imageDownloadSlow: StateFlow<Boolean> = _imageDownloadSlow.asStateFlow()
+    private val _imageDimensionFailed = MutableStateFlow(false)
+    val imageDimensionFailed: StateFlow<Boolean> = _imageDimensionFailed.asStateFlow()
     /** 检测到 DNS 污染、但污染域握手均成功（DoH/直连绕过生效）：总览黄底污染 + 绿底「网络勉强可用」。 */
-    val pollutionBypassed = MutableLiveData(false)
+    private val _pollutionBypassed = MutableStateFlow(false)
+    val pollutionBypassed: StateFlow<Boolean> = _pollutionBypassed.asStateFlow()
     /** 图片服务器（官方 i.pximg.net 或当前反代域名）握手失败：顶部总览并列红底「图片无法加载」pill。 */
-    val imageTargetFailed = MutableLiveData(false)
+    private val _imageTargetFailed = MutableStateFlow(false)
+    val imageTargetFailed: StateFlow<Boolean> = _imageTargetFailed.asStateFlow()
 
     val dohEnabled: Boolean get() = Shaft.sSettings?.isUseSecureDns == true
     val directConnect: Boolean get() = Shaft.sSettings?.isDirectConnect == true
@@ -370,17 +386,16 @@ class NetworkTestViewModel : ViewModel() {
     private data class HandshakeResult(val ok: Boolean, val avgMs: Int, val maxMs: Int)
 
     fun runTests() {
-        if (running.value == true) return
-        running.value = true
+        if (!_running.compareAndSet(false, true)) return
         work.clear()
-        targets.value = emptyList()
-        overall.value = null
-        overallSub.value = null
-        imageDownloadReport.value = null
-        imageDownloadSlow.value = false
-        imageDimensionFailed.value = false
-        pollutionBypassed.value = false
-        imageTargetFailed.value = false
+        _targets.value = emptyList()
+        _overall.value = null
+        _overallSub.value = null
+        _imageDownloadReport.value = null
+        _imageDownloadSlow.value = false
+        _imageDimensionFailed.value = false
+        _pollutionBypassed.value = false
+        _imageTargetFailed.value = false
         imageDownloadFailed = false
         imageDownloadLatency = null
         imageCardRelyOnDownload = false
@@ -390,20 +405,25 @@ class NetworkTestViewModel : ViewModel() {
         probeIllustUrl = null
         probeUserId = null
         rawBuilder.setLength(0)
-        rawLog.value = ""
+        _rawLog.value = ""
 
         val doh = dohEnabled
         val direct = directConnect
         val appApiCfg = buildAppApiConfig()
         val appApiTitle = appApiCfg.displayName ?: appApiCfg.host
-        val activeModules = (_selectedModules.value ?: NetworkTestModule.entries.toSet())
+        val activeModules = _selectedModules.value
             .ifEmpty { NetworkTestModule.entries.toSet() }
         val imageSelected = NetworkTestModule.IMAGE in activeModules
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val directDesc = if (direct) {
+                    "${onOff(true)} (边缘IP ${CronetInterceptor.getActiveEdgeIp()})"
+                } else {
+                    onOff(false)
+                }
                 log(
-                    "环境: 安全 DNS(DoH) ${onOff(doh)} · 直连 ${onOff(direct)} · " +
+                    "环境: 安全 DNS(DoH) ${onOff(doh)} · 直连 $directDesc · " +
                         "App API 代理 ${appApiCfg.rootUrl?.let { maskProxyUrl(it) } ?: onOff(proxyEnabled)}",
                 )
                 log("")
@@ -545,7 +565,7 @@ class NetworkTestViewModel : ViewModel() {
                     it.title == imageTitle &&
                         (it.status == TargetStatus.FAILED || it.status == TargetStatus.POLLUTED)
                 }
-                imageTargetFailed.postValue(imageFailed)
+                _imageTargetFailed.value = imageFailed
                 // 污染但污染域握手全部成功 = 应用内绕过路径（DoH/直连）生效：
                 // 总览改成黄底「检测到 DNS 污染」+ 绿底「网络勉强可用」并列，而不是刺眼的失败判定。
                 // 绕过判定**只看污染域自身的握手结果**（bypassOk 只对污染域记录）；图片下载失败、
@@ -555,7 +575,7 @@ class NetworkTestViewModel : ViewModel() {
                 //   · app-api 失败：主 API 都连不上，谈不上「勉强可用」；
                 //   · 图片服务器失败：图片都加载不了，「勉强可用」与「图片无法加载」自相矛盾，互斥。
                 val bypassActive = polluted.isNotEmpty() && bypassOk.all { it } && !appApiFailed && !imageFailed
-                pollutionBypassed.postValue(bypassActive)
+                _pollutionBypassed.value = bypassActive
                 // 高延迟与超高延迟都算「延迟高」，用于小字提示的判断。
                 val latencyHosts = work.filter {
                     it.status == TargetStatus.HIGH_LATENCY || it.status == TargetStatus.EXTREME_LATENCY
@@ -577,7 +597,7 @@ class NetworkTestViewModel : ViewModel() {
                     anyHighLatency -> OverallStatus.HIGH_LATENCY
                     else -> OverallStatus.CLEAN
                 }
-                overall.postValue(ov)
+                _overall.value = ov
                 val ctx = Shaft.getContext()
                 val imageHint = ctx.getString(R.string.network_test_high_latency_sub_image)
                 val subText: String? = when {
@@ -627,7 +647,7 @@ class NetworkTestViewModel : ViewModel() {
                     }
                     else -> null
                 }
-                overallSub.postValue(subText)
+                _overallSub.value = subText
                 // 图片服务器失败：卡片 pill 覆盖为红底「图片无法加载」（颜色仍按 FAILED/POLLUTED 取红）。
                 val imageIdx = if (imageTitle != null) work.indexOfFirst { it.title == imageTitle } else -1
                 if (imageIdx >= 0 && imageFailed) {
@@ -658,10 +678,10 @@ class NetworkTestViewModel : ViewModel() {
                 if (e is CancellationException) throw e
                 log("测试异常终止: ${e.javaClass.simpleName}: ${e.message}")
                 Timber.e(e, "network test aborted")
-                overall.postValue(OverallStatus.DEGRADED)
-                overallSub.postValue(Shaft.getContext().getString(R.string.network_test_aborted_sub))
+                _overall.value = OverallStatus.DEGRADED
+                _overallSub.value = Shaft.getContext().getString(R.string.network_test_aborted_sub)
             } finally {
-                running.postValue(false)
+                _running.value = false
             }
         }
     }
@@ -895,7 +915,7 @@ class NetworkTestViewModel : ViewModel() {
                         StepStatus.WARN,
                     ),
                 )
-                val hs = httpsHandshakeSampled(idx, cfg, null, direct, bypassDns = true)
+                val hs = httpsHandshakeWithCronetFailover(idx, cfg, null, direct, bypassDns = true)
                 val status = when {
                     !hs.ok -> TargetStatus.POLLUTED
                     hs.maxMs > EXTREME_LATENCY_MS -> TargetStatus.EXTREME_LATENCY
@@ -930,7 +950,7 @@ class NetworkTestViewModel : ViewModel() {
 
         tcpPing(idx, targetIp.hostAddress ?: "", connPort)
         if (direct) icmpPing(idx, targetIp)
-        val hs = httpsHandshakeSampled(idx, cfg, targetIp, direct)
+        val hs = httpsHandshakeWithCronetFailover(idx, cfg, targetIp, direct)
         // www.pixiv.net 握手后再发一次真实网页请求，验证 web 端点；失败只降级不算握手失败。
         var webDegraded = false
         if (cfg.kind == TargetKind.WEB_API && hs.ok) {
@@ -1074,6 +1094,90 @@ class NetworkTestViewModel : ViewModel() {
     }
 
     /**
+     * 直连模式下官方 Pixiv 域名的握手包装：
+     * 首次采样失败时，自动触发一轮跨网段 Cloudflare 边缘 IP 强制探活；
+     * 命中可用节点后立即切换全局活跃引擎并复测，避免单个边缘节点异常导致诊断误报。
+     */
+    private fun httpsHandshakeWithCronetFailover(
+        idx: Int,
+        cfg: TargetConfig,
+        ip: Inet4Address?,
+        direct: Boolean,
+        bypassDns: Boolean = false,
+    ): HandshakeResult {
+        val canProbeCronet = direct &&
+            cfg.rootUrl == null &&
+            (cfg.kind == TargetKind.APP_API || cfg.kind == TargetKind.WEB_API)
+        // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
+        val first = httpsHandshakeSampled(
+            idx,
+            cfg,
+            ip,
+            direct,
+            bypassDns = bypassDns,
+            skipTraceWhenFailed = canProbeCronet,
+        )
+        if (first.ok || !canProbeCronet || !viewModelScope.isActive) {
+            return first
+        }
+
+        val stepIdx = work[idx].steps.size
+        addStep(
+            idx,
+            TestStep(
+                strRes(R.string.network_test_edge_probe_step),
+                strRes(R.string.network_test_edge_probing),
+                StepStatus.RUNNING,
+            ),
+        )
+        val summary = CronetInterceptor.probeAndSwitchEdgeIp(
+            Shaft.getContext(),
+            true,
+            CronetInterceptor.CancelSignal { !viewModelScope.isActive },
+        )
+        // 页面已销毁/诊断已取消：直接退出，避免把中断中的探活写成「所有节点均不可达」。
+        if (!viewModelScope.isActive) {
+            return first
+        }
+        summary.attemptLogs.forEach { log("边缘探活: $it") }
+        if (summary.selectedIp != null) {
+            val proto = summary.protocol?.takeIf { it.isNotBlank() } ?: "-"
+            val detail = if (summary.switched) {
+                strRes(
+                    R.string.network_test_edge_probe_switched,
+                    summary.previousIp,
+                    summary.selectedIp,
+                    proto,
+                    summary.elapsedMs,
+                )
+            } else {
+                strRes(
+                    R.string.network_test_edge_probe_recovered,
+                    summary.selectedIp,
+                    proto,
+                    summary.elapsedMs,
+                )
+            }
+            updateStep(idx, stepIdx, detail, StepStatus.OK)
+            log(
+                "直连边缘切换: ${summary.previousIp} -> ${summary.selectedIp} " +
+                    "(switched=${summary.switched}, $proto, ${summary.elapsedMs}ms)",
+            )
+            if (!viewModelScope.isActive) return first
+            return httpsHandshakeSampled(idx, cfg, ip, direct, bypassDns = bypassDns)
+        }
+
+        val failDetail = if (summary.engineUnavailable) {
+            strRes(R.string.network_test_edge_probe_unavailable)
+        } else {
+            strRes(R.string.network_test_edge_probe_failed)
+        }
+        updateStep(idx, stepIdx, failDetail, StepStatus.FAIL)
+        log("直连边缘探活失败: ${summary.attemptLogs.size} 个候选节点均不可达")
+        return first
+    }
+
+    /**
      * HTTPS 握手：用 [buildHandshakeClient] 复刻该目标的真实连接，持续 5s 反复建连
      * （连接池 0 空闲，每次都重新握手），实时刷新 min/avg/max/抖动。
      */
@@ -1084,6 +1188,7 @@ class NetworkTestViewModel : ViewModel() {
         direct: Boolean,
         fakeIp: Boolean = false,
         bypassDns: Boolean = false,
+        skipTraceWhenFailed: Boolean = false,
     ): HandshakeResult {
         val pathDesc = when {
             fakeIp -> strRes(R.string.network_test_path_fakeip)
@@ -1142,7 +1247,9 @@ class NetworkTestViewModel : ViewModel() {
 
             // CDN 命中节点：握手之后的附加信息，失败不代表连通性（见 probeCdnTrace）。
             // 只认官方 app-api.pixiv.net —— PxveAPI 代理目标的 host 是自建源，语义不同。
-            if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null) {
+            if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null &&
+                !(skipTraceWhenFailed && samples.isEmpty())
+            ) {
                 probeCdnTrace(idx, cfg, client)
             }
         } finally {
@@ -1504,9 +1611,7 @@ class NetworkTestViewModel : ViewModel() {
      *         避免跨线程读 LiveData.value 拿到 postValue 派发前的旧值。
      */
     private suspend fun runImageDownloadPhase(): Pair<Boolean, Boolean> {
-        if (imageDownloadRunning.value == true) return false to false
-        // 本函数跑在 Dispatchers.IO，LiveData 只能用 postValue 更新。
-        imageDownloadRunning.postValue(true)
+        if (!_imageDownloadRunning.compareAndSet(false, true)) return false to false
         imageDownloadFailed = false
 
         val title = strRes(R.string.network_test_dl_title)
@@ -1514,16 +1619,16 @@ class NetworkTestViewModel : ViewModel() {
         val steps = mutableListOf<TestStep>()
         fun push(step: TestStep) {
             steps.add(step)
-            imageDownloadReport.postValue(TargetReport(title, sub, TargetStatus.RUNNING, steps.toList()))
+            _imageDownloadReport.value = TargetReport(title, sub, TargetStatus.RUNNING, steps.toList())
         }
         /** 原位替换最后一步：running 占位 → 最终结果，保持卡片渐进更新。 */
         fun replaceLast(step: TestStep) {
             if (steps.isNotEmpty()) steps[steps.size - 1] = step
-            imageDownloadReport.postValue(TargetReport(title, sub, TargetStatus.RUNNING, steps.toList()))
+            _imageDownloadReport.value = TargetReport(title, sub, TargetStatus.RUNNING, steps.toList())
         }
         // 预置空白卡片：地址准备 + 尺寸探测在慢网上可能耗时十几秒，先让卡片立刻出现
         // （RUNNING + 空步骤），步骤随后逐条填充，不再“干等半天后啪一下整张弹出”。
-        imageDownloadReport.postValue(TargetReport(title, sub, TargetStatus.RUNNING, emptyList()))
+        _imageDownloadReport.value = TargetReport(title, sub, TargetStatus.RUNNING, emptyList())
         var dimOk = false
         var downloadSlow = false
         try {
@@ -1561,7 +1666,7 @@ class NetworkTestViewModel : ViewModel() {
             val (dimStep, dimProbeOk) = probeImageDimensions(dimSource)
             dimOk = dimProbeOk
             replaceLast(dimStep)
-            imageDimensionFailed.postValue(!dimOk)
+            _imageDimensionFailed.value = !dimOk
             coroutineContext.ensureActive()
 
             val hostDesc = imageHostDesc()
@@ -1578,7 +1683,7 @@ class NetworkTestViewModel : ViewModel() {
             replaceLast(avatarStep)
 
             downloadSlow = illustSlow || avatarSlow
-            imageDownloadSlow.postValue(downloadSlow)
+            _imageDownloadSlow.value = downloadSlow
 
             val cardStatus = when {
                 steps.any { it.status == StepStatus.FAIL } -> TargetStatus.FAILED
@@ -1595,15 +1700,14 @@ class NetworkTestViewModel : ViewModel() {
                 "图片下载结果: $cardStatus · 尺寸探测=${if (dimOk) "成功" else "失败"}" +
                     " · 下载缓慢=$downloadSlow",
             )
-            imageDownloadReport.postValue(
+            _imageDownloadReport.value =
                 TargetReport(
                     title,
                     sub,
                     cardStatus,
                     steps.toList(),
                     extraPill = if (dimOk) null else Shaft.getContext().getString(R.string.network_test_dim_probe_failed),
-                ),
-            )
+                )
             // http 反代等跳过连通性的图片目标：卡片判定以图片下载探测为准。
             if (imageCardRelyOnDownload) syncImageTargetCard(cardStatus)
         } catch (e: Exception) {
@@ -1623,20 +1727,19 @@ class NetworkTestViewModel : ViewModel() {
             }
             imageDownloadFailed = true
             imageDownloadLatency = null
-            imageDownloadSlow.postValue(false)
-            imageDownloadReport.postValue(
+            _imageDownloadSlow.value = false
+            _imageDownloadReport.value =
                 TargetReport(
                     title,
                     sub,
                     TargetStatus.FAILED,
                     steps.toList(),
                     extraPill = if (!dimOk) Shaft.getContext().getString(R.string.network_test_dim_probe_failed) else null,
-                ),
-            )
+                )
             if (imageCardRelyOnDownload) syncImageTargetCard(TargetStatus.FAILED)
             return false to !dimOk
         } finally {
-            imageDownloadRunning.postValue(false)
+            _imageDownloadRunning.value = false
         }
         return downloadSlow to !dimOk
     }
@@ -1943,8 +2046,7 @@ class NetworkTestViewModel : ViewModel() {
     // ---- 作品 API 探测（TODO #6b）----
 
     fun probeIllust(id: Long) {
-        if (illustRunning.value == true) return
-        illustRunning.value = true
+        if (!_illustRunning.compareAndSet(false, true)) return
 
         viewModelScope.launch(Dispatchers.IO) {
             val title = strRes(R.string.network_test_illust_title, id)
@@ -1952,7 +2054,7 @@ class NetworkTestViewModel : ViewModel() {
             val steps = mutableListOf<TestStep>()
             fun push(step: TestStep) {
                 steps.add(step)
-                illustReport.postValue(TargetReport(title, sub, TargetStatus.RUNNING, steps.toList()))
+                _illustReport.value = TargetReport(title, sub, TargetStatus.RUNNING, steps.toList())
             }
             try {
                 val t0 = System.currentTimeMillis()
@@ -1961,7 +2063,7 @@ class NetworkTestViewModel : ViewModel() {
                 val il = resp.illust
                 if (il == null) {
                     push(TestStep(strRes(R.string.network_test_illust_api_step), strRes(R.string.network_test_illust_no_illust, ms), StepStatus.FAIL))
-                    illustReport.postValue(TargetReport(title, sub, TargetStatus.FAILED, steps.toList()))
+                    _illustReport.value = TargetReport(title, sub, TargetStatus.FAILED, steps.toList())
                     return@launch
                 }
                 push(TestStep(strRes(R.string.network_test_illust_api_step), strRes(R.string.network_test_illust_ok, ms), StepStatus.OK))
@@ -2007,10 +2109,10 @@ class NetworkTestViewModel : ViewModel() {
                     if (il.is_muted == true) add(strRes(R.string.network_test_illust_flag_muted))
                 }
                 if (flags.isNotEmpty()) push(TestStep(strRes(R.string.network_test_illust_flags), flags.joinToString(" · "), StepStatus.INFO))
-                illustReport.postValue(TargetReport(title, sub, TargetStatus.OK, steps.toList()))
+                _illustReport.value = TargetReport(title, sub, TargetStatus.OK, steps.toList())
             } catch (e: Exception) {
                 // Client.appApi.getIllust 是 suspend，onCleared 取消时会真的走到这里——
-                // 必须放行 CancellationException，不能 postValue「API 请求失败: CancellationException」。
+                // 必须放行 CancellationException，不能写入「API 请求失败: CancellationException」。
                 if (e is CancellationException) throw e
                 push(
                     TestStep(
@@ -2019,9 +2121,9 @@ class NetworkTestViewModel : ViewModel() {
                         StepStatus.FAIL,
                     ),
                 )
-                illustReport.postValue(TargetReport(title, sub, TargetStatus.FAILED, steps.toList()))
+                _illustReport.value = TargetReport(title, sub, TargetStatus.FAILED, steps.toList())
             } finally {
-                illustRunning.postValue(false)
+                _illustRunning.value = false
             }
         }
     }
@@ -2080,12 +2182,12 @@ class NetworkTestViewModel : ViewModel() {
     }
 
     private fun publish() {
-        targets.postValue(work.toList())
+        _targets.value = work.toList()
     }
 
     private fun log(line: String) {
         rawBuilder.append(line).append('\n')
-        rawLog.postValue(rawBuilder.toString())
+        _rawLog.value = rawBuilder.toString()
     }
 
     private fun onOff(v: Boolean) = if (v) "开" else "关"

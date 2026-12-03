@@ -63,6 +63,42 @@ class BearerInterceptorTest {
         }
     }
 
+    @Test
+    fun `year in review refreshes credentials from the account scoped to the request`() {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(401)
+                    .addHeader("X-Pixshaft-Auth-Error", "access_token_expired")
+                    .addHeader("X-Pixshaft-Auth-Refreshable", "true"),
+            )
+            server.enqueue(MockResponse().setResponseCode(200))
+            val defaultSessions = FakeProvider("different-account")
+            val accountSessions = object : SessionProvider {
+                override fun currentAccessToken() = "account-access"
+                override fun accessTokenOrBootstrap() = currentAccessToken()
+                override fun refreshAfter401(staleAccessToken: String): String {
+                    assertEquals("account-access", staleAccessToken)
+                    return "account-renewed"
+                }
+                override fun clearCurrentSession() {}
+            }
+            val client = OkHttpClient.Builder()
+                .addInterceptor(BearerInterceptor(defaultSessions))
+                .authenticator(TokenAuthenticator(defaultSessions))
+                .build()
+            val request = Request.Builder()
+                .url(server.url("/v1/year-in-review"))
+                .tag(SessionProvider::class.java, accountSessions)
+                .build()
+
+            client.newCall(request).execute().use { assertEquals(200, it.code) }
+            assertEquals("Bearer account-access", server.takeRequest().getHeader("Authorization"))
+            assertEquals("Bearer account-renewed", server.takeRequest().getHeader("Authorization"))
+            assertEquals(0, defaultSessions.bootstrapCalls)
+        }
+    }
+
     private class FakeProvider(private var token: String?) : SessionProvider {
         var bootstrapCalls: Int = 0
 

@@ -32,9 +32,25 @@ data class AccountResponse(
     companion object {
         // 保持与 4.8.9 相同：UserContainer.getUserId 改签不破坏旧账号快照。
         private const val serialVersionUID: Long = 1370286510125849777L
+
+        private fun redact(secret: String?): String =
+            if (secret == null) "null" else "<redacted>"
     }
 
     override fun getUserId(): Long = user?.id ?: 0L
+
+    // 屏蔽 OAuth 令牌与完整 User（含邮箱/旧密码字段），避免被日志或崩溃上下文意外打印明文。
+    override fun toString(): String =
+        "AccountResponse(" +
+            "access_token=${redact(access_token)}, " +
+            "expires_in=$expires_in, " +
+            "refresh_token=${redact(refresh_token)}, " +
+            "scope=$scope, " +
+            "token_type=$token_type, " +
+            "userId=${user?.id}, " +
+            "device_token=${redact(device_token)}, " +
+            "local_user=$local_user" +
+            ")"
 }
 
 data class IllustResponse(
@@ -266,7 +282,6 @@ data class MetaSinglePage(
     val original_image_url: String? = null
 ) : Serializable
 
-
 data class WebTag(
     val tag: String? = null,
     val tag_translation: String? = null,
@@ -277,11 +292,6 @@ data class WebTag(
         return tag ?: tag_translation
     }
 }
-
-data class FrequentTag(
-    val tag: String? = null,
-    val tag_translation: String? = null,
-) : Serializable
 
 /**
  * 画师全量作品标签 —— `/ajax/user/{id}/illusts/tags?all=1&lang=zh` 的 body 项,
@@ -337,36 +347,6 @@ data class WebPrivacyField(
     val name: String? = null,
     val privacyLevel: String? = null,
 ) : Serializable
-
-data class ErrorResponse(
-    val error: Error? = null
-) : Serializable
-
-data class Error(
-    val message: String? = null,
-    val reason: String? = null,
-    val user_message: String? = null,
-    val user_message_details: UserMessageDetails? = null
-) : Serializable {
-
-    fun displayMessage(): String? {
-        if (message?.isNotEmpty() == true) {
-            return message
-        }
-
-        if (reason?.isNotEmpty() == true) {
-            return reason
-        }
-
-        if (user_message?.isNotEmpty() == true) {
-            return user_message
-        }
-
-        return null
-    }
-}
-
-class UserMessageDetails : Serializable
 
 data class Profile(
     val address_id: Int? = null,
@@ -505,30 +485,6 @@ data class SingleIllustResponse(
 
 data class SingleNovelResponse(
     val novel: Novel? = null,
-) : Serializable
-
-data class GifInfoResponse(
-    val illustId: Long,
-    val ugoira_metadata: UgoiraMetaData? = null,
-) : Serializable, ModelObject {
-    override val objectUniqueId: Long
-        get() = illustId
-    override val objectType: Int
-        get() = ObjectSpec.GIF_INFO
-}
-
-data class UgoiraMetaData(
-    val zip_urls: ZipUrl? = null,
-    val frames: List<GifFrame>? = null
-) : Serializable
-
-data class ZipUrl(
-    val medium: String? = null,
-) : Serializable
-
-data class GifFrame(
-    val file: String? = null,
-    val delay: Int? = null,
 ) : Serializable
 
 data class Comment(
@@ -838,20 +794,6 @@ data class NovelRecommendResponse(
     override val displayList: List<Novel> get() = novels
     override val nextPageUrl: String? get() = next_url
 }
-
-data class NovelText(
-    val coverUrl: String? = null,
-    val glossaryItems: List<Any>? = null,
-    val id: String? = null,
-    val illusts: List<Any>? = null,
-    val images: List<Any>? = null,
-    val marker: Any? = null,
-    val replaceableItemIds: List<Any>? = null,
-    val seriesId: String? = null,
-    val seriesNavigation: SeriesNavigation? = null,
-    val text: String? = null,
-    val userId: String? = null
-)
 
 /**
  * `/ajax/novel/{id}/recommend/init` 的 body（issue #1005）。返回的 novel 对象是网页版

@@ -14,7 +14,6 @@ import ceui.lisa.R
 import ceui.lisa.utils.Settings
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.Assert.*
 import org.junit.Test
@@ -106,7 +105,6 @@ class DiscoverSocialSectionTest {
     }
 
     @Test fun `legacy entry switches are ignored and no longer exported with settings`() {
-        Utils.init(RuntimeEnvironment.getApplication())
         val gson = Gson()
         val settings = gson.fromJson("""{"showChatRoomEntry":false,"showPlazaEntry":false,"showChatRoomPushBanner":true}""", Settings::class.java)
         val exported = gson.toJsonTree(settings).asJsonObject
@@ -119,7 +117,7 @@ class DiscoverSocialSectionTest {
     @Test fun `native theme presets produce readable text on both actual card fills`() {
         val themes = listOf(R.style.AppTheme_Index0, R.style.AppTheme_Index1, R.style.AppTheme_Index2,
             R.style.AppTheme_Index3, R.style.AppTheme_Index4, R.style.AppTheme_Index5, R.style.AppTheme_Index6,
-            R.style.AppTheme_Index7, R.style.AppTheme_Index8, R.style.AppTheme_Index9)
+            R.style.AppTheme_Index7, R.style.AppTheme_Index8, R.style.AppTheme_Index9, R.style.AppTheme_Index10)
         for (dark in listOf(false, true)) for (theme in themes) {
             val ctx = context(dark = dark, theme = theme)
             val colors = DiscoverSocialColors(ctx)

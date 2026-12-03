@@ -1,15 +1,13 @@
 package ceui.pixiv.download
 
-import android.content.Intent
 import android.net.Uri
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.pixiv.api.model.Illust
-import ceui.lisa.utils.Params
 import ceui.pixiv.download.config.DownloadItems
+import ceui.pixiv.events.AppEventBus
 import timber.log.Timber
 
 /**
@@ -60,11 +58,9 @@ object UgoiraDownloadRecord {
             }
             AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insertDownload(entity)
             ManagerReactive.pokeDoneTable()
-            // 详情页的下载 FAB 靠这条广播翻成「已下载」。以前它由中间 zip 落盘时发出 ——
+            // 详情页的下载 FAB 靠这条事件翻成「已下载」。以前它由中间 zip 落盘时发出 ——
             // 那会儿 GIF 还没编出来，徽标是抢跑的；现在发在成品真正写完之后。
-            LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(
-                Intent(Params.DOWNLOAD_FINISH).putExtra(Params.CONTENT, entity),
-            )
+            AppEventBus.fromOrNull(Shaft.getContext())?.publishDownloadFinished(entity)
         }.onFailure {
             Timber.w(it, "[UGOIRA] 下载记录写入 / 完成通知失败 illust=%d", illust.id)
         }

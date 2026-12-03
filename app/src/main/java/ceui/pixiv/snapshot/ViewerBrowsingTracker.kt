@@ -4,7 +4,7 @@ package ceui.pixiv.snapshot
  * 二级大图会话的浏览观测：按页累计驻留、记录每页是否离开过初始缩放，会话结束时产出
  * 「一页一份」的样本（[AutoSnapshotViewerPageSample]）。
  *
- * **只观测，不做任何消费**：不参与触发、评分或淘汰判定。
+ * 只累计出图后的可见时间，供自动快照评分使用。
  *
  * 计时语义与 [AutoSnapshotEngine.ArtworkVisit] 对齐：宿主可见才走表；不可见（切后台 /
  * 被上层不透明页压住）时 [suspend] 停表，回来 [resume] 接着算同一段，挂起期间不计入任何页。
@@ -18,6 +18,7 @@ internal class ViewerBrowsingTracker(private val pageCount: Int) {
     private val zoomedPages = HashSet<Int>()
 
     private var currentPage = -1
+    private var currentPageHasImage = false
     private var runningSince = 0L
     private var running = false
 
@@ -35,11 +36,12 @@ internal class ViewerBrowsingTracker(private val pageCount: Int) {
         running = false
     }
 
-    /** 当前显示的页发生变化（ViewPager onPageSelected / 初始页）。同页重复调用是空操作。 */
-    fun onPageVisible(page: Int, now: Long) {
-        if (page == currentPage) return
+    /** 当前页或它的出图状态变化时，先结算上一段可读时间。 */
+    fun onPageVisible(page: Int, now: Long, hasImage: Boolean) {
+        if (page == currentPage && hasImage == currentPageHasImage) return
         if (running) accumulate(now)
         currentPage = page
+        currentPageHasImage = hasImage
         runningSince = now
     }
 
@@ -76,13 +78,10 @@ internal class ViewerBrowsingTracker(private val pageCount: Int) {
 
     /** 把当前页从 [runningSince] 到 [now] 的一段累加进该页；无当前页时只推进游标。 */
     private fun accumulate(now: Long) {
-        val page = currentPage
-        if (page < 0) {
-            runningSince = now
-            return
-        }
         val delta = (now - runningSince).coerceAtLeast(0L)
-        if (delta > 0L) dwellByPage[page] = (dwellByPage[page] ?: 0L) + delta
+        if (currentPage >= 0 && currentPageHasImage && delta > 0L) {
+            dwellByPage[currentPage] = (dwellByPage[currentPage] ?: 0L) + delta
+        }
         runningSince = now
     }
 }

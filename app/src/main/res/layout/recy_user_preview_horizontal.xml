@@ -14,15 +14,17 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:layout_width="56dp"
             android:layout_height="56dp"
             android:id="@+id/user_head"
             android:scaleType="centerCrop"
             android:layout_marginTop="@dimen/twelve_dp"
-            app:civ_border_color="?attr/colorPrimary"
-            app:civ_border_width="1dp"
-            android:layout_gravity="center_horizontal" />
+            app:strokeColor="?attr/colorPrimary"
+            app:strokeWidth="1dp"
+            android:layout_gravity="center_horizontal"
+            android:padding="0.5dp"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
         <TextView
             android:layout_width="wrap_content"

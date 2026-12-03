@@ -31,9 +31,6 @@ interface NovelAnnotationDao {
     @Query("SELECT * FROM novel_annotation_table WHERE novelId = :novelId ORDER BY charStart ASC")
     fun observeForNovel(novelId: Long): LiveData<List<NovelAnnotationEntity>>
 
-    @Query("SELECT * FROM novel_annotation_table WHERE novelId = :novelId AND charStart < :charEnd AND charEnd > :charStart")
-    suspend fun findOverlapping(novelId: Long, charStart: Int, charEnd: Int): List<NovelAnnotationEntity>
-
     /**
      * Exact-range lookup, scoped by [kind] — used by `addHighlight` to fold
      * a re-pick of color into an UPDATE on the existing row instead of a

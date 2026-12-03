@@ -23,11 +23,6 @@ buildscript {
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
         classpath 'com.google.gms:google-services:4.4.2'
         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.2'
-        // kotlinter 会把 kotlin-compiler-embeddable 拉进 buildscript classpath
-        // 与 Kotlin 2.1 KGP 冲突（GradleKotlinCompilerWorkArguments 序列化失败）。
-        // 暂时停用；需要格式化时独立跑 ktlint 即可。
-        // classpath "org.jmailen.gradle:kotlinter-gradle:4.4.1"
-
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
     }
@@ -37,8 +32,8 @@ plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.2.21' apply false
     // KSP 自 2.3.0 起版本号与 Kotlin 解耦，不再需要尾号对齐。
     // 注解处理一律用 KSP，不要再引入 kapt —— kapt 在 Kotlin 2.x 已进入维护模式，AGP 9 下
-    // 还得额外挂 com.android.legacy-kapt，且会把 kotlin-compiler-embeddable 拖进 classpath
-    // （见 buildscript 里 kotlinter 被停用的注释，同一个坑）。
+    // 还得额外挂 com.android.legacy-kapt，且会把 kotlin-compiler-embeddable 拖进 buildscript
+    // classpath 与 Kotlin 2.x KGP 冲突（Kotlin 格式化因此改用下方独立 JVM 进程的 ktlint CLI）。
     id 'com.google.devtools.ksp' version '2.3.12' apply false
     alias(libs.plugins.hilt) apply false
 }
@@ -57,6 +52,77 @@ allprojects {
         }
         maven { url = 'https://maven.aliyun.com/repository/public/' }
 //        mavenLocal()
+    }
+}
+
+// 独立 JVM 进程运行 ktlint-cli：避免把 kotlin-compiler-embeddable 拉进 buildscript
+// classpath 与 Kotlin 2.2 KGP / AGP 9 冲突，同时复用 Gradle 依赖缓存与版本目录。
+configurations {
+    ktlint
+}
+
+dependencies {
+    ktlint(libs.ktlintCli) {
+        attributes {
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+        }
+    }
+}
+
+def resolveKtlintTargets = {
+    def filesFrom = providers.gradleProperty('ktlintFilesFrom').orNull
+    if (filesFrom) {
+        def listFile = rootProject.file(filesFrom)
+        if (!listFile.isFile()) {
+            throw new GradleException("ktlintFilesFrom not found: ${listFile}")
+        }
+        return listFile.readLines('UTF-8').collect { it.trim() }.findAll { !it.isEmpty() }
+    }
+    def filesProp = providers.gradleProperty('ktlintFiles').orNull
+    if (filesProp) {
+        return filesProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+    }
+    return ['**/src/**/*.kt', '!**/build/**']
+}
+
+tasks.register('ktlintCheck', JavaExec) {
+    group = 'verification'
+    description = 'Check Kotlin code style with isolated ktlint CLI (supports -PktlintFiles / -PktlintFilesFrom).'
+    classpath = configurations.ktlint
+    mainClass = 'com.pinterest.ktlint.Main'
+    workingDir = rootDir
+    jvmArgs('--add-opens=java.base/java.lang=ALL-UNNAMED')
+    ignoreExitValue = providers.gradleProperty('ktlintIgnoreFailures')
+            .map { it.toBoolean() }
+            .getOrElse(false)
+    doFirst {
+        def targets = resolveKtlintTargets()
+        if (targets.isEmpty()) {
+            throw new StopExecutionException('No Kotlin files specified for ktlintCheck.')
+        }
+        def cliArgs = ['--relative']
+        def reporter = providers.gradleProperty('ktlintReporter').orNull
+        if (reporter) {
+            cliArgs.add("--reporter=${reporter}")
+        }
+        cliArgs.addAll(targets)
+        args = cliArgs
+    }
+}
+
+tasks.register('ktlintFormat', JavaExec) {
+    group = 'formatting'
+    description = 'Format Kotlin code with isolated ktlint CLI.'
+    classpath = configurations.ktlint
+    mainClass = 'com.pinterest.ktlint.Main'
+    workingDir = rootDir
+    jvmArgs('--add-opens=java.base/java.lang=ALL-UNNAMED')
+    doFirst {
+        def targets = resolveKtlintTargets()
+        if (targets.isEmpty()) {
+            throw new StopExecutionException('No Kotlin files specified for ktlintFormat.')
+        }
+        args = ['--relative', '--format'] + targets
     }
 }
 

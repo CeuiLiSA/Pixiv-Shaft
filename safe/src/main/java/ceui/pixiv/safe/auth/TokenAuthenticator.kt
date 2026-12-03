@@ -15,6 +15,7 @@ class TokenAuthenticator(
     override fun authenticate(route: Route?, response: Response): Request? {
         if (!needsSession(response.request.url)) return null
         val path = response.request.url.encodedPath
+        val requestSessions = response.request.tag(SessionProvider::class.java) ?: sessions
         val responseCount = responseCount(response)
         if (responseCount >= 2) {
             AuthLog.warning("401 replay stopped to prevent a loop path=$path responses=$responseCount")
@@ -29,17 +30,17 @@ class TokenAuthenticator(
         AuthLog.warning("401 received path=$path reason=${reason ?: "missing"} refreshable=$refreshable")
         if (reason == "session_revoked" || reason == "session_expired") {
             AuthLog.warning("terminal server session state; clearing local credentials reason=$reason")
-            if (staleToken != null) sessions.clearCurrentSessionIfToken(staleToken)
+            if (staleToken != null) requestSessions.clearCurrentSessionIfToken(staleToken)
             return null
         }
 
         val freshToken = when {
             staleToken == null && reason == "auth_required" -> {
                 AuthLog.debug("401 recovery bootstrapping a missing session")
-                sessions.accessTokenOrBootstrap()
+                requestSessions.accessTokenOrBootstrap()
             }
             staleToken != null && refreshable ->
-                sessions.refreshAfter401(staleToken)
+                requestSessions.refreshAfter401(staleToken)
             else -> null
         }
         if (freshToken == null) {

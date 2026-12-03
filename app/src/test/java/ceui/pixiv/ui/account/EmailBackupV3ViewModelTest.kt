@@ -67,7 +67,7 @@ class EmailBackupV3ViewModelTest {
             assertEquals(listOf("restoreRequest"), api.calls.map { it.first })
             api.answer(0, RestoreRequestAck(ok = true, found = true))
             runCurrent()
-            assertTrue(vm.state.value!!.codeSent)
+            assertTrue(vm.state.value.codeSent)
 
             val delivered = mutableListOf<Effect>()
             repeat(2) { launch { vm.effects.collect { delivered += it } }.also { runCurrent() }.cancel() }
@@ -86,7 +86,7 @@ class EmailBackupV3ViewModelTest {
             vm.onEmailChanged("a@b.co")
             api.answer(0, RestoreRequestAck(ok = true, found = true))
             runCurrent()
-            vm.state.value!!.let {
+            vm.state.value.let {
                 assertFalse(it.codeSent)
                 assertFalse(it.loading)
                 assertEquals(0, it.resendCountdown)
@@ -97,7 +97,7 @@ class EmailBackupV3ViewModelTest {
             runCurrent()
             api.answer(1, RestoreRequestAck(ok = true, found = true))
             runCurrent()
-            assertTrue(vm.state.value!!.codeSent)
+            assertTrue(vm.state.value.codeSent)
         }
     }
 }

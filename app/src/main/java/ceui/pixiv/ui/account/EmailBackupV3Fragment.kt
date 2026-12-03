@@ -12,14 +12,12 @@ import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.view.updatePadding
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
@@ -27,6 +25,8 @@ import ceui.lisa.utils.Common
 import ceui.pixiv.ui.settings.MoonSync
 import ceui.pixiv.utils.hideKeyboard
 import ceui.pixiv.utils.showKeyboard
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,6 +36,7 @@ import java.util.Locale
  * V3 账号备份 / 恢复页。承载在 [ceui.lisa.activities.TemplateActivity]（"邮箱备份"）。
  * 纯渲染 + 转发点击，所有行为都在 [EmailBackupV3ViewModel]。
  */
+@AndroidEntryPoint
 class EmailBackupV3Fragment : Fragment() {
 
     private val initialMode: EmailBackupV3ViewModel.Mode
@@ -45,13 +46,13 @@ class EmailBackupV3Fragment : Fragment() {
             EmailBackupV3ViewModel.Mode.BACKUP
         }
 
-    private val viewModel by viewModels<EmailBackupV3ViewModel> {
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                EmailBackupV3ViewModel(initialMode) as T
+    private val viewModel by viewModels<EmailBackupV3ViewModel>(
+        extrasProducer = {
+            defaultViewModelCreationExtras.withCreationCallback<EmailBackupV3ViewModel.Factory> { factory ->
+                factory.create(initialMode)
+            }
         }
-    }
+    )
 
     private lateinit var segBackup: TextView
     private lateinit var segRestore: TextView
@@ -83,7 +84,7 @@ class EmailBackupV3Fragment : Fragment() {
 
         view.findViewById<Toolbar>(R.id.toolbar).apply {
             // EdgeToEdge host: pad the status bar at runtime instead of fitsSystemWindows.
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { requireActivity().finish() }
         }
 
@@ -111,10 +112,10 @@ class EmailBackupV3Fragment : Fragment() {
         btnSubmit.setOnClickListener { viewModel.submit() }
         btnUnbind.setOnClickListener { showUnbindConfirm() }
 
-        viewModel.state.observe(viewLifecycleOwner) { render(it) }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.effects.collect { onEffect(it) }
+                launch { viewModel.state.collect { render(it) } }
+                launch { viewModel.effects.collect { onEffect(it) } }
             }
         }
     }

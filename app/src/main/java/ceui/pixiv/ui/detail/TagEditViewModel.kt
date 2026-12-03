@@ -1,7 +1,5 @@
 package ceui.pixiv.ui.detail
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
@@ -11,8 +9,11 @@ import ceui.pixiv.chat.base.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -68,13 +69,13 @@ class TagEditViewModel(private val illustId: Long) : ViewModel() {
         object GoWebLogin : Effect()
     }
 
-    private val _state = MutableLiveData(UiState())
-    val state: LiveData<UiState> = _state
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val _effects = MutableSharedFlow<Effect>(extraBufferCapacity = 8)
     val effects: SharedFlow<Effect> = _effects.asSharedFlow()
 
-    private fun cur() = _state.value!!
+    private fun cur() = _state.value
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(cur())
     }

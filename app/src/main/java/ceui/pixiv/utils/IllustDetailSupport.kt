@@ -1,5 +1,7 @@
 package ceui.pixiv.utils
 
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.interfaces.Callback
 import ceui.loxia.ImageUrls
 import ceui.loxia.Tag
@@ -14,8 +16,11 @@ import ceui.pixiv.api.model.WebIllustUrls
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.session.SessionManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -129,17 +134,39 @@ suspend fun fetchIllustViaWebApi(illustId: Long): Illust? {
 /**
  * V2(Java/Rx 链)侧的桥:后台拉 web 兜底,成功先落池(isFullVersion),主线程回调;
  * 拿不到回调 null。见 PixivOperate.getIllustByID。
+ *
+ * 必须由调用方传入受管理的 [scope]（推荐优先用 [LifecycleOwner] 重载），
+ * 宿主销毁时自动取消在途请求，避免无生命周期绑定的 `MainScope()` 泄漏上下文或向已销毁页面回调。
  */
-fun fetchWebIllustFallbackAsync(illustId: Long, onResult: Callback<Illust?>) {
-    MainScope().launch {
-        val bean = withContext(Dispatchers.IO) { fetchIllustViaWebApi(illustId) }
-        if (bean != null) {
-            ObjectPool.update(bean, isFullVersion = true)
-            bean.user?.let { ObjectPool.update(it) }
-        }
-        onResult.doSomething(bean)
+@JvmOverloads
+fun fetchWebIllustFallbackAsync(
+    scope: CoroutineScope,
+    illustId: Long,
+    onResult: Callback<Illust?>,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+): Job = scope.launch(mainDispatcher) {
+    val bean = withContext(ioDispatcher) { fetchIllustViaWebApi(illustId) }
+    ensureActive()
+    if (bean != null) {
+        ObjectPool.update(bean, isFullVersion = true)
+        bean.user?.let { ObjectPool.update(it) }
     }
+    onResult.doSomething(bean)
 }
+
+/**
+ * [fetchWebIllustFallbackAsync] 的 [LifecycleOwner] 重载：绑定宿主 [LifecycleOwner.lifecycleScope]。
+ */
+fun fetchWebIllustFallbackAsync(
+    owner: LifecycleOwner,
+    illustId: Long,
+    onResult: Callback<Illust?>,
+): Job = fetchWebIllustFallbackAsync(
+    scope = owner.lifecycleScope,
+    illustId = illustId,
+    onResult = onResult,
+)
 
 // 网页 description 里的外链包着站内跳转 <a href="/jump.php?<urlencoded>">,
 // app 的 caption 渲染(fromHtml)会把它当相对路径,解开成真实地址。

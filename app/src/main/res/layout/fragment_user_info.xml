@@ -8,16 +8,16 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:elevation="@dimen/six_dp"
         android:fitsSystemWindows="true"
-        android:theme="@style/AppTheme.AppBarOverlay"
+        android:theme="?attr/shaftAppBarOverlay"
         app:popupTheme="@style/AppTheme.PopupOverlay"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+        app:navigationIcon="@drawable/ic_toolbar_back_24"
         app:title=" "
-        app:titleTextColor="@android:color/white">
+        app:titleTextColor="?attr/shaftOnToolbar">
 
         <TextView
             android:layout_width="wrap_content"
@@ -28,7 +28,7 @@
             android:text="@string/user_info"
             android:layout_gravity="center"
             android:id="@+id/toolbar_title"
-            android:textColor="@color/white"
+            android:textColor="?attr/shaftOnToolbar"
             android:textSize="18sp">
 
         </TextView>

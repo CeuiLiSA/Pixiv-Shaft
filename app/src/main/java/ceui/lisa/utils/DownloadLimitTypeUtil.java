@@ -2,7 +2,7 @@ package ceui.lisa.utils;
 
 import android.content.res.Resources;
 
-import com.blankj.utilcode.util.NetworkUtils;
+import ceui.pixiv.utils.AppNetworkUtils;
 
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
@@ -34,7 +34,7 @@ public class DownloadLimitTypeUtil {
 
     /** 读当前设置 + 当前网络，走一遍 [autoStartAllowed(int, boolean)]。 */
     public static boolean autoStartAllowed(){
-        return autoStartAllowed(Shaft.sSettings.getDownloadLimitType(), NetworkUtils.isWifiConnected());
+        return autoStartAllowed(Shaft.sSettings.getDownloadLimitType(), AppNetworkUtils.isWifiConnected());
     }
 
     /**

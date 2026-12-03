@@ -49,6 +49,9 @@ internal object AutoSnapshotScoring {
     /** 触发线：任一强项恰好压线的分数。 */
     internal const val SCORE_THRESHOLD = 50
 
+    /** 等图占可见时长的比例，最多让总分降低 5%。 */
+    internal const val MAX_LOADING_PENALTY = 0.05f
+
     internal const val TERM_DWELL = "dwell"
     internal const val TERM_REVISIT = "revisit"
     internal const val TERM_COVERAGE = "coverage"
@@ -71,7 +74,8 @@ internal object AutoSnapshotScoring {
      * 评分（纯函数，便于单测）。
      *
      * @param record 行为库记录；为 null 时只有驻留项可用。
-     * @param dwellMs 本次真离开结算出的详情页驻留毫秒数。
+     * @param dwellMs 本次真离开结算出的有效驻留毫秒数。
+     * @param excludedDwellFraction 本次可见时长中因等图扣除的比例。
      * @param now 墙钟时间，用于重新过滤 7 天窗口内的进入次数（同一页恢复时不再 recordVisit，
      *   旧访问必须在结算时重新检查窗口）。
      */
@@ -79,6 +83,7 @@ internal object AutoSnapshotScoring {
         record: AutoSnapshotBehaviorRecord?,
         dwellMs: Long,
         now: Long = System.currentTimeMillis(),
+        excludedDwellFraction: Float = 0f,
     ): ScoreBreakdown {
         // 行为库只在写入新样本时裁剪对应列表，读出来的记录里可能还躺着窗口外的二级大图会话
         // （作品一直有新访问、记录没被 prune 掉）。评分统一按 now 重新过一遍窗口。
@@ -99,7 +104,9 @@ internal object AutoSnapshotScoring {
         // 少页作品（尤其是单图）驻留打折惩罚，同时适度提高辅助项权重占比。
         val core = maxOf(dwell, revisit)
         val support = secondaryWeight(pageCount) * (coverage + attention + zoom)
-        val total = (core + support * (core / 100f)).coerceIn(0f, 100f)
+        val base = (core + support * (core / 100f)).coerceIn(0f, 100f)
+        val loadingPenalty = excludedDwellFraction.coerceIn(0f, 1f) * MAX_LOADING_PENALTY
+        val total = base * (1f - loadingPenalty)
 
         val strongest = listOf(
             TERM_DWELL to dwell,

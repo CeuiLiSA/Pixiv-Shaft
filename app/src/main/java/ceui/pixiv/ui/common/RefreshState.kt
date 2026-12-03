@@ -10,14 +10,6 @@ import ceui.pixiv.api.model.ErrorResp
 import ceui.pixiv.chat.base.toUserMessage
 import retrofit2.HttpException
 import timber.log.Timber
-import java.io.Serializable
-import java.lang.Exception
-
-sealed class RefreshState: Serializable {
-    data class LOADING(val title: String = "", val refreshHint: RefreshHint? = null) : RefreshState()
-    data class LOADED(val hasContent: Boolean = true, val hasNext: Boolean = true) : RefreshState()
-    data class ERROR(val exception: Exception, val isInitialLoad: Boolean = false) : RefreshState()
-}
 
 fun Throwable.getHumanReadableMessage(context: Context): String {
     // 只认 GitHub 客户端抛的 RateLimitException：这里是全 app 共用的映射，pixiv / pixshaft-api

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
-import ceui.lisa.viewmodel.AppLevelState
 import ceui.pixiv.actionqueue.ActionHandler
 import ceui.pixiv.actionqueue.ActionOutcome
 import ceui.pixiv.actionqueue.ActionQueue
@@ -16,9 +15,11 @@ import ceui.pixiv.actionqueue.PendingAction
 import ceui.pixiv.actionqueue.QueuePolicy
 import ceui.pixiv.actionqueue.StoredAction
 import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.communication.CommunicationScope
 import ceui.pixiv.db.discovery.ProfileManager
 import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.events.AppEventBus
 import ceui.pixiv.events.EventReporter
 import ceui.pixiv.services.ServicesProvider
 import com.google.gson.Gson
@@ -93,7 +94,7 @@ class PixivActionsCleanupTest {
             clock = fakeClock,
             scope = testScope.backgroundScope,
         )
-        val appLevelState = AppLevelState()
+        val appEventBus = AppEventBus(CommunicationScope())
         val analytics = Analytics(app)
         val profileManager = ProfileManager(app)
         val eventReporter = EventReporter()
@@ -108,7 +109,7 @@ class PixivActionsCleanupTest {
             when (method.name) {
                 "getPixivActionQueue" -> pixivActionQueue
                 "getAnalytics" -> analytics
-                "getAppLevelState" -> appLevelState
+                "getAppEventBus" -> appEventBus
                 "getBookmarkMirror" -> mirror
                 else -> error("unexpected service call: ${method.name}")
             }

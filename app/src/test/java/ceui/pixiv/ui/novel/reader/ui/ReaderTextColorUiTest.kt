@@ -29,7 +29,6 @@ import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.M
 import ceui.pixiv.ui.novel.reader.settings.ReaderSettings
 import ceui.pixiv.ui.novel.reader.settings.ReaderTheme
 import ceui.pixiv.ui.settings.CustomThemeColorSheet
-import com.blankj.utilcode.util.Utils
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -53,7 +52,6 @@ class ReaderTextColorUiTest {
 
     @Before fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         MemoryMMKV.values.clear()

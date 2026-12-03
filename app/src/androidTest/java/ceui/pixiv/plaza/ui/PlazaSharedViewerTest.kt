@@ -18,7 +18,7 @@ import ceui.lisa.fragments.FragmentImageDetail
 import ceui.lisa.view.DragDismissLayout
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
-import com.github.panpf.zoomimage.SketchZoomImageView
+import com.github.panpf.zoomimage.GlideZoomImageView
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -91,7 +91,7 @@ class PlazaSharedViewerTest {
                 )
                 awaitCondition("Shared ZoomImage must display the post image") {
                     activity
-                        .findViewById<SketchZoomImageView>(R.id.image)
+                        .findViewById<GlideZoomImageView>(R.id.image)
                         ?.zoomable
                         ?.contentSizeState
                         ?.value
@@ -196,7 +196,7 @@ class PlazaSharedViewerTest {
             scenario.onActivity { activity = it }
             awaitCondition("Existing illustration entry must still render its image") {
                 activity!!
-                    .findViewById<SketchZoomImageView>(R.id.image)
+                    .findViewById<GlideZoomImageView>(R.id.image)
                     ?.zoomable
                     ?.contentSizeState
                     ?.value
@@ -205,7 +205,7 @@ class PlazaSharedViewerTest {
             }
             val location = IntArray(2)
             var initialScale = 0f
-            var image: SketchZoomImageView? = null
+            var image: GlideZoomImageView? = null
             instrumentation.runOnMainSync {
                 assertNull(activity!!.plazaImageSource)
                 assertEquals(illust.id, activity!!.mIllust!!.id)

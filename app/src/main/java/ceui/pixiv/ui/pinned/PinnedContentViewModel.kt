@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.lisa.helper.IllustNovelFilter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -163,6 +165,15 @@ internal class PinnedContentViewModel : ViewModel() {
     }
 
     fun isFiltering(): Boolean = queryTokens.value.isNotEmpty()
+
+    val pinnedTopicTags: StateFlow<List<String>> = _allTags
+        .map { entries ->
+            if (!CorpusTopicSupport.isAvailable()) return@map emptyList()
+            val muted = runCatching { IllustNovelFilter.getMutedTags() }.getOrElse { emptyList() }
+            CorpusTopicSupport.extractTopicTagsFromPinned(entries.map { it.item.entity }, muted)
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun hasItemsInTab(position: Int): Boolean = when (position) {
         TAB_TAGS -> _allTags.value.isNotEmpty()

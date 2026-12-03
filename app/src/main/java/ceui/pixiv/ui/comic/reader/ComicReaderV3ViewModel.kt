@@ -1,36 +1,81 @@
 package ceui.pixiv.ui.comic.reader
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
+import android.content.Context
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import ceui.lisa.activities.Shaft
 import ceui.lisa.download.IllustDownload
-import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.Params
-import ceui.pixiv.api.Client
+import ceui.pixiv.api.API
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.imageloader.PageImageSourceResolver
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import javax.inject.Provider
 
 /**
  * ViewModel：Comic Reader 的 SSOT（单一真相源）。
  *
  * 持有所有跨配置变更需要存活的状态：
- * - 加载状态 / 当前页 / 页面列表（[loadState] / [currentPage]）
+ * - 加载状态 / 当前页 / 页面列表（[loadState] / [currentPage]，纯 StateFlow）
  * - 会话计时器（[ComicStatsTracker]） —— 旋转 Fragment 不会重置计时
  * - 主动预取器（[ComicPagePrefetcher]） —— 指纹去重 across rotation
  *
- * 业务操作（加书签 / 跳系列）经由 UseCase 调度，Fragment 只发 intent。
- * 一次性 UI 效果（Toast、navigate）走 [events] Flow，避免 LiveData 黏性事件 replay 问题。
+ * 业务操作（加书签 / 跳系列）经由 Hilt 注入的 UseCase 调度，Fragment 只发 intent。
+ * 一次性 UI 效果（Toast、navigate）走 [events] Flow，避免黏性事件 replay 问题。
  */
-class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
+@HiltViewModel(assistedFactory = ComicReaderV3ViewModel.Factory::class)
+class ComicReaderV3ViewModel internal constructor(
+    val illustId: Long,
+    private val appContext: Context,
+    statsRepository: ComicStatsRepository,
+    private val addBookmark: AddComicBookmarkUseCase,
+    private val jumpSeries: JumpComicSeriesUseCase,
+    private val apiProvider: Provider<API>,
+    private val objectPool: ObjectPool,
+    private val readLastPage: (Long) -> Int,
+    private val saveLastPage: (Long, Int, Int) -> Unit,
+    private val prefetchEnabled: Boolean,
+) : ViewModel() {
+
+    @AssistedInject
+    constructor(
+        @Assisted illustId: Long,
+        @ApplicationContext appContext: Context,
+        statsRepository: ComicStatsRepository,
+        addBookmark: AddComicBookmarkUseCase,
+        jumpSeries: JumpComicSeriesUseCase,
+        apiProvider: Provider<API>,
+        objectPool: ObjectPool,
+    ) : this(
+        illustId = illustId,
+        appContext = appContext,
+        statsRepository = statsRepository,
+        addBookmark = addBookmark,
+        jumpSeries = jumpSeries,
+        apiProvider = apiProvider,
+        objectPool = objectPool,
+        readLastPage = ComicReaderProgressStore::lastPage,
+        saveLastPage = ComicReaderProgressStore::savePage,
+        prefetchEnabled = true,
+    )
+
+    @AssistedFactory
+    interface Factory {
+        fun create(illustId: Long): ComicReaderV3ViewModel
+    }
 
     sealed class LoadState {
         object Idle : LoadState()
@@ -52,11 +97,11 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
         object DismissAndFinish : UiEvent()
     }
 
-    private val _loadState = MutableLiveData<LoadState>(LoadState.Idle)
-    val loadState: LiveData<LoadState> = _loadState
+    private val _loadState = MutableStateFlow<LoadState>(LoadState.Idle)
+    val loadState: StateFlow<LoadState> = _loadState.asStateFlow()
 
-    private val _currentPage = MutableLiveData(0)
-    val currentPage: LiveData<Int> = _currentPage
+    private val _currentPage = MutableStateFlow(0)
+    val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
 
     private val _events = MutableSharedFlow<UiEvent>(
         replay = 0,
@@ -65,33 +110,30 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
     )
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
-    private val statsTracker = ComicStatsTracker(illustId, ComicReaderGraph.statsRepository)
+    private val statsTracker = ComicStatsTracker(illustId, statsRepository)
     private val prefetcher = ComicPagePrefetcher(viewModelScope)
-    private val addBookmark = ComicReaderGraph.addBookmarkUseCase
-    private val flushSession = ComicReaderGraph.flushSessionStatsUseCase
-    private val jumpSeries = ComicReaderGraph.jumpSeriesUseCase
 
     fun load() {
         if (_loadState.value is LoadState.Loading || _loadState.value is LoadState.Loaded) return
         _loadState.value = LoadState.Loading
-        val cached = ObjectPool.getIllust(illustId).value
+        val cached = objectPool.current<Illust>(illustId)
         if (cached != null) {
             applyIllust(cached)
             return
         }
         viewModelScope.launch {
-            runCatching { Client.appApi.getIllust(illustId).illust }
+            runCatching { apiProvider.get().getIllust(illustId).illust }
                 .onSuccess { modern ->
                     if (modern == null) {
-                        _loadState.postValue(LoadState.Error("作品不存在"))
+                        _loadState.value = LoadState.Error("作品不存在")
                         return@onSuccess
                     }
-                    ObjectPool.updateIllust(modern)
+                    objectPool.updateIllust(modern)
                     applyIllust(modern)
                 }
                 .onFailure { e ->
                     Timber.tag("ComicReaderV3").e(e, "load failed for illust=$illustId")
-                    _loadState.postValue(LoadState.Error(e.message ?: "加载失败"))
+                    _loadState.value = LoadState.Error(e.message ?: "加载失败")
                 }
         }
     }
@@ -106,12 +148,10 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
             )
         }
         val loaded = LoadState.Loaded(illust, pages)
-        _loadState.postValue(loaded)
-        val resume = ComicReaderProgressStore.lastPage(illustId).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-        _currentPage.postValue(resume)
+        val resume = readLastPage(illustId).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        _loadState.value = loaded
+        _currentPage.value = resume
         prefetcher.reset()
-        // postValue 要到下一轮主线程消息才落地，这里 _loadState.value 还是 Loading —— 直接把刚构造的
-        // loaded 交出去，别让预取回头读 LiveData（读到 Loading 会整轮静默跳过，且指纹已记下、不会重来）。
         prefetchAround(loaded, resume)
     }
 
@@ -119,10 +159,10 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
 
     fun onPageChanged(index: Int) {
         if (_currentPage.value == index) return
-        val previous = _currentPage.value ?: 0
+        val previous = _currentPage.value
         _currentPage.value = index
         val total = (_loadState.value as? LoadState.Loaded)?.pages?.size ?: return
-        ComicReaderProgressStore.savePage(illustId, index, total)
+        saveLastPage(illustId, index, total)
         if (previous != index) statsTracker.recordFlip()
         (_loadState.value as? LoadState.Loaded)?.let { prefetchAround(it, index) }
     }
@@ -135,7 +175,7 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
      */
     fun stepTarget(forward: Boolean): Int? {
         val total = (_loadState.value as? LoadState.Loaded)?.pages?.size ?: return null
-        val cur = _currentPage.value ?: 0
+        val cur = _currentPage.value
         val target = if (forward) cur + 1 else cur - 1
         return target.takeIf { it in 0 until total }
     }
@@ -146,18 +186,17 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
     /** session 落库：onPause 调一次。Use case 内部走应用级 IO scope。 */
     fun onSessionFlush() {
         val total = (_loadState.value as? LoadState.Loaded)?.pages?.size ?: 0
-        statsTracker.flush(_currentPage.value ?: 0, total)
+        statsTracker.flush(_currentPage.value, total)
     }
 
     /**
      * 预取交给统一的来源判定。本地已下载 / 本地 URL / 已缓存时它什么都不做（不需要下），
      * 需要网络时它内部已经 `obtain` 过、下载就排上队了 —— 这正是预取要的效果。
-     *
-     * 作品由调用方显式传入，不回头读 [_loadState]：首轮预取发生在 postValue 落地之前。
      */
     private fun prefetchAround(state: LoadState.Loaded, index: Int) {
+        if (!prefetchEnabled) return
         prefetcher.prefetchAround(state.pages, index) { page, url ->
-            PageImageSourceResolver.resolve(Shaft.getContext(), state.illust, page.index, url)
+            PageImageSourceResolver.resolve(appContext, state.illust, page.index, url)
         }
     }
 
@@ -165,7 +204,7 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
     fun onImageSettingsChanged() {
         val state = _loadState.value as? LoadState.Loaded ?: return
         prefetcher.reset()
-        prefetchAround(state, _currentPage.value ?: 0)
+        prefetchAround(state, _currentPage.value)
     }
 
     /** 加书签 intent：成功 → events 推送 Toast；失败 → 静默或 toast。 */
@@ -203,12 +242,4 @@ class ComicReaderV3ViewModel(val illustId: Long) : ViewModel() {
 
     fun urlForPage(page: ComicPage): String =
         ComicPageUrlResolver.resolve(page, ComicReaderSettings.loadOriginal)
-
-    companion object {
-        fun factory(illustId: Long) = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ComicReaderV3ViewModel(illustId) as T
-        }
-    }
 }

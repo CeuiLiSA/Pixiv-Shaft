@@ -1,9 +1,5 @@
 package ceui.pixiv.ui.detail
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MediatorLiveData
-import androidx.lifecycle.MutableLiveData
-import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.activities.BaseActivity
@@ -21,9 +17,13 @@ import ceui.pixiv.utils.fetchIllustPageDimensions
 import ceui.pixiv.utils.hasTrustedCaption
 import ceui.pixiv.utils.isFullDetail
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,12 +51,10 @@ class ArtworkV3ViewModel(
      */
     var forceOriginalPreview: Boolean = false
 
-    private val _isBookmarked = MutableLiveData<Boolean>()
-    val isBookmarked: LiveData<Boolean> = _isBookmarked
+    private val _isBookmarked = MutableStateFlow<Boolean?>(null)
+    val isBookmarked: StateFlow<Boolean?> = _isBookmarked.asStateFlow()
 
-    private val illustBeanLiveData = ObjectPool.get<Illust>(illustId)
-
-    private val illustBeanObserver = Observer<Illust> { bean ->
+    private fun onIllustUpdated(bean: Illust) {
         illustBean = bean
         _isBookmarked.value = bean.isBookmarked
         ensurePageDimensions(bean)
@@ -75,10 +73,10 @@ class ArtworkV3ViewModel(
     // ── 每页真实宽高(网页 ajax /ajax/illust/{id}/pages)──
     // app-api 的 meta_pages 不带每 P 宽高;这里补上,供顶部大图在下载前按真 ratio 预置各页高度,
     // 消除多 P 首帧「兜底高→自然高」的跳。Fragment 观察 [pageDimensions] 喂给 IllustAdapter。
-    private val _pageDimensions = MutableLiveData<List<IntArray>>()
+    private val _pageDimensions = MutableStateFlow<List<IntArray>?>(null)
 
-    /** 每一 P 的 [width, height],按页序;缺 cookie / 接口失败则不发射(沿用解码后异步定高)。 */
-    val pageDimensions: LiveData<List<IntArray>> = _pageDimensions
+    /** 每一 P 的 [width, height],按页序;缺 cookie / 接口失败则为 null(沿用解码后异步定高)。 */
+    val pageDimensions: StateFlow<List<IntArray>?> = _pageDimensions.asStateFlow()
 
     private var pageDimsRequested = false
 
@@ -157,16 +155,12 @@ class ArtworkV3ViewModel(
     // 通过 Manager 队列串行下载;FAB 状态依赖 Manager 是否正在下载当前作品 + DB 是否已有下载记录。
     private var downloadFabActive = false
     private var waitingForInitialBean = false
-    private val fabRefreshTick = MutableLiveData(0)
 
     private var downloadedCache: Boolean? = null
     private var downloadCheckJob: Job? = null
 
-    private val _downloadFabState = MediatorLiveData<DownloadFab>().apply {
-        value = DownloadFab.Idle
-        addSource(fabRefreshTick) { recomputeFab() }
-    }
-    val downloadFabState: LiveData<DownloadFab> = _downloadFabState
+    private val _downloadFabState = MutableStateFlow<DownloadFab>(DownloadFab.Idle)
+    val downloadFabState: StateFlow<DownloadFab> = _downloadFabState.asStateFlow()
 
     var isPollingProgress = false
         private set
@@ -175,11 +169,11 @@ class ArtworkV3ViewModel(
     private var queueWatchJob: Job? = null
 
     init {
-        illustBeanLiveData.observeForever(illustBeanObserver)
-    }
-
-    override fun onCleared() {
-        illustBeanLiveData.removeObserver(illustBeanObserver)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            ObjectPool.observeIllust(illustId).collect { bean ->
+                if (bean != null) onIllustUpdated(bean)
+            }
+        }
     }
 
     /**
@@ -219,7 +213,7 @@ class ArtworkV3ViewModel(
         val isPausedMode = Shaft.sSettings?.downloadLimitType == 2
         val isWifiOnlyWaiting =
             ceui.lisa.utils.DownloadLimitTypeUtil.requiresWifi(Shaft.sSettings?.downloadLimitType ?: 0) &&
-                !com.blankj.utilcode.util.NetworkUtils.isWifiConnected()
+                !ceui.pixiv.utils.AppNetworkUtils.isWifiConnected()
         if (isPausedMode) {
             _downloadFabState.value = DownloadFab.Paused(0)
             // 模式 2 下条目初始即处于暂停/未启动态，直接显示暂停图标，不开启无意义的 300ms 轮询。
@@ -364,7 +358,7 @@ class ArtworkV3ViewModel(
             }
             return
         }
-        fabRefreshTick.value = (fabRefreshTick.value ?: 0) + 1
+        recomputeFab()
     }
 
     /** ViewPager 切走/页面不可见时停掉 300ms 轮询和 DB 探测；恢复时 [refreshDownloadFab] 续上。 */
@@ -446,7 +440,7 @@ sealed interface DownloadFab {
 internal fun resolveDownloadFabState(
     myItems: List<ceui.lisa.core.DownloadItem>,
     pageCount: Int,
-    isWifiConnected: Boolean = com.blankj.utilcode.util.NetworkUtils.isWifiConnected(),
+    isWifiConnected: Boolean = ceui.pixiv.utils.AppNetworkUtils.isWifiConnected(),
     downloadLimitType: Int = ceui.lisa.activities.Shaft.sSettings?.downloadLimitType ?: 0,
     dispatchScheduled: Boolean = false,
 ): DownloadFab {

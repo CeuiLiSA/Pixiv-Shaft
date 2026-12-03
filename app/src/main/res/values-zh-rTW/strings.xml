@@ -174,7 +174,6 @@
     <string name="use_secure_dns_summary">透過 Cloudflare DoH 解析 Pixiv 網域；本機 DNS 已可信時可關閉</string>
     <string name="show_original_image">圖片詳情展示原圖</string>
     <string name="delete_star_illust">動態過濾已收藏</string>
-    <string name="filter_rank_bookmarked">排行榜過濾已收藏</string>
     <string name="filter_bookmarked_title">過濾已收藏</string>
     <string name="filter_bookmarked_rank">對排行榜過濾</string>
     <string name="filter_bookmarked_following">對動態頁過濾</string>
@@ -227,9 +226,6 @@
     <string name="gif_result_path">GIF 生成路徑</string>
     <string name="please_restart_app">重啟軟體後生效</string>
     <string name="finding_datas">資源解析中</string>
-    <string name="dont_catch_me">
-        1、本應用為日本插畫交流網站 Pixiv 的安卓客戶端第三方重製版 .\n2、項目已開源且僅做交流和學習使用，不得用於任何商業用途。 \n3、APP 內所有插畫、漫畫、小說作品版權均歸屬於其著作者或 Pixiv 所有\n4、推薦使用原版 Pixiv。
-    </string>
     <string name="clear">清空</string>
     <string name="daily_rank">日榜</string>
     <string name="weekly_rank">每週</string>
@@ -321,16 +317,8 @@
     <string name="string_53">更新帳號資訊</string>
     <string name="string_54">修改頭像</string>
     <string name="string_55">更新個人資料</string>
-    <string name="string_56">當前下載檔名範例：</string>
-    <string name="string_57">12345678個_標題.png</string>
     <string name="string_58">清空</string>
-    <string name="string_59">預覽</string>
-    <string name="string_60">保存命名格式</string>
-    <string name="string_61">關鍵字匹配</string>
-    <string name="string_62">收藏數篩選</string>
-    <string name="string_63">排序方式</string>
     <string name="string_64">熱度排序（僅會員可用）</string>
-    <string name="string_65">查找結果</string>
     <string name="string_66">布裡坦尼亞（羅德繫布裡頓人）的阿爾托里亞·賓龍</string>
     <string name="string_67">像假面一樣</string>
     <string name="string_68">2018年4月29日6點13分投遞</string>
@@ -398,8 +386,6 @@
     <string name="string_112">查看評論</string>
     <string name="string_114">收藏</string>
     <string name="string_115">0.00KB /未知大小</string>
-    <string name="string_116">作品 ID</string>
-    <string name="string_117">不選的話可能兩個檔名重複，導致下載失敗，必選項</string>
     <string name="string_119">取消封鎖</string>
     <string name="string_120">複製</string>
     <string name="string_121">顯示</string>
@@ -466,9 +452,6 @@
     <string name="string_185">退出後是否刪除帳號資訊？</string>
     <string name="string_186">刪除帳號資訊</string>
     <string name="string_187">取消</string>
-    <string name="string_188">歡迎使用！</string>
-    <string name="string_189">確定且不再提示</string>
-    <string name="string_190">確定</string>
     <string name="string_191">特輯</string>
     <string name="string_192">小說收藏</string>
     <string name="string_193">作品尺寸：%1$dpx * %2$dpx</string>
@@ -518,7 +501,6 @@
     <string name="string_237">小說作品</string>
     <string name="string_238">按標籤收藏</string>
     <string name="string_241">近期任務中模糊縮圖</string>
-    <string name="string_242">設定命名管道（長按拖曳）</string>
     <string name="string_243">這裡什麼都沒有呢</string>
     <string name="string_244">按標籤篩選</string>
     <string name="string_245">收藏到精華</string>
@@ -615,7 +597,6 @@
     <string name="string_327">暫停</string>
     <string name="string_328">清空任務</string>
     <string name="string_329">系統版本低於 Android 10，無法自訂資料夾</string>
-    <string name="string_330">暫未設定</string>
     <string name="string_331">使用 PixivCat 代理</string>
     <string name="string_332">二級詳情頁面顯示原圖</string>
     <string name="string_333">加速載入圖片，如果覺得載入變慢了，可以關閉</string>
@@ -656,7 +637,6 @@
     <string name="string_353">封鎖標籤</string>
     <string name="string_354">封鎖作品</string>
     <string name="string_355">封鎖這個作品</string>
-    <string name="string_355_2">複製作品連結</string>
     <string name="string_356">設定已生效</string>
     <string name="string_357">已設定為不生效</string>
     <string name="string_358">顯示密碼</string>
@@ -719,9 +699,6 @@
     <string name="string_413">詳情頁面顯示原圖</string>
     <string name="string_414">默認過濾 R18 內容</string>
     <string name="string_415">長按側邊抽屜頭像臨時切換</string>
-    <string name="string_416">開始結束日期</string>
-    <string name="string_417">開始日期</string>
-    <string name="string_418">結束日期</string>
     <string name="string_419">備份與還原</string>
     <string name="string_420">備份</string>
     <string name="string_421">還原</string>
@@ -743,6 +720,7 @@
     <string name="string_ai_upscale_done">畫質增強完成</string>
     <string name="string_ai_upscale_failed">畫質增強失敗</string>
     <string name="string_ai_upscale_standalone">畫質提升</string>
+    <string name="local_manga_translate_entry">本機漫畫翻譯</string>
     <string name="string_ai_upscale_hero_title">超解析度</string>
     <string name="string_ai_upscale_hero_subtitle">2倍畫質提升</string>
     <string name="string_ai_upscale_pick_image">選擇圖片</string>
@@ -828,9 +806,6 @@
     <string name="string_rembg_model_delete_confirm_message">確認刪除「%1$s」？相關功能將無法使用，下次使用需要重新下載。</string>
     <string name="string_rembg_model_delete_done">已刪除「%1$s」</string>
     <string name="string_rembg_model_long_press_to_delete">長按可刪除已下載的模型</string>
-    <string name="string_translation_model_download_title">下載翻譯模型</string>
-    <string name="string_translation_model_download_subtitle">%1$s 需額外下載後才能使用離線翻譯</string>
-    <string name="string_translation_model_download_done">翻譯模型下載完成</string>
     <string name="string_translate_caption">翻譯</string>
     <string name="v3_translate_caption_label">簡介：</string>
     <string name="string_translating">翻譯中…</string>
@@ -903,7 +878,6 @@
     <string name="string_446">畫師暱稱</string>
     <string name="string_447">畫師 ID</string>
     <string name="string_448">僅通過 Wi-Fi 下載</string>
-    <string name="string_449">重置</string>
     <string name="string_450">縮略圖顯示大圖</string>
     <string name="string_451">插畫二級詳情保持屏幕常亮</string>
     <string name="artwork_v3_fab_position_title">懸浮按鈕位置</string>
@@ -1003,7 +977,6 @@
     <string name="male">男性</string>
     <string name="female">女性</string>
     <string name="unknown_gender">未知性別</string>
-    <string name="singlePage_isAdd_p0">單頁作品，文件名加上 p0</string>
     <string name="success_clearImageCache">縮圖快取清除成功！</string>
     <string name="success_clearGifCache">GIF 快取清除成功！</string>
     <string name="success_clear_bulk_download_cache">下載關聯資料已清除</string>
@@ -1024,6 +997,7 @@
     <string name="color_classicGreen">老實綠</string>
     <string name="color_classicPurple">基佬紫</string>
     <string name="color_peachPink">櫻桃粉</string>
+    <string name="color_snowWhite">初雪白</string>
     <string name="theme_nowUsing">（正在使用）</string>
     <string name="core_string_novel_marker">小說書籤</string>
     <string name="download_toast_entry_title">下載相關提示訊息</string>
@@ -1181,6 +1155,17 @@
     <string name="pinned_user_added">已釘選「%1$s」</string>
     <string name="unpin_user_confirm_message">確定取消釘選作者「%1$s」嗎？</string>
     <string name="unpin_user_success">已取消釘選</string>
+    <string name="corpus_topic_authors">題材作者</string>
+    <string name="corpus_topic_updates">精選更新</string>
+    <string name="corpus_topic_updates_partial">部分標籤暫未傳回結果，重新整理再試。</string>
+    <string name="corpus_topic_updates_empty">這些標籤近期暫無精選作品</string>
+    <string name="corpus_topic_authors_for_tag">「%1$s」題材作者</string>
+    <string name="corpus_topic_authors_empty">此標籤暫未收錄題材作者</string>
+    <string name="corpus_topic_authors_empty_action">搜尋此標籤</string>
+    <string name="corpus_topic_updates_pinned_title">釘選標籤精選</string>
+    <string name="corpus_topic_updates_recent_title">常搜標籤精選</string>
+    <string name="corpus_topic_updates_profile_title">偏好題材精選</string>
+    <string name="corpus_topic_tag_summary_more">%1$s · %2$s 等 %3$d 個標籤</string>
     <string name="pinned_content">我釘選的內容</string>
     <string name="clear_pinned_users_msg">這將會取消所有釘選作者</string>
     <string name="pinned_users_cleared">已取消所有釘選作者</string>
@@ -1239,8 +1224,6 @@
     <string name="show_novel_card_tag_translations_setting">小說列表顯示標籤譯文</string>
     <string name="collapse_novel_card_tags_setting">小說列表標籤摺疊</string>
     <string name="string_discovery">發現</string>
-    <string name="download_records_export">匯出下載記錄</string>
-    <string name="download_records_import">匯入下載記錄</string>
     <string name="download_records_export_empty">沒有可匯出的下載記錄</string>
     <string name="download_records_export_success">下載記錄已匯出，共 %1$d 條</string>
     <string name="download_records_import_no_file">匯入失敗：未選擇檔案</string>
@@ -1484,7 +1467,6 @@
     <string name="epub_image_download_failed_desc">小說插圖下載失敗，是否重試？</string>
     <string name="epub_image_download_failed_batch_desc">檢測到 %1$d 張小說插圖下載失敗，是否重試？</string>
     <string name="epub_image_retry_failed_title">重試失敗，是否再重試一次</string>
-    <string name="epub_image_retry_failed_desc">重試下載失敗，是否再重試一次？</string>
     <string name="epub_image_retry_failed_batch_desc">共 %1$d 張失敗</string>
     <string name="epub_image_action_retry">重試</string>
     <string name="epub_image_action_retry_again">再次重試</string>
@@ -1504,7 +1486,6 @@
     <string name="msg_no_browser">無法開啟瀏覽器</string>
     <string name="msg_no_webview">此裝置的 WebView 元件無法使用</string>
     <string name="msg_no_app">找不到可處理的應用程式</string>
-    <string name="msg_no_translate_app">沒有可用的翻譯應用程式</string>
     <string name="chooser_share_selection">分享段落</string>
     <string name="chooser_translate">翻譯</string>
     <string name="highlight_yellow">黃色</string>
@@ -1583,8 +1564,6 @@
     <string name="mine_cache_table">快取表</string>
     <string name="mine_progress_table">進度表</string>
     <string name="storage_request">請求</string>
-    <string name="saf_request_path">申請路徑</string>
-    <string name="saf_create_file">建立檔案</string>
     <string name="download_path_title">下載路徑 / 檔名</string>
     <string name="download_path_entry_desc">自訂不同作品類型的儲存位置與檔名模板</string>
     <string name="download_path_presets_title">快捷預設</string>
@@ -1795,7 +1774,6 @@
     <string name="save_gif_failed">GIF 儲存失敗：%1$s</string>
     <string name="save_gif_exists">GIF 已存在</string>
     <string name="save_gif_success">GIF 儲存成功</string>
-    <string name="saf_write_failed">寫入失敗：%1$s</string>
     <string name="saf_grant_success">授權成功</string>
     <string name="saf_no_file_picker">未找到系統檔案管理器，無法授權 SAF 目錄</string>
     <string name="download_settings_save_failed">下載設定儲存失敗：%1$s</string>
@@ -2168,6 +2146,8 @@
     <string name="search_filter_v3_r18_all">全部</string>
     <string name="search_filter_v3_r18_safe">僅安全</string>
     <string name="search_filter_v3_r18_only">僅 R-18</string>
+    <string name="search_cache_empty">快取中沒有符合搜尋條件的作品</string>
+    <string name="search_cache_bypass">略過快取</string>
     <string name="search_filter_v3_cancel">取消</string>
     <string name="search_filter_v3_confirm">完成</string>
     <string name="search_filter_v3_search">搜尋</string>
@@ -2330,9 +2310,6 @@
     <string name="sensitive_gate_proceed">堅持查看</string>
     <string name="event_history">操作記錄</string>
     <string name="event_history_empty">尚無操作記錄</string>
-    <string name="event_history_copy_client_id">複製本機指紋</string>
-    <string name="event_history_client_id_copied">已複製本機指紋 %1$s…</string>
-    <string name="event_history_client_id_not_ready">本機指紋還沒產生好</string>
     <string name="event_verb_bookmark">收藏了</string>
     <string name="event_verb_unbookmark">取消收藏</string>
     <string name="event_verb_download">下載了</string>
@@ -2472,6 +2449,12 @@
     <string name="network_test_trace_step">CDN 命中節點 · 目前位置 -> 節點</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">未取得有效欄位</string>
+    <string name="network_test_edge_probe_step">直連邊緣節點探活</string>
+    <string name="network_test_edge_probing">正在探測可用 Cloudflare 邊緣節點…</string>
+    <string name="network_test_edge_probe_switched">已切換 %1$s → %2$s（%3$s，%4$dms）</string>
+    <string name="network_test_edge_probe_recovered">節點 %1$s 已恢復可達（%2$s，%3$dms）</string>
+    <string name="network_test_edge_probe_failed">候選邊緣節點皆不可達（目前網路可能限制了 UDP 443）</string>
+    <string name="network_test_edge_probe_unavailable">直連引擎不可用</string>
     <string name="network_test_web_step">網頁請求 · /ajax/illust/%1$d</string>
     <string name="network_test_requesting">請求中…</string>
     <string name="network_test_web_ok">HTTP %1$d · %2$dms · 作品 #%3$d 已返回圖片位址</string>
@@ -2605,45 +2588,17 @@
     <string name="plaza_title">廣場</string>
     <string name="plaza_compose_title">發文</string>
     <string name="plaza_send_post">發布</string>
-    <string name="plaza_post_text_hint">分享你正在看的作品…</string>
-    <string name="plaza_text_count">%1$d / 500</string>
-    <string name="plaza_attached_count">已附 %1$d / 9 張作品</string>
-    <string name="plaza_attach_illust">新增引用作品</string>
-    <string name="plaza_attach_illust_by_id">輸入 illust ID</string>
-    <string name="plaza_attach_illust_id_hint">illust ID</string>
-    <string name="plaza_post_too_long">內容超過 500 字</string>
-    <string name="plaza_post_empty">內容不能為空</string>
-    <string name="plaza_post_send_failed">發布失敗:%1$s</string>
-    <string name="plaza_post_sent">已發布</string>
     <string name="plaza_login_required">請先登入 Pixiv 帳號</string>
-    <string name="plaza_no_posts">廣場裡還沒有貼文</string>
-    <string name="plaza_load_failed">載入失敗:%1$s</string>
     <string name="plaza_delete_confirm">刪除這則貼文?</string>
     <string name="plaza_delete_confirm_yes">刪除</string>
-    <string name="plaza_delete_cancel">取消</string>
-    <string name="plaza_post_deleted">已刪除</string>
-    <string name="plaza_post_delete_failed">刪除失敗:%1$s</string>
-    <string name="plaza_just_now">剛剛</string>
-    <string name="plaza_minutes_ago">%1$d 分鐘前</string>
-    <string name="plaza_hours_ago">%1$d 小時前</string>
-    <string name="plaza_days_ago">%1$d 天前</string>
     <string name="plaza_attached_overflow">+%1$d</string>
     <string name="plaza_more_menu">更多</string>
     <string name="plaza_share_illust_to_plaza">分享至廣場</string>
-    <string name="plaza_rate_limited">操作太頻繁,請 %1$d 秒後再試</string>
-    <string name="plaza_ts_skew">本機時間不準,請校準後再發</string>
-    <string name="plaza_referenced_user">提到了 @%1$s</string>
     <string name="plaza_post_detail_title">貼文</string>
-    <string name="plaza_post_gone">此貼文已被刪除</string>
     <string name="plaza_comment_hint">說點什麼…</string>
     <string name="plaza_send">傳送</string>
     <string name="plaza_comments_title">留言 (%1$d)</string>
     <string name="plaza_comments_empty">還沒有留言,搶先留言吧</string>
-    <string name="plaza_comment_too_long">留言最多 300 字</string>
-    <string name="plaza_comment_sent">已傳送</string>
-    <string name="plaza_comment_send_failed">傳送失敗:%1$s</string>
-    <string name="plaza_like_failed">按讚失敗:%1$s</string>
-    <string name="plaza_author_tag">作者</string>
     <string name="update_apk_invalid">下載的安裝包不完整,請重新下載</string>
     <string name="update_install_failed">安裝失敗,已為你打開瀏覽器下載</string>
     <string name="notifications_and_info">通知與公告</string>
@@ -3101,7 +3056,6 @@
     <string name="nana7mi_usage_plan_cta_loading">正在開啟…</string>
     <string name="nana7mi_usage_plan_unavailable">訂閱暫時無法使用，稍後再試</string>
     <string name="nana7mi_usage_plan_checkout_failed">開啟付款頁失敗，請重試</string>
-    <string name="nana7mi_usage_plan_no_browser">找不到瀏覽器</string>
     <string name="nana7mi_usage_refresh_failed">重新整理失敗，請稍後再試</string>
     <string name="nana7mi_usage_plan_arrived">訂閱已到帳</string>
     <string name="nana7mi_usage_plan_still_pending">訂閱還沒到帳，稍後下拉重新整理看看</string>
@@ -3131,6 +3085,40 @@
 
     <!-- 离线快照 v1 -->
     <string name="snapshot_manager_title">離線快照</string>
+    <string name="snapshot_following_tab">關注</string>
+    <string name="snapshot_following_save">儲存關注快照</string>
+    <string name="snapshot_following_saved">已儲存關注快照</string>
+    <string name="snapshot_following_mirror_required">至少有一份關注清單完成首次鏡像同步後，才能儲存</string>
+    <string name="snapshot_following_save_failed">儲存關注快照失敗</string>
+    <string name="snapshot_following_select_time">選擇快照時間</string>
+    <string name="snapshot_following_time_source">%1$s · %2$s</string>
+    <string name="snapshot_following_manual">手動</string>
+    <string name="snapshot_following_no_history">還沒有關注快照\n在「我的關注」的更多選單中儲存</string>
+    <string name="snapshot_following_unavailable">儲存時，%1$s鏡像尚未同步完成</string>
+    <string name="snapshot_following_empty_list">這份快照的%1$s清單為空</string>
+    <string name="snapshot_following_read_failed">無法讀取這份關注快照</string>
+    <string name="snapshot_following_sign_in">登入後即可查看此帳號的關注快照</string>
+    <string name="snapshot_following_author_id">ID %1$d</string>
+    <string name="snapshot_following_author_account">\@%1$s · %2$s</string>
+    <string name="snapshot_following_copy_name">複製作者名</string>
+    <string name="snapshot_following_copy_account">複製 @名</string>
+    <string name="snapshot_following_copy_id">複製 ID</string>
+    <string name="snapshot_following_source_uid">來源 Pixiv 帳號 %1$d</string>
+    <string name="snapshot_following_imported">已匯入</string>
+    <string name="snapshot_following_selection_details">%1$s · %2$s · %3$s</string>
+    <string name="snapshot_following_selection_count">%1$d 人</string>
+    <string name="snapshot_following_selection_unsynced">尚未同步完成</string>
+    <string name="snapshot_following_selection_side">%1$s %2$s</string>
+    <string name="snapshot_following_import_result">匯入完成。新增 %1$d 份，已存在或超出保留範圍 %2$d 份，失敗 %3$d 份。</string>
+    <string name="snapshot_following_export_result">已匯出 %1$d 份，失敗 %2$d 份。</string>
+    <string name="snapshot_following_delete_result">已刪除 %1$d 份，未刪除 %2$d 份。</string>
+    <string name="snapshot_following_export_failed">匯出關注快照失敗</string>
+    <string name="snapshot_following_export_destination_unavailable">無法寫入所選位置</string>
+    <string name="snapshot_following_export_file_too_large">關注快照檔案超過大小上限</string>
+    <string name="snapshot_following_snapshot_missing">關注快照已不存在</string>
+    <string name="snapshot_following_account_changed">操作期間切換了 Pixiv 帳號</string>
+    <string name="setting_auto_snapshot_on_following_change">關注清單變動時儲存快照</string>
+    <string name="setting_auto_snapshot_on_following_change_desc">使用本機鏡像記錄關注、取消關注與公開／悄悄互轉，每個帳號保留最近 50 份</string>
     <string name="snapshot_empty">還沒有離線快照\n在作品詳情頁選單裡選擇「離線化」</string>
     <string name="snapshot_import">匯入快照</string>
     <string name="snapshot_batch_export">批次匯出</string>
@@ -3323,7 +3311,6 @@
     <string name="bookmark_filter_length_min">%1$s 字以上</string>
     <string name="bookmark_filter_section_popularity">人氣</string>
     <string name="bookmark_filter_section_year">發佈年份</string>
-    <string name="bookmark_filter_section_series">系列</string>
     <string name="bookmark_filter_section_tags">標籤</string>
     <string name="bookmark_filter_section_author">作者</string>
     <string name="bookmark_filter_type_illust">插畫</string>
@@ -3436,7 +3423,6 @@
     <string name="artwork_poster_saved">作品海報已儲存到相簿</string>
     <string name="artwork_poster_failed">海報產生失敗：%1$s</string>
     <string name="artwork_poster_image_unavailable">作品圖片無法使用</string>
-    <string name="artwork_poster_destination_unavailable">無法建立相簿檔案</string>
     <string name="artwork_poster_encode_failed">海報編碼失敗</string>
     <string name="artwork_poster_unknown_author">未知作者</string>
     <string name="artwork_poster_untitled">無題</string>
@@ -3784,4 +3770,33 @@
     <string name="chat_image_retry">重試</string>
     <string name="chat_image_upload_progress">正在上傳圖片，%1$d / %2$d</string>
     <string name="media_selection_too_large">每張圖片大小不得超過 30 MB</string>
+
+    <string name="show_followed_author_badge_setting">標記已關注繪師的作品</string>
+    <string name="show_followed_author_badge_desc">在作品列表中為已關注繪師的作品顯示「已關注」標籤與醒目邊框</string>
+    <string name="illust_badge_followed">已關注</string>
+
+    <string name="following_shelf_all">全部</string>
+    <string name="following_shelf_public">公開</string>
+    <string name="following_shelf_private">悄悄</string>
+    <string name="following_shelf_all_full">全部關注（公開+悄悄）</string>
+    <string name="following_all_missing_private_hint">目前檢索範圍含公開關注；切換到「悄悄」可一併鏡像悄悄關注</string>
+    <string name="following_search_scope_all">綜合</string>
+    <string name="following_search_scope_tag">標籤</string>
+    <string name="following_search_scope_bio">簡介</string>
+    <string name="following_library_search_hint_all">搜尋繪師名、簡介或標籤（支援 OR / -排除 / 括號）</string>
+    <string name="following_library_search_hint_tag">依標籤組合檢索，如 (原神 OR 崩壞) -AI</string>
+    <string name="following_library_search_hint_bio">依繪師名與簡介檢索（支援 OR / -排除）</string>
+    <string name="library_query_error_paren">括號未閉合，請檢查檢索式</string>
+    <string name="library_query_error_operator">運算子位置有誤，請檢查 OR / AND / -</string>
+    <string name="library_query_error_empty_group">括號內不可為空</string>
+    <string name="library_query_error_too_many_terms">關鍵字過多，最多支援 %1$d 個條件</string>
+    <string name="following_filter_group_artist_works">繪師作品屬性</string>
+    <string name="following_filter_type_novel">小說</string>
+    <string name="following_filter_section_creation">創作方式</string>
+    <string name="following_filter_hand_drawn">手繪</string>
+    <string name="following_filter_local_cache_hint">多選為同時滿足；依本地鏡像預覽與已瀏覽繪師快取篩選，不會額外批次請求 Pixiv</string>
+    <string name="following_filter_local_cache_hint_stats">多選為同時滿足；依本地鏡像與已瀏覽繪師快取（已快取 %1$s 位簡介 · %2$s 位完整標籤），不會額外批次請求 Pixiv</string>
+    <string name="following_meta_illust_count">插畫 %1$d</string>
+    <string name="following_meta_manga_count">漫畫 %1$d</string>
+    <string name="following_meta_novel_count">小說 %1$d</string>
 </resources>

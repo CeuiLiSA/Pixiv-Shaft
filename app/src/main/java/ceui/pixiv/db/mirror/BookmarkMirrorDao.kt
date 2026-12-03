@@ -12,6 +12,13 @@ import kotlinx.coroutines.flow.Flow
 /** [BookmarkMirrorDao.existingSeqs] 的投影：库里已有的 (作品 id, 收藏序号)。 */
 data class MirrorIdSeq(val targetId: Long, val bookmarkSeq: Long)
 
+data class FollowingSnapshotMirrorRow(
+    val targetId: Long,
+    val bookmarkSeq: Long,
+    val authorName: String,
+    val payloadJson: String,
+)
+
 /** 同一次读取中的行数与最旧收藏序号，用于区分表头新增和尾部回填。 */
 data class BookmarkShelfStats(val total: Int, val oldestBookmarkSeq: Long?, val newestBookmarkSeq: Long?)
 
@@ -186,6 +193,25 @@ interface BookmarkMirrorDao {
     @Query("SELECT COUNT(*) AS total, MIN(bookmarkSeq) AS oldestBookmarkSeq, MAX(bookmarkSeq) AS newestBookmarkSeq FROM bookmark_mirror_table WHERE shelfKey = :shelfKey")
     fun shelfStats(shelfKey: String): BookmarkShelfStats
 
+    @Query("SELECT COUNT(*) AS total, MIN(bookmarkSeq) AS oldestBookmarkSeq, MAX(bookmarkSeq) AS newestBookmarkSeq FROM bookmark_mirror_table WHERE shelfKey IN (:shelfKeys)")
+    fun shelfStatsForShelves(shelfKeys: List<String>): BookmarkShelfStats
+
+    @Query("SELECT targetId FROM bookmark_mirror_table WHERE shelfKey = :shelfKey")
+    fun followingSnapshotIds(shelfKey: String): List<Long>
+
+    @Query(
+        "SELECT targetId, bookmarkSeq, authorName, payloadJson FROM bookmark_mirror_table " +
+            "WHERE shelfKey = :shelfKey AND (bookmarkSeq < :afterSeq " +
+            "OR (bookmarkSeq = :afterSeq AND targetId < :afterId)) " +
+            "ORDER BY bookmarkSeq DESC, targetId DESC LIMIT :limit",
+    )
+    fun followingSnapshotRows(
+        shelfKey: String,
+        afterSeq: Long,
+        afterId: Long,
+        limit: Int,
+    ): List<FollowingSnapshotMirrorRow>
+
     /** 默认顺序的续页锚定收藏序号，前面新增 / 删除行不会使下一页漂移。 */
     @Query("SELECT * FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND bookmarkSeq < :afterSeq ORDER BY bookmarkSeq DESC LIMIT :limit")
     fun rowsAfter(shelfKey: String, afterSeq: Long, limit: Int): List<BookmarkMirrorEntity>
@@ -211,6 +237,10 @@ interface BookmarkMirrorDao {
         "AND (SELECT COUNT(*) FROM bookmark_mirror_state_table " +
         "WHERE shelfKey IN (:publicKey, :privateKey) AND firstCompletedAt > 0) = 2")
     fun followedUserIds(publicKey: String, privateKey: String): List<Long>
+
+    /** 当前账号本地关注镜像中的全部已关注画师 ID（公开/悄悄合并，用于正例标记兜底）。 */
+    @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = 2")
+    fun allMirroredFollowedUserIds(ownerUid: Long): List<Long>
 
     /** 这批作品里哪些在该账号的镜像中（公开/悄悄两架都算），走 targetId 索引。 */
     @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = :contentType AND targetId IN (:targetIds)")
@@ -250,6 +280,13 @@ interface BookmarkMirrorDao {
             "GROUP BY year ORDER BY year DESC"
     )
     fun yearFacets(shelfKey: String): List<BookmarkYearFacet>
+
+    @Query(
+        "SELECT CAST(strftime('%Y', createDateMs / 1000, 'unixepoch', 'localtime') AS INTEGER) AS year, COUNT(*) AS hitCount " +
+            "FROM bookmark_mirror_table WHERE shelfKey IN (:shelfKeys) AND createDateMs > 0 " +
+            "GROUP BY year ORDER BY year DESC"
+    )
+    fun yearFacetsForShelves(shelfKeys: List<String>): List<BookmarkYearFacet>
 }
 
 /** 年份 facet 投影。 */

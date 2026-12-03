@@ -178,12 +178,16 @@ internal class LibraryFilterViews(private val context: Context) {
 
     /**
      * MD3-E 连通按钮组：等分整行，段间 2dp 缝，外角全圆、内角 8dp；选中段变成全圆胶囊。
-     * 给 ≤ 4 个互斥档位用（分级、AI、页数、排序方向…），一眼读出「这几个里只能选一个」。
+     * 给 ≤ 4 个互斥档位用（分级、AI、页数、排序方向…）。[keepSegmentShape] 让选中段沿用连通组轮廓。
      */
-    fun connectedGroup(labels: List<CharSequence>, onSelect: (Int) -> Unit): ChoiceGroup {
+    fun connectedGroup(
+        labels: List<CharSequence>,
+        keepSegmentShape: Boolean = false,
+        onSelect: (Int) -> Unit,
+    ): ChoiceGroup {
         val container = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val options = labels.mapIndexed { index, text ->
-            segment(text, index, labels.size).also { option ->
+            segment(text, index, labels.size, keepSegmentShape).also { option ->
                 option.setOnClickListener { onSelect(index) }
                 container.addView(option, LinearLayout.LayoutParams(0, -2, 1f).also {
                     if (index > 0) it.marginStart = context.dp(SEGMENT_GAP)
@@ -227,7 +231,7 @@ internal class LibraryFilterViews(private val context: Context) {
         return ChoiceGroup(view, options, withCheck = true)
     }
 
-    private fun segment(text: CharSequence, index: Int, total: Int): TextView =
+    private fun segment(text: CharSequence, index: Int, total: Int, keepSegmentShape: Boolean): TextView =
         context.label(text, 14f, 500, idleText).apply {
             gravity = Gravity.CENTER
             minHeight = context.dp(48)
@@ -237,7 +241,7 @@ internal class LibraryFilterViews(private val context: Context) {
             val start = if (index == 0) full else inner
             val end = if (index == total - 1) full else inner
             val idle = cornered(idleFill, start, end)
-            val chosen = shape(full, selectedFill)
+            val chosen = if (keepSegmentShape) cornered(selectedFill, start, end) else shape(full, selectedFill)
             // 可见 40dp，上下各 4dp 透明沿补足 48dp 热区 —— 与 36dp 胶囊同处一张卡时不显得笨重。
             // 背景先设、内边距后设：InsetDrawable 会把 inset 报成 View 的 padding。
             val edge = context.dp(SEGMENT_EDGE)

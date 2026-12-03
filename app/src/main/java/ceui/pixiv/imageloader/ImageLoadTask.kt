@@ -1,8 +1,6 @@
 package ceui.pixiv.imageloader
 
 import android.os.SystemClock
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.asLiveData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,12 +54,6 @@ class ImageLoadTask(
         }
     )
     val state: StateFlow<ImageLoadState> = _state.asStateFlow()
-
-    /**
-     * Java 互操作用的 LiveData 视图(IllustAdapter 等 Java 侧 `observe`,Java 没法 collect StateFlow)。
-     * 核心仍是 [state] 这条 StateFlow;本 LiveData 只是边界适配,懒建、多观察者共享同一份。
-     */
-    val stateLiveData: LiveData<ImageLoadState> by lazy { state.asLiveData() }
 
     /** 当前已下好的文件(仅成功后非空),供占位链/缓存命中/一键保存快速取用。 */
     val currentFile: File? get() = _state.value.fileOrNull?.takeIf { it.isUsableImageFile() }

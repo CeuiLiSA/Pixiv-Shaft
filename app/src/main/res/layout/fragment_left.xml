@@ -89,7 +89,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         app:elevation="0dp">
 
         <androidx.appcompat.widget.Toolbar
@@ -98,14 +98,14 @@
             android:layout_height="50dp"
             app:layout_scrollFlags="scroll|enterAlways"
             app:navigationIcon="@drawable/ic_baseline_dns_24"
-            app:titleTextColor="@android:color/white">
+            app:titleTextColor="?attr/shaftOnToolbar">
 
             <TextView
                 android:id="@+id/toolbar_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:textColor="@color/white"
+                android:textColor="?attr/shaftOnToolbar"
                 android:textSize="18sp" />
 
         </androidx.appcompat.widget.Toolbar>
@@ -115,13 +115,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:background="?attr/colorPrimary"
+            android:background="?attr/shaftToolbarBackground"
             app:tabGravity="fill"
-            app:tabIndicatorColor="@android:color/white"
+            app:tabIndicatorColor="?attr/shaftOnToolbar"
             app:tabIndicatorFullWidth="false"
             app:tabMode="fixed"
-            app:tabSelectedTextColor="@android:color/white"
-            app:tabTextColor="@color/light_new_primary_color" />
+            app:tabSelectedTextColor="?attr/shaftOnToolbar"
+            app:tabTextColor="?attr/shaftOnToolbarMuted" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -131,7 +131,7 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_gravity="top"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:importantForAccessibility="no" />
 
 </ceui.pixiv.witstudio.widget.WitLiquidGlassCoordinatorLayout>

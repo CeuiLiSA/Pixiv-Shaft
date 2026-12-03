@@ -13,25 +13,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
  * 当 sheet 背景透明或自绘时,这条 padding 区会露出后面的 scrim —— 表现为底部一条黑缝/
  * 灰带,甚至能透视到下层页面内容(见用户反馈的导出格式 / 下载选项 sheet)。
  *
- * 把 Material 的 inset listener 换成 noop 并清零 padding,让 sheet 内容自己的背景一路铺
- * 到屏幕底,缝隙消失。这与 [ceui.pixiv.ui.search.v3.V3BottomSheetBase] 对同一现象的处理
- * 是同一套做法,只是抽成公共扩展供 reader / novel / comic 各包的 sheet 共用。
- *
- * 在 [BottomSheetDialogFragment.onStart] 或 dialog 的 setOnShowListener 里调用
- * (此时 design_bottom_sheet 已经存在)。
- */
-fun BottomSheetDialogFragment.letSheetDrawBehindNavBar() {
-    val sheet = dialog?.findViewById<View>(
-        com.google.android.material.R.id.design_bottom_sheet
-    ) ?: return
-    sheet.letDrawBehindNavBar()
-}
-
-/**
- * design_bottom_sheet 视图版,供已在 setOnShowListener 里拿到 sheet 引用的调用方复用,
- * 避免再 findViewById 一次。语义同 [letSheetDrawBehindNavBar]。
- *
- * 做两件事:
+ * 在 [BottomSheetDialogFragment.onStart] 或 dialog 的 setOnShowListener 里对
+ * `design_bottom_sheet` 调用，做两件事:
  *  A. 把 Material 给 design_bottom_sheet 装的 inset listener 换成 noop 并清零它的 padding
  *     —— 让内容自己的背景一路铺到屏幕底,消除底部那条透明缝/黑条。
  *  B. 给内容 child 的底 padding 叠加「导航栏 / 输入法」中较高的那个 —— 让最后一行内容抬离

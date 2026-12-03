@@ -41,7 +41,6 @@ import ceui.pixiv.ui.novel.reader.paginate.TypeStyle
 import ceui.pixiv.ui.novel.reader.render.NovelScrollReaderView
 import ceui.pixiv.ui.novel.reader.settings.ReaderSettings
 import ceui.pixiv.ui.novel.reader.settings.ReaderTheme
-import com.blankj.utilcode.util.Utils
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,7 +76,6 @@ class NovelReadingProgressTest {
 
     private fun initApp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
     }

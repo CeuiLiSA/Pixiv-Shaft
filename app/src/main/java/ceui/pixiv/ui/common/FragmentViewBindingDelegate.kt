@@ -1,8 +1,6 @@
 package ceui.pixiv.ui.common
 
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -48,41 +46,6 @@ class FragmentViewBindingDelegate<T : ViewBinding>(
 
 fun <T : ViewBinding> Fragment.viewBinding(viewBindingFactory: (View) -> T) =
     FragmentViewBindingDelegate(this, viewBindingFactory)
-
-class FragmentChildViewBindingDelegate<T : ViewBinding>(
-    fragment: Fragment,
-    val viewBindingFactory: (LayoutInflater, ViewGroup, Boolean) -> T
-) : ReadOnlyProperty<Fragment, T> {
-    private var binding: T? = null
-
-    init {
-        fragment.addOnViewDestroyListener {
-            binding = null
-        }
-    }
-
-    override fun getValue(thisRef: Fragment, property: KProperty<*>): T {
-        val thisView = thisRef.requireView()
-
-        val binding = binding
-        if (binding != null) {
-            return binding
-        }
-
-        val lifecycle = thisRef.viewLifecycleOwner.lifecycle
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.INITIALIZED)) {
-            throw IllegalStateException("Should not attempt to get bindings when Fragment views are destroyed.")
-        }
-
-        return viewBindingFactory(thisRef.layoutInflater, thisView as ViewGroup, false).also {
-            this.binding = it
-        }
-    }
-}
-
-
-fun <T : ViewBinding> Fragment.childViewBinding(viewBindingFactory: (LayoutInflater, ViewGroup, Boolean) -> T) =
-    FragmentChildViewBindingDelegate(this, viewBindingFactory)
 
 fun Fragment.addOnViewDestroyListener(listener: ()->Unit) {
     // https://medium.com/@Zhuinden/an-update-to-the-fragmentviewbindingdelegate-the-bug-weve-inherited-from-autoclearedvalue-7fc0a89fcae1

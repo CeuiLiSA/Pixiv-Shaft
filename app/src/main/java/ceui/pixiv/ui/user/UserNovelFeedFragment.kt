@@ -50,6 +50,9 @@ class UserNovelFeedFragment : NovelFeedFragment() {
     /** 作者页状态小 VM：持有「整页被过滤滤空」标记（空态文案用）；小说页不消费 total。 */
     private val userWorksStateViewModel: UserWorksStateViewModel by viewModels()
 
+    // 画师个人小说页全页均为同一作者，不重复展示「已关注」标记
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     // 内嵌 UserActivityV3 tab(无底栏)时,列表底部补手势条 inset;带 toolbar 独立页由 setUpToolbar 自理
     override val applyBottomSafeInset: Boolean = true
 

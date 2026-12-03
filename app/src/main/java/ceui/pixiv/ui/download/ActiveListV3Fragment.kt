@@ -115,7 +115,7 @@ class ActiveListV3Fragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        val list = view.findViewById<RecyclerView>(R.id.list)
+        val list = view.findViewById<RecyclerView>(R.id.download_list)
         list.layoutManager = LinearLayoutManager(requireContext())
         list.adapter = adapter
         // RV 自身高度由父布局固定（fragment 内全屏 match_parent），跟 adapter 内容

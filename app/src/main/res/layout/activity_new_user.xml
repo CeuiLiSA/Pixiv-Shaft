@@ -46,17 +46,17 @@
                 android:layout_gravity="center"
                 android:orientation="vertical">
 
-                <de.hdodenhof.circleimageview.CircleImageView
+                <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/user_head"
                     android:layout_width="70dp"
                     android:layout_height="70dp"
                     android:layout_gravity="center_horizontal"
                     android:layout_marginTop="48dp"
                     android:scaleType="centerCrop"
-                    app:civ_border_color="?attr/colorPrimary"
-                    app:civ_border_width="1dp">
-
-                </de.hdodenhof.circleimageview.CircleImageView>
+                    app:strokeColor="?attr/colorPrimary"
+                    app:strokeWidth="1dp"
+                    android:padding="0.5dp"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                 <RelativeLayout
                     android:layout_width="wrap_content"

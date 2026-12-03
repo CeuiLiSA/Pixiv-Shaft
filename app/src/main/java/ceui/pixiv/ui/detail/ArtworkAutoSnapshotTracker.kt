@@ -1,6 +1,22 @@
 package ceui.pixiv.ui.detail
 
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Parcel
+import android.os.ResultReceiver
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.recyclerview.widget.RecyclerView
+import ceui.lisa.activities.ImageDetailActivity
+import ceui.lisa.adapters.IllustAdapter
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.snapshot.AutoSnapshotEngine
 
@@ -36,6 +52,7 @@ internal class ArtworkAutoSnapshotTracker(
     }
 
     private var visit: AutoSnapshotEngine.ArtworkVisit? = null
+    private var viewerReceiver: ResultReceiver? = null
 
     /**
      * 本页实例是否已经计过一次「进入」：切后台回来、横滑滑回都不重复计。
@@ -63,6 +80,7 @@ internal class ArtworkAutoSnapshotTracker(
      */
     fun onResume(illustId: Long, illust: Illust?) {
         demoted = false
+        viewerReceiver = null
         if (visit != null) return
         visit =
             engine.visible(
@@ -101,16 +119,48 @@ internal class ArtworkAutoSnapshotTracker(
 
     /**
      * 按视口把表挂起 / 续算。[artworkInView] 只在真有凭证时才求值 —— 它要遍历列表子 view，
-     * 而本方法挂在每帧滚动与排版回调上。
+     * 而本方法会在绘制前检查可见页面的出图状态。
      *
-     * 只管当前页：排版监听挂在**窗口**那份 observer 上，横滑走的相邻页也会跟着当前页的每次排版
-     * 回调到这里；不拦的话，它的列表还停在作品区，就会被续上表，把看别的作品的时间算进它。
+     * 绘制监听挂在窗口 observer 上，相邻作品也会收到回调；只有当前页可以更新计时。
      * 横滑走的页归 [onPause] 挂起 / [onResume] 续算；被半透明层盖住时本页也不在 RESUMED，表本来就在走。
      */
-    fun syncViewport(isResumed: Boolean, artworkInView: () -> Boolean) {
+    fun syncViewport(
+        isResumed: Boolean,
+        imageWeight: () -> Float = { 1f },
+        artworkInView: () -> Boolean,
+    ) {
         val visit = visit ?: return
         if (!isResumed) return
-        if (artworkInView()) engine.resumed(visit) else engine.suspended(visit)
+        if (artworkInView()) {
+            visit.updateWeight(SystemClock.elapsedRealtime(), imageWeight())
+            engine.resumed(visit)
+        } else {
+            engine.suspended(visit)
+        }
+    }
+
+    /** 一级被半透明大图盖住时仍走表，使用实际在看的大图页的出图状态。 */
+    fun attachViewerVisit(intent: Intent) {
+        val activeVisit = visit ?: return
+        val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                if (viewerReceiver !== this) return
+                activeVisit.updateWeight(SystemClock.elapsedRealtime(), if (resultCode == Activity.RESULT_OK) 1f else 0f)
+            }
+        }
+        viewerReceiver = receiver
+        // 交给 Intent 的是框架 ResultReceiver，跨 Activity 反序列化时使用匹配的 CREATOR。
+        val parcel = Parcel.obtain()
+        try {
+            receiver.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            intent.putExtra(
+                ImageDetailActivity.EXTRA_SNAPSHOT_VIEWER_VISIBILITY,
+                ResultReceiver.CREATOR.createFromParcel(parcel),
+            )
+        } finally {
+            parcel.recycle()
+        }
     }
 
     /**
@@ -121,11 +171,73 @@ internal class ArtworkAutoSnapshotTracker(
     private fun settle(evaluate: Boolean) {
         val visit = visit ?: return
         this.visit = null
+        viewerReceiver = null
         engine.left(visit, evaluate)
     }
 
     private companion object {
         /** 旋屏重建时把「已计过进入」带过去，见 [entered]。 */
         const val KEY_ENTERED = "auto_snapshot_entered"
+    }
+}
+
+/** 下一个绘制帧同时反映出图和视口变化，静止时不主动请求帧。 */
+internal fun View.observeSnapshotFrames(lifecycle: Lifecycle, update: () -> Unit) {
+    val listener = ViewTreeObserver.OnPreDrawListener {
+        update()
+        true
+    }
+    val attachment = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {
+            view.viewTreeObserver.addOnPreDrawListener(listener)
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {
+            view.viewTreeObserver.removeOnPreDrawListener(listener)
+        }
+    }
+    lifecycle.addObserver(object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            addOnAttachStateChangeListener(attachment)
+            if (isAttachedToWindow) attachment.onViewAttachedToWindow(this@observeSnapshotFrames)
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            if (isAttachedToWindow) attachment.onViewDetachedFromWindow(this@observeSnapshotFrames)
+            removeOnAttachStateChangeListener(attachment)
+        }
+    })
+}
+
+/** 只平均真正进入视口的页；[emptyWeight] 为视口内无页图时的回退权重（阅读详情文字区用 1f，空白舞台用 0f）。 */
+internal inline fun RecyclerView.visiblePageWeight(
+    emptyWeight: Float = 1f,
+    page: (View) -> Pair<View, Float>?,
+): Float {
+    val viewport = Rect()
+    if (!getGlobalVisibleRect(viewport)) return emptyWeight
+    val rect = Rect()
+    var weight = 0f
+    var count = 0
+    for (index in 0 until childCount) {
+        val (image, imageWeight) = page(getChildAt(index)) ?: continue
+        if (!image.isShown || !image.getGlobalVisibleRect(rect) || !Rect.intersects(rect, viewport)) continue
+        weight += imageWeight
+        count++
+    }
+    return if (count == 0) emptyWeight else weight / count
+}
+
+internal inline fun RecyclerView.visibleIllustPageWeight(
+    adapter: IllustAdapter?,
+    emptyWeight: Float = 1f,
+    pageIndex: (View) -> Int,
+): Float {
+    if (adapter == null) return emptyWeight
+    return visiblePageWeight(emptyWeight) { child ->
+        val index = pageIndex(child)
+        val binding = adapter.boundBinding(index) ?: return@visiblePageWeight null
+        if (binding.root !== child) return@visiblePageWeight null
+        binding.illust to adapter.snapshotPageWeight(binding, index)
     }
 }

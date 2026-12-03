@@ -18,7 +18,9 @@ import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.Shaft
@@ -31,7 +33,7 @@ import ceui.lisa.utils.ShareIllust
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.imageloader.PageImageSourceResolver
 import ceui.pixiv.imageloader.awaitFile
-import ceui.pixiv.services.requireNetworkStateManager
+import ceui.pixiv.utils.NetworkStateManager
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.detail.showV3Menu
@@ -39,6 +41,8 @@ import ceui.pixiv.ui.task.PageLoadRetryController
 import ceui.pixiv.ui.task.renderImageLoadStatusBanner
 import com.github.panpf.zoomimage.zoom.ContentScaleCompat
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -48,10 +52,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import javax.inject.Inject
 import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
- * 漫画阅读器 V3 Fragment：MVVM-Lite + Bridge + Composition Root。
+ * 漫画阅读器 V3 Fragment：MVVM-Lite + Hilt DI。
  *
  * 职责单一化：
  * - 纯渲染：观察 ViewModel state（loadState / currentPage / events）
@@ -59,12 +64,19 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * - 不持有 Repository / UseCase / Tracker / Prefetcher —— 这些都在 ViewModel 里活，跨旋转可靠
  * - 仅持有 View 级别协调器（[ComicChrome] / [ComicWindowController] / [ComicViewport]）
  */
+@AndroidEntryPoint
 class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
 
+    @Inject lateinit var networkStateManager: NetworkStateManager
+
     private val binding by viewBinding(FragmentComicReaderV3Binding::bind)
-    private val viewModel: ComicReaderV3ViewModel by viewModels {
-        ComicReaderV3ViewModel.factory(resolveIllustId())
-    }
+    private val viewModel: ComicReaderV3ViewModel by viewModels(
+        extrasProducer = {
+            defaultViewModelCreationExtras.withCreationCallback<ComicReaderV3ViewModel.Factory> { factory ->
+                factory.create(resolveIllustId())
+            }
+        }
+    )
     private val eventBus by activityViewModels<ComicReaderEventBus>()
     private val pagesProvider by activityViewModels<ComicReaderPagesProvider>()
 
@@ -97,7 +109,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
 
         retryController = PageLoadRetryController(
             lifecycleOwner = viewLifecycleOwner,
-            networkStateManager = requireNetworkStateManager(),
+            networkStateManager = networkStateManager,
             totalPages = {
                 (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded)?.pages?.size ?: 0
             },
@@ -137,14 +149,21 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             override fun onStopTrackingTouch(s: SeekBar?) = Unit
         })
 
-        viewModel.loadState.observe(viewLifecycleOwner) { state ->
-            renderLoadState(state)
-        }
-
-        viewModel.currentPage.observe(viewLifecycleOwner) { idx ->
-            updateProgressUi(idx)
-            pagesProvider.currentIndex = idx
-            updateImageOrientation()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.loadState.collect { state ->
+                        renderLoadState(state)
+                    }
+                }
+                launch {
+                    viewModel.currentPage.collect { idx ->
+                        updateProgressUi(idx)
+                        pagesProvider.currentIndex = idx
+                        updateImageOrientation()
+                    }
+                }
+            }
         }
 
         ComicReaderSettings.changes.observe(viewLifecycleOwner) { event ->
@@ -159,7 +178,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
                     pagedViewport.applyOffscreenLimit()
                     val state = viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded ?: return@observe
                     val resume = if (::current.isInitialized) current.currentIndex()
-                                 else viewModel.currentPage.value ?: 0
+                                 else viewModel.currentPage.value
                     applyReadingMode(state.pages, resume)
                 }
                 ComicReaderSettings.ChangeEvent.Brightness,
@@ -345,9 +364,9 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             binding.comicBottomBar.comicSeekbar.max = (state.pages.size - 1).coerceAtLeast(0)
             binding.comicBottomBar.comicTotalLabel.text = state.pages.size.toString()
             pagesProvider.pages = state.pages
-            pagesProvider.currentIndex = viewModel.currentPage.value ?: 0
+            pagesProvider.currentIndex = viewModel.currentPage.value
             pagesProvider.title = state.illust.title.orEmpty()
-            applyReadingMode(state.pages, viewModel.currentPage.value ?: 0)
+            applyReadingMode(state.pages, viewModel.currentPage.value)
             retryController.refresh()
             updateImageOrientation()
             scheduleChromeAutoHide()
@@ -558,7 +577,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             return
         }
         val state = viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded ?: return
-        val index = viewModel.currentPage.value ?: 0
+        val index = viewModel.currentPage.value
         val page = state.pages.getOrNull(index) ?: return
         orientationJob = viewLifecycleOwner.lifecycleScope.launch {
             // 快速翻页时只处理停留的这一页；走统一的来源判定：本地已下载 / 已缓存就直接读，

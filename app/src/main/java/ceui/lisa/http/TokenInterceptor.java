@@ -7,6 +7,7 @@ import java.io.IOException;
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.utils.Common;
+import ceui.pixiv.nana7mi.session.PixivOAuthFailureMatcher;
 import ceui.pixiv.session.SessionManager;
 import okhttp3.Interceptor;
 import okhttp3.Request;
@@ -19,8 +20,6 @@ import timber.log.Timber;
  */
 public class TokenInterceptor implements Interceptor {
 
-    private static final String TOKEN_ERROR_1 = "Error occurred at the OAuth process";
-    private static final String TOKEN_ERROR_2 = "Invalid refresh token";
     private static final String EXPLICIT_AUTH_MARKER = "X-Shaft-Explicit-Authorization";
 
     @NotNull
@@ -80,14 +79,14 @@ public class TokenInterceptor implements Interceptor {
 
     private boolean isTokenExpired(Response response) {
         // 只有 400 才可能是 OAuth 错误；其它状态短路，避免把所有响应体都 buffer 到内存。
-        if (response.code() != 400) {
+        if (response.code() != PixivOAuthFailureMatcher.HTTP_BAD_REQUEST) {
             return false;
         }
         final String body = Common.getResponseBody(response);
-        if (body.contains(TOKEN_ERROR_1)) {
+        if (PixivOAuthFailureMatcher.isOAuthProcessError(body)) {
             return true;
         }
-        if (body.contains(TOKEN_ERROR_2)) {
+        if (PixivOAuthFailureMatcher.isInvalidRefreshTokenError(body)) {
             logoutAndRestart();
         }
         return false;

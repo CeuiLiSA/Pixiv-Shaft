@@ -74,9 +74,9 @@ Pixiv-Shaft 采用 **QUIC + No-SNI TLS 双通道** 策略，分别处理 API 请
 **解法**：使用 Chromium 网络栈（Cronet）发起 HTTP/3 请求。HTTP/3 基于 QUIC 协议，运行在 UDP 之上。防火墙的 TCP RST 机制对 UDP 流量无效。
 
 实现要点：
-- **Cronet 引擎**：嵌入 Chromium 的 `cronet-embedded` 库，启用 QUIC 并配置 QUIC Hint 加速协议发现
-- **DNS 绕过**：通过 `ExperimentalCronetEngine` 的 `HostResolverRules` 将 Pixiv 域名直接映射到 Cloudflare IP，绕过被污染的系统 DNS
-- **OkHttp 桥接**：自定义 `CronetInterceptor` 实现 OkHttp 的 `Interceptor` 接口，将 Retrofit 请求透明地转发到 Cronet 执行，无需改动现有 API 层代码
+- **Cronet 引擎**：嵌入 Chromium 的 `cronet-embedded` 库，启用 QUIC 并为全部受直连保护的域名（`app-api.pixiv.net`、`oauth.secure.pixiv.net`、`www.pixiv.net`、`accounts.pixiv.net`、`comic.pixiv.net`、`api.fanbox.cc`）统一配置 `HostResolverRules` 与 `QuicHint`，避免白名单与解析规则漂移
+- **多边缘 IP 容灾**：内置多网段 Cloudflare Anycast 候选池（开启安全 DNS 时自动吸收 DoH 解析到的公网 IPv4）；当活跃边缘节点连续发生传输层失败或网络诊断握手失败时，由 `CronetEdgeRouter` 单飞并发探活 `/v1/walkthrough/illusts`，优先切到 HTTP/3 200 节点并持久化优选地址，旧引擎等在途请求排空后再异步关闭
+- **OkHttp 桥接**：自定义 `CronetInterceptor` 实现 OkHttp 的 `Interceptor` 接口，所有客户端共享同一份活跃边缘路由器，容灾切换后全应用立即生效，并对幂等 GET/HEAD 请求自动重试一次
 
 ```
 请求流程：

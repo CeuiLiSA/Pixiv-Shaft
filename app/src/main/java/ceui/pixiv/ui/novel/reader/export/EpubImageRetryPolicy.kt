@@ -21,8 +21,6 @@ import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogBuilder
 import ceui.pixiv.witstudio.dialog.WitDialogView
 import ceui.pixiv.witstudio.theme.WitDisplay
-import com.blankj.utilcode.util.ActivityUtils
-import com.blankj.utilcode.util.AppUtils
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume

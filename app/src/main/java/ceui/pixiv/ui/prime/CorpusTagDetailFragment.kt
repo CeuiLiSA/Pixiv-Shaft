@@ -1,11 +1,16 @@
 package ceui.pixiv.ui.prime
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
 import androidx.core.os.bundleOf
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.lisa.utils.DensityUtil
+import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedItem
@@ -16,10 +21,15 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustDetailFeedPagination
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.JustifiedItemDecoration
+import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -42,14 +52,23 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
     override val feedViewModel by feedViewModels<String> {
         val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
         FeedSource { cursor ->
-            // 服务端的分级上限只为省流量（库里一半以上是 R-18，用户关着的时候没必要下行再
-            // 丢掉）。真正说了算的还是下面 IllustFeedItem.of 里那套全局过滤，两边都过一遍。
-            val page = Client.pixshaft.corpusWorks(
-                limit = PAGE_SIZE,
-                cursor = cursor,
-                r18 = corpusMaxRestrict(),
-                tag = tag,
-            )
+            val r18 = corpusMaxRestrict()
+            val (page, stripAuthors) = coroutineScope {
+                val authorsDeferred = if (cursor == null) {
+                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(tag, r18) }
+                } else {
+                    null
+                }
+                // 服务端的分级上限只为省流量（库里一半以上是 R-18，用户关着的时候没必要下行再
+                // 丢掉）。真正说了算的还是下面 IllustFeedItem.of 里那套全局过滤，两边都过一遍。
+                val worksPage = Client.pixshaft.corpusWorks(
+                    limit = PAGE_SIZE,
+                    cursor = cursor,
+                    r18 = r18,
+                    tag = tag,
+                )
+                worksPage to authorsDeferred?.await().orEmpty()
+            }
             // IllustFeedItem.of 走全局过滤，而 judgeTag/judgeUserID 各是**每个作品一次**
             // 同步 Room 查询 + 把每条屏蔽规则 Gson 反序列化一遍。FeedViewModel 在
             // viewModelScope（主线程）上调 load，Retrofit 的 suspend 恢复后仍在主线程——
@@ -58,7 +77,13 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
             val items = withContext(Dispatchers.Default) {
                 page.illusts.mapNotNull { illust -> IllustFeedItem.of(illust) }
             }
-            FeedPage(items.withMirroredBookmarks(), page.next_cursor)
+            val works = items.withMirroredBookmarks()
+            val feedItems: List<FeedItem> = if (cursor == null && stripAuthors.isNotEmpty() && works.isNotEmpty()) {
+                listOf(TopicAuthorsStripItem(tag = tag, authors = stripAuthors)) + works
+            } else {
+                works
+            }
+            FeedPage(feedItems, page.next_cursor)
         }
     }
 
@@ -69,7 +94,20 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
 
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
-    override fun onCreateRenderers() = super.onCreateRenderers() + feedViewModel.corpusPagingContinuationRenderer()
+    override fun onListReady(listView: RecyclerView) {
+        val manager = listView.layoutManager
+        listView.addItemDecoration(
+            if (manager is JustifiedLayoutManager) {
+                JustifiedItemDecoration(manager, edgeHeaderAtTop = true)
+            } else {
+                SpacesItemWithOptionalHeadDecoration(DensityUtil.dp2px(8.0f))
+            }
+        )
+    }
+
+    override fun onCreateRenderers() = super.onCreateRenderers() +
+        topicAuthorsStripRenderer(illustGlide) +
+        feedViewModel.corpusPagingContinuationRenderer()
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
@@ -79,7 +117,23 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
-        binding.toolbarTitle.text = requireArguments().getString(CorpusTagsFragment.ARG_TAG)
+        val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
+        binding.toolbarTitle.text = tag
+        if (CorpusTopicSupport.isAvailable()) {
+            CorpusTopicSupport.withNormalizedSingleTopicTag(viewLifecycleOwner.lifecycleScope, tag) { topicTag ->
+                if (topicTag != null) {
+                    binding.toolbar.menu.add(R.string.corpus_topic_authors).apply {
+                        setIcon(R.drawable.ic_setcat_person)
+                        setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                        setOnMenuItemClickListener {
+                            CorpusTopicNavigation.openAuthors(requireContext(), topicTag)
+                            true
+                        }
+                    }
+                    binding.toolbar.tintMenuIconsWhite()
+                }
+            }
+        }
     }
 
     companion object {

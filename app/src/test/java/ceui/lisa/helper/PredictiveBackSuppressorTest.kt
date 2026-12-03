@@ -8,7 +8,6 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Settings
 import ceui.pixiv.muzei.MuzeiSettingsActivity
-import com.blankj.utilcode.util.Utils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,7 +17,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -42,7 +40,6 @@ class PredictiveBackSuppressorTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         original = Shaft.sSettings
         // 干净默认值:被关掉的页面集合为空 = 全部维持预测返回
         Shaft.sSettings = Settings()

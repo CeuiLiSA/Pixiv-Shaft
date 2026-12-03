@@ -183,7 +183,6 @@
     <string name="use_secure_dns_summary">通过 Cloudflare DoH 解析 Pixiv 域名；本地 DNS 已可信时可关闭</string>
     <string name="show_original_image">图片详情展示原图</string>
     <string name="delete_star_illust">动态过滤已收藏</string>
-    <string name="filter_rank_bookmarked">排行榜过滤已收藏</string>
     <string name="filter_bookmarked_title">过滤已收藏</string>
     <string name="filter_bookmarked_rank">对排行榜过滤</string>
     <string name="filter_bookmarked_following">对动态页过滤</string>
@@ -238,9 +237,6 @@
 
 
     <string name="finding_datas">资源解析中</string>
-    <string name="dont_catch_me">
-        1、本应用为日本插画交流网站 Pixiv 的安卓客户端第三方重制版 .\n2、项目已开源且仅做交流和学习使用，不得用于任何商业用途。\n3、APP 内所有插画、漫画、小说作品版权均归属于其著作者或 Pixiv 所有\n4、推荐使用原版 Pixiv。
-   </string>
     <string name="clear">清空</string>
 
     <string name="daily_rank">日榜</string>
@@ -341,16 +337,8 @@
     <string name="string_53">更新账号信息</string>
     <string name="string_54">修改头像</string>
     <string name="string_55">更新个人资料</string>
-    <string name="string_56">当前下载文件名示例：</string>
-    <string name="string_57">12345678_title.png</string>
     <string name="string_58">清空</string>
-    <string name="string_59">预览</string>
-    <string name="string_60">保存命名格式</string>
-    <string name="string_61">关键字匹配</string>
-    <string name="string_62">收藏数筛选</string>
-    <string name="string_63">排序方式</string>
     <string name="string_64">热度排序(仅会员可用)</string>
-    <string name="string_65">查找结果</string>
     <string name="string_66">ブリタンニア(ルト系ブリトン人)の アルトリア・ペンドラゴン</string>
     <string name="string_67">仮面みたいになっ</string>
     <string name="string_68">2018年4月29日6点13分投递</string>
@@ -419,8 +407,6 @@
     <string name="string_112">查看评论</string>
     <string name="string_114">收藏</string>
     <string name="string_115">0.00KB / 未连接</string>
-    <string name="string_116">作品ID</string>
-    <string name="string_117">不选的话可能两个文件名重复，导致下载失败，必选项</string>
     <string name="string_119">取消屏蔽</string>
     <string name="string_120">复制</string>
     <string name="string_121">显示</string>
@@ -487,9 +473,6 @@
     <string name="string_185">退出后是否删除账号信息?</string>
     <string name="string_186">删除账号信息</string>
     <string name="string_187">取消</string>
-    <string name="string_188">欢迎使用！</string>
-    <string name="string_189">确定且不再提示</string>
-    <string name="string_190">确定</string>
     <string name="string_191">特辑</string>
     <string name="string_192">小说收藏</string>
     <string name="string_193">作品尺寸：%1$dpx * %2$dpx</string>
@@ -539,7 +522,6 @@
     <string name="string_237">小说作品</string>
     <string name="string_238">按标签收藏</string>
     <string name="string_241">近期任务中模糊缩略图</string>
-    <string name="string_242">设置命名方式（长按拖拽）</string>
     <string name="string_243">这里什么都没有呢</string>
     <string name="string_244">按标签筛选</string>
     <string name="string_245">收藏到精华</string>
@@ -638,7 +620,6 @@
     <string name="string_327">暂停</string>
     <string name="string_328">清空任务</string>
     <string name="string_329">系统版本低于 Android 10，无法自定义文件夹</string>
-    <string name="string_330">暂未设置</string>
     <string name="string_331">使用 PixivCat 代理</string>
     <string name="string_332">二级详情页面显示原图</string>
     <string name="string_333">加速加载图片，如果觉得加载变慢了，可以关闭</string>
@@ -681,7 +662,6 @@
     <string name="string_353">屏蔽标签</string>
     <string name="string_354">屏蔽作品</string>
     <string name="string_355">屏蔽这个作品</string>
-    <string name="string_355_2">复制作品链接</string>
     <string name="string_356">设置已生效</string>
     <string name="string_357">已设置为不生效</string>
     <string name="string_358">显示密码</string>
@@ -748,9 +728,6 @@
     <string name="string_413">详情页面显示原图</string>
     <string name="string_414">默认过滤 R18 内容</string>
     <string name="string_415">长按侧边抽屉头像临时切换</string>
-    <string name="string_416">开始结束日期</string>
-    <string name="string_417">开始日期</string>
-    <string name="string_418">结束日期</string>
     <string name="string_419">备份与还原</string>
     <string name="string_420">备份</string>
     <string name="string_421">还原</string>
@@ -772,6 +749,7 @@
     <string name="string_ai_upscale_done">画质增强完成</string>
     <string name="string_ai_upscale_failed">画质增强失败</string>
     <string name="string_ai_upscale_standalone">画质提升</string>
+    <string name="local_manga_translate_entry">本地漫画翻译</string>
     <string name="string_ai_upscale_hero_title">超分辨率</string>
     <string name="string_ai_upscale_hero_subtitle">2x 画质提升</string>
     <string name="string_ai_upscale_pick_image">选择图片</string>
@@ -858,9 +836,6 @@
     <string name="string_rembg_model_delete_confirm_message">确认删除「%1$s」？相关功能将无法使用，下次使用需要重新下载。</string>
     <string name="string_rembg_model_delete_done">已删除「%1$s」</string>
     <string name="string_rembg_model_long_press_to_delete">长按可删除已下载的模型</string>
-    <string name="string_translation_model_download_title">下载翻译模型</string>
-    <string name="string_translation_model_download_subtitle">%1$s 需要额外下载才能使用离线翻译</string>
-    <string name="string_translation_model_download_done">翻译模型下载完成</string>
     <string name="string_translate_caption">翻译</string>
     <string name="v3_translate_caption_label">简介：</string>
     <string name="string_translating">翻译中…</string>
@@ -933,7 +908,6 @@
     <string name="string_446">画师昵称</string>
     <string name="string_447">画师ID</string>
     <string name="string_448">仅通过 Wi-Fi 下载</string>
-    <string name="string_449">重置</string>
     <string name="string_450">缩略图显示大图</string>
     <string name="string_451">插画二级详情保持屏幕常亮</string>
     <string name="artwork_v3_fab_position_title">悬浮按钮位置</string>
@@ -1033,7 +1007,6 @@
     <string name="male">男性</string>
     <string name="female">女性</string>
     <string name="unknown_gender">未知性別</string>
-    <string name="singlePage_isAdd_p0">单P作品，文件名带上p0</string>
     <string name="success_clearImageCache">缩略图缓存清除成功！</string>
     <string name="success_clearGifCache">GIF缓存清除成功！</string>
     <string name="success_clear_bulk_download_cache">下载关联数据已清除</string>
@@ -1054,6 +1027,7 @@
     <string name="color_classicGreen">老实绿</string>
     <string name="color_classicPurple">基佬紫</string>
     <string name="color_peachPink">樱桃粉</string>
+    <string name="color_snowWhite">初雪白</string>
     <string name="theme_nowUsing">（正在使用）</string>
     <string name="core_string_novel_marker">小说书签</string>
     <!-- 「下载相关提示消息」统一入口：下载（含批量、含小说）过程中会弹出的提示收成一个
@@ -1198,7 +1172,7 @@
     <string name="user_link">作者链接：%1$s</string>
     <string name="prime_tags">热度标签</string>
     <string name="pixiv_comic">pixiv 漫画</string>
-    <string name="fanbox_entry">pixiv FANBOX</string>
+    <string name="fanbox_entry" translatable="false">pixiv FANBOX</string>
     <string name="fanbox_tab_posts">投稿</string>
     <string name="fanbox_tab_creators">推荐创作者</string>
     <string name="fanbox_fee_badge">%1$d 日元</string>
@@ -1230,6 +1204,17 @@
     <string name="pinned_user_added">已置顶「%1$s」</string>
     <string name="unpin_user_confirm_message">确定取消置顶作者「%1$s」吗？</string>
     <string name="unpin_user_success">已取消置顶</string>
+    <string name="corpus_topic_authors">题材作者</string>
+    <string name="corpus_topic_updates">精选更新</string>
+    <string name="corpus_topic_updates_partial">部分标签暂未返回结果，刷新重试。</string>
+    <string name="corpus_topic_updates_empty">这些标签近期暂无精选作品</string>
+    <string name="corpus_topic_authors_for_tag">「%1$s」题材作者</string>
+    <string name="corpus_topic_authors_empty">该标签暂未收录题材作者</string>
+    <string name="corpus_topic_authors_empty_action">搜索该标签</string>
+    <string name="corpus_topic_updates_pinned_title">置顶标签精选</string>
+    <string name="corpus_topic_updates_recent_title">常搜标签精选</string>
+    <string name="corpus_topic_updates_profile_title">偏好题材精选</string>
+    <string name="corpus_topic_tag_summary_more">%1$s · %2$s 等 %3$d 个标签</string>
     <string name="pinned_content">我置顶的内容</string>
     <string name="clear_pinned_users_msg">这将会取消所有置顶作者</string>
     <string name="pinned_users_cleared">已取消所有置顶作者</string>
@@ -1293,8 +1278,6 @@
 
     <string name="string_discovery">发现</string>
 
-    <string name="download_records_export">导出下载记录</string>
-    <string name="download_records_import">导入下载记录</string>
     <string name="download_records_export_empty">没有可导出的下载记录</string>
     <string name="download_records_export_success">下载记录已导出，共 %1$d 条</string>
     <string name="download_records_import_no_file">导入失败：未选择文件</string>
@@ -1598,7 +1581,6 @@
     <string name="epub_image_download_failed_desc">小说插图下载失败，是否重试？</string>
     <string name="epub_image_download_failed_batch_desc">检测到 %1$d 张小说插图下载失败，是否重试？</string>
     <string name="epub_image_retry_failed_title">重试失败，是否再重试一次</string>
-    <string name="epub_image_retry_failed_desc">重试下载失败，是否再重试一次？</string>
     <string name="epub_image_retry_failed_batch_desc">共 %1$d 张失败</string>
     <string name="epub_image_action_retry">重试</string>
     <string name="epub_image_action_retry_again">再次重试</string>
@@ -1618,7 +1600,6 @@
     <string name="msg_no_browser">无法打开浏览器</string>
     <string name="msg_no_webview">此设备的 WebView 组件不可用</string>
     <string name="msg_no_app">没有找到可处理的应用</string>
-    <string name="msg_no_translate_app">没有可用的翻译应用</string>
     <string name="chooser_share_selection">分享段落</string>
     <string name="chooser_translate">翻译</string>
 
@@ -1721,8 +1702,6 @@
 
     <!-- Storage / SAF 调试按钮 -->
     <string name="storage_request">请求</string>
-    <string name="saf_request_path">申请路径</string>
-    <string name="saf_create_file">创建文件</string>
 
     <!-- 下载路径与文件名设置页 -->
     <string name="download_path_title">下载路径 / 文件名</string>
@@ -1946,7 +1925,6 @@
     <string name="save_gif_failed">GIF 保存失败：%1$s</string>
     <string name="save_gif_exists">GIF 已存在</string>
     <string name="save_gif_success">GIF 保存成功</string>
-    <string name="saf_write_failed">写入失败：%1$s</string>
     <string name="saf_grant_success">授权成功</string>
     <string name="saf_no_file_picker">未找到系统文件管理器，无法授权 SAF 目录</string>
     <string name="download_settings_save_failed">下载设置保存失败：%1$s</string>
@@ -2372,6 +2350,8 @@
     <string name="search_filter_v3_r18_all">全部</string>
     <string name="search_filter_v3_r18_safe">仅安全</string>
     <string name="search_filter_v3_r18_only">仅 R-18</string>
+    <string name="search_cache_empty">缓存中没有符合搜索条件的作品</string>
+    <string name="search_cache_bypass">绕过缓存</string>
 
     <!-- V3 Filter (iOS-style settings list) -->
     <string name="search_filter_v3_cancel">取消</string>
@@ -2555,9 +2535,6 @@
     <string name="sensitive_gate_proceed">坚持查看</string>
     <string name="event_history">操作记录</string>
     <string name="event_history_empty">还没有操作记录</string>
-    <string name="event_history_copy_client_id">复制本机指纹</string>
-    <string name="event_history_client_id_copied">已复制本机指纹 %1$s…</string>
-    <string name="event_history_client_id_not_ready">本机指纹还没生成好</string>
     <string name="event_verb_bookmark">收藏了</string>
     <string name="event_verb_unbookmark">取消收藏</string>
     <string name="event_verb_download">下载了</string>
@@ -2720,6 +2697,12 @@
     <string name="network_test_trace_step">CDN 命中节点 · 当前位置 -> 节点</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">未取到有效字段</string>
+    <string name="network_test_edge_probe_step">直连边缘节点探活</string>
+    <string name="network_test_edge_probing">正在探测可用 Cloudflare 边缘节点…</string>
+    <string name="network_test_edge_probe_switched">已切换 %1$s → %2$s（%3$s，%4$dms）</string>
+    <string name="network_test_edge_probe_recovered">节点 %1$s 已恢复可达（%2$s，%3$dms）</string>
+    <string name="network_test_edge_probe_failed">候选边缘节点均不可达（当前网络可能限制了 UDP 443）</string>
+    <string name="network_test_edge_probe_unavailable">直连引擎不可用</string>
 
     <!-- 网页请求探测 -->
     <string name="network_test_web_step">网页请求 · /ajax/illust/%1$d</string>
@@ -2871,48 +2854,19 @@
     <string name="plaza_drawer_entry">广场</string>
     <string name="setting_show_chat_room_push_banner">展示公开聊天室新消息 APP 内 push banner</string>
     <string name="plaza_title">广场</string>
-    <string name="plaza_feed_description" translatable="false">看看大家正在分享的作品与想法</string>
     <string name="plaza_compose_title">发帖</string>
     <string name="plaza_send_post">发布</string>
-    <string name="plaza_post_text_hint">分享你正在看的作品…</string>
-    <string name="plaza_text_count">%1$d / 500</string>
-    <string name="plaza_attached_count">已附 %1$d / 9 张作品</string>
-    <string name="plaza_attach_illust">添加引用作品</string>
-    <string name="plaza_attach_illust_by_id">输入 illust ID</string>
-    <string name="plaza_attach_illust_id_hint">illust ID</string>
-    <string name="plaza_post_too_long">正文超过 500 字</string>
-    <string name="plaza_post_empty">正文不能为空</string>
-    <string name="plaza_post_send_failed">发布失败:%1$s</string>
-    <string name="plaza_post_sent">已发布</string>
     <string name="plaza_login_required">请先登录 Pixiv 账号</string>
-    <string name="plaza_no_posts">广场里还没有帖子</string>
-    <string name="plaza_load_failed">加载失败:%1$s</string>
     <string name="plaza_delete_confirm">删除这条帖子?</string>
     <string name="plaza_delete_confirm_yes">删除</string>
-    <string name="plaza_delete_cancel">取消</string>
-    <string name="plaza_post_deleted">已删除</string>
-    <string name="plaza_post_delete_failed">删除失败:%1$s</string>
-    <string name="plaza_just_now">刚刚</string>
-    <string name="plaza_minutes_ago">%1$d 分钟前</string>
-    <string name="plaza_hours_ago">%1$d 小时前</string>
-    <string name="plaza_days_ago">%1$d 天前</string>
     <string name="plaza_attached_overflow">+%1$d</string>
     <string name="plaza_more_menu">更多</string>
     <string name="plaza_share_illust_to_plaza">分享至广场</string>
-    <string name="plaza_rate_limited">操作太频繁,请 %1$d 秒后再试</string>
-    <string name="plaza_ts_skew">本机时间不准,请校准后再发</string>
-    <string name="plaza_referenced_user">提到了 @%1$s</string>
     <string name="plaza_post_detail_title">帖子</string>
-    <string name="plaza_post_gone">帖子已被删除</string>
     <string name="plaza_comment_hint">说点什么…</string>
     <string name="plaza_send">发送</string>
     <string name="plaza_comments_title">评论 (%1$d)</string>
     <string name="plaza_comments_empty">还没有评论,做第一个</string>
-    <string name="plaza_comment_too_long">评论最多 300 个字符</string>
-    <string name="plaza_comment_sent">已发送</string>
-    <string name="plaza_comment_send_failed">发送失败:%1$s</string>
-    <string name="plaza_like_failed">点赞失败:%1$s</string>
-    <string name="plaza_author_tag">作者</string>
     <string name="update_apk_invalid">下载的安装包不完整,请重新下载</string>
     <string name="update_install_failed">安装失败,已为你打开浏览器下载</string>
 
@@ -3391,7 +3345,6 @@
     <string name="nana7mi_usage_plan_cta_loading">正在打开…</string>
     <string name="nana7mi_usage_plan_unavailable">订阅暂时不可用，稍后再试</string>
     <string name="nana7mi_usage_plan_checkout_failed">打开支付页失败，请重试</string>
-    <string name="nana7mi_usage_plan_no_browser">未找到浏览器</string>
     <string name="nana7mi_usage_refresh_failed">刷新失败，请稍后重试</string>
     <string name="nana7mi_usage_plan_arrived">订阅已到账</string>
     <string name="nana7mi_usage_plan_still_pending">订阅还没到账，稍后下拉刷新看看</string>
@@ -3418,6 +3371,40 @@
 
     <!-- 离线快照 v1 -->
     <string name="snapshot_manager_title">离线快照</string>
+    <string name="snapshot_following_tab">关注</string>
+    <string name="snapshot_following_save">保存关注快照</string>
+    <string name="snapshot_following_saved">已保存关注快照</string>
+    <string name="snapshot_following_mirror_required">至少有一份关注列表完成首次镜像同步后，才能保存</string>
+    <string name="snapshot_following_save_failed">保存关注快照失败</string>
+    <string name="snapshot_following_select_time">选择快照时间</string>
+    <string name="snapshot_following_time_source">%1$s · %2$s</string>
+    <string name="snapshot_following_manual">手动</string>
+    <string name="snapshot_following_no_history">还没有关注快照\n在「我的关注」的更多菜单中保存</string>
+    <string name="snapshot_following_unavailable">保存时，%1$s镜像尚未同步完成</string>
+    <string name="snapshot_following_empty_list">这份快照的%1$s名单为空</string>
+    <string name="snapshot_following_read_failed">无法读取这份关注快照</string>
+    <string name="snapshot_following_sign_in">登录后查看本账号的关注快照</string>
+    <string name="snapshot_following_author_id">ID %1$d</string>
+    <string name="snapshot_following_author_account">\@%1$s · %2$s</string>
+    <string name="snapshot_following_copy_name">复制作者名</string>
+    <string name="snapshot_following_copy_account">复制 @名</string>
+    <string name="snapshot_following_copy_id">复制 ID</string>
+    <string name="snapshot_following_source_uid">来源 Pixiv 账号 %1$d</string>
+    <string name="snapshot_following_imported">已导入</string>
+    <string name="snapshot_following_selection_details">%1$s · %2$s · %3$s</string>
+    <string name="snapshot_following_selection_count">%1$d 人</string>
+    <string name="snapshot_following_selection_unsynced">未同步完成</string>
+    <string name="snapshot_following_selection_side">%1$s %2$s</string>
+    <string name="snapshot_following_import_result">导入完成。新增 %1$d 份，已存在或超出保留范围 %2$d 份，失败 %3$d 份。</string>
+    <string name="snapshot_following_export_result">已导出 %1$d 份，失败 %2$d 份。</string>
+    <string name="snapshot_following_delete_result">已删除 %1$d 份，未删除 %2$d 份。</string>
+    <string name="snapshot_following_export_failed">导出关注快照失败</string>
+    <string name="snapshot_following_export_destination_unavailable">无法写入所选位置</string>
+    <string name="snapshot_following_export_file_too_large">关注快照文件超过大小上限</string>
+    <string name="snapshot_following_snapshot_missing">关注快照已不存在</string>
+    <string name="snapshot_following_account_changed">操作期间切换了 Pixiv 账号</string>
+    <string name="setting_auto_snapshot_on_following_change">关注名单变动时保存快照</string>
+    <string name="setting_auto_snapshot_on_following_change_desc">使用本地镜像记录关注、取关和公开／悄悄互转，每个账号保留最近 50 份</string>
     <string name="snapshot_empty">还没有离线快照\n在作品详情页菜单里选择「离线化」</string>
     <string name="snapshot_import">导入快照</string>
     <string name="snapshot_batch_export">批量导出</string>
@@ -3626,7 +3613,6 @@
     <string name="bookmark_filter_length_min">%1$s 字以上</string>
     <string name="bookmark_filter_section_popularity">人气</string>
     <string name="bookmark_filter_section_year">发布年份</string>
-    <string name="bookmark_filter_section_series">系列</string>
     <string name="bookmark_filter_section_tags">标签</string>
     <string name="bookmark_filter_section_author">作者</string>
     <string name="bookmark_filter_type_illust">插画</string>
@@ -3739,7 +3725,6 @@
     <string name="artwork_poster_saved">作品海报已保存到相册</string>
     <string name="artwork_poster_failed">海报生成失败：%1$s</string>
     <string name="artwork_poster_image_unavailable">作品图片不可用</string>
-    <string name="artwork_poster_destination_unavailable">无法创建相册文件</string>
     <string name="artwork_poster_encode_failed">海报编码失败</string>
     <string name="artwork_poster_unknown_author">未知作者</string>
     <string name="artwork_poster_untitled">无题</string>
@@ -4105,4 +4090,34 @@
     <string name="chat_image_retry">重试</string>
     <string name="chat_image_upload_progress">正在上传图片，%1$d / %2$d</string>
     <string name="media_selection_too_large">图片大小必须为 30 MB 以内</string>
+
+    <!-- 已关注画师作品标记（#1417）与关注库全局检索（#1418） -->
+    <string name="show_followed_author_badge_setting">标记已关注画师的作品</string>
+    <string name="show_followed_author_badge_desc">在作品列表中为已关注画师的作品显示「已关注」标签与高亮边框</string>
+    <string name="illust_badge_followed">已关注</string>
+
+    <string name="following_shelf_all">全部</string>
+    <string name="following_shelf_public">公开</string>
+    <string name="following_shelf_private">悄悄</string>
+    <string name="following_shelf_all_full">全部关注（公开+悄悄）</string>
+    <string name="following_all_missing_private_hint">当前检索范围含公开关注；切换到「悄悄」可一并镜像悄悄关注</string>
+    <string name="following_search_scope_all">综合</string>
+    <string name="following_search_scope_tag">标签</string>
+    <string name="following_search_scope_bio">简介</string>
+    <string name="following_library_search_hint_all">搜画师名、简介或标签（支持 OR / -排除 / 括号）</string>
+    <string name="following_library_search_hint_tag">按标签组合检索，如 (原神 OR 崩坏) -AI</string>
+    <string name="following_library_search_hint_bio">按画师名与简介检索（支持 OR / -排除）</string>
+    <string name="library_query_error_paren">括号未闭合，请检查检索式</string>
+    <string name="library_query_error_operator">运算符位置有误，请检查 OR / AND / -</string>
+    <string name="library_query_error_empty_group">括号内不能为空</string>
+    <string name="library_query_error_too_many_terms">关键词过多，最多支持 %1$d 个条件</string>
+    <string name="following_filter_group_artist_works">画师作品属性</string>
+    <string name="following_filter_type_novel">小说</string>
+    <string name="following_filter_section_creation">创作方式</string>
+    <string name="following_filter_hand_drawn">手绘</string>
+    <string name="following_filter_local_cache_hint">多选为同时满足；基于本地镜像预览与已浏览画师缓存筛选，不会额外批量请求 Pixiv</string>
+    <string name="following_filter_local_cache_hint_stats">多选为同时满足；基于本地镜像与已浏览画师缓存（已缓存 %1$s 位简介 · %2$s 位全量标签），不会额外批量请求 Pixiv</string>
+    <string name="following_meta_illust_count">插画 %1$d</string>
+    <string name="following_meta_manga_count">漫画 %1$d</string>
+    <string name="following_meta_novel_count">小说 %1$d</string>
 </resources>

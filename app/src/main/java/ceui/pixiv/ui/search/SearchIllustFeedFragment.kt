@@ -4,25 +4,43 @@ import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListIllust
 import ceui.lisa.repo.SearchIllustRepo
+import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.PixivSearchParamUtil
+import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.services.appServices
+import ceui.pixiv.feeds.FeedCacheBypass
+import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.JustifiedItemDecoration
+import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.observeR18FilterChanges
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.TopicAuthorsStripItem
+import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.ui.prime.topicAuthorsStripRenderer
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ceui.pixiv.ui.usage.observeNana7miQuotaNotice
@@ -74,7 +92,20 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
     override val emptyStateText: CharSequence
         get() = SearchRiskPolicy.withheldQuery(searchModel.keyword.value)?.let { query ->
             getString(R.string.search_results_withheld_notice, query)
-        } ?: super.emptyStateText
+        } ?: if (canBypassSearchCache()) {
+            getString(R.string.search_cache_empty)
+        } else {
+            super.emptyStateText
+        }
+
+    override val emptyStateAction: Pair<CharSequence, () -> Unit>?
+        get() = if (canBypassSearchCache()) {
+            getString(R.string.search_cache_bypass) to {
+                if (canBypassSearchCache()) feedViewModel.refreshBypassingCache()
+            }
+        } else {
+            null
+        }
 
     /**
      * 不把搜索游标交给详情页 pager 续读（基类默认会交）。
@@ -98,6 +129,20 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
      */
     override val detailContinuationCursor: String?
         get() = null
+
+    override fun onListReady(listView: RecyclerView) {
+        val manager = listView.layoutManager
+        listView.addItemDecoration(
+            if (manager is JustifiedLayoutManager) {
+                JustifiedItemDecoration(manager, edgeHeaderAtTop = true)
+            } else {
+                SpacesItemWithOptionalHeadDecoration(DensityUtil.dp2px(8.0f))
+            }
+        )
+    }
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -135,6 +180,17 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
                 searchRefreshPending = false
             }
         }
+    }
+
+    private fun canBypassSearchCache(): Boolean {
+        val state = feedViewModel.uiState.value
+        if (!state.showEmptyState || state.cacheBypass != FeedCacheBypass.Available ||
+            SearchRiskPolicy.shouldWithhold(searchModel.keyword.value)
+        ) return false
+        val spec = buildIllustNetworkSpec(searchModel)
+        return loadedSpec.spec == spec &&
+            canOfferSearchCacheBypass(spec.sortType, searchModel.r18Restriction.value) &&
+            requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
     }
 
     /**
@@ -182,6 +238,7 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
      * 就地重算屏上每条插画的显隐（过滤已收藏 / R-18 限制），不发网络请求、保留滚动锚点。
      */
     fun syncItemVisibility(): Boolean {
+        if (canSyncInPlace()) feedViewModel.markItemsReused()
         val bookmarkFilter = searchModel.sessionBookmarkFilter.value
             ?: Shaft.sSettings.isSearchFilterBookmarked
         val r18Restriction = searchModel.r18Restriction.value ?: 0
@@ -189,18 +246,50 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
         val onlyAi = searchModel.onlyAi.value == true
         val excludeAi = searchModel.sessionExcludeAi.value
             ?: (runCatching { Shaft.sSettings?.isDeleteAIIllust }.getOrNull() ?: false)
-        return applyItemVisibility { item ->
-            val illustItem = item as? IllustFeedItem ?: return@applyItemVisibility item
-            val wantHidden = shouldHideSearchIllust(
-                illust = illustItem.illust,
+        val hasVisibleIllust = feedViewModel.uiState.value.items.any { item ->
+            item is IllustFeedItem && !shouldHideSearchIllust(
+                illust = item.illust,
                 bookmarkFilter = bookmarkFilter,
                 r18Restriction = r18Restriction,
                 globalR18FilterOn = globalR18Filter,
                 onlyAi = onlyAi,
                 excludeAi = excludeAi,
             )
-            if (illustItem.hidden == wantHidden) item else illustItem.withHidden(wantHidden)
         }
+        return applyItemVisibility { item ->
+            when (item) {
+                is TopicAuthorsStripItem -> {
+                    val filteredAuthors = if (r18Restriction == 1 || globalR18Filter) {
+                        item.allAuthors.filter { preview ->
+                            preview.illusts.any { illust ->
+                                !illust.isR18File() &&
+                                    !(globalR18Filter && IllustNovelFilter.hitsR18Filter(illust))
+                            }
+                        }
+                    } else {
+                        item.allAuthors
+                    }
+                    val wantHidden = !hasVisibleIllust || filteredAuthors.isEmpty()
+                    if (item.hidden == wantHidden && item.authors == filteredAuthors) {
+                        item
+                    } else {
+                        item.copy(authors = filteredAuthors, hidden = wantHidden)
+                    }
+                }
+                is IllustFeedItem -> {
+                    val wantHidden = shouldHideSearchIllust(
+                        illust = item.illust,
+                        bookmarkFilter = bookmarkFilter,
+                        r18Restriction = r18Restriction,
+                        globalR18FilterOn = globalR18Filter,
+                        onlyAi = onlyAi,
+                        excludeAi = excludeAi,
+                    )
+                    if (item.hidden == wantHidden) item else item.withHidden(wantHidden)
+                }
+                else -> item
+            }
+        }.also { changed -> if (!changed) refreshEmptyState() }
     }
 
     /**
@@ -258,7 +347,21 @@ class SearchIllustFeedSource(
 
     private var repo: SearchIllustRepo? = null
 
-    override suspend fun load(cursor: String?): FeedPage<String> {
+    @Volatile
+    private var cacheEvidence = SearchCacheEvidence()
+
+    override suspend fun load(cursor: String?): FeedPage<String> =
+        loadPage(cursor, bypassCache = false)
+
+    override suspend fun loadFirstPageBypassingCache(): FeedPage<String> =
+        loadPage(null, bypassCache = true)
+
+    private suspend fun loadPage(cursor: String?, bypassCache: Boolean): FeedPage<String> {
+        val evidence = if (cursor == null) {
+            SearchCacheEvidence(bypassCache).also { cacheEvidence = it }
+        } else {
+            cacheEvidence
+        }
         // 策略只决定一代搜索的首页；翻页沿用这一代已经固定的 nextUrl。每次键入会更新
         // SearchModel，但未提交前不应截断屏幕上那一代安全结果的翻页。
         val keywordSnapshot = if (cursor == null) searchModel.keyword.value.orEmpty() else null
@@ -278,17 +381,37 @@ class SearchIllustFeedSource(
         val r = repo ?: repoFactory().also { repo = it }
         // initApi / initNextApi 是 suspend：借号、缓存查询、Pixiv 请求全在各自的挂起点里切线程，
         // 这里不用再包 withContext(IO)。（搜索历史写入已上移到 SearchActivity，update 不做 Room I/O。）
-        val list: ListIllust = if (cursor == null) {
-            r.update(searchModel, keywordSnapshot) // 与上面的策略判断共用同一 keyword 快照
-            // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
-            // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
-            val spec = buildIllustNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
-            r.initApi().also { loadedSpec.spec = spec }
+        var fromCache: Boolean? = null
+        val onBorrowedResult: (Boolean) -> Unit = { fromCache = it }
+        val singleTag = if (cursor == null) {
+            CorpusTopicSupport.extractSingleSearchTag(keywordSnapshot)
         } else {
-            r.nextUrl = cursor
-            r.initNextApi()
+            null
         }
-        val items = withContext(Dispatchers.Default) {
+        val stripR18 = if (searchModel.r18Restriction.value == 1) 0 else corpusMaxRestrict()
+        val (list, stripAuthors) = coroutineScope {
+            val authorsDeferred = if (singleTag != null) {
+                async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, stripR18) }
+            } else {
+                null
+            }
+            val pageList: ListIllust = if (cursor == null) {
+                r.update(searchModel, keywordSnapshot) // 与上面的策略判断共用同一 keyword 快照
+                // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
+                // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
+                val spec = buildIllustNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
+                r.initApi(evidence.bypassCache, onBorrowedResult).also {
+                    currentCoroutineContext().ensureActive()
+                    loadedSpec.spec = spec
+                }
+            } else {
+                r.nextUrl = cursor
+                r.initNextApi(evidence.bypassCache, onBorrowedResult)
+            }
+            pageList to authorsDeferred?.await().orEmpty()
+        }
+        val confirmedZeroR18 = list.illusts.hasConfirmedZeroR18 { it.x_restrict }
+        val illustItems = withContext(Dispatchers.Default) {
             @Suppress("UNCHECKED_CAST")
             val filtered = r.mapper().apply(list)
             // FilterMapper 已做完搜索通用过滤。R-18 限制与过滤已收藏改为 feeds 侧「只打标记、不丢条目」
@@ -313,6 +436,21 @@ class SearchIllustFeedSource(
                 item.withHidden(isHidden)
             }
         }
-        return FeedPage(items, list.nextUrl?.takeIf { it.isNotEmpty() })
+        val items: List<FeedItem> = if (singleTag != null && stripAuthors.isNotEmpty() && illustItems.isNotEmpty()) {
+            listOf(
+                TopicAuthorsStripItem(
+                    tag = singleTag,
+                    authors = stripAuthors,
+                    hidden = illustItems.none { !it.hidden },
+                ),
+            ) + illustItems
+        } else {
+            illustItems
+        }
+        return FeedPage(
+            items,
+            list.nextUrl?.takeIf { it.isNotEmpty() },
+            cacheBypass = evidence.record(fromCache, confirmedZeroR18),
+        )
     }
 }

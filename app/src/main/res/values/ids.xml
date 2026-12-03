@@ -30,6 +30,7 @@
     <item type="id" name="nav_pinned_tags"/>
     <item type="id" name="nav_notifications"/>
     <item type="id" name="nav_ai_upscale"/>
+    <item type="id" name="nav_local_manga_translate"/>
     <item type="id" name="nav_local_novel"/>
     <item type="id" name="nav_network_test"/>
     <item type="id" name="nav_liquid_glass_debug"/>
@@ -90,5 +91,6 @@
     <item type="id" name="novel_header_cover_key"/>
     <item type="id" name="novel_header_avatar_key"/>
     <item type="id" name="tag_feed_thumbnail_load_failed"/>
+    <item type="id" name="tag_followed_border_drawable"/>
     <item type="id" name="tag_feed_thumbnail_visibility_observer"/>
 </resources>

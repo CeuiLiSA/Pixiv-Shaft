@@ -18,7 +18,6 @@ import ceui.lisa.databinding.ActivityCoverBinding
 import ceui.lisa.utils.Settings
 import ceui.pixiv.ui.slideshow.SlideshowFragment
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.Utils
 import com.google.android.material.behavior.HideViewOnScrollBehavior
 import org.junit.After
 import org.junit.Before
@@ -41,7 +40,6 @@ class MainBottomBarInsetsTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         // robolectric.properties 把 Application 换成了裸 android.app.Application，Shaft.onCreate
         // 不会跑，Shaft.sSettings 一直是 null；而 setUpAutoHidingBottomBar 要读
         // isBottomBarHideOnScroll()。以前靠同沙箱里别的用例先赋过值侥幸通过，用例顺序一变

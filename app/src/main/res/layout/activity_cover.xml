@@ -115,15 +115,18 @@
                     android:paddingEnd="16dp"
                     android:paddingBottom="14dp">
 
-                    <de.hdodenhof.circleimageview.CircleImageView
+                    <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/user_head"
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:layout_centerVertical="true"
                         android:contentDescription="@string/nav_header_desc"
                         android:src="@drawable/no_profile"
-                        app:civ_border_color="?attr/colorPrimary"
-                        app:civ_border_width="1.5dp" />
+                        app:strokeColor="?attr/colorPrimary"
+                        app:strokeWidth="1.5dp"
+                        android:scaleType="centerCrop"
+                        android:padding="0.75dp"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                     <!--
                         文字区右边界压在切换按钮的盒子里（marginEnd 8 → 2），换 6dp 给邮箱。

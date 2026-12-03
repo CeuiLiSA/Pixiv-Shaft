@@ -7,7 +7,6 @@ import ceui.lisa.database.AppDatabase
 import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.RecordType
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,7 +35,6 @@ class BackupPinnedUserTest {
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
             .allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)

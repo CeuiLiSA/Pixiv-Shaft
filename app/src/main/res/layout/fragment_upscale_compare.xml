@@ -15,10 +15,11 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <com.github.panpf.zoomimage.SketchZoomImageView
+            <com.github.panpf.zoomimage.GlideZoomImageView
                 android:id="@+id/image_original"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent" />
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter" />
 
             <TextView
                 android:id="@+id/chip_original"
@@ -47,10 +48,11 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <com.github.panpf.zoomimage.SketchZoomImageView
+            <com.github.panpf.zoomimage.GlideZoomImageView
                 android:id="@+id/image_enhanced"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent" />
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter" />
 
             <TextView
                 android:id="@+id/chip_enhanced"

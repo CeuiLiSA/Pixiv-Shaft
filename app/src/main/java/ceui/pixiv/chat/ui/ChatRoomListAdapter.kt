@@ -1,8 +1,7 @@
 package ceui.pixiv.chat.ui
 
 import android.content.Context
-import android.content.res.Configuration
-import android.graphics.Color
+import android.content.res.ColorStateList
 import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
@@ -10,7 +9,6 @@ import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.ChatItemRoomBinding
 import ceui.lisa.databinding.ChatItemRoomHeroBinding
 import ceui.lisa.utils.GlideUrlChild
@@ -42,13 +40,7 @@ class ChatRoomListAdapter(
 
     private var cachedPalette: V3Palette? = null
 
-    private fun palette(ctx: Context): V3Palette = cachedPalette ?: run {
-        val brand = runCatching { Color.parseColor(Shaft.getThemeColor()) }
-            .getOrDefault(ContextCompat.getColor(ctx, R.color.v3_purple))
-        val isDark = (ctx.resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        V3Palette(brand, isDark).also { cachedPalette = it }
-    }
+    private fun palette(ctx: Context): V3Palette = cachedPalette ?: chatPalette(ctx).also { cachedPalette = it }
 
     override fun getDataItemViewType(item: ChatRoomEntry, position: Int): Int =
         if (item.kind == ChatRoomEntry.Kind.GLOBAL) TYPE_HERO else TYPE_ROW
@@ -107,8 +99,9 @@ class ChatRoomListAdapter(
 
             val unread = item.unreadCount > 0
             // Unread rows get a theme-accent avatar ring; read rows a faint hairline.
-            binding.ivAvatar.borderColor =
-                if (unread) palette.primary else ContextCompat.getColor(ctx, R.color.v3_border_2)
+            binding.ivAvatar.strokeColor = ColorStateList.valueOf(
+                if (unread) palette.primary else ContextCompat.getColor(ctx, R.color.v3_border_2),
+            )
 
             binding.tvName.text = item.title
             binding.tvPreview.text = buildPreview(ctx, item).ifBlank { "—" }
@@ -121,6 +114,7 @@ class ChatRoomListAdapter(
             if (unread) {
                 binding.tvUnread.visibility = View.VISIBLE
                 binding.tvUnread.background = palette.pillPrimary(10f * density)
+                binding.tvUnread.setTextColor(palette.onPrimary)
                 binding.tvUnread.text =
                     if (item.unreadCount > 99) "99+" else item.unreadCount.toString()
             } else {

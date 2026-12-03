@@ -81,7 +81,7 @@ class QueueListV3Fragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         adapter = QueueAdapterV3(viewLifecycleOwner.lifecycleScope, daoLazy)
-        val list = view.findViewById<RecyclerView>(R.id.list)
+        val list = view.findViewById<RecyclerView>(R.id.download_list)
         list.layoutManager = LinearLayoutManager(requireContext())
         list.adapter = adapter
         list.setHasFixedSize(true)

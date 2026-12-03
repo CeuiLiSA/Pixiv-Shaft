@@ -8,7 +8,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+import ceui.pixiv.events.AppEventBus;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonDeserializer;
@@ -909,9 +909,6 @@ public class Manager {
         downloadOne(mContext, next);
     }
 
-    /** 兼容老调用点：等价于 pumpAvailableSlots()。 */
-    private void loop() { pumpAvailableSlots(); }
-
     /** 当前正在传输的 page 数（state=DOWNLOADING 且 !paused）。 */
     private int activeCount() {
         int n = 0;
@@ -1044,7 +1041,7 @@ public class Manager {
             final String dlUrl = downloadItem.getUrl();
             // content:// 目标（MediaStore / SAF）走 staging + 断点续传：目标行延迟到 commit
             // 才建（见 startDownloadChain / runStagedTransfer）。file:// / gif 走直写。
-            final boolean staged = factory.targetIsContent();
+            final boolean staged = shouldUseStaging(factory);
 
             final long passSize;
             final Uri targetUri;
@@ -1157,7 +1154,8 @@ public class Manager {
         d.start(IO);
     }
 
-    private void startDownloadChain(Context context, DownloadItem downloadItem,
+    /** package-private：供同包单测直接驱动真实下载链。 */
+    void startDownloadChain(Context context, DownloadItem downloadItem,
             DownloadFileFactory factory, Uri targetUri, String dlUrl,
             long passSize, boolean staged) {
         // 下载专用 H1.1 client，规避 H2 stream priority 串行化（详见 getDownloadOkHttpClient）。
@@ -1231,7 +1229,7 @@ public class Manager {
                 try {
                     if (staged) {
                         runStagedTransfer(context, downloadItem, factory, cachedFile, dlUrl,
-                                stageDir, stageKey, stageFile, metaFile, client, emitter);
+                                stageDir, stageKey, stageFile, metaFile, client, emitter, true);
                     } else {
                         runDirectTransfer(context, downloadItem, cachedFile, targetUri, dlUrl,
                                 passSize, client, emitter);
@@ -1257,7 +1255,7 @@ public class Manager {
                     if (staged) {
                         // stage 的 .part / manifest 原样保留，runStagedTransfer 按其长度带 Range 续传。
                         runStagedTransfer(context, downloadItem, factory, null, dlUrl,
-                                stageDir, stageKey, stageFile, metaFile, client, emitter);
+                                stageDir, stageKey, stageFile, metaFile, client, emitter, true);
                     } else {
                         // 直写路径从目标文件已写长度续传（append）。
                         runDirectTransfer(context, downloadItem, null, targetUri, dlUrl,
@@ -1389,19 +1387,11 @@ public class Manager {
                     DownloadToasts.show(DownloadToastKind.DOWNLOAD_DONE,
                             downloadItem.getName() + mContext.getString(R.string.has_been_downloaded));
                 }
-                {
-                    Intent intent = new Intent(Params.DOWNLOAD_ING);
-                    Holder holder = new Holder();
-                    holder.setCode(Params.DOWNLOAD_SUCCESS);
-                    holder.setDownloadItem(downloadItem);
-                    intent.putExtra(Params.CONTENT, holder);
-                    LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
-                    Common.showLog("[DL-REMOVE] DOWNLOAD_ING broadcast sent");
-                }
                 if (finalEntity != null) {
-                    Intent intent = new Intent(Params.DOWNLOAD_FINISH);
-                    intent.putExtra(Params.CONTENT, finalEntity);
-                    LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
+                    AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+                    if (bus != null) {
+                        bus.publishDownloadFinished(finalEntity);
+                    }
                 }
             });
         }, throwable -> {
@@ -1426,20 +1416,6 @@ public class Manager {
             if (StorageSpaceGuard.isOutOfSpace(throwable)
                     || !StorageSpaceGuard.hasRoomForDownload(context)) {
                 StorageSpaceGuard.pauseDownloadsForLowStorage(context);
-            }
-            {
-                //通知 DOWNLOAD_ING 有一项下载失败
-                Intent intent = new Intent(Params.DOWNLOAD_ING);
-                Holder holder = new Holder();
-                holder.setCode(Params.DOWNLOAD_FAILED);
-                int idx;
-                synchronized (Manager.this) {
-                    idx = content.indexOf(downloadItem);
-                }
-                holder.setIndex(idx);
-                holder.setDownloadItem(downloadItem);
-                intent.putExtra(Params.CONTENT, holder);
-                LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
             }
         }, () -> {
             // 这条传完了：释放 stage 单主锁 + 把句柄从表里移除，主线程上 pump 下一个
@@ -1478,16 +1454,18 @@ public class Manager {
      * 暂停 / 取消（{@code emitter.isDisposed()}）时**保留** {@code .part} + manifest，
      * 供下次续传；只有 finishWrite 成功或 ABORT 才清理。
      */
-    private void runStagedTransfer(Context context, DownloadItem downloadItem,
+    /** package-private：供同包单测直接驱动真实 staged 传输逻辑。 */
+    void runStagedTransfer(Context context, DownloadItem downloadItem,
             DownloadFileFactory factory, File cachedFile, String dlUrl,
             java.io.File stageDir, String stageKey, java.io.File stageFile, java.io.File metaFile,
-            OkHttpClient client, DownloadEmitter emitter) throws Exception {
+            OkHttpClient client, DownloadEmitter emitter, boolean allowResume) throws Exception {
         Response response = null;
         InputStream inputStream = null;
         OutputStream outputStream = null;
         // commit 前的完整性基线：本次落盘后 .part 理应有多少字节。-1 = 未知（chunked /
         // 无 Content-Length）时跳过校验。见下方 commit 前的 stageFile.length() 比对。
         long expectedTotal = -1L;
+        long fullResponseBytes = -1L;
         try {
             if (cachedFile != null) {
                 // 缓存命中：本地已有完整字节 → 从 0 覆写 stage（不续传），删旧 manifest。
@@ -1501,7 +1479,7 @@ public class Manager {
                 closeQuietly(outputStream); outputStream = null;
                 closeQuietly(inputStream); inputStream = null;
             } else {
-                long existingLen = stageFile.length();
+                long existingLen = allowResume ? stageFile.length() : 0L;
                 StageStore.Manifest mf = existingLen > 0 ? StageStore.readManifest(metaFile) : null;
 
                 // 预检：manifest 已知总长时，不必发网络请求就能判断 partial 状态，省一次
@@ -1584,10 +1562,14 @@ public class Manager {
                         boolean append = dec.mode == StageStore.WriteMode.APPEND;
                         inputStream = body.byteStream();
                         outputStream = openStageStream(stageFile, append ? dec.startOffset : 0);
-                        pumpBytes(inputStream, outputStream, downloadItem, dec.startOffset, dec.total, false, emitter);
+                        long downloaded = pumpBytes(inputStream, outputStream, downloadItem,
+                                dec.startOffset, dec.total, false, emitter);
                         if (emitter.isDisposed()) return;  // 暂停 / 取消：保留 stage 续传
-                        closeQuietly(outputStream); outputStream = null;
+                        outputStream.close(); outputStream = null;
                         closeQuietly(inputStream); inputStream = null;
+                        if (dec.mode == StageStore.WriteMode.FRESH) {
+                            fullResponseBytes = downloaded;
+                        }
                     }
                     // ALREADY_COMPLETE：字节已在 stage 里，直接进 commit。
                     closeQuietly(response); response = null;
@@ -1615,7 +1597,14 @@ public class Manager {
 
             // 完整性校验与 ECC 自愈门禁：commit 前检测脏数据/位翻转
             ceui.pixiv.download.ImageIntegrityValidator.IntegrityResult integrity =
-                    ceui.pixiv.download.ImageIntegrityValidator.validateAndRepair(stageFile);
+                    ceui.pixiv.download.ImageIntegrityValidator.validateAndRepair(stageFile, fullResponseBytes);
+            if (emitter.isDisposed()) return;
+            if (integrity.needsFreshDownload && allowResume) {
+                StageStore.clear(stageDir, stageKey);
+                runStagedTransfer(context, downloadItem, factory, null, dlUrl,
+                        stageDir, stageKey, stageFile, metaFile, client, emitter, false);
+                return;
+            }
             if (!integrity.isValid) {
                 Common.showLog("[STAGED-DL] integrity check failed: " + integrity.reason
                         + ", reset + restart");
@@ -1674,6 +1663,7 @@ public class Manager {
         try {
             long writeOffset;
             long totalSize;
+            boolean fromFullResponse = false;
             if (cachedFile != null) {
                 Common.showLog("[DL-CACHE] direct local copy, src=" + cachedFile.getAbsolutePath()
                         + " dst=" + targetUri);
@@ -1708,6 +1698,7 @@ public class Manager {
                 }
                 writeOffset = decision.startOffset;
                 totalSize = decision.total;
+                fromFullResponse = decision.mode == StageStore.WriteMode.FRESH;
                 if (decision.mode == StageStore.WriteMode.ALREADY_COMPLETE) {
                     // 暂停可能恰好落在末字节之后；416 也必须经过下面的落盘长度校验。
                     inputStream = new java.io.ByteArrayInputStream(new byte[0]);
@@ -1750,7 +1741,16 @@ public class Manager {
                     throw new IOException("direct file length mismatch: " + actualSize + " != " + downloaded);
                 }
                 ceui.pixiv.download.ImageIntegrityValidator.IntegrityResult directIntegrity =
-                        ceui.pixiv.download.ImageIntegrityValidator.validateAndRepair(targetFile);
+                        ceui.pixiv.download.ImageIntegrityValidator.validateAndRepair(
+                                targetFile, fromFullResponse ? downloaded : -1L);
+                if (emitter.isDisposed()) return;
+                if (directIntegrity.needsFreshDownload && (cachedFile != null || passSize > 0L)) {
+                    runCatchingDelete(targetFile);
+                    closeQuietly(inputStream); inputStream = null;
+                    closeQuietly(response); response = null;
+                    runDirectTransfer(context, downloadItem, null, targetUri, dlUrl, 0L, client, emitter);
+                    return;
+                }
                 if (!directIntegrity.isValid) {
                     Common.showLog("[DIRECT-DL] integrity check failed: " + directIntegrity.reason
                             + ", deleting target file");
@@ -1936,6 +1936,17 @@ public class Manager {
         if (f != null) {
             try { f.delete(); } catch (Exception ignored) {}
         }
+    }
+
+    /**
+     * 判定本次下载是否走本地 staging（先落 {@code .part}，commit 时才 {@link DownloadFileFactory#insert()}）：
+     * 仅由目标是否 {@code content://} 语义决定，与并发数无关 —— 单流 content:// 同样走 staging，
+     * 避免暂停/失败留下 0 字节 {@code .pending} 行并提供统一续传落点；{@code file://} 与动图 zip 走直写。
+     *
+     * package-private 供同包单测直接校验生产判定口径。
+     */
+    static boolean shouldUseStaging(DownloadFileFactory factory) {
+        return factory != null && factory.targetIsContent();
     }
 
     /**

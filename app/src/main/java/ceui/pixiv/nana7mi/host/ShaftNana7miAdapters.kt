@@ -21,16 +21,22 @@ import ceui.pixiv.nana7mi.session.AuthFailureClassifier
 import ceui.pixiv.nana7mi.session.BorrowSource
 import ceui.pixiv.nana7mi.session.BorrowedAccount
 import ceui.pixiv.nana7mi.session.BorrowedPageCache
+import ceui.pixiv.nana7mi.session.CacheLookupRequest
+import ceui.pixiv.nana7mi.session.CacheStoreRequest
 import ceui.pixiv.nana7mi.session.DispatchRequest
 import ceui.pixiv.nana7mi.session.FallbackReason
 import ceui.pixiv.nana7mi.session.FetchEventOutcome
 import ceui.pixiv.nana7mi.session.FirstPageHooks
 import ceui.pixiv.nana7mi.session.MembershipPolicy
 import ceui.pixiv.nana7mi.session.NextPageHooks
+import ceui.pixiv.nana7mi.session.PixivOAuthFailureMatcher
 import ceui.pixiv.nana7mi.session.RateLimitInfo
 import ceui.pixiv.nana7mi.session.RefreshedTokens
 import ceui.pixiv.nana7mi.session.RenewalReason
 import ceui.pixiv.nana7mi.session.ReportDeliveryOutcome
+import ceui.pixiv.nana7mi.session.SearchCacheFillReceipt
+import ceui.pixiv.nana7mi.session.SearchCacheKind
+import ceui.pixiv.nana7mi.session.SearchCachePage
 import ceui.pixiv.nana7mi.session.SessionAccessPolicy
 import ceui.pixiv.nana7mi.session.SessionEvent
 import ceui.pixiv.nana7mi.session.SessionObserver
@@ -39,6 +45,7 @@ import ceui.pixiv.shaftapi.Nana7miPayload
 import ceui.pixiv.shaftapi.Nana7miResult
 import ceui.pixiv.shaftapi.fetchNana7mi
 import ceui.pixiv.ui.usage.Nana7miQuotaNotice
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
 import timber.log.Timber
@@ -102,7 +109,6 @@ internal fun Nana7miPayload.toBorrowedAccount(): BorrowedAccount<AccountResponse
 
 internal fun Nana7miResult.toAcquireResult(): AcquireResult<AccountResponse> = when (this) {
     is Nana7miResult.Success -> AcquireResult.Success(value.toBorrowedAccount())
-    Nana7miResult.DisabledForLite -> AcquireResult.Disabled(ShaftSessionAccessPolicy.DISABLED_FOR_LITE_REASON)
     Nana7miResult.NoAccount -> AcquireResult.NoAccount
     is Nana7miResult.NotPremium -> AcquireResult.NotPremium(uid = uid, payload = account)
     is Nana7miResult.RateLimited -> AcquireResult.RateLimited(
@@ -187,24 +193,12 @@ internal class OutboxAccountReportStore(
         outbox.persistInvalidRefreshToken(uid, refreshToken)
 }
 
-/** Recognizes Pixiv's HTTP 400 OAuth expiration responses without pulling Retrofit into `:nana7mi`. */
-internal object PixivOAuthFailureClassifier : AuthFailureClassifier {
-    private const val PIXIV_OAUTH_ERROR = "Error occurred at the OAuth process"
-    private const val PIXIV_INVALID_REFRESH_TOKEN = "Invalid refresh token"
-
-    override fun isAccessTokenExpired(error: Throwable): Boolean {
-        val http = generateSequence(error) { current ->
-            current.cause?.takeUnless { it === current }
-        }
-            .filterIsInstance<HttpException>()
-            .firstOrNull()
-            ?: return false
-        if (http.code() != 400) return false
-        val body = runCatching { http.response()?.errorBody()?.string().orEmpty() }
-            .getOrDefault("")
-        return body.contains(PIXIV_OAUTH_ERROR) || body.contains(PIXIV_INVALID_REFRESH_TOKEN)
-    }
-}
+/** Recognizes Pixiv's HTTP 400 OAuth expiration responses via `pixiv-premium-session`'s matcher. */
+internal val PixivOAuthFailureClassifier: AuthFailureClassifier =
+    PixivOAuthFailureMatcher.classifier(
+        httpStatus = { (it as? HttpException)?.code() },
+        errorBody = { (it as HttpException).response()?.errorBody()?.string() },
+    )
 
 /** Forwards quota rejections from the session engine to the UI notice channel. */
 internal object QuotaNoticeSessionObserver : SessionObserver {
@@ -459,31 +453,60 @@ internal object TimberSessionObserver : SessionObserver {
     }
 }
 
-/** Bridges [Nana7miSearchCache] to the pure-JVM [BorrowedPageCache] port. */
+/**
+ * Bridges [Nana7miSearchCache] to the pure-JVM [BorrowedPageCache] port for one page operation.
+ *
+ * Holds the per-operation [SearchCacheFillReceipt] and optional next-page telemetry confirmation
+ * callback in [AtomicReference]s. Because `pixiv-premium-session:3.1.0` invokes [store] strictly
+ * after `aroundBorrowedRequest` returns, [onBorrowedPage] has already settled before [store] runs.
+ */
 internal class SearchCachePageAdapter<T : Any>(
-    private val kind: Nana7miSearchCache.Kind,
+    private val kind: SearchCacheKind,
     private val key: String,
-    private val page: Nana7miSearchCache.Page,
     private val maxAgeMs: Long,
     private val type: Class<T>,
     private val stage: String,
     private val includeSourceInBody: Boolean = false,
-) : BorrowedPageCache<T> {
-    override suspend fun lookup(requestId: String?, source: BorrowSource): T? =
+    private val keyword: String? = null,
+    private val lookupFn: suspend (CacheLookupRequest) -> Nana7miSearchCache.Lookup<T>? = { req ->
         Nana7miSearchCache.lookup(
             kind = kind,
             key = key,
-            page = page,
-            requestId = requestId,
             maxAgeMs = maxAgeMs,
             type = type,
             stage = stage,
-            source = source,
+            request = req,
             includeSourceInBody = includeSourceInBody,
+            keyword = keyword,
         )
+    },
+    private val storeFn: (
+        CacheStoreRequest<T>,
+        SearchCacheFillReceipt,
+        (suspend () -> Boolean)?,
+    ) -> Unit = { req, receipt, confirm ->
+        Nana7miSearchCache.store(kind, key, req, stage, receipt, confirm)
+    },
+) : BorrowedPageCache<T> {
+    private val receipt = AtomicReference<SearchCacheFillReceipt?>(null)
+    private val confirmBorrowedPage = AtomicReference<(suspend () -> Boolean)?>(null)
 
-    override fun store(page: T) {
-        Nana7miSearchCache.store(kind, key, page, stage)
+    override suspend fun lookup(request: CacheLookupRequest): T? {
+        receipt.set(null)
+        val result = lookupFn(request)
+        receipt.set(result?.receipt)
+        return result?.cachedPage
+    }
+
+    fun onBorrowedPage(confirm: suspend () -> Boolean) {
+        confirmBorrowedPage.set(confirm)
+    }
+
+    override fun store(request: CacheStoreRequest<T>) {
+        val fillReceipt = receipt.getAndSet(null) ?: return
+        val confirm = confirmBorrowedPage.getAndSet(null)
+            ?.takeIf { request.bypassCache && request.page == SearchCachePage.NEXT }
+        storeFn(request, fillReceipt, confirm)
     }
 }
 
@@ -493,6 +516,7 @@ internal object Nana7miTelemetryFlowHooks {
     fun firstPage(
         telemetry: Nana7miSearchTelemetry.Flow?,
         onBorrowed: ((Long) -> Unit)? = null,
+        onBorrowedPageResult: ((Boolean) -> Unit)? = null,
     ): FirstPageHooks = object : FirstPageHooks {
         override suspend fun <T : Any> aroundFlow(block: suspend () -> T): T =
             telemetry.observeFirstOrRun(block)
@@ -530,6 +554,10 @@ internal object Nana7miTelemetryFlowHooks {
             source = block,
         )
 
+        override fun onBorrowedPageResult(fromCache: Boolean) {
+            onBorrowedPageResult?.invoke(fromCache)
+        }
+
         override fun onFallback(reason: FallbackReason) {
             telemetry?.fallback(reason.code)
         }
@@ -545,6 +573,8 @@ internal object Nana7miTelemetryFlowHooks {
 
     fun nextPage(
         telemetry: Nana7miSearchTelemetry.Flow?,
+        onBorrowedPage: ((suspend () -> Boolean) -> Unit)? = null,
+        onBorrowedPageResult: ((Boolean) -> Unit)? = null,
     ): NextPageHooks = object : NextPageHooks {
         override suspend fun <T : Any> aroundDirectRequest(block: suspend () -> T): T =
             telemetry.trackOrRun(
@@ -573,7 +603,14 @@ internal object Nana7miTelemetryFlowHooks {
             route = Nana7miSearchTelemetry.Route.BORROWED_OFFICIAL,
             borrowedUid = accountUid,
             eventId = requestId,
+            onSuccessReport = onBorrowedPage?.let { notify ->
+                { payload -> if (telemetry != null) notify { telemetry.confirmCacheFill(payload) } }
+            },
             source = block,
         )
+
+        override fun onBorrowedPageResult(fromCache: Boolean) {
+            onBorrowedPageResult?.invoke(fromCache)
+        }
     }
 }

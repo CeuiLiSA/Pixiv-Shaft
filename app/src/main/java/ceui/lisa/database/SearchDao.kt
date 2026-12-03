@@ -54,12 +54,6 @@ interface SearchDao {
     @Query("DELETE FROM tag_mute_table WHERE type = 3")
     fun deleteAllMutedUsers()
 
-    @Query("DELETE FROM tag_mute_table WHERE type = 1 OR type = 2")
-    fun deleteMutedWorks()
-
-    @Query("DELETE FROM tag_mute_table WHERE type = 3")
-    fun deleteMutedUser()
-
     @get:Query("SELECT * FROM tag_mute_table WHERE type = 0 ORDER BY searchTime DESC ")
     val allMutedTags: List<MuteEntity>
 
@@ -107,14 +101,4 @@ interface SearchDao {
 
     @Delete
     fun unMuteTag(userEntity: MuteEntity)
-
-    /**
-     * 添加一个列表记录
-     * @param uuidEntity
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertListWithUUID(uuidEntity: UUIDEntity)
-
-    @Query("SELECT * FROM uuid_list_table WHERE uuid = :paramUUID LIMIT 1")
-    fun getListByUUID(paramUUID: String): UUIDEntity
 }

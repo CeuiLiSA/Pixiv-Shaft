@@ -4,7 +4,6 @@ import android.app.Application
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import ceui.lisa.viewmodel.SearchModel
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,7 +13,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
@@ -47,7 +45,6 @@ class SearchFilterBookmarkFilterTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         original = Shaft.sSettings
         Shaft.sSettings = Settings()
     }

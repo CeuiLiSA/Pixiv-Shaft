@@ -109,9 +109,8 @@ class TrendingArtistFeedFragment : FeedFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         pinHostGlide(userGlide)
-        feedLikeSync<TrendingArtistItem>(
+        feedLikeSync<TrendingArtistItem, ceui.pixiv.events.ContentReactionChanged.UserFollow>(
             feedViewModel = feedViewModel,
-            action = Params.LIKED_USER,
             idOf = { it.user.id },
             transform = { item, followed -> item.withFollowed(followed) },
         ).bind(requireContext(), viewLifecycleOwner)

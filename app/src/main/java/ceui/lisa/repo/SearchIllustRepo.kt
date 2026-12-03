@@ -7,7 +7,6 @@ import ceui.lisa.core.FilterMapper
 import ceui.pixiv.api.Client
 import ceui.lisa.model.ListIllust
 import ceui.lisa.repo.ViewerBookmarkState.withViewerBookmarkState
-import ceui.lisa.utils.PixivSearchParamUtil
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.actions.Nana7miSearchTelemetry
 import ceui.pixiv.actions.observeFirstOrRun
@@ -18,8 +17,13 @@ import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.nana7mi.host.Nana7miTelemetryFlowHooks
 import ceui.pixiv.nana7mi.host.SearchCachePageAdapter
 import ceui.pixiv.nana7mi.host.ShaftNana7miSession
+import ceui.pixiv.nana7mi.session.BorrowFallbackTarget
 import ceui.pixiv.nana7mi.session.BorrowedSession
 import ceui.pixiv.nana7mi.session.BorrowedSessionState
+import ceui.pixiv.nana7mi.session.PixivSearchRouting
+import ceui.pixiv.nana7mi.session.SearchCacheKind
+import ceui.pixiv.nana7mi.session.SearchCacheProtocol
+import ceui.pixiv.nana7mi.session.SearchRouteDecision
 import ceui.pixiv.nana7mi.session.executeFirstPage
 import ceui.pixiv.nana7mi.session.executeNextPage
 import ceui.pixiv.session.SessionManager
@@ -85,7 +89,7 @@ class SearchIllustRepo @JvmOverloads constructor(
 
     private val filterMapper: FilterMapper = FilterMapper().enableFilterStarSize()
 
-    // Repo 实例级借用会话，不切换应用登录态；插画和小说共用 :nana7mi 同一套生命周期与续期规则。
+    // Repo 实例级借用会话，不切换应用登录态；插画和小说共用 pixiv-premium-session 同一套生命周期与续期规则。
     @Volatile
     private var nana7miSession: BorrowedSession<AccountResponse> = nana7miSessionService.newSession()
 
@@ -94,10 +98,13 @@ class SearchIllustRepo @JvmOverloads constructor(
 
     /** 本轮首屏定下的缓存容忍度，翻页沿用——翻页期间跨了午夜也不该让同一轮列表换一套规则。 */
     @Volatile
-    private var cacheMaxAgeMs = Nana7miSearchCache.MAX_AGE_FRESH_MS
+    private var cacheMaxAgeMs = SearchCacheProtocol.MAX_AGE_FRESH_MS
 
     /** 首屏请求。挂起点全在网络 / 借号里，调用方不必再切 IO。 */
-    suspend fun initApi(): ListIllust {
+    suspend fun initApi(
+        bypassCache: Boolean = false,
+        onBorrowedResult: (fromCache: Boolean) -> Unit = {},
+    ): ListIllust {
         // 每轮首屏使用全新会话。即使上一轮请求取消得较晚，它也只能更新旧会话，不能把
         // 旧借用账号重新写进当前查询，污染当前结果的 next_url 翻页。
         val currentNana7miSession = nana7miSessionService.newSession()
@@ -116,38 +123,21 @@ class SearchIllustRepo @JvmOverloads constructor(
         // 改由搜索页按真实 x_restrict 客户端打隐藏标记（ceui.pixiv.ui.search.shouldHideSearchIllust）。
         val assembledKeyword: String = (keyword + keywordSuffix).trim()
 
-        // 路由 sort：
-        //  - popular_preview 是 popular-preview endpoint 专属——/v1/search/illust 收到会 400
-        //  - popular_desc / popular_male_desc / popular_female_desc 非 premium：pixiv 旧约束，
-        //    非付费用户不能用人气系列 sort，需走 popular-preview。男女向两档（issue #575）
-        //    平时被 V3 sheet gate 住非会员看不到，这里再兜一层防御。
-        //  其余值（date_desc / date_asc / popular_*-premium）走 /v1/search/illust，sort 透传。
-        val wantsPremiumOnlySort = isPremium != true && (
-                sortType == PixivSearchParamUtil.POPULAR_SORT_VALUE ||
-                        sortType == SortType.POPULAR_MALE_DESC ||
-                        sortType == SortType.POPULAR_FEMALE_DESC
-                )
-        // 喜欢数筛选（bookmark_num_min/max）同样是会员专属参数——非会员拿自己的号发，
-        // 服务端静默忽略，只剩 FilterMapper 客户端兜底。设了就借号，让服务端真过滤；
-        // 显式选「热度预览」的除外（那档语义就是不花借号额度，bookmark 继续客户端兜底）。
-        // 真会员（isPremium==true）两个 wants 都为 false，一律用自己的号直发，绝不借号。
-        val wantsPremiumBookmarkFilter = isPremium != true &&
-                ((bookmarkMin ?: 0) > 0 || (bookmarkMax ?: 0) > 0)
-        // 借号搜索可以被服务端远程关掉（pixshaft-api /v1/config）。关掉后非会员的人气排序
-        // 退回借号上线前的行为——直接走 popular-preview。绝不能落到下面的 searchIllust：
-        // 那是拿自己的非会员 token 打会员专属 sort，必然 400。
-        val nana7miEnabled = remoteAppConfig.nana7miSearchEnabled
-        val selectedPopularPreview = sortType == SortType.POPULAR_PREVIEW
-        val usePopularPreview = selectedPopularPreview || (wantsPremiumOnlySort && !nana7miEnabled)
-        // 仅喜欢数筛选（date 排序）在借号被远程关掉时**不能**落 preview——那会把排序偷换成
-        // 热度预览；落到下面 else 的普通直连，排序保真、bookmark 靠客户端兜底。
-        val useBorrowedOfficial = nana7miEnabled && !selectedPopularPreview &&
-                (wantsPremiumOnlySort || wantsPremiumBookmarkFilter)
+        // 借号路由决策统一交给 pixiv-premium-session 的 PixivSearchRouting：
+        // 显式 popular_preview 永远不借号；真会员永远直发；非会员人气排序在远程关停时回退 preview，
+        // 仅喜欢数筛选（时间排序）在远程关停或借号失败时回退普通直连保真排序。
+        val routeDecision = PixivSearchRouting.decide(
+            isPremium = isPremium == true,
+            sortType = sortType,
+            bookmarkMin = bookmarkMin,
+            bookmarkMax = bookmarkMax,
+            borrowingEnabled = remoteAppConfig.nana7miSearchEnabled,
+        )
 
         // 投稿期间相对档当场算 today−N（每次 initApi 都重算,跨午夜窗口自动跟随今天）;
         // bucket 为空时回落到自定义起止日期
         val (effectiveStartDate, effectiveEndDate) = resolveDateRange()
-        val firstMaxAgeMs = Nana7miSearchCache.maxAgeMsFor(
+        val firstMaxAgeMs = SearchCacheProtocol.maxAgeMsFor(
             sortType,
             effectiveStartDate,
             effectiveEndDate,
@@ -159,27 +149,28 @@ class SearchIllustRepo @JvmOverloads constructor(
         // 见 [SearchTarget.toQueryValue] 注释。
         val effectiveSearchTarget = SearchTarget.toQueryValue(searchType)
         val requesterUid = SessionManager.loggedInUid
-        val telemetry = if (BuildConfig.IS_LITE) null else when {
-            usePopularPreview -> nana7miTelemetryService.beginFlow(
+        val telemetry = if (BuildConfig.IS_LITE) null else when (routeDecision) {
+            is SearchRouteDecision.PopularPreview -> nana7miTelemetryService.beginFlow(
                 requesterUid = requesterUid,
                 contentType = Nana7miSearchTelemetry.ContentType.ILLUST,
                 query = assembledKeyword,
                 initialRoute = Nana7miSearchTelemetry.Route.PREVIEW_DIRECT,
-                initialReason = if (selectedPopularPreview) "selected_preview" else "remote_disabled",
+                initialReason = routeDecision.reason.wire,
             )
-            useBorrowedOfficial -> nana7miTelemetryService.beginFlow(
+            is SearchRouteDecision.BorrowedOfficial -> nana7miTelemetryService.beginFlow(
                 requesterUid = requesterUid,
                 contentType = Nana7miSearchTelemetry.ContentType.ILLUST,
                 query = assembledKeyword,
                 initialRoute = Nana7miSearchTelemetry.Route.BORROWED_OFFICIAL,
             )
-            else -> null
+            SearchRouteDecision.PlainSearch -> null
         }
         nana7miTelemetry = telemetry
 
         val api = Client.appApi
+        val retryExecutor = nana7miSessionService.retryExecutor
 
-        suspend fun popularPreviewRequest(): ListIllust = retryNana7miNetworkCall(
+        suspend fun popularPreviewRequest(): ListIllust = retryExecutor.execute(
             stage = "popular_preview",
         ) {
             api.popularPreviewLegacy(
@@ -202,7 +193,7 @@ class SearchIllustRepo @JvmOverloads constructor(
             )
         }
 
-        suspend fun plainSearchRequest(): ListIllust = retryNana7miNetworkCall(
+        suspend fun plainSearchRequest(): ListIllust = retryExecutor.execute(
             stage = "plain_search",
         ) {
             api.searchIllust(
@@ -262,23 +253,22 @@ class SearchIllustRepo @JvmOverloads constructor(
             return plainSearchRequest()
         }
 
-        // 借号失败按诉求分流：热度类诉求回退热度预览（排序语义最近）；仅喜欢数筛选回退普通直连
-        suspend fun fallbackAfterBorrowFailure(reason: String): ListIllust =
-            if (wantsPremiumOnlySort) fallbackPreview(reason) else fallbackPlain(reason)
-
-        if (usePopularPreview) {
-            return telemetry.observeFirstOrRun {
-                telemetry.trackOrRun(Nana7miSearchTelemetry.Page.FIRST) { popularPreviewRequest() }
+        val borrowedRoute = when (routeDecision) {
+            is SearchRouteDecision.PopularPreview -> {
+                return telemetry.observeFirstOrRun {
+                    telemetry.trackOrRun(Nana7miSearchTelemetry.Page.FIRST) { popularPreviewRequest() }
+                }
             }
-        }
-        if (!useBorrowedOfficial) {
-            return telemetry.observeFirstOrRun { plainSearchRequest() }
+            SearchRouteDecision.PlainSearch -> {
+                return telemetry.observeFirstOrRun { plainSearchRequest() }
+            }
+            is SearchRouteDecision.BorrowedOfficial -> routeDecision
         }
 
         // 借号之前先问 pixshaft：同样的请求别人（或自己）刚搜过就直接拿那页，不派发、
         // 不 renew、不打 Pixiv。key 必须覆盖下面 searchIllustWithAuth 发出去的每一个参数。
-        val cacheKind = Nana7miSearchCache.Kind.ILLUST
-        val cacheKey = Nana7miSearchCache.firstPageKey(
+        val cacheKind = SearchCacheKind.ILLUST
+        val cacheKey = SearchCacheProtocol.firstPageKey(
             cacheKind,
             listOf(
                 "word" to assembledKeyword,
@@ -311,16 +301,17 @@ class SearchIllustRepo @JvmOverloads constructor(
         return currentNana7miSession.executeFirstPage {
             this.requesterUid = requesterUid
             idempotencyEnabled = remoteAppConfig.nana7miRequestIdEnabled
+            this.bypassCache = bypassCache
             serialStage = "illust_first"
             requestStage = "official_search"
             cache = SearchCachePageAdapter(
                 kind = cacheKind,
                 key = cacheKey,
-                page = Nana7miSearchCache.Page.FIRST,
                 maxAgeMs = firstMaxAgeMs,
                 type = ListIllust::class.java,
                 stage = "official_search",
                 includeSourceInBody = remoteAppConfig.nana7miSourceEnabled,
+                keyword = assembledKeyword.takeIf { bypassCache },
             )
             hooks = Nana7miTelemetryFlowHooks.firstPage(
                 telemetry = telemetry,
@@ -331,13 +322,19 @@ class SearchIllustRepo @JvmOverloads constructor(
                         sortType,
                     )
                 },
+                onBorrowedPageResult = onBorrowedResult,
             )
             describeSuccess { response ->
                 "illust_count=${response.illusts?.size ?: 0} " +
                         "has_next=${!response.next_url.isNullOrBlank()}"
             }
             postProcess { it.withViewerBookmarkState(bookmarkMirror) }
-            fallback { reason -> fallbackAfterBorrowFailure(reason.code) }
+            fallback { reason ->
+                when (borrowedRoute.fallbackTarget) {
+                    BorrowFallbackTarget.POPULAR_PREVIEW -> fallbackPreview(reason.code)
+                    BorrowFallbackTarget.PLAIN_SEARCH -> fallbackPlain(reason.code)
+                }
+            }
             request { account ->
                 api.searchIllustWithAuth(
                     account.authorizationHeader(),
@@ -377,7 +374,10 @@ class SearchIllustRepo @JvmOverloads constructor(
     }
 
     /** 翻页请求，游标取 [nextUrl]。 */
-    suspend fun initNextApi(): ListIllust {
+    suspend fun initNextApi(
+        bypassCache: Boolean = false,
+        onBorrowedResult: (fromCache: Boolean) -> Unit = {},
+    ): ListIllust {
         val session = nana7miSession
         val telemetry = nana7miTelemetry
         // nextUrl 与借用会话必须来自同一轮翻页。串行队列可能让真正发请求延后；若此时
@@ -388,11 +388,10 @@ class SearchIllustRepo @JvmOverloads constructor(
             is BorrowedSessionState.Active,
             is BorrowedSessionState.CachedCursor,
             -> {
-                val cacheKind = Nana7miSearchCache.Kind.ILLUST
+                val cacheKind = SearchCacheKind.ILLUST
                 SearchCachePageAdapter(
                     kind = cacheKind,
-                    key = Nana7miSearchCache.nextPageKey(cacheKind, nextPageUrl),
-                    page = Nana7miSearchCache.Page.NEXT,
+                    key = SearchCacheProtocol.nextPageKey(cacheKind, nextPageUrl),
                     maxAgeMs = cacheMaxAgeMs,
                     type = ListIllust::class.java,
                     stage = "official_search_next",
@@ -406,10 +405,15 @@ class SearchIllustRepo @JvmOverloads constructor(
         return session.executeNextPage {
             requesterUid = SessionManager.loggedInUid
             idempotencyEnabled = remoteAppConfig.nana7miRequestIdEnabled
+            this.bypassCache = bypassCache
             serialStage = "illust_next"
             requestStage = "official_search_next"
             cache = pageCache
-            hooks = Nana7miTelemetryFlowHooks.nextPage(telemetry)
+            hooks = Nana7miTelemetryFlowHooks.nextPage(
+                telemetry = telemetry,
+                onBorrowedPage = pageCache?.takeIf { bypassCache }?.let { it::onBorrowedPage },
+                onBorrowedPageResult = onBorrowedResult,
+            )
             describeSuccess { response ->
                 "illust_count=${response.illusts?.size ?: 0} " +
                         "has_next=${!response.next_url.isNullOrBlank()}"

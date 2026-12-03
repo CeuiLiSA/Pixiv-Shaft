@@ -36,6 +36,72 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <LinearLayout
+                    android:id="@+id/year_in_review_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="20dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginEnd="20dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:minHeight="76dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="12dp"
+                    android:stateListAnimator="@animator/button_press_scale">
+
+                    <FrameLayout
+                        android:id="@+id/year_in_review_icon_wrap"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:importantForAccessibility="noHideDescendants">
+
+                        <ImageView
+                            android:id="@+id/year_in_review_icon"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/baseline_auto_awesome_24" />
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/textMontserratBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/year_review_title"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="18sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:fontFamily="@font/montserrat_regular"
+                            android:text="@string/year_review_banner_subtitle"
+                            android:textColor="@color/v3_text_2"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/year_in_review_chevron"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_v3_chevron_24" />
+                </LinearLayout>
+
                 <!-- ============ 重点模块:漫画 / 小说 ============
                      这两个是独立内容大类,提到最上方做成主题色大卡,和下方「更多分类」的小 chip
                      明确分开(用户反馈:别和小入口混在一起)。卡底(seriesStripBg)/图标底(seriesIconBg)
@@ -73,7 +139,7 @@
                                 android:layout_gravity="center"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_baseline_palette_24"
-                                android:tint="@android:color/white" />
+                                app:tint="@android:color/white" />
                         </FrameLayout>
 
                         <LinearLayout
@@ -127,7 +193,7 @@
                                 android:layout_gravity="center"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_baseline_menu_book_24"
-                                android:tint="@android:color/white" />
+                                app:tint="@android:color/white" />
                         </FrameLayout>
 
                         <LinearLayout
@@ -167,6 +233,83 @@
                     android:id="@+id/fragment_pivision"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
+
+                <!-- ============ 我的标签精选(pixshaft-api 本地语料快照,Lite / 无标签时 GONE) ============ -->
+                <LinearLayout
+                    android:id="@+id/topicUpdatesSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="20dp"
+                        android:paddingTop="24dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/topicUpdatesTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:letterSpacing="0.01"
+                                android:maxLines="1"
+                                android:text="@string/corpus_topic_updates"
+                                android:textColor="@color/v3_text_1"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/topicUpdatesSubtitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="@color/v3_text_2"
+                                android:textSize="12sp"
+                                android:visibility="gone" />
+
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/topicUpdatesMore"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:minHeight="48dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="0dp"
+                            android:stateListAnimator="@animator/button_press_alpha"
+                            android:text="@string/string_167"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="13sp"
+                            app:drawableEndCompat="@drawable/ic_chevron_right_black_24dp"
+                            app:drawableTint="?attr/colorPrimary" />
+
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/topicUpdatesRail"
+                        android:layout_width="match_parent"
+                        android:layout_height="180dp"
+                        android:clipToPadding="false"
+                        android:overScrollMode="never"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="8dp" />
+
+                </LinearLayout>
 
                 <!-- ============ 热度标签 ============ -->
                 <LinearLayout

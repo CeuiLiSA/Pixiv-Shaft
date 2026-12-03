@@ -40,7 +40,7 @@ internal class SnapshotQuotaBanner(
      */
     fun applyTheme() {
         val context = fragment.context ?: return
-        val onBar = V3Palette.from(context).onPrimary
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
         binding.autoSnapshotQuotaBanner.background = null
         // 两者都用完整 onPrimary：降透明度会正好落进 TabLayout 未选中态（#eceff1）的观感，
         // 看起来像「没选中」。主次改用字重 / 字号区分，不用透明度。

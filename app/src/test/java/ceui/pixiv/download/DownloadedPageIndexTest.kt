@@ -2,14 +2,17 @@ package ceui.pixiv.download
 
 import android.app.Application
 import android.net.Uri
+import android.os.Environment
 import androidx.room.Room
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.download.FileCreator
+import ceui.lisa.utils.Params
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
+import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.testing.ReadablePageFiles
 import com.google.gson.Gson
 import kotlinx.coroutines.test.runTest
@@ -23,6 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 
 /**
  * 「这一页本地有没有」这份唯一规则的两段式，**两段都必须在**。
@@ -71,6 +75,37 @@ class DownloadedPageIndexTest {
         insertRow(fileName = FileCreator.customFileName(illust, 0), filePath = uri.toString(), page = -1)
 
         assertEquals(uri, DownloadedPageIndex.page(app, illust, 0))
+    }
+
+    @Test
+    fun `display finds a current download after only its completion record is deleted`() = runTest {
+        val page = 1
+        val destination = DownloadsRegistry.downloads.resolvePath(DownloadItems.illustPage(illust, page))
+        val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        val file = File(pictures, destination.joinTo())
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(1))
+        try {
+            val uri = Uri.fromFile(file)
+            insertRow(destination.filename, uri.toString(), page)
+            db.downloadDao().deleteDoneIllust(illust.id, Params.NOVEL_KEY)
+
+            assertNull(DownloadedPageIndex.page(app, illust, page))
+            assertNull(DownloadedPageIndex.pageForDisplay(app, illust, 0))
+            assertEquals(uri, DownloadedPageIndex.pageForDisplay(app, illust, page))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `a filename collision with a different work is ignored`() = runTest {
+        val uri = ReadablePageFiles.readable()
+        val fileName = FileCreator.customFileName(illust, 0)
+        insertRow(fileName, uri.toString(), page = -1, owner = illust.copy(id = 9191L))
+
+        assertNull(DownloadedPageIndex.page(app, illust, 0))
+        assertEquals(emptyMap<Int, Uri>(), DownloadedPageIndex.pages(app, illust, pageCount = 2))
     }
 
     @Test

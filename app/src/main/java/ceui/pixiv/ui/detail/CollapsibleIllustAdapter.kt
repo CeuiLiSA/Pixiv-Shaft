@@ -21,7 +21,7 @@ import ceui.pixiv.ui.upscale.IllustAiStore
 import ceui.pixiv.ui.upscale.PageAiState
 import ceui.pixiv.utils.ppppx
 import ceui.lisa.view.SeamlessCircularProgressIndicator
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 
 /**
  * 详情页大图基类适配器：负责大图单页的展示，以及局部挂载的 AI 工作进度遮罩与 AI 结果胶囊。
@@ -549,7 +549,7 @@ class CollapsibleIllustAdapter(
     }
 
     private fun coverToolbarClearance(): Int =
-        BarUtils.getStatusBarHeight() + COVER_CLEARANCE_BELOW_STATUS_DP.ppppx
+        SystemBars.statusBarHeight() + COVER_CLEARANCE_BELOW_STATUS_DP.ppppx
 
     companion object {
         /** How many pages to show before collapsing. */

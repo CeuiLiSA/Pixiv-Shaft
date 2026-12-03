@@ -4,6 +4,26 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
 import java.util.Locale
 
+/** 关注库检索范围（#1418）：综合 / 仅作品标签 / 画师名与个人简介。 */
+enum class FollowingSearchScope {
+    ALL,
+    TAG,
+    BIO,
+}
+
+/** 关注库画师作品属性多选 AND 筛选（#1418）：均基于本地镜像与被动缓存，零额外批量请求。 */
+enum class FollowingArtistAttribute(internal val columnPredicate: String) {
+    HAS_ILLUST("fp.hasIllust = 1"),
+    HAS_MANGA("fp.hasManga = 1"),
+    HAS_UGOIRA("fp.hasUgoira = 1"),
+    HAS_NOVEL("fp.hasNovel = 1"),
+    HAS_HAND_DRAWN("fp.hasHandDrawn = 1"),
+    HAS_AI("fp.hasAi = 1"),
+    HAS_SFW("fp.hasSfw = 1"),
+    HAS_R18("fp.hasR18 = 1"),
+    HAS_R18G("fp.hasR18G = 1"),
+}
+
 /**
  * 「花式筛选」的筛选条件。**纯数据、可 Parcelize 之外的一切都不掺**，界面把它当状态传，
  * [BookmarkMirrorQuery] 把它翻译成 SQL。
@@ -13,9 +33,15 @@ import java.util.Locale
  */
 data class BookmarkFilter(
     val shelfKey: String,
+    /** 额外联合查询的书架键（关注库「全部」模式用于合并公开+悄悄关注，默认空 = 单架查询）。 */
+    val extraShelfKeys: List<String> = emptyList(),
 
-    /** 自由文本，空格分词后逐词 AND 匹配 [BookmarkMirrorEntity.searchText]。 */
+    /** 自由文本，支持布尔组合检索（空格隐式 AND / `OR` / `-排除` / `NOT` / 括号 / 引号）。 */
     val keyword: String = "",
+    /** 关注库检索范围（综合 / 仅标签 / 仅画师名与简介）；非关注库忽略。 */
+    val followingSearchScope: FollowingSearchScope = FollowingSearchScope.ALL,
+    /** 关注库画师多维属性筛选（多选 AND：插画/漫画/动图/小说/手绘/AI/全年龄/R-18/R-18G）。 */
+    val followingAttributes: Set<FollowingArtistAttribute> = emptySet(),
 
     /** 必须命中的标签（**小写归一**后的 tagName）。 */
     val tagNames: List<String> = emptyList(),
@@ -49,6 +75,17 @@ data class BookmarkFilter(
     /** [BookmarkSort.RANDOM] 的种子：同一个种子翻页顺序稳定，换一个就重新洗牌。 */
     val randomSeed: Long = 1L,
 ) {
+    /** 参与本次查询的全部去重书架键（单架时长度恒为 1）。 */
+    val allShelfKeys: List<String>
+        get() = if (extraShelfKeys.isEmpty()) {
+            listOf(shelfKey)
+        } else {
+            (listOf(shelfKey) + extraShelfKeys).filter { it.isNotBlank() }.distinct()
+        }
+
+    val isMultiShelf: Boolean
+        get() = allShelfKeys.size > 1
+
     /** 除了书架本身，用户还额外加了条件吗（界面上「清空筛选」按钮的可用性）。 */
     val hasAnyCondition: Boolean
         get() = activeConditionCount > 0
@@ -60,6 +97,7 @@ data class BookmarkFilter(
     val activeConditionCount: Int
         get() = listOf(
             keyword.isNotBlank(),
+            followingAttributes.isNotEmpty(),
             tagNames.isNotEmpty(),
             excludedTagNames.isNotEmpty(),
             authorIds.isNotEmpty(),
@@ -116,14 +154,6 @@ enum class BookmarkSort(
     BOOKMARK_NEWEST("bookmarkSeq DESC", uniqueKey = true),
     /** 收藏时间：旧 → 新。#1323。 */
     BOOKMARK_OLDEST("bookmarkSeq ASC", uniqueKey = true),
-    /**
-     * 作品发布时间：新 → 旧 / 旧 → 新。
-     *
-     * 刻意**不**写成 `createDateMs = 0 ASC, createDateMs DESC` 去把「发布时间未知」的
-     * 作品钉在末尾：ORDER BY 里一出现表达式，`(shelfKey, createDateMs)` 索引就用不上了，
-     * 三万行每次都要建临时排序表。而 `createDateMs = 0` 只发生在被删/不可见、payload 几乎
-     * 全空的作品上（极少），代价是它们在「旧 → 新」里排最前面 —— 用这点小别扭换全程走索引。
-     */
     CREATED_NEWEST("createDateMs DESC"),
     CREATED_OLDEST("createDateMs ASC"),
     /** 人气（总收藏数）。 */
@@ -133,21 +163,11 @@ enum class BookmarkSort(
     VIEWS_DESC("totalView DESC"),
     /** 页数（找「长漫画」用）。 */
     PAGES_DESC("pageCount DESC"),
-    /**
-     * 宽高比（width/height）：最竖长 → 最横扁 / 最横扁 → 最竖长。
-     * 「画幅」那一档只分横/竖/方三档，找**最**细长的手机壁纸、**最**宽的桌面壁纸还是得按比值排。
-     * 比值未知（0，被删/不可见作品）的行会被 [requiresKnownRatio] 从结果里挡掉，
-     * 否则「最竖长」会先吐出一串失效作品。
-     */
     RATIO_TALLEST("aspectRatio ASC", requiresKnownRatio = true),
     RATIO_WIDEST("aspectRatio DESC", requiresKnownRatio = true),
     /** 字数（小说书架用）。 */
     LENGTH_DESC("textLength DESC"),
     LENGTH_ASC("textLength ASC"),
-    /**
-     * 标题字典序，找特定作品用。不加 `COLLATE NOCASE`：pixiv 标题以日文为主，
-     * 大小写折叠几乎没有意义，却会让 `(shelfKey, title)` 索引失效。
-     */
     TITLE_ASC("title ASC"),
     /** 随机漫游：种子在 SQL 里参与哈希，翻页稳定。 */
     RANDOM(""),
@@ -172,6 +192,8 @@ object BookmarkMirrorQuery {
 
     private const val ROWS = "bookmark_mirror_table"
     private const val TAGS = "bookmark_mirror_tag_table"
+    private const val ARTIST_PROFILES = "following_artist_profile_table"
+    private const val ARTIST_TAGS = "following_artist_tag_table"
 
     /** LIKE 的转义符。标题/标签里真出现 `%` `_` 的时候不该当通配符。 */
     private const val LIKE_ESCAPE = '\\'
@@ -210,16 +232,50 @@ object BookmarkMirrorQuery {
     /**
      * 当前筛选结果里的标签频次表。
      *
-     * 刻意把已选标签也算进筛选条件（而不是把它们从条件里摘掉）：这样列出来的就是
-     * 「和已选标签**共现**的标签」，正是继续下钻时想看的东西。
+     * 关注书架同时融合本地被动沉淀的全量画师标签表与镜像预览标签表（按 targetId + tagName 去重），
+     * 收藏书架保持原有单表索引路径不变。
      */
     fun tagFacets(filter: BookmarkFilter, limit: Int): SupportSQLiteQuery {
+        val parsedShelf = BookmarkShelf.parse(filter.shelfKey)
+        val isUserShelf = parsedShelf?.contentType == MirrorContentType.USER
+        val ownerUid = parsedShelf?.ownerUid ?: 0L
         val args = mutableListOf<Any?>()
-        args += filter.shelfKey
+        if (isUserShelf && ownerUid > 0L) {
+            val shelfKeys = filter.allShelfKeys
+            val shelfIn = shelfKeys.joinToString(",") { "?" }
+            args += ownerUid
+            args.addAll(shelfKeys)
+            val where = buildWhere(filter, args)
+            val sql = "SELECT u.tagName AS tagName, MAX(u.displayName) AS displayName, " +
+                "MAX(u.translatedName) AS translatedName, COUNT(DISTINCT u.targetId) AS hitCount " +
+                "FROM (" +
+                "SELECT artistId AS targetId, tagName, displayName, translatedName FROM $ARTIST_TAGS WHERE ownerUid = ? " +
+                "UNION " +
+                "SELECT targetId, tagName, displayName, translatedName FROM $TAGS WHERE shelfKey IN ($shelfIn)" +
+                ") u WHERE u.targetId IN (SELECT targetId FROM $ROWS WHERE $where) " +
+                "GROUP BY u.tagName ORDER BY hitCount DESC, u.tagName ASC LIMIT ?"
+            args += limit
+            return SimpleSQLiteQuery(sql, args.toTypedArray())
+        }
+
+        val shelfKeys = filter.allShelfKeys
+        if (shelfKeys.size == 1) {
+            args += shelfKeys.first()
+            val where = buildWhere(filter, args)
+            val sql = "SELECT t.tagName AS tagName, MAX(t.displayName) AS displayName, " +
+                "MAX(t.translatedName) AS translatedName, COUNT(*) AS hitCount " +
+                "FROM $TAGS t WHERE t.shelfKey = ? AND t.targetId IN " +
+                "(SELECT targetId FROM $ROWS WHERE $where) " +
+                "GROUP BY t.tagName ORDER BY hitCount DESC, t.tagName ASC LIMIT ?"
+            args += limit
+            return SimpleSQLiteQuery(sql, args.toTypedArray())
+        }
+        val shelfIn = shelfKeys.joinToString(",") { "?" }
+        args.addAll(shelfKeys)
         val where = buildWhere(filter, args)
         val sql = "SELECT t.tagName AS tagName, MAX(t.displayName) AS displayName, " +
-            "MAX(t.translatedName) AS translatedName, COUNT(*) AS hitCount " +
-            "FROM $TAGS t WHERE t.shelfKey = ? AND t.targetId IN " +
+            "MAX(t.translatedName) AS translatedName, COUNT(DISTINCT t.targetId) AS hitCount " +
+            "FROM $TAGS t WHERE t.shelfKey IN ($shelfIn) AND t.targetId IN " +
             "(SELECT targetId FROM $ROWS WHERE $where) " +
             "GROUP BY t.tagName ORDER BY hitCount DESC, t.tagName ASC LIMIT ?"
         args += limit
@@ -230,9 +286,6 @@ object BookmarkMirrorQuery {
         val args = mutableListOf<Any?>()
         val where = buildWhere(filter, args)
         val sql = "SELECT authorId AS authorId, MAX(authorName) AS authorName, COUNT(*) AS hitCount " +
-            // 排除空作者名：失效/被删作品的 payload 里 user.name 是空串，放进作者云会渲染成
-            // 一个光秃秃的数字 chip，点了也只是那几件失效作品（真机上 71 行）。
-            // 它们由「作品状态」那一档筛选覆盖，不该混进作者维度。
             "FROM $ROWS WHERE $where AND authorId > 0 AND authorName != '' " +
             "GROUP BY authorId ORDER BY hitCount DESC, authorName ASC LIMIT ?"
         args += limit
@@ -243,35 +296,40 @@ object BookmarkMirrorQuery {
 
     private fun orderClause(filter: BookmarkFilter): String {
         val primary = if (filter.sort.isRandom) {
-            // 确定性洗牌：种子由界面生成、是本地 Long，不是用户输入，可以安全内联
-            // （绑定参数放进 ORDER BY 表达式在部分 SQLite 版本上会被当成常量列序号）。
             "(targetId * 2654435761 + ${filter.randomSeed}) % 1000000007"
         } else {
             filter.sort.orderBy
         }
-        // 排序键本身已经唯一时不再补兜底键：多那一列会让 SQLite 为「ORDER BY 的最后一项」
-        // 起一棵临时 B 树，而它对唯一键毫无意义。键不唯一时兜底键是必须的：并列行的相对
-        // 次序 SQLite 不保证，而我们是 LIMIT/OFFSET 翻页的，次序一抖就会出现某条重复出现、
-        // 另一条永远看不到。
-        return if (filter.sort.uniqueKey) primary else "$primary, targetId DESC"
+        // 多书架联合查询时，各书架的 bookmarkSeq 独立编号，不再全局唯一，必须补 targetId 兜底键。
+        val isUnique = filter.sort.uniqueKey && !filter.isMultiShelf
+        return if (isUnique) primary else "$primary, targetId DESC"
     }
 
     /** 拼 WHERE，同时把绑定值按出现顺序追加进 [args]。 */
     private fun buildWhere(filter: BookmarkFilter, args: MutableList<Any?>): String {
         val clauses = mutableListOf<String>()
+        val shelfKeys = filter.allShelfKeys
+        if (shelfKeys.size == 1) {
+            clauses += "shelfKey = ?"
+            args += shelfKeys.first()
+        } else {
+            clauses += "shelfKey IN (${shelfKeys.joinToString(",") { "?" }})"
+            args.addAll(shelfKeys)
+        }
 
-        clauses += "shelfKey = ?"
-        args += filter.shelfKey
+        val parsedShelf = BookmarkShelf.parse(filter.shelfKey)
+        val isUserShelf = parsedShelf?.contentType == MirrorContentType.USER
+        val ownerUid = parsedShelf?.ownerUid ?: 0L
 
-        appendKeyword(filter, clauses, args)
-        appendTags(filter, clauses, args)
+        appendKeyword(filter, isUserShelf, ownerUid, shelfKeys, clauses, args)
+        appendFollowingAttributes(filter, isUserShelf, ownerUid, clauses, args)
+        appendTags(filter, isUserShelf, ownerUid, shelfKeys, clauses, args)
         appendInList(clauses, args, "authorId", filter.authorIds)
         appendInList(clauses, args, "workType", filter.workTypes)
         appendInList(clauses, args, "orientation", filter.orientations)
 
         when (filter.ai) {
             AiFilter.ANY -> Unit
-            // pixiv 的 ai_type：0=未知 1=否 2=是。只有 2 是明确的 AI 生成。
             AiFilter.ONLY_AI -> clauses += "aiType = 2"
             AiFilter.EXCLUDE_AI -> clauses += "aiType != 2"
         }
@@ -292,13 +350,11 @@ object BookmarkMirrorQuery {
         when (filter.validity) {
             ValidityFilter.ANY -> Unit
             ValidityFilter.VALID_ONLY -> clauses += "isVisible = 1"
-            // 「失效的收藏」单独看得见，才谈得上清理它们
             ValidityFilter.INVALID_ONLY -> clauses += "isVisible = 0"
         }
 
         appendRange(clauses, args, "totalBookmarks", filter.minBookmarks, filter.maxBookmarks)
         appendRange(clauses, args, "textLength", filter.minTextLength, filter.maxTextLength)
-        // 发布时间未知（0）的作品不该混进任何一个年份区间里
         if (filter.createdFromMs != null || filter.createdToMs != null) {
             clauses += "createDateMs > 0"
         }
@@ -311,56 +367,218 @@ object BookmarkMirrorQuery {
     }
 
     /**
-     * 关键词：按空白分词，**逐词 AND**。
-     *
-     * 分词而不是整串匹配，是因为用户脑子里的检索是「东方 + 灵梦」而不是一个连续子串；
-     * 而逐词 AND 而不是 OR，是因为多打一个词的意图永远是「再缩小一点」。
+     * 关键词检索：统一经 [BooleanQueryParser] 解析为布尔表达式（支持 AND / OR / -NOT / 括号 / 引号）。
+     * 语法不完整（如括号未闭合）时退回安全字面分词 AND，避免打字中途直接报错或 SQL 异常。
      */
-    private fun appendKeyword(filter: BookmarkFilter, clauses: MutableList<String>, args: MutableList<Any?>) {
-        val terms = filter.keyword.trim().lowercase(Locale.ROOT)
-            .split(WHITESPACE)
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(MAX_KEYWORD_TERMS)
-        terms.forEach { term ->
-            val asId = term.toLongOrNull()?.takeIf { it > 0L }
-            if (asId != null) {
-                // 纯数字：既可能是想找某一件作品（illust_id），也可能是想找某个画师的全部收藏
-                //（作者 uid）—— 用户脑子里就是「我把这串数字贴进来」，不该逼他先选类型。
-                // 同时保留文本匹配：标题/标签里本来就带数字的作品照样命中。
-                clauses += "(searchText LIKE ? ESCAPE '$LIKE_ESCAPE' OR targetId = ? OR authorId = ?)"
-                args += "%${escapeLike(term)}%"
-                args += asId
-                args += asId
-            } else {
-                clauses += "searchText LIKE ? ESCAPE '$LIKE_ESCAPE'"
-                args += "%${escapeLike(term)}%"
+    private fun appendKeyword(
+        filter: BookmarkFilter,
+        isUserShelf: Boolean,
+        ownerUid: Long,
+        shelfKeys: List<String>,
+        clauses: MutableList<String>,
+        args: MutableList<Any?>,
+    ) {
+        if (filter.keyword.isBlank()) return
+        val compileTerm: (String, MutableList<Any?>) -> String = if (isUserShelf) {
+            { term, outArgs -> compileFollowingTerm(term, filter.followingSearchScope, ownerUid, shelfKeys, outArgs) }
+        } else {
+            ::compileWorkTerm
+        }
+        when (val parsed = BooleanQueryParser.parse(filter.keyword)) {
+            BooleanQueryResult.Empty -> Unit
+            is BooleanQueryResult.Parsed -> {
+                clauses += parsed.expr.toSql(args, compileTerm)
+            }
+            is BooleanQueryResult.Invalid -> {
+                val fallbackTerms = filter.keyword.trim().lowercase(Locale.ROOT)
+                    .split(WHITESPACE)
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(MAX_KEYWORD_TERMS)
+                fallbackTerms.forEach { term ->
+                    clauses += compileTerm(term, args)
+                }
             }
         }
     }
 
-    private fun appendTags(filter: BookmarkFilter, clauses: MutableList<String>, args: MutableList<Any?>) {
+    private fun compileWorkTerm(term: String, args: MutableList<Any?>): String {
+        val asId = term.toLongOrNull()?.takeIf { it > 0L }
+        return if (asId != null) {
+            args += "%${escapeLike(term)}%"
+            args += asId
+            args += asId
+            "(searchText LIKE ? ESCAPE '$LIKE_ESCAPE' OR targetId = ? OR authorId = ?)"
+        } else {
+            args += "%${escapeLike(term)}%"
+            "searchText LIKE ? ESCAPE '$LIKE_ESCAPE'"
+        }
+    }
+
+    private fun compileFollowingTerm(
+        term: String,
+        scope: FollowingSearchScope,
+        ownerUid: Long,
+        shelfKeys: List<String>,
+        args: MutableList<Any?>,
+    ): String {
+        val like = "%${escapeLike(term)}%"
+        val asId = term.toLongOrNull()?.takeIf { it > 0L }
+        val shelfIn = shelfKeys.joinToString(",") { "?" }
+        return when (scope) {
+            FollowingSearchScope.TAG -> {
+                val parts = mutableListOf<String>()
+                if (ownerUid > 0L) {
+                    parts += "EXISTS (SELECT 1 FROM $ARTIST_TAGS ft WHERE ft.ownerUid = ? " +
+                        "AND ft.artistId = $ROWS.targetId AND ft.searchText LIKE ? ESCAPE '$LIKE_ESCAPE')"
+                    args += ownerUid
+                    args += like
+                }
+                parts += "EXISTS (SELECT 1 FROM $TAGS bt WHERE bt.shelfKey IN ($shelfIn) " +
+                    "AND bt.targetId = $ROWS.targetId AND (LOWER(bt.displayName) LIKE ? ESCAPE '$LIKE_ESCAPE' " +
+                    "OR LOWER(bt.translatedName) LIKE ? ESCAPE '$LIKE_ESCAPE'))"
+                args.addAll(shelfKeys)
+                args += like
+                args += like
+                "(${parts.joinToString(" OR ")})"
+            }
+            FollowingSearchScope.BIO -> {
+                val parts = mutableListOf<String>()
+                parts += "LOWER($ROWS.authorName) LIKE ? ESCAPE '$LIKE_ESCAPE'"
+                args += like
+                if (ownerUid > 0L) {
+                    parts += "EXISTS (SELECT 1 FROM $ARTIST_PROFILES fp WHERE fp.ownerUid = ? " +
+                        "AND fp.artistId = $ROWS.targetId AND fp.bioSearchText LIKE ? ESCAPE '$LIKE_ESCAPE')"
+                    args += ownerUid
+                    args += like
+                }
+                if (asId != null) {
+                    parts += "$ROWS.targetId = ?"
+                    args += asId
+                }
+                "(${parts.joinToString(" OR ")})"
+            }
+            FollowingSearchScope.ALL -> {
+                val parts = mutableListOf<String>()
+                parts += "$ROWS.searchText LIKE ? ESCAPE '$LIKE_ESCAPE'"
+                args += like
+                if (asId != null) {
+                    parts += "$ROWS.targetId = ?"
+                    args += asId
+                }
+                if (ownerUid > 0L) {
+                    parts += "EXISTS (SELECT 1 FROM $ARTIST_PROFILES fp WHERE fp.ownerUid = ? " +
+                        "AND fp.artistId = $ROWS.targetId AND fp.bioSearchText LIKE ? ESCAPE '$LIKE_ESCAPE')"
+                    args += ownerUid
+                    args += like
+                    parts += "EXISTS (SELECT 1 FROM $ARTIST_TAGS ft WHERE ft.ownerUid = ? " +
+                        "AND ft.artistId = $ROWS.targetId AND ft.searchText LIKE ? ESCAPE '$LIKE_ESCAPE')"
+                    args += ownerUid
+                    args += like
+                }
+                "(${parts.joinToString(" OR ")})"
+            }
+        }
+    }
+
+    private fun appendFollowingAttributes(
+        filter: BookmarkFilter,
+        isUserShelf: Boolean,
+        ownerUid: Long,
+        clauses: MutableList<String>,
+        args: MutableList<Any?>,
+    ) {
+        if (!isUserShelf || filter.followingAttributes.isEmpty() || ownerUid <= 0L) return
+        val predicates = FollowingArtistAttribute.entries
+            .filter { it in filter.followingAttributes }
+            .joinToString(" AND ") { it.columnPredicate }
+        clauses += "EXISTS (SELECT 1 FROM $ARTIST_PROFILES fp WHERE fp.ownerUid = ? " +
+            "AND fp.artistId = $ROWS.targetId AND $predicates)"
+        args += ownerUid
+    }
+
+    private fun appendTags(
+        filter: BookmarkFilter,
+        isUserShelf: Boolean,
+        ownerUid: Long,
+        shelfKeys: List<String>,
+        clauses: MutableList<String>,
+        args: MutableList<Any?>,
+    ) {
         val include = filter.tagNames.filter { it.isNotBlank() }.distinct()
         if (include.isNotEmpty()) {
             val placeholders = include.joinToString(",") { "?" }
-            if (filter.tagMatchAll) {
-                clauses += "targetId IN (SELECT targetId FROM $TAGS WHERE shelfKey = ? AND tagName IN ($placeholders) " +
-                    "GROUP BY targetId HAVING COUNT(DISTINCT tagName) = ?)"
-                args += filter.shelfKey
-                args.addAll(include)
-                args += include.size
+            if (isUserShelf && ownerUid > 0L) {
+                val shelfIn = shelfKeys.joinToString(",") { "?" }
+                val unionSubquery = "SELECT artistId AS targetId, tagName FROM $ARTIST_TAGS " +
+                    "WHERE ownerUid = ? AND tagName IN ($placeholders) " +
+                    "UNION " +
+                    "SELECT targetId, tagName FROM $TAGS WHERE shelfKey IN ($shelfIn) AND tagName IN ($placeholders)"
+                if (filter.tagMatchAll) {
+                    clauses += "targetId IN (SELECT targetId FROM ($unionSubquery) GROUP BY targetId HAVING COUNT(DISTINCT tagName) = ?)"
+                    args += ownerUid
+                    args.addAll(include)
+                    args.addAll(shelfKeys)
+                    args.addAll(include)
+                    args += include.size
+                } else {
+                    clauses += "targetId IN (SELECT targetId FROM ($unionSubquery))"
+                    args += ownerUid
+                    args.addAll(include)
+                    args.addAll(shelfKeys)
+                    args.addAll(include)
+                }
+            } else if (shelfKeys.size == 1) {
+                if (filter.tagMatchAll) {
+                    clauses += "targetId IN (SELECT targetId FROM $TAGS WHERE shelfKey = ? AND tagName IN ($placeholders) " +
+                        "GROUP BY targetId HAVING COUNT(DISTINCT tagName) = ?)"
+                    args += shelfKeys.first()
+                    args.addAll(include)
+                    args += include.size
+                } else {
+                    clauses += "targetId IN (SELECT targetId FROM $TAGS WHERE shelfKey = ? AND tagName IN ($placeholders))"
+                    args += shelfKeys.first()
+                    args.addAll(include)
+                }
             } else {
-                clauses += "targetId IN (SELECT targetId FROM $TAGS WHERE shelfKey = ? AND tagName IN ($placeholders))"
-                args += filter.shelfKey
-                args.addAll(include)
+                val shelfIn = shelfKeys.joinToString(",") { "?" }
+                if (filter.tagMatchAll) {
+                    clauses += "targetId IN (SELECT targetId FROM $TAGS WHERE shelfKey IN ($shelfIn) AND tagName IN ($placeholders) " +
+                        "GROUP BY targetId HAVING COUNT(DISTINCT tagName) = ?)"
+                    args.addAll(shelfKeys)
+                    args.addAll(include)
+                    args += include.size
+                } else {
+                    clauses += "targetId IN (SELECT targetId FROM $TAGS WHERE shelfKey IN ($shelfIn) AND tagName IN ($placeholders))"
+                    args.addAll(shelfKeys)
+                    args.addAll(include)
+                }
             }
         }
         val exclude = filter.excludedTagNames.filter { it.isNotBlank() }.distinct()
         if (exclude.isNotEmpty()) {
             val placeholders = exclude.joinToString(",") { "?" }
-            clauses += "targetId NOT IN (SELECT targetId FROM $TAGS WHERE shelfKey = ? AND tagName IN ($placeholders))"
-            args += filter.shelfKey
-            args.addAll(exclude)
+            if (isUserShelf && ownerUid > 0L) {
+                val shelfIn = shelfKeys.joinToString(",") { "?" }
+                clauses += "targetId NOT IN (" +
+                    "SELECT artistId FROM $ARTIST_TAGS WHERE ownerUid = ? AND tagName IN ($placeholders) " +
+                    "UNION " +
+                    "SELECT targetId FROM $TAGS WHERE shelfKey IN ($shelfIn) AND tagName IN ($placeholders)" +
+                    ")"
+                args += ownerUid
+                args.addAll(exclude)
+                args.addAll(shelfKeys)
+                args.addAll(exclude)
+            } else if (shelfKeys.size == 1) {
+                clauses += "targetId NOT IN (SELECT targetId FROM $TAGS WHERE shelfKey = ? AND tagName IN ($placeholders))"
+                args += shelfKeys.first()
+                args.addAll(exclude)
+            } else {
+                val shelfIn = shelfKeys.joinToString(",") { "?" }
+                clauses += "targetId NOT IN (SELECT targetId FROM $TAGS WHERE shelfKey IN ($shelfIn) AND tagName IN ($placeholders))"
+                args.addAll(shelfKeys)
+                args.addAll(exclude)
+            }
         }
     }
 
@@ -397,6 +615,6 @@ object BookmarkMirrorQuery {
 
     private val WHITESPACE = Regex("\\s+")
 
-    /** 关键词分词的上限：多到这个数已经不是检索而是误输入，再多只是白白拖慢 LIKE。 */
+    /** 退回分词模式时的词数上限。 */
     private const val MAX_KEYWORD_TERMS = 8
 }

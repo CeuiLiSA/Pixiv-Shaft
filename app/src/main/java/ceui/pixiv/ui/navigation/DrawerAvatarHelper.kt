@@ -23,7 +23,6 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.GlideUtil
 import ceui.loxia.User
 import ceui.pixiv.session.SessionManager
-import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
@@ -234,14 +233,15 @@ object DrawerAvatarHelper {
     }
 
     /**
-     * 推荐页实色顶栏（?attr/colorPrimary）上的头像描边色：取 [V3Palette.onPrimary]，
-     * 深色主题色（感知亮度 < 0.5）上 50% 不透明，盛夏黄这类浅色主题色上 40%，避免白边在浅底上发虚。
+     * 推荐页实色顶栏上的头像描边色：取当前顶栏前景色（[ToolbarThemeColors.foreground]），
+     * 深色顶栏上 50% 不透明，浅色/白色顶栏上 40%，避免白边在白顶栏上隐形。
      */
     @ColorInt
     private fun resolveToolbarBorderColor(context: Context): Int {
-        val palette = V3Palette.from(context)
-        val alpha = if (ColorUtils.calculateLuminance(palette.primary) < 0.5) 0x80 else 0x66
-        return ColorUtils.setAlphaComponent(palette.onPrimary, alpha)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(context)
+        val fg = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
+        val alpha = if (ceui.pixiv.ui.common.ToolbarThemeColors.isLightBackground(barBg)) 0x66 else 0x80
+        return ColorUtils.setAlphaComponent(fg, alpha)
     }
 
     /** 绑定 Toolbar navigationIcon（推荐页 FragmentLeft），并跟随账号变化刷新。 */

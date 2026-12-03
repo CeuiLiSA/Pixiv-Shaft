@@ -43,6 +43,9 @@ class AppCacheBackend(private val context: Context) : StorageBackend {
 
     override fun exists(relPath: RelativePath): Boolean = toFile(relPath).exists()
 
+    override fun findExistingUri(relPath: RelativePath): Uri? =
+        toFile(relPath).takeIf { it.isFile }?.let(Uri::fromFile)
+
     override fun delete(relPath: RelativePath): Boolean = toFile(relPath).delete()
 
     private fun toFile(relPath: RelativePath): File {

@@ -10,7 +10,7 @@
         android:id="@+id/top_rela"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:orientation="vertical">
 
         <ImageView
@@ -80,7 +80,7 @@
                 android:layout_centerVertical="true"
                 android:layout_marginEnd="@dimen/sixteen_dp"
                 android:text="@string/string_86"
-                android:textColor="@color/white">
+                android:textColor="?attr/shaftOnToolbar">
 
             </TextView>
 
@@ -210,6 +210,17 @@
 
                     </ceui.lisa.view.NestMax>
 
+                    <!-- V3 置顶标签精选入口卡（紧随置顶标签，点击直达多标签聚合精选；Lite / 无有效标签时隐藏） -->
+                    <include
+                        android:id="@+id/pinned_topic_updates_card"
+                        layout="@layout/cell_topic_updates_banner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/sixteen_dp"
+                        android:layout_marginTop="@dimen/eight_dp"
+                        android:layout_marginEnd="@dimen/sixteen_dp"
+                        android:visibility="gone" />
+
                 </LinearLayout>
 
                 <LinearLayout
@@ -264,6 +275,17 @@
                             android:layout_marginEnd="@dimen/four_dp" />
 
                     </ceui.lisa.view.NestMax>
+
+                    <!-- 无置顶标签时，在搜索历史下方提供「常搜标签精选」入口（与上方置顶卡互斥，避免重复） -->
+                    <include
+                        android:id="@+id/history_topic_updates_card"
+                        layout="@layout/cell_topic_updates_banner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/sixteen_dp"
+                        android:layout_marginTop="@dimen/eight_dp"
+                        android:layout_marginEnd="@dimen/sixteen_dp"
+                        android:visibility="gone" />
 
                 </LinearLayout>
 

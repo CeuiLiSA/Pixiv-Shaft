@@ -4,7 +4,7 @@ import ceui.pixiv.nana7mi.session.TransportFailureClassifier
 import java.net.SocketTimeoutException
 
 /**
- * Shared transport failure classification backed by `:nana7mi`'s pure-JVM
+ * Shared transport failure classification backed by `pixiv-premium-session`'s pure-JVM
  * [ceui.pixiv.nana7mi.session.TransportFailureKind] and [TransportFailureClassifier.DEFAULT]
  * so retry policy, Nana7mi telemetry, and GA4 analytics stay on one single source of truth.
  */

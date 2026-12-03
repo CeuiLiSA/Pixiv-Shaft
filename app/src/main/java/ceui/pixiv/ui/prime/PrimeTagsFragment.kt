@@ -11,6 +11,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellItemPrimeTagBinding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.lisa.utils.Common
 import ceui.lisa.view.LinearItemDecoration
 import ceui.pixiv.api.model.Illust
 import ceui.loxia.ImageUrls
@@ -26,7 +27,7 @@ import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.Utils
+import ceui.pixiv.witstudio.dialog.WitDialog
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,7 +47,7 @@ class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     override val feedViewModel by feedViewModels<String> {
         FeedSource { _ ->
             val items = withContext(Dispatchers.IO) {
-                val json = Utils.getApp().assets.open(INDEX_FILE).bufferedReader().use { it.readText() }
+                val json = Shaft.getContext().assets.open(INDEX_FILE).bufferedReader().use { it.readText() }
                 val type = object : TypeToken<List<PrimeTagIndexItem>>() {}.type
                 val indexItems: List<PrimeTagIndexItem> = Shaft.sGson.fromJson(json, type)
                 indexItems.map { PrimeTagItemHolder(it) }
@@ -78,6 +79,10 @@ class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         inflate = CellItemPrimeTagBinding::inflate,
         create = { cell ->
             cell.binding.root.setOnClickListener { onClickPrimeTag(cell.item.indexItem) }
+            cell.binding.root.setOnLongClickListener {
+                showPrimeTagQuickMenu(cell.item.indexItem)
+                true
+            }
         },
     ) { cell ->
         val b = cell.binding
@@ -95,9 +100,42 @@ class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         val key = indexItem.tagKey ?: return
         val intent = Intent(requireContext(), TemplateActivity::class.java)
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PRIME_TAG_DETAIL.key)
-        intent.putExtra("name", indexItem.tag.translated_name)
+        intent.putExtra("name", indexItem.tag.translated_name ?: indexItem.tag.name)
         intent.putExtra("key", key)
+        intent.putExtra(PrimeTagDetailFragment.ARG_ORIG_TAG, indexItem.tag.name)
         startActivity(intent)
+    }
+
+    private fun showPrimeTagQuickMenu(indexItem: PrimeTagIndexItem) {
+        val ctx = context ?: return
+        val origName = indexItem.tag.name?.takeIf { it.isNotBlank() } ?: return
+        val title = indexItem.tag.translated_name?.takeIf { it.isNotBlank() && it != origName }
+            ?.let { "$origName  $it" } ?: origName
+        val topicTag = CorpusTopicSupport.normalizeSingleTopicTag(origName)
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        if (CorpusTopicSupport.isAvailable() && topicTag != null) {
+            labels += ctx.getString(R.string.corpus_topic_authors)
+            actions += { CorpusTopicNavigation.openAuthors(ctx, topicTag) }
+            labels += ctx.getString(R.string.corpus_topic_updates)
+            actions += {
+                CorpusTopicNavigation.openUpdates(
+                    ctx,
+                    listOf(topicTag),
+                    ctx.getString(R.string.corpus_topic_updates),
+                    "#$topicTag",
+                )
+            }
+        }
+        labels += ctx.getString(R.string.v3_tag_menu_copy_original)
+        actions += { Common.copy(ctx, origName) }
+        WitDialog.MenuDialogBuilder(ctx)
+            .setTitle(title)
+            .addItems(labels.toTypedArray()) { dialog, which ->
+                dialog.dismiss()
+                actions[which].invoke()
+            }
+            .show()
     }
 
     companion object {

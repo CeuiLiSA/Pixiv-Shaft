@@ -28,7 +28,6 @@ import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.MirrorRestrict
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.hjq.toast.Toaster
 import kotlinx.coroutines.CompletableDeferred
@@ -74,7 +73,6 @@ class FollowingExportSheetTest {
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Toaster.init(app)
         Shaft.sSettings = Settings()
         Shaft.sGson = Gson()

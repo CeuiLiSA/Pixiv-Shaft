@@ -6,7 +6,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import ceui.lisa.R
 import ceui.pixiv.witstudio.theme.V3Palette
-import de.hdodenhof.circleimageview.CircleImageView
+import com.google.android.material.imageview.ShapeableImageView
 
 /**
  * V3 评论卡片的主题强调色收口:强调色一律取自 [V3Palette.from]（跟随主题 colorPrimary + 日夜自适应）。
@@ -21,7 +21,7 @@ import de.hdodenhof.circleimageview.CircleImageView
 internal fun applyV3CommentAccents(
     context: Context,
     isAuthor: Boolean,
-    avatar: CircleImageView,
+    avatar: ShapeableImageView,
     badge: TextView,
     reply: TextView,
     showReply: TextView? = null,
@@ -32,6 +32,7 @@ internal fun applyV3CommentAccents(
     showReply?.setTextColor(accent)
     badge.backgroundTintList = ColorStateList.valueOf(palette.alpha15)
     badge.setTextColor(accent)
-    avatar.borderColor = if (isAuthor) accent
-        else ContextCompat.getColor(context, R.color.v3_border_2)
+    avatar.strokeColor = ColorStateList.valueOf(
+        if (isAuthor) accent else ContextCompat.getColor(context, R.color.v3_border_2),
+    )
 }

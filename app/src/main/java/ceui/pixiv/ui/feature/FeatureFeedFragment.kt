@@ -1,7 +1,6 @@
 package ceui.pixiv.ui.feature
 
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import android.view.View
@@ -30,6 +29,7 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.common.PreviewImageTransitionFactory
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.pinHostGlide
@@ -37,6 +37,7 @@ import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.google.gson.reflect.TypeToken
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -81,6 +82,9 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
      * 都递归遍历 fragment 树找承载 fragment。
      */
     private val featureGlide: RequestManager by lazy { Glide.with(this) }
+    private val previewTransition by lazy(LazyThreadSafetyMode.NONE) {
+        DrawableTransitionOptions().transition(PreviewImageTransitionFactory(requireContext()))
+    }
 
     /** 卡片「yyyy年MM月dd日 HH:mm 添加」的日期格式化器（对齐 legacy FeatureAdapter，只在主线程绑卡用）。 */
     private val dateFormat by lazy {
@@ -93,8 +97,9 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         setUpToolbar(binding, feedBinding.feedListView)
         binding.toolbarTitle.text = getString(R.string.string_249)
         binding.toolbar.inflateMenu(R.menu.feature_list)
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
         binding.toolbar.menu.findItem(R.id.action_more)?.let { item ->
-            item.icon = item.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+            item.icon = item.icon?.mutate()?.also { it.setTint(onBar) }
         }
         binding.toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_more) {
@@ -108,10 +113,10 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     }
 
     private fun showFeatureMoreMenu(anchor: View) {
-        val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(getString(R.string.delete_all), R.drawable.ic_delete_black_24dp, destructive = true) {
                 confirmDeleteAll()
@@ -169,7 +174,10 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                 if (url == null) {
                     featureGlide.clear(iv)
                 } else {
-                    featureGlide.load(url).placeholder(R.color.v3_surface_2).into(iv)
+                    featureGlide.load(url)
+                        .placeholder(R.color.v3_surface_2)
+                        .transition(previewTransition)
+                        .into(iv)
                 }
             }
     }

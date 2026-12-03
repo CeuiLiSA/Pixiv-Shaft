@@ -12,9 +12,10 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
+import ceui.pixiv.events.BookmarkFilterChanged
+import ceui.pixiv.events.appEventBusOrNull
 import kotlinx.coroutines.CancellationException
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
@@ -36,7 +37,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,7 +98,7 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
         super.onViewCreated(view, savedInstanceState)
 
         binding.toolbar.apply {
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { activity?.finish() }
         }
         binding.toolbarTitle.text = getString(R.string.string_244)
@@ -157,13 +158,13 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
         create = { cell ->
             cell.binding.root.setOnClickListener {
                 val tag = cell.item.tag
-                val intent = Intent(
-                    if (type == 1) Params.FILTER_NOVEL else Params.FILTER_ILLUST,
-                ).apply {
-                    putExtra(Params.CONTENT, tag.name)
-                    putExtra(Params.STAR_TYPE, starType)
+                val star = starType.orEmpty()
+                val event = if (type == 1) {
+                    BookmarkFilterChanged.Novel(tag.name, star)
+                } else {
+                    BookmarkFilterChanged.Illust(tag.name, star)
                 }
-                LocalBroadcastManager.getInstance(requireContext()).sendBroadcast(intent)
+                requireContext().appEventBusOrNull()?.publishBookmarkFilter(event)
                 activity?.finish()
             }
         },

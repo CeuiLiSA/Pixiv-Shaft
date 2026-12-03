@@ -1,5 +1,6 @@
 package ceui.pixiv.download
 
+import android.net.Uri
 import ceui.pixiv.download.backend.StorageBackend
 import ceui.pixiv.download.config.DownloadConfig
 import ceui.pixiv.download.config.OverwritePolicy
@@ -7,6 +8,7 @@ import ceui.pixiv.download.config.ResolvedBucket
 import ceui.pixiv.download.config.StorageChoice
 import ceui.pixiv.download.model.Bucket
 import ceui.pixiv.download.model.DownloadItem
+import ceui.pixiv.download.model.ItemMeta
 import ceui.pixiv.download.model.RelativePath
 import ceui.pixiv.download.sanitize.FsSanitizer
 import ceui.pixiv.download.template.DefaultTemplates
@@ -100,6 +102,36 @@ class Downloads(
     fun existsAt(item: DownloadItem): Boolean {
         val resolved: ResolvedBucket = resolveBucket(item.bucket)
         return backendFactory(resolved.storage).exists(resolvePath(item))
+    }
+
+    /**
+     * Resolve the current download destination for an illustration page with no record.
+     * The sanitized path must encode the work ID and distinguish this page from its siblings.
+     * Runs on a worker thread and makes no changes to the destination.
+     */
+    internal fun findUnrecordedIllustPage(item: DownloadItem): Uri? {
+        val meta = item.meta
+        val page = meta.page ?: return null
+        if (item.bucket != Bucket.Illust || meta.id <= 0 || page !in 0 until meta.totalPages) return null
+        val config = configProvider()
+        val resolved = config.resolve(item.bucket)
+        fun render(pageMeta: ItemMeta): RelativePath = FsSanitizer.clean(
+            SafeTemplateRender.render(resolved.template, item.bucket, pageMeta, item.ext, config.pageNumbering),
+        )
+
+        val path = render(meta)
+        // The rendered ID must survive truncation as a complete run of digits.
+        // Vary the last digit to distinguish the ID variable from coincidental digits in the title.
+        val otherId = if (meta.id % 10 == 0L) meta.id + 1 else meta.id - 1
+        val otherPath = render(meta.copy(id = otherId)).joinTo()
+        val idToken = Regex("(?<![0-9])${meta.id}(?![0-9])")
+        val hasWorkId = idToken.findAll(path.joinTo()).any { match ->
+            otherPath.regionMatches(match.range.first, otherId.toString(), 0, match.value.length)
+        }
+        if (!hasWorkId) return null
+        if ((0 until meta.totalPages).any { it != page && path == render(meta.copy(page = it)) }) return null
+
+        return backendFactory(resolved.storage).findExistingUri(path)
     }
 
     /**

@@ -15,7 +15,6 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentArtworkV3Binding
 import ceui.lisa.fragments.FragmentIllust
 import ceui.lisa.utils.Settings
-import com.blankj.utilcode.util.Utils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,7 +60,6 @@ class PageProgressPillTextTest {
     @Before
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         host = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()

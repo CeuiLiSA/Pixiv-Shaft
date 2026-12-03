@@ -19,13 +19,13 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:elevation="@dimen/six_dp"
-        android:theme="@style/AppTheme.AppBarOverlay"
+        android:theme="?attr/shaftAppBarOverlay"
         app:popupTheme="@style/AppTheme.PopupOverlay"
         app:title=" "
-        app:titleTextColor="@android:color/white"
-        app:navigationIcon="@drawable/ic_arrow_back_white_shadow">
+        app:titleTextColor="?attr/shaftOnToolbar"
+        app:navigationIcon="@drawable/ic_toolbar_back_24">
 
         <TextView
             android:id="@+id/toolbar_title"
@@ -33,7 +33,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="@string/email_backup_title"
-            android:textColor="@color/white"
+            android:textColor="?attr/shaftOnToolbar"
             android:textSize="18sp" />
     </androidx.appcompat.widget.Toolbar>
 

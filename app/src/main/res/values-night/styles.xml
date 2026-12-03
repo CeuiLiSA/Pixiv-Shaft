@@ -18,4 +18,10 @@
         <item name="postSplashScreenTheme">@style/AppTheme</item>
     </style>
 
+    <style name="AppTheme.AppBarOverlay.White" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
+        <item name="colorControlNormal">@color/white_theme_on_toolbar</item>
+        <item name="android:textColorPrimary">@color/white_theme_on_toolbar</item>
+        <item name="actionOverflowButtonStyle">@style/AppTheme.OverflowButtonStyle.Themed</item>
+    </style>
+
 </resources>

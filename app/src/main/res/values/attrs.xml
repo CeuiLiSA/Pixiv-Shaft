@@ -1,15 +1,5 @@
 <resources>
 
-    <!-- Declare custom theme attributes that allow changing which styles are
-         used for button bars depending on the API level.
-         ?android:attr/buttonBarStyle is new as of API 11 so this is
-         necessary to support previous API levels. -->
-    <declare-styleable name="ButtonBarContainerTheme">
-        <attr name="metaButtonBarStyle" format="reference" />
-        <attr name="metaButtonBarButtonStyle" format="reference" />
-    </declare-styleable>
-
-
     <declare-styleable name="GradientTextView">
         <attr name="gtv_startColor" format="color" />
         <attr name="gtv_endColor" format="color" />
@@ -44,5 +34,21 @@
             <enum name="glass_pill" value="1" />
         </attr>
     </declare-styleable>
+
+    <!--
+      顶栏（Toolbar / AppBar / 顶栏 TabLayout / 状态栏）语义色，与 ?attr/colorPrimary（按钮、开关、
+      链接、V3Palette 强调色）解耦。十档彩色预设走默认值（= ?attr/colorPrimary + 白字），行为完全不变；
+      内置白色主题（AppTheme.Index10「初雪白」）与浅色自定义色得以拥有纯白顶栏 + 深墨前景，同时正文与控件
+      仍保持高对比度可读（issue #1413）。
+    -->
+    <attr name="shaftToolbarBackground" format="color" />
+    <attr name="shaftOnToolbar" format="color" />
+    <attr name="shaftOnToolbarMuted" format="color" />
+    <attr name="shaftAppBarOverlay" format="reference" />
+    <attr name="shaftToolbarSegmentTrack" format="color" />
+    <attr name="shaftToolbarSegmentPillStroke" format="color" />
+    <attr name="shaftToolbarSegmentUnselectedText" format="color" />
+    <attr name="shaftToolbarSearchBg" format="color" />
+    <attr name="shaftToolbarSearchStroke" format="color" />
 
 </resources>

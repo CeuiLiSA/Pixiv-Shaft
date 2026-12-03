@@ -43,7 +43,6 @@ import ceui.pixiv.widgets.V3TagFlowView
 import ceui.pixiv.utils.pinnedTagTranslation
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
-import com.blankj.utilcode.util.Utils
 import java.lang.reflect.Proxy
 import java.util.Locale
 import org.junit.After
@@ -74,7 +73,6 @@ class AuthorTagMenuTest {
     @Before
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)

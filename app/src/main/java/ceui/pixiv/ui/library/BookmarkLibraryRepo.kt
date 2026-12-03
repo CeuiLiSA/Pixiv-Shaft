@@ -14,6 +14,10 @@ import ceui.pixiv.db.mirror.BookmarkMirrorQuery
 import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkTagFacet
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
+import ceui.pixiv.db.mirror.FollowingArtistProfileDao
+import ceui.pixiv.db.mirror.FollowingArtistProfileEntity
+import ceui.pixiv.db.mirror.FollowingArtistTagEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -36,6 +40,9 @@ object BookmarkLibraryRepo {
     private val dao: BookmarkMirrorDao
         get() = AppDatabase.getAppDatabase(Shaft.getContext()).bookmarkMirrorDao()
 
+    private val followingProfileDao: FollowingArtistProfileDao
+        get() = AppDatabase.getAppDatabase(Shaft.getContext()).followingArtistProfileDao()
+
     /** 导出期间固定同一份镜像；跨页插入、删除或重排不能改变后续 OFFSET 的含义。 */
     internal suspend fun <T> withReadSnapshot(
         filter: BookmarkFilter,
@@ -54,7 +61,7 @@ object BookmarkLibraryRepo {
     suspend fun page(filter: BookmarkFilter, limit: Int, offset: Int, afterSeq: Long? = null): List<BookmarkMirrorEntity> =
         withContext(Dispatchers.IO) {
             val startedAt = System.nanoTime()
-            val rows = if (afterSeq != null) {
+            val rows = if (afterSeq != null && !filter.isMultiShelf) {
                 check(filter.sort == ceui.pixiv.db.mirror.BookmarkSort.BOOKMARK_NEWEST && !filter.hasAnyCondition)
                 dao.rowsAfter(filter.shelfKey, afterSeq, limit)
             } else {
@@ -90,8 +97,37 @@ object BookmarkLibraryRepo {
         dao.yearFacets(shelfKey)
     }
 
+    suspend fun yearFacets(shelfKeys: List<String>): List<BookmarkYearFacet> = withContext(Dispatchers.IO) {
+        if (shelfKeys.size == 1) dao.yearFacets(shelfKeys.first()) else dao.yearFacetsForShelves(shelfKeys)
+    }
+
     suspend fun shelfStats(shelfKey: String): BookmarkShelfStats =
         withContext(Dispatchers.IO) { dao.shelfStats(shelfKey) }
+
+    suspend fun shelfStats(shelfKeys: List<String>): BookmarkShelfStats = withContext(Dispatchers.IO) {
+        if (shelfKeys.size == 1) dao.shelfStats(shelfKeys.first()) else dao.shelfStatsForShelves(shelfKeys)
+    }
+
+    suspend fun followingProfilesByIds(
+        ownerUid: Long,
+        artistIds: List<Long>,
+    ): Map<Long, FollowingArtistProfileEntity> = withContext(Dispatchers.IO) {
+        if (ownerUid <= 0L || artistIds.isEmpty()) return@withContext emptyMap()
+        followingProfileDao.findProfilesByIds(ownerUid, artistIds).associateBy { it.artistId }
+    }
+
+    suspend fun followingTagsForArtists(
+        ownerUid: Long,
+        artistIds: List<Long>,
+    ): Map<Long, List<FollowingArtistTagEntity>> = withContext(Dispatchers.IO) {
+        if (ownerUid <= 0L || artistIds.isEmpty()) return@withContext emptyMap()
+        followingProfileDao.findTagsForArtists(ownerUid, artistIds).groupBy { it.artistId }
+    }
+
+    suspend fun followingCacheCoverage(ownerUid: Long): FollowingArtistCacheCoverage? =
+        withContext(Dispatchers.IO) {
+            if (ownerUid <= 0L) null else followingProfileDao.readCoverage(ownerUid)
+        }
 
     /**
      * 行 → [Illust]。

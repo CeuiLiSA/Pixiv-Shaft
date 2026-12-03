@@ -1,7 +1,6 @@
 package ceui.lisa.fragments;
 
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
@@ -262,7 +261,7 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
         MenuItem moreItem = baseBind.toolbar.getMenu().findItem(R.id.action_more);
         if (moreItem != null && moreItem.getIcon() != null) {
             Drawable icon = moreItem.getIcon().mutate();
-            icon.setTint(Color.WHITE);
+            icon.setTint(ceui.pixiv.ui.common.ToolbarThemeColors.foreground(mContext));
             moreItem.setIcon(icon);
         }
     }

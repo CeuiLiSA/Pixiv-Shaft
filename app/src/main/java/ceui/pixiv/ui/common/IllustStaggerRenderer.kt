@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
@@ -27,6 +28,9 @@ import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.ui.debug.DebugInvalidWorks
 import ceui.pixiv.ui.recommend.formatTrendingScore
 import ceui.pixiv.widget.IllustBadgeRowView
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.utils.playLikePressHaptic
 import ceui.pixiv.utils.playUnlikeHaptic
 import ceui.pixiv.utils.setOnClick
@@ -78,6 +82,11 @@ internal val PAYLOAD_ILLUST_SPOILER_CHANGED = Any()
  * 同样不来自 DiffUtil，由 [IllustFeedFragment.onResume] 比对 [IllustFeedFragment.boundHideLikeButton] 后发出。
  */
 internal val PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED = Any()
+
+/**
+ * 「标记已关注画师作品」开关或关注状态变了的局部重绑标记：只重绘角标与主题色边框，不碰图和爱心。
+ */
+internal val PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED = Any()
 
 /**
  * Glide 请求去重 key（存在 ImageView 的 tag 上）。带 [blurred]：屏蔽态切换时 URL 和尺寸都没变，
@@ -203,18 +212,21 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             // 所以逐个认领而不是二选一；混进不认识的就整体退回全量绑定
             val known = payloads.all {
                 it === PAYLOAD_ILLUST_LIKE_CHANGED || it === PAYLOAD_ILLUST_SPOILER_CHANGED ||
-                        it === PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED
+                    it === PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED ||
+                    it === PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED
             }
             if (known) {
                 if (payloads.any { it === PAYLOAD_ILLUST_LIKE_CHANGED }) {
                     renderLikeState(cell.binding.likeButton, cell.item.illust.is_bookmarked == true)
                 }
-                if (payloads.any { it === PAYLOAD_ILLUST_SPOILER_CHANGED }) {
+                val hasSpoilerPayload = payloads.any { it === PAYLOAD_ILLUST_SPOILER_CHANGED }
+                val hasFollowMarkerPayload = payloads.any { it === PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED }
+                if (hasSpoilerPayload) {
                     val bean = cell.item.illust
                     // 一律用 illust.id（Long）当名单 key：legacy bean.id 是 int，
                     // 两边混着用早晚会在同一份名单里对不上号
                     val spoilered = IllustMuteStore.isMuted(cell.item.illust.id) ||
-                            IllustNovelFilter.shouldBlurAi(cell.item.illust)
+                        IllustNovelFilter.shouldBlurAi(cell.item.illust)
                     loadIllustImage(cell.binding, bean, spoilered)
                     // 这条路径是用户刚点下「屏蔽 / 取消屏蔽」的那一下：粒子淡进淡出，
                     // 跟 Glide 换图的 crossfade 同步，不要硬切
@@ -224,14 +236,32 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                         animate = true,
                     )
                     // 叠在图上的操作层跟着屏蔽态走。和全量绑定共用同一分支，两边永远一致
-                    applyIllustSpoilerMask(cell.binding, spoilered, SnapshotIndex.entryFor(bean.id) != null)
+                    applyIllustSpoilerMask(
+                        cell.binding,
+                        spoilered,
+                        SnapshotIndex.entryFor(bean.id) != null,
+                        followedMarked = isFollowedAuthorMarked(cell.item),
+                    )
                 } else if (payloads.any { it === PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED }) {
                     applyIllustSpoilerMask(
                         cell.binding,
                         IllustMuteStore.isMuted(cell.item.illust.id) ||
-                                IllustNovelFilter.shouldBlurAi(cell.item.illust),
+                            IllustNovelFilter.shouldBlurAi(cell.item.illust),
                         SnapshotIndex.entryFor(cell.item.illust.id) != null,
+                        followedMarked = isFollowedAuthorMarked(cell.item),
                     )
+                }
+                if (hasFollowMarkerPayload) {
+                    val bean = cell.item.illust
+                    val spoilered = IllustMuteStore.isMuted(bean.id) ||
+                        IllustNovelFilter.shouldBlurAi(bean)
+                    val followedMarked = isFollowedAuthorMarked(cell.item)
+                    boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
+                    val aiWork = IllustNovelFilter.isAiWork(bean)
+                    cell.binding.badgeRow.setBadges(
+                        buildBadges(bean, cell.binding.root.resources, aiWork, followedMarked),
+                    )
+                    applyFollowedCardBorder(cell.binding, show = followedMarked && !spoilered)
                 }
                 true
             } else {
@@ -274,13 +304,22 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
         loadIllustImage(cell.binding, display, spoilered)
 
         // 角标行整行交给自绘 View（原本是 7 个 TextView，每张卡无条件建一遍）。
-        // 顺序与原布局一致：站长推荐 -> R-18 -> 页数 -> W -> GIF -> AI -> NEW。
-        cell.binding.badgeRow.setBadges(buildBadges(display, cell.binding.root.resources, aiWork))
+        // 顺序与原布局一致：站长推荐 -> 已关注 -> R-18 -> 页数 -> W -> GIF -> AI -> NEW。
+        boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
+        val followedMarked = !fakeInvalid && isFollowedAuthorMarked(cell.item)
+        cell.binding.badgeRow.setBadges(
+            buildBadges(display, cell.binding.root.resources, aiWork, followedMarked),
+        )
         // 全量绑定可能是复用的卡换了条目：上一条残留的爆发动画/缩放必须清干净
         resetLikeAnim(cell.binding)
         renderLikeState(cell.binding.likeButton, cell.item.illust.is_bookmarked == true)
-        // 放在最后：这一步会按屏蔽态覆盖上面那批角标行 / 爱心 / 快照标记的可见性
-        applyIllustSpoilerMask(cell.binding, spoilered, SnapshotIndex.entryFor(bean.id) != null)
+        // 放在最后：这一步会按屏蔽态覆盖上面那批角标行 / 爱心 / 快照标记 / 关注边框的可见性
+        applyIllustSpoilerMask(
+            cell.binding,
+            spoilered,
+            SnapshotIndex.entryFor(bean.id) != null,
+            followedMarked = followedMarked,
+        )
     }
 
 /**
@@ -302,6 +341,7 @@ private fun IllustFeedFragment.applyIllustSpoilerMask(
     binding: RecyIllustStaggerBinding,
     masked: Boolean,
     hasSnapshot: Boolean,
+    followedMarked: Boolean = false,
 ) {
     val hide = hideLikeButton
     boundHideLikeButton = hide
@@ -311,8 +351,35 @@ private fun IllustFeedFragment.applyIllustSpoilerMask(
     // 但它**不跟 hideLikeButton 走**：有快照这件事和「要不要显示收藏按钮」无关，那时它自己顶到
     // 行尾、正好落在爱心原来的位置上（见 recy_illust_stagger 里操作行那段注释）。
     binding.snapshotButton.isVisible = !masked && hasSnapshot
+    applyFollowedCardBorder(binding, show = !masked && followedMarked)
     if (masked) {
         resetLikeAnim(binding)
+    }
+}
+
+/**
+ * 已关注画师作品外框（#1417）：在 `card_content` 的 foreground 上绘制 2dp 主题色圆角描边
+ * （与外层 CardView 8dp 圆角贴合），零额外 View，且不干扰 CardView 的点击涟漪。
+ * Drawable 缓存在 view tag 上，ViewHolder 复用时零分配。
+ */
+private fun applyFollowedCardBorder(binding: RecyIllustStaggerBinding, show: Boolean) {
+    val container = binding.cardContent
+    if (!show) {
+        if (container.foreground != null) {
+            container.foreground = null
+        }
+        return
+    }
+    val cached = container.getTag(R.id.tag_followed_border_drawable) as? GradientDrawable
+    val stroke = cached ?: GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = container.context.dpF(8f)
+        setColor(Color.TRANSPARENT)
+        setStroke(container.context.dp(2), V3Palette.from(container.context).primary)
+        container.setTag(R.id.tag_followed_border_drawable, this)
+    }
+    if (container.foreground !== stroke) {
+        container.foreground = stroke
     }
 }
 
@@ -495,11 +562,15 @@ private fun buildBadges(
     bean: Illust,
     res: Resources,
     aiWork: Boolean,
+    followedMarked: Boolean = false,
 ): List<IllustBadgeRowView.Badge> {
-    val out = ArrayList<IllustBadgeRowView.Badge>(4)
+    val out = ArrayList<IllustBadgeRowView.Badge>(5)
     // 只有 trending repo 注入 trendingScore，其他页 null 走「不显示」（对齐 IAdapter 复用语义）
     formatTrendingScore(bean.trendingScore)?.let {
         out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_trending_score, it), amber = true)
+    }
+    if (followedMarked) {
+        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_followed), accent = true)
     }
     if (bean.isR18File()) {
         out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_r18))

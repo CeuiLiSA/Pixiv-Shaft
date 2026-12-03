@@ -20,14 +20,16 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/user_icon"
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginEnd="10dp"
             android:scaleType="centerCrop"
-            app:civ_border_color="@color/v3_border_2"
-            app:civ_border_width="1.5dp" />
+            app:strokeColor="@color/v3_border_2"
+            app:strokeWidth="1.5dp"
+            android:padding="0.75dp"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
         <TextView
             android:id="@+id/arthur_label"
@@ -92,11 +94,12 @@
             android:textSize="14sp"
             tools:text="这是一条回复内容。" />
 
-        <net.csdn.roundview.RoundImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/comment_stamp"
             android:layout_width="76dp"
             android:layout_height="76dp"
-            app:rRadius="14dp" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Rounded.14dp"
+            app:strokeColor="@android:color/transparent" />
     </FrameLayout>
 
     <!-- ═══ Translation: hairline + 译文 ═══

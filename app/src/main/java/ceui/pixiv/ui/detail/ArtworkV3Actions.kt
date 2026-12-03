@@ -1,16 +1,11 @@
 package ceui.pixiv.ui.detail
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.view.View
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.Shaft
@@ -24,6 +19,7 @@ import ceui.lisa.utils.ShareIllust
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.download.DownloadRecordStateSource
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.snapshot.showSnapshotCreateDialog
 import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
 import ceui.pixiv.ui.bulk.UgoiraEngine
@@ -161,35 +157,22 @@ internal class ArtworkV3Actions(
         }
     }
 
-    /** Manager 下载完成广播 → 刷新 FAB(轮询期间不干扰)。注册随视图生命周期。 */
+    /** Manager / Ugoira 下载完成事件 → 刷新 FAB(轮询期间不干扰)。订阅随视图生命周期自动取消。 */
     private fun bindDownloadFinishReceiver() {
         val owner = fragment.viewLifecycleOwner
-        val downloadFinishReceiver =
-            object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    // ViewPager 的前后缓存页也注册了 receiver，但它们仅 STARTED；只让当前 RESUMED
-                    // 页面查下载状态，避免一次完成广播唤醒三页 DB 探测。
-                    if (
-                        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                            !viewModel.isPollingProgress
-                    ) {
-                        viewModel.refreshDownloadFab()
-                    }
+        val source = context.appEventBusOrNull()?.downloadFinished ?: return
+        owner.lifecycleScope.launch {
+            source.events.collect {
+                // ViewPager 的前后缓存页也订阅了事件，但它们仅 STARTED；只让当前 RESUMED
+                // 页面查下载状态，避免一次完成事件唤醒三页 DB 探测。
+                if (
+                    owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        !viewModel.isPollingProgress
+                ) {
+                    viewModel.refreshDownloadFab()
                 }
             }
-        LocalBroadcastManager.getInstance(context)
-            .registerReceiver(
-                downloadFinishReceiver,
-                IntentFilter(Params.DOWNLOAD_FINISH),
-            )
-        owner.lifecycle.addObserver(
-            object : DefaultLifecycleObserver {
-                override fun onDestroy(owner: LifecycleOwner) {
-                    LocalBroadcastManager.getInstance(context)
-                        .unregisterReceiver(downloadFinishReceiver)
-                }
-            }
-        )
+        }
     }
 
     private fun bindBookmark() {

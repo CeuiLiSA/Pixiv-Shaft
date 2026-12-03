@@ -25,9 +25,10 @@ import ceui.lisa.R
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.utils.Common
 import ceui.pixiv.utils.hideKeyboard
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +37,7 @@ import kotlinx.coroutines.launch
  * item_network_test_step 动态 inflate。颜色全部取自 v3_* 资源（带 values-night），
  * 状态 pill / 圆点用 [pillBackground] 按状态染色，白天黑夜自动适配。
  */
+@AndroidEntryPoint
 class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
 
     private val viewModel by viewModels<NetworkTestViewModel>()
@@ -72,7 +74,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
 
         view.findViewById<Toolbar>(R.id.toolbar).apply {
             // EdgeToEdge host: pad the status bar at runtime instead of fitsSystemWindows.
-            updatePadding(top = BarUtils.getStatusBarHeight())
+            updatePadding(top = SystemBars.statusBarHeight())
             setNavigationOnClickListener { activity?.finish() }
         }
 
@@ -117,13 +119,13 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
             viewModel.runTests()
         }
         btnRun.setOnLongClickListener {
-            if (viewModel.running.value == true || scopeSheet?.isShowing == true) {
+            if (viewModel.running.value || scopeSheet?.isShowing == true) {
                 return@setOnLongClickListener true
             }
             hideKeyboard()
             scopeSheet = NetworkTestScopeSheet.show(
                 requireContext(),
-                viewModel.selectedModules.value ?: NetworkTestModule.entries.toSet(),
+                viewModel.selectedModules.value,
             ) { picked ->
                 viewModel.setSelectedModules(picked)
             }.apply {
@@ -149,7 +151,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
             btnRawLogToggle.setText(
                 if (rawLogShown) R.string.network_test_rawlog_hide else R.string.network_test_rawlog_show,
             )
-            if (rawLogShown) rawLogText.text = viewModel.rawLog.value.orEmpty()
+            if (rawLogShown) rawLogText.text = viewModel.rawLog.value
         }
 
         observeViewModel()
@@ -162,51 +164,67 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
     }
 
     private fun observeViewModel() {
-        viewModel.running.observe(viewLifecycleOwner) { isRunning ->
-            btnRun.isEnabled = !isRunning
-            btnRun.alpha = if (isRunning) 0.6f else 1f
-            updateRunButtonText(isRunning, viewModel.selectedModules.value)
-            if (isRunning) {
-                emptyState.visibility = View.GONE
-                resultsSection.visibility = View.VISIBLE
-                renderEnvChips()
-            }
-        }
-        viewModel.selectedModules.observe(viewLifecycleOwner) { modules ->
-            updateRunButtonText(viewModel.running.value == true, modules)
-        }
-        viewModel.targets.observe(viewLifecycleOwner) { list ->
-            if (list.isEmpty()) {
-                resultsContainer.removeAllViews()
-                return@observe
-            }
-            resultsSection.visibility = View.VISIBLE
-            emptyState.visibility = View.GONE
-            renderTargetList(resultsContainer, list)
-        }
-        viewModel.overall.observe(viewLifecycleOwner) { renderSummary(it) }
-        viewModel.overallSub.observe(viewLifecycleOwner) { renderSummary(viewModel.overall.value) }
-        viewModel.imageDownloadSlow.observe(viewLifecycleOwner) { renderSummary(viewModel.overall.value) }
-        viewModel.imageDimensionFailed.observe(viewLifecycleOwner) { renderSummary(viewModel.overall.value) }
-        viewModel.imageTargetFailed.observe(viewLifecycleOwner) { renderSummary(viewModel.overall.value) }
-        viewModel.pollutionBypassed.observe(viewLifecycleOwner) { renderSummary(viewModel.overall.value) }
-        // 日志默认收起：隐藏时不做 TextView 刷新（大文本逐行重建是渐进掉帧来源之一），展开时再同步。
-        viewModel.rawLog.observe(viewLifecycleOwner) {
-            if (rawLogShown) rawLogText.text = it
-        }
-        viewModel.illustRunning.observe(viewLifecycleOwner) { isRunning ->
-            btnIllustTest.isEnabled = !isRunning
-            btnIllustTest.alpha = if (isRunning) 0.6f else 1f
-        }
-        viewModel.illustReport.observe(viewLifecycleOwner) { report ->
-            renderTargetList(illustResultContainer, if (report != null) listOf(report) else emptyList())
-        }
-        viewModel.imageDownloadReport.observe(viewLifecycleOwner) { report ->
-            renderTargetList(imageDownloadContainer, if (report != null) listOf(report) else emptyList())
-        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.pollutionAlert.collect { showPollutionDialog(it) }
+                launch {
+                    viewModel.running.collect { isRunning ->
+                        btnRun.isEnabled = !isRunning
+                        btnRun.alpha = if (isRunning) 0.6f else 1f
+                        updateRunButtonText(isRunning, viewModel.selectedModules.value)
+                        if (isRunning) {
+                            emptyState.visibility = View.GONE
+                            resultsSection.visibility = View.VISIBLE
+                            renderEnvChips()
+                        }
+                    }
+                }
+                launch {
+                    viewModel.selectedModules.collect { modules ->
+                        updateRunButtonText(viewModel.running.value, modules)
+                    }
+                }
+                launch {
+                    viewModel.targets.collect { list ->
+                        if (list.isEmpty()) {
+                            resultsContainer.removeAllViews()
+                            return@collect
+                        }
+                        resultsSection.visibility = View.VISIBLE
+                        emptyState.visibility = View.GONE
+                        renderTargetList(resultsContainer, list)
+                    }
+                }
+                launch { viewModel.overall.collect { renderSummary(it) } }
+                launch { viewModel.overallSub.collect { renderSummary(viewModel.overall.value) } }
+                launch { viewModel.imageDownloadSlow.collect { renderSummary(viewModel.overall.value) } }
+                launch { viewModel.imageDimensionFailed.collect { renderSummary(viewModel.overall.value) } }
+                launch { viewModel.imageTargetFailed.collect { renderSummary(viewModel.overall.value) } }
+                launch { viewModel.pollutionBypassed.collect { renderSummary(viewModel.overall.value) } }
+                // 日志默认收起：隐藏时不做 TextView 刷新（大文本逐行重建是渐进掉帧来源之一），展开时再同步。
+                launch {
+                    viewModel.rawLog.collect {
+                        if (rawLogShown) rawLogText.text = it
+                    }
+                }
+                launch {
+                    viewModel.illustRunning.collect { isRunning ->
+                        btnIllustTest.isEnabled = !isRunning
+                        btnIllustTest.alpha = if (isRunning) 0.6f else 1f
+                    }
+                }
+                launch {
+                    viewModel.illustReport.collect { report ->
+                        renderTargetList(illustResultContainer, if (report != null) listOf(report) else emptyList())
+                    }
+                }
+                launch {
+                    viewModel.imageDownloadReport.collect { report ->
+                        renderTargetList(imageDownloadContainer, if (report != null) listOf(report) else emptyList())
+                    }
+                }
+                launch {
+                    viewModel.pollutionAlert.collect { showPollutionDialog(it) }
+                }
             }
         }
     }
@@ -249,19 +267,19 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
         }
         summaryCard.visibility = View.VISIBLE
         // 图片服务器失败：主状态旁并列红底「图片无法加载」（与卡片 pill 覆盖一致）。
-        val imageFailed = viewModel.imageTargetFailed.value == true
+        val imageFailed = viewModel.imageTargetFailed.value
         summaryPillImage.visibility = if (imageFailed) View.VISIBLE else View.GONE
         if (imageFailed) applyPill(summaryPillImage, getString(R.string.network_test_image_unavailable), R.color.v3_danger)
         // DNS 污染但绕过生效：黄底污染 pill 旁并列绿底「网络勉强可用」。
-        val bypassed = viewModel.pollutionBypassed.value == true
+        val bypassed = viewModel.pollutionBypassed.value
         summaryPillBypass.visibility = if (bypassed) View.VISIBLE else View.GONE
         if (bypassed) applyPill(summaryPillBypass, getString(R.string.network_test_overall_bypass_ok), R.color.v3_green)
         // 下载缓慢与主状态并列显示（黄底）。
-        val slow = viewModel.imageDownloadSlow.value == true
+        val slow = viewModel.imageDownloadSlow.value
         summaryPillSlow.visibility = if (slow) View.VISIBLE else View.GONE
         if (slow) applyPill(summaryPillSlow, getString(R.string.network_test_slow_download), R.color.v3_gold)
         // 图片尺寸探测失败：与主状态并列显示（黄底）。
-        val dimFailed = viewModel.imageDimensionFailed.value == true
+        val dimFailed = viewModel.imageDimensionFailed.value
         summaryPillDim.visibility = if (dimFailed) View.VISIBLE else View.GONE
         if (dimFailed) applyPill(summaryPillDim, getString(R.string.network_test_dim_probe_failed_top), R.color.v3_gold)
         // 污染但绕过未生效（污染域握手失败）：红底污染 pill 旁并列橙底「部分异常」，
@@ -428,7 +446,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
     }
 
     private fun copyLog() {
-        val text = viewModel.rawLog.value.orEmpty()
+        val text = viewModel.rawLog.value
         if (text.isBlank()) return
         val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         cm.setPrimaryClip(ClipData.newPlainText("network-test", text))

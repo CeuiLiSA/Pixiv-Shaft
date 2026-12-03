@@ -1,14 +1,15 @@
 # V3 平板界面设计
 
-本目录按 [V3 设计哲学](../v3-design-philosophy.md) 重写，版本日期为 2026-09-09。交付范围包括画廊、发现页、共享样式、交互脚本、状态演示和截图；Android 已接入第一阶段（侧边导航栏、宽窗口页头、自适应列数、去掉双栏空占位），见下文「Android 接手位置与实施顺序」。
+本目录按 [V3 设计哲学](../v3-design-philosophy.md) 重写，版本日期为 2026-09-09。交付范围包括画廊、发现页、共享样式、交互脚本与状态演示；Android 已接入第一阶段（侧边导航栏、宽窗口页头、自适应列数、去掉双栏空占位），见下文「Android 接手位置与实施顺序」。
 
 ## 页面与使用方式
 
-| 页面 | 用途 | 预览 |
+| 页面 | 用途 | 验收视图 |
 | --- | --- | --- |
-| [画廊](index.html) | 浏览、筛选、收藏；按需展开详情；全屏查看 | [横屏](gallery.png) · [详情](detail.png) · [深色](dark.png) · [竖屏](portrait.png) · [手机](mobile.png) |
-| [发现](magazine.html) | 封面专题、分类浏览与作品集合 | [横屏](magazine.png) · [深色](magazine-dark.png) · [竖屏](magazine-portrait.png) · [手机](magazine-mobile.png) |
-| 放大字体 | 200% 文字下检查布局 | [画廊](large-text.png) · [发现](magazine-large-text.png) |
+| [画廊](index.html) | 浏览、筛选、收藏；按需展开详情；全屏查看 | 横屏 · 详情 · 深色 · 竖屏 · 手机 · 200% 字体 |
+| [发现](magazine.html) | 封面专题、分类浏览与作品集合 | 横屏 · 深色 · 竖屏 · 手机 · 200% 字体 |
+
+> 为控制仓库体积，本目录不再随 Git 提交 Playwright 渲染的 PNG 截图；打开本地静态服务即可交互预览，需要静态截图时可运行下方 `verify.cjs` 本地生成。
 
 从仓库根目录启动静态服务：
 
@@ -60,7 +61,7 @@ python3 -m http.server 8766
 
 本地缩略图没有完整的作者和原始标题信息，因此统一显示「作品 + ID」，不编造画作标题、画师姓名、头像或关注关系。分类仅为布局示例；原作资料通过 Pixiv 链接查看。分享、关注与评论的真实流程仍由现有业务负责，不用占位数据模拟成功。
 
-图片来源：画廊与分类卡复用 `app/src/main/assets/prime_square`；发现页封面沿用 [作品 13534647](https://www.pixiv.net/artworks/13534647) 的已存在本地预览 `magazine-assets/dusk.jpg`。图片归原作者所有，本轮未新增外部图片下载。
+图片来源：画廊与分类卡复用 `app/src/main/assets/prime_square`；发现页封面沿用 [作品 13534647](https://www.pixiv.net/artworks/13534647) 的已存在本地预览 `magazine-assets/dusk.webp`。图片归原作者所有，本轮未新增外部图片下载。
 
 ## 窗口与分栏
 
@@ -146,11 +147,11 @@ cardWidth = (contentWidth - (columns - 1) * gap) / columns
 node docs/tablet-design/verify.cjs
 ```
 
-如果 Playwright 不在 Node 默认搜索路径，可用 `PLAYWRIGHT_MODULE` 指定已安装模块路径。可用 `TABLET_PREVIEW_URL` 改变页面地址。脚本会更新本目录截图，断言失败时非零退出。
+如果 Playwright 不在 Node 默认搜索路径，可用 `PLAYWRIGHT_MODULE` 指定已安装模块路径。可用 `TABLET_PREVIEW_URL` 改变页面地址。脚本会在本地生成本目录验证截图（已由 `.gitignore` 忽略，不提交入仓），断言失败时非零退出。
 
 2026-09-09 本轮执行通过：两页的 320/390/600/768/960/1039/1040/1280/1440/1920 宽度、深浅 × 三配色、四种窗口下的 200% 实际文字、长标题、420px 低高度窗口、图片加载、收藏一致性、搜索空态、详情跨断点保留、全屏键盘操作、关闭焦点、模拟下载去重和加载/失败/重试。
 
-共享组件图鉴的检查同时通过：Montserrat 五档字重加载成功，60 组主题文字/背景配对的对比度均不低于 4.5:1。截图已按当前源码重新生成。失败状态见 [画廊](error.png) 与 [发现页](magazine-error.png)。
+共享组件图鉴的检查同时通过：Montserrat 五档字重加载成功，60 组主题文字/背景配对的对比度均不低于 4.5:1。渲染截图不再随仓库跟踪，需比对失败状态等静态图时可本地运行 `verify.cjs` 生成。
 
 浏览器结果不能替代原生验收。Android 后续须覆盖 TalkBack、系统字体缩放与 Insets、旋转/分屏/铰链、进程恢复、图片真实尺寸、失败回滚、RecyclerView 性能及账号切换。本原型不宣称已完成这些验证。
 
@@ -161,6 +162,6 @@ node docs/tablet-design/verify.cjs
 - `preview.js`：统一日夜、强调色和内容状态演示。
 - `app.js` / `magazine.js`：各自的浏览、过滤、收藏与查看器交互。
 - `data.js`：共用本地图片索引，不写虚构原作资料。
-- HTML 与截图：可交互页面及其实际渲染记录。
+- `index.html` / `magazine.html`：可交互原型页面（本地运行 `verify.cjs` 可按需生成静态验证截图）。
 
 后续调整通用角色应改设计套件与 V3 规范；只影响平板分栏的参数留在本目录。不要重新维护一套平板专用品牌色、字体或口号。

@@ -8,7 +8,15 @@ package ceui.pixiv.feeds
 data class FeedPage<Cursor : Any>(
     val items: List<FeedItem>,
     val nextCursor: Cursor?,
+    val cacheBypass: FeedCacheBypass = FeedCacheBypass.Unavailable,
 )
+
+/** Whether a source can bypass the cache for the currently loaded result. */
+enum class FeedCacheBypass {
+    Unavailable,
+    WhenReused,
+    Available,
+}
 
 /**
  * 自动翻页的节奏与预算。
@@ -76,6 +84,9 @@ data class FeedPagingPolicy(
 fun interface FeedSource<Cursor : Any> {
 
     suspend fun load(cursor: Cursor?): FeedPage<Cursor>
+
+    /** 显式绕过缓存时的首屏入口；普通刷新继续调用 [load]，保留委托包装器的覆写。 */
+    suspend fun loadFirstPageBypassingCache(): FeedPage<Cursor> = load(null)
 
     /**
      * 本地优先（可选）：冷启时从磁盘快照即时恢复上一次首屏；无缓存 / 未命中 / 损坏都返回 null。

@@ -15,7 +15,6 @@ import androidx.viewpager.widget.PagerAdapter
 import ceui.lisa.activities.Shaft
 import ceui.lisa.helper.DrawerLayoutHelper
 import ceui.lisa.utils.Settings
-import com.blankj.utilcode.util.Utils
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,7 +40,6 @@ class DrawerLayoutViewPagerTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         savedSettings = Shaft.sSettings
         Shaft.sSettings = Settings()
     }

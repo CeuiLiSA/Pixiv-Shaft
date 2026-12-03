@@ -13,7 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 
-import com.blankj.utilcode.util.BarUtils;
+import ceui.pixiv.utils.SystemBars;
 import com.google.firebase.analytics.FirebaseAnalytics;
 import com.google.gson.Gson;
 import com.hjq.toast.Toaster;
@@ -30,8 +30,8 @@ import ceui.lisa.helper.ShortcutHelper;
 import ceui.lisa.helper.ThemeHelper;
 import ceui.lisa.notification.NetWorkStateReceiver;
 import ceui.lisa.utils.Local;
+import ceui.lisa.utils.SafeToastStrategy;
 import ceui.lisa.utils.Settings;
-import ceui.lisa.viewmodel.AppLevelState;
 import ceui.pixiv.services.ServicesProvider;
 import ceui.pixiv.db.EntityWrapper;
 import ceui.pixiv.debug.TimberFileLog;
@@ -83,7 +83,6 @@ public class Shaft extends Application implements ServicesProvider {
     private static MMKV mmkv;
     // 进程级服务由 Hilt 以 @Singleton 构造，在 super.onCreate() 那一刻注入（Hilt 不能注入 private 字段）。
     // 构造契约见 ServicesProvider：廉价、不做 IO、不依赖本类 onCreate 里后续才就绪的状态。
-    @Inject AppLevelState appLevelState;
     @Inject ceui.pixiv.ui.translate.MangaTranslateModels mangaTranslateModels;
     @Inject ceui.pixiv.ui.translate.MangaBatchTranslateCenter mangaBatchTranslateCenter;
     @Inject ceui.pixiv.ui.fanbox.FanboxWebBridge fanboxWebBridge;
@@ -97,6 +96,7 @@ public class Shaft extends Application implements ServicesProvider {
     // 必须排在 communicationScope 之后：字段按声明顺序初始化。
     private final ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic =
             ceui.pixiv.ui.bulk.UgoiraVariantChangesKt.ugoiraVariantChangeTopic(communicationScope);
+    @Inject ceui.pixiv.events.AppEventBus appEventBus;
     @Inject ceui.pixiv.db.discovery.ProfileManager profileManager;
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
     @Inject ceui.pixiv.actions.AccountOnlineReportOutbox accountOnlineReportOutbox;
@@ -116,6 +116,11 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public ceui.pixiv.communication.CommunicationScope getCommunicationScope() {
         return communicationScope;
+    }
+
+    @Override
+    public @NotNull ceui.pixiv.events.AppEventBus getAppEventBus() {
+        return appEventBus;
     }
 
     @Override
@@ -147,6 +152,8 @@ public class Shaft extends Application implements ServicesProvider {
      */
     @SuppressLint("StaticFieldLeak")
     private Activity currentActivity;
+    /** 存活的 Activity 栈（由 synchronized(aliveActivities) 保护），用于栈顶销毁时回退到次栈顶存活页。 */
+    private final java.util.ArrayList<Activity> aliveActivities = new java.util.ArrayList<>();
 
     /**
      * 全局context
@@ -168,7 +175,21 @@ public class Shaft extends Application implements ServicesProvider {
     public static Activity getCurrentActivity() {
         // sContext 就是本 Application（Application.getApplicationContext() 返回自身），
         // 但签名上是 Context，这里显式判一次类型，别让调用方各自 cast。
-        return sContext instanceof Shaft ? ((Shaft) sContext).currentActivity : null;
+        if (!(sContext instanceof Shaft)) return null;
+        Shaft app = (Shaft) sContext;
+        Activity top = app.currentActivity;
+        if (top != null && !top.isFinishing() && !top.isDestroyed()) {
+            return top;
+        }
+        synchronized (app.aliveActivities) {
+            for (int i = app.aliveActivities.size() - 1; i >= 0; i--) {
+                Activity candidate = app.aliveActivities.get(i);
+                if (!candidate.isFinishing() && !candidate.isDestroyed()) {
+                    return candidate;
+                }
+            }
+        }
+        return top;
     }
 
     /**
@@ -244,13 +265,9 @@ public class Shaft extends Application implements ServicesProvider {
      * 那一步只读类元数据、不碰数据，可以提前到后台跑——建好的适配器会进 Gson 自己的
      * typeTokenCache，主线程的 fromJson 直接命中，省下这 15ms。
      *
-     * <p>注意：这里只能预热适配器，<b>不能</b>顺手解析数据。{@code Settings} 的
-     * {@code <clinit>} 会经 AndroidUtilCode 的 {@code PathUtils.getExternalAppCachePath()}
-     * → {@code Utils.getApp()} → {@code UtilsActivityLifecycleImpl.<clinit>} 走到
-     * {@code new Activity()}，那条链要求调用线程有 Looper——后台线程没有，会把
-     * {@code Settings} 标成 erroneous 并让主线程后续 {@code Utils.init} 抛
-     * {@code NoClassDefFoundError}。{@code getAdapter} 只用反射扫字段、不实例化类，
-     * 所以不会触发 {@code <clinit>}，是安全的。
+     * <p>注意：这里只能预热适配器，<b>不能</b>顺手解析数据。{@code attachBaseContext} 阶段
+     * {@code sContext} 尚未就绪，且后台线程不应触发 {@code Settings} 的 {@code <clinit>}；
+     * {@code getAdapter} 只用反射扫字段、不实例化类，所以不会触发 {@code <clinit>}，是安全的。
      */
     private static void warmSettingsAdapter() {
         final CountDownLatch latch = new CountDownLatch(1);
@@ -568,8 +585,9 @@ public class Shaft extends Application implements ServicesProvider {
         // Toast 必须同步初始化：Common.showToast 遍布全 app，首帧路径上（未登录提示、
         // deep link 解析失败等）就可能弹，晚于它初始化就是一次没人看见的 toast。
         // 自身只有 ~2ms，不值得为它冒这个险。
-        Toaster.init(this);
-        int bottomOffset = BarUtils.getNavBarHeight() + (int) (48 * getResources().getDisplayMetrics().density);
+        // 用 SafeToastStrategy 兜底 Android 11+ 无前台 Activity 时 SystemToast 的 setView 崩溃。
+        Toaster.init(this, new SafeToastStrategy(this));
+        int bottomOffset = SystemBars.navBarHeight() + (int) (48 * getResources().getDisplayMetrics().density);
         Toaster.setGravity(Gravity.BOTTOM, 0, bottomOffset);
 
         // :feeds 列表框架的宿主装配（主题配色 / 空态插画 / 错误文案 / Toast / 网络恢复）。
@@ -600,13 +618,17 @@ public class Shaft extends Application implements ServicesProvider {
         // 晚一步优先级就反了,草稿保护/退出确认会被全局回调抢先吃掉。
         registerActivityLifecycleCallbacks(new ceui.lisa.helper.PredictiveBackSuppressor());
 
-        // 要跟踪全部 Activity、并赶在第一次用 Sketch 之前挂上工厂，所以和上面一样放在首个 Activity 之前。
+        // 要跟踪全部 Activity，所以和上面一样放在首个 Activity 之前。
         bitmapReleaser.install(this);
 
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(@NonNull Activity activity, Bundle savedInstanceState) {
                 // 延迟批里 InAppBanners.bootstrap 要拿它补装 banner 宿主，见 runDeferredInit。
+                synchronized (aliveActivities) {
+                    aliveActivities.remove(activity);
+                    aliveActivities.add(activity);
+                }
                 currentActivity = activity;
                 StringBuilder sb = new StringBuilder();
                 sb.append("CREATE ").append(activity.getClass().getSimpleName());
@@ -637,6 +659,10 @@ public class Shaft extends Application implements ServicesProvider {
 
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
+                synchronized (aliveActivities) {
+                    aliveActivities.remove(activity);
+                    aliveActivities.add(activity);
+                }
                 currentActivity = activity;
                 Timber.tag("ActivityTracker").d("RESUME %s", activity.getClass().getSimpleName());
                 ceui.pixiv.ui.novel.reader.export.RecentNovelExportTracker.checkAndShowToast(activity);
@@ -663,8 +689,15 @@ public class Shaft extends Application implements ServicesProvider {
 
             @Override
             public void onActivityDestroyed(@NonNull Activity activity) {
+                Activity fallback;
+                synchronized (aliveActivities) {
+                    aliveActivities.remove(activity);
+                    fallback = aliveActivities.isEmpty()
+                            ? null
+                            : aliveActivities.get(aliveActivities.size() - 1);
+                }
                 if (currentActivity == activity) {
-                    currentActivity = null;
+                    currentActivity = fallback;
                 }
                 Timber.tag("ActivityTracker").d("DESTROY %s", activity.getClass().getSimpleName());
                 // [DEBUG-568] 三种销毁情形的区分（issue #568 的核心证据）：
@@ -1051,11 +1084,6 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public @NotNull EntityWrapper getEntityWrapper() {
         return entityWrapper;
-    }
-
-    @Override
-    public @NotNull AppLevelState getAppLevelState() {
-        return appLevelState;
     }
 
     @Override

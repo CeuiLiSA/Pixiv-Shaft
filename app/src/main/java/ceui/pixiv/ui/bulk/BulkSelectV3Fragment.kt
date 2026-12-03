@@ -31,7 +31,7 @@ import ceui.pixiv.ui.download.DownloadExportLinks
 import ceui.pixiv.ui.download.originalUrlsOf
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +114,7 @@ class BulkSelectV3Fragment : Fragment() {
         // 反选已废，使用频率低 + 单按钮表达不出第三种状态。
         // 统一 toolbar 的 inset 打法(同 setUpToolbar(FragmentToolbarFeedBinding)):toolbar 自己
         // 顶到状态栏下面,底部导航 inset 作根布局 paddingBottom(原 fitsSystemWindows 的效果)。
-        toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+        toolbar.updatePadding(top = SystemBars.statusBarHeight())
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.updatePadding(bottom = insets.bottom)

@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plaza_close">关闭</string>
-    <string name="plaza_back">返回</string>
-    <string name="plaza_loading">正在加载…</string>
-    <string name="plaza_loading_more">正在加载更多…</string>
-    <string name="plaza_retry_message">%1$s · 点按重试</string>
-    <string name="plaza_feed_empty">还没有帖子，分享你的第一条动态</string>
     <string name="plaza_mine_empty">还没有发布帖子</string>
     <string name="plaza_not_found">帖子已删除或不存在</string>
     <string name="plaza_auth_error">广场认证未完成，请重试</string>
@@ -18,8 +13,6 @@
     <string name="plaza_generic_error">操作失败，请重试</string>
     <string name="plaza_reply">回复</string>
     <string name="plaza_reply_post">回复帖子</string>
-    <string name="plaza_react_post">回应帖子</string>
-    <string name="plaza_view_comments">查看评论</string>
     <string name="plaza_view_profile">查看 %1$s 的主页</string>
     <string name="plaza_like">点赞</string>
     <string name="plaza_unlike">取消点赞</string>

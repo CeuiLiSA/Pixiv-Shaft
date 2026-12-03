@@ -19,7 +19,6 @@ import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.IllustMuteStore
-import android.graphics.Color
 import android.view.MenuItem
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -66,7 +65,8 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         val moreItem = toolbar.menu.add(0, R.id.action_more, 100, R.string.more_actions)
         moreItem.setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
         moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        moreItem.icon = moreItem.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
+        moreItem.icon = moreItem.icon?.mutate()?.also { it.setTint(onBar) }
 
         toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_more) {
@@ -126,10 +126,10 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
 
     private fun more(anchor: View) {
         val list = currentList ?: return
-        val primary = Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
-            startPlatterColor = primary
+            startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(getString(R.string.artlist_share), R.drawable.ic_share_black_24dp) { share() }
             item(getString(R.string.artlist_more_add), R.drawable.ic_add_black_24dp) {

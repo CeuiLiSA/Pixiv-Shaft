@@ -3,6 +3,8 @@ package ceui.pixiv.ui.comic.reader
 import ceui.lisa.database.ComicBookmarkEntity
 import ceui.pixiv.api.model.Illust
 import kotlinx.coroutines.CoroutineScope
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * UseCase 层封装业务规则。Fragment / ViewModel 调用它们，业务规则不再散布在 UI 层。
@@ -26,7 +28,8 @@ object ComicPageUrlResolver {
  *   - 时间戳由 use case 注入（避免调用方各自调 currentTimeMillis 不一致）；
  *   - 写库走 [ComicBookmarkRepository] 的应用级 IO scope，跨 view lifecycle 可靠落库。
  */
-class AddComicBookmarkUseCase(private val repo: ComicBookmarkRepository) {
+@Singleton
+class AddComicBookmarkUseCase @Inject constructor(private val repo: ComicBookmarkRepository) {
 
     fun invoke(
         illust: Illust,
@@ -58,7 +61,8 @@ class AddComicBookmarkUseCase(private val repo: ComicBookmarkRepository) {
 /**
  * 阅读会话落库：唯一一个写时长 / 翻页计数的入口，避免散布的 dao.upsert 调用。
  */
-class FlushComicSessionUseCase(private val repo: ComicStatsRepository) {
+@Singleton
+class FlushComicSessionUseCase @Inject constructor(private val repo: ComicStatsRepository) {
 
     fun invoke(
         illustId: Long,
@@ -77,7 +81,8 @@ class FlushComicSessionUseCase(private val repo: ComicStatsRepository) {
  * 系列上下篇业务：把"无系列 / 边界 / 找到"三态明确返回。
  * Fragment 仅按 [Outcome] 选 Toast 文案与跳转 Intent，不再持有"如何找邻居"的知识。
  */
-class JumpComicSeriesUseCase(private val navigator: ComicSeriesNavigator) {
+@Singleton
+class JumpComicSeriesUseCase @Inject constructor(private val navigator: ComicSeriesNavigator) {
 
     fun invoke(
         scope: CoroutineScope,

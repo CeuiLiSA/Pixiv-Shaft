@@ -7,9 +7,11 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.core.view.isVisible
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellItemCorpusTagBinding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.lisa.utils.Common
 import ceui.lisa.view.LinearItemDecoration
 import ceui.loxia.ImageUrls
 import ceui.pixiv.api.Client
@@ -28,7 +30,7 @@ import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.Utils
+import ceui.pixiv.witstudio.dialog.WitDialog
 import java.text.NumberFormat
 
 /**
@@ -76,6 +78,10 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         inflate = CellItemCorpusTagBinding::inflate,
         create = { cell ->
             cell.binding.root.setOnClickListener { openTag(cell.item.tag) }
+            cell.binding.root.setOnLongClickListener {
+                showTagQuickMenu(cell.item.tag.name)
+                true
+            }
         },
     ) { cell ->
         val b = cell.binding
@@ -93,6 +99,35 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CORPUS_TAG_DETAIL.key)
         intent.putExtra(ARG_TAG, tag.name)
         startActivity(intent)
+    }
+
+    private fun showTagQuickMenu(tagName: String) {
+        val ctx = context ?: return
+        val topicTag = CorpusTopicSupport.normalizeSingleTopicTag(tagName)
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        if (CorpusTopicSupport.isAvailable() && topicTag != null) {
+            labels += ctx.getString(R.string.corpus_topic_authors)
+            actions += { CorpusTopicNavigation.openAuthors(ctx, topicTag) }
+            labels += ctx.getString(R.string.corpus_topic_updates)
+            actions += {
+                CorpusTopicNavigation.openUpdates(
+                    ctx,
+                    listOf(topicTag),
+                    ctx.getString(R.string.corpus_topic_updates),
+                    "#$topicTag",
+                )
+            }
+        }
+        labels += ctx.getString(R.string.v3_tag_menu_copy_original)
+        actions += { Common.copy(ctx, tagName) }
+        WitDialog.MenuDialogBuilder(ctx)
+            .setTitle(tagName)
+            .addItems(labels.toTypedArray()) { dialog, which ->
+                dialog.dismiss()
+                actions[which].invoke()
+            }
+            .show()
     }
 
     companion object {
@@ -115,7 +150,7 @@ data class CorpusTagItemHolder(val tag: CorpusTag) : FeedItem {
     override val feedKey: Any get() = tag.name
 
     val countText: String
-        get() = Utils.getApp().getString(
+        get() = Shaft.getContext().getString(
             R.string.corpus_tag_work_count,
             NumberFormat.getIntegerInstance().format(tag.count),
         )

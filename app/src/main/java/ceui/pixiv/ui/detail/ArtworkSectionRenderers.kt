@@ -839,8 +839,9 @@ private fun ArtworkV3Fragment.renderCommentsPreview(
             cellB.arthurLabel.backgroundTintList = ColorStateList.valueOf(palette.alpha15)
             cellB.arthurLabel.setTextColor(accent)
         }
-        cellB.userIcon.borderColor =
-            if (isArthur) accent else ctx.getColor(R.color.v3_border_2)
+        cellB.userIcon.strokeColor = ColorStateList.valueOf(
+            if (isArthur) accent else ctx.getColor(R.color.v3_border_2),
+        )
         comment.user.profile_image_urls?.medium?.let {
             illustGlide.load(GlideUrlChild(it)).circleCrop().into(cellB.userIcon)
         }

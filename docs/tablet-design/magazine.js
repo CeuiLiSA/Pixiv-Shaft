@@ -1,7 +1,7 @@
 'use strict';
 const q = selector => document.querySelector(selector);
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
-const items = artworks.map(a => a.id === '13534647' ? {...a, src:'magazine-assets/dusk.jpg'} : {...a});
+const items = artworks.map(a => a.id === '13534647' ? {...a, src:'magazine-assets/dusk.webp'} : {...a});
 const state = {page:'journal', filter:'全部', query:'', saved:new Set(), selected:null, sequence:[], dailyOffset:0};
 let noticeTimer;
 let lastFocus;

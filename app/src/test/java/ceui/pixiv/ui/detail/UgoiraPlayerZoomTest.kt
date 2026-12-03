@@ -20,7 +20,6 @@ import ceui.lisa.utils.Settings
 import ceui.loxia.ImageUrls
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.Utils
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.bumptech.glide.request.target.DrawableImageViewTarget
@@ -64,7 +63,6 @@ class UgoiraPlayerZoomTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         Glide.init(RuntimeEnvironment.getApplication(), GlideBuilder())
         Shaft.sSettings = Settings().apply { isAutoPlayUgoira = false }
         host = Robolectric.buildActivity(Activity::class.java).setup().get()

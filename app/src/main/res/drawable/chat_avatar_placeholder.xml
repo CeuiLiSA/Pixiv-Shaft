@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- size 必须显式给,否则 intrinsicWidth/Height=-1 会让 CircleImageView 在
-     setImageResource 时 createBitmap 抛 "width and height must be > 0"。 -->
+<!-- 显式声明固有尺寸，避免部分缩放/占位场景按 -1 处理。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <size

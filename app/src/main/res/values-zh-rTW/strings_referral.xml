@@ -13,7 +13,6 @@
     <string name="referral_hero_note">首次邀請達標後\n雙方各獲得 7 天 PRO</string>
     <string name="referral_tasks">推薦任務</string>
     <string name="referral_tasks_subtitle">查看任務要求與完成進度。</string>
-    <string name="referral_once">每項限領一次</string>
     <string name="referral_all">全部任務</string>
     <string name="referral_progress">進行中</string>
     <string name="referral_ready">可領取</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%1$d 天 %2$s</string>
     <string name="referral_submit">提交內容連結</string>
     <string name="referral_submit_review">提交審核</string>
-    <string name="referral_resubmit">補充並重新提交</string>
     <string name="referral_received">已提交</string>
     <string name="referral_submitted_note">審核通過後可領取獎勵，預計 2 個工作天內回覆。\n目前為示範提交，可在示範控制台查看模擬結果。</string>
     <string name="referral_status_pending">已提交，等待審核</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">請於 %1$s 前啟用</string>
     <string name="referral_card_active">已於 %1$s 啟用 · 權益已順延（示範）</string>
     <string name="referral_card_expired">已過啟用期限</string>
-    <string name="referral_card_active_badge">已啟用</string>
     <string name="referral_activate">啟用 %1$d 天 %2$s</string>
     <string name="referral_activate_title">啟用 %1$d 天 %2$s</string>
     <string name="referral_activate_desc">確認後立即開始計時，已有同檔權益會自動順延。\n預計到期：%1$s。</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">Pixiv-Shaft 使用體驗\n功能：[介紹實際使用過的功能]\n體驗：[優點、不足和適用場景]\n截圖：[新增 App 功能截圖]\n下載：[填寫官方下載或你的專屬邀請連結]\n活動說明：參與 App 推薦計畫，內容審核通過可獲得會員體驗卡。</string>
     <string name="referral_week_caption">7 天使用期</string>
     <string name="referral_day_unit">天</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">體驗</string>
     <string name="referral_invite_category">好友邀請</string>
     <string name="referral_invite_description">好友安裝並完成使用要求後，雙方各獲得 7 天 PRO。</string>
     <string name="referral_invite_caption">完成使用要求的好友</string>
@@ -157,9 +152,7 @@
     <string name="referral_rules_title">活動規則</string>
     <string name="referral_rules_body">體驗時長\n所有任務獎勵均為 7 × 24 小時，依任務發放 PRO 或 MAX 體驗卡。領取後 %6$d 天內啟用，過期不自動啟用，不自動續訂。\n\n領取次數\n首位有效邀請與 App 推薦貼文各獎勵 7 天 PRO；3 位持續活躍好友與入門教學各獎勵 7 天 MAX。本期最多獲得 28 天，受邀新人另獲得一次 7 天 PRO。\n\n有效邀請條件\n新使用者安裝 App、登入並主動綁定唯一邀請人；%1$d 天內於%2$d 個不同曆日使用，並至少收藏一次。持續活躍還須前 %3$d 天內活躍 %4$d 天，其中 1 天在第 %5$d–%3$d 天。\n\n領取與啟用\n卡片進入可領取狀態後，先存入卡包再自行啟用。啟用時順延既有同級權益，不覆蓋付費天數。Max 期間不能啟用 PRO 卡，卡片有效期限會順延至 Max 到期之後。\n\n審核與補充\n預計 2 個工作天內回覆。顯示具體補充原因並支援重新提交，不以粉絲數或按讚數判定，不要求正面評價。\n\n公平參與\n禁止自行邀請自己、批次帳號、重複內容和騷擾式發布。異常情況由人工複核，不僅憑共用網路拒絕。\n\n達標以伺服器紀錄為準。活動可能調整或結束，已獲得的獎勵不受影響。</string>
     <string name="referral_invite_condition">新使用者在 %1$d 天內使用 %2$d 天，並完成一次收藏</string>
-    <string name="referral_cancel">取消</string>
     <string name="referral_bind_confirm">綁定邀請人</string>
-    <string name="referral_bind_detected">偵測到邀請碼 %1$s</string>
     <string name="referral_bind_entry">我被邀請了</string>
     <string name="referral_bind_field">邀請碼</string>
     <string name="referral_bind_hint">例如 K7M2QX4P</string>

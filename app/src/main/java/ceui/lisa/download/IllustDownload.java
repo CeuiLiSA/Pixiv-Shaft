@@ -1,11 +1,13 @@
 package ceui.lisa.download;
 
+import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.FileProvider;
 import androidx.documentfile.provider.DocumentFile;
 
@@ -50,8 +52,10 @@ import ceui.lisa.utils.PixivOperate;
 import ceui.lisa.utils.PixivOps;
 import timber.log.Timber;
 
+import java.lang.ref.WeakReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiPredicate;
 
 public class IllustDownload {
 
@@ -457,39 +461,85 @@ public class IllustDownload {
         return urls.getLarge();
     }
 
+    /** SAF 根目录可用性探针（单测可替换，避免强依赖真实 DocumentsProvider）。 */
+    @VisibleForTesting
+    static volatile BiPredicate<Context, Uri> safTreeProbe = IllustDownload::defaultIsSafTreeUsable;
+
+    private static boolean defaultIsSafTreeUsable(Context context, Uri treeUri) {
+        try {
+            DocumentFile root = DocumentFile.fromTreeUri(context, treeUri);
+            return root != null && root.exists() && root.isDirectory();
+        } catch (java.util.concurrent.CancellationException ce) {
+            throw ce;
+        } catch (Exception e) {
+            Timber.tag(DownloadRecordStateSource.LOG_TAG).w(e, "SAF tree probe failed: %s", treeUri);
+            return false;
+        }
+    }
+
     /**
      * 下载前的 SAF 可用性闸门。只认 V3 下载配置（DownloadsRegistry）：实际写盘的
      * 两个 factory 早已只走下载 facade，遗留 Settings.downloadWay/rootPathUri 是
      * 另一套状态——还原异机备份会把它写成一棵本机无授权的死树，而 V3 侧校验后
      * 已回落本地存储，旧闸门就会在明明要写本地目录时错误弹「已授权的下载目录
      * 不存在」并拦下备份/下载（#984）。
+     *
+     * <p>SAF 场景的 {@code DocumentFile.exists() / isDirectory()} 会触发跨进程
+     * {@code ContentResolver.query} Binder IPC；在慢存储或 MediaProvider 繁忙时
+     * 放在主线程直接调用会引发 ANR，因此切到 IO 线程探测，结果回到主线程再入队或弹窗。
+     * 用 {@link JavaAsync#runDetached} + {@link WeakReference}：点完下载立刻返回关页时，
+     * 只要目录有效仍照常入队（不静默丢任务），目录无效时再检查宿主是否仍存活后决定弹窗。
      */
     public static void check(BaseActivity<?> activity, FeedBack feedBack) {
         StorageChoice storage = DownloadsRegistry.currentImagesStorage();
         if (storage instanceof StorageChoice.Saf) {
-            DocumentFile root = null;
-            try {
-                root = DocumentFile.fromTreeUri(activity, ((StorageChoice.Saf) storage).getTreeUri());
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-            if (root == null || !root.exists() || !root.isDirectory()) {
-                activity.setFeedBack(feedBack);
-                new WitDialog.MessageDialogBuilder(activity)
-                        .setTitle(activity.getResources().getString(R.string.string_143))
-                        .setMessage(activity.getResources().getString(R.string.string_365))
-                        .addAction(0, activity.getResources().getString(R.string.string_142),
-                                WitDialogAction.ACTION_PROP_NEGATIVE,
-                                (dialog, index) -> dialog.dismiss())
-                        .addAction(0, activity.getResources().getString(R.string.string_366),
-                                (dialog, index) -> {
-                                    dialog.dismiss();
-                                    BaseActivity.launchSafTreePicker(activity);
-                                })
-                        .show();
+            if (activity == null) {
+                runFeedBack(feedBack);
                 return;
             }
+            final Uri treeUri = ((StorageChoice.Saf) storage).getTreeUri();
+            final Context appContext = activity.getApplicationContext();
+            final WeakReference<BaseActivity<?>> activityRef = new WeakReference<>(activity);
+            JavaAsync.runDetached(
+                    () -> safTreeProbe.test(appContext, treeUri),
+                    valid -> {
+                        if (Boolean.TRUE.equals(valid)) {
+                            runFeedBack(feedBack);
+                        } else {
+                            showSafInvalidDialog(activityRef.get(), feedBack);
+                        }
+                    },
+                    err -> {
+                        Timber.tag(DownloadRecordStateSource.LOG_TAG)
+                                .w(err, "SAF tree availability check failed");
+                        showSafInvalidDialog(activityRef.get(), feedBack);
+                    }
+            );
+            return;
         }
+        runFeedBack(feedBack);
+    }
+
+    private static void showSafInvalidDialog(@Nullable BaseActivity<?> activity, FeedBack feedBack) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        activity.setFeedBack(feedBack);
+        new WitDialog.MessageDialogBuilder(activity)
+                .setTitle(activity.getResources().getString(R.string.string_143))
+                .setMessage(activity.getResources().getString(R.string.string_365))
+                .addAction(0, activity.getResources().getString(R.string.string_142),
+                        WitDialogAction.ACTION_PROP_NEGATIVE,
+                        (dialog, index) -> dialog.dismiss())
+                .addAction(0, activity.getResources().getString(R.string.string_366),
+                        (dialog, index) -> {
+                            dialog.dismiss();
+                            BaseActivity.launchSafTreePicker(activity);
+                        })
+                .show();
+    }
+
+    private static void runFeedBack(FeedBack feedBack) {
         if (feedBack != null) {
             try {
                 feedBack.doSomething();

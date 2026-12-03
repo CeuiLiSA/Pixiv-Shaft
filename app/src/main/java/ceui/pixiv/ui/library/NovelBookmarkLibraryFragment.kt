@@ -37,6 +37,9 @@ class NovelBookmarkLibraryFragment :
 
     private val libraryViewModel: BookmarkLibraryViewModel by viewModels()
 
+    // 本地镜像冻结 JSON 中的 user.is_followed 可能过期，走 ObjectPool + 本地关注镜像解析
+    override val trustItemFollowState: Boolean get() = false
+
     override val feedViewModel by feedViewModels {
         val vm = libraryViewModel.also { it.bind(initialShelf) }
         BookmarkLibraryFeedSource(vm, MirrorContentType.NOVEL)

@@ -19,9 +19,15 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.databinding.CellItemPinnedTagBinding
+import ceui.lisa.databinding.CellTopicUpdatesBannerBinding
 import ceui.lisa.databinding.FragmentPinnedTabListBinding
 import ceui.lisa.utils.Common
+import ceui.lisa.utils.SearchTypeUtil
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.prime.CorpusTopicNavigation
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.PersonalTopicSourceKind
+import ceui.pixiv.ui.prime.TopicUpdatesBannerBinder
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -55,6 +61,12 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
             onClick = { item -> openSearchEntity(requireContext(), item.entity, lifecycleScope) },
             onLongClick = ::showItemMenu,
             onUnpin = ::onClickDeletePinnedTag,
+            onOpenTopicUpdates = { tags ->
+                val ctx = requireContext()
+                val title = CorpusTopicSupport.titleFor(ctx, PersonalTopicSourceKind.PINNED)
+                val summary = CorpusTopicSupport.formatTagSummary(ctx, tags)
+                CorpusTopicNavigation.openUpdates(ctx, tags, title, summary)
+            },
         ).also { adapter = it }
 
         PinnedTabListHelper.setup(
@@ -74,17 +86,29 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
                         viewModel.filteredTags,
                         viewModel.searchQuery,
                         viewModel.hasLoaded,
-                    ) { items, query, loaded -> Triple(items, query, loaded) }
-                        .collect { (items, query, loaded) ->
-                            listAdapter.submitList(items)
-                            PinnedTabListHelper.renderEmptyState(
-                                binding = binding,
-                                hasLoaded = loaded,
-                                isEmpty = items.isEmpty(),
-                                query = query,
-                                defaultEmptyRes = R.string.pinned_empty,
-                            )
+                        viewModel.pinnedTopicTags,
+                    ) { items, query, loaded, topicTags ->
+                        PinnedTagsRenderState(items, query, loaded, topicTags)
+                    }.collect { state ->
+                        val rows = buildList {
+                            if (CorpusTopicSupport.isAvailable() &&
+                                state.query.isBlank() &&
+                                state.items.isNotEmpty() &&
+                                state.topicTags.isNotEmpty()
+                            ) {
+                                add(PinnedTagsRow.TopicUpdatesBanner(state.topicTags))
+                            }
+                            state.items.forEach { add(PinnedTagsRow.TagCard(it)) }
                         }
+                        listAdapter.submitList(rows)
+                        PinnedTabListHelper.renderEmptyState(
+                            binding = binding,
+                            hasLoaded = state.loaded,
+                            isEmpty = state.items.isEmpty(),
+                            query = state.query,
+                            defaultEmptyRes = R.string.pinned_empty,
+                        )
+                    }
                 }
             }
         }
@@ -106,6 +130,23 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
         if (!item.isCombo && translated != null) {
             labels += ctx.getString(R.string.v3_tag_menu_copy_translation)
             actions += { Common.copy(ctx, translated) }
+        }
+        if (CorpusTopicSupport.isAvailable() &&
+            item.entity.searchType == SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD
+        ) {
+            CorpusTopicSupport.extractSingleSearchTag(item.entity.keyword)?.let { tag ->
+                labels += ctx.getString(R.string.corpus_topic_authors)
+                actions += { CorpusTopicNavigation.openAuthors(ctx, tag) }
+                labels += ctx.getString(R.string.corpus_topic_updates)
+                actions += {
+                    CorpusTopicNavigation.openUpdates(
+                        ctx,
+                        listOf(tag),
+                        ctx.getString(R.string.corpus_topic_updates),
+                        CorpusTopicSupport.formatTagSummary(ctx, listOf(tag)),
+                    )
+                }
+            }
         }
         labels += ctx.getString(R.string.string_443)
         actions += { onClickDeletePinnedTag(item) }
@@ -149,49 +190,92 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
             .show()
     }
 
+    private data class PinnedTagsRenderState(
+        val items: List<PinnedTagItemHolder>,
+        val query: String,
+        val loaded: Boolean,
+        val topicTags: List<String>,
+    )
+
+    private sealed class PinnedTagsRow {
+        data class TopicUpdatesBanner(
+            val tags: List<String>,
+            val signature: String = tags.joinToString("\u001F"),
+        ) : PinnedTagsRow()
+        data class TagCard(val item: PinnedTagItemHolder) : PinnedTagsRow()
+    }
+
     private class PinnedTagsAdapter(
         private val onClick: (PinnedTagItemHolder) -> Unit,
         private val onLongClick: (PinnedTagItemHolder) -> Unit,
         private val onUnpin: (PinnedTagItemHolder) -> Unit,
-    ) : ListAdapter<PinnedTagItemHolder, PinnedTagsAdapter.Holder>(DIFF) {
+        private val onOpenTopicUpdates: (List<String>) -> Unit,
+    ) : ListAdapter<PinnedTagsRow, RecyclerView.ViewHolder>(DIFF) {
 
-        class Holder(
+        class BannerHolder(
+            val binding: CellTopicUpdatesBannerBinding,
+        ) : RecyclerView.ViewHolder(binding.root)
+
+        class TagHolder(
             val binding: CellItemPinnedTagBinding,
             val accentColor: Int,
         ) : RecyclerView.ViewHolder(binding.root)
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val binding = CellItemPinnedTagBinding.inflate(
-                LayoutInflater.from(parent.context),
-                parent,
-                false,
-            )
+        override fun getItemViewType(position: Int): Int = when (getItem(position)) {
+            is PinnedTagsRow.TopicUpdatesBanner -> TYPE_BANNER
+            is PinnedTagsRow.TagCard -> TYPE_TAG
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            if (viewType == TYPE_BANNER) {
+                return BannerHolder(CellTopicUpdatesBannerBinding.inflate(inflater, parent, false))
+            }
+            val binding = CellItemPinnedTagBinding.inflate(inflater, parent, false)
             val ctx = binding.root.context
             val accentColor = V3Palette.from(ctx).textAccent
             binding.root.background = ctx.cardSurface(22)
             binding.pinnedTagTitle.typeface = ctx.v3Font(600)
             binding.pinnedTagSubtitle.typeface = ctx.v3Font(400)
             binding.deletePin.background = ctx.ripple(null, shape(999f, Color.WHITE))
-            val holder = Holder(binding, accentColor)
+            val holder = TagHolder(binding, accentColor)
             binding.root.setOnClickListener {
                 val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) onClick(getItem(pos))
+                val row = if (pos != RecyclerView.NO_POSITION) getItem(pos) as? PinnedTagsRow.TagCard else null
+                row?.let { onClick(it.item) }
             }
             binding.root.setOnLongClickListener {
                 val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) onLongClick(getItem(pos))
+                val row = if (pos != RecyclerView.NO_POSITION) getItem(pos) as? PinnedTagsRow.TagCard else null
+                row?.let { onLongClick(it.item) }
                 true
             }
             binding.deletePin.setOnClickListener {
                 val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) onUnpin(getItem(pos))
+                val row = if (pos != RecyclerView.NO_POSITION) getItem(pos) as? PinnedTagsRow.TagCard else null
+                row?.let { onUnpin(it.item) }
             }
             return holder
         }
 
-        override fun onBindViewHolder(holder: Holder, position: Int) {
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = getItem(position)) {
+                is PinnedTagsRow.TopicUpdatesBanner -> {
+                    val b = (holder as BannerHolder).binding
+                    val ctx = b.root.context
+                    val title = CorpusTopicSupport.titleFor(ctx, PersonalTopicSourceKind.PINNED)
+                    val summary = CorpusTopicSupport.formatTagSummary(ctx, row.tags)
+                    TopicUpdatesBannerBinder.bind(b, title, summary) {
+                        onOpenTopicUpdates(row.tags)
+                    }
+                }
+
+                is PinnedTagsRow.TagCard -> bindTagCard(holder as TagHolder, row.item)
+            }
+        }
+
+        private fun bindTagCard(holder: TagHolder, item: PinnedTagItemHolder) {
             val b = holder.binding
-            val item = getItem(position)
             b.illustsPreview.isVisible = item.hasPreview
             b.illust1.binding_loadSquareMedia(item.illust0)
             b.illust2.binding_loadSquareMedia(item.illust1)
@@ -221,26 +305,38 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
             b.pinnedTagSubtitle.isVisible = item.showSubtitle
         }
 
-        override fun onViewRecycled(holder: Holder) {
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
             super.onViewRecycled(holder)
-            holder.binding.illust1.clearGlideOnRecycle()
-            holder.binding.illust2.clearGlideOnRecycle()
-            holder.binding.illust3.clearGlideOnRecycle()
+            if (holder is TagHolder) {
+                holder.binding.illust1.clearGlideOnRecycle()
+                holder.binding.illust2.clearGlideOnRecycle()
+                holder.binding.illust3.clearGlideOnRecycle()
+            }
         }
 
         private companion object {
-            val DIFF = object : DiffUtil.ItemCallback<PinnedTagItemHolder>() {
-                override fun areItemsTheSame(
-                    oldItem: PinnedTagItemHolder,
-                    newItem: PinnedTagItemHolder,
-                ): Boolean = oldItem.entity.id == newItem.entity.id
+            const val TYPE_BANNER = 0
+            const val TYPE_TAG = 1
 
-                override fun areContentsTheSame(
-                    oldItem: PinnedTagItemHolder,
-                    newItem: PinnedTagItemHolder,
-                ): Boolean = oldItem.entity.keyword == newItem.entity.keyword &&
-                    oldItem.entity.previewIllustsJson == newItem.entity.previewIllustsJson &&
-                    oldItem.entity.searchType == newItem.entity.searchType
+            val DIFF = object : DiffUtil.ItemCallback<PinnedTagsRow>() {
+                override fun areItemsTheSame(oldItem: PinnedTagsRow, newItem: PinnedTagsRow): Boolean =
+                    when {
+                        oldItem is PinnedTagsRow.TopicUpdatesBanner && newItem is PinnedTagsRow.TopicUpdatesBanner -> true
+                        oldItem is PinnedTagsRow.TagCard && newItem is PinnedTagsRow.TagCard ->
+                            oldItem.item.entity.id == newItem.item.entity.id
+                        else -> false
+                    }
+
+                override fun areContentsTheSame(oldItem: PinnedTagsRow, newItem: PinnedTagsRow): Boolean =
+                    when {
+                        oldItem is PinnedTagsRow.TopicUpdatesBanner && newItem is PinnedTagsRow.TopicUpdatesBanner ->
+                            oldItem.signature == newItem.signature
+                        oldItem is PinnedTagsRow.TagCard && newItem is PinnedTagsRow.TagCard ->
+                            oldItem.item.entity.keyword == newItem.item.entity.keyword &&
+                                oldItem.item.entity.previewIllustsJson == newItem.item.entity.previewIllustsJson &&
+                                oldItem.item.entity.searchType == newItem.item.entity.searchType
+                        else -> false
+                    }
             }
         }
     }

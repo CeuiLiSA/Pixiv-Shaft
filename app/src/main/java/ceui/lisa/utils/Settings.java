@@ -4,7 +4,7 @@ import android.text.TextUtils;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.blankj.utilcode.util.PathUtils;
+import ceui.pixiv.utils.AppPaths;
 import com.google.gson.annotations.SerializedName;
 
 import java.util.HashMap;
@@ -24,26 +24,26 @@ import ceui.pixiv.snapshot.AutoSnapshotQuota;
 public class Settings {
 
     //只包含1P图片的下载路径
-    public static final String FILE_PATH_SINGLE = PathUtils.getExternalPicturesPath() + "/ShaftImages";
-    public static final String FILE_PATH_NOVEL = PathUtils.getExternalDownloadsPath() + "/ShaftNovels";
-    public static final String FILE_PATH_SINGLE_R18 = PathUtils.getExternalPicturesPath() + "/ShaftImages-R18";
+    public static final String FILE_PATH_SINGLE = AppPaths.externalPicturesPath() + "/ShaftImages";
+    public static final String FILE_PATH_NOVEL = AppPaths.externalDownloadsPath() + "/ShaftNovels";
+    public static final String FILE_PATH_SINGLE_R18 = AppPaths.externalPicturesPath() + "/ShaftImages-R18";
 
     //下载的GIF 压缩包存放在这里
-    public static final String FILE_GIF_PATH = PathUtils.getExternalDownloadsPath();
+    public static final String FILE_GIF_PATH = AppPaths.externalDownloadsPath();
 
     //log日志，
-    public static final String FILE_LOG_PATH = PathUtils.getExternalDownloadsPath() + "/ShaftFiles";
+    public static final String FILE_LOG_PATH = AppPaths.externalDownloadsPath() + "/ShaftFiles";
 
     //下载的GIF 压缩包解压之后的结果存放在这里
-    public static final String FILE_GIF_CHILD_PATH = PathUtils.getExternalAppCachePath();
+    public static final String FILE_GIF_CHILD_PATH = AppPaths.externalAppCachePath();
 
     //已制作好的GIF存放在这里
-    public static final String FILE_GIF_RESULT_PATH = PathUtils.getExternalPicturesPath() + "/ShaftGIFs";
+    public static final String FILE_GIF_RESULT_PATH = AppPaths.externalPicturesPath() + "/ShaftGIFs";
 
     //WEB下载
-    public static final String WEB_DOWNLOAD_PATH = PathUtils.getExternalPicturesPath() + "/ShaftWeb";
+    public static final String WEB_DOWNLOAD_PATH = AppPaths.externalPicturesPath() + "/ShaftWeb";
 
-    public static final String FILE_PATH_BACKUP = PathUtils.getExternalDownloadsPath() + "/ShaftBackups";
+    public static final String FILE_PATH_BACKUP = AppPaths.externalDownloadsPath() + "/ShaftBackups";
 
     private int themeIndex;
 
@@ -318,6 +318,9 @@ public class Settings {
     //插画/漫画瀑布流卡片上是否显示收藏按钮，默认显示
     private boolean showIllustCardBookmarkButton = true;
 
+    //作品列表（插画/漫画/小说）是否为已关注画师的作品显示醒目标识（#1417），默认关闭
+    private boolean showFollowedAuthorBadge = false;
+
     //小说卡片是否显示标签
     private boolean showNovelCardTags = true;
 
@@ -433,6 +436,7 @@ public class Settings {
     private boolean autoDownloadAfterStar = false; // 收藏后自动下载
 
     private volatile boolean autoSnapshotOnBookmark = false; // 试验性：收藏时生成离线快照
+    private volatile boolean autoSnapshotOnFollowingChange = false;
 
     private volatile boolean autoSnapshotOnIllustManga = false; // 试验性：插画/漫画自动生成快照
 
@@ -1238,7 +1242,7 @@ public class Settings {
     }
 
     public String getWebDownloadPath() {
-        return TextUtils.isEmpty(webDownloadPath) ? WEB_DOWNLOAD_PATH : "webDownloadPath";
+        return TextUtils.isEmpty(webDownloadPath) ? WEB_DOWNLOAD_PATH : webDownloadPath;
     }
 
     public void setWebDownloadPath(String webDownloadPath) {
@@ -1411,6 +1415,14 @@ public class Settings {
 
     public void setAutoSnapshotOnBookmark(boolean autoSnapshotOnBookmark) {
         this.autoSnapshotOnBookmark = autoSnapshotOnBookmark;
+    }
+
+    public boolean isAutoSnapshotOnFollowingChange() {
+        return autoSnapshotOnFollowingChange;
+    }
+
+    public void setAutoSnapshotOnFollowingChange(boolean enabled) {
+        this.autoSnapshotOnFollowingChange = enabled;
     }
 
     public boolean isAutoSnapshotOnIllustManga() {
@@ -1835,6 +1847,14 @@ public class Settings {
 
     public void setShowIllustCardBookmarkButton(boolean showIllustCardBookmarkButton) {
         this.showIllustCardBookmarkButton = showIllustCardBookmarkButton;
+    }
+
+    public boolean isShowFollowedAuthorBadge() {
+        return showFollowedAuthorBadge;
+    }
+
+    public void setShowFollowedAuthorBadge(boolean showFollowedAuthorBadge) {
+        this.showFollowedAuthorBadge = showFollowedAuthorBadge;
     }
 
     public boolean isShowNovelCardTags() {

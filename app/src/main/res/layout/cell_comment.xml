@@ -24,14 +24,16 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/user_icon"
             android:layout_width="42dp"
             android:layout_height="42dp"
             android:layout_marginEnd="12dp"
             android:scaleType="centerCrop"
-            app:civ_border_color="@color/v3_border_2"
-            app:civ_border_width="2dp" />
+            app:strokeColor="@color/v3_border_2"
+            app:strokeWidth="2dp"
+            android:padding="1dp"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
         <TextView
             android:id="@+id/arthur_label"
@@ -96,11 +98,12 @@
             android:textSize="15sp"
             tools:text="这是一条评论内容，写得挺长的一段话用来测试换行和行距效果。" />
 
-        <net.csdn.roundview.RoundImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/comment_stamp"
             android:layout_width="96dp"
             android:layout_height="96dp"
-            app:rRadius="18dp" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Rounded.18dp"
+            app:strokeColor="@android:color/transparent" />
     </FrameLayout>
 
     <!-- ═══ Translation: hairline + 译文 ═══

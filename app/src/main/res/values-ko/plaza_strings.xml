@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plaza_close">닫기</string>
-    <string name="plaza_back">뒤로</string>
-    <string name="plaza_loading">불러오는 중…</string>
-    <string name="plaza_loading_more">더 불러오는 중…</string>
-    <string name="plaza_retry_message">%1$s · 탭하여 다시 시도</string>
-    <string name="plaza_feed_empty">아직 게시글이 없습니다. 첫 글을 공유해 보세요.</string>
     <string name="plaza_mine_empty">아직 작성한 게시글이 없습니다</string>
     <string name="plaza_not_found">삭제되었거나 존재하지 않는 게시글입니다</string>
     <string name="plaza_auth_error">광장 인증에 실패했습니다. 다시 시도해 주세요.</string>
@@ -18,8 +13,6 @@
     <string name="plaza_generic_error">작업에 실패했습니다. 다시 시도해 주세요.</string>
     <string name="plaza_reply">답글</string>
     <string name="plaza_reply_post">게시글에 답글 달기</string>
-    <string name="plaza_react_post">게시글에 반응하기</string>
-    <string name="plaza_view_comments">댓글 보기</string>
     <string name="plaza_view_profile">%1$s의 프로필 보기</string>
     <string name="plaza_like">좋아요</string>
     <string name="plaza_unlike">좋아요 취소</string>

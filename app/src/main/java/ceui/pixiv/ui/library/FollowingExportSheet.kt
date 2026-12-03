@@ -73,10 +73,10 @@ internal object FollowingExportSheet {
             context.label(context.getString(R.string.following_export_title), 20f, 700).apply {
                 ViewCompat.setAccessibilityHeading(this, true)
             })
-        val shelfLabel = if (viewModel.shelf.restrict == MirrorRestrict.PUBLIC) {
-            R.string.public_like_user
-        } else {
-            R.string.private_like_user
+        val shelfLabel = when {
+            viewModel.allFollowingShelves -> R.string.following_shelf_all_full
+            viewModel.shelf.restrict == MirrorRestrict.PUBLIC -> R.string.public_like_user
+            else -> R.string.private_like_user
         }
         content.addView(
             context.label(context.getString(shelfLabel), 13f, 600, palette.textAccent),
@@ -239,12 +239,14 @@ internal object FollowingExportSheet {
     ): Pair<String, Int> =
         BookmarkLibraryRepo.withReadSnapshot(filter) { readPage ->
             val output = StringBuilder()
+            val seenIds = if (filter.isMultiShelf) HashSet<Long>() else null
             var offset = 0
             var exported = 0
             do {
                 currentCoroutineContext().ensureActive()
                 val rows = readPage(PAGE_SIZE, offset)
                 rows.forEach { row ->
+                    if (seenIds != null && !seenIds.add(row.targetId)) return@forEach
                     // 与屏幕上的 UserFeedItem 一致：坏 payload / 没有身份的行不算结果。
                     val user = BookmarkLibraryRepo.toUserPreview(row)?.user ?: return@forEach
                     if (output.isNotEmpty()) output.append('\n')
