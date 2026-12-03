@@ -91,6 +91,38 @@ class TokenAuthenticatorTest {
     }
 
     @Test
+    fun `late revocation of the replaced session keeps the new session`() {
+        val provider = FakeProvider(current = "new")
+        val response = unauthorized(
+            request("https://pixshaft.com/v1/account/translate", "old"),
+            "session_revoked",
+            false,
+        )
+
+        assertNull(TokenAuthenticator(provider).authenticate(null, response))
+        assertEquals(0, provider.clearCalls)
+    }
+
+    @Test
+    fun `revocation clears only the matching request scoped session`() {
+        val defaultProvider = FakeProvider(current = "default")
+        val requestProvider = FakeProvider(current = "account-new")
+        val request = request("https://pixshaft.com/v1/year-in-review", "account-old")
+            .newBuilder()
+            .tag(SessionProvider::class.java, requestProvider)
+            .build()
+        val authenticator = TokenAuthenticator(defaultProvider)
+
+        assertNull(authenticator.authenticate(null, unauthorized(request, "session_revoked", false)))
+        assertEquals("account-new", requestProvider.current)
+
+        val currentRequest = request.newBuilder().header("Authorization", "Bearer account-new").build()
+        assertNull(authenticator.authenticate(null, unauthorized(currentRequest, "session_revoked", false)))
+        assertNull(requestProvider.current)
+        assertEquals("default", defaultProvider.current)
+    }
+
+    @Test
     fun `missing session can bootstrap after auth-required 401`() {
         val provider = FakeProvider(current = null, bootstrap = "first")
         val response =
