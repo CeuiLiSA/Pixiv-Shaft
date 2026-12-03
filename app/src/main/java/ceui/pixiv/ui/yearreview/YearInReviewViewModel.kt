@@ -139,14 +139,23 @@ internal class YearInReviewViewModel @Inject constructor(
                             ) {
                                 pollAttempt++
                                 delay(currentReady.retryAfterMs)
-                                val refreshed = request(uid, year, existingLocalStats = currentReady.localStats)
+                                val refreshed = request(
+                                    uid = uid,
+                                    requestedYear = currentReady.report.year,
+                                    existingLocalStats = currentReady.localStats,
+                                )
                                 if (currentUid() != uid) break
-                                if (refreshed is YearInReviewState.Ready) {
-                                    currentReady = refreshed
+                                if (refreshed !is YearInReviewState.Ready) break
+                                val previousReady = currentReady
+                                currentReady = refreshed
+                                if (shouldEmitPendingRefresh(previousReady, refreshed)) {
+                                    savedStateHandle[KEY_PAGE_INDEX] = remapPageIndex(
+                                        previousPages = previousReady.pages,
+                                        refreshedPages = refreshed.pages,
+                                        savedIndex = savedPageIndex,
+                                    )
                                     mutableState.value = refreshed
                                     launchMediaPrefetch(uid, refreshed.report, refreshed.localStats)
-                                } else {
-                                    break
                                 }
                             }
                         }
@@ -271,6 +280,8 @@ internal class YearInReviewViewModel @Inject constructor(
         report: YearInReviewReport,
         localStats: YearInReviewLocalStats,
     ) {
+        prefetchJob?.cancel()
+        prefetchJob = null
         val targets = collectPrefetchTargets(report, localStats)
         if (targets.illustIds.isEmpty() && targets.novelIds.isEmpty() && targets.userIds.isEmpty()) return
 
@@ -296,13 +307,15 @@ internal class YearInReviewViewModel @Inject constructor(
         if (initialIllusts.isNotEmpty() || initialNovels.isNotEmpty() || initialUsers.isNotEmpty() ||
             initialIllustTitles.isNotEmpty() || initialNovelTitles.isNotEmpty()
         ) {
-            mutableMedia.value = YearInReviewMediaMap(
-                illustCovers = initialIllusts,
-                novelCovers = initialNovels,
-                userAvatars = initialUsers,
-                illustTitles = initialIllustTitles,
-                novelTitles = initialNovelTitles,
-            )
+            mutableMedia.update { current ->
+                current.copy(
+                    illustCovers = current.illustCovers + initialIllusts,
+                    novelCovers = current.novelCovers + initialNovels,
+                    userAvatars = current.userAvatars + initialUsers,
+                    illustTitles = current.illustTitles + initialIllustTitles,
+                    novelTitles = current.novelTitles + initialNovelTitles,
+                )
+            }
         }
 
         val missingIllusts = targets.illustIds.filterNot { id ->
@@ -471,6 +484,28 @@ internal class YearInReviewViewModel @Inject constructor(
         private const val MIN_PENDING_POLL_MS = 3_000L
         private const val MAX_PENDING_POLL_MS = 8_000L
         private val SHANGHAI_TZ: TimeZone = TimeZone.getTimeZone("Asia/Shanghai")
+
+        internal fun shouldEmitPendingRefresh(
+            previous: YearInReviewState.Ready,
+            refreshed: YearInReviewState.Ready,
+        ): Boolean {
+            val actionsStatus = refreshed.report.sources?.actions?.status
+            val browsingChanged = refreshed.report.sources?.browsing?.status !=
+                previous.report.sources?.browsing?.status
+            return actionsStatus != "pending" || browsingChanged
+        }
+
+        internal fun remapPageIndex(
+            previousPages: List<YearInReviewPage>,
+            refreshedPages: List<YearInReviewPage>,
+            savedIndex: Int,
+        ): Int {
+            if (refreshedPages.isEmpty()) return 0
+            val clampedSaved = savedIndex.coerceIn(0, (previousPages.size - 1).coerceAtLeast(0))
+            val currentPageId = previousPages.getOrNull(clampedSaved)?.id
+            val mapped = currentPageId?.let { id -> refreshedPages.indexOfFirst { it.id == id } } ?: -1
+            return if (mapped >= 0) mapped else savedIndex.coerceIn(0, refreshedPages.lastIndex)
+        }
 
         internal fun currentShanghaiYear(): Int = Calendar.getInstance(SHANGHAI_TZ).get(Calendar.YEAR)
 

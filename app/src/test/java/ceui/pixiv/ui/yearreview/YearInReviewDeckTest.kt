@@ -152,6 +152,41 @@ class YearInReviewDeckTest {
         assertTrue(monthly.hasBookmarkSeries)
     }
 
+    @Test
+    fun pendingRefreshRemapsSavedPageByChapterIdAndSkipsRedundantPendingEmissions() {
+        val pendingReport = sampleFullReport().copy(
+            sources = YearInReviewSources(
+                browsing = YearInReviewSource("ready", false, 1_767_225_600_000L),
+                actions = YearInReviewSource("pending", false, null),
+            ),
+            actions = null,
+            overlap = null,
+        )
+        val readyReport = sampleFullReport()
+
+        val pendingPages = buildYearInReviewDeck(pendingReport)
+        val readyPages = buildYearInReviewDeck(readyReport)
+        val pendingMonthlyIdx = pendingPages.indexOfFirst { it is YearInReviewPage.Monthly }
+        val readyMonthlyIdx = readyPages.indexOfFirst { it is YearInReviewPage.Monthly }
+        assertTrue(pendingMonthlyIdx > 0)
+        assertTrue(readyMonthlyIdx > pendingMonthlyIdx)
+
+        // When Overlap is inserted before Monthly on silent refresh, saved page index must follow Monthly.
+        assertEquals(
+            readyMonthlyIdx,
+            YearInReviewViewModel.remapPageIndex(pendingPages, readyPages, pendingMonthlyIdx),
+        )
+
+        val pendingState = YearInReviewState.Ready(pendingReport, pendingPages)
+        val stillPendingState = YearInReviewState.Ready(
+            pendingReport.copy(period = YearInReviewPeriod(1_796_169_605_000L)),
+            pendingPages,
+        )
+        val readyState = YearInReviewState.Ready(readyReport, readyPages)
+        assertFalse(YearInReviewViewModel.shouldEmitPendingRefresh(pendingState, stillPendingState))
+        assertTrue(YearInReviewViewModel.shouldEmitPendingRefresh(pendingState, readyState))
+    }
+
     private fun sampleFullReport(): YearInReviewReport = YearInReviewReport(
         version = 1,
         year = 2026,

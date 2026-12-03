@@ -8,39 +8,39 @@ import androidx.appcompat.view.ContextThemeWrapper
 import ceui.lisa.R
 import ceui.pixiv.shaftapi.YearInReviewActionCounts
 import ceui.pixiv.shaftapi.YearInReviewActions
-import ceui.pixiv.shaftapi.YearInReviewArtist
-import ceui.pixiv.shaftapi.YearInReviewBrowsing
-import ceui.pixiv.shaftapi.YearInReviewItem
-import ceui.pixiv.shaftapi.YearInReviewMonth
-import ceui.pixiv.shaftapi.YearInReviewOverlap
-import ceui.pixiv.shaftapi.YearInReviewPeriod
-import ceui.pixiv.shaftapi.YearInReviewPreferences
-import ceui.pixiv.shaftapi.YearInReviewReport
-import ceui.pixiv.shaftapi.YearInReviewSource
-import ceui.pixiv.shaftapi.YearInReviewSources
-import ceui.pixiv.shaftapi.YearInReviewTag
 import ceui.pixiv.shaftapi.YearInReviewAiSplit
 import ceui.pixiv.shaftapi.YearInReviewAppVersion
+import ceui.pixiv.shaftapi.YearInReviewArtist
 import ceui.pixiv.shaftapi.YearInReviewArtlistsPlatform
+import ceui.pixiv.shaftapi.YearInReviewBrowsing
 import ceui.pixiv.shaftapi.YearInReviewCommunityPlatform
 import ceui.pixiv.shaftapi.YearInReviewDayCount
 import ceui.pixiv.shaftapi.YearInReviewEra
+import ceui.pixiv.shaftapi.YearInReviewItem
 import ceui.pixiv.shaftapi.YearInReviewMembershipPlatform
+import ceui.pixiv.shaftapi.YearInReviewMonth
 import ceui.pixiv.shaftapi.YearInReviewNamedCount
 import ceui.pixiv.shaftapi.YearInReviewNovelStats
 import ceui.pixiv.shaftapi.YearInReviewOrientationSplit
+import ceui.pixiv.shaftapi.YearInReviewOverlap
 import ceui.pixiv.shaftapi.YearInReviewPageStats
+import ceui.pixiv.shaftapi.YearInReviewPeriod
 import ceui.pixiv.shaftapi.YearInReviewPlatform
 import ceui.pixiv.shaftapi.YearInReviewPopularity
 import ceui.pixiv.shaftapi.YearInReviewPopularityBuckets
+import ceui.pixiv.shaftapi.YearInReviewPreferences
 import ceui.pixiv.shaftapi.YearInReviewPresence
 import ceui.pixiv.shaftapi.YearInReviewQueryCount
 import ceui.pixiv.shaftapi.YearInReviewRatingSplit
+import ceui.pixiv.shaftapi.YearInReviewReport
 import ceui.pixiv.shaftapi.YearInReviewSearchContentCounts
 import ceui.pixiv.shaftapi.YearInReviewSearchPlatform
 import ceui.pixiv.shaftapi.YearInReviewSeriesStat
 import ceui.pixiv.shaftapi.YearInReviewSharedArtist
 import ceui.pixiv.shaftapi.YearInReviewSharedTag
+import ceui.pixiv.shaftapi.YearInReviewSource
+import ceui.pixiv.shaftapi.YearInReviewSources
+import ceui.pixiv.shaftapi.YearInReviewTag
 import ceui.pixiv.shaftapi.YearInReviewTasteComparison
 import ceui.pixiv.shaftapi.YearInReviewTimeSlots
 import ceui.pixiv.shaftapi.YearInReviewTopArtlist
@@ -247,6 +247,50 @@ class YearInReviewStoryRenderTest {
         assertEquals(1080, tallPoster!!.width)
         assertTrue("tall poster should clamp within 3840px, got ${tallPoster.height}", tallPoster.height <= 3840)
         tallPoster.recycle()
+    }
+
+    @Test
+    fun pendingActionsCardUsesActionsCopyInsteadOfBrowsingSyncCopy() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme_Index0)
+        val palette = V3Palette(0xFF6A4BC5.toInt(), isDark = false)
+        val report = sampleReport().copy(
+            sources = YearInReviewSources(
+                browsing = YearInReviewSource("pending", false, null),
+                actions = YearInReviewSource("pending", false, null),
+            ),
+            browsing = null,
+            actions = null,
+            overlap = null,
+        )
+        val pages = buildYearInReviewDeck(report)
+        val colors = pages.map { YearInReviewChapterColors.forChapter(palette, it.tone) }
+        val callbacks = object : YearInReviewStoryCallbacks {
+            override fun onRetry() = Unit
+            override fun onItemClick(item: YearInReviewItem) = Unit
+            override fun onArtistClick(artistId: Long) = Unit
+            override fun onTagClick(keyword: String) = Unit
+            override fun onSavePoster(cardView: View, page: YearInReviewPage) = Unit
+        }
+        val adapter = YearInReviewStoryAdapter(context, callbacks)
+        adapter.submit(pages, colors, YearInReviewViewerProfile("Soxia", null), YearInReviewMediaMap())
+
+        val parent = FrameLayout(context)
+        val browsingIdx = pages.indexOfFirst { it is YearInReviewPage.Browsing }
+        val actionsIdx = pages.indexOfFirst { it is YearInReviewPage.Actions }
+        assertTrue(browsingIdx >= 0 && actionsIdx >= 0)
+
+        val browsingHolder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(browsingIdx))
+        adapter.onBindViewHolder(browsingHolder, browsingIdx)
+        val browsingTexts = collectAllText(browsingHolder.column)
+        assertTrue(browsingTexts.contains(context.getString(R.string.year_review_source_pending)))
+        assertTrue(browsingTexts.contains(context.getString(R.string.retry)))
+
+        val actionsHolder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(actionsIdx))
+        adapter.onBindViewHolder(actionsHolder, actionsIdx)
+        val actionsTexts = collectAllText(actionsHolder.column)
+        assertTrue(actionsTexts.contains(context.getString(R.string.year_review_source_actions_pending)))
+        assertTrue(!actionsTexts.contains(context.getString(R.string.year_review_source_pending)))
+        assertTrue(actionsTexts.contains(context.getString(R.string.retry)))
     }
 
     private fun sampleRichReport(): YearInReviewReport = sampleReport().copy(
