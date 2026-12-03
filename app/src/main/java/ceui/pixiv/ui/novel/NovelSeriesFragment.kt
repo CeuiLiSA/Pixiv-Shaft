@@ -113,6 +113,9 @@ class NovelSeriesFragment :
 
     private val seriesId: Long by lazy { arguments?.getLong(ARG_SERIES_ID, 0L) ?: 0L }
 
+    // 单一作者的小说系列页全页均为同一作者，不重复展示「已关注」标识
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     override val feedViewModel by feedViewModels {
         val id = seriesId
         NovelSeriesFeedSource(id)

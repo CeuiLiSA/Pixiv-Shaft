@@ -10,7 +10,11 @@ import android.widget.ImageView
 import androidx.annotation.LayoutRes
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -24,10 +28,13 @@ import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.api.Client
 import ceui.loxia.Novel
+import ceui.loxia.User
 import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.chat.base.viewModels
 import ceui.pixiv.feeds.FeedCell
@@ -75,6 +82,7 @@ private val PAYLOAD_NOVEL_SPOILER_CHANGED = Any()
 private val PAYLOAD_NOVEL_SELECTION = Any()
 private val PAYLOAD_NOVEL_TITLE = Any()
 private val PAYLOAD_NOVEL_PROGRESS = Any()
+internal val PAYLOAD_NOVEL_FOLLOW_MARKER = Any()
 
 /** 封面 Glide 请求去重 key（存在 ImageView.tag 上）：url + 请求尺寸 + 是否模糊。 */
 private data class NovelImageRequestKey(
@@ -184,6 +192,25 @@ abstract class NovelFeedFragment(
      */
     protected val novelGlide: RequestManager by lazy { Glide.with(this) }
 
+    /** 本页是否允许显示「已关注作者」标识（#1417）；画师作品页与关注动态页覆写为 false。 */
+    internal open val showFollowedAuthorMarker: Boolean
+        get() = true
+
+    /** 条目自带的 `novel.user.is_followed` 是否属于当前用户视角；第三方榜单与本地快照页覆写为 false。 */
+    internal open val trustItemFollowState: Boolean
+        get() = true
+
+    private val shouldShowFollowedAuthorMarker: Boolean
+        get() = showFollowedAuthorMarker && Shaft.sSettings.isShowFollowedAuthorBadge
+
+    private var boundShowFollowedAuthorMarker: Boolean? = null
+
+    private var lastFollowMarkerRevision = -1L
+
+    private val followedAuthorMarkerStore: FollowedAuthorMarkerStore? by lazy(LazyThreadSafetyMode.NONE) {
+        requireContext().followedAuthorMarkerStoreOrNull()
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         pinHostGlide(novelGlide)
@@ -195,6 +222,7 @@ abstract class NovelFeedFragment(
         ).bind(requireContext(), viewLifecycleOwner)
         observeMuteRevision()
         observeReadingProgressRevision()
+        observeFollowedAuthorMarkerRevision()
         titleTranslations.state.observe(viewLifecycleOwner) { state ->
             onNovelTitleTranslationsChanged()
             state.error?.getContentIfNotHandled()?.let { error ->
@@ -204,6 +232,17 @@ abstract class NovelFeedFragment(
                     activity,
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (shouldShowFollowedAuthorMarker) {
+            followedAuthorMarkerStore?.ensureStarted()
+        }
+        val bound = boundShowFollowedAuthorMarker
+        if (bound != null && bound != shouldShowFollowedAuthorMarker) {
+            onNovelFollowedAuthorMarkerChanged()
         }
     }
 
@@ -342,7 +381,7 @@ abstract class NovelFeedFragment(
             val known = payloads.all {
                 it === PAYLOAD_NOVEL_BOOKMARK || it === PAYLOAD_NOVEL_SPOILER_CHANGED ||
                     it === PAYLOAD_NOVEL_SELECTION || it === PAYLOAD_NOVEL_TITLE ||
-                    it === PAYLOAD_NOVEL_PROGRESS
+                    it === PAYLOAD_NOVEL_PROGRESS || it === PAYLOAD_NOVEL_FOLLOW_MARKER
             }
             if (known) {
                 if (payloads.any { it === PAYLOAD_NOVEL_TITLE }) {
@@ -362,10 +401,17 @@ abstract class NovelFeedFragment(
                     renderSpoilerParticles(cell.binding.spoilerParticles, show = spoilered, animate = true)
                     // 掩码涉及多个 view（文字换占位条/次级信息隐藏），跟全量绑定共用同一分支。
                     bindNovelCardContent(cell.binding, novel, cell.item.trendingScore, spoilered, showTags, showSeries)
-                } else if (payloads.any { it === PAYLOAD_NOVEL_PROGRESS }) {
-                    val novel = cell.item.novel
-                    val spoilered = NovelMuteStore.isMuted(novel.id) || IllustNovelFilter.shouldBlurAi(novel)
-                    bindNovelReadingProgress(cell.binding, novel, spoilered)
+                } else {
+                    if (payloads.any { it === PAYLOAD_NOVEL_PROGRESS }) {
+                        val novel = cell.item.novel
+                        val spoilered = NovelMuteStore.isMuted(novel.id) || IllustNovelFilter.shouldBlurAi(novel)
+                        bindNovelReadingProgress(cell.binding, novel, spoilered)
+                    }
+                    if (payloads.any { it === PAYLOAD_NOVEL_FOLLOW_MARKER }) {
+                        val novel = cell.item.novel
+                        val spoilered = NovelMuteStore.isMuted(novel.id) || IllustNovelFilter.shouldBlurAi(novel)
+                        renderNovelFollowedBadge(cell.binding, novel.user, spoilered)
+                    }
                 }
                 // 掩码分支会重设爱心可见性，勾选态放最后覆盖
                 bindNovelCardSelection(cell.binding, cell.item.novel, multiSelect)
@@ -492,8 +538,45 @@ abstract class NovelFeedFragment(
 
         novel.user?.let { novelGlide.load(GlideUtil.getHead(it)).into(b.userHead) }
 
+        renderNovelFollowedBadge(b, novel.user, spoilered = false)
         bindNovelReadingProgress(b, novel, spoilered = false)
         renderNovelLike(b.like, novel.is_bookmarked == true)
+    }
+
+    /**
+     * 渲染小说卡的「已关注」醒目胶囊与作者头像主题描边（#1417）。
+     * 搜索页系列归纳卡同样复用 `recy_novel`，共用本方法保持一致。
+     */
+    protected fun renderNovelFollowedBadge(
+        b: RecyNovelBinding,
+        author: User?,
+        spoilered: Boolean,
+        trustAuthorField: Boolean = trustItemFollowState,
+    ) {
+        boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
+        val ctx = b.root.context
+        val marked = !spoilered && shouldShowFollowedAuthorMarker &&
+            (followedAuthorMarkerStore?.isFollowedAuthor(author, trustAuthorField) == true)
+        b.followedBadge.isVisible = marked
+        if (marked) {
+            val palette = V3Palette.from(ctx)
+            b.followedBadge.setTextColor(palette.textAccent)
+            b.followedBadge.background = shape(
+                ctx.dpF(10f),
+                palette.alpha15,
+                palette.alpha30,
+                ctx.hairlinePx(),
+            )
+            b.userHead.strokeColor = ColorStateList.valueOf(palette.primary)
+            b.userHead.strokeWidth = ctx.dpF(1.5f)
+            val pad = ctx.dpF(0.75f).toInt()
+            b.userHead.setPadding(pad, pad, pad, pad)
+        } else {
+            b.userHead.strokeColor = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.v3_surface_2))
+            b.userHead.strokeWidth = ctx.dpF(1f)
+            val pad = ctx.dpF(0.5f).toInt()
+            b.userHead.setPadding(pad, pad, pad, pad)
+        }
     }
 
     /** 绑定本地阅读进度条：屏蔽态强制隐藏，正常态走 [ReaderProgressStore.peekReadingPercent] 无 IO 读口。 */
@@ -545,8 +628,19 @@ abstract class NovelFeedFragment(
         }
         listOf(b.date, b.bookmarkCount, b.howManyWord, b.badgeAi, b.trendingScore, b.novelTag, b.userHead, b.like)
             .forEach { it.isVisible = !masked }
-        // 屏蔽态不泄露本地阅读进度；非屏蔽态由 renderNovelCardText 直接设真实值，避免 GONE→VISIBLE→GONE 抖动。
+        // 屏蔽态不泄露关注标记与本地阅读进度，同时把作者占位条撑满整行（非屏蔽态恢复 wrap_content 贴紧胶囊）。
+        val authorLp = b.author.layoutParams
+        val targetAuthorWidth = if (masked) {
+            androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT
+        } else {
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        if (authorLp != null && authorLp.width != targetAuthorWidth) {
+            authorLp.width = targetAuthorWidth
+            b.author.layoutParams = authorLp
+        }
         if (masked) {
+            b.followedBadge.isVisible = false
             b.readingProgress.setProgress(null)
         }
     }
@@ -666,6 +760,31 @@ abstract class NovelFeedFragment(
     /** 供含额外小说展示位的子类（如推荐页横向榜单预览）同步刷新进度。 */
     protected open fun onNovelReadingProgressChanged() {
         rebindAllNovelCards(PAYLOAD_NOVEL_PROGRESS)
+    }
+
+    /** 供含额外小说展示位的子类（如搜索页系列归纳卡）同步刷新已关注作者标识。 */
+    protected open fun onNovelFollowedAuthorMarkerChanged() {
+        rebindAllNovelCards(PAYLOAD_NOVEL_FOLLOW_MARKER)
+    }
+
+    private fun observeFollowedAuthorMarkerRevision() {
+        if (!showFollowedAuthorMarker) return
+        val store = followedAuthorMarkerStore ?: return
+        if (shouldShowFollowedAuthorMarker) {
+            store.ensureStarted()
+        }
+        lastFollowMarkerRevision = store.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.revision.collect { revision ->
+                    if (revision == lastFollowMarkerRevision) return@collect
+                    lastFollowMarkerRevision = revision
+                    if (shouldShowFollowedAuthorMarker) {
+                        onNovelFollowedAuthorMarkerChanged()
+                    }
+                }
+            }
+        }
     }
 
     /** 只重绑小说卡（按连续区段通知），页面上的其它条目不动。 */

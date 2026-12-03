@@ -21,6 +21,8 @@ import ceui.pixiv.db.mirror.BookmarkFilter
 import ceui.pixiv.db.mirror.BookmarkMirrorMapper
 import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.FollowingArtistAttribute
+import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
 import ceui.pixiv.db.mirror.PageFilter
 import ceui.pixiv.db.mirror.ValidityFilter
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
@@ -92,6 +94,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
 
     private var tagFlow: FlexboxLayout? = null
     private var authorFlow: FlexboxLayout? = null
+    private var followingCoverageHint: android.widget.TextView? = null
 
     /** 标签搜索框。「清空」要连它一起清 —— 见 [onViewCreated] 里 reset 的注释。 */
     private var tagSearchInput: EditText? = null
@@ -156,6 +159,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
                 // facet 是异步算出来的：标签/作者两节先出骨架、算完再填，不阻塞面板打开
                 launch { viewModel.tagFacets.collectLatest { rebuildTagChips() } }
                 launch { viewModel.authorFacets.collectLatest { rebuildAuthorChips() } }
+                launch { viewModel.followingCoverage.collectLatest { renderFollowingCoverageHint(it) } }
                 // 年份分区要等 facet 算完才建得出来。**只在年份集合真的变了时才重建**：
                 // StateFlow 订阅时会立刻重放当前值，无条件重建等于一开面板就把刚建好的
                 // 各节全部推倒重来；后台补进新数据时同理，会把用户正在调的面板
@@ -191,6 +195,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         refreshers.clear()
         tagFlow = null
         authorFlow = null
+        followingCoverageHint = null
         tagSearchInput = null
         yearGroup = null
         views = null
@@ -206,6 +211,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         refreshers.clear()
         tagFlow = null
         authorFlow = null
+        followingCoverageHint = null
         tagSearchInput = null
         yearGroup = null
         builtYears = viewModel.yearFacets.value
@@ -216,6 +222,9 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         if (profile.hasWorkFilters) {
             group(getString(R.string.bookmark_filter_group_works)) { section -> buildWorkRows(section, profile) }
         } else {
+            group(getString(R.string.following_filter_group_artist_works)) { section ->
+                buildFollowingAttributeRows(section)
+            }
             group(getString(profile.stateSection)) { section ->
                 buildValidityRow(section, profile, showTitle = false)
             }
@@ -318,6 +327,60 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
             } else {
                 directionRow.visibility = View.GONE
             }
+        }
+    }
+
+    /** 关注库专属：画师作品多维属性（多选且同时满足，纯本地镜像+被动缓存，零额外批量请求）。 */
+    private fun buildFollowingAttributeRows(section: LinearLayout) {
+        val parts = views ?: return
+        multiChoice(
+            section,
+            title = getString(R.string.bookmark_filter_section_type),
+            options = listOf(
+                FollowingArtistAttribute.HAS_ILLUST to getString(R.string.bookmark_filter_type_illust),
+                FollowingArtistAttribute.HAS_MANGA to getString(R.string.bookmark_filter_type_manga),
+                FollowingArtistAttribute.HAS_UGOIRA to getString(R.string.bookmark_filter_type_ugoira),
+                FollowingArtistAttribute.HAS_NOVEL to getString(R.string.following_filter_type_novel),
+            ),
+            selected = { it.followingAttributes },
+        ) { filter, values -> filter.copy(followingAttributes = values) }
+
+        multiChoice(
+            section,
+            title = getString(R.string.following_filter_section_creation),
+            options = listOf(
+                FollowingArtistAttribute.HAS_HAND_DRAWN to getString(R.string.following_filter_hand_drawn),
+                FollowingArtistAttribute.HAS_AI to getString(R.string.bookmark_filter_ai_only),
+            ),
+            selected = { it.followingAttributes },
+        ) { filter, values -> filter.copy(followingAttributes = values) }
+
+        multiChoice(
+            section,
+            title = getString(R.string.bookmark_filter_section_age),
+            options = listOf(
+                FollowingArtistAttribute.HAS_SFW to getString(R.string.bookmark_filter_age_all),
+                FollowingArtistAttribute.HAS_R18 to getString(R.string.bookmark_filter_age_r18),
+                FollowingArtistAttribute.HAS_R18G to getString(R.string.bookmark_filter_age_r18g),
+            ),
+            selected = { it.followingAttributes },
+        ) { filter, values -> filter.copy(followingAttributes = values) }
+
+        val hintView = parts.hint("").also { followingCoverageHint = it }
+        parts.row(section, title = null, control = hintView)
+        renderFollowingCoverageHint(viewModel.followingCoverage.value)
+    }
+
+    private fun renderFollowingCoverageHint(coverage: FollowingArtistCacheCoverage?) {
+        val hintView = followingCoverageHint ?: return
+        hintView.text = if (coverage != null && (coverage.withBioCount > 0 || coverage.withFullTagsCount > 0)) {
+            getString(
+                R.string.following_filter_local_cache_hint_stats,
+                formatCount(coverage.withBioCount),
+                formatCount(coverage.withFullTagsCount),
+            )
+        } else {
+            getString(R.string.following_filter_local_cache_hint)
         }
     }
 

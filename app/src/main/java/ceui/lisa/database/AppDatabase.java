@@ -28,6 +28,11 @@ import ceui.pixiv.db.mirror.BookmarkMirrorEntity;
 import ceui.pixiv.db.mirror.BookmarkMirrorMapper;
 import ceui.pixiv.db.mirror.BookmarkMirrorStateEntity;
 import ceui.pixiv.db.mirror.BookmarkMirrorTagEntity;
+import ceui.pixiv.db.mirror.FollowingArtistProfileDao;
+import ceui.pixiv.db.mirror.FollowingArtistProfileEntity;
+import ceui.pixiv.db.mirror.FollowingArtistProfileMapper;
+import ceui.pixiv.db.mirror.FollowingArtistTagEntity;
+import ceui.pixiv.db.mirror.MigrationArtistSeed;
 import ceui.pixiv.db.queue.DownloadQueueDao;
 import ceui.pixiv.db.queue.DownloadQueueEntity;
 import ceui.pixiv.db.synonym.SynonymDao;
@@ -63,13 +68,15 @@ import timber.log.Timber;
                 BookmarkMirrorEntity.class, // 收藏镜像主表（v42）
                 BookmarkMirrorTagEntity.class, // 收藏镜像标签倒排表（v42）
                 BookmarkMirrorStateEntity.class, // 收藏镜像每书架同步状态（v42）
+                FollowingArtistProfileEntity.class, // 已关注画师本地档案缓存（v48，#1418）
+                FollowingArtistTagEntity.class, // 已关注画师本地标签缓存（v48，#1418）
         },
         version = AppDatabase.VERSION,
         exportSchema = true
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 47;
+    public static final int VERSION = 48;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -683,6 +690,140 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /**
+     * 新增已关注画师本地档案表与标签缓存表（#1418），并纯离线从存量关注镜像
+     * （`bookmark_mirror_table.contentType = 2`）回填基础作品类型/AI/分级与预览标签，零网络请求。
+     */
+    static final Migration MIGRATION_47_48 = new Migration(47, 48) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            long start = SystemClock.elapsedRealtime();
+            database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `following_artist_profile_table` (" +
+                            "`ownerUid` INTEGER NOT NULL, " +
+                            "`artistId` INTEGER NOT NULL, " +
+                            "`comment` TEXT NOT NULL, " +
+                            "`bioSearchText` TEXT NOT NULL, " +
+                            "`illustCount` INTEGER NOT NULL, " +
+                            "`mangaCount` INTEGER NOT NULL, " +
+                            "`novelCount` INTEGER NOT NULL, " +
+                            "`hasIllust` INTEGER NOT NULL, " +
+                            "`hasManga` INTEGER NOT NULL, " +
+                            "`hasUgoira` INTEGER NOT NULL, " +
+                            "`hasNovel` INTEGER NOT NULL, " +
+                            "`hasHandDrawn` INTEGER NOT NULL, " +
+                            "`hasAi` INTEGER NOT NULL, " +
+                            "`hasSfw` INTEGER NOT NULL, " +
+                            "`hasR18` INTEGER NOT NULL, " +
+                            "`hasR18G` INTEGER NOT NULL, " +
+                            "`hasProfileDetail` INTEGER NOT NULL, " +
+                            "`hasFullTags` INTEGER NOT NULL, " +
+                            "`updatedAt` INTEGER NOT NULL, " +
+                            "PRIMARY KEY(`ownerUid`, `artistId`)" +
+                            ")"
+            );
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_following_artist_profile_table_ownerUid_hasProfileDetail` " +
+                            "ON `following_artist_profile_table` (`ownerUid`, `hasProfileDetail`)"
+            );
+            database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `following_artist_tag_table` (" +
+                            "`ownerUid` INTEGER NOT NULL, " +
+                            "`artistId` INTEGER NOT NULL, " +
+                            "`tagName` TEXT NOT NULL, " +
+                            "`displayName` TEXT NOT NULL, " +
+                            "`translatedName` TEXT NOT NULL, " +
+                            "`workCount` INTEGER NOT NULL, " +
+                            "`categoryMask` INTEGER NOT NULL, " +
+                            "`searchText` TEXT NOT NULL, " +
+                            "PRIMARY KEY(`ownerUid`, `artistId`, `tagName`)" +
+                            ")"
+            );
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_following_artist_tag_table_ownerUid_artistId_workCount` " +
+                            "ON `following_artist_tag_table` (`ownerUid`, `artistId`, `workCount`)"
+            );
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_following_artist_tag_table_ownerUid_tagName` " +
+                            "ON `following_artist_tag_table` (`ownerUid`, `tagName`)"
+            );
+
+            List<MigrationArtistSeed> seeds = new ArrayList<>();
+            long now = System.currentTimeMillis();
+            try (Cursor cursor = database.query(
+                    "SELECT ownerUid, targetId, authorName, payloadJson " +
+                            "FROM bookmark_mirror_table WHERE contentType = 2")) {
+                while (cursor.moveToNext()) {
+                    long ownerUid = cursor.getLong(0);
+                    long artistId = cursor.getLong(1);
+                    String authorName = cursor.isNull(2) ? "" : cursor.getString(2);
+                    String payload = cursor.isNull(3) ? null : cursor.getString(3);
+                    if (payload == null) continue;
+                    MigrationArtistSeed seed = FollowingArtistProfileMapper.parsePreviewProfileForMigration(
+                            ownerUid, artistId, payload, authorName, now);
+                    if (seed != null) {
+                        seeds.add(seed);
+                    }
+                }
+            }
+            if (!seeds.isEmpty()) {
+                try (SupportSQLiteStatement profileStmt = database.compileStatement(
+                        "INSERT OR REPLACE INTO following_artist_profile_table (" +
+                                "ownerUid, artistId, comment, bioSearchText, " +
+                                "illustCount, mangaCount, novelCount, " +
+                                "hasIllust, hasManga, hasUgoira, hasNovel, " +
+                                "hasHandDrawn, hasAi, hasSfw, hasR18, hasR18G, " +
+                                "hasProfileDetail, hasFullTags, updatedAt" +
+                                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                     SupportSQLiteStatement tagStmt = database.compileStatement(
+                             "INSERT OR REPLACE INTO following_artist_tag_table (" +
+                                     "ownerUid, artistId, tagName, displayName, " +
+                                     "translatedName, workCount, categoryMask, searchText" +
+                                     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    for (MigrationArtistSeed seed : seeds) {
+                        FollowingArtistProfileEntity p = seed.getProfile();
+                        profileStmt.bindLong(1, p.getOwnerUid());
+                        profileStmt.bindLong(2, p.getArtistId());
+                        profileStmt.bindString(3, p.getComment());
+                        profileStmt.bindString(4, p.getBioSearchText());
+                        profileStmt.bindLong(5, p.getIllustCount());
+                        profileStmt.bindLong(6, p.getMangaCount());
+                        profileStmt.bindLong(7, p.getNovelCount());
+                        profileStmt.bindLong(8, p.getHasIllust() ? 1 : 0);
+                        profileStmt.bindLong(9, p.getHasManga() ? 1 : 0);
+                        profileStmt.bindLong(10, p.getHasUgoira() ? 1 : 0);
+                        profileStmt.bindLong(11, p.getHasNovel() ? 1 : 0);
+                        profileStmt.bindLong(12, p.getHasHandDrawn() ? 1 : 0);
+                        profileStmt.bindLong(13, p.getHasAi() ? 1 : 0);
+                        profileStmt.bindLong(14, p.getHasSfw() ? 1 : 0);
+                        profileStmt.bindLong(15, p.getHasR18() ? 1 : 0);
+                        profileStmt.bindLong(16, p.getHasR18G() ? 1 : 0);
+                        profileStmt.bindLong(17, p.getHasProfileDetail() ? 1 : 0);
+                        profileStmt.bindLong(18, p.getHasFullTags() ? 1 : 0);
+                        profileStmt.bindLong(19, p.getUpdatedAt());
+                        profileStmt.executeInsert();
+
+                        for (FollowingArtistTagEntity t : seed.getTags()) {
+                            tagStmt.bindLong(1, t.getOwnerUid());
+                            tagStmt.bindLong(2, t.getArtistId());
+                            tagStmt.bindString(3, t.getTagName());
+                            tagStmt.bindString(4, t.getDisplayName());
+                            tagStmt.bindString(5, t.getTranslatedName());
+                            tagStmt.bindLong(6, t.getWorkCount());
+                            tagStmt.bindLong(7, t.getCategoryMask());
+                            tagStmt.bindString(8, t.getSearchText());
+                            tagStmt.executeInsert();
+                        }
+                    }
+                } catch (IOException e) {
+                    Timber.tag(TAG).w(e, "MIGRATION_47_48 close statement failed");
+                }
+            }
+            Timber.tag(TAG).i("MIGRATION_47_48 done in %d ms (seeded %d following artist profiles)",
+                    SystemClock.elapsedRealtime() - start, seeds.size());
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -708,6 +849,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_44_45,
             MIGRATION_45_46,
             MIGRATION_46_47,
+            MIGRATION_47_48,
     };
 
     /**
@@ -769,6 +911,9 @@ public abstract class AppDatabase extends RoomDatabase {
 
     /** 收藏镜像（v42）：本地整份镜像收藏列表，支撑倒序与花式筛选。 */
     public abstract BookmarkMirrorDao bookmarkMirrorDao();
+
+    /** 已关注画师本地档案与标签缓存（v48，#1418）：纯被动沉淀，零额外批量请求。 */
+    public abstract FollowingArtistProfileDao followingArtistProfileDao();
 
     public abstract ComicReadingStatsDao comicReadingStatsDao();
 

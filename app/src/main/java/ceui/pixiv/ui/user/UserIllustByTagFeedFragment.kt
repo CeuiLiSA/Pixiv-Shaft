@@ -68,6 +68,9 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
     // 筛选条，刚关注完点进来立刻复现。详情页 isFullDetail 守卫会回拉全量，不缺这份。
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
+    // 某画师按标签筛选页全页均为同一作者，不重复展示「已关注」标记
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     /**
      * 这一页有个结构性错位：筛选条上的 tag 是 [ceui.lisa.activities.UserV3WorkTabFragment]
      * 从 **app-api**（已登录视角）首屏作品本地聚合出来的，而筛选本身走 **www.pixiv.net 的 ajax**。

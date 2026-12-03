@@ -516,6 +516,28 @@
             </RelativeLayout>
 
             <RelativeLayout
+                android:id="@+id/show_followed_author_badge_rela"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid">
+
+                <LinearLayout style="@style/M3SetTexts">
+
+                    <TextView
+                        style="@style/M3SetTitle"
+                        android:text="@string/show_followed_author_badge_setting" />
+
+                    <TextView
+                        style="@style/M3SetDesc"
+                        android:text="@string/show_followed_author_badge_desc" />
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/show_followed_author_badge"
+                    style="@style/M3SetSwitch" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
                 android:id="@+id/show_novel_card_tags_rela"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid">

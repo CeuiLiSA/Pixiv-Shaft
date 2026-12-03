@@ -399,6 +399,16 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         baseBind.showIllustCardBookmarkButtonRela.setOnClickListener(v ->
                 baseBind.showIllustCardBookmarkButton.performClick());
 
+        // 标记已关注画师的作品（#1417）：默认关闭，所有插画/小说混合列表统一生效，返回即刷
+        baseBind.showFollowedAuthorBadge.setChecked(Shaft.sSettings.isShowFollowedAuthorBadge());
+        baseBind.showFollowedAuthorBadge.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Shaft.sSettings.setShowFollowedAuthorBadge(isChecked);
+            Common.showToast(getString(R.string.string_428));
+            Local.setSettings(Shaft.sSettings);
+        });
+        baseBind.showFollowedAuthorBadgeRela.setOnClickListener(v ->
+                baseBind.showFollowedAuthorBadge.performClick());
+
         // 小说列表显示标签
         baseBind.showNovelCardTags.setChecked(Shaft.sSettings.isShowNovelCardTags());
         baseBind.showNovelCardTags.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {

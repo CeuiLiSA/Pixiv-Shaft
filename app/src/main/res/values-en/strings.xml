@@ -3785,4 +3785,33 @@
     <string name="chat_image_retry">Retry</string>
     <string name="chat_image_upload_progress">Uploading photos, %1$d of %2$d</string>
     <string name="media_selection_too_large">Each photo must be 30 MB or smaller</string>
+
+    <string name="show_followed_author_badge_setting">Mark works by followed artists</string>
+    <string name="show_followed_author_badge_desc">Show a “Following” badge and highlight border on works by artists you follow</string>
+    <string name="illust_badge_followed">Following</string>
+
+    <string name="following_shelf_all">All</string>
+    <string name="following_shelf_public">Public</string>
+    <string name="following_shelf_private">Private</string>
+    <string name="following_shelf_all_full">All follows (Public + Private)</string>
+    <string name="following_all_missing_private_hint">Searching public follows; switch to Private once to mirror private follows too</string>
+    <string name="following_search_scope_all">All</string>
+    <string name="following_search_scope_tag">Tags</string>
+    <string name="following_search_scope_bio">Bio</string>
+    <string name="following_library_search_hint_all">Search name, bio, or tags (supports OR / -exclude / parentheses)</string>
+    <string name="following_library_search_hint_tag">Search by tag expression, e.g. (Genshin OR Honkai) -AI</string>
+    <string name="following_library_search_hint_bio">Search artist name &amp; bio (supports OR / -exclude)</string>
+    <string name="library_query_error_paren">Unmatched parentheses in query</string>
+    <string name="library_query_error_operator">Invalid operator placement; check OR / AND / -</string>
+    <string name="library_query_error_empty_group">Empty parentheses group</string>
+    <string name="library_query_error_too_many_terms">Too many terms (up to %1$d supported)</string>
+    <string name="following_filter_group_artist_works">Artist work attributes</string>
+    <string name="following_filter_type_novel">Novel</string>
+    <string name="following_filter_section_creation">Creation</string>
+    <string name="following_filter_hand_drawn">Hand-drawn</string>
+    <string name="following_filter_local_cache_hint">Multiple selections require all; uses local mirror previews and visited artist cache with no batch Pixiv requests</string>
+    <string name="following_filter_local_cache_hint_stats">Multiple selections require all; uses local mirror &amp; visited cache (%1$s bios · %2$s full tag sets) with no batch Pixiv requests</string>
+    <string name="following_meta_illust_count">Illust %1$d</string>
+    <string name="following_meta_manga_count">Manga %1$d</string>
+    <string name="following_meta_novel_count">Novel %1$d</string>
 </resources>

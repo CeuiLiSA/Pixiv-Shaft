@@ -29,6 +29,8 @@ import kotlinx.coroutines.withContext
  */
 class NovelWatchLaterFeedFragment : NovelFeedFragment() {
 
+    override val trustItemFollowState: Boolean get() = false
+
     override val feedViewModel by feedViewModels {
         NovelWatchLaterFeedSource()
     }

@@ -3772,4 +3772,33 @@
     <string name="chat_image_retry">다시 시도</string>
     <string name="chat_image_upload_progress">사진 업로드 중, %1$d / %2$d</string>
     <string name="media_selection_too_large">사진 한 장의 크기는 30 MB 이하여야 합니다</string>
+
+    <string name="show_followed_author_badge_setting">팔로우한 작가 작품 강조 표시</string>
+    <string name="show_followed_author_badge_desc">작품 목록에서 팔로우한 작가의 작품에「팔로우 중」배지와 강조 테두리를 표시합니다</string>
+    <string name="illust_badge_followed">팔로우 중</string>
+
+    <string name="following_shelf_all">전체</string>
+    <string name="following_shelf_public">공개</string>
+    <string name="following_shelf_private">비공개</string>
+    <string name="following_shelf_all_full">전체 팔로우(공개+비공개)</string>
+    <string name="following_all_missing_private_hint">공개 팔로우를 검색 중입니다. 「비공개」로 전환하면 비공개 팔로우도 함께 동기화됩니다</string>
+    <string name="following_search_scope_all">통합</string>
+    <string name="following_search_scope_tag">태그</string>
+    <string name="following_search_scope_bio">소개</string>
+    <string name="following_library_search_hint_all">작가명, 소개, 태그 검색 (OR / -제외 / 괄호 지원)</string>
+    <string name="following_library_search_hint_tag">태그 조합 검색 예: (원신 OR 붕괴) -AI</string>
+    <string name="following_library_search_hint_bio">작가명 및 소개 검색 (OR / -제외 지원)</string>
+    <string name="library_query_error_paren">괄호가 올바르게 닫히지 않았습니다</string>
+    <string name="library_query_error_operator">연산자 위치가 잘못되었습니다 (OR / AND / -)</string>
+    <string name="library_query_error_empty_group">괄호 안이 비어 있습니다</string>
+    <string name="library_query_error_too_many_terms">검색 조건이 너무 많습니다 (최대 %1$d개)</string>
+    <string name="following_filter_group_artist_works">작가 작품 속성</string>
+    <string name="following_filter_type_novel">소설</string>
+    <string name="following_filter_section_creation">창작 방식</string>
+    <string name="following_filter_hand_drawn">손그림</string>
+    <string name="following_filter_local_cache_hint">복수 선택 시 모두 만족; 로컬 미러와 방문한 작가 캐시만 사용하며 추가 일괄 API 요청을 보내지 않습니다</string>
+    <string name="following_filter_local_cache_hint_stats">복수 선택 시 모두 만족; 로컬 미러 및 방문 캐시(소개 %1$s명 · 전체 태그 %2$s명) 사용, 일괄 API 요청 없음</string>
+    <string name="following_meta_illust_count">일러스트 %1$d</string>
+    <string name="following_meta_manga_count">만화 %1$d</string>
+    <string name="following_meta_novel_count">소설 %1$d</string>
 </resources>

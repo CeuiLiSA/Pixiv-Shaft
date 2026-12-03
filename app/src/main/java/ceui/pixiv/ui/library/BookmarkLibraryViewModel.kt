@@ -10,6 +10,8 @@ import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BookmarkTagFacet
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
+import ceui.pixiv.db.mirror.MirrorContentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,16 @@ class BookmarkLibraryViewModel : ViewModel() {
 
     lateinit var shelf: BookmarkShelf
         private set
+
+    /** 关注库「全部（公开+悄悄）」全局检索模式；非关注库恒 false。 */
+    var allFollowingShelves: Boolean = false
+        private set
+
+    /** 关注库全部模式下额外联合查询的书架键（如悄悄关注）。 */
+    private var extraShelfKeys: List<String> = emptyList()
+
+    private val _followingCoverage = MutableStateFlow<FollowingArtistCacheCoverage?>(null)
+    val followingCoverage: StateFlow<FollowingArtistCacheCoverage?> = _followingCoverage.asStateFlow()
 
     private val _filter = MutableStateFlow(BookmarkFilter(shelfKey = ""))
     val filter: StateFlow<BookmarkFilter> = _filter.asStateFlow()
@@ -98,7 +110,11 @@ class BookmarkLibraryViewModel : ViewModel() {
     /** 未读旧页不代表只有尾部回填；表头新增应在用户停在顶部时刷新。 */
     internal val hasNewHead: Boolean
         get() {
-            if (consumedRows == null || _filter.value.sort != BookmarkSort.BOOKMARK_NEWEST) return false
+            if (consumedRows == null || _filter.value.isMultiShelf ||
+                _filter.value.sort != BookmarkSort.BOOKMARK_NEWEST
+            ) {
+                return false
+            }
             val head = loadedHeadSeq ?: return false
             val stats = _shelfStats.value ?: return false
             return stats != headCheckedAt && (stats.newestBookmarkSeq ?: return false) > head
@@ -107,6 +123,7 @@ class BookmarkLibraryViewModel : ViewModel() {
     /** 即使最后一批回填同时把状态改成已完成，也要续上读取时尚未补齐的尾页。 */
     internal fun growingTailCursor(): String? {
         val current = _filter.value
+        if (current.isMultiShelf) return null
         val consumed = consumedRows ?: return null
         val stats = _shelfStats.value ?: return null
         val oldest = stats.oldestBookmarkSeq ?: return null
@@ -138,24 +155,22 @@ class BookmarkLibraryViewModel : ViewModel() {
         if (bound) return
         bound = true
         this.shelf = shelf
+        allFollowingShelves = false
+        extraShelfKeys = emptyList()
         _filter.value = BookmarkFilter(shelfKey = shelf.key)
         Timber.tag(TAG).d("绑定书架 %s", shelf.label)
         refreshCounts()
         refreshFacets()
         refreshYearFacets()
+        refreshFollowingCoverage()
     }
 
-    /**
-     * 就地换一个书架（公开 ↔ 悄悄收藏）。返回 true 表示真的换了。
-     *
-     * **排序保留、筛选条件清空**：排序是「我想怎么看」，换个书架依然成立；而标签 / 作者 /
-     * 年份都是从**这个书架**的内容里统计出来的，带到另一个书架上多半是一条都命中不了的死条件
-     * ——用户会看见一个空列表却不知道为什么。关键词同理（多半是刚才那批内容里的词），一并清掉。
-     */
     fun switchShelf(next: BookmarkShelf): Boolean {
-        if (bound && shelf == next) return false
+        if (bound && !allFollowingShelves && shelf == next) return false
         bound = true
         shelf = next
+        allFollowingShelves = false
+        extraShelfKeys = emptyList()
         _mirrorState.value = null
         _reconcilePruneVersion.value = 0L
         loadedFilter = null
@@ -173,37 +188,73 @@ class BookmarkLibraryViewModel : ViewModel() {
         refreshCounts()
         refreshFacets()
         refreshYearFacets()
+        refreshFollowingCoverage()
         return true
     }
 
     /**
-     * 改筛选条件。返回 true 表示真的变了（调用方据此决定要不要重刷列表）——
-     * sheet 里点一下又点回来是很常见的，白刷一次列表会让滚动位置无谓地跳回顶部。
+     * 关注库切换到「全部（公开 + 悄悄）」全局检索模式（#1418）。
+     * 只联合查询本地已有的公开/悄悄书架，不额外向 Pixiv 发起未请求过的批量接口。
      */
+    fun switchToAllFollowingShelves(primaryShelf: BookmarkShelf, additionalKeys: List<String>): Boolean {
+        val cleaned = additionalKeys.filter { it.isNotBlank() && it != primaryShelf.key }.distinct()
+        if (bound && allFollowingShelves && shelf == primaryShelf && extraShelfKeys == cleaned) return false
+        bound = true
+        shelf = primaryShelf
+        allFollowingShelves = true
+        extraShelfKeys = cleaned
+        _mirrorState.value = null
+        _reconcilePruneVersion.value = 0L
+        loadedFilter = null
+        _filter.value = BookmarkFilter(
+            shelfKey = primaryShelf.key,
+            extraShelfKeys = cleaned,
+            sort = _filter.value.sort,
+            randomSeed = _filter.value.randomSeed,
+        )
+        Timber.tag(TAG).d("切换到全部关注检索 primary=%s extra=%s", primaryShelf.label, cleaned)
+        _resultCount.value = null
+        _shelfStats.value = null
+        _tagFacets.value = emptyList()
+        _authorFacets.value = emptyList()
+        _yearFacets.value = emptyList()
+        refreshCounts()
+        refreshFacets()
+        refreshYearFacets()
+        refreshFollowingCoverage()
+        return true
+    }
+
+    /** 改筛选条件。返回 true 表示真的变了。 */
     fun updateFilter(transform: (BookmarkFilter) -> BookmarkFilter): Boolean {
         val old = _filter.value
-        // 补齐前只有最新一段收藏，不能让筛选或倒序把它伪装成完整结果。
         val next = if (_mirrorState.value?.isFirstSyncDone == true) {
-            transform(old)
+            transform(old).copy(shelfKey = old.shelfKey, extraShelfKeys = old.extraShelfKeys)
         } else {
-            BookmarkFilter(shelfKey = old.shelfKey)
+            BookmarkFilter(shelfKey = old.shelfKey, extraShelfKeys = old.extraShelfKeys)
         }
         if (next == old) return false
         _filter.value = next
         loadedFilter = null
         Timber.tag(TAG).d(
-            "筛选变更 sort=%s kw='%s' tags=%d 排除=%d 作者=%d 类型=%s 状态=%s",
-            next.sort, next.keyword, next.tagNames.size, next.excludedTagNames.size,
-            next.authorIds.size, next.workTypes, next.validity,
+            "筛选变更 sort=%s kw='%s' scope=%s attrs=%d tags=%d 排除=%d 作者=%d 类型=%s 状态=%s",
+            next.sort, next.keyword, next.followingSearchScope, next.followingAttributes.size,
+            next.tagNames.size, next.excludedTagNames.size, next.authorIds.size, next.workTypes, next.validity,
         )
         refreshCounts()
         refreshFacets()
         return true
     }
 
-    /** 清空全部条件，只留书架与排序（排序是「我想怎么看」，不是「我要看哪些」）。 */
+    /** 清空全部条件，只留书架、排序与检索范围。 */
     fun clearConditions(): Boolean = updateFilter { current ->
-        BookmarkFilter(shelfKey = current.shelfKey, sort = current.sort, randomSeed = current.randomSeed)
+        BookmarkFilter(
+            shelfKey = current.shelfKey,
+            extraShelfKeys = current.extraShelfKeys,
+            followingSearchScope = current.followingSearchScope,
+            sort = current.sort,
+            randomSeed = current.randomSeed,
+        )
     }
 
     /** 返回是否因未补齐而复位了条件；调用方据此重查列表。 */
@@ -221,6 +272,7 @@ class BookmarkLibraryViewModel : ViewModel() {
     fun onMirrorChanged() {
         refreshCounts()
         refreshYearFacets()
+        refreshFollowingCoverage()
     }
 
     /** 只重算「当前条件命中多少 / 库里一共多少」。筛选变更走这条，年份分布不掺进来。 */
@@ -231,7 +283,7 @@ class BookmarkLibraryViewModel : ViewModel() {
         countJob = viewModelScope.launch {
             try {
                 _resultCount.value = BookmarkLibraryRepo.count(current)
-                _shelfStats.value = BookmarkLibraryRepo.shelfStats(current.shelfKey)
+                _shelfStats.value = BookmarkLibraryRepo.shelfStats(current.allShelfKeys)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -249,16 +301,33 @@ class BookmarkLibraryViewModel : ViewModel() {
      */
     private var yearJob: Job? = null
     private fun refreshYearFacets() {
-        val shelfKey = _filter.value.shelfKey
-        if (shelfKey.isEmpty()) return
+        val shelfKeys = _filter.value.allShelfKeys
+        if (shelfKeys.isEmpty() || shelfKeys.first().isEmpty()) return
         yearJob?.cancel()
         yearJob = viewModelScope.launch {
             try {
-                _yearFacets.value = BookmarkLibraryRepo.yearFacets(shelfKey)
+                _yearFacets.value = BookmarkLibraryRepo.yearFacets(shelfKeys)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 Timber.tag(TAG).w(t, "年份分布统计失败")
+            }
+        }
+    }
+
+    private var coverageJob: Job? = null
+    fun refreshFollowingCoverage() {
+        if (!bound || shelf.contentType != MirrorContentType.USER) return
+        val uid = shelf.ownerUid
+        if (uid <= 0L) return
+        coverageJob?.cancel()
+        coverageJob = viewModelScope.launch {
+            try {
+                _followingCoverage.value = BookmarkLibraryRepo.followingCacheCoverage(uid)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Timber.tag(TAG).w(t, "关注画师缓存统计失败")
             }
         }
     }

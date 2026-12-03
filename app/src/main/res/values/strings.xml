@@ -4073,4 +4073,34 @@
     <string name="chat_image_retry">重试</string>
     <string name="chat_image_upload_progress">正在上传图片，%1$d / %2$d</string>
     <string name="media_selection_too_large">图片大小必须为 30 MB 以内</string>
+
+    <!-- 已关注画师作品标记（#1417）与关注库全局检索（#1418） -->
+    <string name="show_followed_author_badge_setting">标记已关注画师的作品</string>
+    <string name="show_followed_author_badge_desc">在作品列表中为已关注画师的作品显示「已关注」标签与高亮边框</string>
+    <string name="illust_badge_followed">已关注</string>
+
+    <string name="following_shelf_all">全部</string>
+    <string name="following_shelf_public">公开</string>
+    <string name="following_shelf_private">悄悄</string>
+    <string name="following_shelf_all_full">全部关注（公开+悄悄）</string>
+    <string name="following_all_missing_private_hint">当前检索范围含公开关注；切换到「悄悄」可一并镜像悄悄关注</string>
+    <string name="following_search_scope_all">综合</string>
+    <string name="following_search_scope_tag">标签</string>
+    <string name="following_search_scope_bio">简介</string>
+    <string name="following_library_search_hint_all">搜画师名、简介或标签（支持 OR / -排除 / 括号）</string>
+    <string name="following_library_search_hint_tag">按标签组合检索，如 (原神 OR 崩坏) -AI</string>
+    <string name="following_library_search_hint_bio">按画师名与简介检索（支持 OR / -排除）</string>
+    <string name="library_query_error_paren">括号未闭合，请检查检索式</string>
+    <string name="library_query_error_operator">运算符位置有误，请检查 OR / AND / -</string>
+    <string name="library_query_error_empty_group">括号内不能为空</string>
+    <string name="library_query_error_too_many_terms">关键词过多，最多支持 %1$d 个条件</string>
+    <string name="following_filter_group_artist_works">画师作品属性</string>
+    <string name="following_filter_type_novel">小说</string>
+    <string name="following_filter_section_creation">创作方式</string>
+    <string name="following_filter_hand_drawn">手绘</string>
+    <string name="following_filter_local_cache_hint">多选为同时满足；基于本地镜像预览与已浏览画师缓存筛选，不会额外批量请求 Pixiv</string>
+    <string name="following_filter_local_cache_hint_stats">多选为同时满足；基于本地镜像与已浏览画师缓存（已缓存 %1$s 位简介 · %2$s 位全量标签），不会额外批量请求 Pixiv</string>
+    <string name="following_meta_illust_count">插画 %1$d</string>
+    <string name="following_meta_manga_count">漫画 %1$d</string>
+    <string name="following_meta_novel_count">小说 %1$d</string>
 </resources>

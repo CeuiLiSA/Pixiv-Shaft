@@ -3770,4 +3770,33 @@
     <string name="chat_image_retry">重試</string>
     <string name="chat_image_upload_progress">正在上傳圖片，%1$d / %2$d</string>
     <string name="media_selection_too_large">每張圖片大小不得超過 30 MB</string>
+
+    <string name="show_followed_author_badge_setting">標記已關注繪師的作品</string>
+    <string name="show_followed_author_badge_desc">在作品列表中為已關注繪師的作品顯示「已關注」標籤與醒目邊框</string>
+    <string name="illust_badge_followed">已關注</string>
+
+    <string name="following_shelf_all">全部</string>
+    <string name="following_shelf_public">公開</string>
+    <string name="following_shelf_private">悄悄</string>
+    <string name="following_shelf_all_full">全部關注（公開+悄悄）</string>
+    <string name="following_all_missing_private_hint">目前檢索範圍含公開關注；切換到「悄悄」可一併鏡像悄悄關注</string>
+    <string name="following_search_scope_all">綜合</string>
+    <string name="following_search_scope_tag">標籤</string>
+    <string name="following_search_scope_bio">簡介</string>
+    <string name="following_library_search_hint_all">搜尋繪師名、簡介或標籤（支援 OR / -排除 / 括號）</string>
+    <string name="following_library_search_hint_tag">依標籤組合檢索，如 (原神 OR 崩壞) -AI</string>
+    <string name="following_library_search_hint_bio">依繪師名與簡介檢索（支援 OR / -排除）</string>
+    <string name="library_query_error_paren">括號未閉合，請檢查檢索式</string>
+    <string name="library_query_error_operator">運算子位置有誤，請檢查 OR / AND / -</string>
+    <string name="library_query_error_empty_group">括號內不可為空</string>
+    <string name="library_query_error_too_many_terms">關鍵字過多，最多支援 %1$d 個條件</string>
+    <string name="following_filter_group_artist_works">繪師作品屬性</string>
+    <string name="following_filter_type_novel">小說</string>
+    <string name="following_filter_section_creation">創作方式</string>
+    <string name="following_filter_hand_drawn">手繪</string>
+    <string name="following_filter_local_cache_hint">多選為同時滿足；依本地鏡像預覽與已瀏覽繪師快取篩選，不會額外批次請求 Pixiv</string>
+    <string name="following_filter_local_cache_hint_stats">多選為同時滿足；依本地鏡像與已瀏覽繪師快取（已快取 %1$s 位簡介 · %2$s 位完整標籤），不會額外批次請求 Pixiv</string>
+    <string name="following_meta_illust_count">插畫 %1$d</string>
+    <string name="following_meta_manga_count">漫畫 %1$d</string>
+    <string name="following_meta_novel_count">小說 %1$d</string>
 </resources>

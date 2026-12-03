@@ -32,6 +32,7 @@ import ceui.pixiv.db.DiscoveryDao
 import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.GeneralDao
 import ceui.pixiv.db.mirror.BookmarkMirrorDao
+import ceui.pixiv.db.mirror.FollowingArtistProfileDao
 import ceui.pixiv.db.queue.DownloadQueueDao
 import ceui.pixiv.db.synonym.SynonymDao
 import ceui.pixiv.events.AppEventBus
@@ -256,6 +257,10 @@ object ServicesModule {
 
     @Provides
     fun bookmarkMirrorDao(db: AppDatabase): BookmarkMirrorDao = db.bookmarkMirrorDao()
+
+    @Provides
+    fun followingArtistProfileDao(db: AppDatabase): FollowingArtistProfileDao =
+        db.followingArtistProfileDao()
 
     @Provides
     fun comicReadingStatsDao(db: AppDatabase): ComicReadingStatsDao = db.comicReadingStatsDao()

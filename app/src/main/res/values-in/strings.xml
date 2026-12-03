@@ -3738,4 +3738,33 @@
     <string name="chat_image_retry">Coba lagi</string>
     <string name="chat_image_upload_progress">Mengunggah foto, %1$d dari %2$d</string>
     <string name="media_selection_too_large">Ukuran setiap foto maksimal 30 MB</string>
+
+    <string name="show_followed_author_badge_setting">Tandai karya seniman yang diikuti</string>
+    <string name="show_followed_author_badge_desc">Tampilkan lencana “Diikuti” dan bingkai sorotan pada karya seniman yang Anda ikuti</string>
+    <string name="illust_badge_followed">Diikuti</string>
+
+    <string name="following_shelf_all">Semua</string>
+    <string name="following_shelf_public">Publik</string>
+    <string name="following_shelf_private">Privat</string>
+    <string name="following_shelf_all_full">Semua yang diikuti (Publik + Privat)</string>
+    <string name="following_all_missing_private_hint">Mencari daftar publik; buka “Privat” sekali untuk menyinkronkan daftar privat juga</string>
+    <string name="following_search_scope_all">Semua</string>
+    <string name="following_search_scope_tag">Tag</string>
+    <string name="following_search_scope_bio">Bio</string>
+    <string name="following_library_search_hint_all">Cari nama, bio, atau tag (mendukung OR / -kecualikan / kurung)</string>
+    <string name="following_library_search_hint_tag">Cari kombinasi tag, mis. (Genshin OR Honkai) -AI</string>
+    <string name="following_library_search_hint_bio">Cari nama &amp; bio seniman (mendukung OR / -kecualikan)</string>
+    <string name="library_query_error_paren">Tanda kurung tidak seimbang</string>
+    <string name="library_query_error_operator">Posisi operator tidak valid (OR / AND / -)</string>
+    <string name="library_query_error_empty_group">Kelompok tanda kurung kosong</string>
+    <string name="library_query_error_too_many_terms">Terlalu banyak syarat (maksimal %1$d)</string>
+    <string name="following_filter_group_artist_works">Atribut karya seniman</string>
+    <string name="following_filter_type_novel">Novel</string>
+    <string name="following_filter_section_creation">Pembuatan</string>
+    <string name="following_filter_hand_drawn">Gambar tangan</string>
+    <string name="following_filter_local_cache_hint">Pilihan ganda harus terpenuhi semua; memakai pratinjau cermin lokal dan cache seniman yang dikunjungi tanpa permintaan massal ke Pixiv</string>
+    <string name="following_filter_local_cache_hint_stats">Pilihan ganda harus terpenuhi semua; cermin lokal &amp; cache (%1$s bio · %2$s set tag lengkap) tanpa permintaan massal ke Pixiv</string>
+    <string name="following_meta_illust_count">Ilustrasi %1$d</string>
+    <string name="following_meta_manga_count">Manga %1$d</string>
+    <string name="following_meta_novel_count">Novel %1$d</string>
 </resources>

@@ -72,6 +72,20 @@
                     android:padding="3dp">
 
                     <TextView
+                        android:id="@+id/shelf_all"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_toolbar_segment_option"
+                        android:gravity="center"
+                        android:minWidth="68dp"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="7dp"
+                        android:text="@string/following_shelf_all"
+                        android:textColor="@color/toolbar_segment_text"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/shelf_public"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -135,7 +149,7 @@
                     tools:text="正在后台补齐收藏镜像 · 已 1,860 件" />
             </LinearLayout>
 
-            <!-- 搜索：标题 / 作者 / 标签（含译名）逐词 AND。常驻，不随顶栏收起。 -->
+            <!-- 搜索：支持布尔组合（AND / OR / -排除 / 括号）。常驻，不随顶栏收起。 -->
             <EditText
                 android:id="@+id/search_input"
                 android:layout_width="match_parent"
@@ -156,6 +170,30 @@
                 android:textColorHint="@color/v3_text_3"
                 android:textSize="14sp"
                 tools:ignore="Autofill" />
+
+            <!-- 布尔检索语法错误提示（如括号未闭合）；正常态隐藏零占位。 -->
+            <TextView
+                android:id="@+id/search_syntax_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/v3_danger"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:text="括号未闭合，请检查检索式"
+                tools:visibility="visible" />
+
+            <!-- 关注库专属检索范围切换：综合 / 按标签 / 按简介（收藏库保持 GONE）。 -->
+            <LinearLayout
+                android:id="@+id/search_scope_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
             <!--
               筛选 chip 行。横滑而不是折行：条件多了也只占一行高度，且「往右还有更多」这件事

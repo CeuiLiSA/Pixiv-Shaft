@@ -10,6 +10,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.MetaPage
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.db.mirror.BookmarkMirrorService
+import ceui.pixiv.db.mirror.FollowingArtistPassiveCache
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.NetworkStateManager
@@ -108,12 +109,21 @@ class ComicReaderHiltDiTest {
         val networkStateManager = NetworkStateManager(app)
         val settingsProvider = SettingsProvider { Settings() }
 
+        val passiveCacheLazy = Lazy {
+            FollowingArtistPassiveCache(
+                profileDaoLazy = Lazy { db.followingArtistProfileDao() },
+                mirrorDaoLazy = daoLazy,
+                sessionManager = SessionManager,
+            )
+        }
+
         val service = BookmarkMirrorService(
             app = app,
             daoLazy = daoLazy,
             networkStateManager = networkStateManager,
             settingsProvider = settingsProvider,
             sessionManager = SessionManager,
+            followingPassiveCacheLazy = passiveCacheLazy,
         )
 
         assertTrue(service.observeState(ownerUid = 1L).first().isEmpty())

@@ -21,6 +21,7 @@
     <!-- 未加载底色 = 骨架图同款（feed_skeleton_block），白天不再和白页糊成一片；
          CardView 已把内容裁到 8dp 圆角，与首屏骨架块的 8dp 圆角一致 -->
     <FrameLayout
+        android:id="@+id/card_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/feed_skeleton_block">

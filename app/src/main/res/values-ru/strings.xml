@@ -3814,4 +3814,33 @@
     <string name="chat_image_retry">Повторить</string>
     <string name="chat_image_upload_progress">Загрузка фотографий, %1$d из %2$d</string>
     <string name="media_selection_too_large">Размер каждой фотографии должен быть не более 30 МБ</string>
+
+    <string name="show_followed_author_badge_setting">Отмечать работы отслеживаемых авторов</string>
+    <string name="show_followed_author_badge_desc">Показывать значок «Подписка» и яркую рамку на работах авторов, на которых вы подписаны</string>
+    <string name="illust_badge_followed">Подписка</string>
+
+    <string name="following_shelf_all">Все</string>
+    <string name="following_shelf_public">Публичные</string>
+    <string name="following_shelf_private">Скрытые</string>
+    <string name="following_shelf_all_full">Все подписки (публичные + скрытые)</string>
+    <string name="following_all_missing_private_hint">Поиск по публичным подпискам; откройте «Скрытые», чтобы синхронизировать и их</string>
+    <string name="following_search_scope_all">Всё</string>
+    <string name="following_search_scope_tag">Теги</string>
+    <string name="following_search_scope_bio">О себе</string>
+    <string name="following_library_search_hint_all">Поиск имени, описания или тегов (OR / -исключение / скобки)</string>
+    <string name="following_library_search_hint_tag">Комбинации тегов, напр. (Genshin OR Honkai) -AI</string>
+    <string name="following_library_search_hint_bio">Поиск по имени и описанию автора (OR / -исключение)</string>
+    <string name="library_query_error_paren">Незакрытые скобки в запросе</string>
+    <string name="library_query_error_operator">Неверное расположение оператора (OR / AND / -)</string>
+    <string name="library_query_error_empty_group">Пустая группа в скобках</string>
+    <string name="library_query_error_too_many_terms">Слишком много условий (максимум %1$d)</string>
+    <string name="following_filter_group_artist_works">Свойства работ автора</string>
+    <string name="following_filter_type_novel">Новелла</string>
+    <string name="following_filter_section_creation">Создание</string>
+    <string name="following_filter_hand_drawn">Не ИИ</string>
+    <string name="following_filter_local_cache_hint">При выборе нескольких действуют все; используется только локальное зеркало и кэш просмотренных авторов без массовых запросов к Pixiv</string>
+    <string name="following_filter_local_cache_hint_stats">При выборе нескольких действуют все; локальное зеркало и кэш (%1$s описаний · %2$s полных наборов тегов) без массовых запросов к Pixiv</string>
+    <string name="following_meta_illust_count">Илл. %1$d</string>
+    <string name="following_meta_manga_count">Манга %1$d</string>
+    <string name="following_meta_novel_count">Новеллы %1$d</string>
 </resources>

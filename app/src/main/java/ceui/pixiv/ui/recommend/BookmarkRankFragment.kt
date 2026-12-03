@@ -162,6 +162,8 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
  */
 class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
 
+    override val trustItemFollowState: Boolean get() = false
+
     override val feedViewModel by feedViewModels(autoLoad = false) {
         val args = requireArguments()
         val year = args.getString(ARG_YEAR)

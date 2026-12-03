@@ -33,6 +33,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
+import ceui.pixiv.ui.common.PAYLOAD_NOVEL_FOLLOW_MARKER
 import ceui.pixiv.ui.common.observeR18FilterChanges
 import ceui.pixiv.ui.common.openUserActivity
 import ceui.pixiv.ui.novel.NovelSeriesFragment
@@ -319,7 +320,30 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
                 seriesGlide.clear(cell.binding.cover)
                 seriesGlide.clear(cell.binding.userHead)
             },
+            bindPayloads = { cell, payloads ->
+                if (payloads.all { it === PAYLOAD_NOVEL_FOLLOW_MARKER }) {
+                    renderNovelFollowedBadge(
+                        cell.binding,
+                        cell.item.novel.user,
+                        spoilered = false,
+                        trustAuthorField = false,
+                    )
+                    true
+                } else {
+                    false
+                }
+            },
         ) { cell -> bindNovelSeriesCard(cell) }
+
+    override fun onNovelFollowedAuthorMarkerChanged() {
+        super.onNovelFollowedAuthorMarkerChanged()
+        val adapter = feedAdapter ?: return
+        adapter.currentList.forEachIndexed { index, item ->
+            if (item is SearchNovelSeriesFeedItem) {
+                adapter.notifyItemChanged(index, PAYLOAD_NOVEL_FOLLOW_MARKER)
+            }
+        }
+    }
 
     private fun bindNovelSeriesCard(cell: FeedCell<SearchNovelSeriesFeedItem, RecyNovelBinding>) {
         val b = cell.binding
@@ -363,6 +387,8 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
         b.novelTag.isVisible = tags.isNotEmpty()
 
         novel.user?.let { seriesGlide.load(GlideUtil.getHead(it)).into(b.userHead) }
+        // 网页系列搜索返回的作品不含可信的 is_followed，走 ObjectPool + 本地关注镜像解析
+        renderNovelFollowedBadge(b, novel.user, spoilered = false, trustAuthorField = false)
     }
 
     private fun openNovelSeriesPage(seriesId: Long) {

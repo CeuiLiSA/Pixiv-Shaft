@@ -3772,4 +3772,33 @@
     <string name="chat_image_retry">再試行</string>
     <string name="chat_image_upload_progress">写真をアップロード中、%1$d / %2$d</string>
     <string name="media_selection_too_large">写真は1枚につき30 MB以下にしてください</string>
+
+    <string name="show_followed_author_badge_setting">フォロー中作者の作品を目立たせる</string>
+    <string name="show_followed_author_badge_desc">作品一覧でフォロー中の作者の作品に「フォロー中」バッジと強調枠を表示します</string>
+    <string name="illust_badge_followed">フォロー中</string>
+
+    <string name="following_shelf_all">すべて</string>
+    <string name="following_shelf_public">公開</string>
+    <string name="following_shelf_private">非公開</string>
+    <string name="following_shelf_all_full">すべてのフォロー（公開+非公開）</string>
+    <string name="following_all_missing_private_hint">公開フォローを検索中。「非公開」に切り替えると非公開フォローも同期されます</string>
+    <string name="following_search_scope_all">総合</string>
+    <string name="following_search_scope_tag">タグ</string>
+    <string name="following_search_scope_bio">プロフィール</string>
+    <string name="following_library_search_hint_all">名前・プロフィール・タグを検索（OR / -除外 / 括弧対応）</string>
+    <string name="following_library_search_hint_tag">タグの組み合わせ検索 例：(原神 OR 崩壊) -AI</string>
+    <string name="following_library_search_hint_bio">作者名・プロフィールを検索（OR / -除外対応）</string>
+    <string name="library_query_error_paren">括弧が閉じられていません</string>
+    <string name="library_query_error_operator">演算子の位置が正しくありません（OR / AND / -）</string>
+    <string name="library_query_error_empty_group">括弧内が空です</string>
+    <string name="library_query_error_too_many_terms">条件が多すぎます（最大 %1$d 個）</string>
+    <string name="following_filter_group_artist_works">作者の作品属性</string>
+    <string name="following_filter_type_novel">小説</string>
+    <string name="following_filter_section_creation">制作方式</string>
+    <string name="following_filter_hand_drawn">手描き</string>
+    <string name="following_filter_local_cache_hint">複数選択はすべて一致。ローカルミラーと閲覧済み作者キャッシュのみで絞り込み、一括API取得は行いません</string>
+    <string name="following_filter_local_cache_hint_stats">複数選択はすべて一致。ローカルミラーと閲覧済みキャッシュ（プロフィール %1$s 人・全タグ %2$s 人）を使用、一括API取得は行いません</string>
+    <string name="following_meta_illust_count">イラスト %1$d</string>
+    <string name="following_meta_manga_count">マンガ %1$d</string>
+    <string name="following_meta_novel_count">小説 %1$d</string>
 </resources>

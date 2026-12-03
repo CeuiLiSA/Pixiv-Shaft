@@ -3,6 +3,7 @@ package ceui.pixiv.db.mirror
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.IllustResponse
 import ceui.pixiv.api.model.NovelResponse
+import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.api.model.UserPreviewResponse
 import ceui.pixiv.feeds.pixiv.replayNextUrl
 import com.google.gson.Gson
@@ -17,6 +18,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 class MirrorItem(
     val id: Long,
+    /** 关注书架携带的原始 `UserPreview`，供被动提炼画师本地档案（零额外请求）。 */
+    val userPreview: UserPreview? = null,
     private val build: (seq: Long, generation: Int, now: Long) -> MirrorRow,
 ) {
     fun toRow(seq: Long, generation: Int, now: Long): MirrorRow = build(seq, generation, now)
@@ -109,7 +112,7 @@ class FollowingUserFetcher(override val shelf: BookmarkShelf) : BookmarkShelfFet
             // 没有 user 的预览没有身份（也渲染不出卡片），同 toUserFeedItems 的口径丢掉
             items = response.user_previews.mapNotNull { preview ->
                 val id = preview.user?.id?.takeIf { it > 0L } ?: return@mapNotNull null
-                MirrorItem(id) { seq, generation, now ->
+                MirrorItem(id, userPreview = preview) { seq, generation, now ->
                     BookmarkMirrorMapper.fromUserPreview(shelf, preview, seq, generation, now)
                 }
             },

@@ -50,6 +50,7 @@ import ceui.pixiv.widgets.ProgressTextButton
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.loxia.User
 import ceui.pixiv.api.model.WebUserDetail
+import ceui.pixiv.db.mirror.FollowingArtistPassiveCache
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.realCoverUrl
 import ceui.pixiv.ui.common.tryOpenNovelReaderDirect
@@ -111,6 +112,9 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
 
     @Inject lateinit var entityWrapper: EntityWrapper
     @Inject lateinit var searchDaoLazy: dagger.Lazy<SearchDao>
+
+    @Inject lateinit var followingArtistPassiveCache: FollowingArtistPassiveCache
+
     private lateinit var palette: V3Palette
 
     // Tab 期望顺序:插画 · [漫画] · [漫画系列] · [小说] · [小说系列] · 收藏 · [约稿中] · 资料。
@@ -493,6 +497,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 mUserViewModel.novelBannerNovel = null
                 mUserViewModel.user.value = userResponse
                 writeBackSelfProfile(userResponse)
+                followingArtistPassiveCache.recordUserDetail(userResponse)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -518,6 +523,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 ObjectPool.updateUser(userResponse.user)
                 mUserViewModel.user.value = userResponse
                 writeBackSelfProfile(userResponse)
+                followingArtistPassiveCache.recordUserDetail(userResponse)
                 // Record user visit history
                 runCatching {
                     entityWrapper.visitUser(this@UserActivityV3, userResponse.user)
@@ -557,7 +563,10 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         lifecycleScope.launch {
             try {
                 val resp = Client.webApi.getWebUserDetail(userId)
-                resp.body?.let { mUserViewModel.webUserDetail.value = it }
+                resp.body?.let {
+                    mUserViewModel.webUserDetail.value = it
+                    followingArtistPassiveCache.recordWebUserDetail(userId, it)
+                }
             } catch (e: Exception) {
                 timber.log.Timber.d(e, "Web user detail fetch failed for user=$userId")
             }

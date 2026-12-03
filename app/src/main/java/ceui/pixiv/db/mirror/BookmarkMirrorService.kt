@@ -106,6 +106,8 @@ class BookmarkMirrorService internal constructor(
     private val sessionManager: SessionManager,
     /** 书架 → 翻页实现。只为单测留的缝：生产恒为 [fetcherFor]。 */
     private val fetchers: (BookmarkShelf) -> BookmarkShelfFetcher,
+    /** 关注画师本地档案被动缓存（零额外请求）。单测兼容构造器可不传。 */
+    private val followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>? = null,
 ) {
 
     @Inject
@@ -115,6 +117,7 @@ class BookmarkMirrorService internal constructor(
         networkStateManager: NetworkStateManager,
         settingsProvider: SettingsProvider,
         sessionManager: SessionManager,
+        followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>,
     ) : this(
         app = app,
         daoLazy = daoLazy,
@@ -122,6 +125,7 @@ class BookmarkMirrorService internal constructor(
         settingsProvider = settingsProvider,
         sessionManager = sessionManager,
         fetchers = ::fetcherFor,
+        followingPassiveCacheLazy = followingPassiveCacheLazy,
     )
 
     /** 单测兼容构造器：保留旧单测 `BookmarkMirrorService(context)` / `(context) { fetcher }` 写法。 */
@@ -404,6 +408,7 @@ class BookmarkMirrorService internal constructor(
                 if (activeRun?.shelf == shelf) activeRun = null
             }
             dao.purgeOwner(ownerUid)
+            followingPassiveCacheLazy?.get()?.purgeOwnerSync(ownerUid)
             followingSnapshots.purge(ownerUid)
             followingSnapshotRevision.value++
         }
@@ -547,6 +552,9 @@ class BookmarkMirrorService internal constructor(
             val removed = dao.deleteTarget(uid, contentType.code, targetId)
             if (removed > 0) {
                 dao.deleteTargetTags(shelfKeys, targetId)
+                if (contentType == MirrorContentType.USER) {
+                    followingPassiveCacheLazy?.get()?.deleteArtistSync(uid, targetId)
+                }
                 if (followingChanged) autoSaveFollowingSnapshot(uid, createInitial = true)
                 Timber.tag(TAG).d("本地取消收藏：%s#%d 已从镜像移除(%d 行)", contentType.tag, targetId, removed)
             }
@@ -892,6 +900,12 @@ class BookmarkMirrorService internal constructor(
         }
 
         dao.writePage(rows, tags)
+        if (shelf.contentType == MirrorContentType.USER) {
+            val previews = page.items.mapNotNull { it.userPreview }
+            if (previews.isNotEmpty()) {
+                followingPassiveCacheLazy?.get()?.recordMirroredPreviewsSync(shelf.ownerUid, previews, now)
+            }
+        }
         return PageWriteResult(newCount, headCursor, backfillSeq)
     }
 
@@ -1022,6 +1036,9 @@ class BookmarkMirrorService internal constructor(
         if (isCompleteSweep) {
             val removed = dao.deleteStaleRows(shelf.key, state.generation)
             val orphanTags = if (removed > 0) dao.deleteOrphanTags(shelf.key) else 0
+            if (removed > 0 && shelf.contentType == MirrorContentType.USER) {
+                followingPassiveCacheLazy?.get()?.pruneUnfollowedSync(shelf.ownerUid)
+            }
             next = next.copy(lastFullSweepAt = now)
             if (removed > 0) {
                 membershipChanged = true

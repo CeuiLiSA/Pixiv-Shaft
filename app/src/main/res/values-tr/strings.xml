@@ -3786,4 +3786,33 @@
     <string name="chat_image_retry">Tekrar dene</string>
     <string name="chat_image_upload_progress">Fotoğraflar yükleniyor, %1$d / %2$d</string>
     <string name="media_selection_too_large">Her fotoğraf en fazla 30 MB olabilir</string>
+
+    <string name="show_followed_author_badge_setting">Takip edilen sanatçı eserlerini işaretle</string>
+    <string name="show_followed_author_badge_desc">Eser listelerinde takip ettiğiniz sanatçıların eserlerinde “Takip” rozeti ve vurgulu kenarlık göster</string>
+    <string name="illust_badge_followed">Takip</string>
+
+    <string name="following_shelf_all">Tümü</string>
+    <string name="following_shelf_public">Herkese açık</string>
+    <string name="following_shelf_private">Gizli</string>
+    <string name="following_shelf_all_full">Tüm takipler (Açık + Gizli)</string>
+    <string name="following_all_missing_private_hint">Herkese açık takipler aranıyor; gizli takipleri de eklemek için “Gizli” sekmesine geçin</string>
+    <string name="following_search_scope_all">Genel</string>
+    <string name="following_search_scope_tag">Etiket</string>
+    <string name="following_search_scope_bio">Biyografi</string>
+    <string name="following_library_search_hint_all">Ad, biyografi veya etiket ara (OR / -hariç / parantez)</string>
+    <string name="following_library_search_hint_tag">Etiket birleşimi ara, örn. (Genshin OR Honkai) -AI</string>
+    <string name="following_library_search_hint_bio">Sanatçı adı ve biyografi ara (OR / -hariç)</string>
+    <string name="library_query_error_paren">Sorguda kapatılmamış parantez var</string>
+    <string name="library_query_error_operator">Geçersiz işleç konumu (OR / AND / -)</string>
+    <string name="library_query_error_empty_group">Parantez içi boş olamaz</string>
+    <string name="library_query_error_too_many_terms">Çok fazla koşul (en fazla %1$d desteklenir)</string>
+    <string name="following_filter_group_artist_works">Sanatçı eser özellikleri</string>
+    <string name="following_filter_type_novel">Roman</string>
+    <string name="following_filter_section_creation">Üretim</string>
+    <string name="following_filter_hand_drawn">El çizimi</string>
+    <string name="following_filter_local_cache_hint">Çoklu seçimde tümü gerekir; yalnızca yerel ayna ve ziyaret edilen sanatçı önbelleği kullanılır, toplu Pixiv isteği yapılmaz</string>
+    <string name="following_filter_local_cache_hint_stats">Çoklu seçimde tümü gerekir; yerel ayna ve önbellek (%1$s biyografi · %2$s tam etiket), toplu Pixiv isteği yapılmaz</string>
+    <string name="following_meta_illust_count">İllüstrasyon %1$d</string>
+    <string name="following_meta_manga_count">Manga %1$d</string>
+    <string name="following_meta_novel_count">Roman %1$d</string>
 </resources>

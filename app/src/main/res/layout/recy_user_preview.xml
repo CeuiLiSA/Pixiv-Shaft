@@ -139,4 +139,54 @@
 
     </LinearLayout>
 
+    <!-- 关注库全局检索元数据区（#1418）：属性摘要 / 本地简介摘录 / 可点击的命中标签胶囊。
+         仅关注库有数据时显示，其余全部用户列表保持 GONE、零视觉与布局影响。 -->
+    <LinearLayout
+        android:id="@+id/following_meta_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="12dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/following_attr_summary"
+            style="@style/textMontserratMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/v3_text_2"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:text="插画 128 · 漫画 12 · 动图 · R-18"
+            tools:visibility="visible" />
+
+        <TextView
+            android:id="@+id/following_bio_snippet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:lineSpacingMultiplier="1.2"
+            android:maxLines="2"
+            android:textColor="@color/v3_text_2"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:text="插画与漫画创作，接受约稿请见个人主页说明。"
+            tools:visibility="visible" />
+
+        <com.google.android.flexbox.FlexboxLayout
+            android:id="@+id/following_matched_tags"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:visibility="gone"
+            app:alignItems="center"
+            app:flexWrap="wrap" />
+    </LinearLayout>
+
 </LinearLayout>

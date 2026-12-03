@@ -47,6 +47,9 @@ class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_f
         requireArguments().getString(Params.KEY_WORD).orEmpty()
     }
 
+    // 某画师按标签筛选的小说页全页均为同一作者，不重复展示「已关注」标记
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     override val feedViewModel by feedViewModels {
         // 零捕获：source 只吃 Long userId + String tag。
         UserNovelByTagFeedSource(userId, filterTag)

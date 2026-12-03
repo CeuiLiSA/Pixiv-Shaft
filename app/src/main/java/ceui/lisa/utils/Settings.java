@@ -318,6 +318,9 @@ public class Settings {
     //插画/漫画瀑布流卡片上是否显示收藏按钮，默认显示
     private boolean showIllustCardBookmarkButton = true;
 
+    //作品列表（插画/漫画/小说）是否为已关注画师的作品显示醒目标识（#1417），默认关闭
+    private boolean showFollowedAuthorBadge = false;
+
     //小说卡片是否显示标签
     private boolean showNovelCardTags = true;
 
@@ -1844,6 +1847,14 @@ public class Settings {
 
     public void setShowIllustCardBookmarkButton(boolean showIllustCardBookmarkButton) {
         this.showIllustCardBookmarkButton = showIllustCardBookmarkButton;
+    }
+
+    public boolean isShowFollowedAuthorBadge() {
+        return showFollowedAuthorBadge;
+    }
+
+    public void setShowFollowedAuthorBadge(boolean showFollowedAuthorBadge) {
+        this.showFollowedAuthorBadge = showFollowedAuthorBadge;
     }
 
     public boolean isShowNovelCardTags() {

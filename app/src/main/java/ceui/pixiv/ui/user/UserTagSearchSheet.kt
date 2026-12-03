@@ -27,6 +27,7 @@ import ceui.lisa.databinding.DialogUserTagSearchBinding
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.UserWorkTag
+import ceui.pixiv.db.mirror.followingArtistPassiveCacheOrNull
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
 import ceui.pixiv.utils.setOnClick
 import android.text.SpannableStringBuilder
@@ -202,6 +203,8 @@ class UserTagSearchSheet : V3BottomSheetBase() {
                 }
                 return@launch
             }
+            // 用户主动打开了该画师的高级搜索：顺手把全量标签被动沉淀到本地关注画师缓存（零额外请求）
+            context?.followingArtistPassiveCacheOrNull()?.recordUserWorkTags(uid, category, tags)
             // 服务端不排序，这里定序：热度降序，同频次按 tag 名稳定兜底（否则每次请求顺序可能抖）。
             // 同时把小写形式预算好 —— 过滤要在每次按键时扫全量，现算 lowercase 等于每敲一个
             // 字符做 2×N 次字符串分配（N 可达 2000）。
