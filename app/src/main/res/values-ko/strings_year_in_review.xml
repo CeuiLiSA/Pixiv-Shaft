@@ -170,7 +170,6 @@
     <string name="year_review_platform_companion_title">멤버십 및 기록</string>
     <string name="year_review_member_plan_pill">플랜 · %1$s</string>
     <string name="year_review_afdian_pill">후원 %1$s개월</string>
-    <string name="year_review_pool_pill">공유 풀 %1$s회</string>
     <string name="year_review_referral_pill">초대 %1$s명 · +%2$s일</string>
     <string name="year_review_backup_pill">클라우드 백업 활성</string>
     <string name="year_review_app_versions">사용한 버전</string>

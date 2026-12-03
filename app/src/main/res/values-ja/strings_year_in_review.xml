@@ -170,7 +170,6 @@
     <string name="year_review_platform_companion_title">メンバーシップと記録</string>
     <string name="year_review_member_plan_pill">プラン · %1$s</string>
     <string name="year_review_afdian_pill">支援 %1$sか月</string>
-    <string name="year_review_pool_pill">共有プール %1$s回</string>
     <string name="year_review_referral_pill">招待 %1$s人 · +%2$s日</string>
     <string name="year_review_backup_pill">クラウドバックアップ有効</string>
     <string name="year_review_app_versions">利用バージョン</string>

@@ -66,10 +66,10 @@ class YearInReviewReportParsingTest {
               },
               "platform": {
                 "presence": { "activeDays": 60, "bookmarkedDays": 40, "longestStreak": 12 },
-                "search": { "totalRequests": 120, "totalFlows": 50, "cacheHits": 40, "nextPages": 70, "maxFlowPages": 6, "topQueries": [{ "query": "原創", "count": 10 }] },
+                "search": { "totalRequests": 120, "totalFlows": 50, "cacheHits": 40, "borrowedRequests": 30, "nextPages": 70, "maxFlowPages": 6, "topQueries": [{ "query": "原創", "count": 10 }] },
                 "translate": { "requests": 15, "successRequests": 14, "totalChars": 18000, "topModel": "gpt-5.4-mini" },
                 "artlists": { "createdCount": 2, "curatedWorks": 45, "savesReceived": 8 },
-                "membership": { "plan": "pro", "afdianMonthsInYear": 3, "sharedPoolBorrows": 200, "hasCloudBackup": true },
+                "membership": { "plan": "pro", "afdianMonthsInYear": 3, "sharedPoolDispatches": 12, "sharedPoolBorrows": 200, "hasCloudBackup": true },
                 "community": {
                   "sampledWorks": 50,
                   "matchedWorks": 30,
@@ -92,6 +92,23 @@ class YearInReviewReportParsingTest {
         assertEquals(18000L, report.platform?.translate?.totalChars)
         assertEquals(85, report.platform?.community?.earlyDiscoveryWork?.earlierThanPct)
         assertEquals("4.9.5", report.appVersions?.first()?.version)
+    }
+
+    @Test
+    fun legacyPoolOnlyMembershipPayloadDoesNotCreatePlatformPage() {
+        val json = """
+            {
+              "version": 1,
+              "year": 2026,
+              "period": { "asOf": 1780000000000 },
+              "platform": {
+                "membership": { "sharedPoolDispatches": 18, "sharedPoolBorrows": 260 }
+              }
+            }
+        """.trimIndent()
+        val report = gson.fromJson(json, YearInReviewReport::class.java)
+        val deck = buildYearInReviewDeck(report)
+        assertTrue(deck.none { it is YearInReviewPage.Platform })
     }
 
     @Test

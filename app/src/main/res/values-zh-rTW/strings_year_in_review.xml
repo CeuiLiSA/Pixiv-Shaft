@@ -170,7 +170,6 @@
     <string name="year_review_platform_companion_title">同行印記</string>
     <string name="year_review_member_plan_pill">方案 · %1$s</string>
     <string name="year_review_afdian_pill">愛發電支持 %1$s 個月</string>
-    <string name="year_review_pool_pill">號池協作 %1$s 次</string>
     <string name="year_review_referral_pill">邀請 %1$s 位好友 · 獲贈 %2$s 天</string>
     <string name="year_review_backup_pill">已開啟雲端備份</string>
     <string name="year_review_app_versions">用過的版本</string>

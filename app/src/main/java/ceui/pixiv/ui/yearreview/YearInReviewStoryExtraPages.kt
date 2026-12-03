@@ -1178,34 +1178,30 @@ internal fun YearInReviewStoryAdapter.PageHolder.bindPlatform(
     // 4) 同行印记与用过的版本
     val m = page.membership
     val versions = page.appVersions
-    if (m != null || versions.isNotEmpty()) {
+    val pills = buildList {
+        m?.plan?.takeIf(String::isNotBlank)?.let {
+            add(context.getString(R.string.year_review_member_plan_pill, it.uppercase(Locale.US)) to true)
+        }
+        if ((m?.afdianMonthsInYear ?: 0) > 0) {
+            add(context.getString(R.string.year_review_afdian_pill, numbers.format(m!!.afdianMonthsInYear)) to true)
+        }
+        if ((m?.referralInvited ?: 0) > 0 || (m?.referralRewardDays ?: 0) > 0) {
+            add(
+                context.getString(
+                    R.string.year_review_referral_pill,
+                    numbers.format(m!!.referralInvited),
+                    numbers.format(m.referralRewardDays),
+                ) to true,
+            )
+        }
+        if (m?.hasCloudBackup == true) {
+            add(context.getString(R.string.year_review_backup_pill) to false)
+        }
+    }
+    if (pills.isNotEmpty() || versions.isNotEmpty()) {
         val compCard = storyCard(c, radiusDp = 22, padH = 18, padV = 16)
         compCard.addView(context.label(context.getString(R.string.year_review_platform_companion_title), 13.5f, 700, c.inkPrimary))
 
-        val pills = buildList {
-            m?.plan?.takeIf(String::isNotBlank)?.let {
-                add(context.getString(R.string.year_review_member_plan_pill, it.uppercase(Locale.US)) to true)
-            }
-            if ((m?.afdianMonthsInYear ?: 0) > 0) {
-                add(context.getString(R.string.year_review_afdian_pill, numbers.format(m!!.afdianMonthsInYear)) to true)
-            }
-            val poolTotal = (m?.sharedPoolDispatches ?: 0) + (m?.sharedPoolBorrows ?: 0)
-            if (poolTotal > 0) {
-                add(context.getString(R.string.year_review_pool_pill, numbers.format(poolTotal)) to false)
-            }
-            if ((m?.referralInvited ?: 0) > 0 || (m?.referralRewardDays ?: 0) > 0) {
-                add(
-                    context.getString(
-                        R.string.year_review_referral_pill,
-                        numbers.format(m!!.referralInvited),
-                        numbers.format(m.referralRewardDays),
-                    ) to true,
-                )
-            }
-            if (m?.hasCloudBackup == true) {
-                add(context.getString(R.string.year_review_backup_pill) to false)
-            }
-        }
         if (pills.isNotEmpty()) {
             val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
             pills.forEach { (text, hl) ->

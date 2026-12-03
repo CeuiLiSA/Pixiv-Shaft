@@ -170,7 +170,6 @@
     <string name="year_review_platform_companion_title">Membership &amp; Footprint</string>
     <string name="year_review_member_plan_pill">Plan · %1$s</string>
     <string name="year_review_afdian_pill">Supported %1$s months</string>
-    <string name="year_review_pool_pill">Shared pool %1$s</string>
     <string name="year_review_referral_pill">Invited %1$s · +%2$s reward days</string>
     <string name="year_review_backup_pill">Cloud backup enabled</string>
     <string name="year_review_app_versions">App versions</string>

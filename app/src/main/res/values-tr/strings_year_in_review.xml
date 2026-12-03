@@ -170,7 +170,6 @@
     <string name="year_review_platform_companion_title">Üyelik ve İzler</string>
     <string name="year_review_member_plan_pill">Plan · %1$s</string>
     <string name="year_review_afdian_pill">%1$s ay destek</string>
-    <string name="year_review_pool_pill">Paylaşımlı havuz %1$s</string>
     <string name="year_review_referral_pill">%1$s davet · +%2$s gün</string>
     <string name="year_review_backup_pill">Bulut yedekleme açık</string>
     <string name="year_review_app_versions">Kullanılan sürümler</string>

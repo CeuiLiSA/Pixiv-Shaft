@@ -170,7 +170,6 @@
     <string name="year_review_platform_companion_title">Участие и версии</string>
     <string name="year_review_member_plan_pill">Тариф · %1$s</string>
     <string name="year_review_afdian_pill">Поддержка %1$s мес.</string>
-    <string name="year_review_pool_pill">Пул запросов: %1$s</string>
     <string name="year_review_referral_pill">Приглашено %1$s · +%2$s дн.</string>
     <string name="year_review_backup_pill">Облачный бэкап активен</string>
     <string name="year_review_app_versions">Версии приложения</string>

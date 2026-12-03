@@ -1,7 +1,9 @@
 package ceui.pixiv.ui.yearreview
 
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import ceui.lisa.R
 import ceui.pixiv.shaftapi.YearInReviewActionCounts
@@ -197,6 +199,10 @@ class YearInReviewStoryRenderTest {
             holder.finishEntranceImmediately()
 
             assertTrue("rich page $index (${pages[index].id}) should render height", holder.column.height > 0)
+            collectAllText(holder.column).forEach { rendered ->
+                val lower = rendered.lowercase(java.util.Locale.ROOT)
+                assertTrue("must not expose pool/borrow concepts: $rendered", !rendered.contains("号池") && !rendered.contains("號池") && !rendered.contains("借号") && !rendered.contains("借號") && !lower.contains("shared pool"))
+            }
             if (pages[index] is YearInReviewPage.Actions || pages[index] is YearInReviewPage.Browsing) {
                 for (cIdx in 0 until holder.column.childCount) {
                     val child = holder.column.getChildAt(cIdx)
@@ -318,8 +324,6 @@ class YearInReviewStoryRenderTest {
             membership = YearInReviewMembershipPlatform(
                 plan = "pro",
                 afdianMonthsInYear = 6,
-                sharedPoolDispatches = 12,
-                sharedPoolBorrows = 140,
                 referralInvited = 3,
                 referralRewardDays = 45,
                 hasCloudBackup = true,
@@ -459,6 +463,17 @@ class YearInReviewStoryRenderTest {
             chatRooms = 2,
         ),
     )
+
+    private fun collectAllText(view: View): List<String> = buildList {
+        if (view is TextView && !view.text.isNullOrBlank()) {
+            add(view.text.toString())
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                addAll(collectAllText(view.getChildAt(i)))
+            }
+        }
+    }
 
     private fun sampleReport(): YearInReviewReport = YearInReviewReport(
         version = 1,

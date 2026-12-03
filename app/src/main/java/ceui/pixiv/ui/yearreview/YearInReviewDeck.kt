@@ -292,9 +292,7 @@ private fun YearInReviewArtlistsPlatform?.hasData(): Boolean =
 private fun YearInReviewMembershipPlatform?.hasData(): Boolean =
     this != null && (
         !plan.isNullOrBlank() ||
-            afdianOrdersInYear > 0 ||
-            sharedPoolDispatches > 0 ||
-            sharedPoolBorrows > 0 ||
+            afdianMonthsInYear > 0 ||
             referralInvited > 0 ||
             referralRewardDays > 0 ||
             hasCloudBackup
