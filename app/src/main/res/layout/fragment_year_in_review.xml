@@ -1,40 +1,172 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/year_review_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/v3_bg"
-    android:orientation="vertical">
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
-    <include layout="@layout/toolbar_layout" />
-
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/year_review_scroll"
+    <!-- 底层全屏流光极光画布，铺满状态栏与手势栏 -->
+    <ceui.pixiv.ui.yearreview.YearInReviewBackdropView
+        android:id="@+id/year_review_backdrop"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:fillViewport="true">
+        android:layout_height="match_parent" />
 
-        <androidx.constraintlayout.widget.ConstraintLayout
-            xmlns:app="http://schemas.android.com/apk/res-auto"
+    <!-- 主故事翻页容器（水平翻页 + 深度微缩转场 + 页内大字体安全垂直滚动） -->
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/year_review_pager"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- 非 Ready 状态（加载 / 未登录 / 失败）居中卡片容器 -->
+    <FrameLayout
+        android:id="@+id/year_review_state_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:paddingHorizontal="24dp" />
+
+    <!-- 顶部悬浮 Story 进度条 + 章节编号 + 分享/关闭控制钮 -->
+    <LinearLayout
+        android:id="@+id/year_review_top_chrome"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="6dp">
+
+        <ceui.pixiv.ui.yearreview.YearInReviewProgressBarView
+            android:id="@+id/year_review_progress"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:visibility="invisible" />
+
+        <LinearLayout
+            android:id="@+id/year_review_header_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingStart="20dp"
-            android:paddingTop="16dp"
-            android:paddingEnd="20dp"
-            android:paddingBottom="24dp">
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:id="@+id/year_review_content"
+            <TextView
+                android:id="@+id/year_review_counter_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/montserrat_semi_bold"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:textSize="12sp"
+                android:visibility="invisible" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <FrameLayout
+                android:id="@+id/year_review_share_btn"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:clickable="true"
+                android:contentDescription="@string/year_review_share_card"
+                android:focusable="true"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/year_review_share_icon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_share_black_24dp" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/year_review_close_btn"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:contentDescription="@string/year_review_close"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/year_review_close_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_close_black_24dp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 底部悬浮翻页与主操作控制栏 -->
+    <FrameLayout
+        android:id="@+id/year_review_bottom_chrome"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="16dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/year_review_bottom_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/year_review_prev_btn"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:clickable="true"
+                android:contentDescription="@string/year_review_prev_page"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/year_review_prev_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_v3_chevron_left_24" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/year_review_swipe_hint"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                app:layout_constraintWidth_max="720dp" />
+                android:layout_marginHorizontal="10dp"
+                android:layout_weight="1"
+                android:fontFamily="@font/montserrat_medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="2"
+                android:textSize="12.5sp" />
 
-        </androidx.constraintlayout.widget.ConstraintLayout>
-    </androidx.core.widget.NestedScrollView>
+            <TextView
+                android:id="@+id/year_review_primary_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="@font/montserrat_bold"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="52dp"
+                android:paddingHorizontal="22dp"
+                android:textSize="15sp" />
+        </LinearLayout>
+    </FrameLayout>
 
-</LinearLayout>
+</FrameLayout>
