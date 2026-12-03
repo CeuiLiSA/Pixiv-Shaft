@@ -45,11 +45,20 @@ internal object YearInReviewShareExporter {
         val padH = 68f
         val padTop = 84f
         val padBottom = 112f
+        val maxTotalH = 3840f
         val targetCardW = EXPORT_WIDTH_PX - padH * 2f
-        val scale = (targetCardW / srcW.toFloat()).coerceIn(0.5f, 3.5f)
+        val maxContentH = maxTotalH - padTop - padBottom
+        val widthScale = (targetCardW / srcW.toFloat()).coerceIn(0.5f, 3.5f)
+        val scale = if (srcH * widthScale > maxContentH) {
+            (maxContentH / srcH.toFloat()).coerceAtLeast(0.25f)
+        } else {
+            widthScale
+        }
+        val scaledW = srcW * scale
         val scaledH = srcH * scale
-        val totalH = (padTop + scaledH + padBottom).roundToInt().coerceIn(720, 3200)
+        val totalH = (padTop + scaledH + padBottom).roundToInt().coerceIn(720, maxTotalH.toInt())
         val contentAreaH = totalH - padTop - padBottom
+        val cardOffsetX = (EXPORT_WIDTH_PX - scaledW) / 2f
         val cardOffsetY = padTop + ((contentAreaH - scaledH) / 2f).coerceAtLeast(0f)
 
         val bitmap = Bitmap.createBitmap(EXPORT_WIDTH_PX, totalH, Bitmap.Config.ARGB_8888)
@@ -72,7 +81,8 @@ internal object YearInReviewShareExporter {
         paint.shader = null
 
         val save = canvas.save()
-        canvas.translate(padH, cardOffsetY)
+        canvas.clipRect(0f, padTop, EXPORT_WIDTH_PX.toFloat(), totalH - padBottom)
+        canvas.translate(cardOffsetX, cardOffsetY)
         canvas.scale(scale, scale)
         cardView.draw(canvas)
         canvas.restoreToCount(save)

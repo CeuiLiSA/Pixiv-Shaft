@@ -50,27 +50,39 @@ internal data class YearInReviewChapterColors(
             val hueOffset = when (tone) {
                 ChapterTone.COVER -> 0f
                 ChapterTone.BROWSING -> -24f
+                ChapterTone.RHYTHM -> -12f
                 ChapterTone.REVISITED -> 22f
                 ChapterTone.ACTIONS -> 38f
                 ChapterTone.OVERLAP -> -38f
                 ChapterTone.TASTE -> 14f
+                ChapterTone.SPECTRUM -> 48f
                 ChapterTone.MONTHLY -> -48f
+                ChapterTone.COMMUNITY -> 28f
+                ChapterTone.PLATFORM -> -30f
+                ChapterTone.LIBRARY -> 18f
+                ChapterTone.READING -> -56f
                 ChapterTone.FINALE -> 6f
             }
             val companionOffset = when (tone) {
                 ChapterTone.COVER -> 34f
                 ChapterTone.BROWSING -> 18f
+                ChapterTone.RHYTHM -> 30f
                 ChapterTone.REVISITED -> -26f
                 ChapterTone.ACTIONS -> -18f
                 ChapterTone.OVERLAP -> 34f
                 ChapterTone.TASTE -> -32f
+                ChapterTone.SPECTRUM -> -22f
                 ChapterTone.MONTHLY -> 28f
+                ChapterTone.COMMUNITY -> -36f
+                ChapterTone.PLATFORM -> 22f
+                ChapterTone.LIBRARY -> -42f
+                ChapterTone.READING -> 18f
                 ChapterTone.FINALE -> 42f
             }
 
             val chapterPrimary = shiftHue(baseSeed, hueOffset)
             val chapterSecondary = shiftHue(baseSeed, companionOffset)
-            val tertiaryRaw = if (tone == ChapterTone.FINALE || tone == ChapterTone.COVER) {
+            val tertiaryRaw = if (tone == ChapterTone.FINALE || tone == ChapterTone.COVER || tone == ChapterTone.COMMUNITY) {
                 ColorUtils.blendARGB(chapterSecondary, BRAND_GOLD, if (isDark) 0.42f else 0.28f)
             } else {
                 shiftHue(baseSeed, hueOffset + 58f)
@@ -152,8 +164,10 @@ internal data class YearInReviewChapterColors(
             } else {
                 adjustLightness(chapterPrimary, 0.38f)
             }
+            val warpPaperBg = warpPaperSurface(warpTint, isDark)
             val accentOnCard = ensureContrast(rawAccent, compositeCardBg, goLighter = isDark, minRatio = 4.6)
-            val accent = ensureContrast(accentOnCard, compositeBg, goLighter = isDark, minRatio = 4.5)
+            val accentOnBg = ensureContrast(accentOnCard, compositeBg, goLighter = isDark, minRatio = 4.5)
+            val accent = ensureContrast(accentOnBg, warpPaperBg, goLighter = isDark, minRatio = 4.6)
 
             val accentFill = if (isDark) {
                 hslColor(hueOf(chapterPrimary), satOf(chapterPrimary).coerceIn(0.45f, 0.82f), 0.68f)
@@ -197,7 +211,7 @@ internal data class YearInReviewChapterColors(
 
             val orbitStroke = ColorUtils.setAlphaComponent(accent, if (isDark) 52 else 40)
             val sparkle = ColorUtils.setAlphaComponent(
-                if (tone == ChapterTone.FINALE || tone == ChapterTone.COVER) {
+                if (tone == ChapterTone.FINALE || tone == ChapterTone.COVER || tone == ChapterTone.COMMUNITY) {
                     if (isDark) BRAND_GOLD else adjustLightness(tertiaryRaw, 0.46f)
                 } else {
                     accent
@@ -314,6 +328,18 @@ internal data class YearInReviewChapterColors(
             hsl[1] = hsl[1].coerceAtLeast(0.38f)
             hsl[2] = hsl[2].coerceIn(0.42f, 0.56f)
             return ColorUtils.HSLToColor(hsl)
+        }
+
+        @ColorInt
+        private fun warpPaperSurface(@ColorInt warpTint: Int, isDark: Boolean): Int {
+            val r = Color.red(warpTint) / 255f
+            val g = Color.green(warpTint) / 255f
+            val b = Color.blue(warpTint) / 255f
+            fun ch(v: Float): Int {
+                val out = if (isDark) v * 0.055f + 0.015f else v * 0.12f + 0.88f
+                return (out.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+            }
+            return Color.rgb(ch(r), ch(g), ch(b))
         }
 
         @ColorInt

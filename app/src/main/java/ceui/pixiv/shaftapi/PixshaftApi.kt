@@ -29,7 +29,10 @@ interface PixshaftApi {
     suspend fun probeUpgradeRequired(): Response<Unit>
 
     @GET("v1/year-in-review")
-    suspend fun yearInReview(@retrofit2.http.Tag account: SessionProvider): Response<YearInReviewReport>
+    suspend fun yearInReview(
+        @retrofit2.http.Tag account: SessionProvider,
+        @Query("year") year: Int? = null,
+    ): Response<YearInReviewReport>
 
     @POST("v1/history/{uid}")
     suspend fun reportHistory(

@@ -36,6 +36,7 @@ import ceui.pixiv.shaftapi.YearInReviewArtist
 import ceui.pixiv.shaftapi.YearInReviewItem
 import ceui.pixiv.shaftapi.YearInReviewSource
 import ceui.pixiv.shaftapi.YearInReviewTag
+import ceui.pixiv.shaftapi.YearInReviewTasteComparison
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
@@ -66,23 +67,28 @@ internal interface YearInReviewStoryCallbacks {
     fun onArtistClick(artistId: Long)
     fun onTagClick(keyword: String)
     fun onSavePoster(cardView: View, page: YearInReviewPage)
+    fun onYearSelected(year: Int) = Unit
+    fun onSeriesClick(seriesId: Long, type: String?) = Unit
+    fun onArtlistClick(artlistId: Long) = Unit
 }
 
 internal class YearInReviewStoryAdapter(
-    private val context: Context,
-    private val callbacks: YearInReviewStoryCallbacks,
+    internal val context: Context,
+    internal val callbacks: YearInReviewStoryCallbacks,
 ) : RecyclerView.Adapter<YearInReviewStoryAdapter.PageHolder>() {
 
     private var pages: List<YearInReviewPage> = emptyList()
     private var chapterColors: List<YearInReviewChapterColors> = emptyList()
-    private var media: YearInReviewMediaMap = YearInReviewMediaMap()
-    private var profile: YearInReviewViewerProfile = YearInReviewViewerProfile(null, null)
+    internal var media: YearInReviewMediaMap = YearInReviewMediaMap()
+        private set
+    internal var profile: YearInReviewViewerProfile = YearInReviewViewerProfile(null, null)
+        private set
     private var topSafePaddingPx: Int = context.dp(92)
     private var bottomSafePaddingPx: Int = context.dp(100)
 
-    private val locale = ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.getDefault()
-    private val numbers = NumberFormat.getIntegerInstance(locale)
-    private val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).apply {
+    internal val locale = ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.getDefault()
+    internal val numbers = NumberFormat.getIntegerInstance(locale)
+    internal val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).apply {
         timeZone = TimeZone.getTimeZone("Asia/Shanghai")
     }
     private val monthLongFormat = SimpleDateFormat("LLL", locale)
@@ -190,12 +196,20 @@ internal class YearInReviewStoryAdapter(
         var exportTarget: View = column
             private set
 
-        private val staggerTargets = mutableListOf<View>()
-        private val countUpTargets = mutableListOf<Pair<TextView, Int>>()
-        private val customAnimations = mutableListOf<() -> Unit>()
+        internal val context: Context get() = this@YearInReviewStoryAdapter.context
+        internal val callbacks: YearInReviewStoryCallbacks get() = this@YearInReviewStoryAdapter.callbacks
+        internal val numbers: NumberFormat get() = this@YearInReviewStoryAdapter.numbers
+        internal val dateFormat: DateFormat get() = this@YearInReviewStoryAdapter.dateFormat
+        internal val media: YearInReviewMediaMap get() = this@YearInReviewStoryAdapter.media
+        internal val profile: YearInReviewViewerProfile get() = this@YearInReviewStoryAdapter.profile
+
+        internal val staggerTargets = mutableListOf<View>()
+        internal val countUpTargets = mutableListOf<Pair<TextView, Int>>()
+        internal val customAnimations = mutableListOf<() -> Unit>()
+        internal val finishCustomAnimations = mutableListOf<() -> Unit>()
         private val runningAnimators = mutableListOf<Animator>()
-        private val managedImageViews = mutableListOf<ImageView>()
-        private var mediaUpdaters = mutableListOf<(YearInReviewMediaMap, YearInReviewViewerProfile) -> Unit>()
+        internal val managedImageViews = mutableListOf<ImageView>()
+        internal var mediaUpdaters = mutableListOf<(YearInReviewMediaMap, YearInReviewViewerProfile) -> Unit>()
         private var entrancePlayed = false
 
         init {
@@ -226,6 +240,7 @@ internal class YearInReviewStoryAdapter(
             staggerTargets.clear()
             countUpTargets.clear()
             customAnimations.clear()
+            finishCustomAnimations.clear()
             mediaUpdaters.clear()
             entrancePlayed = false
             exportTarget = column
@@ -234,11 +249,17 @@ internal class YearInReviewStoryAdapter(
             when (page) {
                 is YearInReviewPage.Cover -> bindCover(page, colors)
                 is YearInReviewPage.Browsing -> bindBrowsing(page, colors)
+                is YearInReviewPage.Rhythm -> bindRhythm(page, colors)
                 is YearInReviewPage.Revisited -> bindRevisited(page, colors)
                 is YearInReviewPage.Actions -> bindActions(page, colors)
                 is YearInReviewPage.Overlap -> bindOverlap(page, colors)
                 is YearInReviewPage.Taste -> bindTaste(page, colors)
+                is YearInReviewPage.Spectrum -> bindSpectrum(page, colors)
                 is YearInReviewPage.Monthly -> bindMonthly(page, colors)
+                is YearInReviewPage.Community -> bindCommunity(page, colors)
+                is YearInReviewPage.Platform -> bindPlatform(page, colors)
+                is YearInReviewPage.Library -> bindLibrary(page, colors)
+                is YearInReviewPage.Reading -> bindReading(page, colors)
                 is YearInReviewPage.Finale -> bindFinale(page, colors)
             }
             refreshMedia(media, profile)
@@ -305,6 +326,7 @@ internal class YearInReviewStoryAdapter(
                 v.translationY = 0f
             }
             countUpTargets.forEach { (tv, target) -> tv.text = numbers.format(target) }
+            finishCustomAnimations.forEach { it() }
         }
 
         fun cancelAnimations() {
@@ -458,11 +480,56 @@ internal class YearInReviewStoryAdapter(
                     setMargins(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
                 },
             )
+            if (page.hasLocalData) {
+                metaRow.addView(
+                    pillTag(context.getString(R.string.year_review_local_synced_pill), c),
+                    FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                        setMargins(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
+                    },
+                )
+            }
             column.addView(
                 metaRow,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(18) },
             )
             staggerTargets += metaRow
+
+            if (page.availableYears.size > 1) {
+                val yearRow = FlexboxLayout(context).apply {
+                    flexWrap = FlexWrap.WRAP
+                    justifyContent = com.google.android.flexbox.JustifyContent.CENTER
+                }
+                page.availableYears.forEach { yr ->
+                    val selected = yr == page.year
+                    val chip = context.label(yr.toString(), 13f, if (selected) 700 else 600, if (selected) c.onAccentFill else c.inkSecondary).apply {
+                        fontFeatureSettings = "tnum"
+                        minHeight = context.dp(36)
+                        gravity = Gravity.CENTER
+                        setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(6))
+                        background = context.ripple(
+                            shape(999f, if (selected) c.accentFill else c.cardFill, if (selected) null else c.cardStroke, context.hairlinePx()),
+                            shape(999f, Color.WHITE),
+                        )
+                        isClickable = !selected
+                        isFocusable = true
+                        if (!selected) {
+                            setOnClickListener { callbacks.onYearSelected(yr) }
+                            pressScale()
+                        }
+                    }
+                    yearRow.addView(
+                        chip,
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            setMargins(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
+                        },
+                    )
+                }
+                column.addView(
+                    yearRow,
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                staggerTargets += yearRow
+            }
         }
 
         private fun buildCoverCard(
@@ -553,6 +620,35 @@ internal class YearInReviewStoryAdapter(
                     },
                     LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(8) },
                 )
+            } else {
+                val quickPills = buildList {
+                    if (browsing.distinctCreatorsViewed > 0) {
+                        add(context.getString(R.string.year_review_browsing_creators_pill, numbers.format(browsing.distinctCreatorsViewed)))
+                    }
+                    if (browsing.revisitedWorksCount > 0) {
+                        add(context.getString(R.string.year_review_browsing_revisited_pill, numbers.format(browsing.revisitedWorksCount)))
+                    }
+                    if (browsing.avgPerActiveDay >= 1.0) {
+                        val avgStr = String.format(locale, "%.1f", browsing.avgPerActiveDay)
+                        add(context.getString(R.string.year_review_browsing_daily_avg, avgStr))
+                    }
+                }
+                if (quickPills.isNotEmpty()) {
+                    val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                    quickPills.forEach { text ->
+                        flex.addView(
+                            pillTag(text, c, highlight = true),
+                            FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                                marginEnd = context.dp(8)
+                                topMargin = context.dp(8)
+                            },
+                        )
+                    }
+                    heroCard.addView(
+                        flex,
+                        LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(6) },
+                    )
+                }
             }
             column.addView(
                 heroCard,
@@ -589,7 +685,6 @@ internal class YearInReviewStoryAdapter(
                 LinearLayout.LayoutParams(MATCH_PARENT, context.dp(6)).apply { topMargin = context.dp(12) },
             )
             bentoRow.addView(activeCard, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            bentoRow.addView(Space(context), LinearLayout.LayoutParams(context.dp(12), WRAP_CONTENT))
 
             val streakCard = storyCard(c, radiusDp = 22)
             streakCard.addView(
@@ -611,6 +706,23 @@ internal class YearInReviewStoryAdapter(
                 },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) },
             )
+            val streakStart = browsing.longestStreakStart?.takeIf(String::isNotBlank)
+            val streakEnd = browsing.longestStreakEnd?.takeIf(String::isNotBlank)
+            if (streakStart != null && streakEnd != null && browsing.longestStreak > 1) {
+                streakCard.addView(
+                    context.label(
+                        context.getString(R.string.year_review_streak_range, shortIsoDate(streakStart), shortIsoDate(streakEnd)),
+                        11.5f,
+                        600,
+                        c.accent,
+                    ).apply {
+                        fontFeatureSettings = "tnum"
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) },
+                )
+            }
             val streakRatio = if (browsing.activeDays > 0) {
                 (browsing.longestStreak.toFloat() / browsing.activeDays.toFloat()).coerceIn(0f, 1f)
             } else {
@@ -620,13 +732,47 @@ internal class YearInReviewStoryAdapter(
                 progressBarStrip(streakRatio, c.chartSecondary, c.chartTrack),
                 LinearLayout.LayoutParams(MATCH_PARENT, context.dp(6)).apply { topMargin = context.dp(12) },
             )
-            bentoRow.addView(streakCard, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            bentoRow.addView(
+                streakCard,
+                LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = context.dp(12) },
+            )
 
             column.addView(
                 bentoRow,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) },
             )
             staggerTargets += bentoRow
+
+            browsing.busiestDay?.takeIf { it.date.isNotBlank() && it.count > 0 }?.let { peak ->
+                val peakRow = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                peakRow.addView(
+                    pillTag(
+                        context.getString(R.string.year_review_busiest_day_pill, shortIsoDate(peak.date), numbers.format(peak.count)),
+                        c,
+                        highlight = true,
+                    ),
+                    FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                        marginEnd = context.dp(8)
+                        topMargin = context.dp(4)
+                    },
+                )
+                if (browsing.burstDays > 0) {
+                    peakRow.addView(
+                        pillTag(
+                            context.getString(R.string.year_review_burst_days_pill, numbers.format(browsing.burstDays)),
+                            c,
+                        ),
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            topMargin = context.dp(4)
+                        },
+                    )
+                }
+                column.addView(
+                    peakRow,
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                staggerTargets += peakRow
+            }
 
             addCoverageFootnote(page.source, c)
         }
@@ -745,6 +891,62 @@ internal class YearInReviewStoryAdapter(
                 )
                 staggerTargets += row
             }
+
+            if (page.revisitedCreators.isNotEmpty()) {
+                val creatorCard = storyCard(c, radiusDp = 22, padH = 16, padV = 14)
+                creatorCard.addView(
+                    context.label(context.getString(R.string.year_review_revisited_creators), 12f, 700, c.inkSecondary),
+                )
+                val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                page.revisitedCreators.forEach { creator ->
+                    val name = itemDisplayName(creator)
+                    val chip = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        minimumHeight = context.dp(40)
+                        background = context.ripple(
+                            shape(999f, c.chipFill, c.chipStroke, context.hairlinePx()),
+                            shape(999f, Color.WHITE),
+                        )
+                        setPadding(context.dp(6), context.dp(5), context.dp(12), context.dp(5))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { callbacks.onArtistClick(creator.id) }
+                        pressScale()
+                    }
+                    val av = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                    mediaUpdaters += { map, _ -> loadCircleAvatar(av, map.userAvatars[creator.id], name, c) }
+                    chip.addView(av, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
+                    val countSuffix = creator.retainedViewCount?.takeIf { it > 0 }?.let { " · ${numbers.format(it)}" }.orEmpty()
+                    chip.addView(
+                        context.label("$name$countSuffix", 12.5f, 600, c.inkPrimary).apply {
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            fontFeatureSettings = "tnum"
+                        },
+                        LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = context.dp(7) },
+                    )
+                    flex.addView(
+                        chip,
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginEnd = context.dp(8)
+                            topMargin = context.dp(8)
+                        },
+                    )
+                }
+                creatorCard.addView(
+                    flex,
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) },
+                )
+                column.addView(
+                    creatorCard,
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                staggerTargets += creatorCard
+            }
         }
 
         // ── 4. 作品操作与时光印记 ────────────────────────────────────────────────
@@ -813,7 +1015,6 @@ internal class YearInReviewStoryAdapter(
                 Triple(R.string.year_review_follows, totals.follow, thirdColor),
             )
             metrics.forEachIndexed { idx, (labelRes, count, dotColor) ->
-                if (idx > 0) grid.addView(Space(context), LinearLayout.LayoutParams(context.dp(10), WRAP_CONTENT))
                 val tile = storyCard(c, radiusDp = 20, padH = 14, padV = 14)
                 val dot = View(context).apply {
                     background = shape(999f, dotColor)
@@ -843,7 +1044,12 @@ internal class YearInReviewStoryAdapter(
                     },
                     LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) },
                 )
-                grid.addView(tile, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+                grid.addView(
+                    tile,
+                    LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply {
+                        if (idx > 0) marginStart = context.dp(10)
+                    },
+                )
             }
             column.addView(
                 grid,
@@ -851,9 +1057,28 @@ internal class YearInReviewStoryAdapter(
             )
             staggerTargets += grid
 
-            // 取消收藏 / 取消关注（如有则如实展示，数据零丢失）
-            if (totals.unbookmark > 0 || totals.unfollow > 0) {
+            // 取消收藏 / 取消关注 / 互动活跃节律（如有则如实展示，数据零丢失）
+            val actions = page.actions
+            val hasActionMeta = totals.unbookmark > 0 || totals.unfollow > 0 || actions.activeDays > 0
+            if (hasActionMeta) {
                 val removals = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                if (actions.activeDays > 0) {
+                    removals.addView(
+                        pillTag(
+                            context.getString(
+                                R.string.year_review_actions_rhythm_pill,
+                                numbers.format(actions.activeDays),
+                                numbers.format(actions.longestStreak.coerceAtLeast(1)),
+                            ),
+                            c,
+                            highlight = true,
+                        ),
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginEnd = context.dp(8)
+                            bottomMargin = context.dp(4)
+                        },
+                    )
+                }
                 if (totals.unbookmark > 0) {
                     removals.addView(
                         pillTag(
@@ -954,6 +1179,7 @@ internal class YearInReviewStoryAdapter(
                 },
             )
             customAnimations += { ringView.playSweepAnimation() }
+            finishCustomAnimations += { ringView.finishSweepImmediately() }
             column.addView(
                 visualCard,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(18) },
@@ -999,6 +1225,127 @@ internal class YearInReviewStoryAdapter(
                 )
                 staggerTargets += rowCard
             }
+
+            page.tasteComparison?.let { cmp ->
+                addTasteComparisonCard(cmp, c)
+            }
+        }
+
+        private fun addTasteComparisonCard(cmp: YearInReviewTasteComparison, c: YearInReviewChapterColors) {
+            val sharedArtists = cmp.sharedTopArtists.orEmpty().filter { it.id > 0L && !it.name.isNullOrBlank() }.take(4)
+            val sharedTags = cmp.sharedTopTags.orEmpty().filter { !it.name.isNullOrBlank() || !it.translation.isNullOrBlank() }.take(5)
+            val browsedOnly = cmp.browsedOnlyTags.orEmpty().filter { it.displayLabel().isNotBlank() }.take(4)
+            val bookmarkedOnly = cmp.bookmarkedOnlyTags.orEmpty().filter { it.displayLabel().isNotBlank() }.take(4)
+            if (sharedArtists.isEmpty() && sharedTags.isEmpty() && browsedOnly.isEmpty() && bookmarkedOnly.isEmpty()) return
+
+            val card = storyCard(c, radiusDp = 22, padH = 18, padV = 16)
+            card.addView(context.label(context.getString(R.string.year_review_taste_compare_title), 13f, 700, c.inkPrimary))
+
+            if (sharedArtists.isNotEmpty()) {
+                card.addView(
+                    context.label(context.getString(R.string.year_review_shared_artists_label), 11.5f, 600, c.inkSecondary),
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                sharedArtists.forEach { a ->
+                    val chip = pillTag(a.name.orEmpty(), c, highlight = true).apply {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { callbacks.onArtistClick(a.id) }
+                        pressScale()
+                    }
+                    flex.addView(
+                        chip,
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginEnd = context.dp(6)
+                            topMargin = context.dp(6)
+                        },
+                    )
+                }
+                card.addView(flex, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+
+            if (sharedTags.isNotEmpty()) {
+                card.addView(
+                    context.label(context.getString(R.string.year_review_shared_tags_label), 11.5f, 600, c.inkSecondary),
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                sharedTags.forEach { t ->
+                    val label = t.translation?.takeIf(String::isNotBlank) ?: t.name.orEmpty()
+                    val kw = t.name?.takeIf(String::isNotBlank) ?: label
+                    val chip = pillTag("#$label", c, highlight = true).apply {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { if (kw.isNotBlank()) callbacks.onTagClick(kw) }
+                        pressScale()
+                    }
+                    flex.addView(
+                        chip,
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginEnd = context.dp(6)
+                            topMargin = context.dp(6)
+                        },
+                    )
+                }
+                card.addView(flex, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+
+            if (browsedOnly.isNotEmpty()) {
+                card.addView(
+                    context.label(context.getString(R.string.year_review_browsed_only_tags), 11.5f, 600, c.inkSecondary),
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                browsedOnly.forEach { t ->
+                    val kw = t.searchKeyword()
+                    val chip = pillTag("#${t.displayLabel()}", c).apply {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { if (kw.isNotBlank()) callbacks.onTagClick(kw) }
+                        pressScale()
+                    }
+                    flex.addView(
+                        chip,
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginEnd = context.dp(6)
+                            topMargin = context.dp(6)
+                        },
+                    )
+                }
+                card.addView(flex, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+
+            if (bookmarkedOnly.isNotEmpty()) {
+                card.addView(
+                    context.label(context.getString(R.string.year_review_bookmarked_only_tags), 11.5f, 600, c.inkSecondary),
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) },
+                )
+                val flex = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
+                bookmarkedOnly.forEach { t ->
+                    val kw = t.searchKeyword()
+                    val chip = pillTag("#${t.displayLabel()}", c).apply {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { if (kw.isNotBlank()) callbacks.onTagClick(kw) }
+                        pressScale()
+                    }
+                    flex.addView(
+                        chip,
+                        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginEnd = context.dp(6)
+                            topMargin = context.dp(6)
+                        },
+                    )
+                }
+                card.addView(flex, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+
+            column.addView(
+                card,
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) },
+            )
+            staggerTargets += card
         }
 
         // ── 6. 常看画师与高频标签 ────────────────────────────────────────────────
@@ -1070,6 +1417,20 @@ internal class YearInReviewStoryAdapter(
                             ellipsize = TextUtils.TruncateAt.END
                         }
                         row.addView(nameTv, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                        if (artist.works > 0) {
+                            row.addView(
+                                context.label(
+                                    context.getString(R.string.year_review_works_count_short, numbers.format(artist.works)),
+                                    12f,
+                                    600,
+                                    c.inkSecondary,
+                                ).apply { fontFeatureSettings = "tnum" },
+                                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                                    marginStart = context.dp(8)
+                                    marginEnd = context.dp(4)
+                                },
+                            )
+                        }
                         row.addView(chevronView(c.inkSecondary), LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
                         artistCard.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                     }
@@ -1164,9 +1525,17 @@ internal class YearInReviewStoryAdapter(
         private fun bindMonthly(page: YearInReviewPage.Monthly, c: YearInReviewChapterColors) {
             addChapterHeader("MONTHLY", context.getString(R.string.year_review_monthly), c)
 
-            var bookmarkMode = !page.hasBrowsingSeries && page.hasBookmarkSeries
-            fun activePeakMonthNumber(): Int? =
-                if (bookmarkMode) page.peakBookmarkMonth?.month else page.peakBrowsingMonth?.month
+            val availableModes = buildList {
+                if (page.hasBrowsingSeries) add(MonthlySeriesMode.BROWSING to context.getString(R.string.year_review_browsing))
+                if (page.hasBookmarkSeries) add(MonthlySeriesMode.BOOKMARKS to context.getString(R.string.year_review_bookmarks))
+                if (page.hasDownloadSeries) add(MonthlySeriesMode.DOWNLOADS to context.getString(R.string.year_review_downloads))
+            }
+            var activeMode = availableModes.firstOrNull()?.first ?: MonthlySeriesMode.BROWSING
+            fun activePeakMonthNumber(): Int? = when (activeMode) {
+                MonthlySeriesMode.BROWSING -> page.peakBrowsingMonth?.month
+                MonthlySeriesMode.BOOKMARKS -> page.peakBookmarkMonth?.month
+                MonthlySeriesMode.DOWNLOADS -> page.peakDownloadMonth?.month
+            }
 
             var selectedMonthNum = activePeakMonthNumber() ?: page.peakMonth?.month ?: page.months.last().month
             val monthMap = page.months.associateBy { it.month }
@@ -1197,9 +1566,11 @@ internal class YearInReviewStoryAdapter(
             val browseCol = metricInlineCell(context.getString(R.string.year_review_browsing), c)
             val bookmarkCol = metricInlineCell(context.getString(R.string.year_review_bookmarks), c)
             val downloadCol = metricInlineCell(context.getString(R.string.year_review_downloads), c)
+            val followCol = metricInlineCell(context.getString(R.string.year_review_follows), c)
             detailMetrics.addView(browseCol.first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             detailMetrics.addView(bookmarkCol.first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             detailMetrics.addView(downloadCol.first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            detailMetrics.addView(followCol.first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             detailCard.addView(
                 detailMetrics,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(14) },
@@ -1216,6 +1587,7 @@ internal class YearInReviewStoryAdapter(
                 browseCol.second.text = browseStr
                 bookmarkCol.second.text = bookmarkStr
                 downloadCol.second.text = data?.actions?.download?.let(numbers::format) ?: "—"
+                followCol.second.text = data?.actions?.follow?.let(numbers::format) ?: "—"
                 detailCard.contentDescription = context.getString(
                     R.string.year_review_month_detail,
                     monthLabel,
@@ -1225,23 +1597,22 @@ internal class YearInReviewStoryAdapter(
             }
 
             val chart = YearInReviewMonthlyChartView(context).apply {
-                bind(page.months, monthShortLabels, activePeakMonthNumber(), selectedMonthNum, bookmarkMode, c)
+                bind(page.months, monthShortLabels, activePeakMonthNumber(), selectedMonthNum, activeMode, c)
                 setOnMonthSelectedListener { monthNum, _ -> updateDetail(monthNum) }
             }
 
-            if (page.hasBrowsingSeries && page.hasBookmarkSeries) {
-                val toggle = buildSegmentedToggle(
-                    firstLabel = context.getString(R.string.year_review_browsing),
-                    secondLabel = context.getString(R.string.year_review_bookmarks),
-                    firstSelected = !bookmarkMode,
+            if (availableModes.size >= 2) {
+                val toggle = buildMultiToggle(
+                    labels = availableModes.map { it.second },
+                    initialIndex = 0,
                     c = c,
-                ) { isFirst ->
-                    bookmarkMode = !isFirst
+                ) { idx ->
+                    activeMode = availableModes[idx].first
                     val nextPeak = activePeakMonthNumber()
                     if (nextPeak != null) {
                         selectedMonthNum = nextPeak
                     }
-                    chart.bind(page.months, monthShortLabels, nextPeak, selectedMonthNum, bookmarkMode, c)
+                    chart.bind(page.months, monthShortLabels, nextPeak, selectedMonthNum, activeMode, c)
                     chart.playRevealAnimation()
                     updateDetail(selectedMonthNum)
                 }
@@ -1272,6 +1643,7 @@ internal class YearInReviewStoryAdapter(
             )
             staggerTargets += chartCard
             customAnimations += { chart.playRevealAnimation() }
+            finishCustomAnimations += { chart.finishRevealImmediately() }
 
             updateDetail(selectedMonthNum)
         }
@@ -1333,7 +1705,14 @@ internal class YearInReviewStoryAdapter(
             // 中部 2×2 核心数字网格
             val summaryStats = buildList {
                 page.records?.let { add(R.string.year_review_history_records to it) }
-                page.activeDays?.let { add(R.string.year_review_active_days to it) }
+                page.activeDays?.let {
+                    val labelRes = if (page.activeDaysFromBrowsing) {
+                        R.string.year_review_active_days
+                    } else {
+                        R.string.year_review_platform_presence_title
+                    }
+                    add(labelRes to it)
+                }
                 page.bookmarks?.let { add(R.string.year_review_bookmarks to it) }
                 page.downloads?.let { add(R.string.year_review_downloads to it) }
                 if (size < 4) page.follows?.let { add(R.string.year_review_follows to it) }
@@ -1345,7 +1724,6 @@ internal class YearInReviewStoryAdapter(
                 summaryStats.chunked(2).forEachIndexed { rowIdx, pair ->
                     val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                     pair.forEachIndexed { colIdx, (labelRes, value) ->
-                        if (colIdx > 0) row.addView(Space(context), LinearLayout.LayoutParams(context.dp(10), WRAP_CONTENT))
                         val box = LinearLayout(context).apply {
                             orientation = LinearLayout.VERTICAL
                             background = shape(context.dpF(16f), c.chipFill, c.chipStroke, context.hairlinePx())
@@ -1364,11 +1742,18 @@ internal class YearInReviewStoryAdapter(
                             },
                             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(3) },
                         )
-                        row.addView(box, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+                        row.addView(
+                            box,
+                            LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply {
+                                if (colIdx > 0) marginStart = context.dp(10)
+                            },
+                        )
                     }
                     if (pair.size == 1) {
-                        row.addView(Space(context), LinearLayout.LayoutParams(context.dp(10), WRAP_CONTENT))
-                        row.addView(Space(context), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                        row.addView(
+                            Space(context),
+                            LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = context.dp(10) },
+                        )
                     }
                     statsContainer.addView(
                         row,
@@ -1383,7 +1768,7 @@ internal class YearInReviewStoryAdapter(
                 )
             }
 
-            // 精华亮点胶囊：Top 画师 / Top 标签 / 峰值月份
+            // 精华亮点胶囊：Top 画师 / Top 标签 / 峰值月份 / 峰值小时 / 慧眼早发现 / 阅读 / 馆藏
             val highlights = buildList {
                 page.topArtist?.name?.takeIf { it.isNotBlank() }?.let {
                     add(context.getString(R.string.year_review_top_artist_short, it))
@@ -1394,7 +1779,21 @@ internal class YearInReviewStoryAdapter(
                 page.peakMonth?.let { m ->
                     add(context.getString(R.string.year_review_peak_month_short, formatMonthName(m)))
                 }
-            }
+                page.peakHour?.takeIf { it in 0..23 }?.let { h ->
+                    add(context.getString(R.string.year_review_finale_peak_hour, h))
+                }
+                page.earlyDiscoveryPct?.takeIf { it > 0 }?.let { pct ->
+                    add(context.getString(R.string.year_review_finale_early_pct, pct))
+                }
+                page.readingDurationMs?.takeIf { it >= 60_000L }?.let { ms ->
+                    add(context.getString(R.string.year_review_finale_reading, formatDurationMs(ms)))
+                }
+                if (size < 5) {
+                    page.localLibraryWorks?.takeIf { it > 0 }?.let { count ->
+                        add(context.getString(R.string.year_review_finale_library, numbers.format(count)))
+                    }
+                }
+            }.take(5)
             if (highlights.isNotEmpty()) {
                 val hlRow = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
                 highlights.forEach { text ->
@@ -1477,7 +1876,7 @@ internal class YearInReviewStoryAdapter(
 
         // ── 通用构建零件 ──────────────────────────────────────────────────────────
 
-        private fun addChapterHeader(eyebrow: String, title: String, c: YearInReviewChapterColors) {
+        internal fun addChapterHeader(eyebrow: String, title: String, c: YearInReviewChapterColors) {
             val eyebrowTv = eyebrowLabel(eyebrow, c)
             column.addView(eyebrowTv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             staggerTargets += eyebrowTv
@@ -1493,12 +1892,12 @@ internal class YearInReviewStoryAdapter(
             staggerTargets += titleTv
         }
 
-        private fun eyebrowLabel(text: String, c: YearInReviewChapterColors): TextView =
+        internal fun eyebrowLabel(text: String, c: YearInReviewChapterColors): TextView =
             context.label(text, 11.5f, 700, c.accent).apply {
                 letterSpacing = 0.14f
             }
 
-        private fun storyCard(
+        internal fun storyCard(
             c: YearInReviewChapterColors,
             elevated: Boolean = false,
             radiusDp: Int = 22,
@@ -1515,7 +1914,7 @@ internal class YearInReviewStoryAdapter(
             setPadding(context.dp(padH), context.dp(padV), context.dp(padH), context.dp(padV))
         }
 
-        private fun iconBadge(@DrawableRes iconRes: Int, c: YearInReviewChapterColors): FrameLayout {
+        internal fun iconBadge(@DrawableRes iconRes: Int, c: YearInReviewChapterColors): FrameLayout {
             val r = context.dpF(14f)
             val cut = context.dpF(6f)
             return FrameLayout(context).apply {
@@ -1534,7 +1933,7 @@ internal class YearInReviewStoryAdapter(
             }
         }
 
-        private fun progressBarStrip(ratio: Float, @ColorInt fill: Int, @ColorInt track: Int): FrameLayout =
+        internal fun progressBarStrip(ratio: Float, @ColorInt fill: Int, @ColorInt track: Int): FrameLayout =
             FrameLayout(context).apply {
                 background = shape(999f, track)
                 clipToOutline = true
@@ -1555,7 +1954,7 @@ internal class YearInReviewStoryAdapter(
                 addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
 
-        private fun pillTag(text: String, c: YearInReviewChapterColors, highlight: Boolean = false): TextView =
+        internal fun pillTag(text: String, c: YearInReviewChapterColors, highlight: Boolean = false): TextView =
             context.label(text, 12f, 600, if (highlight) c.accent else c.inkSecondary).apply {
                 background = shape(
                     999f,
@@ -1566,7 +1965,7 @@ internal class YearInReviewStoryAdapter(
                 setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
             }
 
-        private fun compactWorkRow(
+        internal fun compactWorkRow(
             item: YearInReviewItem,
             eyebrow: String,
             c: YearInReviewChapterColors,
@@ -1603,9 +2002,6 @@ internal class YearInReviewStoryAdapter(
                 visibility = View.GONE
             }
             thumbBox.addView(thumbImg, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            mediaUpdaters += { map, _ ->
-                bindCoverImage(thumbImg, map.coverFor(item.type, item.id))
-            }
             row.addView(thumbBox, LinearLayout.LayoutParams(context.dp(52), context.dp(52)))
 
             val textCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -1615,13 +2011,22 @@ internal class YearInReviewStoryAdapter(
                     ellipsize = TextUtils.TruncateAt.END
                 },
             )
+            val titleTv = context.label(itemDisplayName(item), 15f, 600, c.inkPrimary).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
             textCol.addView(
-                context.label(itemDisplayName(item), 15f, 600, c.inkPrimary).apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                },
+                titleTv,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(3) },
             )
+            mediaUpdaters += { map, _ ->
+                bindCoverImage(thumbImg, map.coverFor(item.type, item.id))
+                if (item.title.isNullOrBlank() && item.name.isNullOrBlank()) {
+                    map.titleFor(item.type, item.id)?.let { resolved ->
+                        titleTv.text = resolved
+                    }
+                }
+            }
             row.addView(
                 textCol,
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
@@ -1633,7 +2038,7 @@ internal class YearInReviewStoryAdapter(
             return row
         }
 
-        private fun addSourceStatusCard(source: YearInReviewSource?, c: YearInReviewChapterColors) {
+        internal fun addSourceStatusCard(source: YearInReviewSource?, c: YearInReviewChapterColors) {
             val msgRes = when (source?.status) {
                 "disabled" -> R.string.year_review_source_disabled
                 "pending" -> R.string.year_review_source_pending
@@ -1675,7 +2080,7 @@ internal class YearInReviewStoryAdapter(
             staggerTargets += card
         }
 
-        private fun addCoverageFootnote(source: YearInReviewSource?, c: YearInReviewChapterColors) {
+        internal fun addCoverageFootnote(source: YearInReviewSource?, c: YearInReviewChapterColors) {
             val since = source?.countedSince ?: return
             val text = context.getString(
                 if (source.truncated) R.string.year_review_truncated else R.string.year_review_counted_since,
@@ -1691,69 +2096,84 @@ internal class YearInReviewStoryAdapter(
             staggerTargets += note
         }
 
-        private fun buildSegmentedToggle(
+        private fun registerImageView(imageView: ImageView) {
+            if (!managedImageViews.contains(imageView)) {
+                managedImageViews += imageView
+            }
+        }
+
+        internal fun buildSegmentedToggle(
             firstLabel: String,
             secondLabel: String,
             firstSelected: Boolean,
             c: YearInReviewChapterColors,
             onToggle: (firstSelected: Boolean) -> Unit,
+        ): LinearLayout = buildMultiToggle(
+            labels = listOf(firstLabel, secondLabel),
+            initialIndex = if (firstSelected) 0 else 1,
+            c = c,
+        ) { idx -> onToggle(idx == 0) }
+
+        internal fun buildMultiToggle(
+            labels: List<String>,
+            initialIndex: Int,
+            c: YearInReviewChapterColors,
+            onSelect: (index: Int) -> Unit,
         ): LinearLayout {
             val group = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 background = shape(999f, c.cardFill, c.cardStroke, context.hairlinePx())
                 setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
             }
-            var selectedFirst = firstSelected
-            val btn1 = context.label(firstLabel, 13.5f, 600, c.inkPrimary)
-            val btn2 = context.label(secondLabel, 13.5f, 600, c.inkPrimary)
+            var selectedIdx = initialIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+            val buttons = labels.map { label ->
+                context.label(label, 13f, 600, c.inkPrimary).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+            }
 
             fun styleButtons() {
-                listOf(btn1 to selectedFirst, btn2 to !selectedFirst).forEach { (btn, selected) ->
+                buttons.forEachIndexed { idx, btn ->
+                    val selected = idx == selectedIdx
                     btn.gravity = Gravity.CENTER
-                    btn.minHeight = context.dp(44)
-                    btn.setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
+                    btn.minHeight = context.dp(42)
+                    btn.setPadding(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
                     btn.setTextColor(if (selected) c.onAccentFill else c.inkSecondary)
                     btn.typeface = context.v3Font(if (selected) 700 else 500)
                     btn.background = if (selected) shape(999f, c.accentFill) else null
                     btn.isSelected = selected
                 }
             }
-            btn1.setOnClickListener {
-                if (!selectedFirst) {
-                    selectedFirst = true
-                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    styleButtons()
-                    onToggle(true)
+            buttons.forEachIndexed { idx, btn ->
+                btn.setOnClickListener {
+                    if (selectedIdx != idx) {
+                        selectedIdx = idx
+                        it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        styleButtons()
+                        onSelect(idx)
+                    }
                 }
-            }
-            btn2.setOnClickListener {
-                if (selectedFirst) {
-                    selectedFirst = false
-                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    styleButtons()
-                    onToggle(false)
-                }
+                group.addView(btn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             }
             styleButtons()
-            group.addView(btn1, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            group.addView(btn2, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             return group
         }
 
-        private fun metricInlineCell(label: String, c: YearInReviewChapterColors): Pair<LinearLayout, TextView> {
+        internal fun metricInlineCell(label: String, c: YearInReviewChapterColors): Pair<LinearLayout, TextView> {
             val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            val num = context.label("—", 22f, 800, c.accent).apply {
+            val num = context.label("—", 20f, 800, c.accent).apply {
                 fontFeatureSettings = "tnum"
                 maxLines = 1
                 TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
                     this,
-                    12,
-                    22,
+                    11,
+                    20,
                     1,
                     TypedValue.COMPLEX_UNIT_SP,
                 )
             }
-            val caption = context.label(label, 12f, 500, c.inkSecondary).apply {
+            val caption = context.label(label, 11.5f, 500, c.inkSecondary).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
@@ -1762,25 +2182,25 @@ internal class YearInReviewStoryAdapter(
             return box to num
         }
 
-        private fun chevronView(@ColorInt tint: Int): ImageView = ImageView(context).apply {
+        internal fun chevronView(@ColorInt tint: Int): ImageView = ImageView(context).apply {
             setImageResource(R.drawable.ic_v3_chevron_24)
             imageTintList = ColorStateList.valueOf(tint)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
-        private fun itemDisplayName(item: YearInReviewItem): String =
+        internal fun itemDisplayName(item: YearInReviewItem): String =
             item.title?.takeIf(String::isNotBlank)
                 ?: item.name?.takeIf(String::isNotBlank)
                 ?: context.getString(R.string.year_review_item_fallback, item.id.toString())
 
         @DrawableRes
-        private fun workIconFor(type: String?): Int = when (type) {
+        internal fun workIconFor(type: String?): Int = when (type) {
             "novel" -> R.drawable.ic_baseline_menu_book_24
             "user" -> R.drawable.ic_setcat_person
             else -> R.drawable.baseline_auto_awesome_24
         }
 
-        private fun formatMonthName(monthNum: Int): String {
+        internal fun formatMonthName(monthNum: Int): String {
             val cal = Calendar.getInstance(locale).apply {
                 set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.MONTH, (monthNum - 1).coerceIn(0, 11))
@@ -1788,13 +2208,27 @@ internal class YearInReviewStoryAdapter(
             return monthLongFormat.format(cal.time)
         }
 
-        private fun registerImageView(imageView: ImageView) {
-            if (!managedImageViews.contains(imageView)) {
-                managedImageViews += imageView
+        internal fun shortIsoDate(iso: String): String {
+            val parts = iso.split('-')
+            if (parts.size != 3) return iso
+            val m = parts[1].toIntOrNull() ?: return iso
+            val d = parts[2].toIntOrNull() ?: return iso
+            return "$m/$d"
+        }
+
+        internal fun formatDurationMs(durationMs: Long): String {
+            val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
+            val totalMinutes = totalSeconds / 60L
+            val hours = totalMinutes / 60L
+            val minutes = totalMinutes % 60L
+            return when {
+                hours > 0L -> context.getString(R.string.year_review_reading_duration_hm, hours.toInt(), minutes.toInt())
+                totalMinutes > 0L -> context.getString(R.string.year_review_reading_duration_m, totalMinutes.toInt())
+                else -> context.getString(R.string.year_review_reading_duration_s, totalSeconds.toInt())
             }
         }
 
-        private fun bindCoverImage(imageView: ImageView, url: String?) {
+        internal fun bindCoverImage(imageView: ImageView, url: String?) {
             registerImageView(imageView)
             val key = "cover:${url.orEmpty()}"
             if (imageView.tag == key) return
@@ -1817,7 +2251,7 @@ internal class YearInReviewStoryAdapter(
             finalRequest.into(imageView)
         }
 
-        private fun loadCircleAvatar(
+        internal fun loadCircleAvatar(
             imageView: ImageView,
             url: String?,
             fallbackName: String,

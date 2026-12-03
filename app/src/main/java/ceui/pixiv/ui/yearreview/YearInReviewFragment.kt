@@ -39,9 +39,12 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.shaftapi.YearInReviewItem
+import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.ui.common.openNovelDetail
 import ceui.pixiv.ui.common.openUserActivity
+import ceui.pixiv.ui.detail.IllustSeriesFragment
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.novel.NovelSeriesFragment
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
@@ -85,7 +88,7 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
     private lateinit var primaryBtn: TextView
 
     private lateinit var adapter: YearInReviewStoryAdapter
-    private var renderedReadyReportId: Int? = null
+    private var renderedReadyState: YearInReviewState.Ready? = null
     private var currentPages: List<YearInReviewPage> = emptyList()
     private var currentColors: List<YearInReviewChapterColors> = emptyList()
     private var currentYear: Int = 2026
@@ -188,7 +191,7 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
         pager.adapter = null
         pendingLegacySave = null
         exporting = false
-        renderedReadyReportId = null
+        renderedReadyState = null
         super.onDestroyView()
     }
 
@@ -266,6 +269,9 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
                 override fun onArtistClick(artistId: Long) = openUserActivity(artistId)
                 override fun onTagClick(keyword: String) = openTagSearch(keyword)
                 override fun onSavePoster(cardView: View, page: YearInReviewPage) = savePoster(cardView, page)
+                override fun onYearSelected(year: Int) = model.selectYear(year)
+                override fun onSeriesClick(seriesId: Long, type: String?) = openSeries(seriesId, type)
+                override fun onArtlistClick(artlistId: Long) = ArtlistNavigation.open(requireContext(), artlistId)
             },
         )
         pager.adapter = adapter
@@ -353,7 +359,7 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
     }
 
     private fun showNonReadyState(content: View) {
-        renderedReadyReportId = null
+        renderedReadyState = null
         currentPages = emptyList()
         currentColors = emptyList()
         val coverColors = YearInReviewChapterColors.forChapter(palette, ChapterTone.COVER)
@@ -376,9 +382,8 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
     }
 
     private fun showReadyState(state: YearInReviewState.Ready) {
-        val reportHash = System.identityHashCode(state.report)
-        if (renderedReadyReportId == reportHash && currentPages.isNotEmpty()) return
-        renderedReadyReportId = reportHash
+        if (renderedReadyState === state && currentPages.isNotEmpty()) return
+        renderedReadyState = state
 
         val pages = state.pages
         val colors = pages.map { YearInReviewChapterColors.forChapter(palette, it.tone) }
@@ -677,6 +682,19 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
                 .putExtra(Params.KEY_WORD, keyword)
                 .putExtra(Params.INDEX, 0),
         )
+    }
+
+    private fun openSeries(seriesId: Long, type: String?) {
+        if (seriesId <= 0L) return
+        if (type == "novel") {
+            openRoute(TemplateRoute.NOVEL_SERIES) {
+                putExtra(NovelSeriesFragment.ARG_SERIES_ID, seriesId)
+            }
+        } else {
+            openRoute(TemplateRoute.MANGA_SERIES_DETAIL) {
+                putExtra(IllustSeriesFragment.ARG_SERIES_ID, seriesId)
+            }
+        }
     }
 
     private fun openRoute(route: TemplateRoute, extras: Intent.() -> Unit = {}) {

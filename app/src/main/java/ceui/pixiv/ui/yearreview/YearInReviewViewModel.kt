@@ -22,6 +22,8 @@ import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.common.MutedUserStore
 import ceui.pixiv.ui.common.NovelMuteStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Calendar
+import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.CancellationException
@@ -48,6 +50,7 @@ internal sealed interface YearInReviewState {
     data class Ready(
         val report: YearInReviewReport,
         val pages: List<YearInReviewPage>,
+        val localStats: YearInReviewLocalStats = YearInReviewLocalStats(),
     ) : YearInReviewState
 }
 
@@ -60,11 +63,19 @@ internal data class YearInReviewMediaMap(
     val illustCovers: Map<Long, String> = emptyMap(),
     val novelCovers: Map<Long, String> = emptyMap(),
     val userAvatars: Map<Long, String> = emptyMap(),
+    val illustTitles: Map<Long, String> = emptyMap(),
+    val novelTitles: Map<Long, String> = emptyMap(),
 ) {
     fun coverFor(type: String?, id: Long): String? = when (type) {
         "illust", "manga" -> illustCovers[id]
         "novel" -> novelCovers[id]
         "user" -> userAvatars[id]
+        else -> null
+    }
+
+    fun titleFor(type: String?, id: Long): String? = when (type) {
+        "illust", "manga" -> illustTitles[id]
+        "novel" -> novelTitles[id]
         else -> null
     }
 }
@@ -77,9 +88,11 @@ internal class YearInReviewViewModel @Inject constructor(
     private val session: SessionManager,
     private val objectPool: ObjectPool,
     private val settingsProvider: SettingsProvider,
+    private val localCollector: YearInReviewLocalStatsCollector,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val reload = MutableStateFlow(0)
+    private val selectedYear = MutableStateFlow<Int?>(null)
     private val mutableState = MutableStateFlow<YearInReviewState>(
         if (currentUid() > 0) YearInReviewState.Loading else YearInReviewState.SignedOut,
     )
@@ -102,7 +115,7 @@ internal class YearInReviewViewModel @Inject constructor(
                 .map { currentUid() }
                 .onStart { emit(currentUid()) }
                 .distinctUntilChanged()
-            combine(account, reload) { uid, _ -> uid }.collectLatest { uid ->
+            combine(account, selectedYear, reload) { uid, year, _ -> uid to year }.collectLatest { (uid, year) ->
                 mutableProfile.value = readViewerProfile()
                 prefetchJob?.cancel()
                 mutableMedia.value = YearInReviewMediaMap()
@@ -110,11 +123,11 @@ internal class YearInReviewViewModel @Inject constructor(
                     mutableState.value = YearInReviewState.SignedOut
                 } else {
                     mutableState.value = YearInReviewState.Loading
-                    val result = request(uid)
+                    val result = request(uid, year)
                     if (currentUid() == uid) {
                         mutableState.value = result
                         if (result is YearInReviewState.Ready) {
-                            launchMediaPrefetch(uid, result.report)
+                            launchMediaPrefetch(uid, result.report, result.localStats)
                         }
                     }
                 }
@@ -124,6 +137,13 @@ internal class YearInReviewViewModel @Inject constructor(
 
     fun setCurrentPage(index: Int) {
         savedStateHandle[KEY_PAGE_INDEX] = index.coerceAtLeast(0)
+    }
+
+    fun selectYear(year: Int) {
+        val current = selectedYear.value
+        if (current == year) return
+        savedStateHandle[KEY_PAGE_INDEX] = 0
+        selectedYear.value = year
     }
 
     private fun currentUid(): Long = if (session.isLoggedIn) session.loggedInUid else 0L
@@ -142,17 +162,60 @@ internal class YearInReviewViewModel @Inject constructor(
         reload.update { it + 1 }
     }
 
-    private suspend fun request(uid: Long): YearInReviewState = try {
-        val response = api.yearInReview(auth.forAccount(uid))
-        response.errorBody()?.close()
-        val report = response.body()
-        when {
-            report != null && report.version == 1 && report.year >= 2026 && report.period != null ->
-                YearInReviewState.Ready(report, buildYearInReviewDeck(report))
-            response.code() == 401 -> YearInReviewState.Failed(R.string.year_review_auth_error)
-            response.code() == 429 || response.code() == 503 ->
-                YearInReviewState.Failed(R.string.year_review_try_later)
-            else -> YearInReviewState.Failed(R.string.year_review_error)
+    private suspend fun request(uid: Long, requestedYear: Int?): YearInReviewState = try {
+        val hideR18 = settingsProvider.current()?.isR18FilterTempEnable == true
+        val nowYear = currentShanghaiYear().coerceAtLeast(FIRST_SUPPORTED_YEAR)
+        val availableYears = (FIRST_SUPPORTED_YEAR..nowYear).toList().reversed()
+        val initialYear = (requestedYear ?: nowYear).coerceAtLeast(FIRST_SUPPORTED_YEAR)
+        val (initStart, initEnd) = shanghaiYearRange(initialYear)
+        val initAsOf = minOf(System.currentTimeMillis(), initEnd)
+
+        coroutineScope {
+            val cloudDeferred = async { api.yearInReview(auth.forAccount(uid), requestedYear) }
+            val localDeferred = async {
+                runCatching {
+                    localCollector.collect(uid, initialYear, initStart, initAsOf, hideR18)
+                }.getOrDefault(YearInReviewLocalStats())
+            }
+
+            val response = cloudDeferred.await()
+            response.errorBody()?.close()
+            val report = response.body()
+            when {
+                report != null && report.version == 1 && report.year >= FIRST_SUPPORTED_YEAR && report.period != null -> {
+                    val reportPeriod = report.period
+                    val localStats = if (report.year == initialYear) {
+                        localDeferred.await()
+                    } else {
+                        localDeferred.cancel()
+                        val (exactStart, exactEnd) = shanghaiYearRange(report.year)
+                        val startAt = reportPeriod.startAt.takeIf { it > 0L } ?: exactStart
+                        val asOf = reportPeriod.asOf.takeIf { it > 0L } ?: minOf(System.currentTimeMillis(), exactEnd)
+                        runCatching {
+                            localCollector.collect(uid, report.year, startAt, asOf, hideR18)
+                        }.getOrDefault(YearInReviewLocalStats())
+                    }
+                    val pages = buildYearInReviewDeck(
+                        report = report,
+                        localStats = localStats,
+                        hideR18 = hideR18,
+                        availableYears = availableYears,
+                    )
+                    YearInReviewState.Ready(report = report, pages = pages, localStats = localStats)
+                }
+                response.code() == 401 -> {
+                    localDeferred.cancel()
+                    YearInReviewState.Failed(R.string.year_review_auth_error)
+                }
+                response.code() == 429 || response.code() == 503 -> {
+                    localDeferred.cancel()
+                    YearInReviewState.Failed(R.string.year_review_try_later)
+                }
+                else -> {
+                    localDeferred.cancel()
+                    YearInReviewState.Failed(R.string.year_review_error)
+                }
+            }
         }
     } catch (e: CancellationException) {
         throw e
@@ -161,31 +224,46 @@ internal class YearInReviewViewModel @Inject constructor(
     }
 
     /**
-     * 后台静默补全作品封面与画师头像，绝不阻塞页面进入；
+     * 后台静默补全作品封面、标题与画师头像，绝不阻塞页面进入；
      * 优先命中内存 [ObjectPool]，未命中时以低并发（3 路）请求 Pixiv API，严格遵守屏蔽与 R-18 规则。
      */
-    private fun launchMediaPrefetch(uid: Long, report: YearInReviewReport) {
-        val targets = collectPrefetchTargets(report)
+    private fun launchMediaPrefetch(
+        uid: Long,
+        report: YearInReviewReport,
+        localStats: YearInReviewLocalStats,
+    ) {
+        val targets = collectPrefetchTargets(report, localStats)
         if (targets.illustIds.isEmpty() && targets.novelIds.isEmpty() && targets.userIds.isEmpty()) return
 
         // 先用内存对象池即时填一轮，避免闪烁
-        val initialIllusts = buildMap {
-            targets.illustIds.forEach { id ->
-                safeIllustCover(objectPool.current<Illust>(id))?.let { put(id, it) }
-            }
+        val initialIllusts = LinkedHashMap<Long, String>()
+        val initialIllustTitles = LinkedHashMap<Long, String>()
+        targets.illustIds.forEach { id ->
+            val cached = objectPool.current<Illust>(id)
+            safeIllustCover(cached)?.let { initialIllusts[id] = it }
+            safeIllustTitle(cached)?.let { initialIllustTitles[id] = it }
         }
-        val initialNovels = buildMap {
-            targets.novelIds.forEach { id ->
-                safeNovelCover(objectPool.current<Novel>(id))?.let { put(id, it) }
-            }
+        val initialNovels = LinkedHashMap<Long, String>()
+        val initialNovelTitles = LinkedHashMap<Long, String>()
+        targets.novelIds.forEach { id ->
+            val cached = objectPool.current<Novel>(id)
+            safeNovelCover(cached)?.let { initialNovels[id] = it }
+            safeNovelTitle(cached)?.let { initialNovelTitles[id] = it }
         }
-        val initialUsers = buildMap {
-            targets.userIds.forEach { id ->
-                safeUserAvatar(objectPool.current<User>(id))?.let { put(id, it) }
-            }
+        val initialUsers = LinkedHashMap<Long, String>()
+        targets.userIds.forEach { id ->
+            safeUserAvatar(objectPool.current<User>(id))?.let { initialUsers[id] = it }
         }
-        if (initialIllusts.isNotEmpty() || initialNovels.isNotEmpty() || initialUsers.isNotEmpty()) {
-            mutableMedia.value = YearInReviewMediaMap(initialIllusts, initialNovels, initialUsers)
+        if (initialIllusts.isNotEmpty() || initialNovels.isNotEmpty() || initialUsers.isNotEmpty() ||
+            initialIllustTitles.isNotEmpty() || initialNovelTitles.isNotEmpty()
+        ) {
+            mutableMedia.value = YearInReviewMediaMap(
+                illustCovers = initialIllusts,
+                novelCovers = initialNovels,
+                userAvatars = initialUsers,
+                illustTitles = initialIllustTitles,
+                novelTitles = initialNovelTitles,
+            )
         }
 
         val missingIllusts = targets.illustIds.filterNot { id ->
@@ -212,10 +290,14 @@ internal class YearInReviewViewModel @Inject constructor(
                                 semaphore.withPermit {
                                     val illust = fetchIllustSafely(id) ?: return@withPermit
                                     objectPool.update(illust, isFullVersion = true)
-                                    val url = safeIllustCover(illust) ?: return@withPermit
-                                    if (currentUid() == uid) {
+                                    val url = safeIllustCover(illust)
+                                    val title = safeIllustTitle(illust)
+                                    if (currentUid() == uid && (url != null || title != null)) {
                                         mutableMedia.update { current ->
-                                            current.copy(illustCovers = current.illustCovers + (id to url))
+                                            current.copy(
+                                                illustCovers = if (url != null) current.illustCovers + (id to url) else current.illustCovers,
+                                                illustTitles = if (title != null) current.illustTitles + (id to title) else current.illustTitles,
+                                            )
                                         }
                                     }
                                 }
@@ -228,10 +310,14 @@ internal class YearInReviewViewModel @Inject constructor(
                                 semaphore.withPermit {
                                     val novel = fetchNovelSafely(id) ?: return@withPermit
                                     objectPool.update(novel, isFullVersion = true)
-                                    val url = safeNovelCover(novel) ?: return@withPermit
-                                    if (currentUid() == uid) {
+                                    val url = safeNovelCover(novel)
+                                    val title = safeNovelTitle(novel)
+                                    if (currentUid() == uid && (url != null || title != null)) {
                                         mutableMedia.update { current ->
-                                            current.copy(novelCovers = current.novelCovers + (id to url))
+                                            current.copy(
+                                                novelCovers = if (url != null) current.novelCovers + (id to url) else current.novelCovers,
+                                                novelTitles = if (title != null) current.novelTitles + (id to title) else current.novelTitles,
+                                            )
                                         }
                                     }
                                 }
@@ -284,30 +370,50 @@ internal class YearInReviewViewModel @Inject constructor(
         null
     }
 
-    private fun safeIllustCover(illust: Illust?): String? {
-        if (illust == null) return null
-        if (illust.visible == false || illust.is_muted == true) return null
-        if (IllustMuteStore.isMuted(illust.id)) return null
+    private fun isIllustAllowed(illust: Illust?): Boolean {
+        if (illust == null) return false
+        if (illust.visible == false || illust.is_muted == true) return false
+        if (IllustMuteStore.isMuted(illust.id)) return false
         val authorId = illust.user?.id ?: 0L
-        if (authorId > 0L && MutedUserStore.isMuted(authorId)) return null
+        if (authorId > 0L && MutedUserStore.isMuted(authorId)) return false
         val settings = settingsProvider.current()
-        if (IllustNovelFilter.shouldBlurAi(illust, settings?.isDeleteAIIllust == true)) return null
-        if (settings?.isR18FilterTempEnable == true && illust.isR18File()) return null
-        return illust.image_urls?.let { it.large ?: it.medium ?: it.square_medium }
+        if (IllustNovelFilter.shouldBlurAi(illust, settings?.isDeleteAIIllust == true)) return false
+        if (settings?.isR18FilterTempEnable == true && illust.isR18File()) return false
+        return true
+    }
+
+    private fun safeIllustCover(illust: Illust?): String? {
+        if (!isIllustAllowed(illust)) return null
+        return illust?.image_urls?.let { it.large ?: it.medium ?: it.square_medium }
             ?.takeIf { it.isNotBlank() }
     }
 
-    private fun safeNovelCover(novel: Novel?): String? {
-        if (novel == null) return null
-        if (novel.visible == false || novel.is_muted == true) return null
-        if (NovelMuteStore.isMuted(novel.id)) return null
+    private fun safeIllustTitle(illust: Illust?): String? {
+        if (!isIllustAllowed(illust)) return null
+        return illust?.title?.takeIf { it.isNotBlank() }
+    }
+
+    private fun isNovelAllowed(novel: Novel?): Boolean {
+        if (novel == null) return false
+        if (novel.visible == false || novel.is_muted == true) return false
+        if (NovelMuteStore.isMuted(novel.id)) return false
         val authorId = novel.user?.id ?: 0L
-        if (authorId > 0L && MutedUserStore.isMuted(authorId)) return null
+        if (authorId > 0L && MutedUserStore.isMuted(authorId)) return false
         val settings = settingsProvider.current()
-        if (IllustNovelFilter.shouldBlurAi(novel, settings?.isDeleteAIIllust == true)) return null
+        if (IllustNovelFilter.shouldBlurAi(novel, settings?.isDeleteAIIllust == true)) return false
         val isR18 = (novel.x_restrict ?: 0) > 0 || novel.is_x_restricted == true
-        if (settings?.isR18FilterTempEnable == true && isR18) return null
-        return novel.resolvedCoverUrl()?.takeIf { it.isNotBlank() }
+        if (settings?.isR18FilterTempEnable == true && isR18) return false
+        return true
+    }
+
+    private fun safeNovelCover(novel: Novel?): String? {
+        if (!isNovelAllowed(novel)) return null
+        return novel?.resolvedCoverUrl()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun safeNovelTitle(novel: Novel?): String? {
+        if (!isNovelAllowed(novel)) return null
+        return novel?.title?.takeIf { it.isNotBlank() }
     }
 
     private fun safeUserAvatar(user: User?): String? {
@@ -317,8 +423,24 @@ internal class YearInReviewViewModel @Inject constructor(
             ?.takeIf { it.isNotBlank() && it != GlideUtil.DEFAULT_HEAD_IMAGE }
     }
 
-    private companion object {
-        const val KEY_PAGE_INDEX = "year_review_page_index"
-        const val PREFETCH_CONCURRENCY = 3
+    companion object {
+        private const val KEY_PAGE_INDEX = "year_review_page_index"
+        private const val PREFETCH_CONCURRENCY = 3
+        private const val FIRST_SUPPORTED_YEAR = 2026
+        private val SHANGHAI_TZ: TimeZone = TimeZone.getTimeZone("Asia/Shanghai")
+
+        internal fun currentShanghaiYear(): Int = Calendar.getInstance(SHANGHAI_TZ).get(Calendar.YEAR)
+
+        internal fun shanghaiYearRange(year: Int): Pair<Long, Long> {
+            val start = Calendar.getInstance(SHANGHAI_TZ).apply {
+                clear()
+                set(year, Calendar.JANUARY, 1, 0, 0, 0)
+            }.timeInMillis
+            val end = Calendar.getInstance(SHANGHAI_TZ).apply {
+                clear()
+                set(year + 1, Calendar.JANUARY, 1, 0, 0, 0)
+            }.timeInMillis
+            return start to end
+        }
     }
 }
