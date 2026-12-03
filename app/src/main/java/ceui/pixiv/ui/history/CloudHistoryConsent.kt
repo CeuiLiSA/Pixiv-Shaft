@@ -1,114 +1,225 @@
 package ceui.pixiv.ui.history
 
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.CompoundButton
+import androidx.core.os.bundleOf
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
-import ceui.pixiv.api.Client
-import ceui.pixiv.db.HistoryBackfill
-import ceui.pixiv.db.HistoryReporter
-import ceui.pixiv.session.SessionManager
+import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HistoryViewer
+import ceui.pixiv.db.browseHistory
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.dialog.WitTipDialog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * 浏览记录云同步(pixshaft-api)的同意与开关。浏览历史上传默认开启,但首次会弹一次
- * 同意框让用户明确选择是否关闭(见 issue #889)。开关本身存在 [ceui.lisa.utils.Settings],
- * 真正的上传由 [HistoryReporter] 在每次入队/flush 时读取该开关决定是否执行。
- */
 object CloudHistoryConsent {
+    private const val PENDING_ENABLE = "history-cloud-sync-enable"
+    private const val CHECK_TIMEOUT_MILLIS = 20_000L
 
-    private const val TAG = "CloudHistoryConsent"
+    @JvmStatic
+    fun bindSwitch(fragment: Fragment, row: View, button: CompoundButton) {
+        val history = browseHistory(fragment.requireContext())
+        val viewOwner = fragment.viewLifecycleOwner
+        val manager = fragment.childFragmentManager
+        val state = fragment.savedStateRegistry
+        val restored = state.consumeRestoredStateForKey(PENDING_ENABLE)
+        var pendingOwner: HistoryViewer? = null
+        var loading: WitTipDialog? = null
 
-    /** 持久化开关 + 同意状态;关闭时立刻丢弃尚未上传的缓冲。 */
-    private fun persist(enabled: Boolean, consentShown: Boolean) {
+        fun dismissLoading() {
+            loading?.dismiss()
+            loading = null
+        }
+
+        state.registerSavedStateProvider(PENDING_ENABLE) {
+            pendingOwner?.let { bundleOf("uid" to it.uid, "generation" to it.generation) } ?: Bundle()
+        }
+        viewOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                dismissLoading()
+                state.unregisterSavedStateProvider(PENDING_ENABLE)
+            }
+        })
+
+        fun render() {
+            val enabled = pendingOwner == null
+            row.isEnabled = enabled
+            button.isEnabled = enabled
+            button.isChecked = history.syncRequested()
+        }
+
+        fun updatePreference(enabled: Boolean) {
+            setEnabled(history, enabled)
+            render()
+            Common.showToast(fragment.getString(R.string.string_428), 2)
+        }
+
+        fun openRecovery(owner: HistoryViewer, available: HistoryDeviceCapabilities) {
+            if (!available.pairing || manager.isStateSaved) {
+                Common.showToast(R.string.history_device_unavailable)
+                return
+            }
+            if (manager.findFragmentByTag(HistoryDeviceDialog.TAG) != null) return
+            try {
+                HistoryDeviceDialog.newInstance(
+                    owner,
+                    available.recovery,
+                    available.emailRecovery,
+                    enableSyncOnSuccess = true,
+                ).show(manager, HistoryDeviceDialog.TAG)
+            } catch (_: IllegalStateException) {
+                Common.showToast(R.string.history_device_unavailable)
+            }
+        }
+
+        fun checkPermission(owner: HistoryViewer) {
+            if (pendingOwner != null || !history.isCurrentViewer(owner) || history.syncRequested()) {
+                render()
+                return
+            }
+            pendingOwner = owner
+            render()
+            viewOwner.lifecycleScope.launch {
+                try {
+                    val stillCurrent = viewOwner.lifecycle.withResumed {
+                        if (!history.isCurrentViewer(owner)) {
+                            false
+                        } else {
+                            val dialog = WitTipDialog.Builder(fragment.requireContext())
+                                .setTipWord(fragment.getText(R.string.history_checking_permission))
+                                .create(cancelable = false)
+                            loading = dialog
+                            dialog.show()
+                            true
+                        }
+                    }
+                    if (!stillCurrent) return@launch
+                    val verdict = try {
+                        withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { history.checkSyncPermission(owner) }
+                            ?: HistoryEnablePermission.Unavailable
+                    } finally {
+                        dismissLoading()
+                    }
+                    viewOwner.lifecycle.withResumed {
+                        if (!history.isCurrentViewer(owner)) return@withResumed
+                        when (verdict) {
+                            HistoryEnablePermission.Granted -> updatePreference(true)
+                            is HistoryEnablePermission.NeedsVerification -> openRecovery(owner, verdict.capabilities)
+                            HistoryEnablePermission.Unavailable -> Common.showToast(R.string.history_cloud_retry)
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    dismissLoading()
+                    viewOwner.lifecycle.withResumed {
+                        if (history.isCurrentViewer(owner)) Common.showToast(R.string.history_cloud_retry)
+                    }
+                } finally {
+                    dismissLoading()
+                    pendingOwner = null
+                    if (viewOwner.lifecycle.currentState != Lifecycle.State.DESTROYED) render()
+                }
+            }
+        }
+
+        button.setOnCheckedChangeListener(null)
+        render()
+        manager.setFragmentResultListener(HistoryDeviceDialog.ENABLE_SYNC_RESULT, viewOwner) { _, result ->
+            val owner = HistoryDeviceDialog.resultViewer(result) ?: return@setFragmentResultListener
+            if (history.isCurrentViewer(owner) && !history.syncRequested()) updatePreference(true)
+        }
+        row.setOnClickListener { if (button.isEnabled) button.performClick() }
+        button.setOnCheckedChangeListener { _, enabled ->
+            if (pendingOwner != null || enabled == history.syncRequested()) return@setOnCheckedChangeListener
+            if (!enabled) {
+                updatePreference(false)
+                return@setOnCheckedChangeListener
+            }
+
+            val owner = history.viewer.value
+            if (owner.uid <= 0L) {
+                render()
+                promptLogin(fragment)
+            } else {
+                checkPermission(owner)
+            }
+        }
+        if (restored != null) {
+            val owner = history.viewer.value
+            if (owner.uid > 0L && owner.uid == restored.getLong("uid") &&
+                owner.generation == restored.getString("generation")
+            ) {
+                checkPermission(owner)
+            }
+        }
+    }
+
+    private fun setEnabled(history: BrowseHistory, enabled: Boolean) {
         Shaft.sSettings.isCloudHistorySync = enabled
-        Shaft.sSettings.isCloudHistoryConsentShown = consentShown
-        // 关同步顺手清回填标记:关同步期间的浏览只落本地,重开时回填重跑一遍才能把
-        // 这段缺口补传上去(回填幂等,已在云端的行都是 no-op)。见 HistoryBackfill。
-        if (!enabled) Shaft.sSettings.cloudHistoryBackfillDoneUid = 0L
+        Shaft.sSettings.isCloudHistoryConsentShown = true
         Local.setSettings(Shaft.sSettings)
-        if (!enabled) HistoryReporter.clearPending()
-        // Tell the server the new toggle state so the admin "opted out" list is
-        // accurate. Fire-and-forget; the server bumps its counter only on a real flip.
-        HistoryReporter.reportSyncPref(enabled)
+        history.updateSyncPreference(enabled)
     }
 
-    /** 设置页开关直接调用:用户手动拨开关本身就是一次明确选择,顺手标记同意框无需再弹。 */
-    @JvmStatic
-    fun setEnabled(enabled: Boolean) {
-        persist(enabled, consentShown = true)
-        // 开启的这一刻把存量本地历史回填到云端(#989)。自带幂等/去重门槛,重复调无害。
-        if (enabled) HistoryBackfill.maybeSchedule()
-    }
-
-    /**
-     * 首次进浏览历史页(已登录)时弹一次同意框。已弹过 / 未登录则什么都不做。
-     * @param onResolved 用户选了 KEEP/STOP 后回调,调用方可据此刷新列表(选 KEEP 后
-     *                   读取会切到云端,列表需要重新加载才能反映出来)。
-     * @return 是否真的弹了对话框。
-     */
-    @JvmStatic
-    @JvmOverloads
-    fun maybeShowConsent(activity: FragmentActivity, onResolved: (() -> Unit)? = null): Boolean {
-        if (Shaft.sSettings.isCloudHistoryConsentShown) return false
-        if (SessionManager.loggedInUid <= 0L) return false // 未登录不上传,不必打扰
-        if (activity.isFinishing || activity.isDestroyed) return false
-
-        Timber.tag(TAG).i("[consent] showing one-time dialog")
-        WitDialog.MessageDialogBuilder(activity)
-            .setTitle(R.string.cloud_history_consent_title)
-            .setMessage(R.string.cloud_history_consent_message)
-            .addAction(activity.getString(R.string.cloud_history_consent_stop)) { d, _ ->
-                Timber.tag(TAG).i("[consent] user chose STOP")
-                persist(enabled = false, consentShown = true)
-                d.dismiss()
-                onResolved?.invoke()
+    private fun promptLogin(fragment: Fragment) {
+        WitDialog.MessageDialogBuilder(fragment.requireContext())
+            .setTitle(R.string.cloud_history_sync)
+            .setMessage(R.string.moon_login_required)
+            .addAction(R.string.string_187) { dialog, _ -> dialog.dismiss() }
+            .addAction(0, R.string.refresh_token_dialog_positive, WitDialogAction.ACTION_PROP_POSITIVE) { dialog, _ ->
+                dialog.dismiss()
+                fragment.startActivity(
+                    Intent(fragment.requireContext(), TemplateActivity::class.java)
+                        .putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN.key),
+                )
             }
-            .addAction(0, activity.getString(R.string.cloud_history_consent_keep),
-                WitDialogAction.ACTION_PROP_POSITIVE) { d, _ ->
-                Timber.tag(TAG).i("[consent] user chose KEEP")
-                persist(enabled = true, consentShown = true)
-                HistoryBackfill.maybeSchedule() // 明确同意后立刻回填存量本地历史(#989)
-                d.dismiss()
-                onResolved?.invoke()
-            }
-            .create()
             .show()
-        // 「弹一次」:一旦展示就记下,即使用户点返回不选也不再纠缠(保持默认开启的选择)。
-        persist(Shaft.sSettings.isCloudHistorySync, consentShown = true)
-        return true
     }
 
-    /** 设置页"清除云端浏览记录":二次确认后删除该 uid 在云端的全部浏览记录(本地不动)。 */
     @JvmStatic
     fun clearCloudHistory(activity: FragmentActivity, uid: Long) {
         if (uid <= 0L) {
             Common.showToast(activity.getString(R.string.moon_login_required))
             return
         }
+        val history = browseHistory(activity)
+        val owner = history.viewer.value.takeIf { it.uid == uid } ?: return
         WitDialog.MessageDialogBuilder(activity)
             .setTitle(R.string.clear_cloud_history_confirm_title)
             .setMessage(R.string.clear_cloud_history_confirm_message)
-            .addAction(activity.getString(R.string.string_187)) { d, _ -> d.dismiss() }
-            .addAction(0, activity.getString(R.string.sure), WitDialogAction.ACTION_PROP_NEGATIVE) { d, _ ->
-                d.dismiss()
+            .addAction(R.string.string_187) { dialog, _ -> dialog.dismiss() }
+            .addAction(0, R.string.sure, WitDialogAction.ACTION_PROP_NEGATIVE) { dialog, _ ->
+                dialog.dismiss()
                 activity.lifecycleScope.launch {
-                    try {
-                        val ack = Client.pixshaft.clearHistory(uid, null)
-                        Timber.tag(TAG).i("[clear] deleted=%d", ack.deleted)
-                        Common.showToast(activity.getString(R.string.clear_cloud_history_success))
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).e(e, "[clear] failed")
-                        Common.showToast(activity.getString(R.string.clear_cloud_history_failed))
-                    }
+                    val accepted = history.clearCloud(owner)
+                    Common.showToast(
+                        activity.getString(
+                            if (accepted) {
+                                R.string.clear_cloud_history_queued
+                            } else {
+                                R.string.cloud_history_verification_unavailable
+                            },
+                        )
+                    )
                 }
             }
-            .create()
             .show()
     }
 }

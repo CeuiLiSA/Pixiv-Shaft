@@ -13,6 +13,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+internal interface AccountSessionProvider : SessionProvider {
+    /** Installation ID for the session whose Bearer the request actually used. */
+    val requestDeviceId: String?
+}
+
 /**
  * First-party PixShaft session. This is deliberately separate from [SessionManager], which owns
  * Pixiv's OAuth tokens and its unusual HTTP-400 refresh contract.
@@ -115,36 +120,41 @@ internal constructor(
     }
 
     /** Restricts both the initial request and any 401 replay to the account that opened the page. */
-    internal fun forAccount(uid: Long): SessionProvider = object : SessionProvider {
-        private var requestToken: String? = null
+    internal fun forAccount(uid: Long): AccountSessionProvider = object : AccountSessionProvider {
+        @Volatile private var requestSession: AuthSession? = null
 
-        override fun currentAccessToken(): String? = tokenForAccount(uid) {
+        override val requestDeviceId: String? get() = requestSession?.deviceId
+
+        override fun currentAccessToken(): String? = sessionForAccount(uid) {
             this@BackendSessionManager.currentAccessToken()
-        }
+        }?.accessToken
 
-        override fun accessTokenOrBootstrap(): String? = tokenForAccount(uid) {
+        override fun accessTokenOrBootstrap(): String? = sessionForAccount(uid) {
             this@BackendSessionManager.accessTokenOrBootstrap()
-        }.also { requestToken = it }
+        }.also { requestSession = it }?.accessToken
 
-        override fun refreshAfter401(staleAccessToken: String): String? = tokenForAccount(uid) {
+        override fun refreshAfter401(staleAccessToken: String): String? = sessionForAccount(uid) {
             this@BackendSessionManager.refreshAfter401(staleAccessToken)
-        }.also { requestToken = it }
+        }.also { requestSession = it }?.accessToken
 
         override fun clearCurrentSession() {
+            requestSession?.accessToken?.let(::clearCurrentSessionIfToken)
+        }
+
+        override fun clearCurrentSessionIfToken(token: String) {
             synchronized(loadLock) {
                 val session = currentSession()
-                if (SessionManager.loggedInUid == uid && session?.uid == uid && session.accessToken == requestToken) {
+                if (SessionManager.loggedInUid == uid && session?.uid == uid && session.accessToken == token) {
                     this@BackendSessionManager.clearCurrentSession()
                 }
             }
         }
     }
 
-    private inline fun tokenForAccount(uid: Long, getToken: () -> String?): String? {
+    private inline fun sessionForAccount(uid: Long, getToken: () -> String?): AuthSession? {
         if (SessionManager.loggedInUid != uid) return null
         val token = getToken() ?: return null
-        val session = currentSession()
-        return token.takeIf { session?.uid == uid && session.accessToken == it }
+        return currentSession()?.takeIf { it.uid == uid && it.accessToken == token }
     }
 
     /** Clears immediately, then revokes the server-side refresh family best-effort. */

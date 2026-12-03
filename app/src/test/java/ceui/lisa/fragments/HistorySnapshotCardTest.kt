@@ -6,11 +6,11 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
-import ceui.lisa.database.IllustHistoryEntity
 import ceui.lisa.databinding.CellHistoryIllustV3Binding
 import ceui.lisa.databinding.RecyIllustStaggerBinding
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.feeds.FeedAdapter
 import ceui.pixiv.snapshot.SnapshotIndex
 import com.google.gson.Gson
@@ -48,10 +48,7 @@ class HistorySnapshotCardTest {
     @Test fun `direct snapshot refresh and selection payload hide and restore snapshot without rebinding cover`() {
         val fragment = FragmentHistoryList.newInstance(0)
         val adapter = FeedAdapter(listOf(fragment.historyIllustRenderer()))
-        val item = HistoryIllustFeedItem(
-            IllustHistoryEntity().apply { illustID = 900001 },
-            Illust(id = 900001, visible = true),
-        )
+        val item = historyIllustItem()
         adapter.submitList(listOf(item))
         val cell = adapter.createViewHolder(FrameLayout(app), 0)
         val binding = cell.binding as CellHistoryIllustV3Binding
@@ -142,10 +139,7 @@ class HistorySnapshotCardTest {
         val history = cell.binding as CellHistoryIllustV3Binding
         history.illustImage.setHeightRatio(0.75f)
         SnapshotIndex.onSnapshotDeleted("history-test")
-        renderHistorySnapshotButton(
-            history,
-            HistoryIllustFeedItem(IllustHistoryEntity().apply { illustID = 900001 }, Illust(id = 900001, visible = true)),
-        )
+        renderHistorySnapshotButton(history, historyIllustItem())
         assertFrameFitsImage(history.root, history.illustImage)
     }
 
@@ -166,6 +160,18 @@ class HistorySnapshotCardTest {
         binding.root.offsetDescendantRectToMyCoords(icon, bounds)
         assertEquals(width - (4 * density).toInt(), bounds.right)
     }
+
+    private fun historyIllustItem() = HistoryIllustFeedItem(
+        HistoryRecord(
+            viewerUid = 0L,
+            targetType = "illust",
+            targetId = 900001L,
+            viewedAt = 1L,
+            title = null,
+            payload = "{}",
+        ),
+        Illust(id = 900001, visible = true),
+    )
 
     private fun assertInside(root: ViewGroup, child: View) {
         val bounds = android.graphics.Rect(0, 0, child.width, child.height)

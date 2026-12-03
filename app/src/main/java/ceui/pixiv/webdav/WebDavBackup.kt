@@ -3,7 +3,6 @@ package ceui.pixiv.webdav
 import android.content.Context
 import android.os.Build
 import ceui.lisa.utils.BackupUtils
-import ceui.pixiv.db.HistoryBackfill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -140,9 +139,6 @@ object WebDavBackup {
                 WebDavClient(config).download(backup.name, temp)
                 val restored = temp.inputStream().use { BackupUtils.restoreBackupEntity(appContext, it) }
                     ?: throw IOException("not a valid Shaft backup: ${backup.name}")
-                // 开了浏览记录云同步时，历史页读的是云端，刚灌进本地库的条目要推上去才看得见；
-                // 回填是幂等的（已有条目 no-op），清标记重跑即可（同 BrowseHistoryBackup 导入）。
-                HistoryBackfill.maybeSchedule()
                 Timber.tag(TAG).i("[restore] applied %s (settings=%b)", backup.name, restored.settings != null)
             } finally {
                 temp.delete()

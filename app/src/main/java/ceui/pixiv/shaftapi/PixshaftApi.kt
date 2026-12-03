@@ -10,18 +10,13 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import retrofit2.Response
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-/**
- * pixshaft-api (https://pixshaft.com) — remote browse history for the logged-in
- * viewer. Field names match the server JSON exactly (snake_case) so the default
- * Gson converter maps them without @SerializedName.
- */
+/** Retrofit service for PixShaft API. */
 interface PixshaftApi {
 
     /** Always HTTP 426; exercises the real upgrade prompt without gating a live feature. */
@@ -33,46 +28,6 @@ interface PixshaftApi {
         @retrofit2.http.Tag account: SessionProvider,
         @Query("year") year: Int? = null,
     ): Response<YearInReviewReport>
-
-    @POST("v1/history/{uid}")
-    suspend fun reportHistory(
-        @Path("uid") uid: Long,
-        @Body body: HistoryReportBody,
-    ): HistoryReportAck
-
-    @GET("v1/history/{uid}")
-    suspend fun listHistory(
-        @Path("uid") uid: Long,
-        @Query("type") type: String?,
-        @Query("q") q: String?,
-        @Query("before") before: String?,
-        @Query("limit") limit: Int,
-    ): HistoryListResponse
-
-    @DELETE("v1/history/{uid}/{type}/{id}")
-    suspend fun deleteHistory(
-        @Path("uid") uid: Long,
-        @Path("type") type: String,
-        @Path("id") id: Long,
-    ): HistoryDeleteAck
-
-    @DELETE("v1/history/{uid}")
-    suspend fun clearHistory(
-        @Path("uid") uid: Long,
-        @Query("type") type: String?,
-    ): HistoryDeleteAck
-
-    /**
-     * Report the current browse-history cloud-sync toggle. Called on every flip
-     * (and once on login) so the admin console can list opted-out users — the
-     * settings blob goes to a different backend (moonAPI), so the server can't
-     * learn this any other way. Best-effort; unsigned like the rest of /v1/history.
-     */
-    @POST("v1/history/{uid}/sync-pref")
-    suspend fun reportHistorySyncPref(
-        @Path("uid") uid: Long,
-        @Body body: SyncPrefBody,
-    ): SyncPrefAck
 
     /**
      * 冷启动配置：客户端自己决定不了的开关（服务端 `src/app-config.js`）。
@@ -597,6 +552,11 @@ data class AppConfigResponse(
      * 发真 PRO 天数的活动，不能因为「没被宣告过」就默认亮着。
      */
     val referralEnabled: Boolean? = null,
+    val historyV2Enabled: Boolean? = null,
+    val historyDeviceEnrollmentEnabled: Boolean? = null,
+    val historyFirstDeviceEnrollmentEnabled: Boolean? = null,
+    val historyRecoveryEnabled: Boolean? = null,
+    val historyRecoveryEmailEnabled: Boolean? = null,
     val serverTime: Long? = null,
 )
 
@@ -1448,55 +1408,6 @@ data class BindStatusResp(
 )
 
 data class BindDeleteAck(
-    val ok: Boolean = false,
-    val deleted: Int = 0,
-)
-
-data class SyncPrefBody(val enabled: Boolean)
-
-data class SyncPrefAck(
-    val uid: Long = 0L,
-    val enabled: Boolean = true,
-    val changes: Int = 0,
-    val updatedAt: Long = 0L,
-)
-
-data class HistoryReportBody(
-    val items: List<HistoryReportItem>,
-)
-
-data class HistoryReportItem(
-    val target_type: String,
-    val target_id: Long,
-    val payload: JsonElement?,
-    // 真实浏览时刻(ms)。服务端只在它比已存行更新时才覆盖/置顶,所以回填存量本地
-    // 历史不会把云端顺序刷成「刚刚看过」(#989)。null → 服务端打点(旧行为)。
-    val viewed_at: Long? = null,
-)
-
-data class HistoryReportAck(
-    val upserted: Int = 0,
-    val total: Int = 0,
-)
-
-data class HistoryListResponse(
-    val uid: Long = 0L,
-    val items: List<HistoryEntry> = emptyList(),
-    val nextCursor: String? = null,
-)
-
-data class HistoryEntry(
-    val target_type: String = "",
-    val target_id: Long = 0L,
-    val viewed_at: Long = 0L,
-    val view_count: Int = 0,
-    val title: String? = null,
-    val name: String? = null,
-    val thumb_url: String? = null,
-    val payload: JsonElement? = null,
-)
-
-data class HistoryDeleteAck(
     val ok: Boolean = false,
     val deleted: Int = 0,
 )

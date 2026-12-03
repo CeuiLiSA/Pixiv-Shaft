@@ -16,7 +16,12 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
 /** Themed sheet surface; Material owns dragging, dismissal and nested scrolling. */
-public class WitBottomSheet(context: Context) : BottomSheetDialog(context, R.style.ThemeOverlay_Wit_BottomSheet) {
+public class WitBottomSheet @JvmOverloads constructor(
+    context: Context,
+    private val maxWidthDp: Int = 640,
+    private val cornerRadiusDp: Int = 16,
+    private val showDragHandle: Boolean = true,
+) : BottomSheetDialog(context, R.style.ThemeOverlay_Wit_BottomSheet) {
     private val palette = V3Palette.from(context)
     private var padBottomInset = true
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
@@ -24,35 +29,41 @@ public class WitBottomSheet(context: Context) : BottomSheetDialog(context, R.sty
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply {
             setColor(ContextCompat.getColor(context, R.color.wit_bg))
-            val radius = dp(16).toFloat()
+            val radius = dp(cornerRadiusDp).toFloat()
             cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
         }
         clipToOutline = true
-        addView(View(context).apply {
-            background = GradientDrawable().apply {
-                setColor(palette.cardHairline)
-                cornerRadius = dp(2).toFloat()
-            }
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(32), dp(4)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(10)
-            bottomMargin = dp(10)
-        })
+        if (showDragHandle) {
+            addView(
+                View(context).apply {
+                    background = GradientDrawable().apply {
+                        setColor(palette.cardHairline)
+                        cornerRadius = dp(2).toFloat()
+                    }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                LinearLayout.LayoutParams(dp(32), dp(4)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = dp(10)
+                    bottomMargin = dp(10)
+                }
+            )
+        }
     }
 
     /** Scrollable content can own the bottom inset so items draw behind the navigation bar. */
     @JvmOverloads
     public fun setSheetContent(content: View, padBottomInset: Boolean = true): Unit {
         this.padBottomInset = padBottomInset
-        while (surface.childCount > 1) surface.removeViewAt(1)
+        val contentIndex = if (showDragHandle) 1 else 0
+        while (surface.childCount > contentIndex) surface.removeViewAt(contentIndex)
         surface.addView(content, LinearLayout.LayoutParams(-1, -2))
         setContentView(surface)
     }
 
     override fun onStart(): Unit {
         super.onStart()
-        behavior.maxWidth = dp(640)
+        behavior.maxWidth = dp(maxWidthDp)
         behavior.skipCollapsed = true
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
         val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return

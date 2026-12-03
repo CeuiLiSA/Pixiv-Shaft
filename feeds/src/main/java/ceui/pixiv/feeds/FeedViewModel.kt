@@ -96,6 +96,22 @@ class FeedViewModel<Cursor : Any>(
 
     fun refreshBypassingCache() = refresh(bypassCache = true)
 
+    /** Stops an old account's loading and removes its visible items before loading the new scope. */
+    fun invalidateScope(reload: Boolean) {
+        refreshJob?.cancel()
+        appendJob?.cancel()
+        nextCursor = null
+        lastPageLoadedAt = null
+        pagesInBudget = 0
+        _uiState.update { state ->
+            FeedUiState(
+                structureVersion = state.structureVersion + 1,
+                refreshGeneration = state.refreshGeneration,
+            )
+        }
+        if (reload) refresh()
+    }
+
     fun markItemsReused() {
         _uiState.update { state ->
             if (state.cacheBypass == FeedCacheBypass.WhenReused) {

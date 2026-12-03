@@ -1,7 +1,6 @@
 package ceui.pixiv.safe.auth
 
 import okhttp3.Authenticator
-import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
@@ -9,13 +8,14 @@ import okhttp3.Route
 /** Handles one server-authoritative 401 refresh and one replay, never more. */
 class TokenAuthenticator(
     private val sessions: SessionProvider,
-    private val needsSession: (HttpUrl) -> Boolean = { AuthRoutes.requiresSession(it.encodedPath) },
+    private val needsSession: (Request) -> Boolean = AuthRoutes::requiresSession,
 ) : Authenticator {
 
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (!needsSession(response.request.url)) return null
-        val path = response.request.url.encodedPath
-        val requestSessions = response.request.tag(SessionProvider::class.java) ?: sessions
+        val request = response.request
+        if (!needsSession(request)) return null
+        val path = request.url.encodedPath
+        val requestSessions = request.tag(SessionProvider::class.java) ?: sessions
         val responseCount = responseCount(response)
         if (responseCount >= 2) {
             AuthLog.warning("401 replay stopped to prevent a loop path=$path responses=$responseCount")
@@ -24,7 +24,7 @@ class TokenAuthenticator(
 
         val reason = response.header("X-Pixshaft-Auth-Error")
         val refreshable = response.header("X-Pixshaft-Auth-Refreshable") == "true"
-        val staleToken = response.request.header("Authorization")
+        val staleToken = request.header("Authorization")
             ?.removePrefix("Bearer ")
             ?.takeIf { it.isNotBlank() }
         AuthLog.warning("401 received path=$path reason=${reason ?: "missing"} refreshable=$refreshable")
@@ -49,7 +49,7 @@ class TokenAuthenticator(
         }
 
         AuthLog.debug("401 replay prepared with fresh bearer path=$path")
-        return response.request.newBuilder()
+        return request.newBuilder()
             .header("Authorization", "Bearer $freshToken")
             .header("X-Pixshaft-Auth-Version", "2")
             .build()
