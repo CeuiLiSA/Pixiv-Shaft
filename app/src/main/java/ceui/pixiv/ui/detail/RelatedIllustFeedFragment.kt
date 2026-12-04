@@ -4,13 +4,12 @@ import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
-import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadDao
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.feature.FeatureEntity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
-import ceui.pixiv.api.Client
+import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.IllustResponse
 import ceui.pixiv.db.discovery.DiscoveryPool
@@ -19,14 +18,18 @@ import ceui.pixiv.feeds.FeedLoadPhase
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.pixiv.PixivFeedSource
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import dagger.Lazy
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ceui.pixiv.services.appServices
+import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * 「相关作品」页（feeds 框架版，替代 legacy FragmentRelatedIllust + RelatedIllustRepo + IAdapter）。
@@ -41,7 +44,16 @@ import ceui.pixiv.services.appServices
  *   只挡住下拉页脚、挡不住滚动预载（scroll-preload 绕过 hasNext 照常翻页），等于设置形同虚设；
  *   这里让设置在唯一的翻页路径上真正生效（对齐 [[feedback_settings_apply_everywhere]] 的一致性要求）。
  */
+@AndroidEntryPoint
 class RelatedIllustFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var discoveryPool: DiscoveryPool
+
+    @Inject lateinit var apiProvider: Provider<API>
+
+    @Inject lateinit var settingsProvider: SettingsProvider
+
+    @Inject lateinit var downloadDaoLazy: Lazy<DownloadDao>
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -57,13 +69,15 @@ class RelatedIllustFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_f
         // 零捕获：先把 Fragment 属性取成局部 val 再进 source 的 lambda
         val illustId = illustId
         // 应用级对象，捕获它不会把 Fragment 钉进 VM
-        val pool = requireContext().appServices().discoveryPool
+        val pool = discoveryPool
+        val api = apiProvider
+        val settings = settingsProvider
         pixivFeedSource(
-            initialFetch = { Client.appApi.getRelatedIllusts(illustId) },
+            initialFetch = { api.get().getRelatedIllusts(illustId) },
             // 翻页门控：「相关作品无限下滑」关时只出首页（nextCursor=null 让 loadMore 直接 return，
             // 对齐 legacy RelatedIllustRepo.hasNext）。每次翻页现读设置，与旧实现同语义。
             nextCursorOf = { resp ->
-                if (Shaft.sSettings.isRelatedIllustNoLimit) {
+                if (settings.current()?.isRelatedIllustNoLimit == true) {
                     resp.next_url?.takeIf { it.isNotEmpty() }
                 } else {
                     null
@@ -93,7 +107,7 @@ class RelatedIllustFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_f
     /** 把当前已加载的相关作品存进精华库（对齐 legacy action_bookmark）。序列化 + Room 写挪 IO 避免卡主线程。 */
     private fun saveToFeatures() {
         val beans = ArrayList(currentIllustItems().map { it.illust })
-        val appCtx = requireContext().applicationContext
+        val daoLazy = downloadDaoLazy
         viewLifecycleOwner.lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 val entity = FeatureEntity().apply {
@@ -104,7 +118,7 @@ class RelatedIllustFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_f
                     illustJson = Common.cutToJson(beans)
                     dateTime = System.currentTimeMillis()
                 }
-                AppDatabase.getAppDatabase(appCtx).downloadDao().insertFeature(entity)
+                daoLazy.get().insertFeature(entity)
             }
             Common.showToast("已收藏到精华")
         }

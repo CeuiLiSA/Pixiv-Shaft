@@ -1,17 +1,20 @@
 package ceui.pixiv.ui.referral
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
 import ceui.pixiv.session.SessionManager
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
 
 internal enum class ReferralFilter { ALL, PROGRESS, READY }
 
@@ -36,19 +39,32 @@ internal data class ReferralUiState(
  * filter / 配色存在 [SavedStateHandle] 里（进程死掉也还在），快照不存：它是服务端
  * 的答案，重建时重新问一次即可，存下来只会在下次打开时先闪一帧过期数据。
  */
-internal class ReferralPlanViewModel @JvmOverloads constructor(
+@HiltViewModel
+internal class ReferralPlanViewModel internal constructor(
     private val saved: SavedStateHandle,
-    private val repository: ReferralRepository = ReferralRepository(),
-    private val currentUid: () -> Long = { if (SessionManager.isLoggedIn) SessionManager.loggedInUid else 0L },
+    private val repository: ReferralRepository,
+    private val currentUid: () -> Long,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        saved: SavedStateHandle,
+        repository: ReferralRepository,
+        sessionManager: SessionManager,
+    ) : this(
+        saved = saved,
+        repository = repository,
+        currentUid = { if (sessionManager.isLoggedIn) sessionManager.loggedInUid else 0L },
+    )
+
     private val requests = Mutex()
     private var ownerUid: Long = saved["ownerUid"] ?: currentUid()
     private var snapshot = ReferralSnapshot()
     private var loading = true
     private var error: ReferralFailure? = null
-    private val mutable = MutableLiveData(current())
-    val state: LiveData<ReferralUiState> = mutable
-    val value: ReferralUiState get() = mutable.value!!
+    private val mutable = MutableStateFlow(current())
+    val state: StateFlow<ReferralUiState> = mutable.asStateFlow()
+    val value: ReferralUiState get() = mutable.value
 
     init {
         saved["ownerUid"] = ownerUid

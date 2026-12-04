@@ -52,9 +52,13 @@ import ceui.pixiv.ui.search.v3.SearchFilterV3LegacyBridge;
 import ceui.pixiv.widgets.FeedBackToTopFab;
 import ceui.lisa.core.JavaAsync;
 import ceui.pixiv.analytics.Analytics;
-import ceui.pixiv.services.ServiceProviderKt;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
+@AndroidEntryPoint
 public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
+
+    @Inject Analytics analytics;
 
     private final Fragment[] allPages = new Fragment[]{null, null, null};
     private String keyWord = "";
@@ -136,7 +140,9 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
 
     private void trackSearch(Analytics.SearchType type, Analytics.QueryKind kind,
                              Analytics.SearchTrigger trigger, int termCount) {
-        ServiceProviderKt.appServices(this).getAnalytics().search(type, kind, trigger, termCount);
+        if (analytics != null) {
+            analytics.search(type, kind, trigger, termCount);
+        }
     }
 
     @Override

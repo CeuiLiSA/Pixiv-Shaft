@@ -6,11 +6,13 @@ import ceui.lisa.R
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import dagger.hilt.android.AndroidEntryPoint
 
 /**
  * 「推荐漫画」页（TemplateActivity 宿主）：推荐 feed 的漫画变体 + 自带 toolbar
  * （对齐 legacy FragmentRecmdIllust("漫画")：showToolbar() 仅漫画分支返回 true）。
  */
+@AndroidEntryPoint
 class RecmdMangaFeedFragment : RecmdIllustFeedFragment(R.layout.fragment_toolbar_feed) {
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)

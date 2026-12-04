@@ -1,14 +1,19 @@
 package ceui.pixiv.ui.comments
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import ceui.pixiv.api.API
-import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.feeds.FeedItem
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import javax.inject.Provider
 
 /** Navigation-independent destination for comment network operations. */
 data class CommentTarget(
@@ -30,21 +35,49 @@ internal class CommentProtocolException :
  * Fragment 只做一件事：把 apply* 的返回值转手扔给 `feedViewModel.mutateItems { ... }`，
  * 「顶层插入 / 挂进回复线程 / 过滤删除」这些分支判断全部收口在本 VM，不散落进 Fragment。
  */
-class CommentsComposerViewModel(
+@HiltViewModel(assistedFactory = CommentsComposerViewModel.Factory::class)
+class CommentsComposerViewModel internal constructor(
     private val target: CommentTarget,
-    private val api: API = Client.appApi,
+    private val apiProvider: Provider<API>,
     /** 发 / 删评论成功后失效 [target] 的第一页内存缓存，下一次进列表页拿服务端新页。 */
     private val firstPageCache: CommentsFirstPageCache = CommentsFirstPageCache.shared,
 ) : ViewModel() {
 
+    @AssistedInject
+    constructor(
+        @Assisted target: CommentTarget,
+        apiProvider: Provider<API>,
+    ) : this(
+        target = target,
+        apiProvider = apiProvider,
+        firstPageCache = CommentsFirstPageCache.shared,
+    )
+
+    internal constructor(
+        target: CommentTarget,
+        api: API,
+        firstPageCache: CommentsFirstPageCache = CommentsFirstPageCache.shared,
+    ) : this(
+        target = target,
+        apiProvider = Provider { api },
+        firstPageCache = firstPageCache,
+    )
+
+    @AssistedFactory
+    interface Factory {
+        fun create(target: CommentTarget): CommentsComposerViewModel
+    }
+
+    private val api: API get() = apiProvider.get()
+
     private val sendMutex = Mutex()
 
-    private val _editingComment = MutableLiveData("")
-    val editingComment: LiveData<String> = _editingComment
+    private val _editingComment = MutableStateFlow("")
+    val editingComment: StateFlow<String> = _editingComment.asStateFlow()
     private var draftRevision = 0L
 
-    private val _replyToComment = MutableLiveData<Comment?>(null)
-    val replyToComment: LiveData<Comment?> = _replyToComment
+    private val _replyToComment = MutableStateFlow<Comment?>(null)
+    val replyToComment: StateFlow<Comment?> = _replyToComment.asStateFlow()
     private var replyParentComment: Long? = null
     private var replyRevision = 0L
 

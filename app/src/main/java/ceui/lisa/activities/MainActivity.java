@@ -65,10 +65,11 @@ import ceui.lisa.utils.GlideUtil;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.ReverseImage;
 import ceui.lisa.view.DrawerLayoutViewPager;
-import ceui.pixiv.config.RemoteAppConfig;
-import ceui.pixiv.push.InAppPushCenter;
-import ceui.pixiv.services.ServicesProvider;
+import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.analytics.AnalyticsScreen;
+import ceui.pixiv.config.RemoteAppConfig;
+import ceui.pixiv.db.discovery.ProfileManager;
+import ceui.pixiv.push.InAppPushCenter;
 import ceui.pixiv.session.SessionManager;
 import ceui.pixiv.shaftapi.Nana7miPlan;
 import ceui.pixiv.ui.me.MeFragment;
@@ -89,10 +90,17 @@ import android.util.TypedValue;
 
 import ceui.pixiv.utils.SystemBars;
 import com.bumptech.glide.Glide;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 主页 */
+@AndroidEntryPoint
 public class MainActivity extends BaseActivity<ActivityCoverBinding>
         implements ColdStartSplashHost, HomeShellHost, AnalyticsScreen {
+
+    @Inject Analytics analytics;
+    @Inject RemoteAppConfig remoteAppConfig;
+    @Inject ProfileManager profileManager;
 
     public static final String[] ALL_SELECT_WAY = new String[] {"图库选图", "文件管理器选图"};
     private static final int REQUEST_CODE_LOCAL_MANGA = 10087;
@@ -300,8 +308,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         });
         // 订阅档位是冷启动异步拉回来的,落地时机比账号晚,所以单独观察一次;不然徽章要等
         // 下一次冷启动才出现,首装的人则永远看不到。
-        RemoteAppConfig remoteAppConfig =
-                ((ServicesProvider) getApplication()).getRemoteAppConfig();
         remoteAppConfig.getNana7miPlanLive().observe(this, plan -> bindPlanBadge());
         remoteAppConfig.getReferralEnabledLive().observe(this, enabled -> buildDrawerMenu());
         // 应用内推送(付费用户公告)也是这次冷启动配置捎回来的,同样异步落地。只弹一次、
@@ -368,8 +374,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                         bottomBarAutoHide.reveal();
                         // 即时持久化当前 tab：进程在任意时刻被杀，下次冷启动都能恢复。
                         persistNavigationPosition(position);
-                        ceui.pixiv.services.ServiceProviderKt.appServices(MainActivity.this)
-                                .getAnalytics().screenChanged(MainActivity.this);
+                        if (analytics != null) {
+                            analytics.screenChanged(MainActivity.this);
+                        }
                     }
 
                     @Override
@@ -1139,13 +1146,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         boolean isLite = ceui.lisa.BuildConfig.IS_LITE;
         boolean experimentalAllowed = !(isLite && !isDebugBuild);
 
-        ceui.pixiv.db.discovery.UserProfile profile =
-                ((ServicesProvider) getApplication()).getProfileManager().cached();
+        ceui.pixiv.db.discovery.UserProfile profile = profileManager.cached();
         boolean discoveryReady = profile != null && profile.isReady();
-        boolean referralEnabled =
-                ceui.pixiv.services.ServiceProviderKt.appServices(this)
-                        .getRemoteAppConfig()
-                        .getReferralEnabled();
+        boolean referralEnabled = remoteAppConfig.getReferralEnabled();
         // 其余门控（flavor / buildType）和行内容（文案、图标）在 Activity 生命周期内都不变，
         // 语言、主题变化会重建 Activity 连同这个字段一起复位。
         String inputs = discoveryReady + "|" + referralEnabled;
@@ -1572,8 +1575,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             baseBind.userPlanBadge.setVisibility(View.GONE);
             return;
         }
-        Nana7miPlan plan =
-                ((ServicesProvider) getApplication()).getRemoteAppConfig().getNana7miPlan();
+        Nana7miPlan plan = remoteAppConfig.getNana7miPlan();
         String label = plan == null ? null : plan.getBadgeLabel();
         if (label == null) {
             baseBind.userPlanBadge.setVisibility(View.GONE);

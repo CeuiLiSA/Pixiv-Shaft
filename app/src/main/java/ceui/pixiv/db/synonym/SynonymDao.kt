@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 /**
  * 同义词词典 DAO（issue #904）。
@@ -18,10 +19,15 @@ interface SynonymDao {
 
     // ---------- 查询 ----------
 
-    /** 全部目标标签 + 各自同义词，管理页 / 匹配框 observe 用 */
+    /** 全部目标标签 + 各自同义词，匹配框 observe 用（兼容旧 LiveData 调用方） */
     @Transaction
     @Query("SELECT * FROM synonym_target_table ORDER BY createdAt ASC")
     fun getAllWithSynonymsLive(): LiveData<List<TargetWithSynonyms>>
+
+    /** 全部目标标签 + 各自同义词的响应式流（管理页 StateFlow 管道用） */
+    @Transaction
+    @Query("SELECT * FROM synonym_target_table ORDER BY createdAt ASC")
+    fun observeAllWithSynonyms(): Flow<List<TargetWithSynonyms>>
 
     /** 全部目标标签 + 各自同义词，同步版（匹配引擎 / FragmentSB 自动勾选用） */
     @Transaction

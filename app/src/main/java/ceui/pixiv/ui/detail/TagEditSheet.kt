@@ -24,8 +24,6 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.SheetTagEditBinding
@@ -40,6 +38,8 @@ import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -73,6 +73,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * 回调必然在重建后失效。V3 详情页据此重绑标签区块;V2 靠 [PixivTagEditOperate.applyToPool]
  * 写池后自己的 ObjectPool observer 自然重画,不必监听。
  */
+@AndroidEntryPoint
 class TagEditSheet : BottomSheetDialogFragment() {
 
     // edgeToEdge：让 window 画到导航栏底下，root 的圆角背景才能延伸进底部 safe area。
@@ -83,11 +84,14 @@ class TagEditSheet : BottomSheetDialogFragment() {
 
     private val palette by lazy { V3Palette.from(requireContext()) }
 
-    private val viewModel by viewModels<TagEditViewModel> {
-        // 零捕获:只把 id 读进局部值交给 VM,不钉 Fragment。
-        val id = requireArguments().getLong(KEY_ILLUST_ID)
-        viewModelFactory { initializer { TagEditViewModel(id) } }
-    }
+    private val viewModel by viewModels<TagEditViewModel>(
+        extrasProducer = {
+            val id = requireArguments().getLong(KEY_ILLUST_ID)
+            defaultViewModelCreationExtras.withCreationCallback<TagEditViewModel.Factory> { factory ->
+                factory.create(id)
+            }
+        },
+    )
 
     override fun onCreateView(
         inflater: LayoutInflater,

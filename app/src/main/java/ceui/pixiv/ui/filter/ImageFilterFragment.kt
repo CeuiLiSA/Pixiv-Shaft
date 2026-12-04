@@ -56,6 +56,7 @@ import com.google.android.material.slider.LabelFormatter
 import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
 import kotlin.math.max
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,7 @@ import kotlinx.coroutines.launch
  * 性能分工见 [ImageFilterViewModel] 与 `shaft_image_filter.cpp`：预览与导出是同一个 native 内核，
  * 拖滑条时只渲染屏幕尺寸的小图，保存时才跑一次全分辨率。
  */
+@AndroidEntryPoint
 class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
 
     private val model: ImageFilterViewModel by viewModels()

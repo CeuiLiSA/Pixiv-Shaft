@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentFollowingSnapshotBinding
 import ceui.lisa.utils.Common
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.BottomDividerDecoration
@@ -31,6 +32,7 @@ import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.label
 import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.pillButton
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -40,13 +42,19 @@ import timber.log.Timber
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import javax.inject.Inject
 
-internal fun saveFollowingSnapshotFromMenu(fragment: Fragment, ownerUid: Long) {
+internal fun saveFollowingSnapshotFromMenu(
+    fragment: Fragment,
+    ownerUid: Long,
+    bookmarkMirror: BookmarkMirrorService? = null,
+) {
     val context = fragment.context ?: return
     val owner = fragment.viewLifecycleOwnerLiveData.value ?: return
+    val mirror = bookmarkMirror ?: context.appServices().bookmarkMirror
     owner.lifecycleScope.launch {
         val message = try {
-            if (context.appServices().bookmarkMirror.saveFollowingSnapshot(ownerUid)) {
+            if (mirror.saveFollowingSnapshot(ownerUid)) {
                 R.string.snapshot_following_saved
             } else {
                 R.string.snapshot_following_mirror_required
@@ -61,7 +69,10 @@ internal fun saveFollowingSnapshotFromMenu(fragment: Fragment, ownerUid: Long) {
     }
 }
 
+@AndroidEntryPoint
 class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot) {
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
     private val requestedId = MutableStateFlow<String?>(null)
     private val selecting = MutableStateFlow(false)
@@ -181,7 +192,7 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
             }
         }
 
-        val mirror = context.appServices().bookmarkMirror
+        val mirror = bookmarkMirror
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 combine(ownerUid, requestedId, selecting, mirror.followingSnapshotChanges) { owner, id, selectionMode, _ ->

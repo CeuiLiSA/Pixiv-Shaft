@@ -91,11 +91,9 @@ public class Shaft extends Application implements ServicesProvider {
     // 退到后台时释放不可见页面上的位图（Play Vitals 缓存态位图内存），见类注释。
     private final ceui.pixiv.cache.BackgroundBitmapReleaser bitmapReleaser =
             new ceui.pixiv.cache.BackgroundBitmapReleaser();
-    private final ceui.pixiv.communication.CommunicationScope communicationScope =
-            new ceui.pixiv.communication.CommunicationScope();
-    // 必须排在 communicationScope 之后：字段按声明顺序初始化。
-    private final ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic =
-            ceui.pixiv.ui.bulk.UgoiraVariantChangesKt.ugoiraVariantChangeTopic(communicationScope);
+    // 进程级通信容器与动图变体 topic 均由 Hilt 以 @Singleton 构造并注入本类。
+    @Inject ceui.pixiv.communication.CommunicationScope communicationScope;
+    @Inject ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic;
     @Inject ceui.pixiv.events.AppEventBus appEventBus;
     @Inject ceui.pixiv.db.discovery.ProfileManager profileManager;
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
@@ -610,7 +608,7 @@ public class Shaft extends Application implements ServicesProvider {
 
         // 「翻译整部」悬浮小窗(issue #925):每个 Activity 观察 app 级任务状态,有任务才 inflate。
         // 必须在第一个 Activity 创建前注册,否则首屏收不到。
-        registerActivityLifecycleCallbacks(new ceui.pixiv.ui.translate.MangaBatchFloatInstaller());
+        registerActivityLifecycleCallbacks(new ceui.pixiv.ui.translate.MangaBatchFloatInstaller(mangaBatchTranslateCenter));
 
         // 「预测性返回」开关:关闭时给 manifest 里声明了
         // enableOnBackInvokedCallback 的 Activity 挂常开返回回调,让系统放弃预测动画。
@@ -825,7 +823,13 @@ public class Shaft extends Application implements ServicesProvider {
         // 传 currentActivity：它注册的两个 lifecycle callback 现在才挂上，首个 Activity
         // 的 created/resumed 早过去了，不补这一下首屏整场都没有 banner 宿主。
         step("InAppBanners", () -> {
-            ceui.pixiv.banner.host.InAppBanners.INSTANCE.bootstrap(this, currentActivity);
+            ceui.pixiv.banner.host.InAppBanners.INSTANCE.bootstrap(
+                    this,
+                    currentActivity,
+                    networkStateManager,
+                    chatGateway,
+                    apkDownloadManager
+            );
             // 冷启动时首个 onResume 早于 banner 系统就绪，那条「更新包已下好」的
             // 提示会在 onResume 里被跳过；这里补一次，免得它一直欠到用户下次切页。
             apkDownloadManager.onBannerReady();

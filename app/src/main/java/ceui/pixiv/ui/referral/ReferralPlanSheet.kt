@@ -25,6 +25,7 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -44,6 +45,7 @@ internal enum class ReferralSheetKind {
  * 绑定都走 [ReferralPlanViewModel] 的挂起方法，拿到 null 才算成，拿到 [ReferralFailure]
  * 就把那句话显示在原地。没有乐观更新 —— 这一页对应的是真的 PRO 天数。
  */
+@AndroidEntryPoint
 class ReferralPlanSheet : V3BottomSheetBase() {
     private val model by viewModels<ReferralPlanViewModel>({ requireParentFragment() })
     override val maxHeightFraction = .92f

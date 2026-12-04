@@ -3,19 +3,24 @@ package ceui.pixiv.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.activities.BaseActivity
-import ceui.lisa.activities.Shaft
-import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadDao
 import ceui.lisa.database.downloadProbeDispatcher
 import ceui.lisa.database.hasDownloadRecord
 import ceui.lisa.download.IllustDownload
-import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.Common
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.download.DownloadRecordStateSource
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.fetchIllustPageDimensions
 import ceui.pixiv.utils.hasTrustedCaption
 import ceui.pixiv.utils.isFullDetail
+import dagger.Lazy
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -38,9 +43,18 @@ import timber.log.Timber
  * [ArtworkV3FeedSource];完整详情 bean 的解析 / 拉取也由数据源负责,本 VM 只观察 ObjectPool
  * 里那条 bean 的落地来初始化 FAB / 收藏态。
  */
-class ArtworkV3ViewModel(
-    private val illustId: Long,
+@HiltViewModel(assistedFactory = ArtworkV3ViewModel.Factory::class)
+class ArtworkV3ViewModel @AssistedInject constructor(
+    @Assisted private val illustId: Long,
+    private val objectPool: ObjectPool,
+    private val settingsProvider: SettingsProvider,
+    private val downloadDaoLazy: Lazy<DownloadDao>,
 ) : ViewModel() {
+
+    @AssistedFactory
+    interface Factory {
+        fun create(illustId: Long): ArtworkV3ViewModel
+    }
 
     private var illustBean: Illust? = null
 
@@ -170,7 +184,7 @@ class ArtworkV3ViewModel(
 
     init {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            ObjectPool.observeIllust(illustId).collect { bean ->
+            objectPool.observeIllust(illustId).collect { bean ->
                 if (bean != null) onIllustUpdated(bean)
             }
         }
@@ -210,9 +224,10 @@ class ArtworkV3ViewModel(
             refreshDownloadFab()
             return
         }
-        val isPausedMode = Shaft.sSettings?.downloadLimitType == 2
+        val limitType = settingsProvider.current()?.downloadLimitType ?: 0
+        val isPausedMode = limitType == 2
         val isWifiOnlyWaiting =
-            ceui.lisa.utils.DownloadLimitTypeUtil.requiresWifi(Shaft.sSettings?.downloadLimitType ?: 0) &&
+            ceui.lisa.utils.DownloadLimitTypeUtil.requiresWifi(limitType) &&
                 !ceui.pixiv.utils.AppNetworkUtils.isWifiConnected()
         if (isPausedMode) {
             _downloadFabState.value = DownloadFab.Paused(0)
@@ -330,6 +345,7 @@ class ArtworkV3ViewModel(
         resolveDownloadFabState(
             myItems,
             pageCount,
+            downloadLimitType = settingsProvider.current()?.downloadLimitType ?: 0,
             dispatchScheduled = ceui.lisa.core.Manager.get().willDispatch(illustId),
         )
 
@@ -393,7 +409,7 @@ class ArtworkV3ViewModel(
         downloadCheckJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val dao = AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao()
+                    val dao = downloadDaoLazy.get()
                     // hasDownloadRecord 走 v38 的 illustId 索引(O(log n));存量回填未完成时退回旧 LIKE 兜底。
                     Common.isIllustDownloaded(bean) ||
                             withContext(downloadProbeDispatcher) {
@@ -403,7 +419,7 @@ class ArtworkV3ViewModel(
                 downloadedCache = result
                 recomputeFab()
             } catch (ce: CancellationException) {
-                // ViewModel 清理时取消是控制流，不能吞成“未下载”再继续写 LiveData。
+                // ViewModel 清理时取消是控制流，不能吞成“未下载”再继续写 StateFlow。
                 throw ce
             } catch (e: Exception) {
                 Timber.e(e, "downloaded check failed")

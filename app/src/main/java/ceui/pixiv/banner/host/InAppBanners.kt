@@ -10,6 +10,7 @@ import android.widget.ImageView
 import androidx.fragment.app.FragmentActivity
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
+import ceui.lisa.update.ApkDownloadManager
 import ceui.lisa.update.UpdateBottomSheet
 import ceui.lisa.update.UpgradeRequiredPrompt
 import ceui.lisa.utils.GlideUrlChild
@@ -20,7 +21,8 @@ import ceui.pixiv.banner.BannerManager
 import ceui.pixiv.banner.BannerViewBinder
 import ceui.pixiv.banner.DefaultBannerViewBinder
 import ceui.pixiv.banner.RealBannerManager
-import ceui.pixiv.services.appServices
+import ceui.pixiv.chat.api.ShaftChatGateway
+import ceui.pixiv.utils.NetworkStateManager
 import com.bumptech.glide.Glide
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,7 @@ object InAppBanners {
     private val bootstrapped = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val foreground = ForegroundTracker()
+    private var apkDownloadManager: ApkDownloadManager? = null
 
     lateinit var manager: BannerManager
         private set
@@ -88,8 +91,15 @@ object InAppBanners {
      *   必须在主线程调用。
      */
     @JvmOverloads
-    fun bootstrap(app: Application, existingActivity: Activity? = null) {
+    fun bootstrap(
+        app: Application,
+        existingActivity: Activity? = null,
+        networkStateManager: NetworkStateManager,
+        chatGateway: ShaftChatGateway,
+        apkDownloadManager: ApkDownloadManager,
+    ) {
         if (!bootstrapped.compareAndSet(false, true)) return
+        this.apkDownloadManager = apkDownloadManager
 
         val binders = mapOf<String, BannerViewBinder>(
             BannerViewBinder.DEFAULT_KEY to DefaultBannerViewBinder(iconLoader = GlideBannerIconLoader),
@@ -100,13 +110,13 @@ object InAppBanners {
         val installer = BannerHostInstaller(manager)
         app.registerActivityLifecycleCallbacks(installer)
         app.registerActivityLifecycleCallbacks(foreground)
-        FeedThumbnailFailureNotifier.init(app.appServices().networkStateManager)
+        FeedThumbnailFailureNotifier.init(networkStateManager)
         existingActivity?.let {
             foreground.seed(it)
             installer.installNow(it)
         }
 
-        ChatBannerBridge(app, manager, scope, app.appServices().chatGateway).start()
+        ChatBannerBridge(app, manager, scope, chatGateway).start()
 
         scope.launch {
             manager.events.collect { event ->
@@ -156,7 +166,7 @@ object InAppBanners {
     private suspend fun openUpdateSheet(app: Application) {
         withContext(Dispatchers.Main) {
             val activity = foreground.current()
-            val release = app.appServices().apkDownloadManager.releaseForSheet()
+            val release = apkDownloadManager?.releaseForSheet()
             if (activity is FragmentActivity && !activity.isFinishing && !activity.isDestroyed && release != null) {
                 // 已经有一个在显示（比如用户正停在关于页的那个）就不再叠一层。
                 if (activity.supportFragmentManager.findFragmentByTag("update_dialog") == null) {

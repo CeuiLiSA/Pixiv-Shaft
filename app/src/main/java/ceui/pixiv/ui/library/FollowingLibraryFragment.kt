@@ -6,12 +6,17 @@ import androidx.fragment.app.viewModels
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
 import ceui.lisa.utils.Params
+import ceui.pixiv.actions.PixivActionQueue
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.UserFeedFragment
+import ceui.pixiv.utils.NetworkStateManager
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * 关注库 —— 「我的关注」的本地镜像版，[BookmarkLibraryFragment] / [NovelBookmarkLibraryFragment]
@@ -24,9 +29,16 @@ import ceui.pixiv.ui.common.UserFeedFragment
  * 与两个兄弟一样，本类只负责「我是关注版」：继承用户卡列表基类（白拿关注切换、LIKED_USER
  * 跨列表同步、点进画师页），并把 [MirrorContentType.USER] 交给数据源和共用的 [BookmarkLibraryUi]。
  */
+@AndroidEntryPoint
 class FollowingLibraryFragment :
     UserFeedFragment(R.layout.fragment_bookmark_library, fadePreviewImagesOnLoad = true),
     BookmarkFilterSheet.Host {
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+
+    @Inject lateinit var pixivActionQueue: PixivActionQueue
+
+    @Inject lateinit var networkStateManager: NetworkStateManager
 
     private val initialShelf: BookmarkShelf by lazy(LazyThreadSafetyMode.NONE) {
         BookmarkLibraryUi.shelfFromArguments(requireArguments(), SessionManager.loggedInUid)
@@ -65,6 +77,9 @@ class FollowingLibraryFragment :
             feedViewModel = feedViewModel,
             contentType = MirrorContentType.USER,
             itemCount = { feedViewModel.uiState.value.items.size },
+            bookmarkMirror = bookmarkMirror,
+            pixivActionQueue = pixivActionQueue,
+            networkStateManager = networkStateManager,
         ).also { it.install() }
     }
 

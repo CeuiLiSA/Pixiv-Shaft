@@ -19,6 +19,9 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
@@ -32,6 +35,9 @@ import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 /**
  * 本地小说书库 —— 用户给一个文件夹，按文件夹分系列/作者、按文件名排序当列表，
@@ -42,6 +48,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  *   根 URI 落 [LocalLibraryStore]（MMKV 设备本地，不进 Settings 跨设备同步）。
  * - 点 txt 进 V3 阅读器（[ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment] 的本地分支）。
  */
+@AndroidEntryPoint
 class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
 
     private val viewModel: LocalLibraryViewModel by viewModels()
@@ -114,7 +121,11 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
         // 根目录时不拦,系统自己 finish 并播预测式返回动画。
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, goUpBackCallback)
 
-        viewModel.state.observe(viewLifecycleOwner) { render(it) }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.state.filterNotNull().collect { render(it) }
+            }
+        }
         viewModel.startIfNeeded()
     }
 

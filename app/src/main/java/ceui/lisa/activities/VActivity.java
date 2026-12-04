@@ -36,9 +36,15 @@ import timber.log.Timber;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
+import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.cache.ObjectPool;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
+@AndroidEntryPoint
 public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
+
+    @Inject Analytics analytics;
 
     private String pageUUID = "";
     private String originPageUUID = "";
@@ -181,8 +187,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                         PixivOperate.insertIllustViewHistory(viewed);
                     }
                     if (viewed.getId() > 0) {
-                        ceui.pixiv.services.ServiceProviderKt.appServices(VActivity.this)
-                                .getAnalytics().illustView(viewed.getType(), viewedFirstIllust);
+                        if (analytics != null) {
+                            analytics.illustView(viewed.getType(), viewedFirstIllust);
+                        }
                         viewedFirstIllust = true;
                     }
 

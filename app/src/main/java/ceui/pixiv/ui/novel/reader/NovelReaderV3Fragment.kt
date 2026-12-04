@@ -116,22 +116,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import ceui.pixiv.services.appServices
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 
+@AndroidEntryPoint
 class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     SeriesNavCallback, ExportFormatCallback, BookmarkSheetCallback, AnnotationSheetCallback,
     ChapterSheetCallback, SearchHitSheetCallback, NoteEditorCallback {
 
     private val binding by viewBinding(FragmentNovelReaderV3Binding::bind)
-    private val viewModel: NovelReaderV3ViewModel by viewModels {
-        NovelReaderV3ViewModel.factory(
-            resolveNovelId(),
-            requireContext().appServices().discoveryPool,
-            arguments?.getString(ARG_LOCAL_URI),
-            arguments?.getString(ARG_LOCAL_TITLE),
-        )
-    }
+    private val viewModel: NovelReaderV3ViewModel by viewModels(
+        extrasProducer = {
+            val id = resolveNovelId()
+            val localUri = arguments?.getString(ARG_LOCAL_URI)
+            val localTitle = arguments?.getString(ARG_LOCAL_TITLE)
+            defaultViewModelCreationExtras.withCreationCallback<NovelReaderV3ViewModel.Factory> { factory ->
+                factory.create(id, localUri, localTitle)
+            }
+        },
+    )
 
     /** 本地 txt 源标记（来自 [newInstanceLocal]）。用于隐藏 pixiv 专属按钮 / 菜单项。 */
     private val isLocalSource: Boolean

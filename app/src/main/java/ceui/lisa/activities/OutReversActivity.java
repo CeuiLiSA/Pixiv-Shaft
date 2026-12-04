@@ -6,7 +6,9 @@ import android.net.Uri;
 import androidx.core.content.IntentCompat;
 
 import ceui.lisa.utils.ReverseImage;
+import dagger.hilt.android.AndroidEntryPoint;
 
+@AndroidEntryPoint
 public class OutReversActivity extends OutWakeActivity {
 
     @Override

@@ -66,9 +66,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
+import dagger.hilt.android.AndroidEntryPoint
 import timber.log.Timber
+import javax.inject.Inject
 import java.util.concurrent.ConcurrentLinkedQueue
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedStaggeredSkeletonView
@@ -92,9 +93,12 @@ import ceui.pixiv.ui.common.heightRatioOf
  *   替代 legacy 不可靠的 adapter 位置语义）；
  * - 正向索引瀑布流自带头部与卡片间距；齐行和单列沿用各自的 ItemDecoration。
  */
+@AndroidEntryPoint
 open class RecmdIllustFeedFragment(
     @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
 ) : IllustFeedFragment(contentLayoutId) {
+
+    @Inject lateinit var discoveryPool: DiscoveryPool
 
     override val keepAdapterOnLayoutChange: Boolean = true
 
@@ -191,7 +195,7 @@ open class RecmdIllustFeedFragment(
         val dataType = dataType
         val apiType = if (dataType == TYPE_MANGA) "manga" else "illust"
         // 应用级对象，捕获它不会把 Fragment 钉进 VM
-        val pool = requireContext().appServices().discoveryPool
+        val pool = discoveryPool
         // 缓冲池归 RecmdR18ViewModel 长期持有，由后台协程异步注水，首屏与后续翻页按固定步长均匀平摊混入。
         // 同为 Fragment 作用域的 VM，与 feedViewModel 同生命周期，捕获它不违反零捕获约定。
         val r18Vm = r18ViewModel

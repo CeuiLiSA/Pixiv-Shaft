@@ -26,7 +26,9 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
@@ -43,6 +45,7 @@ import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dagger.hilt.android.AndroidEntryPoint
@@ -131,32 +134,46 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
         // 跳转目标切换：插画/漫画 ←→ 小说
         toggleWorkType.setOnClickListener {
-            viewModel.jumpToNovel.value = !(viewModel.jumpToNovel.value ?: false)
-        }
-        viewModel.jumpToNovel.observe(viewLifecycleOwner) { toNovel ->
-            toggleWorkType.text = getString(
-                if (toNovel) R.string.synonym_jump_type_novel else R.string.synonym_jump_type_illust
-            )
+            viewModel.jumpToNovel.value = !viewModel.jumpToNovel.value
         }
         // 跳转目标切换：公开 ←→ 私人
         toggleStarType.setOnClickListener {
-            viewModel.jumpToPrivate.value = !(viewModel.jumpToPrivate.value ?: false)
-        }
-        viewModel.jumpToPrivate.observe(viewLifecycleOwner) { toPrivate ->
-            toggleStarType.text = getString(
-                if (toPrivate) R.string.string_392 else R.string.string_391
-            )
+            viewModel.jumpToPrivate.value = !viewModel.jumpToPrivate.value
         }
 
-        viewModel.displayItems.observe(viewLifecycleOwner) { items ->
-            adapter.submit(items.orEmpty())
-            val isEmpty = items.isNullOrEmpty() &&
-                    viewModel.searchQuery.value.isNullOrEmpty()
-            emptyView.visibility = if (isEmpty) View.VISIBLE else View.GONE
-        }
-        viewModel.totalCount.observe(viewLifecycleOwner) { (targets, synonyms) ->
-            countText.text = getString(R.string.synonym_target_count, targets) + " · " +
-                    getString(R.string.synonym_synonym_count, synonyms)
+        var lastSubmittedItems: List<SynonymDictViewModel.DictItem>? = null
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.jumpToNovel.collect { toNovel ->
+                        toggleWorkType.text = getString(
+                            if (toNovel) R.string.synonym_jump_type_novel else R.string.synonym_jump_type_illust,
+                        )
+                    }
+                }
+                launch {
+                    viewModel.jumpToPrivate.collect { toPrivate ->
+                        toggleStarType.text = getString(
+                            if (toPrivate) R.string.string_392 else R.string.string_391,
+                        )
+                    }
+                }
+                launch {
+                    viewModel.displayItems.filterNotNull().collect { items ->
+                        if (items === lastSubmittedItems) return@collect
+                        lastSubmittedItems = items
+                        adapter.submit(items)
+                        val isEmpty = items.isEmpty() && viewModel.searchQuery.value.isEmpty()
+                        emptyView.visibility = if (isEmpty) View.VISIBLE else View.GONE
+                    }
+                }
+                launch {
+                    viewModel.totalCount.collect { (targets, synonyms) ->
+                        countText.text = getString(R.string.synonym_target_count, targets) + " · " +
+                            getString(R.string.synonym_synonym_count, synonyms)
+                    }
+                }
+            }
         }
     }
 
@@ -166,8 +183,8 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
     /** 目标标签 → 我的收藏页（按同名收藏标签过滤）。issue：跳转到按标签筛选的对应标签页面 */
     private fun jumpToCollection(targetName: String) {
-        val toNovel = viewModel.jumpToNovel.value ?: false
-        val starType = if (viewModel.jumpToPrivate.value == true) {
+        val toNovel = viewModel.jumpToNovel.value
+        val starType = if (viewModel.jumpToPrivate.value) {
             Params.TYPE_PRIVATE
         } else {
             Params.TYPE_PUBLIC
@@ -183,7 +200,7 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
     /** 同义词 → 搜索页（issue：点击原文搜索原文；备注的搜索在长按菜单里） */
     private fun jumpToSearch(keyword: String) {
-        val toNovel = viewModel.jumpToNovel.value ?: false
+        val toNovel = viewModel.jumpToNovel.value
         val intent = Intent(requireContext(), SearchActivity::class.java).apply {
             putExtra(Params.KEY_WORD, keyword)
             putExtra(Params.INDEX, if (toNovel) 1 else 0)
@@ -232,7 +249,7 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
     /** 清空词典（退路）：用户不想要内置词典/想重新开始时一键清空。清空后不会再自动导入。 */
     private fun confirmClearAll() {
-        // 同步 COUNT（毫秒级，本库允许主线程查询）：不依赖 totalCount LiveData 的发射时序，
+        // 同步 COUNT（毫秒级，本库允许主线程查询）：不依赖 totalCount 流的发射时序，
         // 避免数据未加载完时弹出「清空 0 个目标标签」的误导文案
         val targetCount = synonymDaoLazy.get().countTargets()
         if (targetCount == 0) {
@@ -422,7 +439,7 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
         /** 搜索词高亮（issue：搜索后单词高亮） */
         private fun highlight(text: String): CharSequence {
-            val query = viewModel.searchQuery.value?.trim().orEmpty()
+            val query = viewModel.searchQuery.value.trim()
             if (query.isEmpty()) return text
             val start = text.indexOf(query, ignoreCase = true)
             if (start < 0) return text

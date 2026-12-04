@@ -39,17 +39,19 @@ import ceui.pixiv.shaftapi.PLAN_PRO
 import ceui.pixiv.shaftapi.fetchNana7miQuota
 import ceui.pixiv.shaftapi.fetchTranslateQuota
 import ceui.pixiv.shaftapi.requestAfdianCheckout
-import ceui.pixiv.services.appServices
+import ceui.pixiv.config.RemoteAppConfig
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.WitRowStyle
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.Locale
+import javax.inject.Inject
 
 /**
  * 借号用量页 —— 服务端两只配额桶（`src/account.js` 的 5 小时 / 每周）的只读视图。
@@ -67,7 +69,10 @@ import java.util.Locale
  *
  * 打开这页不会消耗任何额度：`/v1/account/nana7mi/quota` 是纯读接口，也不会开新的计时桶。
  */
+@AndroidEntryPoint
 class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
+
+    @Inject lateinit var remoteAppConfig: RemoteAppConfig
 
     private companion object {
         /** 进入警戒色阶的百分比。以下是主题色，从这里开始 黄 → 橙 → 红。 */
@@ -269,7 +274,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         baseBind.swipeRefresh.setOnRefreshListener { load(withSpinner = false, pulled = true) }
         val palette = V3Palette.from(mContext)
         baseBind.errorAction.setTextColor(palette.primary)
-        plan = requireContext().appServices().remoteAppConfig.nana7miPlan
+        plan = remoteAppConfig.nana7miPlan
         bindPlanLabel()
         setupPlans(palette)
         // 「已在爱发电付款但没到账？」—— 站内直接下的单没有身份，只能拿订单号来认领。
@@ -673,7 +678,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
                     bindPlanLabel()
                     setupPlans(V3Palette.from(mContext))
                     // 顺手把缓存刷新了：刚买完的人从这页退回去，侧边栏徽章就已经对了。
-                    requireContext().appServices().remoteAppConfig.updateNana7miPlan(uid, it)
+                    remoteAppConfig.updateNana7miPlan(uid, it)
                     if (pendingSince > 0L) {
                         val now = it.owned to it.ownedExpiresAt
                         val base = pendingPlan

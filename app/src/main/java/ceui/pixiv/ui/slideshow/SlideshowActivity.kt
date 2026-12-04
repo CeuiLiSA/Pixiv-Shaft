@@ -9,7 +9,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import ceui.lisa.R
 import ceui.pixiv.i18n.AppLocales
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class SlideshowActivity : AppCompatActivity() {
 
     companion object {

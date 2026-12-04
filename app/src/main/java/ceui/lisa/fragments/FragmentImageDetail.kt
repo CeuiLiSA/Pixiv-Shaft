@@ -35,12 +35,12 @@ import ceui.pixiv.imageloader.PageImageSourceResolver
 import ceui.pixiv.imageloader.awaitFile
 import ceui.pixiv.imageloader.observeState
 import ceui.pixiv.plaza.ui.showPlazaError
-import ceui.pixiv.services.appServices
 import ceui.pixiv.snapshot.SNAPSHOT_LOCAL_URL_PREFIX
 import ceui.pixiv.ui.common.deleteImageById
 import ceui.pixiv.ui.common.getImageIdInGallery
 import ceui.pixiv.ui.common.saveImageToGallery
 import ceui.pixiv.ui.detail.UgoiraPlayerView
+import ceui.pixiv.ui.translate.MangaBatchTranslateCenter
 import ceui.pixiv.ui.translate.MangaOcrModel
 import ceui.pixiv.ui.works.ToggleToolnarViewModel
 import ceui.pixiv.utils.loadZoomImage
@@ -58,7 +58,9 @@ import com.github.panpf.zoomimage.zoom.GestureType
 import com.github.panpf.zoomimage.zoom.ReadMode
 import com.github.panpf.zoomimage.zoom.ScalesCalculator
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -66,7 +68,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
+@AndroidEntryPoint
 class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
+
+    @Inject lateinit var mangaBatchTranslateCenter: MangaBatchTranslateCenter
     private var snapshotImageSeen = false
 
     /** 一旦本页出过画面，自动升级原图期间继续按可看处理。 */
@@ -575,7 +580,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     private fun enterManualSelection() {
         if (
             translationViewModel.running.value == true ||
-                requireContext().appServices().mangaBatchTranslateCenter.isRunning
+            mangaBatchTranslateCenter.isRunning
         ) {
             Toaster.showShort(R.string.string_ai_translate_in_progress)
             return

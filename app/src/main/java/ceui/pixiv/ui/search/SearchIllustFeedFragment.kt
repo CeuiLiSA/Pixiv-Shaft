@@ -16,7 +16,12 @@ import ceui.lisa.utils.PixivSearchParamUtil
 import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.api.model.Illust
-import ceui.pixiv.services.appServices
+import ceui.pixiv.actions.Nana7miSearchTelemetry
+import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.db.mirror.BookmarkMirrorService
+import ceui.pixiv.nana7mi.host.ShaftNana7miSession
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import ceui.pixiv.feeds.FeedCacheBypass
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -58,7 +63,16 @@ import ceui.pixiv.ui.usage.observeNana7miQuotaNotice
  * 响应式重搜：数据源读 activity-scoped [SearchModel] 最新参数（不快照），fragment observe nowGo →
  * 命中标签匹配档才 refresh（对齐 legacy 的 TAG_MATCH_VALUE guard，防选了小说专属 target 时插画也重搜）。
  */
+@AndroidEntryPoint
 class SearchIllustFeedFragment : IllustFeedFragment() {
+
+    @Inject lateinit var nana7miSession: ShaftNana7miSession
+
+    @Inject lateinit var nana7miSearchTelemetry: Nana7miSearchTelemetry
+
+    @Inject lateinit var remoteAppConfig: RemoteAppConfig
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
     private var searchRefreshPending = false
     private var syncVisibilityJob: Job? = null
@@ -75,16 +89,19 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
         // 零捕获：捕获 activity-scoped SearchModel（≥ Activity 生命周期），先取局部 val
         val searchModel = ViewModelProvider(requireActivity())[SearchModel::class.java]
         // 进程级服务也先取局部 val（应用级对象，不延长任何 Fragment 生命周期）
-        val services = requireContext().appServices()
+        val session = nana7miSession
+        val telemetry = nana7miSearchTelemetry
+        val config = remoteAppConfig
+        val mirror = bookmarkMirror
         val loadedSpec = loadedSpec
         SearchIllustFeedSource(searchModel, loadedSpec) {
             // 8 个必填参数先给 null，全部由 update(searchModel) 填；构造时 super 已建好 FilterMapper。
             SearchIllustRepo(
                 null, null, null, null, null, null, null, null,
-                nana7miSessionService = services.nana7miSession,
-                nana7miTelemetryService = services.nana7miSearchTelemetry,
-                remoteAppConfig = services.remoteAppConfig,
-                bookmarkMirror = services.bookmarkMirror,
+                nana7miSessionService = session,
+                nana7miTelemetryService = telemetry,
+                remoteAppConfig = config,
+                bookmarkMirror = mirror,
             )
         }
     }
@@ -190,7 +207,7 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
         val spec = buildIllustNetworkSpec(searchModel)
         return loadedSpec.spec == spec &&
             canOfferSearchCacheBypass(spec.sortType, searchModel.r18Restriction.value) &&
-            requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
+            remoteAppConfig.nana7miSearchCacheBypassEnabled
     }
 
     /**

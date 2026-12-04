@@ -14,7 +14,12 @@ import ceui.lisa.databinding.RecyNovelBinding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListNovel
 import ceui.loxia.Novel
-import ceui.pixiv.services.appServices
+import ceui.pixiv.actions.Nana7miSearchTelemetry
+import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.db.mirror.BookmarkMirrorService
+import ceui.pixiv.nana7mi.host.ShaftNana7miSession
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import ceui.lisa.repo.SearchNovelRepo
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
@@ -64,7 +69,16 @@ import ceui.pixiv.ui.detail.showV3Menu
  *
  * 响应式重搜：observe nowGo → 命中小说标签匹配档才 refresh（对齐 legacy TAG_MATCH_VALUE_NOVEL guard）。
  */
+@AndroidEntryPoint
 class SearchNovelFeedFragment : NovelFeedFragment() {
+
+    @Inject lateinit var nana7miSession: ShaftNana7miSession
+
+    @Inject lateinit var nana7miSearchTelemetry: Nana7miSearchTelemetry
+
+    @Inject lateinit var remoteAppConfig: RemoteAppConfig
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
     override fun novelTitlesForTranslation(): List<String> =
         super.novelTitlesForTranslation() + feedViewModel.uiState.value.visibleItems
@@ -86,15 +100,18 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
         val searchModel = ViewModelProvider(requireActivity())[SearchModel::class.java]
-        val services = requireContext().appServices()
+        val session = nana7miSession
+        val telemetry = nana7miSearchTelemetry
+        val config = remoteAppConfig
+        val mirror = bookmarkMirror
         val loadedSpec = loadedSpec
         SearchNovelFeedSource(searchModel, loadedSpec) {
             SearchNovelRepo(
                 null, null, null, null, null, null, null, null,
-                nana7miSessionService = services.nana7miSession,
-                nana7miTelemetryService = services.nana7miSearchTelemetry,
-                remoteAppConfig = services.remoteAppConfig,
-                bookmarkMirror = services.bookmarkMirror,
+                nana7miSessionService = session,
+                nana7miTelemetryService = telemetry,
+                remoteAppConfig = config,
+                bookmarkMirror = mirror,
             )
         }
     }
@@ -187,7 +204,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
         return !spec.groupBySeries &&
             loadedSpec.spec == spec &&
             canOfferSearchCacheBypass(spec.sortType, searchModel.r18Restriction.value) &&
-            requireContext().appServices().remoteAppConfig.nana7miSearchCacheBypassEnabled
+            remoteAppConfig.nana7miSearchCacheBypassEnabled
     }
 
     /** 口径同 [SearchIllustFeedFragment] 的同名方法。 */

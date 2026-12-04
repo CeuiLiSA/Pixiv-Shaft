@@ -8,7 +8,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.utils.Common
-import ceui.pixiv.services.appServices
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -21,6 +21,7 @@ import timber.log.Timber
 /** 关注快照的系统文件选择器和本地操作。 */
 internal class FollowingSnapshotFileActions(
     private val fragment: Fragment,
+    private val bookmarkMirrorProvider: () -> BookmarkMirrorService,
     private val onSelectionFinished: () -> Unit,
 ) {
     private data class ExportRequest(val ownerUid: Long, val ids: List<String>)
@@ -112,7 +113,7 @@ internal class FollowingSnapshotFileActions(
         val appContext = uiContext.applicationContext
         owner.lifecycleScope.launch {
             try {
-                val deleted = appContext.appServices().bookmarkMirror.deleteFollowingSnapshots(ownerUid, ids)
+                val deleted = bookmarkMirrorProvider().deleteFollowingSnapshots(ownerUid, ids)
                 val message = if (deleted == ids.size) {
                     uiContext.getString(R.string.snapshot_delete_success)
                 } else {
@@ -130,7 +131,7 @@ internal class FollowingSnapshotFileActions(
     }
 
     private fun importFiles(ownerUid: Long, uris: List<Uri>) = runFileOperation(R.string.snapshot_importing) { uiContext, appContext ->
-        val mirror = appContext.appServices().bookmarkMirror
+        val mirror = bookmarkMirrorProvider()
         var added = 0
         var skipped = 0
         var failed = 0
@@ -157,7 +158,7 @@ internal class FollowingSnapshotFileActions(
         pendingExport = null
         if (uri == null || request == null) return
         runFileOperation(R.string.snapshot_exporting) { uiContext, appContext ->
-            val mirror = appContext.appServices().bookmarkMirror
+            val mirror = bookmarkMirrorProvider()
             var exported = 0
             var failureReasonRes: Int? = null
             for (id in request.ids) {

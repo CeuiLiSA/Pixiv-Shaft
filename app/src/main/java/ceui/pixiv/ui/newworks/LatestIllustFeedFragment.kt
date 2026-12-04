@@ -1,7 +1,7 @@
 package ceui.pixiv.ui.newworks
 
 import android.os.Bundle
-import ceui.pixiv.api.Client
+import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.discovery.DiscoveryPool
 import ceui.pixiv.feeds.FeedItem
@@ -10,7 +10,9 @@ import ceui.pixiv.feeds.pixiv.cachedPixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
-import ceui.pixiv.services.appServices
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * 最新作品「插画」/「漫画」tab（feeds 框架版，替代 legacy FragmentLatestWorks + IAdapter）。
@@ -24,7 +26,12 @@ import ceui.pixiv.services.appServices
  *
  * 本地优先：给稳定 slot 开磁盘缓存，冷启秒显上次首屏再拉最新覆盖（同 RankIllustFeedFragment）。
  */
+@AndroidEntryPoint
 class LatestIllustFeedFragment : IllustFeedFragment() {
+
+    @Inject lateinit var discoveryPool: DiscoveryPool
+
+    @Inject lateinit var apiProvider: Provider<API>
 
     private val contentType: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_CONTENT_TYPE) ?: TYPE_ILLUST
@@ -35,10 +42,11 @@ class LatestIllustFeedFragment : IllustFeedFragment() {
         // 只捕获局部值、映射走伴生函数，不把 Fragment 实例钉进 VM
         val contentType = contentType
         // 应用级对象，捕获它不会把 Fragment 钉进 VM
-        val pool = requireContext().appServices().discoveryPool
+        val pool = discoveryPool
+        val api = apiProvider
         cachedPixivFeedSource(
             slot = "latest-$contentType",
-            initialFetch = { Client.appApi.getNewIllusts(contentType) },
+            initialFetch = { api.get().getNewIllusts(contentType) },
         ) { resp, phase ->
             mapLatestPage(pool, resp.displayList, phase, contentType)
         }

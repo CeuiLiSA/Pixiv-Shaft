@@ -19,7 +19,9 @@ import ceui.lisa.utils.Common;
 import ceui.lisa.utils.MyOnTabSelectedListener;
 import ceui.pixiv.ui.rank.RankIllustFeedFragment;
 import ceui.pixiv.utils.ShaftDatePicker;
+import dagger.hilt.android.AndroidEntryPoint;
 
+@AndroidEntryPoint
 public class RankActivity extends BaseActivity<ActivityMultiViewPagerBinding> {
 
     private String dataType = "";
