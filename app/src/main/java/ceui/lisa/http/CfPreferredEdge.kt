@@ -7,6 +7,11 @@ import ceui.lisa.utils.Local
 import ceui.pixiv.utils.NetworkStateManager
 import com.tencent.mmkv.MMKV
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,13 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import timber.log.Timber
-import java.net.Inet4Address
 import okhttp3.Dns
-import java.net.InetAddress
-import java.util.Locale
-import javax.inject.Inject
-import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * 统一的 Cloudflare CDN 域名优选 [Dns]：命中已知 CF 域名且存在有效优选 IP 时，
@@ -40,9 +40,7 @@ object CfPreferredDns : Dns {
     fun isCfHost(hostname: String?): Boolean =
         hostname != null && hostname.lowercase(Locale.US) in CF_HOSTS
 
-    override fun lookup(hostname: String): List<InetAddress> {
-        return CfPreferredEdgeStore.resolvePinnedIfActive(hostname) ?: Dns.SYSTEM.lookup(hostname)
-    }
+    override fun lookup(hostname: String): List<InetAddress> = CfPreferredEdgeStore.resolvePinnedIfActive(hostname) ?: Dns.SYSTEM.lookup(hostname)
 }
 
 enum class CfPreferredEdgeStatus {
@@ -322,15 +320,13 @@ class CfPreferredEdgeValidator(
         )
     }
 
-    private fun resolveIpv4s(host: String): List<String>? {
-        return try {
-            dnsLookup(host)
-                .filterIsInstance<Inet4Address>()
-                .mapNotNull { it.hostAddress }
-        } catch (t: Throwable) {
-            Timber.tag("CfPreferredEdge").w(t, "DNS lookup failed for %s", host)
-            null
-        }
+    private fun resolveIpv4s(host: String): List<String>? = try {
+        dnsLookup(host)
+            .filterIsInstance<Inet4Address>()
+            .mapNotNull { it.hostAddress }
+    } catch (t: Throwable) {
+        Timber.tag("CfPreferredEdge").w(t, "DNS lookup failed for %s", host)
+        null
     }
 }
 

@@ -4,12 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import ceui.lisa.activities.Shaft
 import com.tencent.mmkv.MMKV
-import timber.log.Timber
-import org.chromium.net.CronetEngine
-import org.chromium.net.CronetException
-import org.chromium.net.NetworkException
-import org.chromium.net.UrlRequest
-import org.chromium.net.UrlResponseInfo
 import java.io.File
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
@@ -27,6 +21,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.chromium.net.CronetEngine
+import org.chromium.net.CronetException
+import org.chromium.net.NetworkException
+import org.chromium.net.UrlRequest
+import org.chromium.net.UrlResponseInfo
+import timber.log.Timber
 
 /**
  * 直连 Cronet 引擎的域名规则单一事实源、多边缘 IP 候选池与自动探活容灾调度器。
@@ -200,9 +200,11 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
+
     @Volatile
     private var engineUnavailable = false
     private var activeEngine: ManagedEngine? = null
+
     @Volatile
     private var activeEdgeIp: String = resolveInitialEdgeIp()
     private var consecutiveFailures = 0
@@ -217,7 +219,6 @@ internal class CronetEdgeRouter(
         }
         return resolveFallbackEdgeIp()
     }
-
 
     private fun resolveFallbackEdgeIp(): String {
         val persisted = runCatching { preferredIpStore.load() }.getOrNull()
@@ -833,9 +834,7 @@ internal class CronetEdgeRouter(
         }
 
         @JvmStatic
-        fun isValidIpv4Syntax(ip: String?): Boolean {
-            return parseIpv4Octets(ip) != null
-        }
+        fun isValidIpv4Syntax(ip: String?): Boolean = parseIpv4Octets(ip) != null
 
         /**
          * 过滤掉私网、回环、链路本地、CGNAT、代理 fake-ip（198.18.0.0/15）、文档保留段与组播地址，
@@ -899,11 +898,9 @@ internal class CronetEdgeRouter(
             return ordered.toList()
         }
 
-        internal fun pickBestAttempt(attempts: List<ProbeAttempt>): ProbeAttempt? {
-            return attempts
-                .filter { it.isReachable }
-                .minWithOrNull(compareBy<ProbeAttempt> { it.tier ?: Int.MAX_VALUE }.thenBy { it.elapsedMs })
-        }
+        internal fun pickBestAttempt(attempts: List<ProbeAttempt>): ProbeAttempt? = attempts
+            .filter { it.isReachable }
+            .minWithOrNull(compareBy<ProbeAttempt> { it.tier ?: Int.MAX_VALUE }.thenBy { it.elapsedMs })
 
         /** 轻量读取上次持久化的优选边缘 IP（不初始化 CronetEngine，不加载原生库）。 */
         @JvmStatic
@@ -927,18 +924,14 @@ internal class CronetEdgeRouter(
             val appContext = context.applicationContext ?: context
             val allocator = DirectoryStorageAllocator(File(appContext.cacheDir, "cronet"))
             val engineFactory = object : EngineFactory {
-                override fun create(edgeIp: String, storageDir: File?): CronetEngine {
-                    return buildCronetEngine(appContext, edgeIp, storageDir)
-                }
+                override fun create(edgeIp: String, storageDir: File?): CronetEngine = buildCronetEngine(appContext, edgeIp, storageDir)
             }
             val edgeProbe = object : EdgeProbe {
                 override fun probe(
                     edgeIp: String,
                     timeoutMs: Long,
                     cancelSignal: AtomicBoolean,
-                ): ProbeAttempt {
-                    return probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal)
-                }
+                ): ProbeAttempt = probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal)
             }
             val dohProvider = DefaultDohIpProvider()
             val store = MmkvPreferredIpStore()
@@ -1206,11 +1199,9 @@ internal class CronetEdgeRouter(
             CloudFlareDNSService.DNSSB_DOH_POINT,
         )
 
-        override fun getCachedCandidateIps(): List<String> {
-            return runCatching { HttpDns.getInstance().cachedApiIpv4s }
-                .getOrDefault(emptyList())
-                .filter { isValidPublicIpv4(it) }
-        }
+        override fun getCachedCandidateIps(): List<String> = runCatching { HttpDns.getInstance().cachedApiIpv4s }
+            .getOrDefault(emptyList())
+            .filter { isValidPublicIpv4(it) }
 
         override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> {
             val collected = CopyOnWriteArrayList<String>()

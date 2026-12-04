@@ -1,14 +1,14 @@
 package ceui.lisa.http
 
+import java.io.File
+import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.net.InetAddress
-import java.net.UnknownHostException
-import java.util.concurrent.atomic.AtomicInteger
 
 class CfPreferredEdgeTest {
 
@@ -206,9 +206,7 @@ class CfPreferredEdgeTest {
         val probeCalls = AtomicInteger(0)
         val router = CronetEdgeRouter(
             engineFactory = object : CronetEdgeRouter.EngineFactory {
-                override fun create(edgeIp: String, storageDir: File?): org.chromium.net.CronetEngine {
-                    throw UnsatisfiedLinkError("unit-test-no-native")
-                }
+                override fun create(edgeIp: String, storageDir: File?): org.chromium.net.CronetEngine = throw UnsatisfiedLinkError("unit-test-no-native")
             },
             edgeProbe = object : CronetEdgeRouter.EdgeProbe {
                 override fun probe(

@@ -26,7 +26,6 @@ import ceui.lisa.http.CloudflareIpv4Ranges
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogView
 import ceui.pixiv.witstudio.dialog.WitTipDialog
-
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,7 +146,9 @@ object CfPreferredEdgeDialog {
                 ).launch {
                     val result = controller.applyInput(raw)
                     if (loading.isShowing) {
-                        try { loading.dismiss() } catch (_: Throwable) {}
+                        try {
+                            loading.dismiss()
+                        } catch (_: Throwable) {}
                     }
                     if (!isContextAlive(context)) return@launch
 
