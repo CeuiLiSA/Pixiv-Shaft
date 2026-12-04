@@ -1,5 +1,6 @@
 package ceui.pixiv.shaftapi
 
+import ceui.lisa.http.CfPreferredDns
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -13,6 +14,7 @@ import okhttp3.Response
 internal object MediaHttpTransport {
     val apiClient: OkHttpClient =
         OkHttpClient.Builder()
+            .dns(CfPreferredDns)
             .addInterceptor(ClientVersionInterceptor())
             .addInterceptor { chain ->
                 val request = chain.request()
@@ -25,7 +27,10 @@ internal object MediaHttpTransport {
             }
             .eventListenerFactory(MediaNetworkTiming.factory).build()
     val storageClient: OkHttpClient =
-        OkHttpClient.Builder().eventListenerFactory(MediaNetworkTiming.factory).build()
+        OkHttpClient.Builder()
+            .dns(CfPreferredDns)
+            .eventListenerFactory(MediaNetworkTiming.factory)
+            .build()
     private val warmingApi = AtomicBoolean()
     private val warmingStorage = AtomicBoolean()
 

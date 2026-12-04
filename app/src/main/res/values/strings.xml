@@ -3159,6 +3159,21 @@
     <string name="github_proxy_test_ok">可达 · %1$dms</string>
     <string name="github_proxy_test_http">异常 · HTTP %1$d · %2$dms</string>
     <string name="github_proxy_test_fail">不可达 · %1$s</string>
+    <!-- Cloudflare 优选域名 / IP（仅 github 渠道） -->
+    <string name="cf_preferred_edge_title">Cloudflare 优选域名 / IP</string>
+    <string name="cf_preferred_edge_summary">为使用 Cloudflare CDN 的域名指定优先节点，清空则恢复自动</string>
+    <string name="cf_preferred_edge_default">自动</string>
+    <string name="cf_preferred_edge_invalid_value">无效（已禁用）</string>
+    <string name="cf_preferred_edge_invalid_desc">优选域名现在是无效的（已禁用）：%1$s</string>
+    <string name="cf_preferred_edge_hint">CF IPv4 或优选域名（留空恢复自动）</string>
+    <string name="cf_preferred_edge_tip">输入 Cloudflare 已公开段内的 IPv4，或可实时解析到 Cloudflare IPv4 段的域名。生效后将锁定所有 Cloudflare CDN 域名（Pixiv API / 网页 / 漫画 / FANBOX）到该节点，并禁用自动容灾切换；冷启动检测到域名失效时会自动禁用。留空确认可恢复自动。</string>
+    <string name="cf_preferred_edge_checking">校验中…</string>
+    <string name="cf_preferred_edge_invalid_syntax">格式无效：请输入合法 IPv4 地址或域名</string>
+    <string name="cf_preferred_edge_non_cf_ip">该 IP 不在 Cloudflare 已公开的 IPv4 段内</string>
+    <string name="cf_preferred_edge_dns_non_cf_ip">解析成功，但 IP 不在 Cloudflare 公开的 IPv4 段中</string>
+    <string name="cf_preferred_edge_dns_failed">解析失败（超时 / 域名 IP 无记录）</string>
+    <string name="network_test_dns_cf_ip_skipped">已跳过（锁定 CF 优选 IP：%1$s）</string>
+    <string name="network_test_dns_cf_domain_target">已转为检查 CF 优选域名：%1$s</string>
     <string name="comment_emoji_picker">表情</string>
     <string name="comment_emoji_tab_kaomoji">绘文字</string>
     <string name="comment_emoji_tab_stamp">表情贴图</string>

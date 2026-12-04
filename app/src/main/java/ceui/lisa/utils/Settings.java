@@ -290,6 +290,9 @@ public class Settings {
     //Pixiv、主 API（pixshaft.com）、图片反代一概不经过它，所以可以随时改、不用重启。
     private String githubProxy = "";
 
+    // Cloudflare 优选域名 / IP（仅 github 渠道可见）：空 = 自动。
+    private String cfPreferredEdge = "";
+
     //缩略图图片显示大图
     private boolean showLargeThumbnailImage = false;
 
@@ -1109,6 +1112,15 @@ public class Settings {
         this.githubProxy = githubProxy;
     }
 
+    /** Cloudflare 优选域名或 IP（已保存的原始字符串）；空 = 自动。 */
+    public String getCfPreferredEdge() {
+        return cfPreferredEdge == null ? "" : cfPreferredEdge;
+    }
+
+    public void setCfPreferredEdge(String cfPreferredEdge) {
+        this.cfPreferredEdge = cfPreferredEdge;
+    }
+
     public void setSearchFilter(String searchFilter) {
         this.searchFilter = searchFilter;
     }
@@ -1324,7 +1336,7 @@ public class Settings {
     public int getNovelHolderTextSize() {
         return novelHolderTextSize;
     }
-    
+
     public void setNovelHolderTextSize(int size) {
         this.novelHolderTextSize = size;
     }

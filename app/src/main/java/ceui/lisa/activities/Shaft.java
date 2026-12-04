@@ -108,6 +108,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.ui.novel.reader.settings.ReaderFontRepository readerFontRepository;
     @Inject ceui.lisa.update.ApkDownloadManager apkDownloadManager;
     @Inject ceui.pixiv.analytics.Analytics analytics;
+    @Inject ceui.lisa.http.CfPreferredEdgeController cfPreferredEdgeController;
 
     private EntityWrapper entityWrapper;
 
@@ -854,6 +855,9 @@ public class Shaft extends Application implements ServicesProvider {
         }
         // 接上 SDK、补发首帧前攒下的事件、同步用户属性。必须在上面的 setAnalyticsCollectionEnabled 之后。
         step("Analytics", analytics::attach);
+
+        // Cloudflare 优选域名冷启动复核（仅 github 渠道；若解析结果不在 CF IPv4 段内则禁用并提示无效）。
+        step("CfPreferredEdge", cfPreferredEdgeController::startColdStartCheck);
 
         // 动态快捷方式：getDynamicShortcuts 是一次 binder IPC，O+ 还要现画一张
         // adaptive icon 位图。只有用户长按启动图标才看得到，没有任何理由抢首帧。

@@ -16,17 +16,22 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.content.ContextCompat;
 
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
 import ceui.pixiv.witstudio.dialog.WitDialogView;
 import ceui.pixiv.witstudio.theme.V3Palette;
 
+import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.databinding.FragmentSettingsNetworkBinding;
 import ceui.lisa.http.AppApiProxyInterceptor;
+import ceui.lisa.http.CfPreferredEdgeController;
+import ceui.lisa.http.CfPreferredEdgeState;
+import ceui.lisa.http.CfPreferredEdgeStatus;
 import ceui.lisa.http.GithubProxy;
 import ceui.lisa.http.HttpDns;
 import ceui.lisa.http.ImageReadTimeout;
@@ -35,10 +40,17 @@ import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Params;
 import ceui.pixiv.api.Client;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.settings.CfPreferredEdgeDialog;
 import ceui.pixiv.ui.settings.GithubProxyDialog;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · 网络 */
+@AndroidEntryPoint
 public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettingsNetworkBinding> {
+
+    @Inject
+    CfPreferredEdgeController cfPreferredEdgeController;
 
     @Override
     public void initLayout() {
@@ -123,6 +135,20 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         refreshGithubProxySummary();
         baseBind.githubProxyRela.setOnClickListener(v ->
                 GithubProxyDialog.show(mContext, this::refreshGithubProxySummary));
+
+        // Cloudflare 优选域名 / IP：仅 github 渠道可见，紧邻「github加速地址」下方。
+        if (!BuildConfig.IS_LITE) {
+            baseBind.githubProxyRela.setBackgroundResource(ceui.pixiv.witstudio.R.drawable.wit_row_mid);
+            baseBind.cfPreferredEdgeRela.setVisibility(View.VISIBLE);
+            refreshCfPreferredEdgeSummary(cfPreferredEdgeController.currentState());
+            CfPreferredEdgeDialog.observe(getViewLifecycleOwner(), cfPreferredEdgeController, this::refreshCfPreferredEdgeSummary);
+            baseBind.cfPreferredEdgeRela.setOnClickListener(v ->
+                    CfPreferredEdgeDialog.show(
+                            mContext,
+                            cfPreferredEdgeController,
+                            () -> refreshCfPreferredEdgeSummary(cfPreferredEdgeController.currentState())
+                    ));
+        }
 
         //缩略图是否显示大图
         baseBind.showLargeThumbnailImage.setChecked(Shaft.sSettings.isShowLargeThumbnailImage());
@@ -452,5 +478,24 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
                 TextUtils.isEmpty(prefix)
                         ? getString(R.string.github_proxy_none)
                         : GithubProxy.displayName(prefix));
+    }
+
+    private void refreshCfPreferredEdgeSummary(CfPreferredEdgeState state) {
+        if (baseBind == null) return;
+        baseBind.cfPreferredEdgeDesc.setText(R.string.cf_preferred_edge_summary);
+        baseBind.cfPreferredEdgeDesc.setTextColor(
+                ContextCompat.getColor(mContext, R.color.v3_text_2));
+        if (state.getStatus() == CfPreferredEdgeStatus.INVALID) {
+            baseBind.cfPreferredEdgeValue.setText(R.string.cf_preferred_edge_invalid_value);
+            baseBind.cfPreferredEdgeValue.setTextColor(
+                    ContextCompat.getColor(mContext, R.color.v3_danger));
+        } else {
+            if (TextUtils.isEmpty(state.getConfigured())) {
+                baseBind.cfPreferredEdgeValue.setText(R.string.cf_preferred_edge_default);
+            } else {
+                baseBind.cfPreferredEdgeValue.setText(state.getConfigured());
+            }
+            baseBind.cfPreferredEdgeValue.setTextColor(V3Palette.from(mContext).getTextAccent());
+        }
     }
 }
