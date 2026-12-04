@@ -142,7 +142,7 @@ internal object UgoiraVideoEncoder {
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         try {
-            val format = MediaFormat.createVideoFormat(MIME, outW, outH).apply {
+            fun createBaseFormat() = MediaFormat.createVideoFormat(MIME, outW, outH).apply {
                 setInteger(
                     MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
@@ -151,16 +151,30 @@ internal object UgoiraVideoEncoder {
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
             }
-            // 编码器创建/配置失败 = 设备级,和内容无关:标记后本会话不再尝试。
-            val enc = try {
+            val colorFormat = createBaseFormat().apply {
+                // 显式写进 SPS VUI 并约束 RGB→YUV 矩阵,避免编码(BT.709/Full)与解码(BT.601/Limited)错配泛绿。
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            }
+            fun configureEncoder(fmt: MediaFormat): MediaCodec {
                 val c = MediaCodec.createEncoderByType(MIME)
                 try {
-                    c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    c.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 } catch (t: Throwable) {
                     runCatching { c.release() } // configure 抛了就地释放,别把实例漏掉
                     throw t
                 }
-                c
+                return c
+            }
+            // 编码器创建/配置失败 = 设备级,和内容无关:先尝试带色彩元数据,失败再回退基础格式,都失败才标记不可用。
+            val enc = try {
+                try {
+                    configureEncoder(colorFormat)
+                } catch (t: Throwable) {
+                    Timber.tag(UGOIRA_LOG_TAG).w(t, "[mp4] 编码器不支持显式色彩元数据,回退默认配置")
+                    configureEncoder(createBaseFormat())
+                }
             } catch (t: Throwable) {
                 deviceUnsupported = true
                 Timber.tag(UGOIRA_LOG_TAG).w(t, "[mp4] 本机 H.264 编码器不可用,本会话不再压制")
