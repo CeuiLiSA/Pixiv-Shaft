@@ -3,7 +3,9 @@ package ceui.lisa.http;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -59,7 +61,7 @@ public class HttpDns implements Dns {
             } catch (UnknownHostException ignored) {
             }
         }
-        if (isSecureDnsEnabled()) {
+        if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
             for (String domain : DOMAINS) {
                 resolveViaDoH(domain, 0);
             }
@@ -104,7 +106,7 @@ public class HttpDns implements Dns {
             return;
         }
         instance.resolvedHosts.clear();
-        if (isSecureDnsEnabled()) {
+        if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
             for (String domain : DOMAINS) {
                 instance.resolveViaDoH(domain, 0);
             }
@@ -158,16 +160,63 @@ public class HttpDns implements Dns {
         }
     }
 
+    /**
+     * 同步通过 DoH 端点解析指定域名的 A 记录（不经系统 DNS）；所有端点均失败或无 A 记录时抛出 UnknownHostException。
+     * 供优选域名确认/冷启动校验以及未预热域名的实时 DoH 查询共用。
+     */
+    public List<InetAddress> queryDoHBlocking(String hostname) throws UnknownHostException {
+        if (hostname == null || hostname.isEmpty()) {
+            throw new UnknownHostException("Empty hostname");
+        }
+        for (String endpoint : DOH_ENDPOINTS) {
+            try {
+                CloudFlareDNSService service = CloudFlareDNSService.Companion.invoke(endpoint);
+                Response<CloudFlareDNSResponse> response = service.query(hostname, "A").execute();
+                CloudFlareDNSResponse body = response.body();
+                if (body != null && !Common.isEmpty(body.getAnswer())) {
+                    List<InetAddress> addresses = new ArrayList<>();
+                    for (CloudFlareDNSResponse.DNSAnswer answer : body.getAnswer()) {
+                        if (answer.getType() == 1) {
+                            InetAddress addr = CloudflareIpv4Ranges.toInetAddress(hostname, answer.getData());
+                            if (addr != null) {
+                                addresses.add(addr);
+                            }
+                        }
+                    }
+                    if (!addresses.isEmpty()) {
+                        return addresses;
+                    }
+                }
+            } catch (Exception e) {
+                Common.showLog("HttpDns DoH blocking failed for " + hostname + " via " + endpoint + ": " + e.getMessage());
+            }
+        }
+        throw new UnknownHostException("DoH resolution failed for " + hostname);
+    }
+
     @Override
     public List<InetAddress> lookup(String hostname) throws UnknownHostException {
         long start = System.nanoTime();
+        List<InetAddress> pinned = CfPreferredEdgeStore.resolvePinnedIfActive(hostname);
+        if (pinned != null) {
+            return pinned;
+        }
         if (isSecureDnsEnabled()) {
-            // DoH 开：优先用 DoH 缓存的解析结果
+            // DoH 开：优先用 DoH 缓存的解析结果；未预热的域名（如用户 CF 优选域名）实时走 DoH 并缓存
             List<InetAddress> cached = resolvedHosts.get(hostname);
             if (cached != null && !cached.isEmpty()) {
                 long elapsed = (System.nanoTime() - start) / 1_000_000;
                 Common.showLog("HttpDns lookup " + hostname + " → DoH cached " + cached + " [" + elapsed + "ms]");
                 return cached;
+            }
+            try {
+                List<InetAddress> live = queryDoHBlocking(hostname);
+                resolvedHosts.put(hostname, live);
+                long elapsed = (System.nanoTime() - start) / 1_000_000;
+                Common.showLog("HttpDns lookup " + hostname + " → DoH live " + live + " [" + elapsed + "ms]");
+                return live;
+            } catch (UnknownHostException ignored) {
+                // DoH 失败落到下面的兜底列表
             }
         } else {
             // DoH 关：用户主动表示本地 DNS 可信，先走系统 DNS（issue #616 的核心诉求）

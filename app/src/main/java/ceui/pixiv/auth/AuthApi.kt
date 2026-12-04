@@ -1,6 +1,7 @@
 package ceui.pixiv.auth
 
 import ceui.lisa.BuildConfig
+import ceui.lisa.http.CfPreferredDns
 import ceui.pixiv.api.ClientManager
 import ceui.pixiv.safe.auth.AuthSession
 import ceui.pixiv.shaftapi.ShaftHmac
@@ -132,6 +133,7 @@ internal object AuthNetwork {
             (if (baseUrl == ClientManager.MEDIA_API_HOST)
                     ceui.pixiv.shaftapi.MediaHttpTransport.apiClient.newBuilder()
                 else OkHttpClient.Builder().addInterceptor(ceui.pixiv.shaftapi.ClientVersionInterceptor()))
+                .dns(CfPreferredDns)
                 .connectTimeout(6, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)

@@ -56,6 +56,9 @@ internal class CronetEdgeRouter(
     private val dohEnabledProvider: () -> Boolean = {
         Shaft.sSettings != null && Shaft.sSettings.isUseSecureDns
     },
+    private val userPreferredIpProvider: () -> String? = {
+        CfPreferredEdgeStore.activeIpv4OrNull()
+    },
 ) {
 
     interface EngineFactory {
@@ -208,6 +211,15 @@ internal class CronetEdgeRouter(
     private var inFlightProbe: CompletableFuture<ProbeOutcome>? = null
 
     private fun resolveInitialEdgeIp(): String {
+        val userPreferred = runCatching { userPreferredIpProvider() }.getOrNull()
+        if (userPreferred != null && isValidPublicIpv4(userPreferred)) {
+            return userPreferred
+        }
+        return resolveFallbackEdgeIp()
+    }
+
+
+    private fun resolveFallbackEdgeIp(): String {
         val persisted = runCatching { preferredIpStore.load() }.getOrNull()
         if (persisted != null && isValidPublicIpv4(persisted)) {
             return persisted
@@ -225,6 +237,23 @@ internal class CronetEdgeRouter(
             consecutiveFailures = 0
             lastAllFailedAtMs = Long.MIN_VALUE
             lastSwitchAtMs = Long.MIN_VALUE
+        }
+    }
+
+    /** 用户优选 CF 域名/IP 变更或冷启动失效时同步更新当前活跃边缘 IP。 */
+    fun syncUserPreferredEdge() {
+        val locked = runCatching { userPreferredIpProvider() }.getOrNull()?.takeIf { isValidPublicIpv4(it) }
+        synchronized(lock) {
+            consecutiveFailures = 0
+            lastAllFailedAtMs = Long.MIN_VALUE
+            lastSwitchAtMs = Long.MIN_VALUE
+            val targetIp = locked ?: resolveFallbackEdgeIp()
+            if (activeEdgeIp == targetIp) return
+            if (activeEngine == null) {
+                activeEdgeIp = targetIp
+            } else {
+                switchActiveEngineLocked(targetIp, persist = false)
+            }
         }
     }
 
@@ -327,6 +356,11 @@ internal class CronetEdgeRouter(
         if (engineUnavailable) {
             return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
         }
+        // 用户显式锁定了有效 CF 优选节点时，严格锁定该 IP，禁用自动容灾切换。
+        val userLocked = runCatching { userPreferredIpProvider() }.getOrNull()
+        if (userLocked != null && isValidPublicIpv4(userLocked)) {
+            return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+        }
 
         val joinFuture: CompletableFuture<ProbeOutcome>?
         val isLeader: Boolean
@@ -387,6 +421,16 @@ internal class CronetEdgeRouter(
                 selectedAttempt = null,
                 attempts = emptyList(),
                 engineUnavailable = true,
+            )
+        }
+        val userLocked = runCatching { userPreferredIpProvider() }.getOrNull()
+        if (!force && userLocked != null && isValidPublicIpv4(userLocked)) {
+            return ProbeOutcome(
+                previousIp = activeEdgeIp,
+                selectedIp = null,
+                switched = false,
+                selectedAttempt = null,
+                attempts = emptyList(),
             )
         }
 
@@ -864,6 +908,10 @@ internal class CronetEdgeRouter(
         /** 轻量读取上次持久化的优选边缘 IP（不初始化 CronetEngine，不加载原生库）。 */
         @JvmStatic
         fun peekPreferredEdgeIp(): String {
+            val userPreferred = CfPreferredEdgeStore.activeIpv4OrNull()
+            if (userPreferred != null && isValidPublicIpv4(userPreferred)) {
+                return userPreferred
+            }
             val persisted = runCatching {
                 MMKV.defaultMMKV()?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
             }.getOrNull()

@@ -5,6 +5,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.http.AppApiProxyInterceptor
 import ceui.lisa.http.AppApiTimeouts
 import ceui.lisa.http.CronetInterceptor
+import ceui.lisa.http.CfPreferredDns
 import ceui.lisa.http.IPv4OnlyDns
 import ceui.lisa.http.WebApiTimeouts
 import ceui.pixiv.auth.AuthSessionManager
@@ -268,6 +269,7 @@ class ClientManager {
                 else OkHttpClient.Builder().addInterceptor(ClientVersionInterceptor()))
                 // Fail fast when the history backend is down/overloaded so the UI can
                 // fall back to the local DB quickly instead of hanging ~10s.
+                .dns(CfPreferredDns)
                 .connectTimeout(6, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(8, TimeUnit.SECONDS)
@@ -397,6 +399,7 @@ class ClientManager {
                 .connectTimeout(REQUIEST_TIME, TimeUnit.SECONDS)
                 .writeTimeout(REQUIEST_TIME, TimeUnit.SECONDS)
                 .readTimeout(REQUIEST_TIME, TimeUnit.SECONDS)
+                .dns(IPv4OnlyDns)
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
 
         RequestLogInterceptor.installOn(httpBuilder, "Net/Fanbox")
@@ -414,6 +417,7 @@ class ClientManager {
     fun <T> createMoonAPIService(service: Class<T>): T {
         val httpBuilder =
             OkHttpClient.Builder()
+                .dns(CfPreferredDns)
                 .connectTimeout(REQUIEST_TIME, TimeUnit.SECONDS)
                 .writeTimeout(REQUIEST_TIME, TimeUnit.SECONDS)
                 .readTimeout(REQUIEST_TIME, TimeUnit.SECONDS)
