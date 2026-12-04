@@ -56,6 +56,20 @@ internal object WitScrollEdgeCurve {
 
     internal const val STANDARD_BASE_SCALE: Float = 0.45f
 
+    /** Uniform frosted bar (`Style.HARD`, iOS 26 `UIScrollEdgeEffect.Style.hard`) optics. */
+    internal const val HARD_BLUR_MULTIPLIER: Float = 1.25f
+    internal const val HARD_BASE_SCALE: Float = 0.25f
+    internal const val HARD_VEIL_BASE_ALPHA_LIGHT: Float = 0.84f
+    internal const val HARD_VEIL_MAX_ALPHA_LIGHT: Float = 0.90f
+    internal const val HARD_VEIL_BASE_ALPHA_DARK: Float = 0.78f
+    internal const val HARD_VEIL_MAX_ALPHA_DARK: Float = 0.88f
+    internal const val HARD_STANDARD_VEIL_ALPHA_LIGHT: Float = 0.86f
+    internal const val HARD_STANDARD_VEIL_ALPHA_DARK: Float = 0.82f
+    internal const val HARD_VIBRANCY_SATURATION_LIGHT: Float = 1.28f
+    internal const val HARD_VIBRANCY_SATURATION_DARK: Float = 1.22f
+    internal const val HARD_HAIRLINE_ALPHA_LIGHT: Int = 24
+    internal const val HARD_HAIRLINE_ALPHA_DARK: Int = 28
+
     /** Peak soft-veil alpha at the screen edge (y = 0) when live blur is active. */
     internal const val LIVE_VEIL_MAX_ALPHA_DARK: Float = 0.72f
     internal const val LIVE_VEIL_MAX_ALPHA_LIGHT: Float = 0.78f
@@ -305,5 +319,83 @@ internal object WitScrollEdgeCurve {
             alphas[i] = (veil * 255f).roundToInt().coerceIn(0, 255)
         }
         return positions to alphas
+    }
+
+    /**
+     * Plans the single offscreen RenderNode for `Style.HARD` uniform frosted chrome bar.
+     *
+     * Uses a slightly thicker blur (`maxBlurDp * 1.25`, default `22.5dp`) at `0.25x` scale so
+     * dense high-contrast illustration line art melts cleanly into atmospheric color washes while
+     * using < 10% of the soft 5-level pyramid's GPU pixel budget.
+     */
+    internal fun planHardPass(
+        width: Int,
+        height: Int,
+        density: Float,
+        canvasEdge: Int,
+        maxBlurDp: Float = DEFAULT_MAX_BLUR_DP,
+    ): PyramidLevelPlan? {
+        if (width <= 0 || height <= 0 || canvasEdge <= 0) return null
+        val safeDensity = density.coerceAtLeast(0.5f)
+        val sigmaDp = (maxBlurDp.coerceIn(MIN_BLUR_DP, MAX_BLUR_DP) * HARD_BLUR_MULTIPLIER)
+            .coerceIn(MIN_BLUR_DP, MAX_BLUR_DP)
+        val edgeLimit = min(MAX_NODE_EDGE, canvasEdge)
+        val padPx = ceil(sigmaDp * 2.5f * safeDensity).toInt().coerceAtLeast(2)
+        val paddedH = height + padPx
+
+        var scale = HARD_BASE_SCALE.coerceIn(MIN_RENDER_SCALE, 1f)
+        if (width * scale > edgeLimit) {
+            scale = edgeLimit.toFloat() / width.toFloat()
+        }
+        if (paddedH * scale > edgeLimit) {
+            scale = min(scale, edgeLimit.toFloat() / paddedH.toFloat())
+        }
+        if (scale < MIN_RENDER_SCALE) return null
+
+        repeat(4) {
+            val sw = ceil(width * scale).toInt().coerceAtLeast(1)
+            val sh = ceil(paddedH * scale).toInt().coerceAtLeast(1)
+            val px = sw.toLong() * sh.toLong()
+            if (sw <= edgeLimit && sh <= edgeLimit && px in 1L..MAX_PYRAMID_PIXELS) {
+                return PyramidLevelPlan(
+                    levelIndex = 0,
+                    sigmaDp = sigmaDp,
+                    scale = scale,
+                    padPx = padPx,
+                    scaledWidth = sw,
+                    scaledHeight = sh,
+                    pixels = px,
+                )
+            }
+            scale *= 0.82f
+            if (scale < MIN_RENDER_SCALE) return null
+        }
+        return null
+    }
+
+    /**
+     * Exact CPU mirror of the `Style.HARD` AGSL luminance-adaptive surface veil so tests can
+     * verify contrast protection across black, mid-tone, and pure-white backdrops.
+     */
+    internal fun evaluateHardVeilAlpha(
+        luma: Float,
+        isDark: Boolean,
+        scrimStrength: Float = 1f,
+    ): Float {
+        val safeLuma = luma.coerceIn(0f, 1f)
+        val contrastRisk = if (isDark) {
+            smoothstep(0.45f, 0.90f, safeLuma)
+        } else {
+            1f - smoothstep(0.06f, 0.42f, safeLuma)
+        }
+        val base = if (isDark) HARD_VEIL_BASE_ALPHA_DARK else HARD_VEIL_BASE_ALPHA_LIGHT
+        val peak = if (isDark) HARD_VEIL_MAX_ALPHA_DARK else HARD_VEIL_MAX_ALPHA_LIGHT
+        return ((base + (peak - base) * contrastRisk) * scrimStrength.coerceIn(0f, 1f))
+            .coerceIn(0f, 0.98f)
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 }

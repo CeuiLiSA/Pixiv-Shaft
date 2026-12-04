@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「动态」tab —— V3 重设计 + iOS 26 UIScrollEdgeEffect.Style.soft 顶部侵入渐进模糊。
+<!-- 「动态」tab —— V3 重设计 + iOS 26 UIScrollEdgeEffect.Style.hard 顶部均匀毛玻璃实顶栏。
      · Child 0 (dynamic_coordinator) 全屏铺到屏幕顶:推荐用户折叠头 (imagesTitleBlockLayout)
        与内容 sheet (content_item) 均向上滑入「动态」标题栏与系统状态栏下方。
-     · Child 1 (top_scroll_edge) 提供无硬分割线的渐进变半径高斯模糊与柔化遮罩。
+     · Child 1 (top_scroll_edge) 提供均匀高半径高斯模糊、亮度自适应面纱与底缘 hairline。
      · Child 2 (header_container + dynamic_title_scroll) 悬浮于模糊之上，保证标题、按钮与
        「插画/漫画·小说 / 全部·公开·私人」筛选条始终锐利且可点。 -->
 <ceui.pixiv.witstudio.widget.WitLiquidGlassLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -118,15 +118,15 @@
 
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
-    <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.soft 顶部渐进模糊层 -->
+    <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.hard 顶部均匀毛玻璃实顶栏层 -->
     <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
         android:id="@+id/top_scroll_edge"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        app:wit_edgeFeatherHeight="14dp"
         app:wit_edgeOpaqueHeaderFallback="true"
-        app:wit_edgeScrimColor="@color/v3_bg" />
+        app:wit_edgeScrimColor="@color/v3_bg"
+        app:wit_scrollEdgeStyle="hard" />
 
     <!-- Child 2a: 跟随 sheet 上浮并在「动态」头下方吸顶的筛选条（位于模糊层之上，始终锐利可点） -->
     <FrameLayout

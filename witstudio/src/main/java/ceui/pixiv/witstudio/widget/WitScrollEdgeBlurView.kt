@@ -21,10 +21,12 @@ import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackdrop
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBudget
 import ceui.pixiv.witstudio.widget.internal.WitScrollEdgeCurve
+import ceui.pixiv.witstudio.widget.internal.WitScrollEdgeHardRenderer
 import ceui.pixiv.witstudio.widget.internal.WitScrollEdgeRenderer
 import ceui.pixiv.witstudio.widget.internal.WitScrollEdgeStandardRenderer
 import ceui.pixiv.witstudio.widget.internal.WitScrollEdgeUltraRenderer
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Pixel-calibrated iOS 26 `UIScrollEdgeEffect` (`.soft` style) progressive edge blur view.
@@ -54,12 +56,45 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         BOTTOM,
     }
 
+    public enum class Style {
+        /** Borderless progressive variable-radius blur (`UIScrollEdgeEffect.Style.soft`). */
+        SOFT,
+
+        /** Uniform frosted chrome bar + adaptive hairline edge (`UIScrollEdgeEffect.Style.hard`). */
+        HARD,
+    }
+
     public var edge: Edge = Edge.TOP
         set(value) {
             if (field == value) return
             field = value
             invalidateOptics()
             (parent as? View)?.invalidate()
+        }
+
+    public var style: Style = Style.SOFT
+        set(value) {
+            if (field == value) return
+            field = value
+            if (Build.VERSION.SDK_INT >= 31) {
+                discardRenderer()
+            }
+            invalidateOptics()
+            requestLayout()
+            (parent as? View)?.invalidate()
+        }
+
+    /**
+     * Visibility multiplier (`0..1`) for the bottom/top hairline drawn by [Style.HARD]. Useful
+     * when transitioning a collapsing chrome header so the hairline fades cleanly instead of
+     * sweeping across a tab row.
+     */
+    public var hairlineAlpha: Float = 1f
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            if (field == clamped) return
+            field = clamped
+            invalidateOptics()
         }
 
     /**
@@ -187,6 +222,7 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     private var fallbackOpticsDirty: Boolean = true
 
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fallbackHairlinePaint = Paint()
     private var fallbackShader: LinearGradient? = null
 
     init {
@@ -196,6 +232,7 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
 
         context.withStyledAttributes(attrs, R.styleable.WitScrollEdgeBlurView, defStyleAttr) {
             edge = Edge.entries.getOrElse(getInt(R.styleable.WitScrollEdgeBlurView_wit_scrollEdge, 0)) { Edge.TOP }
+            style = Style.entries.getOrElse(getInt(R.styleable.WitScrollEdgeBlurView_wit_scrollEdgeStyle, 0)) { Style.SOFT }
             anchorHeightPx = getDimensionPixelSize(R.styleable.WitScrollEdgeBlurView_wit_edgeAnchorHeight, 0)
             featherHeightDp = getDimension(
                 R.styleable.WitScrollEdgeBlurView_wit_edgeFeatherHeight,
@@ -229,7 +266,11 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val desiredHeight = (anchorHeightPx + featherHeightPx.toInt()).coerceAtLeast(0)
+        val desiredHeight = if (style == Style.HARD) {
+            anchorHeightPx.coerceAtLeast(0)
+        } else {
+            (anchorHeightPx + featherHeightPx.toInt()).coerceAtLeast(0)
+        }
         val measuredW = getDefaultSize(suggestedMinimumWidth, widthMeasureSpec)
         val measuredH = resolveSize(desiredHeight, heightMeasureSpec)
         setMeasuredDimension(measuredW, measuredH)
@@ -251,6 +292,16 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         val q = effectiveQuality
         if (!q.isLiveEnabled || width <= 0 || height <= 0) {
             return WitLiquidGlassBudget.PatchPlan(0L, 1f)
+        }
+        if (style == Style.HARD) {
+            val hardPlan = WitScrollEdgeCurve.planHardPass(
+                width = width,
+                height = height,
+                density = density,
+                canvasEdge = canvasEdge,
+                maxBlurDp = maxBlurRadiusDp,
+            )
+            return WitLiquidGlassBudget.PatchPlan(hardPlan?.pixels ?: 0L, 1f)
         }
         val ultra = q == WitLiquidGlassQuality.ULTRA && Build.VERSION.SDK_INT >= 33 &&
             WitLiquidGlassBackend.REFRACTION.available
@@ -287,10 +338,18 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         if (renderer?.backend?.available == false) discardRenderer()
         val wantUltra = effectiveQuality == WitLiquidGlassQuality.ULTRA && Build.VERSION.SDK_INT >= 33 &&
             WitLiquidGlassBackend.REFRACTION.available
-        if (renderer != null && (renderer is WitScrollEdgeUltraRenderer) != wantUltra) {
+        val wantHard = style == Style.HARD
+        val rendererMatches = when (val r = renderer) {
+            null -> true
+            is WitScrollEdgeHardRenderer -> wantHard && r.useUltraShader == wantUltra
+            is WitScrollEdgeUltraRenderer -> !wantHard && wantUltra
+            is WitScrollEdgeStandardRenderer -> !wantHard && !wantUltra
+            else -> false
+        }
+        if (!rendererMatches) {
             discardRenderer()
         }
-        val current = renderer ?: createRenderer(wantUltra)?.also {
+        val current = renderer ?: createRenderer(wantHard, wantUltra)?.also {
             renderer = it
             liveOpticsDirty = true
         } ?: return
@@ -318,7 +377,14 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     }
 
     @RequiresApi(31)
-    private fun createRenderer(ultra: Boolean): WitScrollEdgeRenderer? {
+    private fun createRenderer(hard: Boolean, ultra: Boolean): WitScrollEdgeRenderer? {
+        if (hard) {
+            if (ultra && Build.VERSION.SDK_INT >= 33) {
+                WitLiquidGlassBackend.REFRACTION.attempt { WitScrollEdgeHardRenderer(useUltraShader = true) }
+                    ?.let { return it }
+            }
+            return WitLiquidGlassBackend.BACKDROP.attempt { WitScrollEdgeHardRenderer(useUltraShader = false) }
+        }
         if (ultra && Build.VERSION.SDK_INT >= 33) {
             WitLiquidGlassBackend.REFRACTION.attempt { WitScrollEdgeUltraRenderer() }?.let { return it }
         }
@@ -340,9 +406,14 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         val resolvedScrim = resolveScrimColor()
         val dark = isDark
         val isTop = edge == Edge.TOP
-        val effectiveFeather = featherHeightPx.coerceIn(1f, h.toFloat())
+        val isHard = style == Style.HARD
+        val effectiveFeather = if (isHard) 0f else featherHeightPx.coerceIn(1f, h.toFloat())
         val rawAnchor = if (visualAnchorHeightPx >= 0) visualAnchorHeightPx else anchorHeightPx
-        val effectiveAnchor = rawAnchor.toFloat().coerceIn(0f, (h.toFloat() - effectiveFeather).coerceAtLeast(0f))
+        val effectiveAnchor = if (isHard) {
+            rawAnchor.toFloat().coerceIn(0f, h.toFloat())
+        } else {
+            rawAnchor.toFloat().coerceIn(0f, (h.toFloat() - effectiveFeather).coerceAtLeast(0f))
+        }
 
         if (Build.VERSION.SDK_INT >= 31 && isHardwareAccelerated && canvas.isHardwareAccelerated &&
             effectiveQuality.isLiveEnabled
@@ -361,6 +432,7 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
                             isTopEdge = isTop,
                             scrimColor = resolvedScrim,
                             scrimStrength = scrimStrength,
+                            hairlineAlpha = hairlineAlpha,
                         )
                         liveOpticsDirty = false
                     }
@@ -369,6 +441,11 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
                 if (drawn != null) return
                 discardRenderer()
             }
+        }
+
+        if (isHard) {
+            drawHardFallback(canvas, w.toFloat(), h.toFloat(), effectiveAnchor, dark, isTop, resolvedScrim)
+            return
         }
 
         if (fallbackOpticsDirty || fallbackShader == null) {
@@ -384,6 +461,47 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
             canvas.drawRect(0f, h.toFloat() - spanH, w.toFloat(), h.toFloat(), fallbackPaint)
         }
         fallbackPaint.shader = null
+    }
+
+    private fun drawHardFallback(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        spanH: Float,
+        dark: Boolean,
+        isTop: Boolean,
+        @ColorInt scrim: Int,
+    ) {
+        if (spanH <= 0.5f) return
+        val opaque = scrim or Color.BLACK
+        val fillAlpha = (scrimStrength.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        fallbackPaint.shader = null
+        fallbackPaint.color = ColorUtils.setAlphaComponent(opaque, fillAlpha)
+        val drawTop = if (isTop) 0f else height - spanH
+        val drawBottom = if (isTop) spanH else height
+        canvas.drawRect(0f, drawTop, width, drawBottom, fallbackPaint)
+
+        val baseHairlineAlpha = if (dark) {
+            WitScrollEdgeCurve.HARD_HAIRLINE_ALPHA_DARK
+        } else {
+            WitScrollEdgeCurve.HARD_HAIRLINE_ALPHA_LIGHT
+        }
+        val resolvedHairlineAlpha = (baseHairlineAlpha * hairlineAlpha.coerceIn(0f, 1f))
+            .roundToInt()
+            .coerceIn(0, 255)
+        if (resolvedHairlineAlpha > 0) {
+            val hairlinePx = ceil(0.5f * density).coerceAtLeast(1f)
+            fallbackHairlinePaint.color = if (dark) {
+                Color.argb(resolvedHairlineAlpha, 255, 255, 255)
+            } else {
+                Color.argb(resolvedHairlineAlpha, 0, 0, 0)
+            }
+            if (isTop) {
+                canvas.drawRect(0f, (drawBottom - hairlinePx).coerceAtLeast(drawTop), width, drawBottom, fallbackHairlinePaint)
+            } else {
+                canvas.drawRect(0f, drawTop, width, (drawTop + hairlinePx).coerceAtMost(drawBottom), fallbackHairlinePaint)
+            }
+        }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {

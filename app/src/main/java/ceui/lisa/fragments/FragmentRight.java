@@ -428,19 +428,30 @@ public class FragmentRight extends BaseLazyFragment<FragmentNewRightBinding> {
         if (baseBind == null || topChromeHeightPx <= 0) {
             return;
         }
-        // 筛选条随 sheet 上移并在「动态」头底缘吸顶，始终浮在软边模糊之上保持锐利可点。
+        // 筛选条随 sheet 上移并在「动态」头底缘吸顶，始终浮在均匀毛玻璃实顶栏之上保持锐利可点。
         float pinnedTitleY = Math.max((float) topChromeHeightPx, sheetTopPx);
         baseBind.dynamicTitleHost.setTranslationY(pinnedTitleY);
 
-        // sheetTop 从 topChromeHeight 穿透至 0 时，顶部圆角平滑收平且渐进模糊覆盖延伸至筛选条底缘。
-        float intrudeProgress = Math.max(0f, Math.min(1f,
-                (topChromeHeightPx - sheetTopPx) / Math.max(1f, (float) topChromeHeightPx)));
-        int visualAnchor = topChromeHeightPx + Math.round(filterBarHeightPx * intrudeProgress);
+        // 停靠位（sheetTopPx >= topChromeHeightPx）及展开态严格保留「动态」顶栏原底色与下方 sheet 的
+        // 20dp 圆角肩部（不提前变色、不向下扩张拍平圆角），仅在临近停靠前 24dp 淡出顶栏底线；
+        // 真正向上越过顶栏进入侵入态（dx > 0.5px）后，扩展至筛选条底缘，并在前 24dp 内平滑完成
+        // 底色融向 sheetFill、圆角收平与筛选条底线淡入。
+        float transitionRangePx = Math.max(1f, (float) DensityUtil.dp2px(24f));
+        float intrudeDxPx = Math.max(0f, topChromeHeightPx - sheetTopPx);
+        boolean intruding = intrudeDxPx > 0.5f;
+        float intrudeRamp = Math.max(0f, Math.min(1f, intrudeDxPx / transitionRangePx));
+        int visualAnchor = intruding
+                ? topChromeHeightPx + filterBarHeightPx
+                : topChromeHeightPx;
+        float hairlineAlpha = intruding
+                ? intrudeRamp
+                : Math.max(0f, Math.min(1f, (sheetTopPx - topChromeHeightPx) / transitionRangePx));
         baseBind.topScrollEdge.setVisualAnchorHeightPx(visualAnchor);
+        baseBind.topScrollEdge.setHairlineAlpha(hairlineAlpha);
         baseBind.topScrollEdge.setScrimColor(
-                ColorUtils.blendARGB(pageBgColor, sheetFillColor, intrudeProgress));
+                ColorUtils.blendARGB(pageBgColor, sheetFillColor, intrudeRamp));
 
-        float corner = sheetCornerRadiusPx * (1f - intrudeProgress);
+        float corner = sheetCornerRadiusPx * (1f - intrudeRamp);
         if (Math.abs(corner - lastAppliedSheetCornerPx) > 0.25f) {
             lastAppliedSheetCornerPx = corner;
             Drawable bg = baseBind.contentItem.getBackground();
