@@ -102,7 +102,7 @@ class FollowingArtistPassiveCache @Inject constructor(
                     novelCount = profileBean?.total_novels ?: -1,
                     now = System.currentTimeMillis(),
                 )
-                profileDao.upsertProfile(updated)
+                upsertProfileIfChanged(existing, updated)
             }
         }
     }
@@ -125,7 +125,7 @@ class FollowingArtistPassiveCache @Inject constructor(
                     fallbackAccount = "",
                     now = System.currentTimeMillis(),
                 )
-                profileDao.upsertProfile(updated)
+                upsertProfileIfChanged(existing, updated)
             }
         }
     }
@@ -151,7 +151,7 @@ class FollowingArtistPassiveCache @Inject constructor(
                     fallbackAccount = "",
                     now = System.currentTimeMillis(),
                 )
-                profileDao.upsertProfilesAndTags(listOf(profile), tagRows)
+                upsertProfileAndTagsChunked(existing, profile, existingTags, tagRows)
             }
         }
     }
@@ -164,7 +164,9 @@ class FollowingArtistPassiveCache @Inject constructor(
 
     fun pruneUnfollowedSync(ownerUid: Long) {
         if (ownerUid <= 0L) return
-        runCatching { synchronized(writeLock) { profileDao.pruneUnfollowed(ownerUid) } }
+        val pub = BookmarkShelf(ownerUid, MirrorContentType.USER, MirrorRestrict.PUBLIC).key
+        val priv = BookmarkShelf(ownerUid, MirrorContentType.USER, MirrorRestrict.PRIVATE).key
+        runCatching { synchronized(writeLock) { profileDao.pruneUnfollowed(ownerUid, pub, priv) } }
             .onFailure { Timber.tag(TAG).w(it, "清理失联画师档案缓存失败") }
     }
 
@@ -172,6 +174,38 @@ class FollowingArtistPassiveCache @Inject constructor(
         if (ownerUid <= 0L) return
         runCatching { synchronized(writeLock) { profileDao.purgeOwner(ownerUid) } }
             .onFailure { Timber.tag(TAG).w(it, "清理账号画师档案缓存失败") }
+    }
+
+    /** 仅写入实际变化的档案与标签，并在标签数较多时分批提交，避免单次大事务长期占用写锁。 */
+    private fun upsertProfileAndTagsChunked(
+        existing: FollowingArtistProfileEntity?,
+        profile: FollowingArtistProfileEntity,
+        existingTags: Map<String, FollowingArtistTagEntity>,
+        tagRows: List<FollowingArtistTagEntity>,
+    ) {
+        val profileChanged = existing == null || profile.copy(updatedAt = existing.updatedAt) != existing
+        val changedTags = tagRows.filter { row -> existingTags[row.tagName] != row }
+        if (!profileChanged && changedTags.isEmpty()) return
+        if (changedTags.size <= TAG_WRITE_BATCH) {
+            profileDao.upsertProfilesAndTags(
+                if (profileChanged) listOf(profile) else emptyList(),
+                changedTags,
+            )
+            return
+        }
+        for (chunk in changedTags.chunked(TAG_WRITE_BATCH)) {
+            profileDao.upsertTags(chunk)
+        }
+        if (profileChanged) profileDao.upsertProfile(profile)
+    }
+
+    /** 内容字段未变化时跳过写入，减少进出画师主页触发的无意义 SQLite 写锁竞争。 */
+    private fun upsertProfileIfChanged(
+        existing: FollowingArtistProfileEntity?,
+        updated: FollowingArtistProfileEntity,
+    ) {
+        if (existing != null && updated.copy(updatedAt = existing.updatedAt) == existing) return
+        profileDao.upsertProfile(updated)
     }
 
     private fun isFollowedArtist(ownerUid: Long, artistId: Long, followedHint: Boolean?): Boolean {
@@ -187,6 +221,7 @@ class FollowingArtistPassiveCache @Inject constructor(
 
     private companion object {
         const val TAG = "FollowingArtistCache"
+        const val TAG_WRITE_BATCH = 200
     }
 }
 

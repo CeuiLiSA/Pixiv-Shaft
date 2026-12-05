@@ -11,7 +11,7 @@ import androidx.room.PrimaryKey;
  * 全表扫描 + 临时 B-tree 排序，而每行都带一份完整 Illust JSON。
  * {@code ProfileManager.buildProfile} 冷启动时要连翻 5 页。
  */
-@Entity(tableName = "illust_table", indices = {@Index("time")})
+@Entity(tableName = "illust_table", indices = {@Index("time"), @Index({"type", "time"})})
 public final class IllustHistoryEntity {
 
     @PrimaryKey()

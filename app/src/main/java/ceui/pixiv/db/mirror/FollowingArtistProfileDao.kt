@@ -76,21 +76,21 @@ interface FollowingArtistProfileDao {
     @Query(
         "DELETE FROM following_artist_profile_table " +
             "WHERE ownerUid = :ownerUid AND artistId NOT IN " +
-            "(SELECT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = 2)",
+            "(SELECT targetId FROM bookmark_mirror_table WHERE shelfKey IN (:publicKey, :privateKey))",
     )
-    fun pruneUnfollowedProfiles(ownerUid: Long): Int
+    fun pruneUnfollowedProfiles(ownerUid: Long, publicKey: String, privateKey: String): Int
 
     @Query(
         "DELETE FROM following_artist_tag_table " +
             "WHERE ownerUid = :ownerUid AND artistId NOT IN " +
-            "(SELECT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = 2)",
+            "(SELECT targetId FROM bookmark_mirror_table WHERE shelfKey IN (:publicKey, :privateKey))",
     )
-    fun pruneUnfollowedTags(ownerUid: Long): Int
+    fun pruneUnfollowedTags(ownerUid: Long, publicKey: String, privateKey: String): Int
 
     @Transaction
-    fun pruneUnfollowed(ownerUid: Long) {
-        pruneUnfollowedProfiles(ownerUid)
-        pruneUnfollowedTags(ownerUid)
+    fun pruneUnfollowed(ownerUid: Long, publicKey: String, privateKey: String) {
+        pruneUnfollowedProfiles(ownerUid, publicKey, privateKey)
+        pruneUnfollowedTags(ownerUid, publicKey, privateKey)
     }
 
     @Query(

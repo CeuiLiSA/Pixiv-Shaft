@@ -139,4 +139,16 @@ class DownloadDaoDoneCardCountTest {
             cards().map { it.cardKey }.toSet(),
         )
     }
+
+    @Test fun `重命名下载记录时同步更新 cardKey 并保持计数与分页一致`() {
+        insert("old_name.png", 1L, id = -1L, page = -2)
+        insert("${Params.NOVEL_KEY}old", 2L, id = 200L, page = -2)
+
+        db.downloadDao().renameDownload("old_name.png", "new_name.png", "content://media/new_name.png")
+        db.downloadDao().renameDownload("${Params.NOVEL_KEY}old", "${Params.NOVEL_KEY}new", "content://media/novel_new")
+
+        assertEquals(2, count())
+        val keys = cards().map { it.cardKey }.toSet()
+        assertEquals(setOf("anon:new_name.png", "novel:${Params.NOVEL_KEY}new"), keys)
+    }
 }
