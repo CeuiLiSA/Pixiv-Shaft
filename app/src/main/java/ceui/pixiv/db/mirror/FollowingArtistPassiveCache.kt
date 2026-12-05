@@ -164,7 +164,9 @@ class FollowingArtistPassiveCache @Inject constructor(
 
     fun pruneUnfollowedSync(ownerUid: Long) {
         if (ownerUid <= 0L) return
-        runCatching { synchronized(writeLock) { profileDao.pruneUnfollowed(ownerUid) } }
+        val pub = BookmarkShelf(ownerUid, MirrorContentType.USER, MirrorRestrict.PUBLIC).key
+        val priv = BookmarkShelf(ownerUid, MirrorContentType.USER, MirrorRestrict.PRIVATE).key
+        runCatching { synchronized(writeLock) { profileDao.pruneUnfollowed(ownerUid, pub, priv) } }
             .onFailure { Timber.tag(TAG).w(it, "清理失联画师档案缓存失败") }
     }
 

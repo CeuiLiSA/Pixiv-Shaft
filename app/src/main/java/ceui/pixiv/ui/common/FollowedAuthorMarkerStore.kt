@@ -8,6 +8,9 @@ import ceui.loxia.User
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.communication.EventSource
 import ceui.pixiv.db.mirror.BookmarkMirrorDao
+import ceui.pixiv.db.mirror.BookmarkShelf
+import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.db.mirror.MirrorRestrict
 import ceui.pixiv.events.ContentReactionChanged
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
@@ -85,7 +88,12 @@ class FollowedAuthorMarkerStore internal constructor(
             }
         },
         reactionEvents = reactionEvents,
-        loadMirrorIds = { uid -> mirrorDaoLazy.get().allMirroredFollowedUserIds(uid) },
+        loadMirrorIds = { uid ->
+            mirrorDaoLazy.get().allMirroredFollowedUserIds(
+                BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PUBLIC).key,
+                BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PRIVATE).key,
+            )
+        },
         registerMirrorObserver = { onInvalidated ->
             databaseLazy.get().invalidationTracker.addObserver(
                 object : InvalidationTracker.Observer("bookmark_mirror_table") {
