@@ -570,13 +570,16 @@ class HistorySync @Inject constructor(
                         if (!seedMutationBaseline(viewer)) return retryQueue(viewer)
                         dao.discardOperation(viewer.uid, op.operationId, op.orderId)
                     } else {
-                        val through = receipt?.observedThrough?.toLongOrNull() ?: return
+                        fun retryIfAuthorized() {
+                            if (hasCredentials(viewer)) retryQueue(viewer)
+                        }
+                        val through = receipt?.observedThrough?.toLongOrNull() ?: return retryIfAuthorized()
                         if (receipt.status !in setOf("accepted", "conflict", "operation_id_reused") ||
                             receipt.operationId != op.operationId
                         ) {
-                            return
+                            return retryIfAuthorized()
                         }
-                        val generation = receipt.generation ?: return
+                        val generation = receipt.generation ?: return retryIfAuthorized()
                         val accepted = receipt.status == "accepted"
                         val finished = dao.finishOperation(
                             viewer.uid,
