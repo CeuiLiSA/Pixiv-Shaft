@@ -3226,6 +3226,12 @@
     <string name="inapp_push_default_action">Lihat</string>
     <string name="watchlist_empty">Belum ada seri yang dipantau</string>
     <string name="series_updated_at">Diperbarui %s</string>
+    <string name="watchlist_search_hint">Cari judul seri atau kreator</string>
+    <string name="watchlist_filter_invalid_only">Hanya yang tidak tersedia</string>
+    <string name="watchlist_filter_empty">Tidak ada seri yang cocok di daftar pantauan</string>
+    <string name="watchlist_unfollow_confirm_message">Hapus "%s" dari daftar pantauan?</string>
+    <string name="watchlist_filter_invalid_on_toast">Filter aktif: hanya yang tidak tersedia</string>
+    <string name="watchlist_filter_invalid_off_toast">Menampilkan semua seri pantauan</string>
     <string name="series_total_bookmarks">Total bookmark %s</string>
     <string name="settings_bookmark_mirror">Cermin lokal pustaka bookmark</string>
     <string name="settings_like_haptic">Getaran saat bookmark / mengikuti</string>

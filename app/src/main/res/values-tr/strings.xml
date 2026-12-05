@@ -3251,6 +3251,12 @@
     </plurals>
     <string name="watchlist_empty">Henüz takip edilen seri yok</string>
     <string name="series_updated_at">%s güncellendi</string>
+    <string name="watchlist_search_hint">Seri başlığı veya yazar ara</string>
+    <string name="watchlist_filter_invalid_only">Yalnızca kullanılamayanlar</string>
+    <string name="watchlist_filter_empty">Eşleşen takip edilen seri yok</string>
+    <string name="watchlist_unfollow_confirm_message">"%s" izleme listesinden kaldırılsın mı?</string>
+    <string name="watchlist_filter_invalid_on_toast">Filtre açık: yalnızca kullanılamayanlar</string>
+    <string name="watchlist_filter_invalid_off_toast">Tüm izlenen seriler gösteriliyor</string>
     <string name="series_total_bookmarks">Toplam %s yer imi</string>
 
     <!-- ============ 收藏库 / Bookmark library ============ -->
