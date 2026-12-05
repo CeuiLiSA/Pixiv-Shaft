@@ -4,7 +4,6 @@ package ceui.pixiv.db
 
 import android.content.Context
 import androidx.lifecycle.asFlow
-import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
@@ -12,6 +11,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.history.HistorySync
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import dagger.Lazy
 import dagger.hilt.EntryPoint
@@ -64,6 +64,7 @@ class BrowseHistory internal constructor(
 
     private val db get() = database.get()
     private val dao get() = db.localHistoryDao()
+    private val gson = Gson()
     private val writer = Dispatchers.IO.limitedParallelism(1)
     private val errors = CoroutineExceptionHandler { _, error -> Timber.e(error, "Local history write failed") }
     private val scope = CoroutineScope(SupervisorJob() + writer + errors)
@@ -90,12 +91,12 @@ class BrowseHistory internal constructor(
 
     fun recordIllust(illust: Illust) {
         val type = if (illust.type == "manga") "manga" else "illust"
-        capture(type, illust.id.toLong()) { Shaft.sGson.toJson(illust) }
+        capture(type, illust.id.toLong()) { gson.toJson(illust) }
     }
 
-    fun recordNovel(novel: Novel) = capture("novel", novel.id.toLong()) { Shaft.sGson.toJson(novel) }
+    fun recordNovel(novel: Novel) = capture("novel", novel.id.toLong()) { gson.toJson(novel) }
 
-    fun recordUser(user: User) = capture("user", user.id) { Shaft.sGson.toJson(user) }
+    fun recordUser(user: User) = capture("user", user.id) { gson.toJson(user) }
 
     private fun capture(type: String, id: Long, payload: () -> String) {
         val state = settings.current() ?: return
