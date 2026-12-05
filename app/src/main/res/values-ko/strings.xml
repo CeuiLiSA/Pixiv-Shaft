@@ -3242,6 +3242,12 @@
     </plurals>
     <string name="watchlist_empty">아직 추적 중인 시리즈가 없습니다</string>
     <string name="series_updated_at">%s 업데이트</string>
+    <string name="watchlist_search_hint">시리즈 제목 또는 작가 검색</string>
+    <string name="watchlist_filter_invalid_only">만료된 항목만 보기</string>
+    <string name="watchlist_filter_empty">조건에 맞는 시리즈가 없습니다</string>
+    <string name="watchlist_unfollow_confirm_message">"%s"을(를) 추적 목록에서 제거할까요?</string>
+    <string name="watchlist_filter_invalid_on_toast">필터 켜짐: 만료된 항목만</string>
+    <string name="watchlist_filter_invalid_off_toast">전체 추적 목록 표시</string>
     <string name="series_total_bookmarks">누적 북마크 %s</string>
 
     <!-- ============ 收藏库 / Bookmark library ============ -->

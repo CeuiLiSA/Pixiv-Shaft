@@ -3240,6 +3240,12 @@
     <string name="snapshot_promote_failed">轉正失敗：%1$s</string>
     <string name="watchlist_empty">還沒有追更的系列</string>
     <string name="series_updated_at">更新於 %s</string>
+    <string name="watchlist_search_hint">搜尋系列標題或作者</string>
+    <string name="watchlist_filter_invalid_only">僅看已失效</string>
+    <string name="watchlist_filter_empty">沒有符合條件的追蹤系列</string>
+    <string name="watchlist_unfollow_confirm_message">確定取消追蹤「%s」？</string>
+    <string name="watchlist_filter_invalid_on_toast">已開啟：僅看已失效</string>
+    <string name="watchlist_filter_invalid_off_toast">已顯示全部追蹤</string>
     <string name="series_total_bookmarks">累計收藏 %s</string>
 
     <!-- ============ 收藏库 / Bookmark library ============ -->
