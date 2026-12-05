@@ -75,23 +75,16 @@ class AppDatabaseMigration48To49Test {
     }
 
     @Test
-    fun `migration 48 to 49 creates indices, backfills cardKey, and avoids group by temp b-tree`() {
+    fun `migration 48 to 49 creates indices without rewriting rows and avoids group by temp b-tree`() {
         db.execSQL("INSERT INTO illust_table (illustID, illustJson, time, type) VALUES (1, '{}', 100, 0)")
         db.execSQL("INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page) VALUES ('100_p0.png', 'p0', '{}', 10, 100, 0)")
-        db.execSQL("INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page) VALUES ('${Params.NOVEL_KEY}200', 'n1', '{}', 20, 200, -2)")
-        db.execSQL("INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page) VALUES ('broken.png', 'b1', '{}', 30, -1, -2)")
 
         AppDatabase.MIGRATION_48_49.migrate(db)
 
-        val keys = mutableMapOf<String, String>()
-        db.query("SELECT fileName, cardKey FROM illust_download_table").use { c ->
-            while (c.moveToNext()) {
-                keys[c.getString(0)] = c.getString(1)
-            }
+        db.query("SELECT cardKey FROM illust_download_table WHERE fileName = '100_p0.png'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("", c.getString(0))
         }
-        assertEquals("illust:100", keys["100_p0.png"])
-        assertEquals("novel:${Params.NOVEL_KEY}200", keys["${Params.NOVEL_KEY}200"])
-        assertEquals("anon:broken.png", keys["broken.png"])
 
         val donePlan = explain(
             "SELECT cardKey, fileName, COUNT(*) AS pageCount, MAX(downloadTime) AS downloadTime " +

@@ -702,10 +702,6 @@ public abstract class AppDatabase extends RoomDatabase {
 
             database.execSQL("ALTER TABLE `illust_download_table` " +
                     "ADD COLUMN `cardKey` TEXT NOT NULL DEFAULT ''");
-            database.execSQL("UPDATE `illust_download_table` SET `cardKey` = CASE " +
-                    "WHEN instr(`fileName`, 'pixiv_shaft_novel_') > 0 THEN 'novel:' || `fileName` " +
-                    "WHEN `illustId` > 0 THEN 'illust:' || `illustId` " +
-                    "ELSE 'anon:' || `fileName` END");
             database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime` " +
                     "ON `illust_download_table` (`cardKey`, `downloadTime`)");
         }
