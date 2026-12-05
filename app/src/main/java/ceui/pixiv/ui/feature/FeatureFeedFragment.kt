@@ -16,6 +16,7 @@ import ceui.lisa.databinding.CellFeatureV3Binding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.feature.FeatureEntity
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.models.MangaSeriesItem
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
@@ -210,7 +211,7 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                 val appCtx = ctx.applicationContext
                 // Fragment 级 lifecycleScope + application context：弹窗可能在视图销毁后才回调，
                 // 删除应照常完成（feedViewModel 比视图活得久，摘条 / 回退游标都安全）。
-                lifecycleScope.launch {
+                lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                     withContext(Dispatchers.IO) {
                         AppDatabase.getAppDatabase(appCtx).downloadDao().deleteFeature(entity)
                     }
@@ -240,7 +241,7 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             .addAction(0, R.string.string_141, WitDialogAction.ACTION_PROP_NEGATIVE) { dialog, _ ->
                 dialog.dismiss()
                 val appCtx = ctx.applicationContext
-                lifecycleScope.launch {
+                lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                     withContext(Dispatchers.IO) {
                         AppDatabase.getAppDatabase(appCtx).downloadDao().deleteAllFeature()
                     }

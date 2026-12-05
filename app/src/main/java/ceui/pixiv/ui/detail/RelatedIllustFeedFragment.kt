@@ -12,6 +12,7 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.IllustResponse
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.discovery.DiscoveryPool
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedLoadPhase
@@ -108,7 +109,7 @@ class RelatedIllustFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_f
     private fun saveToFeatures() {
         val beans = ArrayList(currentIllustItems().map { it.illust })
         val daoLazy = downloadDaoLazy
-        viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) {
                 val entity = FeatureEntity().apply {
                     uuid = "${illustId}相关作品"
