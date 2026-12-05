@@ -238,9 +238,14 @@ interface BookmarkMirrorDao {
         "WHERE shelfKey IN (:publicKey, :privateKey) AND firstCompletedAt > 0) = 2")
     fun followedUserIds(publicKey: String, privateKey: String): List<Long>
 
-    /** 当前账号本地关注镜像中的全部已关注画师 ID（公开/悄悄合并，用于正例标记兜底）。 */
-    @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = 2")
-    fun allMirroredFollowedUserIds(ownerUid: Long): List<Long>
+    /** 当前账号本地关注镜像中的全部已关注画师 ID（公开/悄悄合并，用于正例标记兜底，走 shelfKey 主键前缀索引）。 */
+    fun allMirroredFollowedUserIds(ownerUid: Long): List<Long> = mirroredFollowedUserIds(
+        publicKey = BookmarkShelf(ownerUid, MirrorContentType.USER, MirrorRestrict.PUBLIC).key,
+        privateKey = BookmarkShelf(ownerUid, MirrorContentType.USER, MirrorRestrict.PRIVATE).key,
+    )
+
+    @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE shelfKey IN (:publicKey, :privateKey)")
+    fun mirroredFollowedUserIds(publicKey: String, privateKey: String): List<Long>
 
     /** 这批作品里哪些在该账号的镜像中（公开/悄悄两架都算），走 targetId 索引。 */
     @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = :contentType AND targetId IN (:targetIds)")

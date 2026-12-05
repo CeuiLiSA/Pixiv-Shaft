@@ -76,7 +76,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 48;
+    public static final int VERSION = 49;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -824,6 +824,20 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /**
+     * v48 → v49：为 discovery_table 补充 (shown, score) 复合索引，
+     * 消除冷启动 getUnshownIds (WHERE shown = 0 ORDER BY score DESC) 的全表扫描与临时排序。
+     */
+    static final Migration MIGRATION_48_49 = new Migration(48, 49) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_discovery_table_shown_score` " +
+                            "ON `discovery_table` (`shown`, `score`)"
+            );
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -850,6 +864,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_45_46,
             MIGRATION_46_47,
             MIGRATION_47_48,
+            MIGRATION_48_49,
     };
 
     /**
