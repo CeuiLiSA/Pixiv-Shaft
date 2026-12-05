@@ -90,8 +90,7 @@ class Nana7miSearchTelemetry internal constructor(
      * offline/retry guarantees and collapses a whole search session into a request or two.
      *
      * The window costs durability: events still sitting here when the process dies are lost.
-     * That is the same trade `HistoryReporter` makes, and it only ever loses the tail — anything
-     * already flushed into the queue is persisted and retried as before.
+     * This only loses the tail: anything already flushed into the queue is persisted and retried.
      */
     private val buffer = ArrayDeque<Payload>()
 

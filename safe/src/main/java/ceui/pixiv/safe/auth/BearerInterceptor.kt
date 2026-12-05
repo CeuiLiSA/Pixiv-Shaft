@@ -1,33 +1,46 @@
 package ceui.pixiv.safe.auth
 
 import okhttp3.Interceptor
-import okhttp3.HttpUrl
+import okhttp3.Request
 import okhttp3.Response
 
 object AuthRoutes {
-    fun requiresSession(path: String): Boolean =
-        path.contains("/v1/account/") ||
+    fun requiresSession(request: Request): Boolean {
+        val path = request.url.encodedPath
+        return path.contains("/v1/account/") ||
             path.startsWith("/v1/media/") ||
             path.startsWith("/v1/plaza/") ||
             path.startsWith("/moon/v1/settings/") ||
             path == "/v1/year-in-review" ||
+            path == "/v2/history/auth/device/challenge" || path == "/v2/history/auth/first/claim" ||
+            path == "/v2/history/auth/device/continuity/challenge" || path == "/v2/history/auth/device/continuity/register" ||
+            path == "/v2/history/auth/resume/claim" ||
+            path == "/v2/history/auth/pair/start" || path == "/v2/history/auth/pair/claim" ||
+            path == "/v2/history/auth/recovery/email/destination" ||
+            path == "/v2/history/auth/recovery/email/status" || path == "/v2/history/auth/recovery/status" ||
+            path == "/v2/history/auth/recovery/email/start" || path == "/v2/history/auth/recovery/email/confirm" ||
+            path == "/v2/history/auth/recovery/start" || path == "/v2/history/auth/recovery/claim" ||
+            path == "/v2/history/changes" || path == "/v2/history/windows" ||
+            (path == "/v2/history/search" && request.method == "POST") ||
+            path == "/v2/history/details" || path == "/v2/history/mutations" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             // 推介计划**只**收 Bearer，没有旧 HMAC 的退路：那把密钥打在 APK 里，谁都能
             // 替任何 uid 说话，而这条路的尽头是真的发出去几天 PRO。拿不到 token 时请求
             // 会以 401 失败，页面说一句「稍后重试」——比把奖励记到别人头上好。
             path.startsWith("/v1/referral/") ||
             path.endsWith("/v1/push/ack")
+    }
 }
 
 /** Adds the current token; all 401 recovery belongs to [TokenAuthenticator]. */
 class BearerInterceptor(
     private val sessions: SessionProvider,
-    private val needsSession: (HttpUrl) -> Boolean = { AuthRoutes.requiresSession(it.encodedPath) },
+    private val needsSession: (Request) -> Boolean = AuthRoutes::requiresSession,
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!needsSession(request.url)) {
+        if (!needsSession(request)) {
             return chain.proceed(request)
         }
         val path = request.url.encodedPath

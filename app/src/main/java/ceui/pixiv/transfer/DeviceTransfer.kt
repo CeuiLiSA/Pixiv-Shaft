@@ -6,7 +6,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import ceui.lisa.utils.BackupUtils
-import ceui.pixiv.db.HistoryBackfill
 import ceui.pixiv.session.SessionManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -256,7 +255,6 @@ internal object DeviceTransfer {
                 throw error
             }
             reportRestoreResult(output, RESTORED)
-            HistoryBackfill.maybeSchedule()
         }
     }
 

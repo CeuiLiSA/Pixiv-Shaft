@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -74,7 +73,7 @@ public class WitDialogAction @JvmOverloads constructor(
 
     public fun getActionProp(): Int = actionProp
 
-    internal fun buildActionView(dialog: WitDialog, index: Int, palette: V3Palette): View {
+    internal fun buildActionView(dialog: WitDialog, index: Int, palette: V3Palette): AppCompatTextView {
         val context = dialog.context
         @ColorInt val textColor = when (actionProp) {
             ACTION_PROP_NEGATIVE -> ContextCompat.getColor(context, R.color.wit_danger)

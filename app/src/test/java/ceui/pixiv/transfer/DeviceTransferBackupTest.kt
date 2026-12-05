@@ -11,6 +11,7 @@ import ceui.lisa.utils.BackupUtils
 import ceui.lisa.utils.Settings
 import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.GeneralEntity
+import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.synonym.SynonymDictBackup
@@ -52,6 +53,8 @@ class DeviceTransferBackupTest {
 
     @Test
     fun `migration merges records and preserves fresh local rows and sessions`() {
+        val portableHistory = HistoryRecord(0L, "manga", 3L, 12L, "local history", """{"id":3}""")
+        db.localHistoryDao().record(portableHistory, null)
         val data = oldPhoneBackup()
         useFreshDatabase()
         db.downloadDao().insertUser(account(42, "new-session"))
@@ -71,6 +74,14 @@ class DeviceTransferBackupTest {
         assertEquals(false, Shaft.sSettings.isCloudHistorySync)
         assertEquals(true, Shaft.sSettings.isCloudHistoryConsentShown)
         assertEquals(0L, Shaft.sSettings.cloudHistoryBackfillDoneUid)
+        assertEquals(
+            listOf(portableHistory),
+            db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10),
+        )
+        assertEquals(
+            emptyList<HistoryRecord>(),
+            db.localHistoryDao().accountPage(42L, listOf("manga"), null, null, null, null, 10),
+        )
         assertEquals("new-session", db.downloadDao().getUserByUid(42).userGson)
         assertEquals("second-account", db.downloadDao().getUserByUid(43).userGson)
         assertEquals(2, db.downloadDao().viewHistoryCount)

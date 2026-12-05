@@ -1,9 +1,13 @@
 package ceui.lisa.database
 
+import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import ceui.pixiv.db.HistoryOperation
+import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.HistoryTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -78,6 +82,50 @@ class AppDatabaseMigrationTest {
         )
 
         db.close()
+    }
+
+    @Test
+    fun browseHistoryMigratesAndPagesWithinViewer() {
+        val databaseName = "browse-history-v49-test.db"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        helper.createDatabase(databaseName, 48).use { legacy ->
+            legacy.execSQL(
+                "INSERT INTO illust_table (illustID, type, time, illustJson) VALUES (99, 0, 100, ?)",
+                arrayOf("{\"type\":\"manga\",\"title\":\"legacy\"}"),
+            )
+        }
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+            .addMigrations(*AppDatabase.migrations())
+            .build()
+        try {
+            val dao = db.localHistoryDao()
+            val types = listOf("illust", "manga", "novel", "user")
+            val legacy = dao.devicePage(0, types, "legacy", null, null, null, 31).single()
+            assertEquals(HistoryTarget("manga", 99), legacy.target)
+            assertTrue(dao.accountPage(10, types, null, null, null, null, 31).isEmpty())
+
+            val illust = HistoryRecord(10, "illust", 22, 200L, "first author", "{}")
+            val novel = illust.copy(targetType = "novel", title = "second author")
+            dao.record(illust, HistoryOperation("op-10", 10, "generation-10", 200L, "upsert"))
+            dao.record(novel, null)
+            dao.record(illust.copy(viewerUid = 11), null)
+            val first = dao.accountPage(10, types, "author", null, null, null, 1).single()
+            val next = dao.accountPage(10, types, "author", first.viewedAt, first.targetType, first.targetId, 1).single()
+            assertEquals(illust, first)
+            assertEquals(novel, next)
+            assertEquals(illust.copy(viewerUid = 11), dao.accountPage(11, types, null, null, null, null, 1).single())
+            assertEquals(legacy, dao.devicePage(0, types, null, null, null, null, 31).single())
+
+            dao.removePendingVisits(11)
+            db.openHelper.readableDatabase.query("SELECT viewer_uid FROM browse_history_operation").use { pending ->
+                assertTrue(pending.moveToFirst())
+                assertEquals(10L, pending.getLong(0))
+            }
+            dao.delete(10, first.targetType, first.targetId)
+            assertEquals(novel, dao.accountPage(10, types, null, null, null, null, 1).single())
+        } finally {
+            db.close()
+        }
     }
 
     private fun hasIndex(db: SupportSQLiteDatabase, table: String, index: String): Boolean =

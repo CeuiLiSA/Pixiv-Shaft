@@ -5,32 +5,37 @@ import androidx.core.view.isVisible
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
-import ceui.lisa.database.AppDatabase
-import ceui.lisa.database.IllustHistoryEntity
 import ceui.lisa.databinding.CellHistoryIllustV3Binding
 import ceui.lisa.databinding.CellHistoryNovelV3Binding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.pixiv.api.model.Illust
+import ceui.loxia.ImageUrls
 import ceui.loxia.Novel
+import ceui.loxia.User
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
-import ceui.pixiv.api.Client
-import ceui.pixiv.shaftapi.HistoryEntry
+import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HistoryCursor
+import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.toCursor
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedPagingPolicy
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedRenderer
-import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.history.HistoryOnlineSearchResult
+import ceui.pixiv.ui.history.HistorySync
 import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.ui.common.resolveIllustThumbnailUrl
 import ceui.pixiv.ui.common.tryOpenNovelReaderDirect
 import ceui.pixiv.utils.clearGlideOnRecycle
 import com.bumptech.glide.Glide
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import timber.log.Timber
+import java.io.IOException
 import java.util.Locale
 import ceui.pixiv.ui.navigation.TemplateRoute
 
@@ -39,270 +44,202 @@ private const val MIN_HISTORY_HEIGHT_RATIO = 0.5f
 /** 历史卡封面高度上限 = 宽的 2.0 倍(对齐收藏页瀑布流 staggerIllustRenderer 的钳制区间)。 */
 private const val MAX_HISTORY_HEIGHT_RATIO = 2.0f
 
-// ── FeedItem 模型（原 HistoryIllustHolder / HistoryNovelHolder 的数据部分）─────────────
-// isSelectionMode / isSelected 由 FragmentHistoryList.syncSelection 通过 updateItems 回灌。
+interface HistoryFeedItem : FeedItem {
+    val entity: HistoryRecord
+    override val feedKey: Any get() = entity.target
+}
 
 data class HistoryIllustFeedItem(
-    val entity: IllustHistoryEntity,
+    override val entity: HistoryRecord,
     val illust: Illust,
+    val isPlaceholder: Boolean = false,
     val isSelectionMode: Boolean = false,
     val isSelected: Boolean = false,
-) : FeedItem {
-    override val feedKey: Any get() = entity.illustID
+) : HistoryFeedItem {
+    override fun equals(other: Any?): Boolean =
+        other is HistoryIllustFeedItem && other.entity == entity &&
+            other.isSelectionMode == isSelectionMode && other.isSelected == isSelected
 
-    // entity(Java) / Illust 都没有 equals，data class 默认实现退化成引用比较——刷新产出的
-    // 同内容新实例会被 DiffUtil 判「变了」而全表重绑（Glide 请求全部重发）。渲染消费的快照内容
-    // 由 illustID + time 指纹（重看同一作品会刷新 time，快照 JSON 随之更新），再加两个选择态。
-    // 手写按这四样比，对齐 IllustFeedItem 手写 equals 的先例。
-    override fun equals(other: Any?): Boolean {
-        return other is HistoryIllustFeedItem &&
-                other.entity.illustID == entity.illustID &&
-                other.entity.time == entity.time &&
-                other.isSelectionMode == isSelectionMode &&
-                other.isSelected == isSelected
-    }
-
-    override fun hashCode(): Int {
-        var result = entity.illustID.hashCode()
-        result = 31 * result + entity.time.hashCode()
-        result = 31 * result + isSelectionMode.hashCode()
-        result = 31 * result + isSelected.hashCode()
-        return result
-    }
+    override fun hashCode(): Int = 31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
+        isSelected.hashCode()
 }
 
 data class HistoryNovelFeedItem(
-    val entity: IllustHistoryEntity,
+    override val entity: HistoryRecord,
     val novel: Novel,
     val isSelectionMode: Boolean = false,
     val isSelected: Boolean = false,
-) : FeedItem {
-    override val feedKey: Any get() = entity.illustID
+) : HistoryFeedItem {
+    override fun equals(other: Any?): Boolean =
+        other is HistoryNovelFeedItem && other.entity == entity &&
+            other.isSelectionMode == isSelectionMode && other.isSelected == isSelected
 
-    // 同 HistoryIllustFeedItem：手写内容相等性，防引用比较导致的全表重绑。
-    override fun equals(other: Any?): Boolean {
-        return other is HistoryNovelFeedItem &&
-                other.entity.illustID == entity.illustID &&
-                other.entity.time == entity.time &&
-                other.isSelectionMode == isSelectionMode &&
-                other.isSelected == isSelected
-    }
-
-    override fun hashCode(): Int {
-        var result = entity.illustID.hashCode()
-        result = 31 * result + entity.time.hashCode()
-        result = 31 * result + isSelectionMode.hashCode()
-        result = 31 * result + isSelected.hashCode()
-        return result
-    }
+    override fun hashCode(): Int = 31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
+        isSelected.hashCode()
 }
 
-// ── FeedSource：远端 pixshaft(按 uid) 优先，失败/未登录/未同意回退本地 DAO。搜索走单页。──
-// 原 HistoryListViewModel 的 fetchPage / applySearch / remoteToEntity 逻辑整体搬来。
-// searchVm 是 activity-scope（跨旋转存活），source 由 FeedViewModel 长期持有也安全。
+sealed interface HistoryFeedCursor {
+    val scope: HistoryFeedScope
+
+    data class Local(override val scope: HistoryFeedScope, val anchor: HistoryCursor) : HistoryFeedCursor
+
+    data class Online(
+        override val scope: HistoryFeedScope,
+        val before: String,
+        val generation: String,
+    ) : HistoryFeedCursor
+}
 
 class HistoryFeedSource(
     private val historyType: Int,
     private val searchVm: HistorySearchSharedViewModel,
-) : FeedSource<String> {
+    private val history: BrowseHistory,
+    private val sync: HistorySync,
+) : FeedSource<HistoryFeedCursor> {
 
-    private val dao = AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao()
-    private val serverType = if (historyType == 0) "illust,manga" else "novel"
+    private val types = historyTypes(historyType)
 
-    /** 远端这次会话已失败/为空 → 本会话后续翻页直接走本地，避免远端/本地混页。 */
-    private var forcedLocal = false
+    override fun pagingPolicy(): FeedPagingPolicy = FeedPagingPolicy.Unlimited
 
-    private fun useRemote(): Boolean =
-        SessionManager.loggedInUid > 0L &&
-            Shaft.sSettings.isCloudHistorySync && Shaft.sSettings.isCloudHistoryConsentShown
-
-    override suspend fun load(cursor: String?): FeedPage<String> {
-        val page = loadPage(cursor)
-        // ObjectPool.update 走 LiveData.setValue(见 ObjectPool 类注释「线程」),只能在主线程调。
-        // load 由 FeedViewModel 的 viewModelScope(Main)调起,这里回主线程再喂池,
-        // 详情页 ObjectPool.get 才拿得到 illust。
-        //
-        // 只做 putIfAbsent,绝不覆盖:历史条目的 illustJson 是**浏览当时**冻结的快照,直接
-        // updateIllust 会拿旧的 is_bookmarked=false / is_followed=false 盖掉当前会话里更新的池值
-        // (mergeKeepingExisting 不把 false 当空值——用户刚在别处收藏了作品 X,打开含 X 的历史页,
-        // 红心就被旧快照打回灰心)。V3 详情页要的是「池里有这条」,不是「池里是旧快照」。
-        //
-        // 而且快照里的 viewer 态本来就是**浏览当时**的:进池前一律清成「未知」并标记不可信
-        // (ObjectPool.seedUntrusted),详情页再按本地收藏 / 关注镜像只升不降地补。作者条目只在
-        // 池里还没有它时才标记,别处刚关注过的权威值不会被一张历史卡降级。
-        if (historyType == 0) {
-            withContext(Dispatchers.Main.immediate) {
-                page.items.forEach { item ->
-                    val illust = (item as? HistoryIllustFeedItem)?.illust ?: return@forEach
-                    if (ObjectPool.getIllust(illust.id).value == null) {
-                        ObjectPool.seedUntrusted(illust)
-                    }
-                }
-            }
+    override suspend fun load(cursor: HistoryFeedCursor?): FeedPage<HistoryFeedCursor> {
+        val scope = searchVm.currentScope(history)
+        if (cursor != null && cursor.scope != scope) throw CancellationException("History scope changed")
+        if (cursor == null) searchVm.markApplied(historyType, scope)
+        if (scope.onlineTab == historyType) return loadOnline(scope, cursor as? HistoryFeedCursor.Online)
+        val page = withContext(Dispatchers.IO) {
+            val rows = readHistoryRows(history, sync, scope, types, (cursor as? HistoryFeedCursor.Local)?.anchor, PAGE_SIZE + 1)
+            val visible = rows.take(PAGE_SIZE)
+            val next = if (rows.size > PAGE_SIZE) HistoryFeedCursor.Local(scope, visible.last().toCursor()) else null
+            FeedPage<HistoryFeedCursor>(visible.map(::historyFeedItem), next)
         }
+        if (searchVm.currentScope(history) != scope) throw CancellationException("History scope changed")
+        seedHistorySnapshots(page.items)
         return page
     }
 
-    private suspend fun loadPage(cursor: String?): FeedPage<String> = withContext(Dispatchers.IO) {
-        val query = searchVm.query.value?.trim().orEmpty().ifEmpty { null }
-        // 只在首页加载时记账：翻页沿用同一个搜索词，不该改写「这一代列表对应哪个词」。
-        // 记在 activity 作用域的 searchVm 里，本 tab 的视图 / Fragment 重建都冲不掉，
-        // 重建后 [FragmentHistoryList] 据此判断要不要补刷。
-        if (cursor == null) searchVm.markQueryApplied(historyType, query)
-        if (query != null) {
-            // 搜索：单页、无翻页（nextCursor = null）
-            val entities = if (useRemote()) {
-                try {
-                    Client.pixshaft.listHistory(
-                        SessionManager.loggedInUid, serverType, query, null, SEARCH_LIMIT,
-                    ).items.mapNotNull { remoteToEntity(it) }.also { materializeRemotePage(it) }
-                } catch (ex: Exception) {
-                    Timber.w(ex, "remote history search unavailable, falling back to local")
-                    dao.searchViewHistoryByType(query, historyType)
+    private suspend fun loadOnline(
+        scope: HistoryFeedScope,
+        cursor: HistoryFeedCursor.Online?,
+    ): FeedPage<HistoryFeedCursor> {
+        val viewer = history.viewer.value
+        val seed = if (cursor == null) searchVm.consumeFirstOnlinePage(scope) else null
+        val result = seed ?: sync.searchOnline(
+            viewer,
+            types,
+            requireNotNull(scope.query),
+            cursor?.before,
+            cursor?.generation,
+        )
+        if (searchVm.currentScope(history) != scope) throw CancellationException("History scope changed")
+        val notice = when (result) {
+            is HistoryOnlineSearchResult.Page -> {
+                if (!result.partial) {
+                    searchVm.showOnlineNotice(scope, null)
+                    val items = withContext(Dispatchers.IO) { result.rows.map(::historyFeedItem) }
+                    return FeedPage(items, result.nextCursor?.let { HistoryFeedCursor.Online(scope, it, result.generation) })
                 }
-            } else {
-                dao.searchViewHistoryByType(query, historyType)
+                HistoryOnlineSearchNotice.Partial
             }
-            return@withContext FeedPage(entities.toFeedItems(), null)
-        }
-
-        if (cursor == null) forcedLocal = false
-        if (useRemote() && !forcedLocal) {
-            try {
-                val resp = Client.pixshaft.listHistory(
-                    SessionManager.loggedInUid, serverType, null, cursor, PAGE_SIZE,
-                )
-                val mapped = resp.items.mapNotNull { remoteToEntity(it) }
-                materializeRemotePage(mapped)
-                // 刚同意云同步时云端可能还是空的 → 回退本地，否则列表会突然刷成空白。
-                if (cursor == null && mapped.isEmpty()) {
-                    forcedLocal = true
-                } else {
-                    return@withContext FeedPage(mapped.toFeedItems(), resp.nextCursor)
-                }
-            } catch (ex: Exception) {
-                Timber.w(ex, "remote history unavailable, falling back to local DB")
-                forcedLocal = true
+            HistoryOnlineSearchResult.PermissionRequired -> HistoryOnlineSearchNotice.Permission
+            HistoryOnlineSearchResult.Unavailable, HistoryOnlineSearchResult.RestartRequired -> HistoryOnlineSearchNotice.Retry
+            HistoryOnlineSearchResult.Inactive -> {
+                searchVm.stopOnlineSearch()
+                throw CancellationException("History search closed")
             }
         }
-        // 本地分页。
-        //
-        // 手上的 cursor 可能是**远端游标**（远端翻页中途失败、刚回退到这里），它和本地 offset
-        // 是两套完全不同的语义，只是都被 FeedSource<String> 挤进了同一个 String。过去这里直接
-        // `cursor.toIntOrNull() ?: 0` 硬转，两条路都是错的：
-        // - 不透明 token（如 base64）转不出 → 退成 0 → 返回本地第 1 页。那页全是已加载过的重复
-        //   id，被 loadMore 的 dedupByIdentity 滤空 → 空页追载按 30/60/90… 往后跳，而
-        //   FeedViewModel.MAX_EMPTY_PAGE_HOPS 只有个位数（当前 2），只覆盖本地最前面的几页；
-        //   已加载内容超出那个范围时每一跳都是重复 → reachedEnd 永久置位，列表再也翻不动
-        //   （只能下拉刷新救回来）。
-        // - 若服务端游标恰好是纯数字（秒级时间戳），toIntOrNull() 会**成功** → offset 十几亿 →
-        //   查回空页 → 当场判到底。更隐蔽。
-        // 所以本地游标显式带前缀：认得出的才是本地 offset，认不出的一律当「从头开始本地翻页」。
-        // 远端与本地都按浏览时间倒序，重开一次本地分页最多与已加载内容重叠，由 dedupByIdentity
-        // 兜住，不会像上面那样死锁在 reachedEnd。
-        val offset = cursor?.takeIf { it.startsWith(LOCAL_CURSOR_PREFIX) }
-            ?.removePrefix(LOCAL_CURSOR_PREFIX)?.toIntOrNull() ?: 0
-        val entities = dao.getViewHistoryByType(historyType, PAGE_SIZE, offset)
-        val next = if (entities.size >= PAGE_SIZE) {
-            "$LOCAL_CURSOR_PREFIX${offset + entities.size}"
-        } else {
-            null
-        }
-        FeedPage(entities.toFeedItems(), next)
+        searchVm.showOnlineNotice(scope, notice)
+        throw IOException()
     }
 
-    /**
-     * 云端页 LWW 物化回本地(#989):云端独有的记录(其它设备浏览的)落回 illust_table,
-     * 断网/关同步切回本地读时才不会凭空消失。只「新盖旧」——本地 time 更新说明本机
-     * 之后又看过,不能被云端旧快照打回;云端也绝不因「没有某条」而删本地(本地是超集,
-     * 云端只是每类保留最新 1000 条的副本,eviction 不该传染成本地丢数据)。
-     * 失败只 warn:物化是顺带的,绝不影响列表展示。
-     *
-     * 已知取舍:本地删过、但当时远端删除失败的条目,会在这里被当成「云端独有」写回本地
-     * ——删除语义的真解是 tombstone(#989 长期项),现阶段与既有「删除失败即复活」一致。
-     */
-    private fun materializeRemotePage(entities: List<IllustHistoryEntity>) {
-        if (entities.isEmpty()) return
-        // 用户关了「保存浏览记录」= 本地库别替他写
-        if (!Shaft.sSettings.isSaveViewHistory) return
-        runCatching {
-            val existing = dao.getViewHistoryTimes(entities.map { it.illustID })
-                .associateBy { it.illustID }
-            val fresh = entities.filter { e ->
-                val local = existing[e.illustID]
-                when {
-                    local == null -> true
-                    // 主键只有 illustID:小说与插画同号会同槽。类型不同一律不动——
-                    // REPLACE 会吃掉另一个 tab 的记录,宁可少物化一条也不能丢数据。
-                    local.type != e.type -> false
-                    else -> e.time > local.time
-                }
-            }
-            if (fresh.isNotEmpty()) dao.insertHistories(fresh)
-        }.onFailure { Timber.w(it, "history materialize-to-local failed (ignored)") }
-    }
-
-    /** 把远端条目映射回 illust_table 的 entity 形态，复用既有渲染。 */
-    private fun remoteToEntity(entry: HistoryEntry): IllustHistoryEntity? {
-        val payload = entry.payload ?: return null
-        return IllustHistoryEntity().apply {
-            illustID = entry.target_id
-            illustJson = Shaft.sGson.toJson(payload)
-            time = entry.viewed_at
-            type = historyType
-        }
-    }
-
-    private fun List<IllustHistoryEntity>.toFeedItems(): List<FeedItem> = mapNotNull { entity ->
-        if (historyType == 0) {
-            val illust = Shaft.sGson.fromJson(entity.illustJson, Illust::class.java)
-                ?: return@mapNotNull null
-            HistoryIllustFeedItem(entity, illust)
-        } else {
-            val novel = Shaft.sGson.fromJson(entity.illustJson, Novel::class.java)
-                ?: return@mapNotNull null
-            HistoryNovelFeedItem(entity, novel)
-        }
-    }
-
-    companion object {
+    private companion object {
         const val PAGE_SIZE = 30
-        const val SEARCH_LIMIT = 100
-
-        /**
-         * 本地分页游标的前缀。远端游标是服务端的不透明字符串，两者共用 FeedSource<String> 的
-         * 同一个游标位——不显式区分就没法在拿到一个游标时判断它属于哪套语义。
-         */
-        const val LOCAL_CURSOR_PREFIX = "local:"
     }
 }
 
-/**
- * 删除历史条目（本地 + 远端）。永远删本地（双写副本），server 挂时回退本地才不会「复活」。
- * 独立 suspend 函数：调用方（[FragmentHistoryList]）拿不到 FeedViewModel 内部的 source，直接调这里。
- */
-suspend fun deleteHistoryEntities(historyType: Int, entities: List<IllustHistoryEntity>) =
-    withContext(Dispatchers.IO) {
-        val dao = AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao()
-        val useRemote = SessionManager.loggedInUid > 0L &&
-            Shaft.sSettings.isCloudHistorySync && Shaft.sSettings.isCloudHistoryConsentShown
-        entities.forEach { entity ->
-            dao.delete(entity)
-            if (useRemote) {
-                val tt = if (historyType == 1) {
-                    "novel"
-                } else {
-                    val ib = runCatching {
-                        Shaft.sGson.fromJson(entity.illustJson, Illust::class.java)
-                    }.getOrNull()
-                    if (ib?.type == "manga") "manga" else "illust"
-                }
-                runCatching {
-                    Client.pixshaft.deleteHistory(SessionManager.loggedInUid, tt, entity.illustID)
-                }.onFailure { Timber.w(it, "remote history delete failed (local deleted)") }
-            }
+internal fun historyTypes(tab: Int): List<String> = when (tab) {
+    0 -> listOf("illust", "manga")
+    1 -> listOf("novel")
+    else -> listOf("user")
+}
+
+internal fun readHistoryRows(
+    history: BrowseHistory,
+    sync: HistorySync,
+    scope: HistoryFeedScope,
+    types: List<String>,
+    before: HistoryCursor?,
+    limit: Int,
+): List<HistoryRecord> {
+    val local = history.page(scope.uid, types, scope.query, before, limit)
+    val viewer = history.viewer.value
+    if (scope.uid == 0L || viewer.uid != scope.uid || viewer.generation != scope.generation ||
+        history.savesHistory()
+    ) {
+        return local
+    }
+    val cloud = sync.project(viewer, types, scope.query, before, limit)
+    if (cloud.isEmpty()) return local
+    val rows = local.associateByTo(linkedMapOf()) { it.target }
+    for (remote in cloud) {
+        val existing = rows[remote.target]
+        rows[remote.target] = if (existing == null) {
+            remote
+        } else {
+            existing.copy(
+                viewedAt = maxOf(existing.viewedAt, remote.viewedAt),
+                title = existing.title ?: remote.title,
+                payload = existing.payload.ifEmpty { remote.payload },
+                thumbnailUrl = existing.thumbnailUrl ?: remote.thumbnailUrl,
+                name = existing.name ?: remote.name,
+            )
         }
     }
+    return rows.values.sortedWith(
+        compareByDescending<HistoryRecord> { it.viewedAt }.thenBy { it.targetType }.thenByDescending { it.targetId },
+    ).take(limit)
+}
+
+internal fun historyFeedItem(row: HistoryRecord): HistoryFeedItem =
+    when (row.targetType) {
+        "user" -> row.toUserFeedItem()
+        "novel" -> {
+            val snapshot = readHistorySnapshot(row, Novel::class.java)?.takeIf { it.id == row.targetId }
+            HistoryNovelFeedItem(
+                row,
+                snapshot ?: Novel(
+                    id = row.targetId,
+                    title = row.title,
+                    user = row.name?.let { User(name = it) },
+                    image_urls = row.thumbnailUrl?.let { ImageUrls(medium = it) },
+                )
+            )
+        }
+        else -> {
+            val snapshot = readHistorySnapshot(row, Illust::class.java)?.takeIf { it.id == row.targetId }
+            HistoryIllustFeedItem(
+                row,
+                snapshot ?: Illust(
+                    id = row.targetId,
+                    type = row.targetType,
+                    title = row.title,
+                    user = row.name?.let { User(name = it) },
+                    image_urls = row.thumbnailUrl?.let { ImageUrls(medium = it) },
+                ),
+                isPlaceholder = snapshot == null
+            )
+        }
+    }
+
+private fun <T> readHistorySnapshot(row: HistoryRecord, type: Class<T>): T? =
+    runCatching { Shaft.sGson.fromJson(row.payload, type) }.getOrNull()
+
+internal fun seedHistorySnapshots(items: List<FeedItem>) {
+    items.filterIsInstance<HistoryIllustFeedItem>().forEach {
+        if (!it.isPlaceholder && ObjectPool.current<Illust>(it.illust.id) == null) {
+            ObjectPool.seedUntrusted(it.illust)
+        }
+    }
+}
 
 // ── Renderers（原 HistoryIllustViewHolder / HistoryNovelViewHolder 的绑定逻辑）──────────
 // 定义成 FragmentHistoryList 扩展：renderer 只在 onCreateRenderers() 里 new，随 view 生死，
@@ -322,8 +259,19 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
             val binding = cell.binding
             binding.root.setOnClickListener {
                 val item = cell.itemOrNull ?: return@setOnClickListener
-                if (item.isSelectionMode) toggleHistorySelect(item.entity)
-                else openHistoryIllust(item.illust)
+                if (item.isSelectionMode) {
+                    toggleHistorySelect(item.entity)
+                } else if (item.isPlaceholder) {
+                    val context = binding.root.context
+                    context.startActivity(
+                        Intent(context, TemplateActivity::class.java).apply {
+                            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA_OPEN_ILLUST.key)
+                            putExtra(Params.ILLUST_ID, item.entity.targetId)
+                        }
+                    )
+                } else {
+                    openHistoryIllust(item.illust)
+                }
             }
             binding.root.setOnLongClickListener {
                 val item = cell.itemOrNull ?: return@setOnLongClickListener false
@@ -334,7 +282,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
                 cell.itemOrNull?.let { item -> confirmDeleteHistory(item.entity) }
             }
             binding.author.setOnClickListener {
-                cell.itemOrNull?.illust?.user?.id?.let { uid -> openHistoryUser(uid) }
+                cell.itemOrNull?.illust?.user?.id?.takeIf { it > 0L }?.let { uid -> openHistoryUser(uid) }
             }
             // 快照标记：这件作品本地有快照时，点它直接进离线详情页（不走在线详情）。
             // 索引在点击那一刻现读 —— 期间快照可能刚被删掉，读到 null 就当没这个按钮。
@@ -350,8 +298,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         // 内容指纹（illustID + time，与 equals 同一套）没变、只有选择态翻转 → 走增量，
         // 不重跑 Glide。理由见 PAYLOAD_HISTORY_SELECTION 的注释。
         changePayload = { old, new ->
-            if (old.entity.illustID == new.entity.illustID &&
-                old.entity.time == new.entity.time &&
+            if (old.entity == new.entity &&
                 (old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
             ) {
                 PAYLOAD_HISTORY_SELECTION
@@ -408,9 +355,9 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         Glide.with(context).load(resolveIllustThumbnailUrl(illust))
             .override(columnWidth, (columnWidth * ratio).toInt().coerceAtLeast(1))
             .placeholder(R.color.v3_surface_2).into(binding.illustImage)
-        binding.title.text = illust.title
+        binding.title.text = illust.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = illust.user?.name.orEmpty()
-        binding.time.text = historyTimeFormat.format(entity.time)
+        binding.time.text = historyTimeFormat.format(entity.viewedAt)
 
         when {
             illust.isGif() -> { binding.pSize.isVisible = true; binding.pSize.text = getString(R.string.illust_badge_gif) }
@@ -457,14 +404,13 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
                 cell.itemOrNull?.let { item -> confirmDeleteHistory(item.entity) }
             }
             binding.author.setOnClickListener {
-                cell.itemOrNull?.novel?.user?.id?.let { uid -> openHistoryUser(uid) }
+                cell.itemOrNull?.novel?.user?.id?.takeIf { it > 0L }?.let { uid -> openHistoryUser(uid) }
             }
         },
         recycle = { it.binding.illustImage.clearGlideOnRecycle() },
         // 同 historyIllustRenderer：选择态只刷勾标与删除钮，避免重发 Glide 造成封面闪烁。
         changePayload = { old, new ->
-            if (old.entity.illustID == new.entity.illustID &&
-                old.entity.time == new.entity.time &&
+            if (old.entity == new.entity &&
                 (old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
             ) {
                 PAYLOAD_HISTORY_SELECTION
@@ -488,9 +434,9 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
 
         Glide.with(context).load(GlideUtil.getUrl(novel.image_urls?.medium))
             .placeholder(R.color.v3_surface_2).into(binding.illustImage)
-        binding.title.text = novel.title
+        binding.title.text = novel.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = novel.user?.name.orEmpty()
-        binding.time.text = historyTimeFormat.format(entity.time)
+        binding.time.text = historyTimeFormat.format(entity.viewedAt)
         // AI 角标：官方标记或标签命中（issue #1252，与屏蔽/详情页同口径）
         binding.badgeAi.isVisible = IllustNovelFilter.isAiWork(novel)
 

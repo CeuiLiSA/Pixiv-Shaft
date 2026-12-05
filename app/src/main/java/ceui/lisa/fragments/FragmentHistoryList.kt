@@ -18,7 +18,8 @@ import ceui.lisa.activities.UActivity
 import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.PageData
-import ceui.lisa.database.IllustHistoryEntity
+import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HistoryRecord
 import ceui.lisa.databinding.CellHistoryIllustV3Binding
 import ceui.lisa.helper.StaggeredManager
 import ceui.pixiv.api.model.Illust
@@ -29,11 +30,15 @@ import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
+import ceui.pixiv.feeds.FeedUiState
+import ceui.pixiv.ui.history.HistorySync
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,9 +52,15 @@ import java.util.Locale
  * [FragmentHistoryTabs] 通过 activity-scope [HistorySearchSharedViewModel] 下发，query
  * 变化触发 feed refresh（source 读取当前 query 切数据源）。多选态住在 [HistorySelectionViewModel]，
  * 通过 [updateItems] 回灌到卡片的 isSelectionMode/isSelected（[syncSelection]，自带差异守卫防死循环）。
- * 删除走 [deleteHistoryEntities] + [FeedViewModel.removeItems]，就地摘条不整列重拉。
+ * 删除走 [BrowseHistory.delete] + [FeedViewModel.removeItems]，就地摘条不整列重拉。
  */
-class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
+@AndroidEntryPoint
+class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed), SelectableHistoryTab {
+
+    @Inject lateinit var history: BrowseHistory
+
+    @Inject lateinit var historySync: HistorySync
+    private var historyViewport: HistoryViewport? = null
 
     // 历史页主动刷新（下拉刷新、搜索切换、备份导入后重读）期望回到顶部查看最新历史（或新导入的条目），
     // 且回顶走 resetToTop 归零列状态，避免 DiffUtil 保留旧 anchor 把新首项塞到屏幕外。
@@ -62,7 +73,7 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
     // 懒加载:三 tab 在同一 ViewPager(BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT),只在 tab 真正
     // 可见(首次 RESUMED)才拉,避免开页就并发三次网络请求。
     override val feedViewModel by feedViewModels(autoLoad = false) {
-        HistoryFeedSource(historyType, searchVm)
+        HistoryFeedSource(historyType, searchVm, history, historySync)
     }
 
     /** 时间格式化器:renderer 复用,别每次 onBind 都 new SimpleDateFormat。随 fragment 重建拿到当前 locale。 */
@@ -95,6 +106,16 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
         return StaggeredManager.adaptive(requireContext(), Shaft.sSettings.lineCount)
     }
 
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        historyViewport?.onCommitted(state, feedAdapter?.currentList)
+    }
+
+    override fun onDestroyView() {
+        historyViewport = null
+        super.onDestroyView()
+    }
+
     override fun onListReady(listView: RecyclerView) {
         // 不动 itemAnimator：删除/批量删除走增量 removeItems，由 DiffUtil 驱动删除与补位动画；
         // 选择态变更带 PAYLOAD_HISTORY_SELECTION，由 DefaultItemAnimator 原地重绑不跑 crossfade。
@@ -110,6 +131,16 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        historyViewport = HistoryViewport(
+            viewLifecycleOwner,
+            feedBinding.feedListView,
+            feedViewModel,
+            searchVm,
+            history,
+            historySync,
+            historyType,
+            onRestorePermission = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it) },
+        )
 
         // 选中态变化 → 回灌卡片
         selectionVm.selectionMode.observe(viewLifecycleOwner) { syncSelection() }
@@ -120,21 +151,13 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
                 feedViewModel.uiState.collect { syncSelection() }
             }
         }
-        // host toolbar 的 SearchView 输入通过 activity-scope SharedVM 下发；query 变化重刷。
-        //
-        // 按「与上次真正拉过的 query 是否相同」判重，而不是 drop(1) 跳过首发：query 归 activity
-        // 作用域，本 tab 的视图销毁期间（三 tab pager，滑远了会销毁）它照样会变，等本 tab 重建时
-        // drop(1) 恰好把这次变化当成粘性首发丢掉，而 ensureLoaded 又因 hasLoadedOnce 已置位不再
-        // 拉——列表内容就与搜索框里的词对不上了。记录已应用值则不论中间隔了几次视图重建都成立。
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                searchVm.query.collect { query ->
-                    // 还没出过首屏时不插手：首屏归 ensureLoaded（autoLoad=false 的懒加载约定），
-                    // 它自会按当时的 query 拉。
-                    if (!feedViewModel.uiState.value.hasLoadedOnce) return@collect
-                    val normalized = query?.trim().orEmpty().ifEmpty { null }
-                    if (searchVm.isQueryApplied(historyType, normalized)) return@collect
-                    feedViewModel.refresh()
+                searchVm.scopes(history).collect { scope ->
+                    val applied = searchVm.appliedScope(historyType) ?: return@collect
+                    if (applied == scope) return@collect
+                    selectionVm.setSelectionMode(false)
+                    feedViewModel.invalidateScope(viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
                 }
             }
         }
@@ -181,23 +204,23 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
         val needsUpdate = feedViewModel.uiState.value.items.any { item ->
             when (item) {
                 is HistoryIllustFeedItem ->
-                    item.isSelectionMode != mode || item.isSelected != (item.entity.illustID in selected)
+                    item.isSelectionMode != mode || item.isSelected != (item.entity.target in selected)
                 is HistoryNovelFeedItem ->
-                    item.isSelectionMode != mode || item.isSelected != (item.entity.illustID in selected)
+                    item.isSelectionMode != mode || item.isSelected != (item.entity.target in selected)
                 else -> false
             }
         }
         if (!needsUpdate) return
         feedViewModel.updateItems<HistoryIllustFeedItem> {
-            it.copy(isSelectionMode = mode, isSelected = it.entity.illustID in selected)
+            it.copy(isSelectionMode = mode, isSelected = it.entity.target in selected)
         }
         feedViewModel.updateItems<HistoryNovelFeedItem> {
-            it.copy(isSelectionMode = mode, isSelected = it.entity.illustID in selected)
+            it.copy(isSelectionMode = mode, isSelected = it.entity.target in selected)
         }
     }
 
     // ── renderer 回调（HistoryFeed.kt 里的扩展 renderer 调用）────────────────────────
-    internal fun toggleHistorySelect(entity: IllustHistoryEntity) = selectionVm.toggle(entity.illustID)
+    internal fun toggleHistorySelect(entity: HistoryRecord) = selectionVm.toggle(entity.target)
 
     internal fun openHistoryUser(uid: Long) {
         startActivity(Intent(requireContext(), UActivity::class.java).apply {
@@ -215,14 +238,14 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
         if (all.isEmpty()) return
         val pageData = PageData(all)
         Container.get().addPageToMap(pageData)
-        val index = all.indexOfFirst { it.id == illust.id }.coerceAtLeast(0)
+        val index = all.indexOfFirst { it.id == illust.id && it.type == illust.type }.coerceAtLeast(0)
         startActivity(Intent(requireContext(), VActivity::class.java).apply {
             putExtra(Params.POSITION, index)
             putExtra(Params.PAGE_UUID, pageData.uuid)
         })
     }
 
-    internal fun confirmDeleteHistory(entity: IllustHistoryEntity) {
+    internal fun confirmDeleteHistory(entity: HistoryRecord) {
         val act = activity ?: return
         WitDialog.MessageDialogBuilder(act)
             .setTitle(R.string.string_143)
@@ -235,25 +258,25 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
             .show()
     }
 
-    private fun deleteHistory(entities: List<IllustHistoryEntity>, onComplete: (Int) -> Unit = {}) {
+    private fun deleteHistory(entities: List<HistoryRecord>, onComplete: (Int) -> Unit = {}) {
         if (entities.isEmpty()) { onComplete(0); return }
-        val ids = entities.map { it.illustID }.toSet()
+        val ids = entities.map { it.target }.toSet()
         viewLifecycleOwner.lifecycleScope.launch {
             // 删除本体不随 view 生死：点完删除立刻退出页面会取消本协程，把逐条删除拦腰斩断，
             // 剩余条目本地/远端都没删、下次进来「复活」。NonCancellable 保证这一批删完；
             // 之后的列表更新才归 view 管，view 没了协程在此结束即可。
-            withContext(NonCancellable) { deleteHistoryEntities(historyType, entities) }
+            withContext(NonCancellable) { history.delete(entities) }
             if (view == null) return@launch
             feedViewModel.removeItems { item ->
-                (item as? HistoryIllustFeedItem)?.entity?.illustID in ids ||
-                    (item as? HistoryNovelFeedItem)?.entity?.illustID in ids
+                (item as? HistoryIllustFeedItem)?.entity?.target in ids ||
+                    (item as? HistoryNovelFeedItem)?.entity?.target in ids
             }
             onComplete(ids.size)
         }
     }
 
     // ── 当前已加载数据快照 ──────────────────────────────────────────────────────
-    private fun loadedEntities(): List<IllustHistoryEntity> =
+    private fun loadedEntities(): List<HistoryRecord> =
         feedViewModel.uiState.value.items.mapNotNull { item ->
             when (item) {
                 is HistoryIllustFeedItem -> item.entity
@@ -263,7 +286,8 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
         }
 
     private fun loadedIllusts(): List<Illust> =
-        feedViewModel.uiState.value.items.filterIsInstance<HistoryIllustFeedItem>().map { it.illust }
+        feedViewModel.uiState.value.items.filterIsInstance<HistoryIllustFeedItem>()
+            .filterNot { it.isPlaceholder }.map { it.illust }
 
     /** host 一键清空/导入备份/同意云同步后调一下，让本 tab 重新拉数据源并回顶。 */
     fun reloadFromDao() {
@@ -275,13 +299,13 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
     override val selectedCount: LiveData<Int> get() = selectionVm.selectedCount
     override fun hasItems(): Boolean = loadedEntities().isNotEmpty()
     override fun isAllSelected(): Boolean {
-        val ids = loadedEntities().map { it.illustID }
+        val ids = loadedEntities().map { it.target }
         return ids.isNotEmpty() && selectionVm.selectedIds.value.orEmpty().containsAll(ids)
     }
     override fun enterSelectionMode() = selectionVm.setSelectionMode(true)
     override fun exitSelectionMode() = selectionVm.setSelectionMode(false)
     override fun toggleSelectAll() {
-        val ids = loadedEntities().map { it.illustID }
+        val ids = loadedEntities().map { it.target }
         if (ids.isNotEmpty() && selectionVm.selectedIds.value.orEmpty().containsAll(ids)) {
             selectionVm.clear()
         } else {
@@ -290,7 +314,7 @@ class FragmentHistoryList : FeedFragment(), SelectableHistoryTab {
     }
     override fun deleteSelected(onComplete: (Int) -> Unit) {
         val selected = selectionVm.selectedIds.value.orEmpty()
-        val targets = loadedEntities().filter { it.illustID in selected }
+        val targets = loadedEntities().filter { it.target in selected }
         deleteHistory(targets) { deleted ->
             selectionVm.setSelectionMode(false)
             onComplete(deleted)
