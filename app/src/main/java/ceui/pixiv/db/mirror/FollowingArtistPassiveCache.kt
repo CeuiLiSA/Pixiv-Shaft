@@ -102,7 +102,7 @@ class FollowingArtistPassiveCache @Inject constructor(
                     novelCount = profileBean?.total_novels ?: -1,
                     now = System.currentTimeMillis(),
                 )
-                profileDao.upsertProfile(updated)
+                upsertProfileIfChanged(existing, updated)
             }
         }
     }
@@ -125,7 +125,7 @@ class FollowingArtistPassiveCache @Inject constructor(
                     fallbackAccount = "",
                     now = System.currentTimeMillis(),
                 )
-                profileDao.upsertProfile(updated)
+                upsertProfileIfChanged(existing, updated)
             }
         }
     }
@@ -172,6 +172,15 @@ class FollowingArtistPassiveCache @Inject constructor(
         if (ownerUid <= 0L) return
         runCatching { synchronized(writeLock) { profileDao.purgeOwner(ownerUid) } }
             .onFailure { Timber.tag(TAG).w(it, "清理账号画师档案缓存失败") }
+    }
+
+    /** 内容字段未变化时跳过写入，减少进出画师主页触发的无意义 SQLite 写锁竞争。 */
+    private fun upsertProfileIfChanged(
+        existing: FollowingArtistProfileEntity?,
+        updated: FollowingArtistProfileEntity,
+    ) {
+        if (existing != null && updated.copy(updatedAt = existing.updatedAt) == existing) return
+        profileDao.upsertProfile(updated)
     }
 
     private fun isFollowedArtist(ownerUid: Long, artistId: Long, followedHint: Boolean?): Boolean {
