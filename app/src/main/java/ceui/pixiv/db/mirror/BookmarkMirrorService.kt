@@ -8,6 +8,7 @@ import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.services.ServicesProvider
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
@@ -157,8 +158,8 @@ class BookmarkMirrorService internal constructor(
     private val engineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     private val scope = CoroutineScope(
-        SupervisorJob() + engineDispatcher +
-            CoroutineExceptionHandler { _, t -> Timber.tag(TAG).e(t, "引擎协程崩溃(已吞)") }
+        SupervisorJob() + engineDispatcher + DbCallTracker.backgroundContextElement() +
+            CoroutineExceptionHandler { _, t -> Timber.tag(TAG).e(t, "引擎协程崩溃(已吞)") },
     )
 
     private val followingSnapshots by lazy {

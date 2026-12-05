@@ -13,6 +13,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.RecyMutedTagBinding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.models.TagsBean
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.view.LinearItemDecoration
@@ -67,7 +68,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                 // 删除 = 取消屏蔽：DB 写走 IO，回主线程把这一行摘掉（空了框架自然回落空态）。
                 cell.binding.deleteItem.setOnClickListener {
                     val item = cell.itemOrNull ?: return@setOnClickListener
-                    lifecycleScope.launch {
+                    lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                         withContext(Dispatchers.IO) { PixivOperate.unMuteTag(item.tag) }
                         feedViewModel.removeItems {
                             it is MutedTagFeedItem && it.feedKey == item.feedKey
@@ -90,7 +91,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             cell.binding.isEffective.isChecked = tag.isEffective
             cell.binding.isEffective.setOnCheckedChangeListener { _, isChecked ->
                 tag.isEffective = isChecked
-                lifecycleScope.launch(Dispatchers.IO) {
+                lifecycleScope.launch(Dispatchers.IO + DbCallTracker.pageContextElement(this)) {
                     PixivOperate.updateTag(tag)
                 }
             }
@@ -112,7 +113,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             name = tagName
             filter_mode = filterMode
         }
-        lifecycleScope.launch {
+        lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) { PixivOperate.muteTag(bean) }
             feedViewModel.mutateItems { listOf(MutedTagFeedItem(bean)) + it }
             scrollToTop()
@@ -140,7 +141,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                             WitDialogAction.ACTION_PROP_NEGATIVE,
                         ) { dialog, _ ->
                             dialog.dismiss()
-                            lifecycleScope.launch {
+                            lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                                 withContext(Dispatchers.IO) {
                                     AppDatabase.getAppDatabase(Shaft.getContext())
                                         .searchDao().deleteAllMutedTags()
