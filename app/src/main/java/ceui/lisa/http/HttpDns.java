@@ -8,13 +8,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.utils.Common;
 import okhttp3.Dns;
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
 
 public class HttpDns implements Dns {
 
@@ -40,7 +40,17 @@ public class HttpDns implements Dns {
             "210.140.139.131",
     };
 
-    private final Map<String, List<InetAddress>> resolvedHosts = new ConcurrentHashMap<>();
+    private static final class VersionedCache {
+        final long version;
+        final Map<String, List<InetAddress>> hosts = new ConcurrentHashMap<>();
+
+        VersionedCache(long version) {
+            this.version = version;
+        }
+    }
+
+    private final AtomicReference<VersionedCache> cacheRef = new AtomicReference<>(new VersionedCache(0L));
+    private final ExecutorService prewarmExecutor = Executors.newFixedThreadPool(2);
     private static volatile HttpDns sHttpDns = null;
     private List<InetAddress> fallbackApiAddresses;
     private List<InetAddress> fallbackImageAddresses;
@@ -61,9 +71,10 @@ public class HttpDns implements Dns {
             }
         }
         if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
+            VersionedCache cache = cacheRef.get();
             List<String> endpoints = activeDohEndpoints();
             for (String domain : DOMAINS) {
-                resolveViaDoH(domain, endpoints, 0);
+                prewarmViaDoH(domain, endpoints, cache);
             }
         }
     }
@@ -84,9 +95,10 @@ public class HttpDns implements Dns {
      * 供 Cronet 边缘节点探活补充候选地址。
      */
     public List<String> getCachedApiIpv4s() {
+        Map<String, List<InetAddress>> hosts = cacheRef.get().hosts;
         List<String> out = new ArrayList<>();
         for (String domain : DOMAINS) {
-            List<InetAddress> addrs = resolvedHosts.get(domain);
+            List<InetAddress> addrs = hosts.get(domain);
             if (addrs == null) continue;
             for (InetAddress addr : addrs) {
                 String hostAddress = addr != null ? addr.getHostAddress() : null;
@@ -105,11 +117,13 @@ public class HttpDns implements Dns {
         if (instance == null) {
             return;
         }
-        instance.resolvedHosts.clear();
+        VersionedCache nextCache = instance.cacheRef.updateAndGet(
+                prev -> new VersionedCache(prev.version + 1L)
+        );
         if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
             List<String> endpoints = activeDohEndpoints();
             for (String domain : DOMAINS) {
-                instance.resolveViaDoH(domain, endpoints, 0);
+                instance.prewarmViaDoH(domain, endpoints, nextCache);
             }
         }
     }
@@ -118,46 +132,39 @@ public class HttpDns implements Dns {
         return Shaft.sSettings != null && Shaft.sSettings.isUseSecureDns();
     }
 
-    private void resolveViaDoH(String hostname, List<String> endpoints, int endpointIndex) {
-        if (endpointIndex >= endpoints.size()) {
-            Common.showLog("HttpDns all DoH failed for " + hostname + ", will use fallback IPs");
-            return;
-        }
-        try {
-            DohService.queryEndpoint(endpoints.get(endpointIndex), hostname, "A").enqueue(new Callback<CloudFlareDNSResponse>() {
-                @Override
-                public void onResponse(Call<CloudFlareDNSResponse> call, Response<CloudFlareDNSResponse> response) {
-                    CloudFlareDNSResponse body = response.body();
-                    if (body != null && !Common.isEmpty(body.getAnswer())) {
+    private void prewarmViaDoH(String hostname, List<String> endpoints, VersionedCache targetCache) {
+        prewarmExecutor.execute(() -> {
+            for (String endpoint : endpoints) {
+                if (cacheRef.get() != targetCache) {
+                    return;
+                }
+                try {
+                    List<String> ips = DohService.queryARecordsBlocking(endpoint, hostname);
+                    if (cacheRef.get() != targetCache) {
+                        return;
+                    }
+                    if (!ips.isEmpty()) {
                         List<InetAddress> addresses = new ArrayList<>();
-                        for (CloudFlareDNSResponse.DNSAnswer answer : body.getAnswer()) {
-                            try {
-                                if (answer.getType() == 1) {
-                                    addresses.add(InetAddress.getByName(answer.getData()));
-                                }
-                            } catch (Exception ignored) {
+                        for (String ip : ips) {
+                            InetAddress addr = CloudflareIpv4Ranges.toInetAddress(hostname, ip);
+                            if (addr != null) {
+                                addresses.add(addr);
                             }
                         }
                         if (!addresses.isEmpty()) {
-                            resolvedHosts.put(hostname, addresses);
+                            // 写入只绑定于启动时捕获的 targetCache；即使 invalidate() 并发切换了 cacheRef，
+                            // 旧查询也只会写入已摘除的旧实例，不可能污染新缓存。
+                            targetCache.hosts.put(hostname, addresses);
                             Common.showLog("HttpDns resolved " + hostname + " -> " + addresses);
-                        } else {
-                            resolveViaDoH(hostname, endpoints, endpointIndex + 1);
+                            return;
                         }
-                    } else {
-                        resolveViaDoH(hostname, endpoints, endpointIndex + 1);
                     }
+                } catch (Exception e) {
+                    Common.showLog("HttpDns DoH failed for " + hostname + " via " + endpoint + ": " + e.getMessage());
                 }
-
-                @Override
-                public void onFailure(Call<CloudFlareDNSResponse> call, Throwable t) {
-                    Common.showLog("HttpDns DoH failed for " + hostname + ": " + t.getMessage());
-                    resolveViaDoH(hostname, endpoints, endpointIndex + 1);
-                }
-            });
-        } catch (Exception e) {
-            resolveViaDoH(hostname, endpoints, endpointIndex + 1);
-        }
+            }
+            Common.showLog("HttpDns all DoH failed for " + hostname + ", will use fallback IPs");
+        });
     }
 
     /**
@@ -199,7 +206,8 @@ public class HttpDns implements Dns {
         }
         if (isSecureDnsEnabled()) {
             // DoH 开：优先用 DoH 缓存的解析结果；未预热的域名（如用户 CF 优选域名）实时走 DoH 并缓存
-            List<InetAddress> cached = resolvedHosts.get(hostname);
+            VersionedCache currentCache = cacheRef.get();
+            List<InetAddress> cached = currentCache.hosts.get(hostname);
             if (cached != null && !cached.isEmpty()) {
                 long elapsed = (System.nanoTime() - start) / 1_000_000;
                 Common.showLog("HttpDns lookup " + hostname + " → DoH cached " + cached + " [" + elapsed + "ms]");
@@ -207,7 +215,7 @@ public class HttpDns implements Dns {
             }
             try {
                 List<InetAddress> live = queryDoHBlocking(hostname);
-                resolvedHosts.put(hostname, live);
+                currentCache.hosts.put(hostname, live);
                 long elapsed = (System.nanoTime() - start) / 1_000_000;
                 Common.showLog("HttpDns lookup " + hostname + " → DoH live " + live + " [" + elapsed + "ms]");
                 return live;

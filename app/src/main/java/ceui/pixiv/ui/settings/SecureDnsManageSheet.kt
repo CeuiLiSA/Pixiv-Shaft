@@ -9,7 +9,9 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CheckBox
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -41,6 +43,7 @@ import ceui.pixiv.witstudio.theme.hairlinePx
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -100,14 +103,17 @@ object SecureDnsManageSheet {
 
         fun startTestForItem(item: DohEndpointItem) {
             runningJobs.remove(item.id)?.cancel()
+            val testedUrl = item.url
             testStates[item.id] = ItemTestState.Running
             renderList()
-            val job = scope.launch {
+            var jobRef: Job? = null
+            val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val result = withContext(Dispatchers.IO) {
-                        DohService.probeEndpointBlocking(item.url)
+                        DohService.probeEndpointBlocking(testedUrl)
                     }
-                    if (!sheetAlive) return@launch
+                    val stillMatchesUrl = draft.any { it.id == item.id && it.url == testedUrl }
+                    if (!sheetAlive || !stillMatchesUrl) return@launch
                     testStates[item.id] = when (result) {
                         is DohProbeResult.Success -> ItemTestState.Success(result.latencyMs, result.ips)
                         is DohProbeResult.Failure -> ItemTestState.Failure(result.latencyMs, result.message)
@@ -116,10 +122,14 @@ object SecureDnsManageSheet {
                 } catch (_: CancellationException) {
                     // 弹窗关闭或被新测试替换时静默取消
                 } finally {
-                    runningJobs.remove(item.id)
+                    if (runningJobs[item.id] === jobRef) {
+                        runningJobs.remove(item.id)
+                    }
                 }
             }
+            jobRef = job
             runningJobs[item.id] = job
+            job.start()
         }
 
         fun testAllParallel() {
@@ -383,20 +393,29 @@ object SecureDnsManageSheet {
             label: String,
             enabled: Boolean = true,
             textColor: Int = textSecondary,
+            contentDesc: String? = null,
             onClick: () -> Unit,
-        ): TextView {
-            return TextView(context).apply {
+        ): View {
+            val touchSize = context.dp(48)
+            val pill = TextView(context).apply {
                 text = label
                 textSize = 12f
-                isEnabled = enabled
+                gravity = Gravity.CENTER
                 alpha = if (enabled) 1f else 0.35f
                 setTextColor(textColor)
-                setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+                setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
                 background = GradientDrawable().apply {
                     cornerRadius = context.dpF(8f)
                     setColor(Color.TRANSPARENT)
                     setStroke(context.hairlinePx(), palette.cardHairline)
                 }
+            }
+            return FrameLayout(context).apply {
+                minimumWidth = touchSize
+                minimumHeight = touchSize
+                isEnabled = enabled
+                contentDescription = contentDesc ?: label
+                addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 if (enabled) {
                     setOnClickListener { onClick() }
                 }
@@ -517,34 +536,32 @@ object SecureDnsManageSheet {
                 topRow.addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
                 card.addView(topRow, LinearLayout.LayoutParams(-1, -2))
 
-                // 底部操作行：上移 / 下移 / 单项测试 / （仅自定义）删除
-                val actionsRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                    setPadding(0, context.dp(8), 0, 0)
+                // 底部操作行：支持窄屏/大字体自动换行，所有按钮保持 48dp 最小触控区
+                val actionsRow = WrapActionLayout(context, hGap = context.dp(4), vGap = context.dp(2)).apply {
+                    setPadding(0, context.dp(4), 0, 0)
                 }
 
-                val upBtn = buildActionChip("↑", enabled = index > 0) {
+                val upBtn = buildActionChip(
+                    label = "↑",
+                    enabled = index > 0,
+                    contentDesc = context.getString(R.string.secure_dns_move_up),
+                ) {
                     val moved = draft.removeAt(index)
                     draft.add(index - 1, moved)
                     renderList()
-                }.apply {
-                    contentDescription = context.getString(R.string.secure_dns_move_up)
                 }
-                actionsRow.addView(upBtn, LinearLayout.LayoutParams(-2, -2).apply {
-                    marginEnd = context.dp(6)
-                })
+                actionsRow.addView(upBtn)
 
-                val downBtn = buildActionChip("↓", enabled = index < draft.lastIndex) {
+                val downBtn = buildActionChip(
+                    label = "↓",
+                    enabled = index < draft.lastIndex,
+                    contentDesc = context.getString(R.string.secure_dns_move_down),
+                ) {
                     val moved = draft.removeAt(index)
                     draft.add(index + 1, moved)
                     renderList()
-                }.apply {
-                    contentDescription = context.getString(R.string.secure_dns_move_down)
                 }
-                actionsRow.addView(downBtn, LinearLayout.LayoutParams(-2, -2).apply {
-                    marginEnd = context.dp(6)
-                })
+                actionsRow.addView(downBtn)
 
                 val isTesting = state == ItemTestState.Running
                 val testBtn = buildActionChip(
@@ -554,9 +571,7 @@ object SecureDnsManageSheet {
                 ) {
                     startTestForItem(item)
                 }
-                actionsRow.addView(testBtn, LinearLayout.LayoutParams(-2, -2).apply {
-                    if (!item.builtIn) marginEnd = context.dp(6)
-                })
+                actionsRow.addView(testBtn)
 
                 if (!item.builtIn) {
                     val editBtn = buildActionChip(
@@ -566,9 +581,7 @@ object SecureDnsManageSheet {
                     ) {
                         promptEndpointDialog(editingIndex = index)
                     }
-                    actionsRow.addView(editBtn, LinearLayout.LayoutParams(-2, -2).apply {
-                        marginEnd = context.dp(6)
-                    })
+                    actionsRow.addView(editBtn)
 
                     val deleteBtn = buildActionChip(
                         label = context.getString(R.string.secure_dns_delete),
@@ -580,7 +593,7 @@ object SecureDnsManageSheet {
                         draft.removeAt(index)
                         renderList()
                     }
-                    actionsRow.addView(deleteBtn, LinearLayout.LayoutParams(-2, -2))
+                    actionsRow.addView(deleteBtn)
                 }
 
                 card.addView(actionsRow, LinearLayout.LayoutParams(-1, -2))
@@ -667,5 +680,70 @@ object SecureDnsManageSheet {
             ?: Locale.getDefault()
         if (locale.language != "zh") return false
         return locale.script != "Hant" && locale.country !in setOf("TW", "HK", "MO")
+    }
+
+    /** 窄屏或大字体下允许操作按钮自动换行的流式布局。 */
+    private class WrapActionLayout(
+        context: Context,
+        private val hGap: Int,
+        private val vGap: Int,
+    ) : ViewGroup(context) {
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            val unlimited = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            var rowWidth = 0
+            var rowHeight = 0
+            var totalHeight = paddingTop + paddingBottom
+            var usedMaxWidth = 0
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                child.measure(unlimited, unlimited)
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+                val needed = if (rowWidth == 0) cw else rowWidth + hGap + cw
+                if (maxWidth > 0 && rowWidth > 0 && needed > maxWidth) {
+                    totalHeight += rowHeight + vGap
+                    usedMaxWidth = maxOf(usedMaxWidth, rowWidth)
+                    rowWidth = cw
+                    rowHeight = ch
+                } else {
+                    rowWidth = needed
+                    rowHeight = maxOf(rowHeight, ch)
+                }
+            }
+            if (rowHeight > 0) {
+                totalHeight += rowHeight
+                usedMaxWidth = maxOf(usedMaxWidth, rowWidth)
+            }
+            setMeasuredDimension(
+                resolveSize(usedMaxWidth + paddingLeft + paddingRight, widthMeasureSpec),
+                resolveSize(totalHeight, heightMeasureSpec),
+            )
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val maxWidth = (r - l) - paddingLeft - paddingRight
+            var x = paddingLeft
+            var y = paddingTop
+            var rowHeight = 0
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+                if (x > paddingLeft && x - paddingLeft + cw > maxWidth) {
+                    x = paddingLeft
+                    y += rowHeight + vGap
+                    rowHeight = 0
+                }
+                child.layout(x, y, x + cw, y + ch)
+                x += cw + hGap
+                rowHeight = maxOf(rowHeight, ch)
+            }
+        }
     }
 }

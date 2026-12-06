@@ -2,6 +2,7 @@ package ceui.lisa.http
 
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
+import com.google.gson.annotations.SerializedName
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 import java.util.UUID
@@ -11,10 +12,15 @@ import java.util.UUID
  * 持久化到 [Settings.dohEndpoints]，通过 Gson 序列化。
  */
 data class DohEndpointItem(
+    @SerializedName("id")
     val id: String = "",
+    @SerializedName("name")
     val name: String = "",
+    @SerializedName("url")
     val url: String = "",
+    @SerializedName("enabled")
     val enabled: Boolean = true,
+    @SerializedName("builtIn")
     val builtIn: Boolean = false,
 )
 

@@ -1,6 +1,8 @@
 package ceui.lisa.http
 
 import android.os.SystemClock
+import com.google.gson.JsonParseException
+import com.google.gson.stream.MalformedJsonException
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.ResponseBody
@@ -11,7 +13,6 @@ import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.Query
 import retrofit2.http.Url
-import java.net.InetAddress
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -57,8 +58,10 @@ interface DohService {
         private val dohClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .protocols(Collections.singletonList(Protocol.HTTP_1_1))
+                .followSslRedirects(false)
                 .connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(3, TimeUnit.SECONDS)
+                .callTimeout(3500, TimeUnit.MILLISECONDS)
                 .build()
         }
 
@@ -101,23 +104,50 @@ interface DohService {
             return dynamicService.queryDnsMessage(endpointUrl.trim(), dnsParam)
         }
 
+        private val PROTOCOL_FALLBACK_HTTP_CODES = setOf(400, 404, 405, 406, 415, 422, 501)
+        private const val ENDPOINT_BUDGET_MS = 3500L
+
         /**
-         * 优先尝试 `application/dns-json`，若服务端不支持或返回异常则回退到
-         * RFC 8484 `application/dns-message`（GET ?dns=）。
+         * 优先尝试 `application/dns-json`，仅在服务端已连通但格式/协议不兼容时回退到
+         * RFC 8484 `application/dns-message`（GET ?dns=）；网络/连接超时不重复拨号。
          */
         @JvmStatic
         fun queryARecordsBlocking(endpointUrl: String, hostname: String): List<String> {
-            val jsonIps = runCatching {
+            val deadline = SystemClock.elapsedRealtime() + ENDPOINT_BUDGET_MS
+            var shouldFallbackToWire = false
+            var jsonError: Throwable? = null
+
+            try {
                 val response = queryEndpoint(endpointUrl, hostname, "A").execute()
                 if (response.isSuccessful) {
-                    extractIpv4s(response.body())
+                    val ips = extractIpv4s(response.body())
+                    if (ips.isNotEmpty()) return ips
+                    shouldFallbackToWire = true
+                } else if (response.code() in PROTOCOL_FALLBACK_HTTP_CODES) {
+                    shouldFallbackToWire = true
                 } else {
-                    emptyList()
+                    throw IllegalStateException("HTTP ${response.code()}")
                 }
-            }.getOrDefault(emptyList())
-            if (jsonIps.isNotEmpty()) return jsonIps
+            } catch (e: JsonParseException) {
+                shouldFallbackToWire = true
+                jsonError = e
+            } catch (e: MalformedJsonException) {
+                shouldFallbackToWire = true
+                jsonError = e
+            } catch (e: java.io.EOFException) {
+                shouldFallbackToWire = true
+                jsonError = e
+            }
 
-            val wireResponse = queryEndpointWire(endpointUrl, hostname).execute()
+            val remainingMs = deadline - SystemClock.elapsedRealtime()
+            if (!shouldFallbackToWire || remainingMs < 300L) {
+                if (jsonError != null) throw jsonError
+                return emptyList()
+            }
+
+            val wireCall = queryEndpointWire(endpointUrl, hostname)
+            wireCall.timeout().timeout(remainingMs, TimeUnit.MILLISECONDS)
+            val wireResponse = wireCall.execute()
             if (!wireResponse.isSuccessful) {
                 throw IllegalStateException("HTTP ${wireResponse.code()}")
             }
@@ -151,9 +181,9 @@ interface DohService {
             val answers = body?.Answer.orEmpty()
             return answers
                 .asSequence()
-                .filter { it.type == 1 && !it.data.isNullOrBlank() }
+                .filter { it.type == 1 }
                 .mapNotNull { answer ->
-                    runCatching { InetAddress.getByName(answer.data).hostAddress }.getOrNull()
+                    answer.data?.trim()?.takeIf { CloudflareIpv4Ranges.isIpv4Literal(it) }
                 }
                 .distinct()
                 .toList()
