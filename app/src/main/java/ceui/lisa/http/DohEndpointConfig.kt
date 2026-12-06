@@ -3,9 +3,9 @@ package ceui.lisa.http
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import com.google.gson.annotations.SerializedName
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 单个安全 DNS（DoH）端点配置。
@@ -63,7 +63,6 @@ object DohEndpointConfig {
 
     private val BUILTIN_BY_ID: Map<String, DohEndpointItem> = DEFAULT_ENDPOINTS.associateBy { it.id }
 
-
     /**
      * 规范化端点列表：
      * - 保留用户已保存的顺序与启用状态；
@@ -119,27 +118,19 @@ object DohEndpointConfig {
 
     @JvmStatic
     @JvmOverloads
-    fun getEffectiveList(settings: Settings? = Shaft.sSettings): List<DohEndpointItem> {
-        return normalize(settings?.dohEndpoints)
-    }
+    fun getEffectiveList(settings: Settings? = Shaft.sSettings): List<DohEndpointItem> = normalize(settings?.dohEndpoints)
 
     @JvmStatic
     @JvmOverloads
-    fun getActiveUrls(settings: Settings? = Shaft.sSettings): List<String> {
-        return getActiveUrlsFrom(settings?.dohEndpoints)
-    }
+    fun getActiveUrls(settings: Settings? = Shaft.sSettings): List<String> = getActiveUrlsFrom(settings?.dohEndpoints)
 
     @JvmStatic
-    fun getActiveUrlsFrom(saved: List<DohEndpointItem>?): List<String> {
-        return normalize(saved)
-            .filter { it.enabled && it.url.isNotBlank() }
-            .map { it.url }
-    }
+    fun getActiveUrlsFrom(saved: List<DohEndpointItem>?): List<String> = normalize(saved)
+        .filter { it.enabled && it.url.isNotBlank() }
+        .map { it.url }
 
     @JvmStatic
-    fun deriveDisplayName(url: String): String {
-        return url.toHttpUrlOrNull()?.host ?: url
-    }
+    fun deriveDisplayName(url: String): String = url.toHttpUrlOrNull()?.host ?: url
 
     @JvmStatic
     @JvmOverloads
@@ -174,25 +165,19 @@ object DohEndpointConfig {
     }
 
     @JvmStatic
-    fun createCustomItem(normalizedUrl: String, displayName: String = deriveDisplayName(normalizedUrl)): DohEndpointItem {
-        return DohEndpointItem(
-            id = UUID.randomUUID().toString(),
-            name = displayName,
-            url = normalizedUrl,
-            enabled = true,
-            builtIn = false,
-        )
-    }
+    fun createCustomItem(normalizedUrl: String, displayName: String = deriveDisplayName(normalizedUrl)): DohEndpointItem = DohEndpointItem(
+        id = UUID.randomUUID().toString(),
+        name = displayName,
+        url = normalizedUrl,
+        enabled = true,
+        builtIn = false,
+    )
 
     @JvmStatic
-    fun isDomesticDnsUrl(url: String): Boolean {
-        return DomesticDnsCatalog.isDomesticUrl(url)
-    }
+    fun isDomesticDnsUrl(url: String): Boolean = DomesticDnsCatalog.isDomesticUrl(url)
 
     @JvmStatic
-    fun findDomesticEnabledItems(items: List<DohEndpointItem>): List<DohEndpointItem> {
-        return items.filter { it.enabled && isDomesticDnsUrl(it.url) }
-    }
+    fun findDomesticEnabledItems(items: List<DohEndpointItem>): List<DohEndpointItem> = items.filter { it.enabled && isDomesticDnsUrl(it.url) }
 
     private val IPV4_REGEX = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
     private val DOMAIN_LABEL_REGEX = Regex("""^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$""", RegexOption.IGNORE_CASE)

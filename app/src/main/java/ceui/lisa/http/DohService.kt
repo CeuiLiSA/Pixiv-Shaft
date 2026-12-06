@@ -3,6 +3,9 @@ package ceui.lisa.http
 import android.os.SystemClock
 import com.google.gson.JsonParseException
 import com.google.gson.stream.MalformedJsonException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.ResponseBody
@@ -13,9 +16,6 @@ import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.Query
 import retrofit2.http.Url
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 sealed class DohProbeResult {
     data class Success(val latencyMs: Long, val ips: List<String>) : DohProbeResult()
@@ -48,7 +48,7 @@ interface DohService {
 
     companion object {
 
-        //DOH:DNS over HTTPS
+        // DOH:DNS over HTTPS
         val CLOUDFLARE_DOH_POINT: String = "https://1.0.0.1/dns-query"
         val DNSSB_DOH_POINT: String = "https://185.222.222.222/dns-query"
         val ALIDNS_DOH_POINT: String = "https://223.5.5.5/dns-query"
@@ -74,15 +74,13 @@ interface DohService {
                 .create(DohService::class.java)
         }
 
-        operator fun invoke(point: String): DohService {
-            return serviceCache.getOrPut(point) {
-                Retrofit.Builder()
-                    .baseUrl(point)
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .client(dohClient)
-                    .build()
-                    .create(DohService::class.java)
-            }
+        operator fun invoke(point: String): DohService = serviceCache.getOrPut(point) {
+            Retrofit.Builder()
+                .baseUrl(point)
+                .addConverterFactory(GsonConverterFactory.create())
+                .client(dohClient)
+                .build()
+                .create(DohService::class.java)
         }
 
         @JvmStatic
@@ -91,9 +89,7 @@ interface DohService {
             endpointUrl: String,
             name: String?,
             type: String = "A",
-        ): Call<CloudFlareDNSResponse> {
-            return dynamicService.queryUrl(endpointUrl.trim(), name, type)
-        }
+        ): Call<CloudFlareDNSResponse> = dynamicService.queryUrl(endpointUrl.trim(), name, type)
 
         @JvmStatic
         fun queryEndpointWire(

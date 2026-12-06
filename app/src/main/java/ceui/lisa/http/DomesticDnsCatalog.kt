@@ -1,7 +1,7 @@
 package ceui.lisa.http
 
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 全局唯一的国内 DNS 特征清单与判定真源。

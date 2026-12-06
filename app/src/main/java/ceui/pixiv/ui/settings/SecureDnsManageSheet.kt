@@ -21,10 +21,10 @@ import androidx.core.os.ConfigurationCompat
 import androidx.core.widget.NestedScrollView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
-import ceui.lisa.http.DohService
 import ceui.lisa.http.DohEndpointConfig
 import ceui.lisa.http.DohEndpointItem
 import ceui.lisa.http.DohProbeResult
+import ceui.lisa.http.DohService
 import ceui.lisa.http.DohUrlValidationError
 import ceui.lisa.http.DohUrlValidationResult
 import ceui.lisa.http.HttpDns
@@ -40,6 +40,7 @@ import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +51,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /**
  * 安全 DNS（DoH）管理 BottomSheet：
@@ -167,19 +167,17 @@ object SecureDnsManageSheet {
                         setPadding(context.dp(20), 0, context.dp(20), context.dp(10))
                     }
 
-                    fun buildQuickChip(label: String, onClick: () -> Unit): TextView {
-                        return TextView(context).apply {
-                            text = label
-                            textSize = 12f
-                            setTypeface(null, Typeface.BOLD)
-                            setTextColor(palette.textAccent)
-                            setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
-                            background = GradientDrawable().apply {
-                                cornerRadius = context.dpF(8f)
-                                setColor(palette.alpha20)
-                            }
-                            setOnClickListener { onClick() }
+                    fun buildQuickChip(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
+                        text = label
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(palette.textAccent)
+                        setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+                        background = GradientDrawable().apply {
+                            cornerRadius = context.dpF(8f)
+                            setColor(palette.alpha20)
                         }
+                        setOnClickListener { onClick() }
                     }
 
                     val httpsChip = buildQuickChip("https://") {
@@ -200,9 +198,12 @@ object SecureDnsManageSheet {
                             }
                         }
                     }
-                    quickRow.addView(httpsChip, LinearLayout.LayoutParams(-2, -2).apply {
-                        marginEnd = context.dp(8)
-                    })
+                    quickRow.addView(
+                        httpsChip,
+                        LinearLayout.LayoutParams(-2, -2).apply {
+                            marginEnd = context.dp(8)
+                        }
+                    )
 
                     fun insertPathSegment(segment: String) {
                         val et = editText
@@ -219,9 +220,12 @@ object SecureDnsManageSheet {
 
                     listOf("dns-query", "resolve", "query").forEachIndexed { idx, segment ->
                         val chip = buildQuickChip(segment) { insertPathSegment(segment) }
-                        quickRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply {
-                            if (idx < 2) marginEnd = context.dp(8)
-                        })
+                        quickRow.addView(
+                            chip,
+                            LinearLayout.LayoutParams(-2, -2).apply {
+                                if (idx < 2) marginEnd = context.dp(8)
+                            }
+                        )
                     }
 
                     val quickScroll = HorizontalScrollView(context).apply {
@@ -329,19 +333,17 @@ object SecureDnsManageSheet {
         }
         header.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
 
-        fun buildHeaderPill(label: String, fillColor: Int, textColor: Int, onClick: () -> Unit): TextView {
-            return TextView(context).apply {
-                text = label
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(textColor)
-                setPadding(context.dp(12), context.dp(7), context.dp(12), context.dp(7))
-                background = GradientDrawable().apply {
-                    cornerRadius = context.dpF(18f)
-                    setColor(fillColor)
-                }
-                setOnClickListener { onClick() }
+        fun buildHeaderPill(label: String, fillColor: Int, textColor: Int, onClick: () -> Unit): TextView = TextView(context).apply {
+            text = label
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(textColor)
+            setPadding(context.dp(12), context.dp(7), context.dp(12), context.dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = context.dpF(18f)
+                setColor(fillColor)
             }
+            setOnClickListener { onClick() }
         }
 
         val testAllBtn = buildHeaderPill(
@@ -350,9 +352,12 @@ object SecureDnsManageSheet {
             textColor = palette.textAccent,
             onClick = { testAllParallel() },
         )
-        header.addView(testAllBtn, LinearLayout.LayoutParams(-2, -2).apply {
-            marginEnd = context.dp(8)
-        })
+        header.addView(
+            testAllBtn,
+            LinearLayout.LayoutParams(-2, -2).apply {
+                marginEnd = context.dp(8)
+            }
+        )
 
         val addBtn = buildHeaderPill(
             label = "+ ${context.getString(R.string.secure_dns_add)}",
@@ -376,9 +381,12 @@ object SecureDnsManageSheet {
                     setStroke(context.hairlinePx(), ColorUtils.setAlphaComponent(dangerColor, 90))
                 }
             }
-            root.addView(warningView, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = context.dp(10)
-            })
+            root.addView(
+                warningView,
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = context.dp(10)
+                }
+            )
         }
 
         // ── 列表滚动区域 ─────────────────────────────────────────────────
@@ -448,9 +456,12 @@ object SecureDnsManageSheet {
                         draft[index] = item.copy(enabled = checked)
                     }
                 }
-                topRow.addView(checkBox, LinearLayout.LayoutParams(-2, -2).apply {
-                    marginEnd = context.dp(6)
-                })
+                topRow.addView(
+                    checkBox,
+                    LinearLayout.LayoutParams(-2, -2).apply {
+                        marginEnd = context.dp(6)
+                    }
+                )
 
                 val infoCol = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -482,9 +493,12 @@ object SecureDnsManageSheet {
                         setColor(if (item.builtIn) palette.alpha20 else ColorUtils.setAlphaComponent(textSecondary, 24))
                     }
                 }
-                nameRow.addView(badgeTv, LinearLayout.LayoutParams(-2, -2).apply {
-                    marginStart = context.dp(6)
-                })
+                nameRow.addView(
+                    badgeTv,
+                    LinearLayout.LayoutParams(-2, -2).apply {
+                        marginStart = context.dp(6)
+                    }
+                )
                 infoCol.addView(nameRow, LinearLayout.LayoutParams(-1, -2))
 
                 val urlTv = TextView(context).apply {
@@ -494,9 +508,12 @@ object SecureDnsManageSheet {
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.MIDDLE
                 }
-                infoCol.addView(urlTv, LinearLayout.LayoutParams(-1, -2).apply {
-                    topMargin = context.dp(2)
-                })
+                infoCol.addView(
+                    urlTv,
+                    LinearLayout.LayoutParams(-1, -2).apply {
+                        topMargin = context.dp(2)
+                    }
+                )
 
                 val state = testStates[item.id] ?: ItemTestState.Idle
                 if (state != ItemTestState.Idle) {
@@ -528,9 +545,12 @@ object SecureDnsManageSheet {
                             }
                         }
                     }
-                    infoCol.addView(statusTv, LinearLayout.LayoutParams(-1, -2).apply {
-                        topMargin = context.dp(3)
-                    })
+                    infoCol.addView(
+                        statusTv,
+                        LinearLayout.LayoutParams(-1, -2).apply {
+                            topMargin = context.dp(3)
+                        }
+                    )
                 }
 
                 topRow.addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
@@ -598,9 +618,12 @@ object SecureDnsManageSheet {
 
                 card.addView(actionsRow, LinearLayout.LayoutParams(-1, -2))
 
-                listContainer.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
-                    bottomMargin = context.dp(8)
-                })
+                listContainer.addView(
+                    card,
+                    LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = context.dp(8)
+                    }
+                )
             }
         }
 
@@ -625,9 +648,12 @@ object SecureDnsManageSheet {
             }
             setOnClickListener { sheet.dismiss() }
         }
-        footer.addView(cancelBtn, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            marginEnd = context.dp(10)
-        })
+        footer.addView(
+            cancelBtn,
+            LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = context.dp(10)
+            }
+        )
 
         val saveBtn = TextView(context).apply {
             text = context.getString(R.string.secure_dns_save)

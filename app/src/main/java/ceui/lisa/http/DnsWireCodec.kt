@@ -47,9 +47,7 @@ object DnsWireCodec {
     }
 
     @JvmStatic
-    fun encodeAQueryBase64Url(hostname: String): String {
-        return base64UrlNoPad(encodeAQuery(hostname))
-    }
+    fun encodeAQueryBase64Url(hostname: String): String = base64UrlNoPad(encodeAQuery(hostname))
 
     @JvmStatic
     fun decodeARecords(packet: ByteArray): List<String> {
@@ -89,9 +87,7 @@ object DnsWireCodec {
         return ips
     }
 
-    private fun readUInt16(data: ByteArray, offset: Int): Int {
-        return ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
-    }
+    private fun readUInt16(data: ByteArray, offset: Int): Int = ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
 
     private fun skipName(data: ByteArray, startOffset: Int): Int {
         var offset = startOffset
