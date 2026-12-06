@@ -555,6 +555,7 @@ data class AppConfigResponse(
     val historyV2Enabled: Boolean? = null,
     val historyDeviceEnrollmentEnabled: Boolean? = null,
     val historyFirstDeviceEnrollmentEnabled: Boolean? = null,
+    val historyLegacyUpgradeEnabled: Boolean? = null,
     val historyRecoveryEnabled: Boolean? = null,
     val historyRecoveryEmailEnabled: Boolean? = null,
     val serverTime: Long? = null,

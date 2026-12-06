@@ -13,7 +13,7 @@ class RefreshCoordinator(
     @Volatile
     private var completedAttempts: Long = 0L
 
-    fun refresh(staleAccessToken: String): String? {
+    fun refresh(staleAccessToken: String, performAttempt: () -> String? = performRefresh): String? {
         val fast = currentAccessToken()
         if (fast == null) {
             AuthLog.warning("401 recovery stopped: no current session")
@@ -37,7 +37,7 @@ class RefreshCoordinator(
             }
             AuthLog.debug("single-flight refresh started")
             return try {
-                performRefresh().also {
+                performAttempt().also {
                     if (it == null) {
                         AuthLog.warning("single-flight refresh finished without a token")
                     } else {

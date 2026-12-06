@@ -50,6 +50,12 @@ internal interface HistoryV2Api {
         @Body request: HistoryDeviceClaim,
     ): Response<HistoryV2Token>
 
+    @POST("v2/history/auth/legacy-upgrade/claim")
+    suspend fun claimLegacyUpgrade(
+        @Tag account: SessionProvider,
+        @Body request: HistoryDeviceClaim,
+    ): Response<HistoryV2Token>
+
     @POST("v2/history/auth/resume/claim")
     suspend fun resumeDevice(
         @Tag account: SessionProvider,
@@ -271,6 +277,8 @@ class HistoryV2Origin internal constructor(
     internal val ordinaryAccount: (Long) -> AccountSessionProvider = AuthSessionManager::forAccount,
     internal val deviceEnrollment: suspend (Long) -> HistoryDeviceCapabilities = { HistoryDeviceCapabilities() },
     internal val firstDeviceEnrollment: suspend (Long) -> Boolean = { false },
+    internal val legacyUpgradeEnabled: suspend (Long) -> Boolean = { false },
+    internal val refreshForLegacyUpgrade: (Long, String) -> Boolean = { _, _ -> false },
 ) {
     @Inject constructor() : this(
         { Client.historyV2 },
@@ -288,6 +296,10 @@ class HistoryV2Origin internal constructor(
             val config = Client.pixshaft.appConfig(uid, BuildConfig.FLAVOR)
             config.historyV2Enabled == true && config.historyFirstDeviceEnrollmentEnabled == true
         },
+        legacyUpgradeEnabled = { uid ->
+            Client.pixshaft.appConfig(uid, BuildConfig.FLAVOR).historyLegacyUpgradeEnabled == true
+        },
+        refreshForLegacyUpgrade = AuthSessionManager::refreshForLegacyHistoryUpgrade,
     )
 }
 

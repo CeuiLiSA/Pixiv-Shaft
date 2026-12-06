@@ -143,7 +143,9 @@ class HistorySync @Inject constructor(
 
                     val access = deviceAccess.get()
                     fun mayRequest(): Boolean = current(viewer) && !hasCredentials(viewer)
-                    if (access.resumeDevice(viewer, ::mayRequest)) return@withLock HistoryEnablePermission.Granted
+                    if (access.resumeDevice(viewer, ::mayRequest) || access.upgradeLegacyDevice(viewer, ::mayRequest)) {
+                        return@withLock HistoryEnablePermission.Granted
+                    }
                     if (access.firstDeviceEnrollmentEnabled(viewer, ::mayRequest)) {
                         try {
                             val claim = access.prepareFirstDevice(viewer, ::mayRequest)
@@ -463,6 +465,7 @@ class HistorySync @Inject constructor(
 
     private class FirstDeviceAttempt {
         var claim: HistoryDeviceClaim? = null
+        var legacyChecked = false
         var denied = false
         var nextAttemptAt = 0L
         var retryDelay = FIRST_DEVICE_RETRY_MS
@@ -481,6 +484,13 @@ class HistorySync @Inject constructor(
 
         try {
             val access = deviceAccess.get()
+            if (!attempt.legacyChecked) {
+                if (access.upgradeLegacyDevice(viewer, ::mayRequest)) {
+                    if (current(viewer) && history.syncRequested()) _changed.tryEmit(viewer)
+                    return
+                }
+                attempt.legacyChecked = true
+            }
             val claim = attempt.claim ?: run {
                 if (attempt.denied || !access.firstDeviceEnrollmentEnabled(viewer, ::mayRequest)) {
                     if (!mayRequest()) return

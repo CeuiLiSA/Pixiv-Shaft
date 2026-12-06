@@ -165,6 +165,29 @@ class HistoryDeviceAccess @Inject constructor(
         true
     }
 
+    internal suspend fun upgradeLegacyDevice(viewer: HistoryViewer, mayRequest: () -> Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!mayRequest() || !origin.legacyUpgradeEnabled(viewer.uid) || !mayRequest()) return@withContext false
+            val key = keys.get(viewer.uid)
+            if (!mayRequest() || !origin.refreshForLegacyUpgrade(viewer.uid, key.public.encoded.toBase64Url())) {
+                return@withContext false
+            }
+            if (!mayRequest()) return@withContext false
+
+            try {
+                val challenge = deviceChallenge(viewer, "legacy_upgrade", key)
+                val proof = HistoryDeviceClaim(challenge.nonce, sign(key, challenge))
+                if (!mayRequest()) return@withContext false
+                val account = ordinary(viewer)
+                val token = request(viewer) { claimLegacyUpgrade(account, proof) }
+                acceptClaim(viewer, account, token, onlyIfAbsent = true)
+                true
+            } catch (failure: HistoryDeviceException) {
+                if (failure.status != 403 || failure.reason != "history_legacy_upgrade_ineligible") throw failure
+                false
+            }
+        }
+
     internal suspend fun resumeDevice(viewer: HistoryViewer, mayRequest: () -> Boolean): Boolean =
         withContext(Dispatchers.IO) {
             credentials.requireCurrent(viewer)

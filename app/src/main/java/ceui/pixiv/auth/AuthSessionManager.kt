@@ -8,6 +8,7 @@ import ceui.pixiv.safe.auth.SessionProvider
 import ceui.pixiv.safe.auth.TokenStore
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.ShaftHmac
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,7 +58,7 @@ internal constructor(
     private val refreshCoordinator by lazy {
         RefreshCoordinator(
             currentAccessToken = ::currentAccessToken,
-            performRefresh = ::performRefresh,
+            performRefresh = { performRefresh() },
         )
     }
 
@@ -98,6 +99,25 @@ internal constructor(
         synchronized(loadLock) {
             if (currentSession()?.accessToken == token) clearCurrentSession()
         }
+    }
+
+    internal fun refreshForLegacyHistoryUpgrade(uid: Long, publicKey: String): Boolean {
+        repeat(3) {
+            if (SessionManager.loggedInUid != uid) return false
+            val stale = currentAccessToken() ?: return false
+            var eligibility: String? = null
+            val refreshed = refreshCoordinator.refresh(stale) {
+                performRefresh(uid, publicKey) { eligibility = it ?: "ineligible" }
+            }
+            if (SessionManager.loggedInUid != uid) return false
+            when (eligibility) {
+                "ready" -> return true
+                "ineligible" -> return false
+            }
+            if (refreshed == null && currentAccessToken() == null) return false
+            if (refreshed == null) throw IOException("History upgrade refresh unavailable")
+        }
+        throw IOException("History upgrade refresh was superseded")
     }
 
     internal fun accessTokenForSourceSocket(): String? {
@@ -280,13 +300,17 @@ internal constructor(
         null
     }
 
-    private fun performRefresh(): String? {
+    private fun performRefresh(
+        expectedUid: Long? = null,
+        historyLegacyPublicKey: String? = null,
+        onUpgradeResult: (String?) -> Unit = {},
+    ): String? {
         val (session, expectedStateVersion) =
             synchronized(loadLock) {
                 (currentSession() ?: return null) to stateVersion
             }
         val uid = SessionManager.loggedInUid
-        if (!session.isValidFor(uid)) return null
+        if ((expectedUid != null && expectedUid != uid) || !session.isValidFor(uid)) return null
         AuthLog.debug("session refresh started uid=$uid generation=${session.generation}")
         val attemptId =
             runCatching {
@@ -301,17 +325,17 @@ internal constructor(
                 .getOrNull() ?: return null
 
         return try {
-            val response =
-                api.refreshSession(
-                        attemptId,
-                        RefreshSessionRequest(
-                            refreshToken = session.refreshToken,
-                            deviceId = session.deviceId,
-                        ),
-                    )
-                    .execute()
+            val response = api.refreshSession(
+                attemptId,
+                RefreshSessionRequest(
+                    refreshToken = session.refreshToken,
+                    deviceId = session.deviceId,
+                    historyLegacyPublicKey = historyLegacyPublicKey,
+                ),
+            ).execute()
             if (response.isSuccessful) {
-                val fresh = response.body()?.toSession(session.uid, session.deviceId, session.authorizationId)
+                val body = response.body()
+                val fresh = body?.toSession(session.uid, session.deviceId, session.authorizationId)
                 if (
                     fresh == null ||
                         fresh.sessionId != session.sessionId ||
@@ -324,6 +348,7 @@ internal constructor(
                 }
                 persistAndPublish(fresh, expectedStateVersion)
                     ?.also {
+                        if (historyLegacyPublicKey != null) onUpgradeResult(body?.historyLegacyUpgrade)
                         AuthLog.debug(
                             "session refresh published uid=$uid generation=${it.generation}"
                         )

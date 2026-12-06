@@ -14,7 +14,7 @@ object AuthRoutes {
             path == "/v1/year-in-review" ||
             path == "/v2/history/auth/device/challenge" || path == "/v2/history/auth/first/claim" ||
             path == "/v2/history/auth/device/continuity/challenge" || path == "/v2/history/auth/device/continuity/register" ||
-            path == "/v2/history/auth/resume/claim" ||
+            path == "/v2/history/auth/resume/claim" || path == "/v2/history/auth/legacy-upgrade/claim" ||
             path == "/v2/history/auth/pair/start" || path == "/v2/history/auth/pair/claim" ||
             path == "/v2/history/auth/recovery/email/destination" ||
             path == "/v2/history/auth/recovery/email/status" || path == "/v2/history/auth/recovery/status" ||

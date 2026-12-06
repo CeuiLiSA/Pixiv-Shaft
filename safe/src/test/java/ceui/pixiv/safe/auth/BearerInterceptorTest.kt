@@ -27,6 +27,7 @@ class BearerInterceptorTest {
                 "/v2/history/auth/device/continuity/challenge",
                 "/v2/history/auth/device/continuity/register",
                 "/v2/history/auth/resume/claim",
+                "/v2/history/auth/legacy-upgrade/claim",
                 "/v2/history/auth/pair/start",
                 "/v2/history/auth/pair/claim",
                 "/v2/history/auth/recovery/email/destination",
