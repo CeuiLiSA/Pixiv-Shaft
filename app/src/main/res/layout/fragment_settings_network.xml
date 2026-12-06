@@ -101,6 +101,28 @@
 
                 </RelativeLayout>
 
+                <RelativeLayout
+                    android:id="@+id/manage_secure_dns_rela"
+                    style="@style/M3SetRow"
+                    android:background="@drawable/wit_row_mid">
+
+                    <LinearLayout
+                        style="@style/M3SetTexts"
+                        android:layout_toStartOf="@id/manage_secure_dns_value"
+                        android:layout_marginEnd="12dp">
+
+                        <TextView
+                            android:id="@+id/manage_secure_dns_title"
+                            style="@style/M3SetTitle"
+                            android:text="@string/manage_secure_dns_title" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/manage_secure_dns_value"
+                        style="@style/M3SetArrow" />
+
+                </RelativeLayout>
+
             </LinearLayout>
 
             <!-- 图片加载/下载断流阈值：加载 + 下载共用的读超时，分直连 / 非直连两种量程。

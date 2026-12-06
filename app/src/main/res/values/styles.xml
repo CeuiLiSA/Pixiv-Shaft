@@ -848,6 +848,7 @@
 
     <!-- 右侧箭头（导航行），可带状态文字 -->
     <style name="M3SetArrow" parent="M3SetValue">
+        <item name="android:gravity">center_vertical</item>
         <item name="android:drawableEnd">@drawable/ic_arrow_right</item>
         <item name="android:drawablePadding">@dimen/six_dp</item>
     </style>

@@ -1,0 +1,671 @@
+package ceui.pixiv.ui.settings
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.CheckBox
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.os.ConfigurationCompat
+import androidx.core.widget.NestedScrollView
+import ceui.lisa.R
+import ceui.lisa.activities.Shaft
+import ceui.lisa.http.DohService
+import ceui.lisa.http.DohEndpointConfig
+import ceui.lisa.http.DohEndpointItem
+import ceui.lisa.http.DohProbeResult
+import ceui.lisa.http.DohUrlValidationError
+import ceui.lisa.http.DohUrlValidationResult
+import ceui.lisa.http.HttpDns
+import ceui.lisa.utils.Common
+import ceui.lisa.utils.Local
+import ceui.lisa.utils.SystemBarMetrics
+import ceui.pixiv.witstudio.dialog.WitBottomSheet
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.dialog.WitDialogView
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.color
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/**
+ * 安全 DNS（DoH）管理 BottomSheet：
+ * - 内置项仅支持启用/禁用、调整顺序，不可删除；
+ * - 支持添加完整 `https://...` 自定义 DoH 端点、删除自定义项；
+ * - 支持单项测试与全部并行测试；
+ * - 简体中文环境下红字提示不推荐使用国内 DNS；
+ * - 点击保存时检查已启用的国内 DNS 并弹窗二次确认。
+ */
+object SecureDnsManageSheet {
+
+    private sealed class ItemTestState {
+        data object Idle : ItemTestState()
+        data object Running : ItemTestState()
+        data class Success(val latencyMs: Long, val ips: List<String>) : ItemTestState()
+        data class Failure(val latencyMs: Long, val message: String) : ItemTestState()
+    }
+
+    @JvmStatic
+    fun show(context: Context, onSaved: Runnable): WitBottomSheet {
+        val sheet = WitBottomSheet(context)
+        val palette = V3Palette.from(context)
+        val scope = CoroutineScope(
+            Dispatchers.Main.immediate + SupervisorJob() + CoroutineName("secure-dns-manage")
+        )
+        var sheetAlive = true
+
+        val draft = DohEndpointConfig.getEffectiveList().toMutableList()
+        val testStates = HashMap<String, ItemTestState>()
+        val runningJobs = HashMap<String, Job>()
+
+        val surfaceColor = context.color(R.color.v3_bg)
+        val cardFill = ColorUtils.compositeColors(context.color(R.color.v3_surface_3), surfaceColor)
+        val dangerColor = ContextCompat.getColor(context, R.color.v3_danger)
+        val greenColor = ContextCompat.getColor(context, R.color.v3_green)
+        val textPrimary = context.color(R.color.v3_text_1)
+        val textSecondary = context.color(R.color.v3_text_2)
+        val textTertiary = context.color(R.color.v3_text_3)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(12))
+        }
+
+        val listContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        lateinit var renderList: () -> Unit
+
+        fun startTestForItem(item: DohEndpointItem) {
+            runningJobs.remove(item.id)?.cancel()
+            testStates[item.id] = ItemTestState.Running
+            renderList()
+            val job = scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        DohService.probeEndpointBlocking(item.url)
+                    }
+                    if (!sheetAlive) return@launch
+                    testStates[item.id] = when (result) {
+                        is DohProbeResult.Success -> ItemTestState.Success(result.latencyMs, result.ips)
+                        is DohProbeResult.Failure -> ItemTestState.Failure(result.latencyMs, result.message)
+                    }
+                    renderList()
+                } catch (_: CancellationException) {
+                    // 弹窗关闭或被新测试替换时静默取消
+                } finally {
+                    runningJobs.remove(item.id)
+                }
+            }
+            runningJobs[item.id] = job
+        }
+
+        fun testAllParallel() {
+            val snapshot = draft.toList()
+            for (item in snapshot) {
+                startTestForItem(item)
+            }
+        }
+
+        fun persistAndDismiss() {
+            Shaft.sSettings.dohEndpoints = DohEndpointConfig.normalize(draft)
+            Local.setSettings(Shaft.sSettings)
+            HttpDns.invalidate()
+            Common.showToast(context.getString(R.string.string_428), 2)
+            onSaved.run()
+            sheet.dismiss()
+        }
+
+        fun promptEndpointDialog(editingIndex: Int? = null) {
+            val editingItem = editingIndex?.let { draft.getOrNull(it) }
+            val builder = object : WitDialog.EditTextDialogBuilder(context) {
+                override fun onCreateContent(
+                    dialog: WitDialog,
+                    parent: WitDialogView,
+                    context: Context,
+                ): View {
+                    val base = super.onCreateContent(dialog, parent, context)
+                    val container = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                    }
+                    container.addView(base, LinearLayout.LayoutParams(-1, -2))
+
+                    val quickRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(context.dp(20), 0, context.dp(20), context.dp(10))
+                    }
+
+                    fun buildQuickChip(label: String, onClick: () -> Unit): TextView {
+                        return TextView(context).apply {
+                            text = label
+                            textSize = 12f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(palette.textAccent)
+                            setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+                            background = GradientDrawable().apply {
+                                cornerRadius = context.dpF(8f)
+                                setColor(palette.alpha20)
+                            }
+                            setOnClickListener { onClick() }
+                        }
+                    }
+
+                    val httpsChip = buildQuickChip("https://") {
+                        val et = editText
+                        val editable = et.text ?: return@buildQuickChip
+                        val current = editable.toString()
+                        when {
+                            current.startsWith("https://", ignoreCase = true) -> {
+                                et.setSelection(current.length)
+                            }
+                            current.startsWith("http://", ignoreCase = true) -> {
+                                editable.replace(0, "http://".length, "https://")
+                                et.setSelection(editable.length)
+                            }
+                            else -> {
+                                editable.insert(0, "https://")
+                                et.setSelection(editable.length)
+                            }
+                        }
+                    }
+                    quickRow.addView(httpsChip, LinearLayout.LayoutParams(-2, -2).apply {
+                        marginEnd = context.dp(8)
+                    })
+
+                    fun insertPathSegment(segment: String) {
+                        val et = editText
+                        val editable = et.text ?: return
+                        val start = et.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
+                        val end = et.selectionEnd.coerceAtLeast(0).coerceAtMost(editable.length)
+                        val selStart = minOf(start, end)
+                        val selEnd = maxOf(start, end)
+                        val beforeChar = if (selStart > 0) editable[selStart - 1] else null
+                        val insertText = if (beforeChar == null || beforeChar == '/') segment else "/$segment"
+                        editable.replace(selStart, selEnd, insertText)
+                        et.setSelection((selStart + insertText.length).coerceAtMost(editable.length))
+                    }
+
+                    listOf("dns-query", "resolve", "query").forEachIndexed { idx, segment ->
+                        val chip = buildQuickChip(segment) { insertPathSegment(segment) }
+                        quickRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply {
+                            if (idx < 2) marginEnd = context.dp(8)
+                        })
+                    }
+
+                    val quickScroll = HorizontalScrollView(context).apply {
+                        isHorizontalScrollBarEnabled = false
+                        addView(quickRow, LinearLayout.LayoutParams(-2, -2))
+                    }
+                    container.addView(quickScroll, LinearLayout.LayoutParams(-1, -2))
+                    return container
+                }
+            }
+
+            builder.setTitle(
+                if (editingItem != null) R.string.secure_dns_edit_title else R.string.secure_dns_add_title
+            )
+                .setPlaceholder(context.getString(R.string.secure_dns_add_hint))
+                .setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+            if (editingItem != null) {
+                builder.setDefaultText(editingItem.url)
+            }
+            builder.addAction(context.getString(R.string.secure_dns_cancel)) { dialog, _ -> dialog.dismiss() }
+                .addAction(
+                    context.getString(if (editingItem != null) R.string.sure else R.string.secure_dns_add)
+                ) { dialog, _ ->
+                    val raw = builder.editText.text?.toString().orEmpty()
+                    val validation = DohEndpointConfig.validateCustomUrl(
+                        rawInput = raw,
+                        existingItems = draft,
+                        excludeItemId = editingItem?.id,
+                    )
+                    when (validation) {
+                        is DohUrlValidationResult.Valid -> {
+                            if (editingItem != null && editingIndex != null) {
+                                runningJobs.remove(editingItem.id)?.cancel()
+                                testStates.remove(editingItem.id)
+                                draft[editingIndex] = editingItem.copy(
+                                    name = validation.displayName,
+                                    url = validation.normalizedUrl,
+                                )
+                            } else {
+                                draft.add(
+                                    DohEndpointConfig.createCustomItem(
+                                        normalizedUrl = validation.normalizedUrl,
+                                        displayName = validation.displayName,
+                                    )
+                                )
+                            }
+                            renderList()
+                            dialog.dismiss()
+                        }
+                        is DohUrlValidationResult.Invalid -> {
+                            val msgRes = when (validation.error) {
+                                DohUrlValidationError.EMPTY -> R.string.secure_dns_error_empty
+                                DohUrlValidationError.NOT_HTTPS -> R.string.secure_dns_error_not_https
+                                DohUrlValidationError.INVALID_URL -> R.string.secure_dns_error_invalid_url
+                                DohUrlValidationError.DUPLICATE -> R.string.secure_dns_error_duplicate
+                            }
+                            Common.showToast(context.getString(msgRes), 2)
+                        }
+                    }
+                }
+                .create()
+                .show()
+        }
+
+        fun onSaveClicked() {
+            if (draft.none { it.enabled }) {
+                Common.showToast(context.getString(R.string.secure_dns_need_one_enabled), 2)
+                return
+            }
+            val domesticEnabled = DohEndpointConfig.findDomesticEnabledItems(draft)
+            if (domesticEnabled.isEmpty()) {
+                persistAndDismiss()
+                return
+            }
+            val names = domesticEnabled.joinToString("、") { it.name.ifBlank { it.url } }
+            WitDialog.MessageDialogBuilder(context)
+                .setTitle(R.string.secure_dns_domestic_confirm_title)
+                .setMessage(context.getString(R.string.secure_dns_domestic_confirm_message, names))
+                .addAction(context.getString(R.string.secure_dns_domestic_confirm_back)) { dialog, _ ->
+                    dialog.dismiss()
+                }
+                .addAction(
+                    0,
+                    context.getString(R.string.secure_dns_domestic_confirm_save),
+                    WitDialogAction.ACTION_PROP_NEGATIVE,
+                ) { dialog, _ ->
+                    dialog.dismiss()
+                    persistAndDismiss()
+                }
+                .create()
+                .show()
+        }
+
+        // ── 顶部标题栏 + 全部测试 / 添加 ──────────────────────────────────
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, context.dp(10))
+        }
+        val titleView = TextView(context).apply {
+            text = context.getString(R.string.manage_secure_dns_title)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(textPrimary)
+        }
+        header.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
+
+        fun buildHeaderPill(label: String, fillColor: Int, textColor: Int, onClick: () -> Unit): TextView {
+            return TextView(context).apply {
+                text = label
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(textColor)
+                setPadding(context.dp(12), context.dp(7), context.dp(12), context.dp(7))
+                background = GradientDrawable().apply {
+                    cornerRadius = context.dpF(18f)
+                    setColor(fillColor)
+                }
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val testAllBtn = buildHeaderPill(
+            label = context.getString(R.string.secure_dns_test_all),
+            fillColor = palette.alpha20,
+            textColor = palette.textAccent,
+            onClick = { testAllParallel() },
+        )
+        header.addView(testAllBtn, LinearLayout.LayoutParams(-2, -2).apply {
+            marginEnd = context.dp(8)
+        })
+
+        val addBtn = buildHeaderPill(
+            label = "+ ${context.getString(R.string.secure_dns_add)}",
+            fillColor = palette.primary,
+            textColor = palette.onPrimary,
+            onClick = { promptEndpointDialog() },
+        )
+        header.addView(addBtn, LinearLayout.LayoutParams(-2, -2))
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        // ── 简体中文环境下红字提示不推荐使用国内 DNS ────────────────────────
+        if (isSimplifiedChinese(context)) {
+            val warningView = TextView(context).apply {
+                text = context.getString(R.string.secure_dns_sheet_domestic_warning)
+                textSize = 12.5f
+                setTextColor(dangerColor)
+                setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
+                background = GradientDrawable().apply {
+                    cornerRadius = context.dpF(10f)
+                    setColor(ColorUtils.setAlphaComponent(dangerColor, 24))
+                    setStroke(context.hairlinePx(), ColorUtils.setAlphaComponent(dangerColor, 90))
+                }
+            }
+            root.addView(warningView, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = context.dp(10)
+            })
+        }
+
+        // ── 列表滚动区域 ─────────────────────────────────────────────────
+        val scrollView = NestedScrollView(context).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        scrollView.addView(listContainer, LinearLayout.LayoutParams(-1, -2))
+        root.addView(scrollView, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fun buildActionChip(
+            label: String,
+            enabled: Boolean = true,
+            textColor: Int = textSecondary,
+            onClick: () -> Unit,
+        ): TextView {
+            return TextView(context).apply {
+                text = label
+                textSize = 12f
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.35f
+                setTextColor(textColor)
+                setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = context.dpF(8f)
+                    setColor(Color.TRANSPARENT)
+                    setStroke(context.hairlinePx(), palette.cardHairline)
+                }
+                if (enabled) {
+                    setOnClickListener { onClick() }
+                }
+            }
+        }
+
+        renderList = {
+            listContainer.removeAllViews()
+            draft.forEachIndexed { index, item ->
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = context.dpF(14f)
+                        setColor(cardFill)
+                        setStroke(context.hairlinePx(), palette.cardHairline)
+                    }
+                }
+
+                // 顶部：复选框 + 名称/标签/URL/状态
+                val topRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+
+                val checkBox = CheckBox(context).apply {
+                    isChecked = item.enabled
+                    buttonTintList = ColorStateList.valueOf(palette.primary)
+                    setOnCheckedChangeListener { _, checked ->
+                        draft[index] = item.copy(enabled = checked)
+                    }
+                }
+                topRow.addView(checkBox, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = context.dp(6)
+                })
+
+                val infoCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+
+                val nameRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val nameTv = TextView(context).apply {
+                    text = item.name.ifBlank { DohEndpointConfig.deriveDisplayName(item.url) }
+                    textSize = 14.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(textPrimary)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                nameRow.addView(nameTv, LinearLayout.LayoutParams(0, -2, 1f))
+
+                val badgeTv = TextView(context).apply {
+                    text = context.getString(
+                        if (item.builtIn) R.string.secure_dns_builtin_tag else R.string.secure_dns_custom_tag
+                    )
+                    textSize = 10.5f
+                    setTextColor(if (item.builtIn) palette.textAccent else textSecondary)
+                    setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
+                    background = GradientDrawable().apply {
+                        cornerRadius = context.dpF(6f)
+                        setColor(if (item.builtIn) palette.alpha20 else ColorUtils.setAlphaComponent(textSecondary, 24))
+                    }
+                }
+                nameRow.addView(badgeTv, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginStart = context.dp(6)
+                })
+                infoCol.addView(nameRow, LinearLayout.LayoutParams(-1, -2))
+
+                val urlTv = TextView(context).apply {
+                    text = item.url
+                    textSize = 12f
+                    setTextColor(textSecondary)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                }
+                infoCol.addView(urlTv, LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = context.dp(2)
+                })
+
+                val state = testStates[item.id] ?: ItemTestState.Idle
+                if (state != ItemTestState.Idle) {
+                    val statusTv = TextView(context).apply {
+                        textSize = 11.5f
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        when (state) {
+                            ItemTestState.Idle -> Unit
+                            ItemTestState.Running -> {
+                                text = context.getString(R.string.secure_dns_testing)
+                                setTextColor(textTertiary)
+                            }
+                            is ItemTestState.Success -> {
+                                text = context.getString(
+                                    R.string.secure_dns_test_success,
+                                    state.latencyMs,
+                                    state.ips.joinToString(", "),
+                                )
+                                setTextColor(greenColor)
+                            }
+                            is ItemTestState.Failure -> {
+                                text = context.getString(
+                                    R.string.secure_dns_test_fail,
+                                    state.message,
+                                    state.latencyMs,
+                                )
+                                setTextColor(dangerColor)
+                            }
+                        }
+                    }
+                    infoCol.addView(statusTv, LinearLayout.LayoutParams(-1, -2).apply {
+                        topMargin = context.dp(3)
+                    })
+                }
+
+                topRow.addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
+                card.addView(topRow, LinearLayout.LayoutParams(-1, -2))
+
+                // 底部操作行：上移 / 下移 / 单项测试 / （仅自定义）删除
+                val actionsRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    setPadding(0, context.dp(8), 0, 0)
+                }
+
+                val upBtn = buildActionChip("↑", enabled = index > 0) {
+                    val moved = draft.removeAt(index)
+                    draft.add(index - 1, moved)
+                    renderList()
+                }.apply {
+                    contentDescription = context.getString(R.string.secure_dns_move_up)
+                }
+                actionsRow.addView(upBtn, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = context.dp(6)
+                })
+
+                val downBtn = buildActionChip("↓", enabled = index < draft.lastIndex) {
+                    val moved = draft.removeAt(index)
+                    draft.add(index + 1, moved)
+                    renderList()
+                }.apply {
+                    contentDescription = context.getString(R.string.secure_dns_move_down)
+                }
+                actionsRow.addView(downBtn, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = context.dp(6)
+                })
+
+                val isTesting = state == ItemTestState.Running
+                val testBtn = buildActionChip(
+                    label = context.getString(R.string.secure_dns_test_single),
+                    enabled = !isTesting,
+                    textColor = palette.textAccent,
+                ) {
+                    startTestForItem(item)
+                }
+                actionsRow.addView(testBtn, LinearLayout.LayoutParams(-2, -2).apply {
+                    if (!item.builtIn) marginEnd = context.dp(6)
+                })
+
+                if (!item.builtIn) {
+                    val editBtn = buildActionChip(
+                        label = context.getString(R.string.secure_dns_edit),
+                        enabled = true,
+                        textColor = textSecondary,
+                    ) {
+                        promptEndpointDialog(editingIndex = index)
+                    }
+                    actionsRow.addView(editBtn, LinearLayout.LayoutParams(-2, -2).apply {
+                        marginEnd = context.dp(6)
+                    })
+
+                    val deleteBtn = buildActionChip(
+                        label = context.getString(R.string.secure_dns_delete),
+                        enabled = true,
+                        textColor = dangerColor,
+                    ) {
+                        runningJobs.remove(item.id)?.cancel()
+                        testStates.remove(item.id)
+                        draft.removeAt(index)
+                        renderList()
+                    }
+                    actionsRow.addView(deleteBtn, LinearLayout.LayoutParams(-2, -2))
+                }
+
+                card.addView(actionsRow, LinearLayout.LayoutParams(-1, -2))
+
+                listContainer.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = context.dp(8)
+                })
+            }
+        }
+
+        renderList()
+
+        // ── 底部取消 / 保存栏 ────────────────────────────────────────────
+        val footer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, context.dp(8), 0, 0)
+        }
+
+        val cancelBtn = TextView(context).apply {
+            text = context.getString(R.string.secure_dns_cancel)
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+            setTextColor(textSecondary)
+            setPadding(0, context.dp(12), 0, context.dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = context.dpF(12f)
+                setColor(cardFill)
+                setStroke(context.hairlinePx(), palette.cardHairline)
+            }
+            setOnClickListener { sheet.dismiss() }
+        }
+        footer.addView(cancelBtn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginEnd = context.dp(10)
+        })
+
+        val saveBtn = TextView(context).apply {
+            text = context.getString(R.string.secure_dns_save)
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(palette.onPrimary)
+            setPadding(0, context.dp(12), 0, context.dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = context.dpF(12f)
+                setColor(palette.primary)
+            }
+            setOnClickListener { onSaveClicked() }
+        }
+        footer.addView(saveBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(footer, LinearLayout.LayoutParams(-1, -2))
+
+        val targetSheetHeight = (
+            context.resources.displayMetrics.heightPixels -
+                SystemBarMetrics.statusBarHeight(context) -
+                SystemBarMetrics.toolbarHeight(context)
+            ).coerceAtLeast(context.dp(360))
+        sheet.setSheetContent(root)
+        sheet.setOnShowListener {
+            sheet.behavior.maxHeight = targetSheetHeight
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { bs ->
+                bs.layoutParams = bs.layoutParams.apply { height = targetSheetHeight }
+            }
+            (root.parent as? View)?.let { surface ->
+                surface.layoutParams = surface.layoutParams.apply { height = targetSheetHeight }
+            }
+            root.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            )
+        }
+        sheet.setOnDismissListener {
+            sheetAlive = false
+            runningJobs.values.forEach { it.cancel() }
+            runningJobs.clear()
+            scope.cancel()
+        }
+        sheet.show()
+        return sheet
+    }
+
+    private fun isSimplifiedChinese(context: Context): Boolean {
+        val locale = ConfigurationCompat.getLocales(context.resources.configuration)[0]
+            ?: Locale.getDefault()
+        if (locale.language != "zh") return false
+        return locale.script != "Hant" && locale.country !in setOf("TW", "HK", "MO")
+    }
+}

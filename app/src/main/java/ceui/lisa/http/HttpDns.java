@@ -18,10 +18,9 @@ import retrofit2.Response;
 
 public class HttpDns implements Dns {
 
-    private static final String[] DOH_ENDPOINTS = {
-            CloudFlareDNSService.Companion.getCLOUDFLARE_DOH_POINT(),
-            CloudFlareDNSService.Companion.getDNSSB_DOH_POINT(),
-    };
+    private static List<String> activeDohEndpoints() {
+        return DohEndpointConfig.getActiveUrls();
+    }
 
     private static final String[] DOMAINS = {
             "app-api.pixiv.net",
@@ -62,8 +61,9 @@ public class HttpDns implements Dns {
             }
         }
         if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
+            List<String> endpoints = activeDohEndpoints();
             for (String domain : DOMAINS) {
-                resolveViaDoH(domain, 0);
+                resolveViaDoH(domain, endpoints, 0);
             }
         }
     }
@@ -107,8 +107,9 @@ public class HttpDns implements Dns {
         }
         instance.resolvedHosts.clear();
         if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
+            List<String> endpoints = activeDohEndpoints();
             for (String domain : DOMAINS) {
-                instance.resolveViaDoH(domain, 0);
+                instance.resolveViaDoH(domain, endpoints, 0);
             }
         }
     }
@@ -117,14 +118,13 @@ public class HttpDns implements Dns {
         return Shaft.sSettings != null && Shaft.sSettings.isUseSecureDns();
     }
 
-    private void resolveViaDoH(String hostname, int endpointIndex) {
-        if (endpointIndex >= DOH_ENDPOINTS.length) {
+    private void resolveViaDoH(String hostname, List<String> endpoints, int endpointIndex) {
+        if (endpointIndex >= endpoints.size()) {
             Common.showLog("HttpDns all DoH failed for " + hostname + ", will use fallback IPs");
             return;
         }
         try {
-            CloudFlareDNSService service = CloudFlareDNSService.Companion.invoke(DOH_ENDPOINTS[endpointIndex]);
-            service.query(hostname, "A").enqueue(new Callback<CloudFlareDNSResponse>() {
+            DohService.queryEndpoint(endpoints.get(endpointIndex), hostname, "A").enqueue(new Callback<CloudFlareDNSResponse>() {
                 @Override
                 public void onResponse(Call<CloudFlareDNSResponse> call, Response<CloudFlareDNSResponse> response) {
                     CloudFlareDNSResponse body = response.body();
@@ -142,21 +142,21 @@ public class HttpDns implements Dns {
                             resolvedHosts.put(hostname, addresses);
                             Common.showLog("HttpDns resolved " + hostname + " -> " + addresses);
                         } else {
-                            resolveViaDoH(hostname, endpointIndex + 1);
+                            resolveViaDoH(hostname, endpoints, endpointIndex + 1);
                         }
                     } else {
-                        resolveViaDoH(hostname, endpointIndex + 1);
+                        resolveViaDoH(hostname, endpoints, endpointIndex + 1);
                     }
                 }
 
                 @Override
                 public void onFailure(Call<CloudFlareDNSResponse> call, Throwable t) {
                     Common.showLog("HttpDns DoH failed for " + hostname + ": " + t.getMessage());
-                    resolveViaDoH(hostname, endpointIndex + 1);
+                    resolveViaDoH(hostname, endpoints, endpointIndex + 1);
                 }
             });
         } catch (Exception e) {
-            resolveViaDoH(hostname, endpointIndex + 1);
+            resolveViaDoH(hostname, endpoints, endpointIndex + 1);
         }
     }
 
@@ -168,19 +168,15 @@ public class HttpDns implements Dns {
         if (hostname == null || hostname.isEmpty()) {
             throw new UnknownHostException("Empty hostname");
         }
-        for (String endpoint : DOH_ENDPOINTS) {
+        for (String endpoint : activeDohEndpoints()) {
             try {
-                CloudFlareDNSService service = CloudFlareDNSService.Companion.invoke(endpoint);
-                Response<CloudFlareDNSResponse> response = service.query(hostname, "A").execute();
-                CloudFlareDNSResponse body = response.body();
-                if (body != null && !Common.isEmpty(body.getAnswer())) {
+                List<String> ips = DohService.queryARecordsBlocking(endpoint, hostname);
+                if (!ips.isEmpty()) {
                     List<InetAddress> addresses = new ArrayList<>();
-                    for (CloudFlareDNSResponse.DNSAnswer answer : body.getAnswer()) {
-                        if (answer.getType() == 1) {
-                            InetAddress addr = CloudflareIpv4Ranges.toInetAddress(hostname, answer.getData());
-                            if (addr != null) {
-                                addresses.add(addr);
-                            }
+                    for (String ip : ips) {
+                        InetAddress addr = CloudflareIpv4Ranges.toInetAddress(hostname, ip);
+                        if (addr != null) {
+                            addresses.add(addr);
                         }
                     }
                     if (!addresses.isEmpty()) {
