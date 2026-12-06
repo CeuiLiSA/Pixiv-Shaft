@@ -123,7 +123,17 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         });
         baseBind.useSecureDnsRela.setOnClickListener(v -> baseBind.useSecureDns.performClick());
         baseBind.manageSecureDnsRela.setOnClickListener(v ->
-                SecureDnsManageSheet.show(mContext, this::refreshManageSecureDnsValue));
+                SecureDnsManageSheet.show(
+                        mContext,
+                        DohEndpointConfig.getEffectiveList(),
+                        endpoints -> {
+                            Shaft.sSettings.setDohEndpoints(endpoints);
+                            Local.setSettings(Shaft.sSettings);
+                            HttpDns.invalidate();
+                            Common.showToast(getString(R.string.string_428), 2);
+                            refreshManageSecureDnsValue();
+                        }
+                ));
 
         //图片读超时：图片加载 + 下载共用的读超时，分直连 / 非直连两种量程（默认 = 该模式上界）。
         refreshReadTimeoutSummary();

@@ -20,16 +20,13 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.os.ConfigurationCompat
 import androidx.core.widget.NestedScrollView
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.http.DohEndpointConfig
 import ceui.lisa.http.DohEndpointItem
 import ceui.lisa.http.DohProbeResult
 import ceui.lisa.http.DohService
 import ceui.lisa.http.DohUrlValidationError
 import ceui.lisa.http.DohUrlValidationResult
-import ceui.lisa.http.HttpDns
 import ceui.lisa.utils.Common
-import ceui.lisa.utils.Local
 import ceui.lisa.utils.SystemBarMetrics
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -69,8 +66,16 @@ object SecureDnsManageSheet {
         data class Failure(val latencyMs: Long, val message: String) : ItemTestState()
     }
 
+    fun interface OnSaveListener {
+        fun onSave(endpoints: List<DohEndpointItem>)
+    }
+
     @JvmStatic
-    fun show(context: Context, onSaved: Runnable): WitBottomSheet {
+    fun show(
+        context: Context,
+        initialEndpoints: List<DohEndpointItem>,
+        onSave: OnSaveListener,
+    ): WitBottomSheet {
         val sheet = WitBottomSheet(context)
         val palette = V3Palette.from(context)
         val scope = CoroutineScope(
@@ -78,7 +83,7 @@ object SecureDnsManageSheet {
         )
         var sheetAlive = true
 
-        val draft = DohEndpointConfig.getEffectiveList().toMutableList()
+        val draft = DohEndpointConfig.normalize(initialEndpoints).toMutableList()
         val testStates = HashMap<String, ItemTestState>()
         val runningJobs = HashMap<String, Job>()
 
@@ -140,11 +145,7 @@ object SecureDnsManageSheet {
         }
 
         fun persistAndDismiss() {
-            Shaft.sSettings.dohEndpoints = DohEndpointConfig.normalize(draft)
-            Local.setSettings(Shaft.sSettings)
-            HttpDns.invalidate()
-            Common.showToast(context.getString(R.string.string_428), 2)
-            onSaved.run()
+            onSave.onSave(DohEndpointConfig.normalize(draft))
             sheet.dismiss()
         }
 
