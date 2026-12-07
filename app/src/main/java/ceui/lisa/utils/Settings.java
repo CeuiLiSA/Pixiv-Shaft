@@ -419,6 +419,9 @@ public class Settings {
 
     private String rootPathUri = "";
 
+    /** 「导出为 PDF」的默认保存目录（SAF tree URI）；空表示每次导出都让用户选。 */
+    private String pdfExportUri = "";
+
     private int downloadWay = 0; //0传统模式，保存到Pictures目录下。    1 SAF模式保存到自选目录下
 
     private boolean filterComment = false; // 过滤垃圾评论，默认不开启
@@ -749,6 +752,14 @@ public class Settings {
 
     public void setRootPathUri(String rootPathUri) {
         this.rootPathUri = rootPathUri;
+    }
+
+    public String getPdfExportUri() {
+        return TextUtils.isEmpty(pdfExportUri) ? "" : pdfExportUri;
+    }
+
+    public void setPdfExportUri(String pdfExportUri) {
+        this.pdfExportUri = pdfExportUri;
     }
 
     public String getNovelPath() {

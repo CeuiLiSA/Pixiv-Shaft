@@ -1533,6 +1533,14 @@
     <string name="export_md_desc">Mempertahankan judul dan paragraf, gambar dirujuk sebagai tautan</string>
     <string name="export_epub_desc">E-book standar dengan gambar tersemat, dapat dibuka di aplikasi pembaca</string>
     <string name="export_pdf_desc">Kertas A4, praktis untuk dicetak atau diarsipkan (belum termasuk gambar)</string>
+    <string name="export_pdf">Ekspor sebagai PDF</string>
+    <string name="export_pdf_original">Ekspor sebagai PDF (kualitas asli)</string>
+    <string name="export_pdf_channel">Ekspor PDF</string>
+    <string name="export_pdf_progress">Mengekspor %1$d/%2$d</string>
+    <string name="export_pdf_started">Ekspor PDF dimulai. Anda bisa keluar dari aplikasi.</string>
+    <string name="export_pdf_complete">Ekspor PDF selesai</string>
+    <string name="export_pdf_failed">Ekspor PDF gagal</string>
+    <string name="export_pdf_no_pages">Gagal memuat semua halaman untuk ekspor PDF</string>
     <string name="bookmarks_title">Penanda posisi</string>
     <string name="bookmarks_count">%d</string>
     <string name="bookmarks_empty">Belum ada penanda posisi.\nKetuk «Tambah penanda» di menu «Lainnya».</string>
@@ -1598,6 +1606,8 @@
     <string name="storage_request">Minta</string>
     <string name="download_path_title">Lokasi unduhan / nama file</string>
     <string name="download_path_entry_desc">Atur lokasi simpan dan templat nama file untuk tiap jenis karya</string>
+    <string name="setting_pdf_export_folder">Folder ekspor PDF</string>
+    <string name="setting_pdf_export_folder_not_set">Belum diatur — pilih setiap kali ekspor</string>
     <string name="download_path_presets_title">Preset cepat</string>
     <string name="download_path_preset_classic">Shaft klasik (kompatibel sebelum 4.5.8)</string>
     <string name="download_path_preset_modern">Shaft modern (R18/AI bersarang)</string>

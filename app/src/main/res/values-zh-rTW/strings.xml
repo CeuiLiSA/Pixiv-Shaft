@@ -1501,6 +1501,14 @@
     <string name="export_md_desc">保留標題與段落，圖片用連結引用</string>
     <string name="export_epub_desc">標準電子書，含嵌入圖片，可在閱讀器開啟</string>
     <string name="export_pdf_desc">A4 紙張，方便列印或歸檔（暫不含圖片）</string>
+    <string name="export_pdf">匯出為 PDF</string>
+    <string name="export_pdf_original">匯出為 PDF（原圖品質）</string>
+    <string name="export_pdf_channel">PDF 匯出</string>
+    <string name="export_pdf_progress">正在匯出 %1$d/%2$d</string>
+    <string name="export_pdf_started">已開始匯出 PDF，可離開應用程式</string>
+    <string name="export_pdf_complete">PDF 匯出完成</string>
+    <string name="export_pdf_failed">PDF 匯出失敗</string>
+    <string name="export_pdf_no_pages">部分頁面無法載入，已取消 PDF 匯出</string>
     <string name="bookmarks_title">位置書籤</string>
     <string name="bookmarks_count">%d 條</string>
     <string name="bookmarks_empty">還沒有位置書籤。\n在「更多」選單裡點「儲存位置」即可。</string>
@@ -1566,6 +1574,8 @@
     <string name="storage_request">請求</string>
     <string name="download_path_title">下載路徑 / 檔名</string>
     <string name="download_path_entry_desc">自訂不同作品類型的儲存位置與檔名模板</string>
+    <string name="setting_pdf_export_folder">PDF 匯出資料夾</string>
+    <string name="setting_pdf_export_folder_not_set">未設定（每次匯出時選擇）</string>
     <string name="download_path_presets_title">快捷預設</string>
     <string name="download_path_preset_classic">Shaft 經典（相容 4.5.8 以前）</string>
     <string name="download_path_preset_modern">Shaft 現代（R18/AI 巢狀資料夾）</string>

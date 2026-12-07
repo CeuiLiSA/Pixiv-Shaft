@@ -84,6 +84,7 @@ import ceui.pixiv.ui.flag.FlagDescFragment
 import ceui.pixiv.ui.detail.ArtworkAutoSnapshotTracker
 import ceui.pixiv.ui.detail.observeSnapshotFrames
 import ceui.pixiv.ui.detail.visibleIllustPageWeight
+import ceui.pixiv.pdf.PdfExportLauncher
 import ceui.pixiv.snapshot.AutoSnapshotRepository
 import ceui.pixiv.snapshot.SnapshotImageSaver
 import ceui.pixiv.snapshot.SnapshotManagerFragment
@@ -126,6 +127,8 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     private val autoSnapshot = ArtworkAutoSnapshotTracker()
 
     private val safeArgs by lazy { IllustArgs(requireArguments()) }
+
+    private val pdfExport = PdfExportLauncher(this)
 
     private val snapshotId: String? get() = arguments?.getString(SnapshotManagerFragment.ARG_SNAPSHOT_ID)
     private val snapshotIsAuto: Boolean
@@ -823,6 +826,15 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 }
                 item(getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
                     ceui.pixiv.ui.artlist.ArtlistNavigation.add(requireContext(), illust)
+                }
+                // ugoira 的 original 是 zip，逐页图片不存在，PDF 导出只对静态作品开放。
+                if (!illust.isGif()) {
+                    item(getString(R.string.export_pdf), R.drawable.ic_baseline_picture_as_pdf_24) {
+                        pdfExport.start(illust, originalQuality = false)
+                    }
+                    item(getString(R.string.export_pdf_original), R.drawable.ic_baseline_picture_as_pdf_24) {
+                        pdfExport.start(illust, originalQuality = true)
+                    }
                 }
                 if (Dev.showPlazaShareInArtwork) {
                     item(getString(R.string.plaza_share_illust_to_plaza), R.drawable.ic_plaza_feed_24) {

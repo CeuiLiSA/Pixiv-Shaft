@@ -1502,6 +1502,14 @@
     <string name="export_md_desc">제목과 단락 유지, 이미지는 링크 참조</string>
     <string name="export_epub_desc">이미지 포함 표준 전자책</string>
     <string name="export_pdf_desc">A4 레이아웃, 인쇄용 (이미지 미포함)</string>
+    <string name="export_pdf">PDF로 내보내기</string>
+    <string name="export_pdf_original">PDF로 내보내기(원본 화질)</string>
+    <string name="export_pdf_channel">PDF 내보내기</string>
+    <string name="export_pdf_progress">%1$d/%2$d 내보내는 중</string>
+    <string name="export_pdf_started">PDF 내보내기를 시작했습니다. 앱을 나가도 계속됩니다</string>
+    <string name="export_pdf_complete">PDF 내보내기 완료</string>
+    <string name="export_pdf_failed">PDF 내보내기 실패</string>
+    <string name="export_pdf_no_pages">일부 페이지를 불러오지 못해 PDF 내보내기를 취소했습니다</string>
     <string name="bookmarks_title">위치 북마크</string>
     <string name="bookmarks_count">%d 개</string>
     <string name="bookmarks_empty">위치 북마크가 없습니다.\n더보기 메뉴에서 \'위치 저장\'을 탭하세요.</string>
@@ -1567,6 +1575,8 @@
     <string name="storage_request">요청</string>
     <string name="download_path_title">저장 경로 / 파일 이름</string>
     <string name="download_path_entry_desc">작품 유형별 저장 위치와 파일명 템플릿을 직접 설정합니다</string>
+    <string name="setting_pdf_export_folder">PDF 내보내기 폴더</string>
+    <string name="setting_pdf_export_folder_not_set">설정 안 됨(내보낼 때마다 선택)</string>
     <string name="download_path_presets_title">빠른 프리셋</string>
     <string name="download_path_preset_classic">Shaft 클래식(4.5.8 이전 호환)</string>
     <string name="download_path_preset_modern">Shaft 모던(R18/AI 중첩 폴더)</string>

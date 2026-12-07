@@ -2,15 +2,18 @@ package ceui.lisa.fragments;
 
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.net.Uri;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.CompoundButton;
 
 import androidx.annotation.NonNull;
+import androidx.documentfile.provider.DocumentFile;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 
 import ceui.lisa.R;
+import ceui.lisa.activities.BaseActivity;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.core.Manager;
@@ -77,6 +80,14 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
             Intent intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.DOWNLOAD_PATH_SETTINGS.key);
             startActivity(intent);
+        });
+
+        // 导出 PDF 的默认目录：设好后详情页不再每次弹系统文件选择器。
+        refreshPdfExportFolderRow();
+        baseBind.pdfExportFolderRela.setOnClickListener(v -> {
+            if (mActivity instanceof BaseActivity) {
+                ((BaseActivity<?>) mActivity).launchPdfFolderPicker();
+            }
         });
 
         // aria2 远程下载（#692）—— 把下载任务发给 NAS / 远程服务器上的 aria2
@@ -487,6 +498,26 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
         }
     }
 
+    /** PDF 默认导出目录行：未设置时提示每次都会询问；设置后显示目录名。 */
+    private void refreshPdfExportFolderRow() {
+        if (baseBind == null) return;
+        String uri = Shaft.sSettings.getPdfExportUri();
+        if (TextUtils.isEmpty(uri)) {
+            baseBind.pdfExportFolder.setText(R.string.setting_pdf_export_folder_not_set);
+            return;
+        }
+        String label = uri;
+        try {
+            DocumentFile dir = DocumentFile.fromTreeUri(mContext, Uri.parse(uri));
+            if (dir != null && !TextUtils.isEmpty(dir.getName())) {
+                label = dir.getName();
+            }
+        } catch (Exception ignored) {
+            // 目录被删除 / 授权失效时保留原始 URI 作为提示，点击可重新选择。
+        }
+        baseBind.pdfExportFolder.setText(label);
+    }
+
     /** 弹窗「确定」后回调：先弹一次设置成功提示，再刷新入口行摘要（与同页其它开关一致）。 */
     private void onDownloadToastsChanged() {
         Common.showToast(getString(R.string.string_428), 2);
@@ -509,5 +540,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
         refreshOverwritePolicyRow();
         // 从 aria2 设置子页返回时把开关状态同步到入口行。
         refreshAria2Label();
+        // 从系统目录选择器返回时刷新 PDF 默认目录名。
+        refreshPdfExportFolderRow();
     }
 }

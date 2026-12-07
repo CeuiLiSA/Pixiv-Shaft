@@ -45,6 +45,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     protected String className = this.getClass().getSimpleName() + " ";
 
     public static final int ASK_URI = 42;
+    public static final int ASK_PDF_URI = 43;
     private FeedBack mFeedBack;
     @Nullable
     private SafGrantInterceptor mSafGrantInterceptor;
@@ -176,7 +177,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == ASK_URI) {
+        if (requestCode == ASK_URI || requestCode == ASK_PDF_URI) {
             if (resultCode != RESULT_OK || data == null) {
                 return;
             }
@@ -184,8 +185,13 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             if (treeUri == null) {
                 return;
             }
+            boolean pdfFolder = requestCode == ASK_PDF_URI;
             Common.showLog(className + "onActivityResult " + treeUri.toString());
-            Shaft.sSettings.setRootPathUri(treeUri.toString());
+            if (pdfFolder) {
+                Shaft.sSettings.setPdfExportUri(treeUri.toString());
+            } else {
+                Shaft.sSettings.setRootPathUri(treeUri.toString());
+            }
             Local.setSettings(Shaft.sSettings);
             try {
                 final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -196,6 +202,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             }
             // 把存储重绑到新授权的 SAF 目录；之前 FragmentSettings 在 setFeedBack 里干这件事，
             // 但 Activity 被回收时回调丢失，落库不完整。抬到 Activity 层后保证一定执行。
+            // PDF 目录只是导出落点，不参与下载存储重绑。
             boolean intercepted = false;
             SafGrantInterceptor interceptor = mSafGrantInterceptor;
             if (interceptor != null) {
@@ -205,7 +212,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
                     t.printStackTrace();
                 }
             }
-            if (!intercepted) {
+            if (!intercepted && !pdfFolder) {
                 try {
                     applyDefaultSafGrant(treeUri);
                 } catch (Throwable t) {
@@ -269,18 +276,30 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
      * ComponentName,再 setComponent 把 intent 改成 explicit,vivo 才不会动它。
      */
     public static void launchSafTreePicker(Activity activity) {
+        launchSafTreePicker(activity, ASK_URI,
+                Shaft.sSettings != null ? Shaft.sSettings.getRootPathUri() : null);
+    }
+
+    /**
+     * 「设置 · 下载 → PDF 导出目录」专用：选中的目录只写进 [Settings#getPdfExportUri()]，
+     * 不碰下载根目录，也不触发下载存储重绑。
+     */
+    public void launchPdfFolderPicker() {
+        launchSafTreePicker(this, ASK_PDF_URI,
+                Shaft.sSettings != null ? Shaft.sSettings.getPdfExportUri() : null);
+    }
+
+    private static void launchSafTreePicker(Activity activity, int requestCode, String initialUri) {
         if (activity == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            activity.runOnUiThread(() -> launchSafTreePicker(activity));
+            activity.runOnUiThread(() -> launchSafTreePicker(activity, requestCode, initialUri));
             return;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && Shaft.sSettings != null
-                && !TextUtils.isEmpty(Shaft.sSettings.getRootPathUri())) {
+                && !TextUtils.isEmpty(initialUri)) {
             try {
-                intent.putExtra(EXTRA_INITIAL_URI,
-                        Uri.parse(Shaft.sSettings.getRootPathUri()));
+                intent.putExtra(EXTRA_INITIAL_URI, Uri.parse(initialUri));
             } catch (Exception ignored) {
             }
         }
@@ -291,7 +310,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
         }
         intent.setComponent(component);
         try {
-            activity.startActivityForResult(intent, ASK_URI);
+            activity.startActivityForResult(intent, requestCode);
         } catch (Exception e) {
             Common.showToast(activity.getString(R.string.saf_no_file_picker), true);
         }
