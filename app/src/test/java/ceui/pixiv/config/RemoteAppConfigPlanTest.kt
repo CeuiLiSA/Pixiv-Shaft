@@ -2,6 +2,7 @@ package ceui.pixiv.config
 
 import android.app.Application
 import android.os.Looper
+import ceui.lisa.BuildConfig
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.session.SessionManager
@@ -10,6 +11,10 @@ import ceui.pixiv.shaftapi.Nana7miPlan
 import com.tencent.mmkv.MMKV
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +56,7 @@ class RemoteAppConfigPlanTest {
 
     @Test
     fun `stale cold-start config fetch does not overwrite newer updateNana7miPlan`() {
+        assumeFalse(BuildConfig.IS_LITE)
         val config = RemoteAppConfig()
         ReflectionHelpers.getField<AtomicBoolean>(config, "initialized").set(true)
 
@@ -97,6 +103,33 @@ class RemoteAppConfigPlanTest {
         )
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("max", config.nana7miPlanLive.value?.owned)
+    }
+
+    @Test
+    fun `lite build keeps nana7miPlan null and nana7miSearchEnabled false`() {
+        assumeTrue(BuildConfig.IS_LITE)
+        val config = RemoteAppConfig()
+        ReflectionHelpers.getField<AtomicBoolean>(config, "initialized").set(true)
+
+        val proPlan = Nana7miPlan(
+            key = "pro",
+            owned = "pro",
+            ownedExpiresAt = System.currentTimeMillis() + 7 * 86_400_000L,
+            source = "subscription",
+        )
+        config.updateNana7miPlan(8102L, proPlan)
+        config.apply(
+            uid = 8102L,
+            response = AppConfigResponse(
+                uid = 8102L,
+                nana7miSearchEnabled = true,
+                plan = proPlan,
+            ),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(config.nana7miPlanLive.value)
+        assertNull(config.nana7miPlan)
+        assertFalse(config.nana7miSearchEnabled)
     }
 
     @Implements(MMKV::class, isInAndroidSdk = false)
