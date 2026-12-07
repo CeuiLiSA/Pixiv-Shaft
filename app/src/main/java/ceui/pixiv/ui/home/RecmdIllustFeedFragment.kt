@@ -95,8 +95,13 @@ import ceui.pixiv.ui.common.heightRatioOf
  */
 @AndroidEntryPoint
 open class RecmdIllustFeedFragment(
-    @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
+    @LayoutRes contentLayoutId: Int,
 ) : IllustFeedFragment(contentLayoutId) {
+
+    // 必须用显式无参次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用
+    // (IILkotlin/jvm/internal/DefaultConstructorMarker;)V 合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(ceui.pixiv.feeds.R.layout.fragment_feed)
 
     @Inject lateinit var discoveryPool: DiscoveryPool
 

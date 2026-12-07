@@ -80,10 +80,22 @@ private val PAYLOAD_USER_FOLLOW = Any()
  * 宽屏收到 720dp 居中，首屏画 [UserCardSkeletonView]。几何改动要同步改骨架，见 `recy_user_preview.xml`。
  */
 abstract class UserFeedFragment(
-    @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
-    private val fadePreviewImagesOnLoad: Boolean = false,
-    private val requireKnownFollowState: Boolean = false,
+    @LayoutRes contentLayoutId: Int,
+    private val fadePreviewImagesOnLoad: Boolean,
+    private val requireKnownFollowState: Boolean,
 ) : FeedFragment(contentLayoutId) {
+
+    // 必须用显式次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用带
+    // DefaultConstructorMarker 的合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(ceui.pixiv.feeds.R.layout.fragment_feed, false, false)
+
+    constructor(@LayoutRes contentLayoutId: Int) : this(contentLayoutId, false, false)
+
+    constructor(
+        @LayoutRes contentLayoutId: Int,
+        fadePreviewImagesOnLoad: Boolean,
+    ) : this(contentLayoutId, fadePreviewImagesOnLoad, false)
 
     /**
      * 头像 + 3 张预览图的 Glide 请求管理器，建一次复用（对齐插画侧 [IllustFeedFragment.illustGlide]）。

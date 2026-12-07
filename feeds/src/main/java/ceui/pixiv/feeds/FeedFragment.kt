@@ -42,8 +42,13 @@ import kotlinx.coroutines.launch
  * `<include layout="@layout/fragment_feed"/>`（id 保持 feed_root）即可。
  */
 abstract class FeedFragment(
-    @LayoutRes contentLayoutId: Int = R.layout.fragment_feed,
+    @LayoutRes contentLayoutId: Int,
 ) : Fragment(contentLayoutId) {
+
+    // 必须用显式无参次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用
+    // (IILkotlin/jvm/internal/DefaultConstructorMarker;)V 合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(R.layout.fragment_feed)
 
     protected abstract val feedViewModel: FeedViewModel<*>
 

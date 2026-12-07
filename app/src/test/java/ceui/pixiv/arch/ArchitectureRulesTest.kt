@@ -1,6 +1,7 @@
 package ceui.pixiv.arch
 
 import java.io.File
+import java.lang.reflect.Modifier
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -149,6 +150,72 @@ class ArchitectureRulesTest {
         )
     }
 
+    @Test
+    fun `AndroidEntryPoint superclasses and feed base classes must not declare Kotlin default-parameter constructors`() {
+        val loader = checkNotNull(javaClass.classLoader)
+        val entryPoints = discoverAndroidEntryPoints()
+        assertTrue("Expected @AndroidEntryPoint classes to be discovered", entryPoints.size >= 50)
+
+        val classesToInspect = linkedSetOf<String>()
+        classesToInspect += CORE_FEED_BASE_CLASSES
+
+        val missingHiltBase = mutableListOf<String>()
+        for (fqcn in entryPoints) {
+            val pkg = fqcn.substringBeforeLast('.')
+            val simpleName = fqcn.substringAfterLast('.')
+            val hiltFqcn = "$pkg.Hilt_$simpleName"
+            val entryClass = Class.forName(fqcn, false, loader)
+            val hiltClass = runCatching { Class.forName(hiltFqcn, false, loader) }.getOrNull()
+            if (hiltClass == null) {
+                missingHiltBase += "$fqcn (missing $hiltFqcn)"
+                continue
+            }
+            if (!Modifier.isFinal(entryClass.modifiers)) {
+                classesToInspect += entryClass.name
+            }
+            var cur: Class<*>? = hiltClass.superclass
+            while (cur != null && cur.name.startsWith("ceui.")) {
+                classesToInspect += cur.name
+                cur = cur.superclass
+            }
+        }
+
+        assertTrue(
+            "@AndroidEntryPoint classes missing generated Hilt_ superclass:\n${missingHiltBase.joinToString("\n")}",
+            missingHiltBase.isEmpty(),
+        )
+
+        val violations = mutableListOf<String>()
+        for (className in classesToInspect.sorted()) {
+            val clazz = Class.forName(className, false, loader)
+            val syntheticDefaults = clazz.declaredConstructors.filter { ctor ->
+                ctor.parameterTypes.any { it.name == DEFAULT_CONSTRUCTOR_MARKER }
+            }
+            if (syntheticDefaults.isNotEmpty()) {
+                violations += "$className -> ${syntheticDefaults.joinToString { it.toGenericString() }}"
+            }
+        }
+
+        assertTrue(
+            "Kotlin primary constructors with default parameters break Hilt_ subclass <init> delegation " +
+                "(Hilt skips DefaultConstructorMarker ctors, leaving componentManagerLock == null on ART). " +
+                "Replace default params with explicit secondary constructors:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    private fun discoverAndroidEntryPoints(): List<String> {
+        val result = mutableListOf<String>()
+        for ((_, code) in scanMainSources()) {
+            if (!code.contains("@AndroidEntryPoint")) continue
+            val pkg = PACKAGE_REGEX.find(code)?.groupValues?.get(1) ?: continue
+            for (match in ANDROID_ENTRY_POINT_CLASS_REGEX.findAll(code)) {
+                result += "$pkg.${match.groupValues[1]}"
+            }
+        }
+        return result.distinct().sorted()
+    }
+
     private fun scanMainSources(): List<Pair<String, String>> {
         val srcRoot = resolveAppFile("src/main/java")
         return srcRoot.walkTopDown()
@@ -266,11 +333,24 @@ class ArchitectureRulesTest {
 
     private companion object {
         const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+        const val DEFAULT_CONSTRUCTOR_MARKER = "kotlin.jvm.internal.DefaultConstructorMarker"
 
         val LIVE_DATA_REGEX = Regex("""\b(MutableLiveData|MediatorLiveData|LiveData)\b""")
         val FLOW_STATE_REGEX = Regex("""\b(MutableStateFlow|StateFlow|MutableSharedFlow|SharedFlow)\b""")
         val APP_SERVICES_REGEX = Regex("""\bappServices\s*\(""")
         val SHAFT_STATIC_REGEX = Regex("""\bShaft\.""")
+        val PACKAGE_REGEX = Regex("""^\s*package\s+([A-Za-z0-9_.]+)""", RegexOption.MULTILINE)
+        val ANDROID_ENTRY_POINT_CLASS_REGEX = Regex(
+            """@AndroidEntryPoint\b(?:\s+@[A-Za-z0-9_.]+(?:\([^)]*\))?)*\s+(?:(?:public|protected|private|internal|open|abstract|final)\s+)*class\s+([A-Za-z0-9_]+)""",
+        )
+
+        val CORE_FEED_BASE_CLASSES = listOf(
+            "ceui.pixiv.feeds.FeedFragment",
+            "ceui.pixiv.ui.common.IllustFeedFragment",
+            "ceui.pixiv.ui.common.NovelFeedFragment",
+            "ceui.pixiv.ui.common.UserFeedFragment",
+            "ceui.pixiv.ui.home.RecmdIllustFeedFragment",
+        )
 
         /** Explicit legacy LiveData compatibility bridges over StateFlow truth sources. */
         val ALLOWED_MIXED_LIVEDATA_FLOW_FILES = setOf(
