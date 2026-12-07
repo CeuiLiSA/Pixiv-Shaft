@@ -56,6 +56,17 @@ object ArtlistRepository {
 
     suspend fun lists(uid: Long, scope: String, before: Long?, workId: Long?) =
         call(uid) { api.lists(scope, before, r18, workId) }
+    suspend fun byWork(uid: Long, workId: Long, limit: Int = 6) =
+        call(uid) { api.byWork(workId, limit, r18) }
+    suspend fun workCommunity(
+        uid: Long,
+        workId: Long,
+        objectType: String = "illust",
+        artlistLimit: Int = 6,
+        plazaLimit: Int = 3,
+    ) = call(uid) { api.workCommunity(workId, objectType, artlistLimit, plazaLimit, r18) }
+    suspend fun related(uid: Long, id: Long, limit: Int = 6) =
+        call(uid) { api.related(id, limit, r18) }
     suspend fun detail(uid: Long, id: Long) = call(uid) { api.detail(id, r18) }
     suspend fun works(uid: Long, id: Long, cursor: String?): ListIllust = if (cursor == null) {
         call(uid) { api.works(id, r18) }

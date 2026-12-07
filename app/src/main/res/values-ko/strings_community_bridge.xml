@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">수록 아트리스트</string>
+    <string name="artwork_community_artlists_count">%1$d개</string>
+    <string name="artwork_community_artlists_add">리스트에 추가</string>
+    <string name="artwork_community_plaza_title">광장 토론</string>
+    <string name="artwork_community_plaza_discuss">글쓰기</string>
+    <string name="artwork_community_plaza_more">전체 보기</string>
+    <string name="artwork_community_plaza_empty_cta">아직 토론이 없어요 · 광장에서 이야기하기</string>
+
+    <string name="artlist_recommended">추천</string>
+    <string name="artlist_related_title">취향이 비슷한 아트리스트</string>
+    <string name="artlist_overlap_badge">%1$d개 작품 겹침</string>
+
+    <string name="plaza_topic_all">전체</string>
+    <string name="plaza_topic_art_share">작품 추천</string>
+    <string name="plaza_topic_acgn">애니·게임</string>
+    <string name="plaza_topic_creation">창작·커미션</string>
+    <string name="plaza_topic_novel_chat">소설·팬픽</string>
+    <string name="plaza_topic_shaft_tips">사용 팁</string>
+    <string name="plaza_topic_section">주제 채널</string>
+    <string name="plaza_topic_hint">채널을 선택하거나 직접 입력해 관심사가 같은 유저와 소통해 보세요</string>
+    <string name="plaza_topic_custom">+ 직접 입력</string>
+    <string name="plaza_topic_custom_hint">주제 입력(최대 24자)</string>
+    <string name="plaza_object_filter_title">작품 관련 토론</string>
+</resources>

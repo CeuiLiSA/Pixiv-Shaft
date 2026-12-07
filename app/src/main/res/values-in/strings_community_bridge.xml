@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">Daftar Karya</string>
+    <string name="artwork_community_artlists_count">%1$d daftar</string>
+    <string name="artwork_community_artlists_add">Tambah ke daftar</string>
+    <string name="artwork_community_plaza_title">Diskusi Plaza</string>
+    <string name="artwork_community_plaza_discuss">Bahas</string>
+    <string name="artwork_community_plaza_more">Lihat semua</string>
+    <string name="artwork_community_plaza_empty_cta">Belum ada diskusi · Bahas di Plaza</string>
+
+    <string name="artlist_recommended">Rekomendasi</string>
+    <string name="artlist_related_title">Daftar Serupa</string>
+    <string name="artlist_overlap_badge">%1$d karya sama</string>
+
+    <string name="plaza_topic_all">Semua Topik</string>
+    <string name="plaza_topic_art_share">Pilihan Seni</string>
+    <string name="plaza_topic_acgn">Anime &amp; Game</string>
+    <string name="plaza_topic_creation">Kreasi &amp; Teknik</string>
+    <string name="plaza_topic_novel_chat">Novel &amp; Cerita</string>
+    <string name="plaza_topic_shaft_tips">Tips Aplikasi</string>
+    <string name="plaza_topic_section">Topik</string>
+    <string name="plaza_topic_hint">Pilih kanal atau ketik topik khusus</string>
+    <string name="plaza_topic_custom">+ Topik baru</string>
+    <string name="plaza_topic_custom_hint">Masukkan topik (maks 24 karakter)</string>
+    <string name="plaza_object_filter_title">Diskusi Karya</string>
+</resources>

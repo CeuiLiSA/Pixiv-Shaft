@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">Featured in Artlists</string>
+    <string name="artwork_community_artlists_count">%1$d lists</string>
+    <string name="artwork_community_artlists_add">Add to artlist</string>
+    <string name="artwork_community_plaza_title">Plaza Discussions</string>
+    <string name="artwork_community_plaza_discuss">Discuss</string>
+    <string name="artwork_community_plaza_more">See all</string>
+    <string name="artwork_community_plaza_empty_cta">No discussions yet · Share thoughts on Plaza</string>
+
+    <string name="artlist_recommended">For You</string>
+    <string name="artlist_related_title">Similar Artlists</string>
+    <string name="artlist_overlap_badge">%1$d shared works</string>
+
+    <string name="plaza_topic_all">All Topics</string>
+    <string name="plaza_topic_art_share">Art Picks</string>
+    <string name="plaza_topic_acgn">Anime &amp; Games</string>
+    <string name="plaza_topic_creation">Art &amp; Craft</string>
+    <string name="plaza_topic_novel_chat">Novels &amp; Fic</string>
+    <string name="plaza_topic_shaft_tips">App Tips</string>
+    <string name="plaza_topic_section">Topic Channel</string>
+    <string name="plaza_topic_hint">Pick a channel or enter a custom topic to reach like-minded readers</string>
+    <string name="plaza_topic_custom">+ Custom topic</string>
+    <string name="plaza_topic_custom_hint">Enter topic (up to 24 chars)</string>
+    <string name="plaza_object_filter_title">Work Discussions</string>
+</resources>

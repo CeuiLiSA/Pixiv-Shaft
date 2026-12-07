@@ -32,7 +32,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private val model: ArtlistModel by viewModels()
     override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.lists }
     private var filters: LibraryFilterViews.ChoiceGroup? = null
-    private val scopes = listOf("all", "mine", "saved")
+    private val scopes = listOf("all", "recommended", "mine", "saved")
 
     override val emptyStateText: CharSequence get() = getString(
         if (model.scope == "saved") R.string.artlist_saved_empty else R.string.artlist_empty)
@@ -77,7 +77,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         filterHost.isVisible = !picking
         if (!picking) {
             filters = LibraryFilterViews(requireContext()).choiceChips(
-                listOf(R.string.artlist_explore, R.string.artlist_created, R.string.artlist_saved).map(::getString),
+                listOf(R.string.artlist_explore, R.string.artlist_recommended, R.string.artlist_created, R.string.artlist_saved).map(::getString),
                 scroll = true,
             ) { selectScope(scopes[it]) }.also { filterHost.addView(it.view); it.select(scopes.indexOf(model.scope)) }
         }

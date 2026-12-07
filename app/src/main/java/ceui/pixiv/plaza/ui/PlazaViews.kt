@@ -43,6 +43,7 @@ import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.plaza.linkedPages
 import ceui.pixiv.plaza.linkedWork
 import ceui.pixiv.ui.common.IllustMuteStore
@@ -140,11 +141,29 @@ internal fun Context.openPost(id: Long) =
         }
     )
 
-internal fun Context.openComposer(replyTo: Long? = null) =
+internal fun Context.openComposer(
+    replyTo: Long? = null,
+    topic: String? = null,
+    objectId: Long? = null,
+    objectType: String? = null,
+) =
     startActivity(
         Intent(this, TemplateActivity::class.java).apply {
             putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA_COMPOSE.key)
             replyTo?.let { putExtra(PlazaComposeFragment.ARG_REPLY_TO, it) }
+            topic?.takeIf { it.isNotBlank() }?.let { putExtra(PlazaComposeFragment.ARG_TOPIC, it) }
+            objectId?.takeIf { it > 0L }?.let {
+                putExtra(PlazaComposeFragment.ARG_PREFILL_ILLUST_ID, it)
+                putExtra(PlazaComposeFragment.ARG_OBJECT_TYPE, objectType ?: "illust")
+            }
+        }
+    )
+
+internal fun Context.openPlazaTopic(topic: String) =
+    startActivity(
+        Intent(this, TemplateActivity::class.java).apply {
+            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA.key)
+            putExtra(PlazaFragment.ARG_TOPIC, topic)
         }
     )
 
@@ -171,6 +190,7 @@ internal class PostAdapter(
     private val onReply: ((PlazaPost) -> Unit)? = null,
     /** Every bind, including rebinds while scrolling: the hook that notices expired media URLs. */
     private val onBind: (PlazaPost) -> Unit = {},
+    private val onTopicClick: ((String) -> Unit)? = null,
 ) :
     ListAdapter<PlazaPost, PostAdapter.Holder>(
         object : DiffUtil.ItemCallback<PlazaPost>() {
@@ -220,6 +240,7 @@ internal class PostAdapter(
             detailId > 0 && detailId != post.id,
             onReply,
             emptyComments = emptyComments && detailId == post.id,
+            onTopicClick = onTopicClick,
         )
     }
 
@@ -281,6 +302,7 @@ internal class PostView(
     private val title = context.label("", 16f, 600)
     private val body = context.label("", 15f, 400, context.color(R.color.v3_text_2))
     private val images = PlazaIllustGrid(context).apply { orientation = VERTICAL }
+    private val topicChip = context.label("", 12f, 600, palette.textAccent)
     private val reference = context.label("", 13f, 600, palette.textAccent)
     private val reactions = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
     private val comments = LinearLayout(context).apply { orientation = VERTICAL }
@@ -333,6 +355,7 @@ internal class PostView(
         group(title)
         group(body, 4)
         group(images)
+        group(topicChip, 10)
         group(reference)
         group(reactions)
         group(comments, 12)
@@ -340,6 +363,19 @@ internal class PostView(
         group(commentsEmpty, 0)
         group(commentFooter, 8)
         body.lineHeightRatio(1.6f)
+        topicChip.apply {
+            typeface = context.v3Font(600)
+            background = context.ripple(
+                shape(context.dpF(99f), palette.alpha08, palette.alpha15, context.hairlinePx()),
+                shape(context.dpF(99f), Color.WHITE),
+            )
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+            isClickable = true
+            isFocusable = true
+            maxLines = 1
+            pressScale()
+        }
         reference.background =
             context.ripple(
                 shape(context.dpF(12f), palette.alpha08, palette.alpha15, context.hairlinePx()),
@@ -370,6 +406,7 @@ internal class PostView(
         comment: Boolean = false,
         onReply: ((PlazaPost) -> Unit)? = null,
         emptyComments: Boolean = false,
+        onTopicClick: ((String) -> Unit)? = null,
     ) {
         if (detailMode != detail) {
             renderedTiles = null
@@ -417,7 +454,8 @@ internal class PostView(
         spacing(title, if (detail) 16 else 12)
         spacing(body, if (post.title.isBlank()) 12 else 6)
         spacing(images, if (detail) 16 else 12)
-        spacing(reference, if (detail) 16 else 12)
+        spacing(topicChip, if (detail) 14 else 10)
+        spacing(reference, if (detail) 14 else 12)
         spacing(reactions, if (detail) 12 else 8)
         spacing(comments, 12)
         spacing(commentsTitle, 20)
@@ -425,6 +463,19 @@ internal class PostView(
         more.isVisible = !detail
         more.isEnabled = !busy
         more.setOnClickListener { context.showPostMenu(post, onDelete) }
+        val topicValue = post.normalizedTopic
+        topicChip.isVisible = !comment && topicValue.isNotEmpty()
+        if (topicChip.isVisible) {
+            topicChip.text = PlazaTopics.pillText(context, topicValue)
+            topicChip.layoutParams =
+                (topicChip.layoutParams as LayoutParams).apply { width = LayoutParams.WRAP_CONTENT }
+            if (onTopicClick != null) {
+                topicChip.setOnClickListener { onTopicClick(topicValue) }
+            } else {
+                topicChip.setOnClickListener(null)
+                topicChip.isClickable = false
+            }
+        }
         reference.isVisible = post.objectId != null
         reference.text =
             post.objectId

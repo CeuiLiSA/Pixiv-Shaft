@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.detail
 
 import android.text.TextUtils
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.Mapper
@@ -11,6 +12,9 @@ import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.artlist.ArtlistRepository
+import ceui.pixiv.ui.artlist.WorkCommunityResponse
 import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
 import ceui.pixiv.utils.isFullDetail
@@ -155,6 +159,13 @@ class ArtworkV3FeedSource(
                 list.add(ArtworkCommentsItem(illust.id, illust.title ?: "", illust.user?.id ?: 0L))
             }
             list.add(ArtworkAuthorWorksItem(illust.user?.name ?: "", illust.user?.id ?: 0L))
+            if (!BuildConfig.IS_LITE) {
+                list.add(ArtworkArtlistsItem(illust.id))
+                if (SessionManager.loggedInUid > 0L) {
+                    val objectType = if (illust.type == "manga") "manga" else "illust"
+                    list.add(ArtworkPlazaItem(illust.id, objectType))
+                }
+            }
             // 相关作品头初始 state=null(加载中);等区块滚到可见才拉,见 ArtworkSection.RELATED
             list.add(ArtworkRelatedHeaderItem(illust.id, illust.title ?: ""))
             return list
@@ -213,4 +224,21 @@ internal suspend fun fetchAuthorWorks(
     val resp = Client.appApi.getUserSubmitIllust(userId, "illust")
     if (resp.illusts != null) Mapper<ListIllust>().apply(resp)
     resp.list?.filter { it.id != excludeIllustId }?.take(10) ?: emptyList()
+}
+
+/** 单次聚合拉取收录了当前作品的热门画单与广场讨论。main-safe。 */
+internal suspend fun fetchArtworkCommunity(
+    illustId: Long,
+    objectType: String,
+): WorkCommunityResponse = withContext(Dispatchers.IO) {
+    Timber.tag(ARTWORK_LAZY_TAG).d(
+        "API 发出: 作品社区聚合(画单+广场) illustId=%d type=%s", illustId, objectType,
+    )
+    ArtlistRepository.workCommunity(
+        SessionManager.loggedInUid,
+        illustId,
+        objectType = objectType,
+        artlistLimit = 6,
+        plazaLimit = 3,
+    )
 }

@@ -52,6 +52,8 @@ import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.ui.artlist.Artlist
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.widgets.ProgressTextButton
 import ceui.loxia.User
@@ -255,6 +257,44 @@ data class ArtworkRelatedHeaderItem(
     val state: Boolean? = null,
 ) : FeedItem {
     override val feedKey: Any get() = "artwork_related_header"
+}
+
+/** 收录了当前作品的热门公开画单(懒加载)。 */
+data class ArtworkArtlistsItem(
+    val illustId: Long,
+    val totalCount: Int = 0,
+    val lists: List<Artlist>? = null,
+    val fetched: Boolean = false,
+) : FeedItem {
+    override val feedKey: Any get() = "artwork_artlists"
+    override fun equals(other: Any?) =
+        other is ArtworkArtlistsItem &&
+            other.illustId == illustId &&
+            other.totalCount == totalCount &&
+            other.fetched == fetched &&
+            other.lists === lists
+
+    override fun hashCode() =
+        (illustId.hashCode() * 31 + totalCount) * 31 + System.identityHashCode(lists)
+}
+
+/** 广场中引用了当前作品的公开讨论(懒加载)。 */
+data class ArtworkPlazaItem(
+    val illustId: Long,
+    val objectType: String = "illust",
+    val posts: List<PlazaPost>? = null,
+    val fetched: Boolean = false,
+) : FeedItem {
+    override val feedKey: Any get() = "artwork_plaza"
+    override fun equals(other: Any?) =
+        other is ArtworkPlazaItem &&
+            other.illustId == illustId &&
+            other.objectType == objectType &&
+            other.fetched == fetched &&
+            other.posts === posts
+
+    override fun hashCode() =
+        (illustId.hashCode() * 31 + objectType.hashCode()) * 31 + System.identityHashCode(posts)
 }
 
 // ── Renderer ────────────────────────────────────────────────────────────────
@@ -990,6 +1030,34 @@ internal fun ArtworkV3Fragment.relatedHeaderRenderer() =
         b.relatedLoadingSpinner.isVisible = false
         b.relatedSeeMore.isVisible = item.state == true
         b.relatedEmpty.isVisible = item.state == false
+    }
+
+internal fun ArtworkV3Fragment.artlistsSectionRenderer() =
+    feedRenderer<ArtworkArtlistsItem, ArtworkArtlistsSectionBinding>(
+        inflate = ArtworkArtlistsSectionBinding::inflate,
+        fullSpan = true,
+        recycle = { it.binding.root.recycle() },
+        attach = { cell ->
+            if (!cell.item.fetched && cell.item.lists == null) {
+                onSectionVisible(ArtworkSection.COMMUNITY)
+            }
+        },
+    ) { cell ->
+        cell.binding.root.bind(cell.item)
+    }
+
+internal fun ArtworkV3Fragment.plazaDiscussionsRenderer() =
+    feedRenderer<ArtworkPlazaItem, ArtworkPlazaSectionBinding>(
+        inflate = ArtworkPlazaSectionBinding::inflate,
+        fullSpan = true,
+        recycle = { it.binding.root.recycle() },
+        attach = { cell ->
+            if (!cell.item.fetched && cell.item.posts == null) {
+                onSectionVisible(ArtworkSection.COMMUNITY)
+            }
+        },
+    ) { cell ->
+        cell.binding.root.bind(cell.item)
     }
 
 // ── helpers ───────────────────────────────────────────────────────────────

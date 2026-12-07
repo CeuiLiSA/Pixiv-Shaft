@@ -141,6 +141,7 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
                 model::react,
                 onReply = ::startReply,
                 onBind = model::ensureFreshImages,
+                onTopicClick = { selected -> requireContext().openPlazaTopic(selected) },
             )
         list.adapter = adapter
         // Keep text and media readable on wide panes without changing toolbar geometry.

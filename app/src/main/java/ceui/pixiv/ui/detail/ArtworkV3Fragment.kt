@@ -55,6 +55,8 @@ import ceui.pixiv.snapshot.SnapshotManagerFragment
 import ceui.pixiv.snapshot.SnapshotRepository
 import ceui.pixiv.snapshot.SnapshotRuntimeCache
 import ceui.pixiv.snapshot.localizeIllust
+import ceui.pixiv.ui.artlist.ArtlistRepository
+import ceui.pixiv.plaza.ui.PlazaRepository
 import ceui.pixiv.ui.comments.CommentComposerView
 import ceui.pixiv.ui.comments.CommentTarget
 import ceui.pixiv.ui.comments.CommentsComposerViewModel
@@ -344,6 +346,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             detailPanelRenderer(),
             commentsRenderer(),
             authorWorksRenderer(),
+            artlistsSectionRenderer(),
+            plazaDiscussionsRenderer(),
             relatedHeaderRenderer(),
             staggerIllustRenderer(),
         )
@@ -589,15 +593,35 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
         // 关注态:观察作者 User,变更后重算 Artist 条目(关注切换只这条重绑)。
         // 顺带接住 caption 后台补拉的落地(见 ArtworkV3ViewModel.ensureTrustedCaption)。
+        var seenArtlistRevision = ArtlistRepository.revision.value
+        var seenPlazaRevision = PlazaRepository.revision.value
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                currentPool().observeIllust(illustId).collect { illust ->
-                    illust ?: return@collect
-                    tabletStage?.bind(illust)
-                    syncDescSection(illust.caption, illust.title)
-                    muteMask?.attach(illust)
-                    val authorId = illust.user?.id ?: return@collect
-                    attachArtistFollowObserver(authorId)
+                launch {
+                    currentPool().observeIllust(illustId).collect { illust ->
+                        illust ?: return@collect
+                        tabletStage?.bind(illust)
+                        syncDescSection(illust.caption, illust.title)
+                        muteMask?.attach(illust)
+                        val authorId = illust.user?.id ?: return@collect
+                        attachArtistFollowObserver(authorId)
+                    }
+                }
+                launch {
+                    ArtlistRepository.revision.collect { rev ->
+                        if (rev != seenArtlistRevision) {
+                            seenArtlistRevision = rev
+                            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMUNITY)
+                        }
+                    }
+                }
+                launch {
+                    PlazaRepository.revision.collect { rev ->
+                        if (rev != seenPlazaRevision) {
+                            seenPlazaRevision = rev
+                            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMUNITY)
+                        }
+                    }
                 }
             }
         }

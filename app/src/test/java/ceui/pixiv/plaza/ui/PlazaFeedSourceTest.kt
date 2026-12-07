@@ -366,7 +366,17 @@ class PlazaFeedSourceTest {
         var feedCalls = 0
         var likeCalls = 0
 
-        override suspend fun feed(before: Long?, limit: Int, author: Long?, replyTo: Long?): PlazaPage {
+        override suspend fun topics() = ceui.pixiv.plaza.PlazaTopicsPage(emptyList())
+
+        override suspend fun feed(
+            before: Long?,
+            limit: Int,
+            author: Long?,
+            replyTo: Long?,
+            topic: String?,
+            objectId: Long?,
+            objectType: String?,
+        ): PlazaPage {
             feedCalls++
             authors += author
             return pages.removeFirst().await()

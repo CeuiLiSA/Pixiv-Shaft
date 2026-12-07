@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">收錄畫單</string>
+    <string name="artwork_community_artlists_count">%1$d 個畫單</string>
+    <string name="artwork_community_artlists_add">加入畫單</string>
+    <string name="artwork_community_plaza_title">廣場討論</string>
+    <string name="artwork_community_plaza_discuss">參與討論</string>
+    <string name="artwork_community_plaza_more">查看全部</string>
+    <string name="artwork_community_plaza_empty_cta">暫無廣場討論 · 去廣場聊聊這幅作品</string>
+
+    <string name="artlist_recommended">為你推薦</string>
+    <string name="artlist_related_title">品味相似的畫單</string>
+    <string name="artlist_overlap_badge">重合 %1$d 幅作品</string>
+
+    <string name="plaza_topic_all">全部話題</string>
+    <string name="plaza_topic_art_share">推圖鑑賞</string>
+    <string name="plaza_topic_acgn">番劇遊戲</string>
+    <string name="plaza_topic_creation">約稿畫技</string>
+    <string name="plaza_topic_novel_chat">同人小說</string>
+    <string name="plaza_topic_shaft_tips">使用交流</string>
+    <string name="plaza_topic_section">話題頻道</string>
+    <string name="plaza_topic_hint">可選一個頻道或輸入自訂話題，方便同好按圈層發現</string>
+    <string name="plaza_topic_custom">+ 自訂話題</string>
+    <string name="plaza_topic_custom_hint">輸入話題（最多 24 字）</string>
+    <string name="plaza_object_filter_title">作品相關討論</string>
+</resources>

@@ -32,6 +32,8 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.plaza.PlazaPost
 import ceui.pixiv.plaza.PlazaPostCacheEntry
+import ceui.pixiv.plaza.PlazaTopic
+import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -71,7 +73,16 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
 
     /** The just-published post waiting to be seen at the top; see [onResume] / [onListCommitted]. */
     private var pendingHighlightPostId: Long? = null
-    private val observers = mutableMapOf<Long, Observer<PlazaPostCacheEntry>>()
+    private var observers = mutableMapOf<Long, Observer<PlazaPostCacheEntry>>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        controller.initFilters(
+            arguments?.getString(ARG_TOPIC),
+            arguments?.getLong(ARG_OBJECT_ID, 0L)?.takeIf { it > 0L },
+            arguments?.getString(ARG_OBJECT_TYPE),
+        )
+        super.onCreate(savedInstanceState)
+    }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out androidx.viewbinding.ViewBinding>> =
         listOf(
@@ -91,6 +102,7 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                     ::confirmDelete,
                     ::preview,
                     controller::react,
+                    onTopicClick = { selected -> selectTopic(selected) },
                 )
             }
         )
@@ -120,7 +132,13 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
             else getString(R.string.plaza_empty_title) + "\n" + getString(R.string.plaza_empty_desc)
 
     override val emptyStateAction: Pair<CharSequence, () -> Unit>
-        get() = getString(R.string.plaza_compose_title) to { requireContext().openComposer() }
+        get() = getString(R.string.plaza_compose_title) to {
+            requireContext().openComposer(
+                topic = controller.topic,
+                objectId = controller.filterObjectId,
+                objectType = controller.filterObjectType,
+            )
+        }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -132,6 +150,9 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
             true
         }
         styleStateViews()
+        renderTopicsBar(view, controller.topics.value)
+        renderObjectFilterBar(view)
+        controller.loadTopics()
         // Every refresh entry point goes through the controller so it waits for a mutation.
         feedBinding.feedRefreshLayout.setOnRefreshListener {
             userPulled = true
@@ -176,6 +197,9 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                             if (item.busy == b) item else item.copy(busy = b)
                         }
                     }
+                }
+                launch {
+                    controller.topics.collect { items -> renderTopicsBar(view, items) }
                 }
                 launch {
                     controller.error.collect {
@@ -227,8 +251,14 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
         super.onResume()
         showSentPost()
         when (controller.enter()) {
-            PlazaFeedController.Entry.SWITCH_SCOPE -> restartScope()
-            PlazaFeedController.Entry.REFRESH -> refreshNow()
+            PlazaFeedController.Entry.SWITCH_SCOPE -> {
+                controller.loadTopics()
+                restartScope()
+            }
+            PlazaFeedController.Entry.REFRESH -> {
+                controller.loadTopics()
+                refreshNow()
+            }
             PlazaFeedController.Entry.NONE -> Unit
         }
     }
@@ -241,6 +271,10 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
      */
     private fun showSentPost() {
         val post = PlazaRepository.consumeSent(SessionManager.loggedInUid) ?: return
+        val topicOk = controller.topic == null || post.normalizedTopic == controller.topic
+        val objOk = controller.filterObjectId == null ||
+            (post.objectId == controller.filterObjectId && post.objectType == (controller.filterObjectType ?: "illust"))
+        if (!topicOk || !objOk) return
         pendingHighlightPostId = post.id
         feedViewModel.mutateItems { items ->
             listOf(PlazaPostItem(post)) + items.filterNot { (it as? PlazaPostItem)?.post?.id == post.id }
@@ -408,6 +442,103 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
         toolbar.addView(track, Toolbar.LayoutParams(-2, -2, Gravity.CENTER))
     }
 
+    private fun selectTopic(topicId: String?) {
+        val next = topicId?.takeUnless { it == controller.topic }
+        if (!controller.selectTopic(next)) return
+        view?.let { renderTopicsBar(it, controller.topics.value) }
+        feedBinding.feedListView.scrollToPosition(0)
+        restartScope()
+    }
+
+    private fun renderTopicsBar(root: View, topics: List<PlazaTopic>) {
+        val ctx = requireContext()
+        val palette = V3Palette.from(ctx)
+        val container = root.findViewById<LinearLayout>(R.id.plaza_topics_container) ?: return
+        container.removeAllViews()
+
+        val activeTopic = controller.topic
+        val entries = mutableListOf<Triple<String?, String, Boolean>>()
+        entries += Triple(null, ctx.getString(R.string.plaza_topic_all), activeTopic == null)
+        topics.forEach { t ->
+            val label = buildString {
+                append(PlazaTopics.pillText(ctx, t.id))
+                if (t.postCount > 0) append(" · ").append(t.postCount)
+            }
+            entries += Triple(t.id, label, activeTopic == t.id)
+        }
+        if (activeTopic != null && topics.none { it.id == activeTopic }) {
+            entries += Triple(activeTopic, PlazaTopics.pillText(ctx, activeTopic), true)
+        }
+
+        entries.forEachIndexed { index, (topicId, label, selected) ->
+            val chip = ctx.label(
+                label,
+                13f,
+                if (selected) 700 else 500,
+                if (selected) palette.textAccent else ctx.color(R.color.v3_text_2),
+            ).apply {
+                typeface = ctx.v3Font(if (selected) 600 else 500)
+                gravity = Gravity.CENTER
+                minHeight = ctx.dp(34)
+                setPadding(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
+                background = if (selected) {
+                    shape(ctx.dpF(99f), palette.alpha20, palette.alpha30, ctx.hairlinePx())
+                } else {
+                    shape(ctx.dpF(99f), palette.alpha08, palette.alpha15, ctx.hairlinePx())
+                }
+                isClickable = true
+                isFocusable = true
+                pressScale()
+                setOnClickListener {
+                    if (topicId == null) {
+                        if (controller.selectTopic(null)) {
+                            renderTopicsBar(root, controller.topics.value)
+                            feedBinding.feedListView.scrollToPosition(0)
+                            restartScope()
+                        }
+                    } else {
+                        selectTopic(topicId)
+                    }
+                }
+            }
+            container.addView(
+                chip,
+                LinearLayout.LayoutParams(-2, -2).apply {
+                    if (index > 0) marginStart = ctx.dp(8)
+                },
+            )
+        }
+    }
+
+    private fun renderObjectFilterBar(root: View) {
+        val bar = root.findViewById<LinearLayout>(R.id.plaza_object_filter_bar) ?: return
+        bar.removeAllViews()
+        val objId = controller.filterObjectId
+        if (objId == null) {
+            bar.isVisible = false
+            return
+        }
+        val ctx = requireContext()
+        val palette = V3Palette.from(ctx)
+        bar.isVisible = true
+        val objLabel = "${ctx.getString(R.string.plaza_object_filter_title)} · ${ctx.objectLabel(controller.filterObjectType)} #$objId"
+        val badge = ctx.label("$objLabel   ✕", 12f, 600, palette.textAccent).apply {
+            typeface = ctx.v3Font(600)
+            setPadding(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
+            background = shape(ctx.dpF(99f), palette.alpha08, palette.alpha15, ctx.hairlinePx())
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                if (controller.clearObjectFilter()) {
+                    renderObjectFilterBar(root)
+                    feedBinding.feedListView.scrollToPosition(0)
+                    restartScope()
+                }
+            }
+        }
+        bar.addView(badge, LinearLayout.LayoutParams(-2, -2))
+    }
+
     /** Extended FAB: the feed's single strongest action, retreating while the user reads. */
     private fun installComposeFab(frame: FrameLayout, list: RecyclerView): View {
         val ctx = requireContext()
@@ -416,7 +547,13 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                 ctx.getString(R.string.plaza_compose_title),
                 primary = true,
                 icon = R.drawable.ic_add_black_24dp,
-            ) { ctx.openComposer() }
+            ) {
+                ctx.openComposer(
+                    topic = controller.topic,
+                    objectId = controller.filterObjectId,
+                    objectType = controller.filterObjectType,
+                )
+            }
                 .apply {
                     minHeight = ctx.dp(52)
                     setPadding(ctx.dp(20), 0, ctx.dp(24), 0)
@@ -484,11 +621,14 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
         imageViewer.launch(PlazaImageViewer.intent(requireContext(), post, index, thumbnail))
     }
 
-    private companion object {
+    companion object {
+        const val ARG_OBJECT_ID = "plaza_object_id"
+        const val ARG_OBJECT_TYPE = "plaza_object_type"
+        const val ARG_TOPIC = "plaza_topic"
         /** Beyond this many rows above the viewport, jump to the top instead of smooth-scrolling. */
-        const val SMOOTH_SCROLL_MAX_ROWS = 12
+        private const val SMOOTH_SCROLL_MAX_ROWS = 12
         /** Covers a full smooth scroll plus the next layout pass, at 100ms per retry. */
-        const val HIGHLIGHT_MAX_RETRIES = 30
+        private const val HIGHLIGHT_MAX_RETRIES = 30
     }
 
 }

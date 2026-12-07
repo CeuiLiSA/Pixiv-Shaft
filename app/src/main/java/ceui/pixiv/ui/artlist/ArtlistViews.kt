@@ -1,15 +1,20 @@
 package ceui.pixiv.ui.artlist
 
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.utils.GlideUtil
@@ -67,6 +72,11 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         if (!header) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
     }
     private val counts = context.label("", 13f, 500, context.color(R.color.v3_text_2)).apply { lineHeightRatio(1.4f) }
+    private val overlapBadge = context.label("", 12f, 600, V3Palette.from(context).textAccent).apply {
+        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+        background = shape(context.dpF(99f), V3Palette.from(context).alpha08)
+        isVisible = false
+    }
     private val status = context.label("", 14f, 600, V3Palette.from(context).textAccent)
     private val actions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val empty = context.label("", 14f, 400, context.color(R.color.v3_text_2)).apply {
@@ -82,6 +92,8 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         listOf(title, owner, description, counts, status, actions, empty).forEach { view ->
             body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(10) })
         }
+        val overlapIndex = body.indexOfChild(counts) + 1
+        body.addView(overlapBadge, overlapIndex, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(8) })
         if (!header) { body.isClickable = true; body.isFocusable = true }
     }
 
@@ -98,6 +110,10 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         description.text = item.description
         description.isVisible = item.description.isNotBlank()
         counts.text = context.getString(R.string.artlist_counts, item.workCount, item.saveCount)
+        overlapBadge.isVisible = item.overlapCount > 0 && !header && !picker
+        if (overlapBadge.isVisible) {
+            overlapBadge.text = context.getString(R.string.artlist_overlap_badge, item.overlapCount)
+        }
         status.isVisible = picker
         status.setText(if (item.containsWork) R.string.artlist_added else R.string.artlist_add)
         body.setOnClickListener { onClick?.invoke() }
@@ -116,6 +132,122 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
 
     fun empty(text: CharSequence) { empty.text = text; empty.isVisible = true }
     fun recycle() { Glide.with(this).clear(cover) }
+}
+
+internal class ArtlistRelatedBinding(private val view: ArtlistRelatedView) : ViewBinding {
+    override fun getRoot(): ArtlistRelatedView = view
+
+    companion object {
+        fun inflate(
+            @Suppress("UNUSED_PARAMETER") inflater: LayoutInflater,
+            parent: ViewGroup,
+            @Suppress("UNUSED_PARAMETER") attachToParent: Boolean,
+        ): ArtlistRelatedBinding = ArtlistRelatedBinding(ArtlistRelatedView(parent.context))
+    }
+}
+
+internal class ArtlistRelatedView(context: Context) : LinearLayout(context) {
+    private var renderedItems: List<Artlist>? = null
+    private val headerLabel = TextView(context).apply {
+        text = context.getString(R.string.artlist_related_title)
+        textSize = 12f
+        letterSpacing = 0.12f
+        isAllCaps = true
+        setTextColor(context.color(R.color.v3_text_3))
+        typeface = context.v3Font(700)
+        setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(10))
+    }
+    private val carousel = RecyclerView(context).apply {
+        clipToPadding = false
+        isNestedScrollingEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        setPadding(context.dp(16), 0, context.dp(16), context.dp(24))
+        layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
+        addItemDecoration(object : RecyclerView.ItemDecoration() {
+            override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                if (parent.getChildAdapterPosition(view) < state.itemCount - 1) outRect.right = context.dp(10)
+            }
+        })
+    }
+
+    init {
+        orientation = VERTICAL
+        layoutParams = ViewGroup.LayoutParams(-1, -2)
+        setPadding(0, context.dp(14), 0, 0)
+        addView(headerLabel)
+        addView(carousel, LayoutParams(-1, -2))
+    }
+
+    fun bind(lists: List<Artlist>) {
+        if (renderedItems === lists) return
+        renderedItems = lists
+        carousel.adapter = RelatedAdapter(lists)
+    }
+
+    private class RelatedAdapter(private val items: List<Artlist>) : RecyclerView.Adapter<RelatedAdapter.Holder>() {
+        class Holder(val card: RelatedCard) : RecyclerView.ViewHolder(card)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(RelatedCard(parent.context))
+        override fun getItemCount(): Int = items.size
+        override fun onBindViewHolder(holder: Holder, position: Int) = holder.card.bind(items[position])
+        override fun onViewRecycled(holder: Holder) = holder.card.recycle()
+    }
+
+    private class RelatedCard(context: Context) : LinearLayout(context) {
+        private val palette = V3Palette.from(context)
+        private val cover = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = shape(context.dpF(12f), context.color(R.color.v3_surface_2))
+            clipToOutline = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        private val badge = context.label("", 11f, 600, palette.textAccent).apply {
+            setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
+            background = shape(context.dpF(99f), palette.alpha08)
+            maxLines = 1
+        }
+        private val name = context.label("", 14f, 600, context.color(R.color.v3_text_1)).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        private val meta = context.label("", 12f, 500, context.color(R.color.v3_text_3)).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        init {
+            orientation = VERTICAL
+            layoutParams = RecyclerView.LayoutParams(context.dp(208), -2)
+            setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(12))
+            background = context.cardSurface()
+            isClickable = true
+            isFocusable = true
+            pressScale()
+
+            addView(cover, LayoutParams(-1, context.dp(100)))
+            addView(badge, LayoutParams(-2, -2).apply { topMargin = context.dp(8) })
+            addView(name, LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
+            addView(meta, LayoutParams(-1, -2).apply { topMargin = context.dp(3) })
+        }
+
+        fun bind(item: Artlist) {
+            badge.isVisible = item.overlapCount > 0
+            if (badge.isVisible) {
+                badge.text = context.getString(R.string.artlist_overlap_badge, item.overlapCount)
+            }
+            name.text = item.name
+            val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
+            meta.text = "$author · ${context.getString(R.string.artlist_counts, item.workCount, item.saveCount)}"
+            val url = artlistCoverUrl(item.cover)
+            Glide.with(this).load(url?.let(GlideUtil::getUrl)).centerCrop()
+                .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(cover)
+            setOnClickListener { ArtlistNavigation.open(context, item.id) }
+        }
+
+        fun recycle() {
+            Glide.with(this).clear(cover)
+        }
+    }
 }
 
 internal class ArtlistSkeleton(context: Context) : FeedSkeletonView(context) {

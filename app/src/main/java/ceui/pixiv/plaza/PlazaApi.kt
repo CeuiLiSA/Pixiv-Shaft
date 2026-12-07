@@ -55,9 +55,22 @@ data class PlazaPost(
     val commentsPreview: List<PlazaCommentPreview> = emptyList(),
     val avatarUrl: String? = null,
     val objectExtensions: PlazaObjectExtensions? = null,
-)
+    // Nullable so legacy Room snapshots lacking "topic" remain readable through Gson.
+    val topic: String? = null,
+) {
+    val normalizedTopic: String
+        get() = topic?.trim().orEmpty()
+}
 
 data class PlazaPage(val items: List<PlazaPost>, val nextBefore: Long?)
+
+data class PlazaTopic(
+    val id: String,
+    val builtin: Boolean = false,
+    val postCount: Int = 0,
+)
+
+data class PlazaTopicsPage(val items: List<PlazaTopic>)
 
 data class CreatePost(
     val requestId: String,
@@ -71,6 +84,7 @@ data class CreatePost(
     val avatarUrl: String? = null,
     val policyVersion: String = "2026-09-16",
     val objectExtensions: PlazaObjectExtensions? = null,
+    val topic: String? = null,
 )
 
 data class DeletePost(val ok: Boolean)
@@ -93,12 +107,18 @@ interface PlazaApi {
     @PUT("v1/plaza/blocks/{uid}") suspend fun block(@Path("uid") uid: Long): DeletePost
     @DELETE("v1/plaza/blocks/{uid}") suspend fun unblock(@Path("uid") uid: Long): DeletePost
 
+    @GET("v1/plaza/topics")
+    suspend fun topics(): PlazaTopicsPage
+
     @GET("v1/plaza/posts")
     suspend fun feed(
         @Query("before") before: Long? = null,
         @Query("limit") limit: Int = 20,
         @Query("author") author: Long? = null,
         @Query("replyTo") replyTo: Long? = null,
+        @Query("topic") topic: String? = null,
+        @Query("objectId") objectId: Long? = null,
+        @Query("objectType") objectType: String? = null,
     ): PlazaPage
 
     @GET("v1/plaza/posts/{id}") suspend fun post(@Path("id") id: Long): PlazaPost
