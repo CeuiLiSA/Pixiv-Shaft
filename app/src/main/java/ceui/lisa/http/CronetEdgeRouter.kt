@@ -1194,29 +1194,23 @@ internal class CronetEdgeRouter(
      * 若缓存为空，则向已知纯净 DoH 端点并发短超时拉取 A 记录作为候选补充。
      */
     private class DefaultDohIpProvider : DohIpProvider {
-        private val endpoints = listOf(
-            CloudFlareDNSService.CLOUDFLARE_DOH_POINT,
-            CloudFlareDNSService.DNSSB_DOH_POINT,
-        )
-
         override fun getCachedCandidateIps(): List<String> = runCatching { HttpDns.getInstance().cachedApiIpv4s }
             .getOrDefault(emptyList())
             .filter { isValidPublicIpv4(it) }
 
         override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> {
+            val endpoints = DohEndpointConfig.getActiveUrls()
+            if (endpoints.isEmpty()) return emptyList()
             val collected = CopyOnWriteArrayList<String>()
             val latch = CountDownLatch(endpoints.size)
             for (endpoint in endpoints) {
                 defaultDohExecutor.execute {
                     try {
                         if (cancelCheck()) return@execute
-                        val response = CloudFlareDNSService.invoke(endpoint)
-                            .query(PROBE_HOST, "A")
-                            .execute()
-                        val answers = response.body()?.Answer.orEmpty()
-                        for (answer in answers) {
-                            if (answer.type == 1 && isValidPublicIpv4(answer.data)) {
-                                collected.add(answer.data)
+                        val ips = DohService.queryARecordsBlocking(endpoint, PROBE_HOST)
+                        for (ip in ips) {
+                            if (isValidPublicIpv4(ip)) {
+                                collected.add(ip)
                             }
                         }
                     } catch (_: Throwable) {

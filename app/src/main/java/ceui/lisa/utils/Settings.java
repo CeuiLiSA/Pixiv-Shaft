@@ -7,9 +7,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import ceui.pixiv.utils.AppPaths;
 import com.google.gson.annotations.SerializedName;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+
+import ceui.lisa.http.DohEndpointItem;
 
 import ceui.lisa.helper.NavigationLocationHelper;
 import ceui.lisa.helper.ThemeHelper;
@@ -269,6 +273,9 @@ public class Settings {
     //适合本地已是可信 DNS 的场景。issue #616
     //默认 true，与历史行为保持一致（升级用户不会被静默关闭 DoH）
     private boolean useSecureDns = true;
+
+    //安全 DNS（DoH）自定义/排序列表；null 表示沿用默认内置列表
+    private List<DohEndpointItem> dohEndpoints = null;
 
     private boolean relatedIllustNoLimit = true;
 
@@ -1147,6 +1154,14 @@ public class Settings {
 
     public void setUseSecureDns(boolean useSecureDns) {
         this.useSecureDns = useSecureDns;
+    }
+
+    public List<DohEndpointItem> getDohEndpoints() {
+        return dohEndpoints;
+    }
+
+    public void setDohEndpoints(List<DohEndpointItem> dohEndpoints) {
+        this.dohEndpoints = dohEndpoints == null ? null : new ArrayList<>(dohEndpoints);
     }
 
     public boolean isMainViewR18() {
