@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">Invite code %1$s · +%2$d days %3$s after sign-in</string>
 
     <string name="login_invite_redeem_success">Invite code redeemed! %1$d days of %2$s granted</string>
+    <string name="login_invite_redeem_dialog_title">Invite code redeemed</string>
+    <string name="login_invite_redeem_dialog_subtitle">Signed in with invite code %1$s. Your membership benefit is now active.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d days of %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Valid until</string>
+    <string name="login_invite_redeem_dialog_code_label">Bound code</string>
+    <string name="login_invite_redeem_dialog_hint">You can also get your own code in My invite code and share it with friends.</string>
+    <string name="login_invite_redeem_dialog_confirm">Got it</string>
     <string name="login_invite_error_bad_code">Invalid invite code format (4–32 letters or digits)</string>
     <string name="login_invite_error_unknown">Invite code not found. Please check and try again</string>
     <string name="login_invite_error_disabled">This invite code has been disabled</string>

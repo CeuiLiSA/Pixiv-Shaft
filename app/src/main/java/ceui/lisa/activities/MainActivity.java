@@ -297,6 +297,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 buildDrawerMenu();
             });
         }
+        ceui.pixiv.ui.invite.LoginInviteSuccessDialog.bind(this, loginInviteRedemptionManager);
 
         // 侧边栏账号区完全由会话驱动：observe 在 onStart 先回放当前账号完成首绑,
         // 之后登录/切号/编辑资料/前台静默同步的每次写回都会自动重绑,不再需要
@@ -1197,7 +1198,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     new DrawerEntry[] {
                         new DrawerEntry(
                                 R.id.nav_nana7mi_usage, R.string.nana7mi_usage_title, true, "NEW"),
-                        new DrawerEntry(R.id.nav_login_invite, R.string.my_invite_title, true),
+                        new DrawerEntry(
+                                R.id.nav_login_invite, R.string.my_invite_title, true, "NEW"),
                         // 开关来自 /v1/config;活动入口关闭时隐藏此行。
                         new DrawerEntry(
                                 R.id.nav_referral_plan,

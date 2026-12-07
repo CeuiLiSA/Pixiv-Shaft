@@ -12,6 +12,9 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -19,12 +22,22 @@ import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class LoginInviteCelebration(
+    val uid: Long,
+    val code: String,
+    val plan: String,
+    val days: Int,
+    val entryType: String,
+    val grantedUntil: Long,
+)
+
 /**
  * 登录/注册成功后的邀请码自动兑换协调器。
  *
  * 挂在 `MainActivity.onResume`（进程重启或回到主页后立即触发），单飞防重：
  *  - Lite (google) 渠道直接跳过并清理暂存码；
- *  - 成功或业务终态拒绝（如已绑定过、自邀、已有 Max）立即清理暂存码并给出清晰提示；
+ *  - 兑换成功立即清理暂存码并发送 [celebrations] 事件，由前台宿主展示 witstudio 弹窗；
+ *  - 业务终态拒绝（如已绑定过、自邀、已有 Max）立即清理暂存码并给出清晰提示；
  *  - 网络抖动、401 启动竞态或 5xx 保留暂存码并在退避窗口后自动重试，不丢奖励。
  */
 @Singleton
@@ -57,8 +70,21 @@ class LoginInviteRedemptionManager internal constructor(
 
     private val mutex = Mutex()
 
+    private val _celebrations = MutableStateFlow<LoginInviteCelebration?>(null)
+    val celebrations: StateFlow<LoginInviteCelebration?> = _celebrations.asStateFlow()
+
     @Volatile
     private var backoff: RetryBackoff? = null
+
+    fun consumeCelebration(uid: Long, code: String): Boolean {
+        val current = _celebrations.value ?: return false
+        if (current.uid != uid || current.code != code) return false
+        return _celebrations.compareAndSet(current, null)
+    }
+
+    fun clearCelebration() {
+        _celebrations.value = null
+    }
 
     private fun isBackedOff(uid: Long, code: String): Boolean {
         val b = backoff ?: return false
@@ -122,11 +148,16 @@ class LoginInviteRedemptionManager internal constructor(
                     store.clear()
                     backoff = null
                     val v = result.value
-                    val msg = resolveString(
-                        R.string.login_invite_redeem_success,
-                        arrayOf<Any>(v.days, invitePlanDisplayLabel(v.plan)),
-                    )
-                    withContext(mainDispatcher) { showToast(msg) }
+                    if (currentUid() == uid) {
+                        _celebrations.value = LoginInviteCelebration(
+                            uid = uid,
+                            code = v.code,
+                            plan = v.plan,
+                            days = v.days,
+                            entryType = v.entryType,
+                            grantedUntil = v.grantedUntil,
+                        )
+                    }
                 }
 
                 is LoginInviteResult.Failure -> {

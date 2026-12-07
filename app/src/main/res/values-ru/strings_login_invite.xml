@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">Код %1$s · +%2$d дн. %3$s после входа</string>
 
     <string name="login_invite_redeem_success">Код активирован! Начислено %1$d дн. %2$s</string>
+    <string name="login_invite_redeem_dialog_title">Код активирован</string>
+    <string name="login_invite_redeem_dialog_subtitle">Вход с кодом %1$s выполнен, привилегии уже активны.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d дн. %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Действует до</string>
+    <string name="login_invite_redeem_dialog_code_label">Привязанный код</string>
+    <string name="login_invite_redeem_dialog_hint">Вы также можете создать свой код в разделе «Мой код приглашения» и поделиться с друзьями.</string>
+    <string name="login_invite_redeem_dialog_confirm">Отлично</string>
     <string name="login_invite_error_bad_code">Неверный формат кода (4–32 буквы или цифры)</string>
     <string name="login_invite_error_unknown">Код приглашения не найден. Проверьте и повторите</string>
     <string name="login_invite_error_disabled">Этот код приглашения отключён</string>

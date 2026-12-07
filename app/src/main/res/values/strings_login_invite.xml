@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">已使用邀请码 %1$s · 登录后赠 %2$d 天 %3$s</string>
 
     <string name="login_invite_redeem_success">邀请码兑换成功，已发放 %1$d 天 %2$s 会员</string>
+    <string name="login_invite_redeem_dialog_title">邀请码兑换成功</string>
+    <string name="login_invite_redeem_dialog_subtitle">已通过邀请码 %1$s 完成登录，以下会员权益已自动生效</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d 天 %2$s 会员</string>
+    <string name="login_invite_redeem_dialog_expires">有效期至</string>
+    <string name="login_invite_redeem_dialog_code_label">已绑定邀请码</string>
+    <string name="login_invite_redeem_dialog_hint">你也可以在「我的邀请码」生成专属邀请码，分享给好友一起体验会员权益。</string>
+    <string name="login_invite_redeem_dialog_confirm">开始使用</string>
     <string name="login_invite_error_bad_code">邀请码格式不正确，请输入 4–32 位字母或数字</string>
     <string name="login_invite_error_unknown">邀请码不存在，请检查后重试</string>
     <string name="login_invite_error_disabled">该邀请码已停用</string>

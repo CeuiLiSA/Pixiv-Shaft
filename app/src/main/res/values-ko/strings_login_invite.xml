@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">초대 코드 %1$s · 로그인 후 %3$s %2$d일 지급</string>
 
     <string name="login_invite_redeem_success">초대 코드가 적용되어 %2$s %1$d일이 지급되었습니다</string>
+    <string name="login_invite_redeem_dialog_title">초대 코드 적용 완료</string>
+    <string name="login_invite_redeem_dialog_subtitle">초대 코드 %1$s(으)로 로그인하여 아래 멤버십 혜택이 활성화되었습니다.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d일 %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">만료일</string>
+    <string name="login_invite_redeem_dialog_code_label">적용된 코드</string>
+    <string name="login_invite_redeem_dialog_hint">「내 초대 코드」에서 내 전용 코드를 발급해 친구에게 공유할 수도 있습니다.</string>
+    <string name="login_invite_redeem_dialog_confirm">확인</string>
     <string name="login_invite_error_bad_code">초대 코드 형식이 올바르지 않습니다(영문/숫자 4–32자)</string>
     <string name="login_invite_error_unknown">존재하지 않는 초대 코드입니다. 다시 확인해 주세요</string>
     <string name="login_invite_error_disabled">비활성화된 초대 코드입니다</string>

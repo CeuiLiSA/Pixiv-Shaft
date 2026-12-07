@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">已使用邀請碼 %1$s · 登入後贈 %2$d 天 %3$s</string>
 
     <string name="login_invite_redeem_success">邀請碼兌換成功，已發放 %1$d 天 %2$s 會員</string>
+    <string name="login_invite_redeem_dialog_title">邀請碼兌換成功</string>
+    <string name="login_invite_redeem_dialog_subtitle">已透過邀請碼 %1$s 完成登入，以下會員權益已自動生效</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d 天 %2$s 會員</string>
+    <string name="login_invite_redeem_dialog_expires">有效期至</string>
+    <string name="login_invite_redeem_dialog_code_label">已綁定邀請碼</string>
+    <string name="login_invite_redeem_dialog_hint">你也可以在「我的邀請碼」產生專屬邀請碼，分享給好友一起體驗會員權益。</string>
+    <string name="login_invite_redeem_dialog_confirm">開始使用</string>
     <string name="login_invite_error_bad_code">邀請碼格式不正確，請輸入 4–32 位字母或數字</string>
     <string name="login_invite_error_unknown">邀請碼不存在，請檢查後重試</string>
     <string name="login_invite_error_disabled">該邀請碼已停用</string>

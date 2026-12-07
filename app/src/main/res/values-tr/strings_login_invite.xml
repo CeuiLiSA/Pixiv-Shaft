@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">Davet kodu %1$s · Giriş sonrası +%2$d gün %3$s</string>
 
     <string name="login_invite_redeem_success">Davet kodu kullanıldı! %1$d gün %2$s tanımlandı</string>
+    <string name="login_invite_redeem_dialog_title">Davet kodu kullanıldı</string>
+    <string name="login_invite_redeem_dialog_subtitle">%1$s davet koduyla giriş yapıldı. Üyelik avantajınız artık etkin.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d gün %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Geçerlilik tarihi</string>
+    <string name="login_invite_redeem_dialog_code_label">Bağlı kod</string>
+    <string name="login_invite_redeem_dialog_hint">«Davet kodum» bölümünden kendi kodunuzu oluşturup arkadaşlarınızla da paylaşabilirsiniz.</string>
+    <string name="login_invite_redeem_dialog_confirm">Tamam</string>
     <string name="login_invite_error_bad_code">Geçersiz davet kodu biçimi (4–32 harf veya rakam)</string>
     <string name="login_invite_error_unknown">Davet kodu bulunamadı. Kontrol edip tekrar deneyin</string>
     <string name="login_invite_error_disabled">Bu davet kodu devre dışı bırakılmış</string>

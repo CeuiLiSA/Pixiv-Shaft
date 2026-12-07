@@ -263,13 +263,22 @@ class LoginInviteTest {
                 server.enqueue(
                     MockResponse()
                         .setResponseCode(200)
-                        .setBody("""{"redeemed":true,"code":"PROMO888","grantedPlan":"pro","days":7}"""),
+                        .setBody("""{"redeemed":true,"code":"PROMO888","grantedPlan":"pro","days":7,"grantedUntil":1797230725578}"""),
                 )
                 manager.redeemInternal(9002L) { resId, args -> "$resId:${args.joinToString(",")}" }
                 assertEquals(2, server.requestCount)
                 assertNull(store.peekValid())
-                assertEquals(1, toasts.size)
-                assertEquals("${R.string.login_invite_redeem_success}:7,PRO", toasts[0])
+                assertTrue(toasts.isEmpty())
+                val firstCelebration = manager.celebrations.value
+                assertNotNull(firstCelebration)
+                assertEquals(9002L, firstCelebration?.uid)
+                assertEquals("PROMO888", firstCelebration?.code)
+                assertEquals(7, firstCelebration?.days)
+                assertEquals("pro", firstCelebration?.plan)
+                assertEquals(1797230725578L, firstCelebration?.grantedUntil)
+                assertTrue(manager.consumeCelebration(9002L, "PROMO888"))
+                assertNull(manager.celebrations.value)
+                assertFalse(manager.consumeCelebration(9002L, "PROMO888"))
 
                 // Restore 9001 and verify retry works after backoff
                 activeUid = 9001L
@@ -283,7 +292,20 @@ class LoginInviteTest {
                 )
                 manager.redeemInternal(9001L) { resId, args -> "$resId:${args.joinToString(",")}" }
                 assertNull(store.peekValid())
-                assertEquals(2, toasts.size)
+                assertTrue(toasts.isEmpty())
+                assertEquals("PROMO777", manager.celebrations.value?.code)
+                manager.clearCelebration()
+                assertNull(manager.celebrations.value)
+
+                // Terminal error still shows toast and does NOT emit success dialog
+                store.save("PROMO999", "pro", 7, previousUid = 0L)
+                store.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+                server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"already_redeemed"}"""))
+                manager.redeemInternal(9001L) { resId, args -> "$resId:${args.joinToString(",")}" }
+                assertNull(store.peekValid())
+                assertNull(manager.celebrations.value)
+                assertEquals(1, toasts.size)
+                assertEquals("${R.string.login_invite_error_already_redeemed}:", toasts[0])
             }
         }
 

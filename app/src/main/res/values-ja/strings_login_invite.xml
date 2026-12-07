@@ -13,6 +13,13 @@
     <string name="login_invite_active_banner">招待コード %1$s · ログイン後に %2$d 日間の %3$s を付与</string>
 
     <string name="login_invite_redeem_success">招待コードを適用しました！%2$s 会員を %1$d 日間付与しました</string>
+    <string name="login_invite_redeem_dialog_title">招待コードを適用しました</string>
+    <string name="login_invite_redeem_dialog_subtitle">招待コード %1$s でのログインが完了し、特典が有効になりました。</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d日 %2$s 会員</string>
+    <string name="login_invite_redeem_dialog_expires">有効期限</string>
+    <string name="login_invite_redeem_dialog_code_label">紐付け済みコード</string>
+    <string name="login_invite_redeem_dialog_hint">「マイ招待コード」から自分のコードを発行して友達にシェアすることもできます。</string>
+    <string name="login_invite_redeem_dialog_confirm">はじめる</string>
     <string name="login_invite_error_bad_code">招待コードの形式が正しくありません（4〜32 文字の英数字）</string>
     <string name="login_invite_error_unknown">招待コードが見つかりません。確認してやり直してください</string>
     <string name="login_invite_error_disabled">この招待コードは無効化されています</string>
