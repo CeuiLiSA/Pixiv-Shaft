@@ -56,6 +56,8 @@ class RemoteAppConfig @Inject constructor() {
     private val initialized = AtomicBoolean(false)
     private val fetching = AtomicBoolean(false)
     private val authorizationRevision = AtomicLong()
+    private val planLock = Any()
+    private var planRevision = 0L
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO +
                 CoroutineExceptionHandler { _, error ->
@@ -247,8 +249,12 @@ class RemoteAppConfig @Inject constructor() {
      * 只认当前登录账号的：切号后回来的旧响应不能盖到新账号头上。
      */
     fun updateNana7miPlan(uid: Long, incoming: Nana7miPlan?) {
-        if (!initialized.get() || uid != SessionManager.loggedInUid) return
-        applyPlan(uid, incoming)
+        if (!initialized.get() || uid <= 0L) return
+        synchronized(planLock) {
+            if (uid != SessionManager.loggedInUid) return
+            planRevision++
+            applyPlan(uid, incoming)
+        }
     }
 
     /**
@@ -307,8 +313,11 @@ class RemoteAppConfig @Inject constructor() {
         cloudTranslateEngine = runCatching {
             store.getString(KEY_CLOUD_TRANSLATE_ENGINE, null)?.let { gson.fromJson(it, CloudTranslateEngine::class.java) }
         }.getOrNull()
-        plan = if (BuildConfig.IS_LITE) null else loadCachedPlan(uid)
-        planLive.postValue(plan)
+        synchronized(planLock) {
+            plan = if (BuildConfig.IS_LITE) null else loadCachedPlan(uid)
+            planRevision++
+            planLive.postValue(plan)
+        }
         valueForUid = uid
         Timber.tag(TAG).d(
             "loaded cached config uid=%d nana7mi_search_enabled=%s",
@@ -341,8 +350,11 @@ class RemoteAppConfig @Inject constructor() {
                 // 会话中途切了账号：先把新 uid 上次的答案顶上（一次 mmap 读），别让接下来这一
                 // 个网络往返期间继续用着上一个账号的许可。冷启动时 start 已经读过，这里是空转。
                 loadCached(uid)
+                val expectedPlanRevision = capturePlanRevision()
                 val response = Client.pixshaft.appConfig(uid.takeIf { it > 0L }, BuildConfig.FLAVOR)
-                if (revision == authorizationRevision.get() && uid == SessionManager.loggedInUid) apply(uid, response)
+                if (revision == authorizationRevision.get() && uid == SessionManager.loggedInUid) {
+                    apply(uid, response, expectedPlanRevision)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -363,7 +375,13 @@ class RemoteAppConfig @Inject constructor() {
         }
     }
 
-    private fun apply(uid: Long, response: AppConfigResponse) {
+    internal fun capturePlanRevision(): Long = synchronized(planLock) { planRevision }
+
+    internal fun apply(
+        uid: Long,
+        response: AppConfigResponse,
+        expectedPlanRevision: Long = capturePlanRevision(),
+    ) {
         fetchedForUid = uid
         failedForUid = null
         // Capability negotiation is deliberately fail-closed. Unlike the
@@ -372,7 +390,19 @@ class RemoteAppConfig @Inject constructor() {
         nana7miSearchCacheBypass = !BuildConfig.IS_LITE && response.nana7miSearchCacheBypassEnabled == true
         nana7miRequestId = !BuildConfig.IS_LITE && response.nana7miRequestIdEnabled == true
         nana7miSource = !BuildConfig.IS_LITE && response.nana7miSourceEnabled == true
-        applyPlan(uid, response.plan)
+        synchronized(planLock) {
+            if (planRevision == expectedPlanRevision && uid == SessionManager.loggedInUid) {
+                planRevision++
+                applyPlan(uid, response.plan)
+            } else {
+                Timber.tag(TAG).d(
+                    "skip stale fetched plan uid=%d expectedRev=%d actualRev=%d",
+                    uid,
+                    expectedPlanRevision,
+                    planRevision,
+                )
+            }
+        }
         // 推送和档位一样只给签了名的登录用户；Lite 连 plan 都拿不到，推送也一并屏蔽。
         val push = if (BuildConfig.IS_LITE || uid <= 0L) null else response.push
         pushLive.postValue(push?.let { InAppPushArrival(uid, it) })
