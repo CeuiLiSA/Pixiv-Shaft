@@ -33,6 +33,7 @@ import ceui.lisa.http.CfPreferredEdgeController;
 import ceui.lisa.http.CfPreferredEdgeState;
 import ceui.lisa.http.CfPreferredEdgeStatus;
 import ceui.lisa.http.GithubProxy;
+import ceui.lisa.http.DohEndpointConfig;
 import ceui.lisa.http.HttpDns;
 import ceui.lisa.http.ImageReadTimeout;
 import ceui.lisa.utils.Common;
@@ -42,6 +43,7 @@ import ceui.pixiv.api.Client;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.settings.CfPreferredEdgeDialog;
 import ceui.pixiv.ui.settings.GithubProxyDialog;
+import ceui.pixiv.ui.settings.SecureDnsManageSheet;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
 
@@ -105,6 +107,9 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
 
         //安全 DNS（DoH） issue #616
         baseBind.useSecureDns.setChecked(Shaft.sSettings.isUseSecureDns());
+        baseBind.manageSecureDnsRela.setVisibility(
+                Shaft.sSettings.isUseSecureDns() ? View.VISIBLE : View.GONE);
+        refreshManageSecureDnsValue();
         baseBind.useSecureDns.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -112,9 +117,23 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
                 Common.showToast(getString(R.string.string_428), 2);
                 Local.setSettings(Shaft.sSettings);
                 HttpDns.invalidate();
+                TransitionManager.beginDelayedTransition(baseBind.useSecureDnsGroup, new AutoTransition());
+                baseBind.manageSecureDnsRela.setVisibility(isChecked ? View.VISIBLE : View.GONE);
             }
         });
         baseBind.useSecureDnsRela.setOnClickListener(v -> baseBind.useSecureDns.performClick());
+        baseBind.manageSecureDnsRela.setOnClickListener(v ->
+                SecureDnsManageSheet.show(
+                        mContext,
+                        DohEndpointConfig.getEffectiveList(),
+                        endpoints -> {
+                            Shaft.sSettings.setDohEndpoints(endpoints);
+                            Local.setSettings(Shaft.sSettings);
+                            HttpDns.invalidate();
+                            Common.showToast(getString(R.string.string_428), 2);
+                            refreshManageSecureDnsValue();
+                        }
+                ));
 
         //图片读超时：图片加载 + 下载共用的读超时，分直连 / 非直连两种量程（默认 = 该模式上界）。
         refreshReadTimeoutSummary();
@@ -471,6 +490,12 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
     // ── GitHub 加速地址（gh-proxy 风格） ───────────────────────────────
     // 使用方式就是在 https://*.github.com 的 https:// 之前插入加速地址，插入点全部收在
     // ceui.lisa.http.GithubProxy 里（「不使用」时原样返回）。这里只负责显示当前选择。
+
+    private void refreshManageSecureDnsValue() {
+        if (baseBind == null) return;
+        int enabledCount = DohEndpointConfig.getActiveUrls().size();
+        baseBind.manageSecureDnsValue.setText(getString(R.string.manage_secure_dns_value, enabledCount));
+    }
 
     private void refreshGithubProxySummary() {
         String prefix = GithubProxy.currentPrefix();

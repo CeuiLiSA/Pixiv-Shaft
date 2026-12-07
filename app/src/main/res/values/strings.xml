@@ -180,7 +180,36 @@
     <string name="open_direct_connection">开启直连(自行代理或在墙外，可以关闭)</string>
     <string name="see_pixiv_ez">详见 Notsfsssf/Pix-EzViewer</string>
     <string name="use_secure_dns_title">安全 DNS（DoH）</string>
-    <string name="use_secure_dns_summary">通过 Cloudflare DoH 解析 Pixiv 域名；本地 DNS 已可信时可关闭</string>
+    <string name="use_secure_dns_summary">通过 DoH 解析 Pixiv 域名；本地 DNS 已可信时可关闭</string>
+    <string name="manage_secure_dns_title">管理安全 DNS（DoH）</string>
+    <string name="manage_secure_dns_value">已启用 %1$d 项</string>
+    <string name="secure_dns_sheet_domestic_warning" translatable="false">不推荐使用国内 DNS</string>
+    <string name="secure_dns_test_all">全部测试</string>
+    <string name="secure_dns_add">添加</string>
+    <string name="secure_dns_add_title">添加安全 DNS（DoH）</string>
+    <string name="secure_dns_edit_title">编辑安全 DNS（DoH）</string>
+    <string name="secure_dns_edit">编辑</string>
+    <string name="secure_dns_add_hint">请输入完整的 https://... 地址</string>
+    <string name="secure_dns_error_empty">请输入 DoH 地址</string>
+    <string name="secure_dns_error_not_https">必须以 https:// 开头</string>
+    <string name="secure_dns_error_invalid_url">请输入有效的完整 https://... 地址</string>
+    <string name="secure_dns_error_duplicate">该 DoH 地址已存在</string>
+    <string name="secure_dns_builtin_tag">内置</string>
+    <string name="secure_dns_custom_tag">自定义</string>
+    <string name="secure_dns_test_single">测试</string>
+    <string name="secure_dns_testing">测试中…</string>
+    <string name="secure_dns_test_success">%1$d ms · %2$s</string>
+    <string name="secure_dns_test_fail">失败 · %1$s（%2$d ms）</string>
+    <string name="secure_dns_move_up">上移</string>
+    <string name="secure_dns_move_down">下移</string>
+    <string name="secure_dns_delete">删除</string>
+    <string name="secure_dns_save">保存</string>
+    <string name="secure_dns_cancel">取消</string>
+    <string name="secure_dns_need_one_enabled">请至少启用一个安全 DNS</string>
+    <string name="secure_dns_domestic_confirm_title">检测到国内 DNS</string>
+    <string name="secure_dns_domestic_confirm_message">当前已启用国内 DNS（%1$s），不推荐使用国内 DNS。是否仍要保存？</string>
+    <string name="secure_dns_domestic_confirm_save">仍然保存</string>
+    <string name="secure_dns_domestic_confirm_back">返回修改</string>
     <string name="show_original_image">图片详情展示原图</string>
     <string name="delete_star_illust">动态过滤已收藏</string>
     <string name="filter_bookmarked_title">过滤已收藏</string>
@@ -395,6 +424,35 @@
     <string name="db_stall_title">数据库发生死锁/长排队</string>
     <string name="db_stall_message">本地数据库现在响应很慢，读写都在排队。这段时间里，列表可能空白、按钮点了没反应、下载进度不更新。已经下载到本机的文件不受影响，也不会丢数据。\n\n先等一会儿——库恢复正常后这个提示会自动关闭。如果一直不恢复，点「复制日志」把现场信息发给开发者。</string>
     <string name="db_stall_copy_log">复制日志</string>
+    <string name="db_stall_banner_title">本地数据库耗时异常</string>
+    <string name="db_stall_banner_action">发生了什么</string>
+    <string name="db_stall_records_title">数据库耗时异常记录</string>
+    <string name="db_stall_records_entry_desc">查看本地数据库卡顿与长排队历史（未去重上限 200 条）</string>
+    <string name="db_stall_records_summary_all">共 %1$d / %2$d 条异常记录（单次耗时 ≥ 2,000 ms）</string>
+    <string name="db_stall_records_summary_dedup">去重后 %1$d 类 SQL（原始 %2$d / %3$d 条）</string>
+    <string name="db_stall_records_mode_all">全部</string>
+    <string name="db_stall_records_mode_dedup">去重显示</string>
+    <string name="db_stall_records_copy_all">全部复制</string>
+    <string name="db_stall_records_clear_all">全部清除</string>
+    <string name="db_stall_records_clear_confirm_title">清除全部异常记录？</string>
+    <string name="db_stall_records_clear_confirm_msg">将清空本地已保存的 %1$d 条数据库耗时异常记录，此操作不可撤销。</string>
+    <string name="db_stall_records_cleared">已清除全部记录</string>
+    <string name="db_stall_records_copied">已复制到剪贴板</string>
+    <string name="db_stall_records_empty">暂无本地数据库耗时异常记录</string>
+    <string name="db_stall_records_source_current">前台</string>
+    <string name="db_stall_records_source_background">后台</string>
+    <string name="db_stall_records_duration_ms">%1$d ms</string>
+    <string name="db_stall_records_first_row"> · 首行 %1$d ms</string>
+    <string name="db_stall_records_dedup_duration">最大 %1$d ms · 最近 %2$d ms</string>
+    <string name="db_stall_records_meta_page">页面: %1$s</string>
+    <string name="db_stall_records_meta_thread">线程: %1$s</string>
+    <string name="db_stall_records_meta_inflight">在飞: %1$d</string>
+    <string name="db_stall_records_meta_caller">调用: %1$s</string>
+    <string name="debug_db_stall_title" translatable="false">[Debug] 制造数据库高耗时</string>
+    <string name="debug_db_stall_desc" translatable="false">[Debug] 模拟本地数据库慢查询（> 2s），选择前台弹窗或后台 Banner</string>
+    <string name="debug_db_stall_dialog_title" translatable="false">[Debug] 选择模拟触发方式</string>
+    <string name="debug_db_stall_option_foreground" translatable="false">[Debug] 前台（当前页面引发 → 旧版弹窗）</string>
+    <string name="debug_db_stall_option_background" translatable="false">[Debug] 后台（非当前页面引发 → 横幅 Banner）</string>
     <string name="setting_db_call_trace">打印数据库耗时</string>
     <string name="setting_db_call_trace_desc">把每一条 SQL 的耗时都写进日志（tag DbCallTracker）。只在排查卡顿时打开——开着时日志量很大。</string>
     <string name="string_103">点击展开</string>
@@ -3537,6 +3595,12 @@
     <string name="watchlist_empty">还没有追更的系列</string>
     <string name="series_updated_at">更新于 %s</string>
     <string name="series_total_bookmarks">累计收藏 %s</string>
+    <string name="watchlist_search_hint">搜索系列标题或作者</string>
+    <string name="watchlist_filter_invalid_only">仅看已失效</string>
+    <string name="watchlist_filter_empty">没有符合条件的追更系列</string>
+    <string name="watchlist_unfollow_confirm_message">确定取消追更「%s」？</string>
+    <string name="watchlist_filter_invalid_on_toast">已开启：仅看已失效</string>
+    <string name="watchlist_filter_invalid_off_toast">已显示全部追更</string>
 
     <!-- ============ 收藏库（本地收藏镜像的浏览/筛选页） ============ -->
     <string name="settings_bookmark_mirror">收藏库本地镜像</string>

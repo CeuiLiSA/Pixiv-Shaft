@@ -2,6 +2,7 @@ package ceui.lisa.database
 
 import android.content.Context
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.db.DbCallTracker
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -12,7 +13,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
- * v49 的 `cardKey` 列后台分批存量回填。
+ * v50 的 `cardKey` 列后台分批存量回填。
  *
  * 迁移阶段只做 `ADD COLUMN ... DEFAULT ''` 与建索引，不在开库事务里全表 `UPDATE` 重写
  * 数 GB 的 `illust_download_table`。回填完成前，[DownloadDao.getDoneCards] 通过
@@ -31,7 +32,9 @@ object DownloadCardKeyBackfill {
     private const val ID_BACKFILL_POLL_MS = 2_000L
     private const val MAX_WAIT_FOR_ID_BACKFILL_MS = 5 * 60 * 1000L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + DbCallTracker.backgroundContextElement(),
+    )
     private val running = AtomicBoolean(false)
 
     @JvmStatic

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 49,
-    "identityHash": "23dfa34979e54550635d5a22af1835c7",
+    "identityHash": "1ba4b088c649b95d1ea04f7074525a73",
     "entities": [
       {
         "tableName": "illust_table",
@@ -47,22 +47,12 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_table_time` ON `${TABLE_NAME}` (`time`)"
-          },
-          {
-            "name": "index_illust_table_type_time",
-            "unique": false,
-            "columnNames": [
-              "type",
-              "time"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` ON `${TABLE_NAME}` (`type`, `time`)"
           }
         ]
       },
       {
         "tableName": "illust_download_table",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fileName` TEXT NOT NULL, `filePath` TEXT, `taskGson` TEXT, `illustGson` TEXT, `downloadTime` INTEGER NOT NULL, `illustId` INTEGER NOT NULL DEFAULT 0, `page` INTEGER NOT NULL DEFAULT -1, `cardKey` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`fileName`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fileName` TEXT NOT NULL, `filePath` TEXT, `taskGson` TEXT, `illustGson` TEXT, `downloadTime` INTEGER NOT NULL, `illustId` INTEGER NOT NULL DEFAULT 0, `page` INTEGER NOT NULL DEFAULT -1, PRIMARY KEY(`fileName`))",
         "fields": [
           {
             "fieldPath": "fileName",
@@ -104,13 +94,6 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "-1"
-          },
-          {
-            "fieldPath": "cardKey",
-            "columnName": "cardKey",
-            "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
           }
         ],
         "primaryKey": {
@@ -157,17 +140,6 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_downloadTime` ON `${TABLE_NAME}` (`downloadTime`)"
-          },
-          {
-            "name": "index_illust_download_table_cardKey_downloadTime_fileName",
-            "unique": false,
-            "columnNames": [
-              "cardKey",
-              "downloadTime",
-              "fileName"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime_fileName` ON `${TABLE_NAME}` (`cardKey`, `downloadTime`, `fileName`)"
           }
         ]
       },
@@ -618,7 +590,19 @@
           "columnNames": [
             "illustId"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_discovery_table_shown_score",
+            "unique": false,
+            "columnNames": [
+              "shown",
+              "score"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_discovery_table_shown_score` ON `${TABLE_NAME}` (`shown`, `score`)"
+          }
+        ]
       },
       {
         "tableName": "novel_bookmark_table",
@@ -2196,7 +2180,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '23dfa34979e54550635d5a22af1835c7')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1ba4b088c649b95d1ea04f7074525a73')"
     ]
   }
 }

@@ -30,6 +30,8 @@
 -keepclassmembers class ceui.pixiv.ui.user.RequestPlanImageUrls { <fields>; }
 -keepclassmembers class ceui.lisa.http.CloudFlareDNSResponse { <fields>; }
 -keepclassmembers class ceui.lisa.http.CloudFlareDNSResponse$* { <fields>; }
+-keep,allowobfuscation class ceui.lisa.http.DohEndpointItem
+-keepclassmembers class ceui.lisa.http.DohEndpointItem { <fields>; }
 
 # Retrofit also reflects generic response types. In full mode, keeping fields alone is not enough:
 # R8 may merge/remove a DTO class and rewrite Observable<Dto> or Continuation<Dto> to Object,

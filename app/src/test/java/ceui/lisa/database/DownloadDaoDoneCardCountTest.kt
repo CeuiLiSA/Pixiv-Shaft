@@ -154,7 +154,7 @@ class DownloadDaoDoneCardCountTest {
 
     @Test fun `cardKey 存量分批回填与过渡期查询及 setDownloadIllustId 一致`() {
         val raw = db.openHelper.writableDatabase
-        // 模拟 v48→v49 迁移后 cardKey 仍为空串的存量行（超过一批 100 行验证分批回填）
+        // 模拟 v49→v50 迁移后 cardKey 仍为空串的存量行（超过一批 100 行验证分批回填）
         for (i in 1..105) {
             raw.execSQL(
                 "INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page, cardKey) " +

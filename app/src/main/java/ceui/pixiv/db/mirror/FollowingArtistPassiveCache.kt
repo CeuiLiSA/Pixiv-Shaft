@@ -5,6 +5,7 @@ import ceui.lisa.models.UserDetailResponse
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.api.model.UserWorkTag
 import ceui.pixiv.api.model.WebUserDetail
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.session.SessionManager
 import dagger.Lazy
 import dagger.hilt.EntryPoint
@@ -36,7 +37,7 @@ class FollowingArtistPassiveCache @Inject constructor(
 ) {
 
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO.limitedParallelism(1) +
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1) + DbCallTracker.backgroundContextElement() +
             CoroutineExceptionHandler { _, t -> Timber.tag(TAG).w(t, "被动缓存画师档案异常") },
     )
 

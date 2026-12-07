@@ -76,7 +76,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 49;
+    public static final int VERSION = 50;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -825,11 +825,25 @@ public abstract class AppDatabase extends RoomDatabase {
     };
 
     /**
-     * v48 → v49：为 `illust_table` 补充 `(type, time)` 索引，并为 `illust_download_table`
+     * v48 → v49：为 discovery_table 补充 (shown, score) 复合索引，
+     * 消除冷启动 getUnshownIds (WHERE shown = 0 ORDER BY score DESC) 的全表扫描与临时排序。
+     */
+    static final Migration MIGRATION_48_49 = new Migration(48, 49) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_discovery_table_shown_score` " +
+                            "ON `discovery_table` (`shown`, `score`)"
+            );
+        }
+    };
+
+    /**
+     * v49 → v50：为 `illust_table` 补充 `(type, time)` 索引，并为 `illust_download_table`
      * 新增持久化 `cardKey` 列与 `(cardKey, downloadTime, fileName)` 覆盖索引（存量行由
      * {@code DownloadCardKeyBackfill} 后台分批回填，不在开库事务内重写整表）。
      */
-    static final Migration MIGRATION_48_49 = new Migration(48, 49) {
+    static final Migration MIGRATION_49_50 = new Migration(49, 50) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase database) {
             database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` " +
@@ -869,6 +883,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_46_47,
             MIGRATION_47_48,
             MIGRATION_48_49,
+            MIGRATION_49_50,
     };
 
     /**

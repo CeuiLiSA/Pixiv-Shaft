@@ -50,6 +50,7 @@ enum class TemplateRoute(@JvmField val key: String) {
     FANS("粉丝"),
     ILLUST_LIKERS("喜欢这个作品的用户"),
     NOVEL_LIKERS("喜欢这部小说的用户"),
+
     /** 旧路由，桥到 [NOVEL_SERIES]；保留只为兼容外部深链。内部入口一律用 [NOVEL_SERIES]。 */
     NOVEL_SERIES_DETAIL_LEGACY("小说系列详情"),
     USER_ILLUSTS("插画作品"),
@@ -104,14 +105,17 @@ enum class TemplateRoute(@JvmField val key: String) {
     PRIME_TAGS("PrimeTagsList"),
     PINNED_CONTENT("PinnedContentTabs"),
     PRIME_TAG_DETAIL("PrimeTagDetail"),
+
     /** 「热门搜索」标签目录：pixshaft-api 作品库，由搜索缓存逐日沉淀而来。 */
     CORPUS_LIBRARY("CorpusLibrary"),
+
     /** 「热门搜索」里某个标签的作品。 */
     CORPUS_TAG_DETAIL("CorpusTagDetail"),
     CORPUS_TOPIC_AUTHORS("CorpusTopicAuthors"),
     CORPUS_TOPIC_UPDATES("CorpusTopicUpdates"),
     MY_ILLUST_COLLECTION("我的插画收藏"),
     MY_NOVEL_COLLECTION("我的小说收藏"),
+
     /** 收藏库：本地收藏镜像的浏览/筛选页（倒序、按标签/作者/年份筛、全文搜、随机漫游）。 */
     BOOKMARK_LIBRARY("收藏库"),
     WATCHLIST("追更列表"),
@@ -149,8 +153,10 @@ enum class TemplateRoute(@JvmField val key: String) {
     ARTLIST_DETAIL("画单详情"),
     ARTLIST_EDIT("编辑画单"),
     UGOIRA_RANK("动图榜"),
+
     /** 动图逐帧：时间轴选帧、标记与保存原帧。 */
     UGOIRA_FRAMES("动图逐帧"),
+
     /** 图片滤镜：作品某一页套热门滤镜、微调后保存或分享。 */
     IMAGE_FILTER("图片滤镜"),
     EVENT_HISTORY("操作记录"),
@@ -173,6 +179,7 @@ enum class TemplateRoute(@JvmField val key: String) {
     SNAPSHOT_VIEW_CLASSIC("快照经典查看"),
     SNAPSHOT_COMMENTS("快照评论"),
     SNAPSHOT_BACKFILL("补齐收藏快照"),
+    DB_STALL_RECORDS("数据库耗时异常记录"),
     ;
 
     companion object {
