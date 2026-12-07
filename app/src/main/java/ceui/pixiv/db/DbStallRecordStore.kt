@@ -119,7 +119,7 @@ class DbStallRecordStore @Inject constructor() {
         if (item.clearGeneration < appliedClearGeneration) return
         val sanitized = item.copy(
             durationMs = item.durationMs.coerceAtLeast(0L),
-            sql = item.sql.trim().take(MAX_SQL_LEN),
+            sql = item.sql.trim(),
             inFlightCount = item.inFlightCount.coerceAtLeast(1),
         )
         val index = recordsBuffer.indexOfFirst { it.id == sanitized.id }
@@ -166,7 +166,6 @@ class DbStallRecordStore @Inject constructor() {
 
         private const val MMKV_ID = "db_stall_records_v1"
         private const val KEY_RECORDS_JSON = "records_json"
-        private const val MAX_SQL_LEN = 1000
         private fun appendRetraceFrameLine(sb: StringBuilder, frame: String) {
             val trimmed = frame.trim()
             val normalized = if (trimmed.startsWith("at ")) trimmed else "at $trimmed"

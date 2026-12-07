@@ -1,5 +1,8 @@
 package ceui.pixiv.db
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -134,6 +137,32 @@ class DbCallAttributionAndStoreTest {
         val dedupText = DbStallRecordStore.formatForCopy(records, deduplicated = true)
         assertTrue(dedupText.contains("显示模式: 去重 (共 1 类 / 原始 1 条)"))
         assertTrue(dedupText.contains("[1 次] 最大 3200 ms"))
+    }
+
+    @Test
+    fun `recording and copying retain SQL beyond the old length cap`() = runBlocking {
+        val sql = "WITH legacy AS (\n" +
+            "    SELECT ? AS viewed_at UNION ALL\n".repeat(60) +
+            "    SELECT ? AS viewed_at\n)\nSELECT * FROM legacy ORDER BY viewed_at DESC LIMIT ?"
+        val store = DbStallRecordStore()
+        store.recordOrUpdate(
+            DbStallRecord(
+                id = "long-sql",
+                timestampMs = 1_700_000_000_000L,
+                durationMs = 2141L,
+                sql = sql,
+                thread = "io-1",
+                fromCurrentPage = false,
+            ),
+        )
+
+        val records = withTimeout(3_000L) { store.records.first { it.isNotEmpty() } }
+        assertEquals(sql, records.single().sql)
+        assertTrue(DbStallRecordStore.formatForCopy(records, deduplicated = false).endsWith(sql))
+        assertTrue(
+            DbStallRecordStore.formatForCopy(records, deduplicated = true)
+                .endsWith(DbStallRecordStore.normalizeSql(sql)),
+        )
     }
 
     @Test
