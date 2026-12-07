@@ -57,14 +57,46 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import ceui.pixiv.db.discovery.DiscoveryPool
+import ceui.lisa.database.NovelAnnotationDao
+import ceui.lisa.database.NovelBookmarkDao
 import ceui.lisa.utils.PixivOperate
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 
-class NovelReaderV3ViewModel(
-    val novelId: Long,
+@HiltViewModel(assistedFactory = NovelReaderV3ViewModel.Factory::class)
+class NovelReaderV3ViewModel @AssistedInject constructor(
+    @Assisted val novelId: Long,
     private val discoveryPool: DiscoveryPool,
-    private val localUri: String? = null,
-    private val localTitle: String? = null,
+    @Assisted("localUri") private val localUri: String?,
+    @Assisted("localTitle") private val localTitle: String?,
+    private val annotationDao: NovelAnnotationDao,
+    private val bookmarkDao: NovelBookmarkDao,
 ) : ViewModel() {
+
+    internal constructor(
+        novelId: Long,
+        discoveryPool: DiscoveryPool,
+        localUri: String? = null,
+        localTitle: String? = null,
+    ) : this(
+        novelId = novelId,
+        discoveryPool = discoveryPool,
+        localUri = localUri,
+        localTitle = localTitle,
+        annotationDao = AppDatabase.getAppDatabase(Shaft.getContext()).novelAnnotationDao(),
+        bookmarkDao = AppDatabase.getAppDatabase(Shaft.getContext()).novelBookmarkDao(),
+    )
+
+    @AssistedFactory
+    interface Factory {
+        fun create(
+            novelId: Long,
+            @Assisted("localUri") localUri: String?,
+            @Assisted("localTitle") localTitle: String?,
+        ): NovelReaderV3ViewModel
+    }
 
     /** 本地 txt 源：非空时 [load] 走离线分支，不碰网络 / ObjectPool。 */
     val isLocal: Boolean get() = !localUri.isNullOrEmpty()
@@ -86,10 +118,6 @@ class NovelReaderV3ViewModel(
         val style: TypeStyle,
         val geometry: PageGeometry,
     )
-
-    private val db = AppDatabase.getAppDatabase(Shaft.getContext())
-    private val annotationDao = db.novelAnnotationDao()
-    private val bookmarkDao = db.novelBookmarkDao()
 
     private val _loadState = MutableLiveData<LoadState>(LoadState.Idle)
     val loadState: LiveData<LoadState> = _loadState
@@ -812,17 +840,5 @@ class NovelReaderV3ViewModel(
     companion object {
         /** 分批到货时两次译文上屏的最小间隔；首批与结束时不受限。 */
         private const val TRANSLATION_REFRESH_INTERVAL_MS = 2_500L
-
-        fun factory(
-            novelId: Long,
-            discoveryPool: DiscoveryPool,
-            localUri: String? = null,
-            localTitle: String? = null,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return NovelReaderV3ViewModel(novelId, discoveryPool, localUri, localTitle) as T
-            }
-        }
     }
 }

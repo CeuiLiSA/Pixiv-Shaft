@@ -23,11 +23,13 @@ object BrowseHistoryBackup {
         val targetId: Long,
         val viewedAt: Long,
         val title: String?,
-        val payload: String,
+        val payload: String?,
+        val thumbnailUrl: String? = null,
+        val name: String? = null,
     ) {
         fun asDeviceRecord(): HistoryRecord? =
-            if (targetId > 0 && targetType in BrowseHistory.TYPES && payload.isNotBlank()) {
-                HistoryRecord(0, targetType, targetId, viewedAt, title, payload)
+            if (targetId > 0 && targetType in BrowseHistory.TYPES && payload != null) {
+                HistoryRecord(0, targetType, targetId, viewedAt, title, payload, thumbnailUrl, name)
             } else {
                 null
             }
@@ -49,6 +51,7 @@ object BrowseHistoryBackup {
             writer.beginObject()
             writer.name("illustHistory").beginArray()
             count += writePages(history, uid, listOf("illust", "manga", "novel")) { row ->
+                if (row.payload.isBlank()) return@writePages
                 val entry = IllustHistoryEntity().apply {
                     illustID = row.targetId
                     illustJson = row.payload
@@ -60,6 +63,7 @@ object BrowseHistoryBackup {
             writer.endArray()
             writer.name("userHistory").beginArray()
             count += writePages(history, uid, listOf("user")) { row ->
+                if (row.payload.isBlank()) return@writePages
                 val entry = GeneralEntity(
                     row.targetId,
                     row.payload,
@@ -68,6 +72,12 @@ object BrowseHistoryBackup {
                     row.viewedAt,
                 )
                 Shaft.sGson.toJson(entry, GeneralEntity::class.java, writer)
+            }
+            writer.endArray()
+            // Legacy readers still see the original arrays. Summaries need an explicit type and metadata.
+            writer.name("browseHistory").beginArray()
+            writePages(history, uid, BrowseHistory.TYPES) { row ->
+                if (row.payload.isBlank()) writePortableRecord(row, writer)
             }
             writer.endArray()
             writer.endObject()
@@ -111,17 +121,19 @@ object BrowseHistoryBackup {
                     cursor?.id,
                     100,
                 )
-                for (row in page) {
-                    Shaft.sGson.toJson(
-                        PortableRecord(row.targetType, row.targetId, row.viewedAt, row.title, row.payload),
-                        PortableRecord::class.java,
-                        writer,
-                    )
-                }
+                page.forEach { writePortableRecord(it, writer) }
                 cursor = page.lastOrNull()?.toCursor()
             } while (cursor != null)
         }
         writer.endArray()
+    }
+
+    private fun writePortableRecord(row: HistoryRecord, writer: JsonWriter) {
+        Shaft.sGson.toJson(
+            PortableRecord(row.targetType, row.targetId, row.viewedAt, row.title, row.payload, row.thumbnailUrl, row.name),
+            PortableRecord::class.java,
+            writer,
+        )
     }
 
     @JvmStatic

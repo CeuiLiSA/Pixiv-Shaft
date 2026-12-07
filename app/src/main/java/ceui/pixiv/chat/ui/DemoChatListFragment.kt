@@ -46,7 +46,11 @@ import ceui.pixiv.chat.data.ChatDatabase
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.RoomChatMessageStore
 import ceui.pixiv.chat.vm.ChatListViewModel
-import ceui.pixiv.services.appServices
+import ceui.pixiv.chat.api.ShaftChatGateway
+import ceui.pixiv.chat.data.ChatMessageDao
+import dagger.Lazy
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.websocket.WebSocketState
 import com.hjq.toast.Toaster
@@ -76,7 +80,12 @@ import timber.log.Timber
  * [ConcatAdapter], which maps to the TOP of the screen with reverse layout
  * — where "loading older…" belongs.
  */
+@AndroidEntryPoint
 class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
+
+    @Inject lateinit var gateway: ShaftChatGateway
+
+    @Inject lateinit var chatMessageDaoLazy: Lazy<ChatMessageDao>
 
     /** `null` → global room. Long > 0 → peer uid for 1v1. */
     private val peerUidArg: Long? by lazy {
@@ -84,17 +93,11 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         if (v > 0L) v else null
     }
 
-    /** 进程级聊天网关（[ceui.pixiv.services.ServicesProvider.chatGateway]）。 */
-    private val gateway by lazy { requireContext().appServices().chatGateway }
-
     private val viewModel: ChatListViewModel by viewModels {
-        val appCtx = requireContext().applicationContext
         ChatListViewModel(
             selfUid = SessionManager.loggedInUid,
             toUid = peerUidArg,
-            store = RoomChatMessageStore(
-                ChatDatabase.getInstance(appCtx).chatMessageDao()
-            ),
+            store = RoomChatMessageStore(chatMessageDaoLazy.get()),
             historySource = HttpChatHistorySource(),
             stream = gateway.chatStream,
             sender = object : ceui.pixiv.chat.vm.WsMsgSender {

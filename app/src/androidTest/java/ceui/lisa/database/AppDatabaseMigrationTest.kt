@@ -85,8 +85,37 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun browseHistoryMigratesFromReleasedV49AndPreservesTheDiscoveryIndex() {
+        val databaseName = "browse-history-released-v49-test.db"
+        helper.createDatabase(databaseName, 49).close()
+        helper.runMigrationsAndValidate(databaseName, AppDatabase.VERSION, true, *AppDatabase.migrations()).use { db ->
+            assertTrue(hasIndex(db, "discovery_table", "index_discovery_table_shown_score"))
+        }
+    }
+
+    @Test
+    fun browseHistoryMigratesFromPreviewV49WithoutLosingHistory() {
+        val databaseName = "browse-history-preview-v49-test.db"
+        helper.createDatabase(databaseName, 49).use { db ->
+            AppDatabase.MIGRATION_49_50.migrate(db)
+            db.execSQL("DROP INDEX index_discovery_table_shown_score")
+            db.execSQL(
+                "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
+                    "VALUES (42, 'manga', 99, 100, '{}')",
+            )
+        }
+        helper.runMigrationsAndValidate(databaseName, AppDatabase.VERSION, true, *AppDatabase.migrations()).use { db ->
+            assertTrue(hasIndex(db, "discovery_table", "index_discovery_table_shown_score"))
+            db.query("SELECT target_id FROM browse_history WHERE viewer_uid = 42 AND target_type = 'manga'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(99L, it.getLong(0))
+            }
+        }
+    }
+
+    @Test
     fun browseHistoryMigratesAndPagesWithinViewer() {
-        val databaseName = "browse-history-v49-test.db"
+        val databaseName = "browse-history-v48-test.db"
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         helper.createDatabase(databaseName, 48).use { legacy ->
             legacy.execSQL(

@@ -13,8 +13,9 @@ import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -24,7 +25,7 @@ import ceui.lisa.utils.ClipBoardUtils
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.api.Client
+import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.api.model.ObjectType
@@ -48,6 +49,11 @@ import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.utils.SystemBars
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * 评论页(feeds 框架版):数据全部住在 feedViewModel（FeedViewModel<String>，见
@@ -58,7 +64,10 @@ import ceui.pixiv.utils.SystemBars
  * items 是否为空天然驱动 [ceui.pixiv.feeds.FeedUiState.showEmptyState]，不需要额外的
  * 空态标记：空列表发第一条评论会立刻从空态切成有内容，删光最后一条评论会自动回落空态。
  */
+@AndroidEntryPoint
 class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentActionReceiver {
+
+    @Inject lateinit var apiProvider: Provider<API>
 
     private val args by lazy { CommentsArgs(requireArguments()) }
 
@@ -72,11 +81,13 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
 
     internal val isSnapshotMode: Boolean get() = args.snapshotId != null
 
-    private val composer by viewModels<CommentsComposerViewModel> {
-        viewModelFactory {
-            initializer { CommentsComposerViewModel(CommentTarget(args.objectId, args.objectType)) }
-        }
-    }
+    private val composer by viewModels<CommentsComposerViewModel>(
+        extrasProducer = {
+            defaultViewModelCreationExtras.withCreationCallback<CommentsComposerViewModel.Factory> { factory ->
+                factory.create(CommentTarget(args.objectId, args.objectType))
+            }
+        },
+    )
 
     override val feedViewModel by feedViewModels {
         // 零捕获约定：先取局部值，避免 mapper/initialFetch 捕获 Fragment 实例
@@ -85,15 +96,16 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
         val illustArthurId = args.objectArthurId
         val snapshotId = args.snapshotId
         val snapshotIsAuto = args.snapshotIsAuto
+        val api = apiProvider
         if (snapshotId != null) {
             SnapshotCommentsFeedSource(snapshotId, illustArthurId, snapshotIsAuto)
         } else {
             pixivFeedSource(
                 initialFetch = {
                     if (objectType == ObjectType.ILLUST) {
-                        Client.appApi.getIllustComments(objectId)
+                        api.get().getIllustComments(objectId)
                     } else {
-                        Client.appApi.getNovelComments(objectId)
+                        api.get().getNovelComments(objectId)
                     }
                 },
                 // 一级内存缓存:详情页评论预览刚拉过的整页直接接走,冷启命中即终态(不再补发网络,
@@ -150,21 +162,25 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
 
     /** Keeps reply-only UI outside the reusable top-level/stamp composer module. */
     private fun setUpReplyBanner(binding: FragmentCommentsFeedBinding) {
-        composer.replyToComment.observe(viewLifecycleOwner) { comment ->
-            val visible = comment != null
-            if (binding.replyBanner.isVisible != visible) {
-                // 开启回复=从底部浮上来,取消回复=沉回去;ChangeBounds 顺带把因此挪位的
-                // 输入框行也一起补间,不然banner一冒出/收回,下面输入框会硬生生跳一下
-                TransitionManager.beginDelayedTransition(
-                    binding.bottomBar,
-                    TransitionSet()
-                        .addTransition(Slide(Gravity.BOTTOM).addTarget(binding.replyBanner))
-                        .addTransition(ChangeBounds())
-                )
-            }
-            binding.replyBanner.isVisible = visible
-            if (comment != null) {
-                binding.replyBannerText.text = "${getString(R.string.string_176)} @${comment.user.name}"
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                composer.replyToComment.collect { comment ->
+                    val visible = comment != null
+                    if (binding.replyBanner.isVisible != visible) {
+                        // 开启回复=从底部浮上来,取消回复=沉回去;ChangeBounds 顺带把因此挪位的
+                        // 输入框行也一起补间,不然banner一冒出/收回,下面输入框会硬生生跳一下
+                        TransitionManager.beginDelayedTransition(
+                            binding.bottomBar,
+                            TransitionSet()
+                                .addTransition(Slide(Gravity.BOTTOM).addTarget(binding.replyBanner))
+                                .addTransition(ChangeBounds()),
+                        )
+                    }
+                    binding.replyBanner.isVisible = visible
+                    if (comment != null) {
+                        binding.replyBannerText.text = "${getString(R.string.string_176)} @${comment.user.name}"
+                    }
+                }
             }
         }
         binding.replyBannerClose.setOnClick { composer.cancelReply() }

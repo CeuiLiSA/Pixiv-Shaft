@@ -16,7 +16,6 @@ import androidx.lifecycle.Observer
 import ceui.lisa.R
 import ceui.lisa.activities.ImageDetailActivity
 import ceui.pixiv.banner.BannerHostOwner
-import ceui.pixiv.services.appServices
 import timber.log.Timber
 import java.util.WeakHashMap
 
@@ -31,10 +30,15 @@ import java.util.WeakHashMap
  * 卡片位置(用户拖到哪)记在 [sharedTx]/[sharedTy],切 Activity 时新卡片落在同一位置。
  * 点卡片本体跳回正在翻译那部作品的看图页(已经在那部的看图页上就不动)。
  */
-class MangaBatchFloatInstaller : Application.ActivityLifecycleCallbacks {
+class MangaBatchFloatInstaller(
+    private val center: MangaBatchTranslateCenter,
+) : Application.ActivityLifecycleCallbacks {
 
-    private class Slot(val activity: Activity, val owner: LifecycleOwner) {
-        private val center: MangaBatchTranslateCenter = activity.appServices().mangaBatchTranslateCenter
+    private class Slot(
+        val activity: Activity,
+        val owner: LifecycleOwner,
+        private val center: MangaBatchTranslateCenter,
+    ) {
         var card: MangaBatchTranslateFloatCard? = null
         var root: View? = null
         val observer = Observer<MangaBatchTranslateCenter.BatchStatus?> { status ->
@@ -108,7 +112,7 @@ class MangaBatchFloatInstaller : Application.ActivityLifecycleCallbacks {
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         if (activity !is BannerHostOwner || activity !is LifecycleOwner) return
         if (slots.containsKey(activity)) return
-        val slot = Slot(activity, activity)
+        val slot = Slot(activity, activity, center)
         slots[activity] = slot
         // LiveData 观察是懒的:回调在 STARTED 之后才来,此时 setContentView 早已完成,
         // 不存在 BannerHostInstaller 注释里那个「onCreate 中途碰 content」的坑

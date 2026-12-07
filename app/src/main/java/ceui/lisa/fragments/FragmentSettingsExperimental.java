@@ -58,6 +58,8 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         bindDebugClearFollowingMirrorRow();
         bindDebugUpdateSheetRow();
         bindDbCallTraceRow();
+        bindDbStallRecordsRow();
+        bindDebugDbStallRow();
         bindDebugFakeInvalidRow();
 
         // 自动快照是本地离线能力，不涉及站外 UGC，所有渠道都显示。
@@ -165,6 +167,22 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             Common.showToast(getString(R.string.string_428));
         });
         baseBind.dbCallTraceRela.setOnClickListener(v -> baseBind.dbCallTrace.performClick());
+    }
+
+    /** 「数据库耗时异常记录」入口，发行包可见。 */
+    private void bindDbStallRecordsRow() {
+        baseBind.dbStallRecordsRela.setOnClickListener(v ->
+                ceui.pixiv.db.DbStallRecordsFragmentKt.openDbStallRecordsPage(mContext));
+    }
+
+    /** 仅 debug：弹窗选择前台或后台，制造一次数据库高耗时。 */
+    private void bindDebugDbStallRow() {
+        if (!ceui.lisa.BuildConfig.DEBUG) {
+            baseBind.debugDbStallRela.setVisibility(View.GONE);
+            return;
+        }
+        baseBind.debugDbStallRela.setOnClickListener(v ->
+                ceui.pixiv.ui.debug.DebugDbStallTrigger.show(mContext));
     }
 
     private void bindLogFileRow() {

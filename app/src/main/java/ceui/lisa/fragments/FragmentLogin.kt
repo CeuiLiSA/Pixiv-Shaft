@@ -39,7 +39,6 @@ import ceui.lisa.databinding.ActivityLoginBinding
 import ceui.lisa.databinding.ItemLanguageRowBinding
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.AccountResponse
-import ceui.pixiv.services.appServices
 import ceui.lisa.utils.ClipBoardUtils
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
@@ -56,7 +55,10 @@ import ceui.pixiv.witstudio.dialog.WitDialog.MenuDialogBuilder
 import ceui.pixiv.witstudio.dialog.WitDialog.MessageDialogBuilder
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,7 +77,10 @@ sealed class RefreshTokenLoginOutcome {
     data class Failed(@StringRes val messageRes: Int) : RefreshTokenLoginOutcome()
 }
 
-class LandingViewModel : ViewModel() {
+@HiltViewModel
+class LandingViewModel @Inject constructor(
+    private val analytics: Analytics,
+) : ViewModel() {
     val isChecked = MutableLiveData(false)
 
     private val _refreshTokenLoginEvent = MutableLiveData<Event<RefreshTokenLoginOutcome>>()
@@ -99,7 +104,6 @@ class LandingViewModel : ViewModel() {
      */
     fun startRefreshTokenLogin(refreshToken: String) {
         if (refreshTokenLoginJob?.isActive == true) return
-        val analytics = Shaft.getContext().appServices().analytics
         val method = Analytics.LoginMethod.REFRESH_TOKEN
         analytics.loginBegin(method)
         refreshTokenLoginJob = viewModelScope.launch {
@@ -155,7 +159,10 @@ private fun refreshTokenFailureToast(failure: PixivOAuthResult.Failure): Int = w
     else -> R.string.refresh_token_invalid_toast
 }
 
+@AndroidEntryPoint
 class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
+
+    @Inject lateinit var analytics: Analytics
 
     private val viewModel: LandingViewModel by viewModels()
 
@@ -719,7 +726,6 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     }
 
     private fun performLogin(userJson: String) {
-        val analytics = mContext.appServices().analytics
         analytics.loginBegin(Analytics.LoginMethod.IMPORT)
         val exportUser = runCatching {
             Shaft.sGson.fromJson(userJson, AccountResponse::class.java)
@@ -738,7 +744,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
 
     /** 浏览器 OAuth 真正要打开了才记，结果在 OutWakeActivity 的回调里记。 */
     private fun trackLoginBegin(method: Analytics.LoginMethod) {
-        mContext.appServices().analytics.loginBegin(method)
+        analytics.loginBegin(method)
     }
 
     private fun openOAuthTab(url: String) {

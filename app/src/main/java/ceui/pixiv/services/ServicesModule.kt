@@ -28,6 +28,7 @@ import ceui.pixiv.chat.data.ChatMessageDao
 import ceui.pixiv.communication.CommunicationScope
 import ceui.pixiv.communication.EventPublisher
 import ceui.pixiv.communication.EventSource
+import ceui.pixiv.communication.EventTopic
 import ceui.pixiv.db.DiscoveryDao
 import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.GeneralDao
@@ -49,6 +50,7 @@ import ceui.pixiv.shaftapi.MediaApi
 import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.artlist.ArtlistApi
 import ceui.pixiv.ui.bulk.UgoiraVariantChanged
+import ceui.pixiv.ui.bulk.ugoiraVariantChangeTopic
 import com.tencent.mmkv.MMKV
 import dagger.Module
 import dagger.Provides
@@ -67,9 +69,10 @@ fun interface SettingsProvider {
  *
  * [ServicesProvider] 里的服务大多已是 `@Singleton` + `@Inject constructor`，由 Hilt 直接构造，
  * 不在这里登记（再登记一遍就是重复绑定）。这里统一收编：
- * - 仍由 [ceui.lisa.activities.Shaft] 在 onCreate / 初始化阶段手工构造或持有的对象
- *   （[EntityWrapper]、[MMKV]、[CommunicationScope]、动图变体事件收发端），
- *   只转手、不加 `@Singleton`——单例语义由 Shaft 保证；
+ * - [CommunicationScope] 与动图变体 [EventTopic] 由本 Module 以 `@Singleton` 正向构造，
+ *   再注入回 [ceui.lisa.activities.Shaft]（不再反向经 `appServices()` 回拉）；
+ * - 仍由 [ceui.lisa.activities.Shaft] 在 onCreate 特定时序手工初始化的对象
+ *   （[EntityWrapper]、[MMKV]），只转手、不加 `@Singleton`——单例语义由 Shaft 保证；
  * - 进程级核心对象（[Client] / 各 API、`SessionManager`、[ObjectPool]、[FollowVisibility]、
  *   [SettingsProvider]、[ServicesProvider]）及 [AppEventBus] 的类型化事件收发能力；
  * - Room：库与 DAO 由 Room 生成，没法加 `@Inject`。
@@ -91,20 +94,23 @@ object ServicesModule {
         context.appServices().prefStore
 
     @Provides
-    fun communicationScope(@ApplicationContext context: Context): CommunicationScope =
-        context.appServices().communicationScope
+    @Singleton
+    fun communicationScope(): CommunicationScope = CommunicationScope()
+
+    @Provides
+    @Singleton
+    fun ugoiraVariantChangeTopic(scope: CommunicationScope): EventTopic<UgoiraVariantChanged> =
+        scope.ugoiraVariantChangeTopic()
 
     @Provides
     fun ugoiraVariantChangePublisher(
-        @ApplicationContext context: Context,
-    ): EventPublisher<UgoiraVariantChanged> =
-        context.appServices().ugoiraVariantChangePublisher
+        topic: EventTopic<UgoiraVariantChanged>,
+    ): EventPublisher<UgoiraVariantChanged> = topic.publisher
 
     @Provides
     fun ugoiraVariantChanges(
-        @ApplicationContext context: Context,
-    ): EventSource<UgoiraVariantChanged> =
-        context.appServices().ugoiraVariantChanges
+        topic: EventTopic<UgoiraVariantChanged>,
+    ): EventSource<UgoiraVariantChanged> = topic.source
 
     // ── 核心进程级单例收编进 Hilt 图（消除业务层对顶层 object / Shaft 静态字段的直接依赖） ──
 

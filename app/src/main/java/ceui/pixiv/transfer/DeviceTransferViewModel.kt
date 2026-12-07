@@ -1,9 +1,12 @@
 package ceui.pixiv.transfer
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import android.content.Context
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class DeviceTransferViewModel(application: Application) : AndroidViewModel(application) {
+@HiltViewModel
+internal class DeviceTransferViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+) : ViewModel() {
     enum class Role { SEND, RECEIVE }
     enum class Phase {
         HOME, SCAN, STARTING, PAIRING, APPROVE, WAIT, PREPARE, TRANSFER, REMOTE_RESTORE,
@@ -53,7 +59,8 @@ internal class DeviceTransferViewModel(application: Application) : AndroidViewMo
             approval = confirmation
             try {
                 DeviceTransfer.send(
-                    getApplication(), uid,
+                    appContext,
+                    uid,
                     onPair = { show(Phase.PAIRING, Role.SEND, code = it) },
                     awaitApproval = {
                         show(Phase.APPROVE, Role.SEND, comparison = it)
@@ -82,7 +89,9 @@ internal class DeviceTransferViewModel(application: Application) : AndroidViewMo
         }
         start(Role.RECEIVE) {
             DeviceTransfer.receive(
-                getApplication(), uid, code,
+                appContext,
+                uid,
+                code,
                 onWaiting = { show(Phase.WAIT, Role.RECEIVE, comparison = it) },
                 onPreparing = { show(Phase.PREPARE, Role.RECEIVE) },
                 onProgress = { show(Phase.TRANSFER, Role.RECEIVE, percent = it) },

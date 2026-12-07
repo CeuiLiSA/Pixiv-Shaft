@@ -11,10 +11,15 @@ import androidx.core.os.bundleOf
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.tencent.mmkv.MMKV
 import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
 /**
  * App 推介计划。
@@ -26,6 +31,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * 的那串码，都在这里变成一次「要不要绑定」的询问。这是整条链路上最容易掉人的一步 ——
  * APK 不走应用商店，拿不到安装归因，新人必须自己把码填进来。
  */
+@AndroidEntryPoint
 class ReferralPlanFragment : Fragment() {
     private val model by viewModels<ReferralPlanViewModel>()
 
@@ -65,14 +71,21 @@ class ReferralPlanFragment : Fragment() {
     internal fun showWallet() { (view as? ReferralPageView)?.showWallet() }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        model.state.observe(viewLifecycleOwner) { state ->
-            (view as ReferralPageView).render(state)
-            val dark = ReferralColors(requireContext(), state.darkOverride, state.accentOverride).dark
-            WindowCompat.getInsetsController(requireActivity().window, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
+        var lastRendered: ReferralUiState? = null
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.state.collect { state ->
+                    if (state == lastRendered) return@collect
+                    lastRendered = state
+                    (view as ReferralPageView).render(state)
+                    val dark = ReferralColors(requireContext(), state.darkOverride, state.accentOverride).dark
+                    WindowCompat.getInsetsController(requireActivity().window, view).apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
+                    }
+                    maybeAskToBind(state)
+                }
             }
-            maybeAskToBind(state)
         }
     }
 

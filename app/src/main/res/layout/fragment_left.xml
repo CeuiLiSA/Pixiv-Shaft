@@ -13,16 +13,16 @@
         android:layout_height="match_parent"
         app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
-    <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.soft 顶部渐进模糊层 -->
+    <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.hard 顶部均匀毛玻璃实顶栏层 -->
     <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
         android:id="@+id/top_scroll_edge"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:visibility="gone"
-        app:wit_edgeFeatherHeight="20dp"
         app:wit_edgeOpaqueHeaderFallback="true"
-        app:wit_edgeScrimColor="@color/v3_bg" />
+        app:wit_edgeScrimColor="@color/v3_bg"
+        app:wit_scrollEdgeStyle="hard" />
 
     <!-- Child 2: 宽窗口（侧边导航栏在显示，#1087）V3 页头：与「发现」「动态」同款悬浮标题行 + 分段切换 -->
     <LinearLayout

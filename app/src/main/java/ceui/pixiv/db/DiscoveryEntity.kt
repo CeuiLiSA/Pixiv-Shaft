@@ -1,9 +1,15 @@
 package ceui.pixiv.db
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "discovery_table")
+@Entity(
+    tableName = "discovery_table",
+    indices = [
+        Index(value = ["shown", "score"]),
+    ],
+)
 data class DiscoveryEntity(
     @PrimaryKey val illustId: Long,
     val illustJson: String,

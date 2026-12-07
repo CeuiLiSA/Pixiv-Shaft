@@ -19,6 +19,7 @@ import ceui.lisa.utils.Params
 import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -27,7 +28,6 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.databinding.ItemFeedAppendFooterBinding
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
-import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.CorpusTopicUpdatesQuery
 import ceui.pixiv.ui.common.IllustDetailFeedPagination
@@ -42,6 +42,7 @@ import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import javax.inject.Inject
 
 private suspend fun <T> loadTopic(
     request: suspend () -> T,
@@ -107,11 +109,14 @@ object CorpusTopicNavigation {
     }
 }
 
+@AndroidEntryPoint
 class CorpusTopicAuthorsFragment : UserFeedFragment(
     R.layout.fragment_toolbar_feed,
     fadePreviewImagesOnLoad = true,
     requireKnownFollowState = true,
 ) {
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
     private val topicTag: String
@@ -128,6 +133,7 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
 
     override val feedViewModel by feedViewModels<String> {
         val rawTag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
+        val mirror = bookmarkMirror
         FeedSource {
             val tag = CorpusTopicSupport.normalizeSingleTopicTagOffMain(rawTag)
                 ?: return@FeedSource FeedPage(emptyList(), null)
@@ -139,7 +145,7 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
             // Positive matches are useful even while the local mirror is incomplete.
             val viewer = SessionManager.loggedInUid
             val authorIds = page.authors.mapNotNull { it.user?.id }
-            val followed = Shaft.getContext().appServices().bookmarkMirror
+            val followed = mirror
                 .bookmarkedAmong(MirrorContentType.USER, authorIds)
                 .takeIf { SessionManager.loggedInUid == viewer }.orEmpty()
             val items = withContext(Dispatchers.Default) {

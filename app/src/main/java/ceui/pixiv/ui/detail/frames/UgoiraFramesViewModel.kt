@@ -1,17 +1,18 @@
 package ceui.pixiv.ui.detail.frames
 
-import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
 import androidx.core.content.FileProvider
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.config.DownloadItems
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.bulk.UGOIRA_LOG_TAG
 import ceui.pixiv.ui.bulk.UgoiraEngine
 import ceui.pixiv.ui.bulk.UgoiraFrames
@@ -19,15 +20,17 @@ import ceui.pixiv.ui.bulk.UgoiraProgress
 import ceui.pixiv.ui.bulk.UgoiraVideoEncoder
 import ceui.pixiv.ui.bulk.encodeFramesToGif
 import ceui.pixiv.ui.bulk.readFramesDir
-import ceui.lisa.activities.Shaft
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.BufferedOutputStream
-import java.io.FileOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,10 +68,12 @@ internal data class FrameImage(val index: Int, val bitmap: Bitmap)
  * 当前帧、标记与速度放在 [SavedStateHandle]：旋转、分屏、进程回收回来还停在原处。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class UgoiraFramesViewModel(
-    app: Application,
+@HiltViewModel
+internal class UgoiraFramesViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val state: SavedStateHandle,
-) : AndroidViewModel(app) {
+    settingsProvider: SettingsProvider,
+) : ViewModel() {
 
     private val _load = MutableStateFlow<FramesLoad>(FramesLoad.Loading(null))
     val load: StateFlow<FramesLoad> = _load.asStateFlow()
@@ -85,7 +90,7 @@ internal class UgoiraFramesViewModel(
     val trim: StateFlow<IntArray?> = state.getStateFlow(KEY_TRIM, null)
 
     /** 片段导出格式，默认跟「动图保存格式」设置走。 */
-    val clipAsMp4: StateFlow<Boolean> = state.getStateFlow(KEY_CLIP_MP4, Shaft.sSettings.isUgoiraSaveAsMp4())
+    val clipAsMp4: StateFlow<Boolean> = state.getStateFlow(KEY_CLIP_MP4, settingsProvider.current()?.isUgoiraSaveAsMp4() == true)
 
     private val _clipExport = MutableStateFlow<ClipExport>(ClipExport.Idle)
     val clipExport: StateFlow<ClipExport> = _clipExport.asStateFlow()
@@ -303,7 +308,7 @@ internal class UgoiraFramesViewModel(
         val wantMp4 = clipAsMp4.value
         _clipExport.value = ClipExport.Running(0)
         viewModelScope.launch {
-            val ctx = getApplication<Application>()
+            val ctx = appContext
             val suffix = ClipRanges.clipSuffix(range, frames.files.size)
             // 分享副本放在 FileProvider 暴露的 images/ 里、留给接收方读；保存用的中间产物放私有缓存、拷完就删。
             // 两者不能同名同目录：先分享、接收方还在读时再点保存，会把正在被读的文件覆盖后删掉。
@@ -409,7 +414,7 @@ internal class UgoiraFramesViewModel(
     suspend fun shareUris(indices: List<Int>): ArrayList<Uri> {
         val frames = ready ?: error("frames not ready")
         val target = illust ?: error("illust not bound")
-        val ctx = getApplication<Application>()
+        val ctx = appContext
         return withContext(Dispatchers.IO) {
             val dir = File(ctx.externalCacheDir ?: ctx.cacheDir, "images").apply { mkdirs() }
             indices.mapTo(ArrayList()) { i ->

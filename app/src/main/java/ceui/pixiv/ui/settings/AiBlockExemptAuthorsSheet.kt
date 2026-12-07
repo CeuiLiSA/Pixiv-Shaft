@@ -29,11 +29,11 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.SheetAiBlockExemptAuthorsBinding
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkMirrorStateEntity
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.MirrorRestrict
-import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
 import ceui.pixiv.utils.ppppx
@@ -46,8 +46,10 @@ import com.google.android.flexbox.FlexboxLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import dagger.hilt.android.AndroidEntryPoint
 import java.util.LinkedHashSet
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -70,7 +72,10 @@ import kotlin.math.roundToInt
  * 胶囊布局，但只建可见项；切换走 `notifyItemChanged`、增删走 `notifyItemInserted/Removed`，
  * 任何操作都不再重建整表。
  */
+@AndroidEntryPoint
 class AiBlockExemptAuthorsSheet : BottomSheetDialogFragment() {
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
@@ -143,7 +148,7 @@ class AiBlockExemptAuthorsSheet : BottomSheetDialogFragment() {
         val uid = SessionManager.loggedInUid
         if (uid > 0L) {
             viewLifecycleOwner.lifecycleScope.launch {
-                requireContext().appServices().bookmarkMirror.observeState(uid).collect { states ->
+                bookmarkMirror.observeState(uid).collect { states ->
                     renderFollowedMirrorState(uid, states)
                 }
             }

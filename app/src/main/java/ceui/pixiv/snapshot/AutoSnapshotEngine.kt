@@ -6,6 +6,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Common
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.services.appServices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -40,8 +41,8 @@ object AutoSnapshotEngine {
     private const val TAG = "AutoSnapshot"
 
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO +
-            CoroutineExceptionHandler { _, e -> Timber.tag(TAG).e(e, "auto snapshot scope crashed") }
+        SupervisorJob() + Dispatchers.IO + DbCallTracker.backgroundContextElement() +
+            CoroutineExceptionHandler { _, e -> Timber.tag(TAG).e(e, "auto snapshot scope crashed") },
     )
 
     private val pending = AutoSnapshotPendingRequests(capacity = 32)

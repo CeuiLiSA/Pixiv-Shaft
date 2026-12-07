@@ -59,13 +59,49 @@ import ceui.pixiv.db.mirror.BookmarkMirrorService
  * 期间点的收藏要在它们后面等上好几分钟才真正发出去。
  */
 @Singleton
-class PixivActionQueue @Inject constructor(
-    @ApplicationContext app: Context,
+class PixivActionQueue private constructor(
+    app: Context,
     private val profileManager: ProfileManager,
     private val eventReporter: EventReporter,
     private val bookmarkMirror: BookmarkMirrorService,
     private val analytics: Analytics,
+    private val referralActivityReporter: ReferralActivityReporter?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit,
 ) {
+
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        profileManager: ProfileManager,
+        eventReporter: EventReporter,
+        bookmarkMirror: BookmarkMirrorService,
+        analytics: Analytics,
+        referralActivityReporter: ReferralActivityReporter,
+    ) : this(
+        app = app,
+        profileManager = profileManager,
+        eventReporter = eventReporter,
+        bookmarkMirror = bookmarkMirror,
+        analytics = analytics,
+        referralActivityReporter = referralActivityReporter,
+        internalMarker = Unit,
+    )
+
+    internal constructor(
+        app: Context,
+        profileManager: ProfileManager,
+        eventReporter: EventReporter,
+        bookmarkMirror: BookmarkMirrorService,
+        analytics: Analytics,
+    ) : this(
+        app = app,
+        profileManager = profileManager,
+        eventReporter = eventReporter,
+        bookmarkMirror = bookmarkMirror,
+        analytics = analytics,
+        referralActivityReporter = null,
+        internalMarker = Unit,
+    )
 
     private val app: Context = app.applicationContext
 
@@ -328,7 +364,7 @@ class PixivActionQueue @Inject constructor(
         when (action.type) {
             PixivActionTypes.ILLUST_BOOKMARK -> {
                 val payload = action.parsePayload<BookmarkPayload>() ?: return unparsable(action)
-                if (payload.bookmark) action.owner.toLongOrNull()?.let(ReferralActivityReporter::onBookmark)
+                if (payload.bookmark) action.owner.toLongOrNull()?.let { referralActivityReporter?.onBookmark(it) }
                 // meta 兜底链:Illust 池 → API。
                 // 队列化之前(4.8.3)点击路径自带 API 兜底;收编进队列后只读 Illust 池,
                 // 池里没有的收藏事件全部无 meta 上报,操作记录页整页读不出条目(#1010),
@@ -390,7 +426,7 @@ class PixivActionQueue @Inject constructor(
 
             PixivActionTypes.NOVEL_BOOKMARK -> {
                 val payload = action.parsePayload<BookmarkPayload>() ?: return unparsable(action)
-                if (payload.bookmark) action.owner.toLongOrNull()?.let(ReferralActivityReporter::onBookmark)
+                if (payload.bookmark) action.owner.toLongOrNull()?.let { referralActivityReporter?.onBookmark(it) }
                 // 统一 Novel 池命中优先，进程重启后的补发再走 API 兜底。
                 val novel = ObjectPool.get<Novel>(payload.id).value
                     ?: if (!payload.skipMetaFetch) {

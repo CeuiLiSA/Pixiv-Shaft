@@ -56,6 +56,7 @@ import com.github.panpf.zoomimage.ZoomImageView
 import com.github.panpf.zoomimage.view.zoom.OnViewTapListener
 import com.google.android.material.snackbar.Snackbar
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -77,6 +78,7 @@ import timber.log.Timber
  * 页面结构按 V3「作品 / 内容」配方：内容（舞台）优先 → 关键信息（时间码、帧序号）→ 轻控件 → 一个最强操作
  * （「保存此帧」实色胶囊）。宽屏横放时舞台在左、控制台在右。
  */
+@AndroidEntryPoint
 class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
 
     private val model: UgoiraFramesViewModel by viewModels()

@@ -12,7 +12,6 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.appcompat.view.ContextThemeWrapper
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import ceui.lisa.R
@@ -35,6 +34,8 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.feeds.FeedAdapter
 import ceui.pixiv.snapshot.SnapshotManagerFragment
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.novel.NovelTagsFeedItem
 import ceui.pixiv.ui.novel.novelTagsRenderer
@@ -61,11 +62,11 @@ import org.robolectric.util.ReflectionHelpers
 
 /** Use the real detail renderer and menu; fail on any app/web API call before navigation. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35])
+@Config(sdk = [28, 35], application = HiltRobolectricTestApplication::class)
 class AuthorTagMenuTest {
-    private lateinit var host: FragmentActivity
+    private lateinit var host: HiltTestHostActivity
     private lateinit var fragment: ArtworkV3Fragment
-    private lateinit var db: AppDatabase
+    private var db: AppDatabase? = null
     private var oldAppApi: API? = null
     private var oldWebApi: PixivWebApi? = null
     private val requests = mutableListOf<String>()
@@ -82,7 +83,7 @@ class AuthorTagMenuTest {
         oldWebApi = ReflectionHelpers.getField(Client, "_webApi")
         ReflectionHelpers.setField(Client, "_appApi", rejectRequests(API::class.java))
         ReflectionHelpers.setField(Client, "_webApi", rejectRequests(PixivWebApi::class.java))
-        host = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        host = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup().get()
         host.setTheme(R.style.AppTheme)
         fragment = ArtworkV3Fragment().apply { arguments = Bundle() }
         // Attach for navigation/resources, but render only the tag section under test.
@@ -98,7 +99,7 @@ class AuthorTagMenuTest {
         ReflectionHelpers.setField(Client, "_appApi", oldAppApi)
         ReflectionHelpers.setField(Client, "_webApi", oldWebApi)
         AppDatabase.destroyInstance()
-        db.close()
+        db?.close()
     }
 
     @Test

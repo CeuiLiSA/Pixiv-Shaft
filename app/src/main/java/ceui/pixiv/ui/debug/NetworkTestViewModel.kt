@@ -7,6 +7,9 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.http.AppApiProxyInterceptor
 import ceui.lisa.http.CfBlockDetector
+import ceui.lisa.http.CfPreferredDns
+import ceui.lisa.http.CfPreferredEdgeStore
+import ceui.lisa.http.CloudflareIpv4Ranges
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.HttpDns
 import ceui.lisa.http.IPv4OnlyDns
@@ -717,8 +720,49 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         }
 
         // 自定义反代可能带端口（imageProxyDomain() 保留 host:port）：DNS 解析与 TCP 探测要拆开。
-        val dnsHost = cfg.host.substringBefore(':')
+        val originalHost = cfg.host.substringBefore(':')
         val connPort = cfg.host.substringAfter(':', "443").toIntOrNull() ?: 443
+
+        val cfState = if (CfPreferredDns.isCfHost(originalHost)) CfPreferredEdgeStore.snapshotState() else null
+        val activeCfIp = if (cfState != null) CfPreferredEdgeStore.activeIpv4OrNull() else null
+        if (activeCfIp != null && cfState != null && CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)) {
+            val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, activeCfIp) as? Inet4Address
+            if (pinnedAddr != null) {
+                addStep(
+                    idx,
+                    TestStep(
+                        strRes(R.string.network_test_dns_step),
+                        strRes(R.string.network_test_dns_cf_ip_skipped, activeCfIp),
+                        StepStatus.INFO,
+                    ),
+                )
+                log("已锁定 CF 优选 IP ($activeCfIp)，跳过本地 DNS 与 HttpDns")
+                return finishTargetWithIp(
+                    idx = idx,
+                    cfg = cfg,
+                    connPort = connPort,
+                    direct = direct,
+                    targetIp = pinnedAddr,
+                    polluted = false,
+                    hasExtraDirtyIpv4 = false,
+                )
+            }
+        }
+
+        val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
+        val dnsHost = if (isCfDomainActive) cfState!!.configured else originalHost
+        val effectiveCidrs = if (isCfDomainActive) (cfg.cidrs ?: CloudflareIpv4Ranges.CIDRS) else cfg.cidrs
+        if (isCfDomainActive) {
+            addStep(
+                idx,
+                TestStep(
+                    strRes(R.string.network_test_dns_step),
+                    strRes(R.string.network_test_dns_cf_domain_target, dnsHost),
+                    StepStatus.INFO,
+                ),
+            )
+            log("已设置 CF 优选域名 ($dnsHost)，本地 DNS 与 HttpDns 转为检查该域名")
+        }
 
         val sysAddrs = try {
             InetAddress.getAllByName(dnsHost).toList()
@@ -735,7 +779,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             setStatus(idx, TargetStatus.FAILED)
             return false to false
         }
-        val dns = analyzeSysDns(sysAddrs, cfg.cidrs)
+        val dns = analyzeSysDns(sysAddrs, effectiveCidrs)
         val ipv4 = dns.ipv4
         // fake-ip 检测：代理接管 DNS 时返回保留地址。不取消目标——跳过 DNS/ping，仅测握手，
         // 且不再把解析出的 IP 喂给 OkHttp（让代理接管路由）。
@@ -791,7 +835,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         var polluted = pixivPublicIpv6
 
         // 一次算好 IPv4 的 CIDR 命中与可用的 cleanV4，后续展示、握手、判定共用，避免重复过滤。
-        val cidrHits = cfg.cidrs?.let { cidrs ->
+        val cidrHits = effectiveCidrs?.let { cidrs ->
             ipv4.map { a -> a to cidrs.firstOrNull { isIpInCidr(a.hostAddress ?: "", it) } }
         }
         val cleanV4 = if (cidrHits != null) cidrHits.filter { it.second != null }.map { it.first } else ipv4
@@ -839,9 +883,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         // DoH / 直连开启时，展示应用真正使用的解析路径（HttpDns）。仅对 pixiv 域名有意义
         // —— HttpDns 只为 pixiv API/图片域名兜底，pixshaft.com 不走它。
         var appIp: Inet4Address? = null
-        if ((doh || direct) && cfg.cidrs != null) {
+        if ((doh || direct) && effectiveCidrs != null) {
             try {
-                val appAddrs = HttpDns.getInstance().lookup(cfg.host)
+                val appAddrs = HttpDns.getInstance().lookup(dnsHost)
                 val appV4 = appAddrs.filterIsInstance<Inet4Address>()
 
                 // 判断应用内解析结果是否干净
@@ -849,7 +893,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 var appClean = 0
                 for (a in appV4) {
                     val ip = a.hostAddress ?: continue
-                    val hit = cfg.cidrs.firstOrNull { isIpInCidr(ip, it) }
+                    val hit = effectiveCidrs.firstOrNull { isIpInCidr(ip, it) }
                     if (hit != null) {
                         appClean++
                         sb.append(strRes(R.string.network_test_dns_hit, ip, hit))
@@ -879,8 +923,8 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 log("HttpDns: " + appAddrs.joinToString(", ") { it.hostAddress ?: "?" })
 
                 // 只取干净的应用内解析结果
-                appIp = if (cfg.cidrs != null) {
-                    appV4.firstOrNull { a -> cfg.cidrs.any { isIpInCidr(a.hostAddress ?: "", it) } }
+                appIp = if (effectiveCidrs != null) {
+                    appV4.firstOrNull { a -> effectiveCidrs.any { isIpInCidr(a.hostAddress ?: "", it) } }
                 } else {
                     appV4.firstOrNull()
                 }
@@ -948,6 +992,26 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             )
         }
 
+        return finishTargetWithIp(
+            idx = idx,
+            cfg = cfg,
+            connPort = connPort,
+            direct = direct,
+            targetIp = targetIp,
+            polluted = polluted,
+            hasExtraDirtyIpv4 = effectiveCidrs != null && cleanV4.size < ipv4.size,
+        )
+    }
+
+    private fun finishTargetWithIp(
+        idx: Int,
+        cfg: TargetConfig,
+        connPort: Int,
+        direct: Boolean,
+        targetIp: Inet4Address,
+        polluted: Boolean,
+        hasExtraDirtyIpv4: Boolean,
+    ): Pair<Boolean, Boolean> {
         tcpPing(idx, targetIp.hostAddress ?: "", connPort)
         if (direct) icmpPing(idx, targetIp)
         val hs = httpsHandshakeWithCronetFailover(idx, cfg, targetIp, direct)
@@ -970,7 +1034,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             hs.maxMs > EXTREME_LATENCY_MS -> TargetStatus.EXTREME_LATENCY
             hs.avgMs > HIGH_LATENCY_MS -> TargetStatus.HIGH_LATENCY
             webDegraded -> TargetStatus.DEGRADED
-            cfg.cidrs != null && cleanV4.size < ipv4.size -> TargetStatus.DEGRADED
+            hasExtraDirtyIpv4 -> TargetStatus.DEGRADED
             else -> TargetStatus.OK
         }
         setStatus(idx, status)
@@ -2363,13 +2427,8 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         private const val FALLBACK_AVATAR_URL =
             "https://i.pximg.net/user-profile/img/2017/04/27/10/00/38/12474975_a0a699ea19f387df0f98bc5a9b7d26d3_170.png"
 
-        // app-api.pixiv.net 在 Cloudflare CDN 后，这批是 Cloudflare 公布的 IPv4 段。
-        private val PIXIV_CIDRS = listOf(
-            "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
-            "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
-            "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
-            "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
-        )
+        // app-api.pixiv.net 在 Cloudflare CDN 后，复用 CloudflareIpv4Ranges 唯一事实源。
+        private val PIXIV_CIDRS = CloudflareIpv4Ranges.CIDRS
 
         // i.pximg.net 仍在 Pixiv Japan 自有基础设施（210.140.x）。
         private val PXIMG_CIDRS = listOf(
@@ -2379,30 +2438,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             "210.140.149.0/24", "210.140.150.0/24",
         )
 
-        private fun isIpInCidr(ip: String, cidr: String): Boolean {
-            return try {
-                val parts = cidr.split("/")
-                if (parts.size != 2) return false
-                val prefix = parts[1].toIntOrNull() ?: return false
-                val ipInt = ipToInt(ip) ?: return false
-                val netInt = ipToInt(parts[0]) ?: return false
-                val mask = if (prefix == 0) 0 else (-1 shl (32 - prefix))
-                (ipInt and mask) == (netInt and mask)
-            } catch (e: Exception) {
-                false
-            }
-        }
-
-        private fun ipToInt(ip: String): Int? {
-            val octets = ip.split(".")
-            if (octets.size != 4) return null
-            var result = 0
-            for (part in octets) {
-                val v = part.toIntOrNull() ?: return null
-                if (v !in 0..255) return null
-                result = (result shl 8) or v
-            }
-            return result
-        }
+        private fun isIpInCidr(ip: String, cidr: String): Boolean =
+            CloudflareIpv4Ranges.isIpInCidr(ip, cidr)
     }
 }

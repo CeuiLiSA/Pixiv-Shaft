@@ -3,6 +3,8 @@ package ceui.lisa.utils;
 import android.content.SharedPreferences;
 
 import ceui.lisa.activities.Shaft;
+import ceui.lisa.http.DohEndpointConfig;
+import ceui.lisa.http.HttpDns;
 import ceui.lisa.database.AppDatabase;
 import ceui.lisa.database.DownloadDao;
 import ceui.lisa.database.UserEntity;
@@ -59,7 +61,13 @@ public class Local {
         SharedPreferences.Editor editor = Shaft.sPreferences.edit();
         editor.putString(SETTINGS, settingsGson);
         editor.apply();
+        Settings previous = Shaft.sSettings;
         Shaft.sSettings = settings;
+        if (previous != settings && settings != null && (previous == null
+                || previous.isUseSecureDns() != settings.isUseSecureDns()
+                || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings)))) {
+            HttpDns.invalidate();
+        }
     }
 
     /**

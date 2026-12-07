@@ -6,12 +6,17 @@ import androidx.fragment.app.viewModels
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
 import ceui.lisa.utils.Params
+import ceui.pixiv.actions.PixivActionQueue
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.NovelFeedFragment
+import ceui.pixiv.utils.NetworkStateManager
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * 收藏库（小说）—— [BookmarkLibraryFragment] 的小说版。
@@ -26,9 +31,16 @@ import ceui.pixiv.ui.common.NovelFeedFragment
  * - 没有 `hideLikeButton` —— 「收藏页隐藏收藏按钮」那个设置只作用于插画卡
  *   （对齐 legacy：小说收藏页用的是裸 NAdapter，从来没有那套爱心门控）。
  */
+@AndroidEntryPoint
 class NovelBookmarkLibraryFragment :
     NovelFeedFragment(R.layout.fragment_bookmark_library),
     BookmarkFilterSheet.Host {
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+
+    @Inject lateinit var pixivActionQueue: PixivActionQueue
+
+    @Inject lateinit var networkStateManager: NetworkStateManager
 
     private val initialShelf: BookmarkShelf by lazy(LazyThreadSafetyMode.NONE) {
         BookmarkLibraryUi.shelfFromArguments(requireArguments(), SessionManager.loggedInUid)
@@ -70,6 +82,9 @@ class NovelBookmarkLibraryFragment :
             feedViewModel = feedViewModel,
             contentType = MirrorContentType.NOVEL,
             itemCount = { feedViewModel.uiState.value.items.size },
+            bookmarkMirror = bookmarkMirror,
+            pixivActionQueue = pixivActionQueue,
+            networkStateManager = networkStateManager,
         ).also { it.install() }
     }
 

@@ -24,26 +24,34 @@ import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentSnapshotManagerBinding
 import ceui.lisa.utils.Common
-import ceui.pixiv.services.appServices
+import ceui.pixiv.actions.PixivActionQueue
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import javax.inject.Inject
 
 /**
  * 离线快照管理页：仿照 FragmentHistoryTabs，使用 viewpager_with_tablayout。
  * 作品按全部 / 插画 / 漫画浏览，关注按保存时间浏览。
  * 支持多选批量导出到 SAF 文件夹，也支持多选批量删除（含自动快照）。
  */
+@AndroidEntryPoint
 class SnapshotManagerFragment : Fragment() {
+
+    @Inject lateinit var pixivActionQueue: PixivActionQueue
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
     private enum class SelectionPurpose { EXPORT, DELETE }
 
@@ -52,7 +60,10 @@ class SnapshotManagerFragment : Fragment() {
 
     private var quotaBanner: SnapshotQuotaBanner? = null
     private var hasBackfill = false
-    private val followingFiles = FollowingSnapshotFileActions(this) {
+    private val followingFiles = FollowingSnapshotFileActions(
+        fragment = this,
+        bookmarkMirrorProvider = { bookmarkMirror },
+    ) {
         if (activeSelectionTab is FollowingSnapshotFragment) exitSelectionMode()
     }
 
@@ -237,7 +248,7 @@ class SnapshotManagerFragment : Fragment() {
         )
         binding.snapshotBackfillStrip.setOnClickListener { openBackfill() }
 
-        val backfill = ctx.appServices().pixivActionQueue.snapshotBackfill
+        val backfill = pixivActionQueue.snapshotBackfill
         var lastDone: Int? = null
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {

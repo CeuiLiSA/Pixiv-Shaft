@@ -454,7 +454,8 @@ class HistorySync @Inject constructor(
                 changes.resetRequired,
                 events,
             )
-            if (applied && (changes.resetRequired || events.isNotEmpty())) {
+            if (!applied) return null
+            if (changes.resetRequired || events.isNotEmpty()) {
                 updated = true
                 if (current(viewer)) _changed.tryEmit(viewer)
             }
@@ -583,21 +584,23 @@ class HistorySync @Inject constructor(
                         fun retryIfAuthorized() {
                             if (hasCredentials(viewer)) retryQueue(viewer)
                         }
-                        val through = receipt?.observedThrough?.toLongOrNull() ?: return retryIfAuthorized()
+                        val through = receipt?.observedThrough?.toLongOrNull()?.takeIf { it >= 0 }
+                            ?: return retryIfAuthorized()
                         if (receipt.status !in setOf("accepted", "conflict", "operation_id_reused") ||
-                            receipt.operationId != op.operationId
+                            receipt.operationId != op.operationId || receipt.generation != next.generation
                         ) {
                             return retryIfAuthorized()
                         }
-                        val generation = receipt.generation ?: return retryIfAuthorized()
                         val accepted = receipt.status == "accepted"
+                        val base = receipt.through?.takeIf { it.isNotBlank() }
+                        if (accepted && base == null) return retryIfAuthorized()
                         val finished = dao.finishOperation(
                             viewer.uid,
                             op.operationId,
                             op.orderId,
-                            generation,
+                            next.generation,
                             through,
-                            receipt.through,
+                            base,
                             accepted
                         )
                         if (finished && accepted && op.op in setOf("delete_one", "clear_type", "clear_all", "clear_cloud") &&

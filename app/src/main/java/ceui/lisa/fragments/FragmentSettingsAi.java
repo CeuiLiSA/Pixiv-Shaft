@@ -12,10 +12,16 @@ import ceui.lisa.activities.Shaft;
 import ceui.lisa.databinding.FragmentSettingsAiBinding;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Local;
+import ceui.pixiv.config.RemoteAppConfig;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · AI 功能（超分/抠图/漫画翻译模型） */
+@AndroidEntryPoint
 public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiBinding> {
+
+    @Inject RemoteAppConfig remoteAppConfig;
 
     @Override
     public void initLayout() {
@@ -129,7 +135,7 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
             baseBind.cloudTranslateRela.setOnClickListener(v -> baseBind.cloudTranslateSwitch.toggle());
             // 描述末尾带上当前引擎（「当前引擎：OpenAI · gpt-5.4-mini」），没拉到过就只显示基础描述
             ceui.pixiv.shaftapi.CloudTranslateEngine engine =
-                    ceui.pixiv.services.ServiceProviderKt.appServices(mContext).getRemoteAppConfig().getCloudTranslateEngineInfo();
+                    remoteAppConfig.getCloudTranslateEngineInfo();
             String engineText = engine != null ? engine.getDisplay() : null;
             if (engineText != null) {
                 baseBind.cloudTranslateDesc.setText(getString(R.string.cloud_translate_desc) + "\n"

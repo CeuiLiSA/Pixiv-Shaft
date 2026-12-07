@@ -15,6 +15,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.auth.AccountSessionProvider
 import ceui.pixiv.auth.HistoryV2Credentials
 import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HistoryOperation
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.HistoryViewer
@@ -28,7 +29,9 @@ import com.google.gson.JsonParser
 import dagger.Lazy
 import java.net.Proxy
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +45,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response as HttpResponse
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -61,6 +65,83 @@ import retrofit2.http.POST
 /** Exercises the real app coordinator and Retrofit protocol against an isolated loopback server. */
 @RunWith(AndroidJUnit4::class)
 class HistoryV2LoopbackInstrumentedTest {
+    @Test
+    fun incompleteAcceptedReceiptBacksOffAndRetriesTheSameMutation(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val db = Lazy { database }
+        val tokens = TokenStore("pixshaft-history-queue-receipt-test").apply { clear() }
+        val account = MutableStateFlow(48_730_005L)
+        val preferences = Settings().apply {
+            isSaveViewHistory = true
+            isCloudHistorySync = true
+            isCloudHistoryConsentShown = true
+        }
+        val settings = SettingsProvider { preferences }
+        val mutations = LinkedBlockingQueue<HistoryV2Mutation>()
+        val attempts = AtomicInteger()
+        val jsonType = "application/json".toMediaType()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val response = HttpResponse.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                if (request.url.encodedPath == "/v2/history/mutations") {
+                    val buffer = Buffer()
+                    requireNotNull(request.body).writeTo(buffer)
+                    val mutation = Shaft.sGson.fromJson(buffer.readUtf8(), HistoryV2Mutation::class.java)
+                    val receipt = JsonObject().apply {
+                        addProperty("operationId", mutation.operationId)
+                        addProperty("generation", "history-generation")
+                        addProperty("status", "accepted")
+                        addProperty("observedThrough", "2")
+                        if (attempts.incrementAndGet() > 1) addProperty("through", "base2")
+                    }
+                    mutations.add(mutation)
+                    response.code(200).message("OK").body(receipt.toString().toResponseBody(jsonType)).build()
+                } else {
+                    response.code(204).message("No content").body("".toResponseBody()).build()
+                }
+            }.build()
+        val api = Retrofit.Builder().baseUrl("http://127.0.0.1/").client(client)
+            .addConverterFactory(GsonConverterFactory.create(Shaft.sGson)).build().create(HistoryV2Api::class.java)
+        val origin = HistoryV2Origin({ api }, { true })
+        lateinit var sync: HistorySync
+        val history = BrowseHistory(db, settings, Lazy { sync }, { account.value }, account)
+        val credentials = HistoryV2Credentials(history, origin) { tokens }
+        val viewer = history.viewer.value
+        val now = System.currentTimeMillis()
+        try {
+            val token = HistoryV2Token(
+                scope = "history:sync",
+                uid = viewer.uid,
+                generation = 1,
+                tokenType = "Bearer",
+                sessionId = "session",
+                accessToken = "ps_history_at_test",
+                refreshToken = "ps_history_rt_test",
+                accessExpiresAt = now + 60_000,
+                refreshExpiresAt = now + 120_000,
+            )
+            assertTrue(credentials.accept(viewer, token, "device"))
+            val cloud = database.cloudHistoryDao()
+            assertTrue(cloud.applyChanges(viewer.uid, "history-generation", null, "change1", 1, "base1", true, emptyList()))
+            database.localHistoryDao().enqueue(HistoryOperation("pref-op", viewer.uid, viewer.generation, now, "sync_pref", enabled = true))
+            sync = HistorySync(db, history, settings, HistoryV2Transport(credentials, origin), Lazy { error("No enrollment expected") })
+
+            val first = requireNotNull(mutations.poll(5, TimeUnit.SECONDS))
+            assertNull("An incomplete receipt must not trigger immediate replay", mutations.poll(2, TimeUnit.SECONDS))
+            sync.wakeQueue(viewer)
+            assertEquals(first, mutations.poll(5, TimeUnit.SECONDS))
+            waitFor("Accepted replay advanced the cursor and removed the queued mutation") {
+                cloud.syncState(viewer.uid)?.mutationBase == "base2" && cloud.prepareNextOperation(viewer.uid, 0) == null
+            }
+        } finally {
+            account.value = 0L
+            tokens.clear()
+            database.close()
+        }
+    }
+
     @Test
     fun newUidAutomaticallyTrustsOnlyTheFirstConsentingDevice(): Unit = runBlocking {
         val port = InstrumentationRegistry.getArguments().getString("historyFixturePort")?.toIntOrNull()

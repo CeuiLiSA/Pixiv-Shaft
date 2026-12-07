@@ -209,7 +209,10 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         baseBind.tabSpacer.updateLayoutParams<ViewGroup.LayoutParams> { height = initialTabH }
         syncGlassQuality()
 
-        val behavior = IntrudingScrollingBehavior { effectivePinnedSpacerHeightPx() }
+        val behavior = IntrudingScrollingBehavior(
+            pinnedHeightProvider = { effectivePinnedSpacerHeightPx() },
+            allowIntrudeProvider = { isLiveGlassEnabled() },
+        )
         intrudingBehavior = behavior
         (baseBind.viewPager.layoutParams as? CoordinatorLayout.LayoutParams)?.let { lp ->
             lp.behavior = behavior
@@ -277,10 +280,14 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         syncTopChromeMetrics()
     }
 
+    private fun isLiveGlassEnabled(): Boolean =
+        WitLiquidGlassQuality.fromOrdinal(Shaft.sSettings.liquidGlassQuality).isLiveEnabled
+
     private fun syncGlassQuality() {
         val quality = WitLiquidGlassQuality.fromOrdinal(Shaft.sSettings.liquidGlassQuality)
         baseBind.glassHost.quality = quality
         baseBind.topScrollEdge.quality = quality
+        intrudingBehavior?.syncPosition(baseBind.userCoordinator, baseBind.viewPager)
     }
 
     private fun effectiveToolbarHeightPx(): Int {
@@ -368,8 +375,9 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         val tabTop = (appBarBottom - tabH).coerceAtLeast(toolbarH)
         baseBind.tabLayout.translationY = tabTop.toFloat()
 
-        // 顶部软边模糊：静止展开看 banner 时 alpha=0 保持原图锐利；上滑 32dp 内平滑渐显至 1；
-        // TabLayout 临近吸顶最后一段行程中，保护高度从 Toolbar 顺滑延展至 Toolbar + TabLayout。
+        // 顶部均匀毛玻璃实顶栏：静止展开看 banner 时 alpha=0 保持原图锐利；上滑 32dp 内平滑渐显至 1。
+        // TabLayout 未吸顶前仅覆盖 Toolbar，并在临近吸顶最后 24dp 淡出 Toolbar 底线避免横扫 Tab 文字；
+        // 吸顶瞬间完整覆盖 Toolbar + TabLayout，底缘 hairline 稳落于 TabLayout 底边。
         val edge = baseBind.topScrollEdge
         val fadeRange = DensityUtil.dp2px(32f).coerceAtLeast(1).toFloat()
         val targetAlpha = (absOffset.toFloat() / fadeRange).coerceIn(0f, 1f)
@@ -380,22 +388,25 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 baseBind.glassHost.invalidate()
             }
         }
-        val tabApproach = if (tabH > 0) {
-            ((toolbarH + tabH - tabTop).toFloat() / tabH.toFloat()).coerceIn(0f, 1f)
+        val tabPinned = tabTop <= toolbarH
+        edge.visualAnchorHeightPx = if (tabPinned) toolbarH + tabH else toolbarH
+        edge.hairlineAlpha = if (tabPinned) {
+            1f
         } else {
-            0f
+            val hairlineFadeRange = DensityUtil.dp2px(24f).coerceAtLeast(1).toFloat()
+            ((tabTop - toolbarH).toFloat() / hairlineFadeRange).coerceIn(0f, 1f)
         }
-        edge.visualAnchorHeightPx = toolbarH + kotlin.math.round(tabH * tabApproach).toInt()
     }
 
     /**
      * 跟随 AppBarLayout 底缘平移全屏 ViewPager2：
-     * - 展开/折叠中（translationY > 0）：按 pinnedHeight 裁切顶缘，避免回顶或切 Tab 时已滚深列表的卡片
-     *   透出到身份头文字背后；
-     * - 收起到位（translationY == 0）：解除裁切，让全屏列表项直接侵入 TabLayout / Toolbar / 状态栏后方。
+     * - 展开/折叠中（translationY > 0）或关闭液态玻璃（NONE）：始终按 pinnedHeight 裁切顶缘，
+     *   避免作品卡片侵入实底顶栏或透出到身份头文字背后；
+     * - 开启液态玻璃且收起到位（translationY == 0）：解除裁切，让全屏列表项穿过均匀毛玻璃实顶栏后方。
      */
     private class IntrudingScrollingBehavior(
         private val pinnedHeightProvider: () -> Int,
+        private val allowIntrudeProvider: () -> Boolean,
     ) : CoordinatorLayout.Behavior<View>() {
         private val clipRect = Rect()
 
@@ -432,7 +443,8 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             if (child.translationY != targetTranslationY) {
                 child.translationY = targetTranslationY
             }
-            if (targetTranslationY > 0.5f && child.width > 0 && child.height > 0) {
+            val shouldClipBelowPinned = !allowIntrudeProvider() || targetTranslationY > 0.5f
+            if (shouldClipBelowPinned && child.width > 0 && child.height > 0) {
                 val clipTop = pinned.coerceAtMost(child.height)
                 if (clipRect.top != clipTop
                     || clipRect.right != child.width

@@ -21,6 +21,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
 import ceui.pixiv.session.SessionManager
@@ -125,7 +126,7 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
         }
         // 「按标签筛选」页的选择回流：公开/私密两 tab 并存，匹配本页 starType 才认领。
         requireContext().appEventBusOrNull()?.bookmarkFilters?.let { filters ->
-            viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                 filters.events.collect { event ->
                     if (event is BookmarkFilterChanged.Illust && event.starType == starType) {
                         filterViewModel.tag = event.tag.orEmpty()
@@ -164,7 +165,7 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
         }
         val beans = currentIllustItems().map { item -> item.illust }
         val appContext = Shaft.getContext()
-        viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) {
                 entity.illustJson = Common.cutToJson(beans)
                 AppDatabase.getAppDatabase(appContext).downloadDao().insertFeature(entity)

@@ -13,6 +13,7 @@ import ceui.lisa.helper.isAtInitialScale
 import ceui.lisa.view.DragDismissLayout
 import ceui.pixiv.utils.loadZoomImage
 import com.bumptech.glide.Glide
+import dagger.hilt.android.AndroidEntryPoint
 
 /**
  * 「大图拖动退出控制」测试页点图后进入的精简大图页。
@@ -26,6 +27,7 @@ import com.bumptech.glide.Glide
  * 三个阈值与真实大图页同源，都从 [Shaft.sSettings] 读：测试页的调节条即时写内存态，
  * 点图进来即可试；只有点「保存」才落盘。
  */
+@AndroidEntryPoint
 class ViewerDismissTestActivity : BaseActivity<ActivityViewerDismissTestBinding?>() {
 
     /** 小红书式全屏弹窗转场（进场展开 / 竖向拖拽跟手 / 收场缩回），与真实大图页同一实现。 */

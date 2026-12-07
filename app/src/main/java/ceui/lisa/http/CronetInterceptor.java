@@ -151,6 +151,14 @@ public class CronetInterceptor implements Interceptor {
         }
     }
 
+    /** 用户优选 CF 域名/IP 变更或冷启动失效时同步更新活跃边缘 IP。 */
+    public static void onPreferredEdgeChanged(Context context) {
+        CronetEdgeRouter current = sRouter;
+        if (current != null) {
+            current.syncUserPreferredEdge();
+        }
+    }
+
     /**
      * 主动探活并尝试切换到可用边缘节点（供网络诊断页或显式恢复调用）。
      * {@code force} 为 true 时跳过冷却期，优先探测当前节点之外的候选地址。

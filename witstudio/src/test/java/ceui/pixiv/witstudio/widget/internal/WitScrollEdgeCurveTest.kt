@@ -161,4 +161,44 @@ class WitScrollEdgeCurveTest {
         assertTrue(veilAlphas.first() in 175..195)
         assertEquals(0, veilAlphas.last())
     }
+
+    @Test
+    fun hardPassPlanStaysCompactAndNyquistSafe() {
+        val phoneHard = WitScrollEdgeCurve.planHardPass(1080, 420, 3f, 4096)
+        assertTrue("Hard pass plan must succeed for 1080p phone", phoneHard != null)
+        phoneHard!!
+        assertTrue("Hard blur radius should be boosted (~22.5dp)", phoneHard.sigmaDp in 21f..24f)
+        val scaledSigmaPx = phoneHard.sigmaDp * 3f * phoneHard.scale
+        assertTrue("Scaled Gaussian sigma ($scaledSigmaPx px) must stay Nyquist-safe (>= 4px)", scaledSigmaPx >= 4f)
+        assertTrue("Hard pass pixels (${phoneHard.pixels}) should stay ultra-compact (< 100K)", phoneHard.pixels in 15_000L..100_000L)
+
+        val tabletHard = WitScrollEdgeCurve.planHardPass(2560, 280, 2f, 4096)
+        assertTrue(tabletHard != null)
+        assertTrue(tabletHard!!.scaledWidth <= 2048)
+        assertTrue(tabletHard.scaledHeight <= 2048)
+
+        assertEquals(null, WitScrollEdgeCurve.planHardPass(0, 300, 3f, 4096))
+        assertEquals(null, WitScrollEdgeCurve.planHardPass(1080, 0, 3f, 4096))
+        assertEquals(null, WitScrollEdgeCurve.planHardPass(1080, 300, 3f, 0))
+    }
+
+    @Test
+    fun hardVeilAdaptsForHighContrastBackdropsInLightAndDarkThemes() {
+        // Light mode: dark illustration boosts veil up to HARD_VEIL_MAX_ALPHA_LIGHT; bright backdrop stays at base.
+        val lightOnBlack = WitScrollEdgeCurve.evaluateHardVeilAlpha(luma = 0.0f, isDark = false)
+        val lightOnWhite = WitScrollEdgeCurve.evaluateHardVeilAlpha(luma = 1.0f, isDark = false)
+        assertEquals(WitScrollEdgeCurve.HARD_VEIL_MAX_ALPHA_LIGHT, lightOnBlack, 0.001f)
+        assertEquals(WitScrollEdgeCurve.HARD_VEIL_BASE_ALPHA_LIGHT, lightOnWhite, 0.001f)
+        assertTrue(lightOnBlack > lightOnWhite)
+
+        // Dark mode: pure-white illustration boosts veil up to HARD_VEIL_MAX_ALPHA_DARK; dark backdrop stays at base.
+        val darkOnWhite = WitScrollEdgeCurve.evaluateHardVeilAlpha(luma = 1.0f, isDark = true)
+        val darkOnBlack = WitScrollEdgeCurve.evaluateHardVeilAlpha(luma = 0.0f, isDark = true)
+        assertEquals(WitScrollEdgeCurve.HARD_VEIL_MAX_ALPHA_DARK, darkOnWhite, 0.001f)
+        assertEquals(WitScrollEdgeCurve.HARD_VEIL_BASE_ALPHA_DARK, darkOnBlack, 0.001f)
+        assertTrue(darkOnWhite > darkOnBlack)
+
+        // Strength=0 produces zero veil.
+        assertEquals(0f, WitScrollEdgeCurve.evaluateHardVeilAlpha(0.5f, isDark = false, scrimStrength = 0f), 0.001f)
+    }
 }

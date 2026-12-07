@@ -2,9 +2,8 @@ package ceui.pixiv.ui.referral
 
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
-import ceui.pixiv.api.Client
-import ceui.pixiv.services.appServices
+import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.shaftapi.ReferralActionResponse
 import ceui.pixiv.shaftapi.ReferralActivateReq
 import ceui.pixiv.shaftapi.ReferralActivityReq
@@ -15,6 +14,9 @@ import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import retrofit2.Response
 import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Provider
+import javax.inject.Singleton
 
 /**
  * 推介计划的数据层。
@@ -53,36 +55,44 @@ internal data class ReferralFailure(
     val stale: Boolean = false,
 )
 
-internal class ReferralRepository(
-    private val api: () -> ceui.pixiv.shaftapi.PixshaftApi = { Client.pixshaft },
-    private val updatePlan: (Long, ceui.pixiv.shaftapi.Nana7miPlan) -> Unit = { uid, plan ->
-        Shaft.getContext().appServices().remoteAppConfig.updateNana7miPlan(uid, plan)
-    },
+@Singleton
+class ReferralRepository internal constructor(
+    private val api: () -> PixshaftApi,
+    private val updatePlan: (Long, ceui.pixiv.shaftapi.Nana7miPlan) -> Unit,
 ) {
+
+    @Inject
+    constructor(
+        pixshaftApiProvider: Provider<PixshaftApi>,
+        remoteAppConfig: RemoteAppConfig,
+    ) : this(
+        api = { pixshaftApiProvider.get() },
+        updatePlan = { uid, plan -> remoteAppConfig.updateNana7miPlan(uid, plan) },
+    )
 
     /** 渠道随每条请求上报：Lite 不参加这个活动，而那道闸在服务端（见 [PixshaftApi]）。 */
     private val flavor: String get() = BuildConfig.FLAVOR
 
-    suspend fun load(campaign: String? = null): ReferralResult<ReferralSnapshot> =
+    internal suspend fun load(campaign: String? = null): ReferralResult<ReferralSnapshot> =
         call { api().referralState(flavor, campaign) }.map { snapshot(it) }
 
-    suspend fun bind(code: String, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
+    internal suspend fun bind(code: String, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
         action { api().referralBind(flavor, ReferralBindReq(code.trim().uppercase(), campaign, uid)) }
 
-    suspend fun claim(task: ReferralTask, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
+    internal suspend fun claim(task: ReferralTask, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
         action { api().referralClaim(flavor, ReferralClaimReq(task.key, campaign, uid)) }
 
-    suspend fun activate(cardId: Long, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
+    internal suspend fun activate(cardId: Long, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
         action { api().referralActivate(flavor, ReferralActivateReq(cardId, campaign, uid)) }
 
-    suspend fun submit(task: ReferralTask, url: String, description: String, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
+    internal suspend fun submit(task: ReferralTask, url: String, description: String, campaign: String? = null, uid: Long? = null): ReferralResult<ReferralSnapshot> =
         action { api().referralSubmit(flavor, ReferralSubmitReq(task.key, url.trim(), description.trim(), campaign, uid)) }
 
     /**
      * 「刚收藏了一次」。**静默**：它只是给达标判定补一个位，失败了不该打断用户正在做的事，
      * 也不该弹任何东西。下一次收藏会再报一遍。
      */
-    suspend fun reportBookmark(uid: Long): Boolean = try {
+    internal suspend fun reportBookmark(uid: Long): Boolean = try {
         api().referralActivity(flavor, ReferralActivityReq(bookmarked = true, uid = uid)).isSuccessful
     } catch (ce: CancellationException) {
         throw ce

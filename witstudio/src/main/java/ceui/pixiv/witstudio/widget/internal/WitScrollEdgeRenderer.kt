@@ -11,6 +11,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import android.view.View
 import androidx.annotation.ColorInt
 import androidx.annotation.RequiresApi
@@ -19,6 +20,7 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
 import androidx.core.graphics.withTranslation
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Hardware-accelerated live progressive blur renderer for
@@ -59,6 +61,7 @@ internal abstract class WitScrollEdgeRenderer {
         isTopEdge: Boolean,
         @ColorInt scrimColor: Int,
         scrimStrength: Float,
+        hairlineAlpha: Float = 1f,
     )
 
     internal abstract fun draw(canvas: Canvas, width: Int, height: Int)
@@ -186,6 +189,7 @@ internal class WitScrollEdgeStandardRenderer : WitScrollEdgeRenderer() {
         isTopEdge: Boolean,
         @ColorInt scrimColor: Int,
         scrimStrength: Float,
+        hairlineAlpha: Float,
     ) {
         if (width <= 0 || height <= 0) {
             maskShader = null
@@ -410,6 +414,7 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
         isTopEdge: Boolean,
         @ColorInt scrimColor: Int,
         scrimStrength: Float,
+        hairlineAlpha: Float,
     ) {
         if (width <= 0 || height <= 0 || !hasBackdrop) return
         val totalH = height.toFloat().coerceAtLeast(1f)
@@ -551,6 +556,331 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
                 color = clamp(color + dither * alpha, 0.0, 1.0);
 
                 return half4(half3(color * alpha), half(alpha));
+            }
+        """
+    }
+}
+
+/**
+ * Uniform frosted chrome bar renderer (`Style.HARD`, aligned with iOS 26
+ * `UIScrollEdgeEffect.Style.hard` / classic frosted navigation bars).
+ *
+ * Keeps full high-radius Gaussian blur and luminance-adaptive surface veil uniformly across the
+ * entire `[0, anchorHeightPx]` chrome span (including a second-row `TabLayout`) so foreground tabs
+ * maintain crisp contrast over dense, high-saturation artwork, and closes the edge cleanly with a
+ * razor-thin adaptive hairline.
+ */
+@RequiresApi(31)
+internal class WitScrollEdgeHardRenderer(
+    internal val useUltraShader: Boolean,
+) : WitScrollEdgeRenderer() {
+
+    override val backend: WitLiquidGlassBackend =
+        if (useUltraShader) WitLiquidGlassBackend.REFRACTION else WitLiquidGlassBackend.BACKDROP
+
+    @RequiresApi(33)
+    private class HardUltraShader {
+        val shader = RuntimeShader(HARD_SHADER_SOURCE)
+        var lastDark: Boolean? = null
+        var lastScrim: Int = 0
+        var lastStrength: Float = -1f
+        var lastBlur: RenderEffect? = null
+
+        fun applyIfNeeded(
+            node: RenderNode,
+            blurEffect: RenderEffect,
+            isDark: Boolean,
+            @ColorInt opaqueScrim: Int,
+            clampedStrength: Float,
+        ) {
+            if (lastDark == isDark &&
+                lastScrim == opaqueScrim &&
+                lastStrength == clampedStrength &&
+                lastBlur === blurEffect
+            ) {
+                return
+            }
+            val darkFlag = if (isDark) 1f else 0f
+            val baseVeil = if (isDark) {
+                WitScrollEdgeCurve.HARD_VEIL_BASE_ALPHA_DARK
+            } else {
+                WitScrollEdgeCurve.HARD_VEIL_BASE_ALPHA_LIGHT
+            }
+            val maxVeil = if (isDark) {
+                WitScrollEdgeCurve.HARD_VEIL_MAX_ALPHA_DARK
+            } else {
+                WitScrollEdgeCurve.HARD_VEIL_MAX_ALPHA_LIGHT
+            }
+            val sat = if (isDark) {
+                WitScrollEdgeCurve.HARD_VIBRANCY_SATURATION_DARK
+            } else {
+                WitScrollEdgeCurve.HARD_VIBRANCY_SATURATION_LIGHT
+            }
+            shader.setFloatUniform("tone", darkFlag, clampedStrength, baseVeil, maxVeil)
+            shader.setFloatUniform("vibrancy", sat, 0f, 0f, 0f)
+            shader.setColorUniform("scrimColor", opaqueScrim)
+            val colorEffect = RenderEffect.createRuntimeShaderEffect(shader, "backdrop")
+            node.setRenderEffect(RenderEffect.createChainEffect(colorEffect, blurEffect))
+            lastDark = isDark
+            lastScrim = opaqueScrim
+            lastStrength = clampedStrength
+            lastBlur = blurEffect
+        }
+
+        fun reset() {
+            lastDark = null
+            lastScrim = 0
+            lastStrength = -1f
+            lastBlur = null
+        }
+    }
+
+    private val node = RenderNode("WitScrollEdgeHard")
+    private val ultraShader: HardUltraShader? =
+        if (useUltraShader && Build.VERSION.SDK_INT >= 33) HardUltraShader() else null
+    private val localToBackdrop = Matrix()
+    private val backdropToLocal = Matrix()
+    private val previousTransform = Matrix()
+    private var previousBackdrop: WitLiquidGlassBackdrop? = null
+    private var blurEffect: RenderEffect? = null
+    private var blurRadiusPx = -1f
+    private var renderScale = 1f
+    private var topPadPx = 0
+    private var allocatedW = 0
+    private var allocatedH = 0
+
+    private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hairlinePaint = Paint()
+    private var activeSpanH = 0f
+    private var activeIsTop = true
+    private var hairlinePx = 1f
+    private var drawHairline = false
+
+    override val hasBackdrop: Boolean
+        get() = previousBackdrop != null && node.hasDisplayList()
+
+    override fun updateBackdrop(
+        view: View,
+        backdrop: WitLiquidGlassBackdrop,
+        parentScrollX: Int,
+        parentScrollY: Int,
+        density: Float,
+        canvasEdge: Int,
+        maxBlurDp: Float,
+        isTopEdge: Boolean,
+    ): Boolean {
+        val w = view.width
+        val h = view.height
+        val spec = WitScrollEdgeCurve.planHardPass(w, h, density, canvasEdge, maxBlurDp)
+        if (spec == null) {
+            clearBackdrop()
+            return false
+        }
+
+        localToBackdrop.setTranslate((view.left - parentScrollX).toFloat(), (view.top - parentScrollY).toFloat())
+        localToBackdrop.preConcat(view.matrix)
+        if (!localToBackdrop.invert(backdropToLocal)) {
+            clearBackdrop()
+            return false
+        }
+
+        val hostH = backdrop.node.height
+        val viewTopInHost = (view.top - parentScrollY).coerceAtLeast(0)
+        val viewBottomInHost = (view.bottom - parentScrollY).coerceAtLeast(0)
+        val clampedTopPad = minOf(spec.padPx, viewTopInHost).coerceAtLeast(0)
+        val clampedBottomPad = minOf(spec.padPx, (hostH - viewBottomInHost).coerceAtLeast(0)).coerceAtLeast(0)
+
+        val scale = spec.scale
+        val sw = ceil(w * scale).toInt().coerceAtLeast(1)
+        val sh = ceil((h + clampedTopPad + clampedBottomPad) * scale).toInt().coerceAtLeast(1)
+        val resized = allocatedW != sw || allocatedH != sh
+        val padChanged = topPadPx != clampedTopPad
+        val scaleChanged = renderScale != scale
+        val missingList = !node.hasDisplayList()
+        val backdropChanged = previousBackdrop !== backdrop
+
+        val targetBlurPx = (spec.sigmaDp * density * scale).coerceAtLeast(0.5f)
+        var blurChanged = false
+        if (blurEffect == null || blurRadiusPx != targetBlurPx) {
+            val effect = RenderEffect.createBlurEffect(targetBlurPx, targetBlurPx, Shader.TileMode.CLAMP)
+            blurEffect = effect
+            blurRadiusPx = targetBlurPx
+            blurChanged = true
+            if (ultraShader == null) {
+                node.setRenderEffect(effect)
+            }
+        }
+
+        if (!resized && !padChanged && !scaleChanged && !missingList && !backdropChanged && !blurChanged &&
+            previousTransform == backdropToLocal
+        ) {
+            return false
+        }
+
+        if (resized) {
+            allocatedW = sw
+            allocatedH = sh
+            node.setPosition(0, 0, sw, sh)
+        }
+        topPadPx = clampedTopPad
+        renderScale = scale
+
+        val recording = node.beginRecording()
+        try {
+            if (clampedTopPad > 0) {
+                recording.translate(0f, clampedTopPad * scale)
+            }
+            if (scale != 1f) {
+                recording.scale(scale, scale)
+            }
+            recording.concat(backdropToLocal)
+            recording.drawRenderNode(backdrop.node)
+        } finally {
+            node.endRecording()
+        }
+
+        previousBackdrop = backdrop
+        previousTransform.set(backdropToLocal)
+        return resized || padChanged || scaleChanged || missingList || backdropChanged || blurChanged
+    }
+
+    override fun updateOptics(
+        width: Int,
+        height: Int,
+        anchorHeightPx: Float,
+        featherHeightPx: Float,
+        density: Float,
+        isDark: Boolean,
+        isTopEdge: Boolean,
+        @ColorInt scrimColor: Int,
+        scrimStrength: Float,
+        hairlineAlpha: Float,
+    ) {
+        if (width <= 0 || height <= 0 || !hasBackdrop) {
+            activeSpanH = 0f
+            drawHairline = false
+            return
+        }
+        activeSpanH = anchorHeightPx.coerceIn(0f, height.toFloat())
+        activeIsTop = isTopEdge
+        val opaqueScrim = scrimColor or Color.BLACK
+        val clampedStrength = scrimStrength.coerceIn(0f, 1f)
+
+        val ultra = ultraShader
+        val blur = blurEffect
+        if (ultra != null && blur != null && Build.VERSION.SDK_INT >= 33) {
+            ultra.applyIfNeeded(node, blur, isDark, opaqueScrim, clampedStrength)
+        } else {
+            val stdAlpha = if (isDark) {
+                WitScrollEdgeCurve.HARD_STANDARD_VEIL_ALPHA_DARK
+            } else {
+                WitScrollEdgeCurve.HARD_STANDARD_VEIL_ALPHA_LIGHT
+            }
+            veilPaint.color = ColorUtils.setAlphaComponent(
+                opaqueScrim,
+                (stdAlpha * clampedStrength * 255f).roundToInt().coerceIn(0, 255),
+            )
+        }
+
+        hairlinePx = ceil(0.5f * density).coerceAtLeast(1f)
+        val baseHairlineAlpha = if (isDark) {
+            WitScrollEdgeCurve.HARD_HAIRLINE_ALPHA_DARK
+        } else {
+            WitScrollEdgeCurve.HARD_HAIRLINE_ALPHA_LIGHT
+        }
+        val resolvedHairlineAlpha = (baseHairlineAlpha * hairlineAlpha.coerceIn(0f, 1f))
+            .roundToInt()
+            .coerceIn(0, 255)
+        drawHairline = resolvedHairlineAlpha > 0
+        if (drawHairline) {
+            hairlinePaint.color = if (isDark) {
+                Color.argb(resolvedHairlineAlpha, 255, 255, 255)
+            } else {
+                Color.argb(resolvedHairlineAlpha, 0, 0, 0)
+            }
+        }
+    }
+
+    override fun draw(canvas: Canvas, width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || !hasBackdrop) return
+        val wF = width.toFloat()
+        val hF = height.toFloat()
+        val spanH = activeSpanH.coerceIn(0f, hF)
+        if (spanH <= 0.5f) return
+
+        val drawTop = if (activeIsTop) 0f else hF - spanH
+        val drawBottom = if (activeIsTop) spanH else hF
+
+        canvas.withClip(0f, drawTop, wF, drawBottom) {
+            val inv = 1f / renderScale
+            withTranslation(0f, -topPadPx.toFloat()) {
+                withScale(inv, inv) {
+                    drawRenderNode(node)
+                }
+            }
+            if (ultraShader == null) {
+                drawRect(0f, drawTop, wF, drawBottom, veilPaint)
+            }
+            if (drawHairline) {
+                if (activeIsTop) {
+                    drawRect(0f, (drawBottom - hairlinePx).coerceAtLeast(drawTop), wF, drawBottom, hairlinePaint)
+                } else {
+                    drawRect(0f, drawTop, wF, (drawTop + hairlinePx).coerceAtMost(drawBottom), hairlinePaint)
+                }
+            }
+        }
+    }
+
+    override fun clearBackdrop(): Boolean {
+        val had = previousBackdrop != null
+        previousBackdrop = null
+        allocatedW = 0
+        allocatedH = 0
+        blurRadiusPx = -1f
+        blurEffect = null
+        activeSpanH = 0f
+        drawHairline = false
+        if (Build.VERSION.SDK_INT >= 33) {
+            ultraShader?.reset()
+        }
+        node.setRenderEffect(null)
+        node.discardDisplayList()
+        return had
+    }
+
+    private companion object {
+        private const val HARD_SHADER_SOURCE = """
+            uniform shader backdrop;
+            uniform float4 tone;     // isDark, scrimStrength, baseVeil, maxVeil
+            uniform float4 vibrancy; // saturation, 0, 0, 0
+            layout(color) uniform half4 scrimColor;
+
+            const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
+
+            float ignNoise(float2 pos) {
+                return fract(52.9829189 * fract(dot(pos, float2(0.06711056, 0.00583715))));
+            }
+
+            half4 main(float2 coord) {
+                half4 px = backdrop.eval(coord);
+                float3 ground = float3(scrimColor.rgb);
+                float3 scene = float3(px.rgb) + ground * (1.0 - float(px.a));
+
+                float luma = dot(scene, LUMA);
+                float3 vibrant = clamp(mix(float3(luma), scene, vibrancy.x), 0.0, 1.0);
+
+                float isDark = tone.x;
+                float contrastRisk = mix(
+                    1.0 - smoothstep(0.06, 0.42, luma),
+                    smoothstep(0.45, 0.90, luma),
+                    isDark
+                );
+                float veilAlpha = clamp(mix(tone.z, tone.w, contrastRisk) * tone.y, 0.0, 0.98);
+                float3 color = mix(vibrant, ground, veilAlpha);
+
+                float dither = (ignNoise(coord) - 0.5) / 255.0;
+                color = clamp(color + dither, 0.0, 1.0);
+                return half4(half3(color), 1.0);
             }
         """
     }

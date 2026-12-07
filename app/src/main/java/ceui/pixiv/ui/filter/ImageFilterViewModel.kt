@@ -1,13 +1,13 @@
 package ceui.pixiv.ui.filter
 
-import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
 import androidx.core.content.FileProvider
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.download.IllustDownload
 import ceui.lisa.utils.Params
@@ -18,8 +18,11 @@ import ceui.pixiv.imageloader.PageImageSource
 import ceui.pixiv.imageloader.PageImageSourceResolver
 import ceui.pixiv.imageloader.awaitFile
 import ceui.pixiv.ui.upscale.decodeBoundedArgb
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import javax.inject.Inject
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -63,7 +66,11 @@ sealed interface FilterExportResult {
  *   先保存再分享（或反过来）不重算。跑在 viewModelScope 上，旋转不打断。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class ImageFilterViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
+@HiltViewModel
+class ImageFilterViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val saved: SavedStateHandle,
+) : ViewModel() {
 
     private val _load = MutableStateFlow<FilterLoad>(FilterLoad.Loading(null))
     val load: StateFlow<FilterLoad> = _load.asStateFlow()
@@ -168,11 +175,10 @@ class ImageFilterViewModel(app: Application, private val saved: SavedStateHandle
         val url = IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_ORIGINAL)
             ?: IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_LARGE)
             ?: error("no image url for page $page")
-        val app = getApplication<Application>()
         // 复用看图页同一个共享下载任务（已加载直接拿到，没加载就等它下完），本地已下载这一页直接用本地文件。
-        return when (val src = PageImageSourceResolver.resolve(app, illust, page, url)) {
+        return when (val src = PageImageSourceResolver.resolve(appContext, illust, page, url)) {
             is PageImageSource.Remote -> src.task.awaitFile { _load.value = FilterLoad.Loading(it) }
-            else -> src.awaitFile(app)
+            else -> src.awaitFile(appContext)
         } ?: error("page image unavailable: $url")
     }
 
@@ -311,9 +317,8 @@ class ImageFilterViewModel(app: Application, private val saved: SavedStateHandle
                         FilterExportResult.Saved
                     }
                     FilterExport.SHARE -> {
-                        val app = getApplication<Application>()
                         FilterExportResult.Share(
-                            FileProvider.getUriForFile(app, "${app.packageName}.provider", file),
+                            FileProvider.getUriForFile(appContext, "${appContext.packageName}.provider", file),
                             if (file.extension == "png") "image/png" else "image/jpeg",
                         )
                     }
@@ -334,14 +339,13 @@ class ImageFilterViewModel(app: Application, private val saved: SavedStateHandle
     private suspend fun renderFull(s: FilterState): File {
         lastExport?.let { (state, file) -> if (state == s && file.exists()) return file }
         val src = source ?: error("source not loaded")
-        val app = getApplication<Application>()
         val file = withContext(Dispatchers.Default) {
             val bitmap = decodeBoundedArgb(src, "filter", mutable = true)?.toArgb8888(mutable = true)
                 ?: error("decode failed")
             try {
                 NativeImageFilter.render(bitmap, bitmap, s)
                 val png = bitmap.hasAlpha()
-                val dir = File(app.externalCacheDir ?: app.cacheDir, "images").apply { mkdirs() }
+                val dir = File(appContext.externalCacheDir ?: appContext.cacheDir, "images").apply { mkdirs() }
                 val out = File(dir, "${illust.id}_p${page}_${s.fileTag()}.${if (png) "png" else "jpg"}")
                 val tmp = File(dir, out.name + ".part")
                 FileOutputStream(tmp).buffered().use { stream ->

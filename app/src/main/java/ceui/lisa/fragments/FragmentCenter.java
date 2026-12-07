@@ -48,6 +48,8 @@ import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import dagger.hilt.android.AndroidEntryPoint;
+import kotlin.Unit;
 
 /**
  * 「发现」tab —— V3 内容货架版。侧边栏「发现」分组的内容直接铺进这里:
@@ -61,6 +63,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute;
  * 这份来自 pixshaft-api 的作品库 —— 搜索缓存每回填一页就往里沉淀 30 个作品,所以它**每天都在
  * 自己变厚**。同属自建后端,Lite 不展示。
  */
+@AndroidEntryPoint
 public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
 
     private ceui.pixiv.ui.pivision.PivisionRailFeedFragment pivisionFragment = null;
@@ -241,14 +244,28 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleCatChip(baseBind.catCorpusLibrary, palette, R.drawable.ic_setcat_search);
 
         discoverVM = new ViewModelProvider(this).get(DiscoverViewModel.class);
-        discoverVM.getTopicUpdates().observe(getViewLifecycleOwner(), this::bindTopicUpdatesRail);
-        discoverVM.getPrimeTags().observe(getViewLifecycleOwner(), this::bindTagRail);
-        discoverVM.getLatest().observe(getViewLifecycleOwner(),
-                list -> bindIllustRail(baseBind.latestSection, baseBind.latestRail, list));
-        discoverVM.getSiteRecommend().observe(getViewLifecycleOwner(),
-                list -> bindIllustRail(baseBind.siteSection, baseBind.siteRail, list));
-        discoverVM.getRecentHot().observe(getViewLifecycleOwner(),
-                list -> bindIllustRail(baseBind.recentSection, baseBind.recentRail, list));
+        discoverVM.observeShelves(
+                getViewLifecycleOwner(),
+                shelf -> {
+                    bindTopicUpdatesRail(shelf);
+                    return Unit.INSTANCE;
+                },
+                tags -> {
+                    bindTagRail(tags);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.latestSection, baseBind.latestRail, list);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.siteSection, baseBind.siteRail, list);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.recentSection, baseBind.recentRail, list);
+                    return Unit.INSTANCE;
+                });
     }
 
     private void setupRail(RecyclerView rv, int skeletonCount, int itemWidthDp) {

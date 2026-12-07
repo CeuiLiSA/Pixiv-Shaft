@@ -60,7 +60,12 @@ object SeriesCard {
             b.subtitle.text = ""
             b.author.text = ""
             b.userHead.visibility = View.INVISIBLE
-            b.action.visibility = View.GONE
+            if (m.actionText != null) {
+                b.action.visibility = View.VISIBLE
+                b.action.text = m.actionText
+            } else {
+                b.action.visibility = View.GONE
+            }
             b.rankBadge.visibility = View.GONE
             b.cover.visibility = View.INVISIBLE
             glide.clear(b.cover)

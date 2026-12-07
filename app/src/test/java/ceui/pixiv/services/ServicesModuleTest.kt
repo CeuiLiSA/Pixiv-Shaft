@@ -15,11 +15,16 @@ import ceui.pixiv.communication.CommunicationScope
 import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.events.AppEventBus
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.bulk.ugoiraVariantChangeTopic
+import ceui.pixiv.ui.discovery.DiscoverViewModel
+import ceui.pixiv.ui.referral.ReferralRepository
 import com.tencent.mmkv.MMKV
 import java.lang.reflect.Proxy
+import javax.inject.Inject
 import org.junit.After
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -122,10 +127,13 @@ class ServicesModuleTest {
         assertSame(context, ServicesModule.servicesProvider(context))
         assertSame(wrapper, ServicesModule.entityWrapper(context))
         assertSame(mmkv, ServicesModule.prefStore(context))
-        assertSame(scope, ServicesModule.communicationScope(context))
-        assertSame(topic.publisher, ServicesModule.ugoiraVariantChangePublisher(context))
-        assertSame(topic.source, ServicesModule.ugoiraVariantChanges(context))
         assertSame(bus, AppEventBus.fromOrNull(context))
+
+        val providedScope = ServicesModule.communicationScope()
+        val providedTopic = ServicesModule.ugoiraVariantChangeTopic(providedScope)
+        assertSame(providedTopic.publisher, ServicesModule.ugoiraVariantChangePublisher(providedTopic))
+        assertSame(providedTopic.source, ServicesModule.ugoiraVariantChanges(providedTopic))
+        providedScope.close()
         scope.close()
     }
 
@@ -162,5 +170,24 @@ class ServicesModuleTest {
         } finally {
             Shaft.sSettings = prevSettings
         }
+    }
+
+    @Test
+    fun `cold-start and ViewModel Inject constructors keep PixshaftApi behind Provider`() {
+        val repoInjectCtor = ReferralRepository::class.java.constructors.single {
+            it.isAnnotationPresent(Inject::class.java)
+        }
+        assertTrue(
+            "ReferralRepository must inject Provider<PixshaftApi> to avoid building OkHttp/Retrofit during Shaft.onCreate",
+            repoInjectCtor.parameterTypes.none { it == PixshaftApi::class.java },
+        )
+
+        val discoverInjectCtor = DiscoverViewModel::class.java.constructors.single {
+            it.isAnnotationPresent(Inject::class.java)
+        }
+        assertTrue(
+            "DiscoverViewModel must inject Provider<PixshaftApi> to avoid main-thread OkHttp/Retrofit construction",
+            discoverInjectCtor.parameterTypes.none { it == PixshaftApi::class.java },
+        )
     }
 }

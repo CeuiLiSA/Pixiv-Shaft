@@ -80,8 +80,12 @@ object SettingsCatalog {
         // 网络
         add(Entry(NETWORK, "direct_connect_rela", R.string.open_direct_connection, R.string.see_pixiv_ez, keywords = "直连 代理 免代理 翻墙 梯子 vpn sni direct proxy"))
         add(Entry(NETWORK, "use_secure_dns_rela", R.string.use_secure_dns_title, R.string.use_secure_dns_summary, keywords = "dns doh cloudflare 域名解析 加密dns"))
+        add(Entry(NETWORK, "manage_secure_dns_rela", R.string.manage_secure_dns_title, keywords = "dns doh 管理 自定义 测速 安全dns custom secure dns"))
         add(Entry(NETWORK, "image_host_rela", R.string.image_host_title, keywords = "图片代理 加速 反代 镜像 自定义域名 pixiv.cat pixiv.re pximg image proxy mirror"))
         add(Entry(NETWORK, "github_proxy_rela", R.string.github_proxy_title, R.string.github_proxy_summary, keywords = "github 加速 加速地址 加速站 代理 镜像 更新 下载 模型 表情包 gh-proxy proxy mirror accelerator"))
+        if (!ceui.lisa.BuildConfig.IS_LITE) {
+            add(Entry(NETWORK, "cf_preferred_edge_rela", R.string.cf_preferred_edge_title, R.string.cf_preferred_edge_summary, keywords = "cloudflare cf 优选 优选ip 优选域名 cdn 节点 边缘ip dns preferred edge"))
+        }
         add(Entry(NETWORK, "show_large_thumbnail_image_rela", R.string.string_450, R.string.string_334, keywords = "缩略图 大图 画质 流量 省流 加载速度 thumbnail"))
         add(Entry(NETWORK, "show_original_preview_image_rela", R.string.string_413, R.string.string_334, keywords = "原图 高清 画质 详情大图 加载 original"))
 
@@ -251,6 +255,7 @@ object SettingsCatalog {
         add(Entry(EXPERIMENTAL, "auto_snapshot_on_following_change_rela", R.string.setting_auto_snapshot_on_following_change, R.string.setting_auto_snapshot_on_following_change_desc, keywords = "自动快照 离线快照 关注 作者 名单 snapshot following author"))
         add(Entry(EXPERIMENTAL, "auto_snapshot_on_illust_manga_rela", R.string.setting_auto_snapshot_on_illust_manga, R.string.setting_auto_snapshot_on_illust_manga_desc, keywords = "自动快照 离线快照 插画 漫画 反复进入 长时间驻留 静默 后台 snapshot auto behavior dwell revisit"))
         add(Entry(EXPERIMENTAL, "log_file_enable_rela", R.string.setting_log_file_enable, R.string.setting_log_file_desc, keywords = "日志 文件 调试 落盘 log timber"))
+        add(Entry(EXPERIMENTAL, "db_stall_records_rela", R.string.db_stall_records_title, R.string.db_stall_records_entry_desc, keywords = "数据库 死锁 排队 耗时 异常 记录 卡顿 sql db stall"))
         add(Entry(EXPERIMENTAL, "is_firebase_enable_rela", R.string.string_367, keywords = "统计 分析 隐私 数据收集 遥测 firebase analytics"))
     }
 

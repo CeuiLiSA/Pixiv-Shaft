@@ -91,11 +91,9 @@ public class Shaft extends Application implements ServicesProvider {
     // 退到后台时释放不可见页面上的位图（Play Vitals 缓存态位图内存），见类注释。
     private final ceui.pixiv.cache.BackgroundBitmapReleaser bitmapReleaser =
             new ceui.pixiv.cache.BackgroundBitmapReleaser();
-    private final ceui.pixiv.communication.CommunicationScope communicationScope =
-            new ceui.pixiv.communication.CommunicationScope();
-    // 必须排在 communicationScope 之后：字段按声明顺序初始化。
-    private final ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic =
-            ceui.pixiv.ui.bulk.UgoiraVariantChangesKt.ugoiraVariantChangeTopic(communicationScope);
+    // 进程级通信容器与动图变体 topic 均由 Hilt 以 @Singleton 构造并注入本类。
+    @Inject ceui.pixiv.communication.CommunicationScope communicationScope;
+    @Inject ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic;
     @Inject ceui.pixiv.events.AppEventBus appEventBus;
     @Inject ceui.pixiv.db.discovery.ProfileManager profileManager;
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
@@ -111,6 +109,9 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.ui.novel.reader.settings.ReaderFontRepository readerFontRepository;
     @Inject ceui.lisa.update.ApkDownloadManager apkDownloadManager;
     @Inject ceui.pixiv.analytics.Analytics analytics;
+    @Inject ceui.lisa.http.CfPreferredEdgeController cfPreferredEdgeController;
+    @Inject ceui.pixiv.db.DbStallRecordStore dbStallRecordStore;
+    @Inject ceui.pixiv.db.DbStallBanner dbStallBanner;
 
     private EntityWrapper entityWrapper;
 
@@ -552,7 +553,7 @@ public class Shaft extends Application implements ServicesProvider {
         // 库「死锁 / 长排队」监测：量的是**真实调用**的耗时（见 DbCallTracker / DbTimingHelperFactory），
         // 不是定时探针 —— 没有调用在飞时一条定时器都不挂。单次调用超过 2s 就在当前页面弹一个
         // 不可取消的提示（带「复制日志」），库恢复后自动关闭。
-        ceui.pixiv.db.DbCallTracker.install();
+        ceui.pixiv.db.DbCallTracker.install(dbStallRecordStore, dbStallBanner);
 
         // 服务端基础配置（pixshaft-api /v1/config）：目前只有借号搜索总开关，让它出问题时
         // 能不发版关掉。拉取全在后台，读到的永远是内存里的最后一个已知值。
@@ -611,7 +612,7 @@ public class Shaft extends Application implements ServicesProvider {
 
         // 「翻译整部」悬浮小窗(issue #925):每个 Activity 观察 app 级任务状态,有任务才 inflate。
         // 必须在第一个 Activity 创建前注册,否则首屏收不到。
-        registerActivityLifecycleCallbacks(new ceui.pixiv.ui.translate.MangaBatchFloatInstaller());
+        registerActivityLifecycleCallbacks(new ceui.pixiv.ui.translate.MangaBatchFloatInstaller(mangaBatchTranslateCenter));
 
         // 「预测性返回」开关:关闭时给 manifest 里声明了
         // enableOnBackInvokedCallback 的 Activity 挂常开返回回调,让系统放弃预测动画。
@@ -832,7 +833,14 @@ public class Shaft extends Application implements ServicesProvider {
         // 传 currentActivity：它注册的两个 lifecycle callback 现在才挂上，首个 Activity
         // 的 created/resumed 早过去了，不补这一下首屏整场都没有 banner 宿主。
         step("InAppBanners", () -> {
-            ceui.pixiv.banner.host.InAppBanners.INSTANCE.bootstrap(this, currentActivity);
+            ceui.pixiv.banner.host.InAppBanners.INSTANCE.bootstrap(
+                    this,
+                    currentActivity,
+                    networkStateManager,
+                    chatGateway,
+                    apkDownloadManager,
+                    dbStallBanner
+            );
             // 冷启动时首个 onResume 早于 banner 系统就绪，那条「更新包已下好」的
             // 提示会在 onResume 里被跳过；这里补一次，免得它一直欠到用户下次切页。
             apkDownloadManager.onBannerReady();
@@ -857,6 +865,9 @@ public class Shaft extends Application implements ServicesProvider {
         }
         // 接上 SDK、补发首帧前攒下的事件、同步用户属性。必须在上面的 setAnalyticsCollectionEnabled 之后。
         step("Analytics", analytics::attach);
+
+        // Cloudflare 优选域名冷启动复核（仅 github 渠道；若解析结果不在 CF IPv4 段内则禁用并提示无效）。
+        step("CfPreferredEdge", cfPreferredEdgeController::startColdStartCheck);
 
         // 动态快捷方式：getDynamicShortcuts 是一次 binder IPC，O+ 还要现画一张
         // adaptive icon 位图。只有用户长按启动图标才看得到，没有任何理由抢首帧。

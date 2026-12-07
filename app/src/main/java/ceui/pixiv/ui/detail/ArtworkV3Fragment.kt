@@ -21,14 +21,11 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
-import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.adapters.IllustAdapter
 import ceui.lisa.adapters.ViewHolder
@@ -49,7 +46,8 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
-import ceui.pixiv.services.requireNetworkStateManager
+import ceui.pixiv.services.SettingsProvider
+import ceui.pixiv.utils.NetworkStateManager
 import ceui.pixiv.snapshot.AutoSnapshotEngine
 import ceui.pixiv.snapshot.SnapshotArtworkFeedSource
 import ceui.pixiv.snapshot.SnapshotImageSaver
@@ -82,10 +80,13 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import javax.inject.Inject
 
 /**
  * 插画详情页(feeds 框架版)。整页 = 一张异构瀑布流:顶部大图页 + header 区块(全 fullSpan)+ 相关作品瀑布流。列表 / 分页 / 空错态 / DiffUtil
@@ -97,7 +98,19 @@ import timber.log.Timber
  *
  * 数据源见 [ArtworkV3FeedSource];下载 FAB / 收藏态归 [ArtworkV3ViewModel]。无下拉刷新 ([refreshEnabled] = false)。
  */
+@AndroidEntryPoint
 class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
+
+    @Inject lateinit var networkStateManager: NetworkStateManager
+
+    @Inject lateinit var settingsProvider: SettingsProvider
+
+    @Inject lateinit var objectPool: ObjectPool
+
+    private val currentSettings: Settings?
+        get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
+
+    private fun currentPool(): ObjectPool = if (::objectPool.isInitialized) objectPool else ObjectPool
     /** 自动快照计时凭证。跨视图重建存活（与 Fragment 实例同寿），快照模式不用。 */
     private val autoSnapshot = ArtworkAutoSnapshotTracker()
 
@@ -145,7 +158,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             // 竖屏且开了「多图自动展开」才跟手机一样出每一页。折叠屏开合、旋屏跨过宽高时
             // 这个 VM 活下来，差异由 reconcilePageItems 在视图重建时对齐
             val configuration = resources.configuration
-            val autoExpand = Shaft.sSettings.isArtworkV3AutoExpandMultiPage
+            val autoExpand = currentSettings?.isArtworkV3AutoExpandMultiPage == true
             ArtworkV3FeedSource(
                 Params.getLongCompat(requireArguments(), "illust_id"),
                 includePages = includeArtworkPages(configuration, autoExpand),
@@ -154,19 +167,25 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     private val artworkViewModel by
-        viewModels<ArtworkV3ViewModel> {
-            viewModelFactory { initializer { ArtworkV3ViewModel(illustId) } }
-        }
+        viewModels<ArtworkV3ViewModel>(
+            extrasProducer = {
+                val id = illustId
+                defaultViewModelCreationExtras.withCreationCallback<ArtworkV3ViewModel.Factory> { factory ->
+                    factory.create(id)
+                }
+            },
+        )
 
     /** 底部内联评论输入栏的 composer VM(独立于列表)。 */
     private val composer by
-        viewModels<CommentsComposerViewModel> {
-            viewModelFactory {
-                initializer {
-                    CommentsComposerViewModel(CommentTarget(illustId, ObjectType.ILLUST))
+        viewModels<CommentsComposerViewModel>(
+            extrasProducer = {
+                val target = CommentTarget(illustId, ObjectType.ILLUST)
+                defaultViewModelCreationExtras.withCreationCallback<CommentsComposerViewModel.Factory> { factory ->
+                    factory.create(target)
                 }
-            }
-        }
+            },
+        )
 
     internal val palette: V3Palette by
         lazy(LazyThreadSafetyMode.NONE) { V3Palette.from(requireContext()) }
@@ -223,7 +242,12 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private var artistObservedUserId: Long = 0L
 
     /** 详情面板展开态归 Fragment(而非 cell tag):滚走再滚回不会被重绑重置(对齐 legacy VH 字段)。初始值随设置(#1044)。 */
-    internal var detailPanelExpanded = !Shaft.sSettings.isDetailPanelCollapsedByDefault
+    private var detailPanelExpandedOverride: Boolean? = null
+    internal var detailPanelExpanded: Boolean
+        get() = detailPanelExpandedOverride ?: (currentSettings?.isDetailPanelCollapsedByDefault != true)
+        set(value) {
+            detailPanelExpandedOverride = value
+        }
 
     /** 超长简介展开态(#965):同上归 Fragment,默认折叠。 */
     internal var descExpanded = false
@@ -505,7 +529,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 旋转 / 视图重建:feedViewModel 的列表存活(可能是展开态),但 pageAdapter 会重建为
         // 折叠态。二者不一致会出「p0 顶着展开胶囊、p1/p2 却已显示」的矛盾 UI。对齐 legacy(旋转即
         // 折叠):在任何页绑定前(此刻 uiState 尚未 render)把多出的页收回,保持与新 adapter 一致。
-        ObjectPool.get<Illust>(illustId).value?.let { illust ->
+        currentPool().current<Illust>(illustId)?.let { illust ->
             // 开了「多图自动展开」(#1090)就不再收回:列表保持全 P,新 adapter 也随之取展开态。
             if (CollapsibleIllustAdapter.shouldCollapse(illust.page_count) && !autoExpandEnabled()) {
                 feedViewModel.removeItems { it is ArtworkPageItem && it.pageIndex > 0 }
@@ -515,8 +539,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         retryController =
             PageLoadRetryController(
                 lifecycleOwner = viewLifecycleOwner,
-                networkStateManager = requireNetworkStateManager(),
-                totalPages = { ObjectPool.get<Illust>(illustId).value?.page_count ?: 0 },
+                networkStateManager = networkStateManager,
+                totalPages = { currentPool().current<Illust>(illustId)?.page_count ?: 0 },
                 onSummaryChanged = { loaded, total, failed ->
                     // 状态横幅首帧必然不可见（只在有页加载失败时才亮），第一次真有失败才建它。
                     // 失败是罕见路径，所以绝大多数页从头到尾都不会付这 3 个 View 的构造成本。
@@ -565,13 +589,17 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
         // 关注态:观察作者 User,变更后重算 Artist 条目(关注切换只这条重绑)。
         // 顺带接住 caption 后台补拉的落地(见 ArtworkV3ViewModel.ensureTrustedCaption)。
-        ObjectPool.get<Illust>(illustId).observe(viewLifecycleOwner) { illust ->
-            illust ?: return@observe
-            tabletStage?.bind(illust)
-            syncDescSection(illust.caption, illust.title)
-            muteMask?.attach(illust)
-            val authorId = illust.user?.id ?: return@observe
-            attachArtistFollowObserver(authorId)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                currentPool().observeIllust(illustId).collect { illust ->
+                    illust ?: return@collect
+                    tabletStage?.bind(illust)
+                    syncDescSection(illust.caption, illust.title)
+                    muteMask?.attach(illust)
+                    val authorId = illust.user?.id ?: return@collect
+                    attachArtistFollowObserver(authorId)
+                }
+            }
         }
 
         // issue #1023: 标签编辑 sheet 是 childFragmentManager 拉起来的(见 tagsRenderer),
@@ -708,7 +736,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             applySnapshotBookmarkState()
             return
         }
-        autoSnapshot.onResume(illustId, ObjectPool.get<Illust>(illustId).value)
+        autoSnapshot.onResume(illustId, currentPool().current<Illust>(illustId))
         // 横滑回来：表被挂起过，按当前视口决定接着走还是继续挂着 —— 滑走前停在相关作品那一段的页，
         // 滑回来时不一定有排版回调，不能无条件续算（从没停过、仍在作品区时这里是空操作）。
         syncAutoSnapshotViewport()
@@ -795,7 +823,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         }
         if (isSnapshotMode) return ensureSnapshotPageAdapter()
         if (view == null || !::retryController.isInitialized) return null
-        val illust = ObjectPool.get<Illust>(illustId).value ?: return null
+        val illust = currentPool().current<Illust>(illustId) ?: return null
         if (illust.isGif()) return null // ugoira 走自己的 renderer
         val adapter: IllustAdapter =
             if (CollapsibleIllustAdapter.shouldCollapse(illust.page_count)) {
@@ -952,7 +980,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun applyForceOriginal() {
         // 全局已经是原图模式时，当前 adapter 本来就按 original 加载。不要为了一个等价状态
         // 释放 / 重建 adapter、重扫本地下载并重绑全部已展开页面，避免无意义的闪动和 IO。
-        if (Shaft.sSettings.isShowOriginalPreviewImage || artworkViewModel.forceOriginalPreview)
+        if (currentSettings?.isShowOriginalPreviewImage == true || artworkViewModel.forceOriginalPreview)
             return
         // 先置位再动 adapter：若首帧大图还没懒建（pageAdapter == null），
         // 后续 ensurePageAdapter() 也会带着这个开关创建，点击不丢。
@@ -1048,7 +1076,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         return if (isSnapshotMode) {
             snapshotId?.let { SnapshotRuntimeCache.get(it) }?.illust
         } else {
-            ObjectPool.get<Illust>(illustId).value
+            currentPool().current<Illust>(illustId)
         }
     }
 
@@ -1056,7 +1084,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun currentPageCount(): Int = currentIllust()?.page_count ?: 0
 
     /** 设置「多图自动展开」(#1090)：开则数据源一次产出全 P，旋屏也不再收回。 */
-    private fun autoExpandEnabled(): Boolean = Shaft.sSettings.isArtworkV3AutoExpandMultiPage
+    private fun autoExpandEnabled(): Boolean = currentSettings?.isArtworkV3AutoExpandMultiPage == true
 
     /**
      * 列表里是否已经摆着全部页 —— adapter 的「进页即展开」以**列表实际内容**为准，不直接读设置。
@@ -1323,7 +1351,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                     // 2P / 动图 / 快照 ≤2P 这些页面根本没有折叠态（adapter 压根不是
                     // CollapsibleIllustAdapter），不该被这一档挡住 —— `?.` 得 null 即不拦。
                     // 「自动展开并跟随」不拦，交给 jumpToPage 自己走「先展开、条目落地后补跳」那条路。
-                    if (Shaft.sSettings.getViewerViewportLinkMode() ==
+                    if (currentSettings?.getViewerViewportLinkMode() ==
                         Settings.VIEWER_VIEWPORT_LINK_EXPANDED_ONLY &&
                         (pageAdapter as? CollapsibleIllustAdapter)?.isCollapsed == true
                     ) {
@@ -1605,7 +1633,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 会把存的换成一个**新实例**(「作者其他作品」的响应经 Mapper 合池就会触发,而那个区块
         // 就在标签行下面、用户多半已经滚过),此后条目手里的是旧实例。PixivTagEditOperate 改的
         // 是池里的当前实例,拿旧实例重建则 tagSignature 原封不动,编辑成功了标签行却不动。
-        val illust = ObjectPool.getIllust(illustId).value ?: return
+        val illust = currentPool().current<Illust>(illustId) ?: return
         feedViewModel.updateItems<ArtworkTagsItem> { ArtworkTagsItem(illust) }
     }
 
@@ -1667,7 +1695,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 单一关注真源流：合并 ObjectPool 的 User.is_followed 与 FollowVisibility 的私密标记。
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ObjectPool.observeFollowState(authorId).collect {
+                currentPool().observeFollowState(authorId).collect {
                     refreshArtistFollowItem()
                 }
             }
@@ -1692,7 +1720,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         fabBarController.applyGlassStyle()
 
         // 一键跳转评论区(#970):默认关,设置「看图与详情」里手动打开;评论区本身被关掉时无处可跳,一并不放出。
-        if (Shaft.sSettings.isArtworkV3ShowComments && Shaft.sSettings.isArtworkV3ShowCommentJumpFab) {
+        if (currentSettings?.isArtworkV3ShowComments == true && currentSettings?.isArtworkV3ShowCommentJumpFab == true) {
             fabBarController.setCommentJumpVisible(true)
             chromeBind.fabBar.fabComment.setOnClick { scrollToCommentsSection() }
             // 长按直达完整评论区(#1009),与下载/收藏 FAB 的长按增强同一套习惯。
@@ -1841,7 +1869,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             )
             // 返回 / 更多都在舞台上；信息栏不要顶栏，标题直接从栏顶开始
             chromeBind.toolbar.isVisible = false
-            ObjectPool.get<Illust>(illustId).value?.let { tabletStage?.bind(it) }
+            currentPool().current<Illust>(illustId)?.let { tabletStage?.bind(it) }
         }
         reconcilePageItems()
     }
@@ -1860,7 +1888,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 staged && hasPages ->
                     items.filterNot { it is ArtworkPageItem || it is ArtworkUgoiraItem }
                 !staged && !hasPages && items.any { it is ArtworkHeroItem } -> {
-                    val illust = ObjectPool.get<Illust>(illustId).value
+                    val illust = currentPool().current<Illust>(illustId)
                     if (illust == null) items else ArtworkV3FeedSource.buildArtworkPageItems(illust) + items
                 }
                 else -> items
@@ -1938,7 +1966,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     private fun syncTopScrollEdgeQuality() {
         if (_chromeBind == null) return
-        val quality = WitLiquidGlassQuality.fromOrdinal(Shaft.sSettings.liquidGlassQuality)
+        val quality = WitLiquidGlassQuality.fromOrdinal(currentSettings?.liquidGlassQuality ?: 0)
         val host = (chromeBind.tabletInfoColumn as? WitLiquidGlassLayout)
             ?: (chromeBind.root as? WitLiquidGlassLayout)
         host?.quality = quality

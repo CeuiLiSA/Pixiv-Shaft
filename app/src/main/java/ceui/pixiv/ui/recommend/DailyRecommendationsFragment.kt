@@ -1,6 +1,6 @@
 package ceui.pixiv.ui.recommend
 
-import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -9,23 +9,28 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.events.EventReporter
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
-import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.withMirroredBookmarks
+import com.google.gson.JsonObject
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,9 +40,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
-import com.google.gson.JsonObject
 
 /** A finite daily feed; it shares the normal artwork filters and interactions. */
+@AndroidEntryPoint
 class DailyRecommendationsFragment : IllustFeedFragment(R.layout.fragment_daily_recommendations) {
     private val dailyModel: DailyRecommendationsModel by viewModels()
     override val feedViewModel by feedViewModels(autoLoad = false) {
@@ -94,10 +99,15 @@ class DailyRecommendationsFragment : IllustFeedFragment(R.layout.fragment_daily_
     }
 }
 
-class DailyRecommendationsModel(application: Application) : AndroidViewModel(application) {
+@HiltViewModel
+class DailyRecommendationsModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val eventReporter: EventReporter,
+    sessionManager: SessionManager,
+) : ViewModel() {
     private val mutableResponse = MutableStateFlow<ShaftApiV2.DailyRecommendationsResponse?>(null)
     val response = mutableResponse.asStateFlow()
-    private var accountUid = SessionManager.loggedInAccount.value?.user?.id ?: 0L
+    private var accountUid = sessionManager.loggedInAccount.value?.user?.id ?: 0L
 
     fun changeAccount(uid: Long): Boolean {
         if (uid == accountUid) return false
@@ -108,10 +118,10 @@ class DailyRecommendationsModel(application: Application) : AndroidViewModel(app
 
     val source = FeedSource<String> { cursor ->
         val uid = accountUid
-        if (uid <= 0) throw DailyRecommendationUnavailable(application.getString(R.string.daily_recommendations_login))
-        val clientId = application.appServices().eventReporter.currentClientId()
+        if (uid <= 0) throw DailyRecommendationUnavailable(appContext.getString(R.string.daily_recommendations_login))
+        val clientId = eventReporter.currentClientId()
         if (!clientId.matches(Regex("[a-f0-9]{64}")) || !ShaftHmac.isConfigured) {
-            throw DailyRecommendationUnavailable(application.getString(R.string.daily_recommendations_unavailable))
+            throw DailyRecommendationUnavailable(appContext.getString(R.string.daily_recommendations_unavailable))
         }
         val raw = JsonObject().apply {
             addProperty("uid", uid)
@@ -127,7 +137,7 @@ class DailyRecommendationsModel(application: Application) : AndroidViewModel(app
         } catch (error: HttpException) {
             val message = if (error.code() == 409) R.string.daily_recommendations_expired
                 else R.string.daily_recommendations_unavailable
-            throw DailyRecommendationUnavailable(application.getString(message))
+            throw DailyRecommendationUnavailable(appContext.getString(message))
         }
         val items = withContext(Dispatchers.Default) {
             result.items.mapNotNull { it.toIllustFeedItem(0f, logTag = "DailyRecommendations") }

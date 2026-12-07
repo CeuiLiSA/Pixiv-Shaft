@@ -94,7 +94,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 49;
+    public static final int VERSION = 50;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -842,9 +842,25 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /**
+     * v48 → v49：为 discovery_table 补充 (shown, score) 复合索引，
+     * 消除冷启动 getUnshownIds (WHERE shown = 0 ORDER BY score DESC) 的全表扫描与临时排序。
+     */
     static final Migration MIGRATION_48_49 = new Migration(48, 49) {
         @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_discovery_table_shown_score` " +
+                            "ON `discovery_table` (`shown`, `score`)"
+            );
+        }
+    };
+
+    static final Migration MIGRATION_49_50 = new Migration(49, 50) {
+        @Override
         public void migrate(@NonNull SupportSQLiteDatabase db) {
+            // The PR's test builds used v49 for history before classic released the discovery index.
+            MIGRATION_48_49.migrate(db);
             db.execSQL("CREATE TABLE IF NOT EXISTS browse_history (" +
                     "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
                     "viewed_at INTEGER NOT NULL, title TEXT, payload TEXT NOT NULL, thumbnail_url TEXT, name TEXT, " +
@@ -915,6 +931,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_46_47,
             MIGRATION_47_48,
             MIGRATION_48_49,
+            MIGRATION_49_50,
     };
 
     /**

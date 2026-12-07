@@ -19,17 +19,18 @@ import ceui.lisa.helper.WebLinkHelper
 import ceui.pixiv.ui.settings.ChromeTabsPrefs
 import ceui.lisa.R
 import ceui.lisa.utils.Common
-import ceui.pixiv.services.appServices
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.gson.Gson
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import javax.inject.Inject
 
 /**
  * 「发现新版本」弹窗。**纯订阅者**：自己不下载、不轮询、不持有任何进度，
@@ -39,11 +40,12 @@ import java.util.Locale
  * 再开时看到的就是当下真实的状态（下载中 / 已暂停 / 已完成）。进程被杀后状态落成
  * 「已暂停」，要用户点一下「继续下载」才接着跑，不会在后台偷偷续。
  */
+@AndroidEntryPoint
 class UpdateBottomSheet : BottomSheetDialogFragment() {
 
-    private var release: GitHubRelease? = null
+    @Inject lateinit var downloads: ApkDownloadManager
 
-    private val downloads by lazy { requireContext().appServices().apkDownloadManager }
+    private var release: GitHubRelease? = null
 
     /** 随视图创建 / 销毁；渲染回调一律先取它，拿不到就说明视图已经没了。 */
     private var sheet: UpdateSheetView? = null

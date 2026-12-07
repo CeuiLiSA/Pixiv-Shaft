@@ -472,10 +472,11 @@ abstract class HistoryCloudDao {
             if (!isCloudVisible(uid, item.targetType, item.targetId, item.rowVersion)) continue
             val old = member(uid, item.targetType, item.targetId)
             if (old != null && old.observedThrough > observedThrough) continue
+            val payload = old?.takeIf { it.rowVersion == item.rowVersion && it.viewedAt == item.viewedAt }?.payload
             putMember(
                 HistoryCloudMember(
                     uid, item.targetType, item.targetId, item.viewedAt, item.title, item.name, item.thumbUrl,
-                    old?.payload, item.rowVersion, observedThrough,
+                    payload, item.rowVersion, observedThrough,
                 ),
             )
         }

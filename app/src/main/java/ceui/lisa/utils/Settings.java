@@ -7,9 +7,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import ceui.pixiv.utils.AppPaths;
 import com.google.gson.annotations.SerializedName;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+
+import ceui.lisa.http.DohEndpointItem;
 
 import ceui.lisa.helper.NavigationLocationHelper;
 import ceui.lisa.helper.ThemeHelper;
@@ -270,6 +274,9 @@ public class Settings {
     //默认 true，与历史行为保持一致（升级用户不会被静默关闭 DoH）
     private boolean useSecureDns = true;
 
+    //安全 DNS（DoH）自定义/排序列表；null 表示沿用默认内置列表
+    private List<DohEndpointItem> dohEndpoints = null;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -289,6 +296,9 @@ public class Settings {
     //只影响「从 GitHub 拉取」的那几条链路（检查更新 / 下载 APK / AI 模型 / 表情包资源），
     //Pixiv、主 API（pixshaft.com）、图片反代一概不经过它，所以可以随时改、不用重启。
     private String githubProxy = "";
+
+    // Cloudflare 优选域名 / IP（仅 github 渠道可见）：空 = 自动。
+    private String cfPreferredEdge = "";
 
     //缩略图图片显示大图
     private boolean showLargeThumbnailImage = false;
@@ -1107,6 +1117,15 @@ public class Settings {
         this.githubProxy = githubProxy;
     }
 
+    /** Cloudflare 优选域名或 IP（已保存的原始字符串）；空 = 自动。 */
+    public String getCfPreferredEdge() {
+        return cfPreferredEdge == null ? "" : cfPreferredEdge;
+    }
+
+    public void setCfPreferredEdge(String cfPreferredEdge) {
+        this.cfPreferredEdge = cfPreferredEdge;
+    }
+
     public void setSearchFilter(String searchFilter) {
         this.searchFilter = searchFilter;
     }
@@ -1133,6 +1152,14 @@ public class Settings {
 
     public void setUseSecureDns(boolean useSecureDns) {
         this.useSecureDns = useSecureDns;
+    }
+
+    public List<DohEndpointItem> getDohEndpoints() {
+        return dohEndpoints;
+    }
+
+    public void setDohEndpoints(List<DohEndpointItem> dohEndpoints) {
+        this.dohEndpoints = dohEndpoints == null ? null : new ArrayList<>(dohEndpoints);
     }
 
     public boolean isMainViewR18() {
@@ -1322,7 +1349,7 @@ public class Settings {
     public int getNovelHolderTextSize() {
         return novelHolderTextSize;
     }
-    
+
     public void setNovelHolderTextSize(int size) {
         this.novelHolderTextSize = size;
     }

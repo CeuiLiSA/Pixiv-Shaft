@@ -49,6 +49,15 @@ class HistoryCloudDaoTest {
         assertEquals("""{"remote":true}""", page(42).first().payload)
         assertTrue(cloud.missingSnapshots(42, page(42).map { it.target }).isEmpty())
 
+        val newerCloud = cloudOnly.copy(viewedAt = 402, title = "updated", rowVersion = 8)
+        assertTrue(applyHead(42, "generation", 8, 1, newerCloud, localCopy))
+        assertEquals("updated", page(42).first().title)
+        assertEquals("", page(42).first().payload)
+        assertEquals(listOf(HistoryTarget("illust", 1)), cloud.missingSnapshots(42, page(42).map { it.target }))
+        assertEquals(0, cloud.applyDetails(42, "generation", 8, listOf(detail)))
+        val newerDetail = detail.copy(viewedAt = 402, rowVersion = 8)
+        assertEquals(1, cloud.applyDetails(42, "generation", 8, listOf(newerDetail)))
+
         val visit = HistoryRecord(42, "illust", 3, 100, "saved", """{"saved":true}""")
         local.record(visit, HistoryOperation("visit", 42, "session", 10, "upsert", "illust", 3, 100, visit.payload))
         val prepared = cloud.prepareNextOperation(42, 0) as HistoryOperationPreparation.Ready

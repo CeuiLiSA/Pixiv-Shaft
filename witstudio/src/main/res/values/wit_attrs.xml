@@ -59,6 +59,10 @@
             <enum name="top" value="0" />
             <enum name="bottom" value="1" />
         </attr>
+        <attr name="wit_scrollEdgeStyle">
+            <enum name="soft" value="0" />
+            <enum name="hard" value="1" />
+        </attr>
         <attr name="wit_edgeAnchorHeight" format="dimension" />
         <attr name="wit_edgeFeatherHeight" format="dimension" />
         <attr name="wit_edgeMaxBlurRadius" format="dimension" />

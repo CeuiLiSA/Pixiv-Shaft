@@ -13,6 +13,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.RecySimpleUserBinding
 import ceui.loxia.User
 import ceui.lisa.utils.Common
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
@@ -157,7 +158,7 @@ class MutedUserFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
      */
     private fun unmute(user: User) {
         val id = user.id
-        lifecycleScope.launch {
+        lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) { PixivOperate.unMuteUser(user) }
             feedViewModel.removeItems { it is MutedUserFeedItem && it.user.id == id }
             rewindCursorAfterRemoval()
@@ -202,7 +203,7 @@ class MutedUserFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
     }
 
     private fun deleteAll() {
-        lifecycleScope.launch {
+        lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) {
                 AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().deleteAllMutedUsers()
                 // 判定读的是内存名单，直接清库后必须整份重读，否则画师在列表里仍被过滤

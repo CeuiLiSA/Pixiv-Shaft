@@ -10,7 +10,7 @@
     android:layout_height="match_parent">
 
     <!-- 液态玻璃宿主：Child 0 (user_coordinator) 同时承载折叠身份头与全屏 ViewPager2，
-         Child 1 (top_scroll_edge) 提供无硬分割线的 iOS 26 soft 顶部渐进模糊，
+         Child 1 (top_scroll_edge) 提供 iOS 26 hard 顶部均匀毛玻璃实顶栏，
          Child 2 (tab_layout + toolbar) 浮于模糊层之上始终锐利可点。 -->
     <ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
         android:id="@+id/glass_host"
@@ -392,18 +392,19 @@
 
         </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
-        <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.soft 顶部渐进模糊层。
+        <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.hard 顶部均匀毛玻璃实顶栏层。
              展开态静止看 banner 时 alpha=0 保持原图锐利；开始滚动后平滑渐显，
-             并在 TabLayout 吸顶时将保护区从 Toolbar 延伸至 Toolbar + TabLayout 底缘。 -->
+             并在 TabLayout 吸顶时完整覆盖 Toolbar + TabLayout 并以底缘 hairline 收口；
+             关闭液态玻璃时自动回退 100% 不透明实底。 -->
         <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
             android:id="@+id/top_scroll_edge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="top"
             android:alpha="0"
-            app:wit_edgeFeatherHeight="18dp"
             app:wit_edgeOpaqueHeaderFallback="true"
-            app:wit_edgeScrimColor="@color/v3_bg" />
+            app:wit_edgeScrimColor="@color/v3_bg"
+            app:wit_scrollEdgeStyle="hard" />
 
         <!-- Child 2a: 悬浮于模糊层之上的 TabLayout，translationY 与 AppBarLayout 底缘实时同步并吸顶于 Toolbar 下方 -->
         <com.google.android.material.tabs.TabLayout
@@ -417,7 +418,7 @@
             app:tabIndicatorFullWidth="false"
             app:tabMode="scrollable"
             app:tabSelectedTextColor="@color/v3_text_1"
-            app:tabTextColor="@color/v3_text_3" />
+            app:tabTextColor="@color/v3_text_2" />
 
         <!-- Child 2b: 悬浮于模糊层之上的顶栏（返回 / 吸顶画师名 / 更多菜单） -->
         <androidx.appcompat.widget.Toolbar

@@ -141,7 +141,7 @@ class BrowseHistory internal constructor(
     suspend fun importDeviceRecords(records: List<HistoryRecord>): Int = withContext(writer) {
         val count = db.runInTransaction<Int> {
             records.count { row ->
-                dao.record(row.copy(viewerUid = 0, title = titleFromSnapshot(row.payload)), null)
+                dao.record(row.copy(viewerUid = 0, title = row.title ?: titleFromSnapshot(row.payload)), null)
             }
         }
         if (count > 0) _localChanges.tryEmit(0L)
@@ -227,7 +227,7 @@ class BrowseHistory internal constructor(
             if (batch.isEmpty()) break
             db.runInTransaction {
                 for (source in batch) {
-                    val record = source.copy(viewerUid = owner.uid, title = titleFromSnapshot(source.payload))
+                    val record = source.copy(viewerUid = owner.uid, title = source.title ?: titleFromSnapshot(source.payload))
                     val operation = if (syncRequested()) visitOperation(owner, record) else null
                     if (dao.record(record, operation)) count++
                 }

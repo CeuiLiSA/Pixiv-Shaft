@@ -1,11 +1,16 @@
 package ceui.pixiv.ui.detail
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.pixiv.api.model.WorkEditableTag
 import ceui.pixiv.chat.base.toUserMessage
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,10 +29,19 @@ import kotlinx.coroutines.withContext
  * 这么分的实际收益:sheet 是 DialogFragment,横屏会重建,状态挂在 VM 上转屏不丢——已经拉到的
  * 标签不会重拉,提交中的请求也不会因为 view 没了就把结果丢掉(协程挂在 [viewModelScope])。
  *
- * 文案在这里就解析成字符串(走 [Shaft.getContext]),与 [ceui.pixiv.ui.account.EmailBackupV3ViewModel]
+ * 文案在这里就解析成字符串(走注入的 [appContext]),与 [ceui.pixiv.ui.account.EmailBackupV3ViewModel]
  * 的 `Effect.Toast(msg: String)` 同款,免得把一堆 resId + formatArgs 往 UiState 里塞。
  */
-class TagEditViewModel(private val illustId: Long) : ViewModel() {
+@HiltViewModel(assistedFactory = TagEditViewModel.Factory::class)
+class TagEditViewModel @AssistedInject constructor(
+    @Assisted private val illustId: Long,
+    @ApplicationContext private val appContext: Context,
+) : ViewModel() {
+
+    @AssistedFactory
+    interface Factory {
+        fun create(illustId: Long): TagEditViewModel
+    }
 
     /** 内容区当前该画什么。 */
     enum class Phase {
@@ -85,7 +99,7 @@ class TagEditViewModel(private val illustId: Long) : ViewModel() {
     }
 
     private fun string(resId: Int, vararg args: Any): String =
-        Shaft.getContext().getString(resId, *args)
+        appContext.getString(resId, *args)
 
     init {
         // 没有网页 cookie 时连问都不用问 —— 这组接口全要登录态。
@@ -160,7 +174,7 @@ class TagEditViewModel(private val illustId: Long) : ViewModel() {
                 if (PixivTagEditOperate.isAuthFailure(ex)) {
                     blockOnFailure(ex, retryable = false)
                 } else {
-                    emit(Effect.Toast(ex.toUserMessage(Shaft.getContext())))
+                    emit(Effect.Toast(ex.toUserMessage(appContext)))
                 }
                 return@launch
             }
@@ -186,7 +200,7 @@ class TagEditViewModel(private val illustId: Long) : ViewModel() {
                 message = if (auth) {
                     string(R.string.work_tag_edit_need_web_login)
                 } else {
-                    ex.toUserMessage(Shaft.getContext())
+                    ex.toUserMessage(appContext)
                 },
                 blockedAction = when {
                     auth -> BlockedAction.WebLogin
