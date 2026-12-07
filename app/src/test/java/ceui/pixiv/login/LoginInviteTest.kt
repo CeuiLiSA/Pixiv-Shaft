@@ -165,6 +165,15 @@ class LoginInviteTest {
             assertFalse(uidErr.terminal)
             server.takeRequest()
 
+            // 3c. HTTP 408 Request Timeout → OkHttp auto-retries once; if both 408, must stay transient
+            server.enqueue(MockResponse().setResponseCode(408).setBody(""))
+            server.enqueue(MockResponse().setResponseCode(408).setBody(""))
+            val timeoutRes = repo.redeem(uid = 8101L, code = "BOBCODE1", entryType = "login")
+            assertTrue(timeoutRes is LoginInviteResult.Failure)
+            assertFalse((timeoutRes as LoginInviteResult.Failure).error.terminal)
+            server.takeRequest()
+            server.takeRequest()
+
             // 4. fetchMine 200
             server.enqueue(
                 MockResponse()
@@ -310,6 +319,43 @@ class LoginInviteTest {
             )
 
             manager.redeemInternal(9001L) { resId, _ -> resId.toString() }
+            assertNull(store.peekValid())
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `LoginInviteRedemptionManager clears abandoned armed invite when returning on previousUid`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .client(OkHttpClient.Builder().build())
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(PixshaftApi::class.java)
+
+            val store = PendingLoginInviteStore(InMemoryKv()) { 10_000L }
+            store.save("PROMO777", "pro", 7, previousUid = 100L)
+            store.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+
+            val manager = LoginInviteRedemptionManager(
+                store = store,
+                repository = LoginInviteRepository(
+                    api = { api },
+                    sessionProviderFor = { DummySessionProvider },
+                    updatePlan = { _, _ -> },
+                    flavorProvider = { "github" },
+                ),
+                isLite = { false },
+                currentUid = { 100L },
+                elapsedClock = { 1_000L },
+                ioDispatcher = Dispatchers.Unconfined,
+                mainDispatcher = Dispatchers.Unconfined,
+                showToast = {},
+            )
+
+            manager.redeemInternal(100L) { resId, _ -> resId.toString() }
             assertNull(store.peekValid())
             assertEquals(0, server.requestCount)
         }

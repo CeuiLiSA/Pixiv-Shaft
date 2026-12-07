@@ -25,6 +25,7 @@ data class MyInviteUiState(
     val loadingMore: Boolean = false,
     val data: MyInviteState? = null,
     @param:StringRes val errorRes: Int? = null,
+    @param:StringRes val refreshErrorRes: Int? = null,
     @param:StringRes val loadMoreErrorRes: Int? = null,
 )
 
@@ -65,6 +66,7 @@ class MyInviteCodeViewModel @Inject constructor(
                 refreshing = !initial && it.data != null,
                 loadingMore = false,
                 errorRes = null,
+                refreshErrorRes = null,
                 loadMoreErrorRes = null,
             )
         }
@@ -81,16 +83,19 @@ class MyInviteCodeViewModel @Inject constructor(
                         loadingMore = false,
                         data = result.value,
                         errorRes = null,
+                        refreshErrorRes = null,
                     )
                 }
 
                 is LoginInviteResult.Failure -> {
                     _state.update { cur ->
+                        val hasContent = cur.data != null
                         cur.copy(
                             loading = false,
                             refreshing = false,
                             loadingMore = false,
-                            errorRes = result.error.messageRes,
+                            errorRes = if (hasContent) null else result.error.messageRes,
+                            refreshErrorRes = if (hasContent) result.error.messageRes else null,
                         )
                     }
                 }
@@ -134,6 +139,10 @@ class MyInviteCodeViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun consumeRefreshError() {
+        _state.update { it.copy(refreshErrorRes = null) }
     }
 
     fun consumeLoadMoreError() {

@@ -371,6 +371,20 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         super.onDestroyView()
     }
 
+    override fun onDestroy() {
+        val act = activity
+        if (act != null && act.isFinishing && !act.isChangingConfigurations) {
+            val pending = pendingInviteStore.peekValid()
+            val persistedUid = Local.getUser()?.user?.id ?: 0L
+            if (pending != null && pending.armed && pending.previousUid > 0L &&
+                persistedUid == pending.previousUid
+            ) {
+                pendingInviteStore.clear()
+            }
+        }
+        super.onDestroy()
+    }
+
     // ── Insets ──
 
     private fun setupInsets() {
@@ -461,7 +475,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
                 if (inviteReturnStep == LoginStep.LANGUAGE) {
                     backToLanguagePage()
                 } else {
-                    transitionStep(LoginStep.INVITE, LoginStep.LOGIN, 300L)
+                    transitionStep(LoginStep.LOGIN, 300L)
                 }
             }
             LoginStep.LOGIN -> {
@@ -471,7 +485,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
                 } else {
                     inviteReturnStep = LoginStep.LANGUAGE
                     prepareInvitePageForEntry(fromLoginPage = false)
-                    transitionStep(LoginStep.LOGIN, LoginStep.INVITE, 300L)
+                    transitionStep(LoginStep.INVITE, 300L)
                 }
             }
         }
@@ -734,6 +748,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
      * 在前台，AppCompat 的 lifecycle callback 不会触发 recreate。
      */
     private fun transitionToLogin() {
+        if (currentStep != LoginStep.LANGUAGE) return
         greetingCycleJob?.cancel()
 
         AppLocales.saveTag(selectedTag)
@@ -743,11 +758,11 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         relocalizeLoginPage()
 
         if (BuildConfig.IS_LITE) {
-            transitionStep(LoginStep.LANGUAGE, LoginStep.LOGIN, 380L)
+            transitionStep(LoginStep.LOGIN, 380L)
         } else {
             inviteReturnStep = LoginStep.LANGUAGE
             prepareInvitePageForEntry(fromLoginPage = false)
-            transitionStep(LoginStep.LANGUAGE, LoginStep.INVITE, 380L)
+            transitionStep(LoginStep.INVITE, 380L)
         }
     }
 
@@ -784,7 +799,8 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         inflateToolbarMenu()
     }
 
-    private fun transitionStep(from: LoginStep, to: LoginStep, durationMs: Long) {
+    private fun transitionStep(to: LoginStep, durationMs: Long) {
+        val from = currentStep
         if (from == to) return
         currentStep = to
         syncNavigationChrome()
@@ -808,7 +824,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
 
     /** 返回选语言页：反向交叉淡入淡出，并恢复问候语轮播。 */
     private fun backToLanguagePage() {
-        transitionStep(currentStep, LoginStep.LANGUAGE, 300L)
+        transitionStep(LoginStep.LANGUAGE, 300L)
         startGreetingCycle()
     }
 
@@ -850,13 +866,15 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         }
 
         page.inviteSkipButton.setOnClickListener {
-            if (viewModel.inviteValidating.value == true) return@setOnClickListener
+            if (currentStep != LoginStep.INVITE || viewModel.inviteValidating.value == true) {
+                return@setOnClickListener
+            }
             pendingInviteStore.clear()
             page.inviteCodeInput.setText("")
             viewModel.clearInviteError()
             hideKeyboard()
             updateLoginInviteBanner()
-            transitionStep(LoginStep.INVITE, LoginStep.LOGIN, 320L)
+            transitionStep(LoginStep.LOGIN, 320L)
         }
 
         viewModel.inviteValidating.observe(viewLifecycleOwner) { validating ->
@@ -881,7 +899,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
             hideKeyboard()
             updateLoginInviteBanner()
             if (currentStep == LoginStep.INVITE) {
-                transitionStep(LoginStep.INVITE, LoginStep.LOGIN, 320L)
+                transitionStep(LoginStep.LOGIN, 320L)
             }
         }
     }
@@ -924,7 +942,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     }
 
     private fun submitInviteCodeIfReady() {
-        if (viewModel.inviteValidating.value == true) return
+        if (currentStep != LoginStep.INVITE || viewModel.inviteValidating.value == true) return
         val raw = baseBind.invitePage.inviteCodeInput.text?.toString().orEmpty().trim()
         if (raw.isEmpty()) return
         hideKeyboard()
@@ -960,10 +978,10 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         val page = baseBind.loginPage
 
         val openInviteFromLogin = View.OnClickListener {
-            if (BuildConfig.IS_LITE) return@OnClickListener
+            if (BuildConfig.IS_LITE || currentStep != LoginStep.LOGIN) return@OnClickListener
             inviteReturnStep = LoginStep.LOGIN
             prepareInvitePageForEntry(fromLoginPage = true)
-            transitionStep(LoginStep.LOGIN, LoginStep.INVITE, 300L)
+            transitionStep(LoginStep.INVITE, 300L)
         }
         page.inviteCodeEntry.setOnClickListener(openInviteFromLogin)
         page.inviteActiveBanner.setOnClickListener(openInviteFromLogin)

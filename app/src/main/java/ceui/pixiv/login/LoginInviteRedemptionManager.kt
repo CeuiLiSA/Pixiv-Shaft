@@ -79,6 +79,13 @@ class LoginInviteRedemptionManager internal constructor(
         }
         val uid = currentUid()
         if (uid <= 0L) return
+        val valid = store.peekValid() ?: return
+        if (!valid.armed) return
+        if (valid.previousUid > 0L && valid.previousUid == uid) {
+            // 「添加账号」未完成即回到原账号主页，说明该次登录入口未切号，清理残留邀请码避免误用到后续切换的本地号。
+            store.clear()
+            return
+        }
         val pending = store.peekReadyFor(uid) ?: return
         if (isBackedOff(uid, pending.code)) return
         val resources = context.resources
@@ -101,6 +108,12 @@ class LoginInviteRedemptionManager internal constructor(
                 return
             }
             if (uid <= 0L || currentUid() != uid) return
+            val valid = store.peekValid() ?: return
+            if (!valid.armed) return
+            if (valid.previousUid > 0L && valid.previousUid == uid) {
+                store.clear()
+                return
+            }
             val pending = store.peekReadyFor(uid) ?: return
             if (isBackedOff(uid, pending.code)) return
 

@@ -193,6 +193,11 @@ class MyInviteCodeFragment : Fragment() {
         binding.errorContainer.visibility = View.GONE
         binding.swipeRefresh.visibility = View.VISIBLE
 
+        ui.refreshErrorRes?.let { errRes ->
+            Toaster.showShort(getString(errRes))
+            viewModel.consumeRefreshError()
+        }
+
         ui.loadMoreErrorRes?.let { errRes ->
             Toaster.showShort(getString(errRes))
             viewModel.consumeLoadMoreError()

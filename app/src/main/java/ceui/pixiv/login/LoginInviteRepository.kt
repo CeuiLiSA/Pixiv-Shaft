@@ -309,7 +309,7 @@ class LoginInviteRepository internal constructor(
         if (httpCode == 429) {
             return LoginInviteError("rate_limited", R.string.login_invite_error_rate_limited, terminal = false)
         }
-        if (httpCode >= 500) {
+        if (httpCode >= 500 || httpCode == 408 || httpCode == 425 || httpCode == 499) {
             return LoginInviteError(serverCode, R.string.login_invite_error_generic, terminal = false)
         }
         return LoginInviteError(
