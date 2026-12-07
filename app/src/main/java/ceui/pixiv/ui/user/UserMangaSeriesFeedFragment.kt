@@ -13,6 +13,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.databinding.RecyMangaSeriesBinding
 import ceui.pixiv.api.Client
 import ceui.lisa.feature.FeatureEntity
@@ -177,7 +178,7 @@ class UserMangaSeriesFeedFragment : FeedFragment() {
             userID = uid
             dateTime = System.currentTimeMillis()
         }
-        viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) {
                 AppDatabase.getAppDatabase(ctx.applicationContext).downloadDao().insertFeature(entity)
             }

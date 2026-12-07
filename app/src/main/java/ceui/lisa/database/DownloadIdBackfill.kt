@@ -2,6 +2,7 @@ package ceui.lisa.database
 
 import android.content.Context
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.db.DbCallTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +25,9 @@ object DownloadIdBackfill {
     private const val DONE_KEY = "download_illustid_backfill_done_v1"
     private const val BATCH = 100
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + DbCallTracker.backgroundContextElement(),
+    )
 
     @JvmStatic
     fun isComplete(): Boolean =

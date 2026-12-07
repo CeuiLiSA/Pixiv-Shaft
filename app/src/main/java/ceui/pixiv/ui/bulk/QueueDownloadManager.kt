@@ -14,6 +14,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.download.IllustDownload
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.DownloadLimitTypeUtil
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.queue.DownloadQueueDao
 import ceui.pixiv.db.queue.DownloadQueueEntity
 import ceui.pixiv.db.queue.QueueStatus
@@ -100,8 +101,8 @@ class QueueDownloadManager @Inject constructor(@ApplicationContext app: Context)
      * 提示根本来不及生效。这个 scope 全进程不 cancel。
      */
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO +
-            CoroutineExceptionHandler { _, t -> Timber.tag(TAG).e(t, "[QUEUE-CONSUMER] scope coroutine crashed") }
+        SupervisorJob() + Dispatchers.IO + DbCallTracker.backgroundContextElement() +
+            CoroutineExceptionHandler { _, t -> Timber.tag(TAG).e(t, "[QUEUE-CONSUMER] scope coroutine crashed") },
     )
 
     /** 外部触发的"队列内容变了，再看一眼"信号；和 ManagerReactive 共同喂给主循环 */

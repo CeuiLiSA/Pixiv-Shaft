@@ -22,19 +22,21 @@ import ceui.pixiv.banner.BannerViewBinder
 import ceui.pixiv.banner.DefaultBannerViewBinder
 import ceui.pixiv.banner.RealBannerManager
 import ceui.pixiv.chat.api.ShaftChatGateway
+import ceui.pixiv.db.DbStallBanner
+import ceui.pixiv.db.openDbStallRecordsPage
+import ceui.pixiv.ui.common.FeedThumbnailFailureNotifier
+import ceui.pixiv.ui.debug.openNetworkTestPage
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.utils.NetworkStateManager
 import com.bumptech.glide.Glide
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.lang.ref.WeakReference
-import java.util.concurrent.atomic.AtomicBoolean
-import ceui.pixiv.ui.navigation.TemplateRoute
-import ceui.pixiv.ui.common.FeedThumbnailFailureNotifier
-import ceui.pixiv.ui.debug.openNetworkTestPage
 
 /**
  * Process-wide entry point for the in-app banner system.
@@ -97,6 +99,7 @@ object InAppBanners {
         networkStateManager: NetworkStateManager,
         chatGateway: ShaftChatGateway,
         apkDownloadManager: ApkDownloadManager,
+        dbStallBanner: DbStallBanner,
     ) {
         if (!bootstrapped.compareAndSet(false, true)) return
         this.apkDownloadManager = apkDownloadManager
@@ -136,6 +139,7 @@ object InAppBanners {
         Timber.tag(TAG).i("InAppBanners bootstrap complete")
         UpgradeRequiredPrompt.onForeground()
         FeedThumbnailFailureNotifier.onBannerReady()
+        dbStallBanner.onBannerReady()
     }
 
     private suspend fun handleTap(app: Application, deepLink: String?) {
@@ -149,6 +153,10 @@ object InAppBanners {
             HOST_NETWORK_TEST -> withContext(Dispatchers.Main) {
                 val ctx = foreground.current() ?: app
                 openNetworkTestPage(ctx)
+            }
+            DbStallBanner.HOST -> withContext(Dispatchers.Main) {
+                val ctx = foreground.current() ?: app
+                openDbStallRecordsPage(ctx)
             }
             "upgrade-required" -> withContext(Dispatchers.Main) {
                 (foreground.current() as? FragmentActivity)?.let(UpgradeRequiredPrompt::open)
