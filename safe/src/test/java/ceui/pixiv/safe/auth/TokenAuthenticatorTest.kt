@@ -2,6 +2,7 @@ package ceui.pixiv.safe.auth
 
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -123,6 +124,19 @@ class TokenAuthenticatorTest {
     }
 
     @Test
+    fun `history revocation clears only the request scoped bearer`() {
+        val ordinary = FakeProvider(current = "ordinary")
+        val history = FakeProvider(current = "history")
+        val request = request("https://pixshaft.com/v2/history/changes", "history")
+            .newBuilder().tag(SessionProvider::class.java, history).build()
+        val response = unauthorized(request, "session_revoked", false)
+
+        assertNull(TokenAuthenticator(ordinary).authenticate(null, response))
+        assertEquals(0, ordinary.clearCalls)
+        assertEquals(1, history.clearCalls)
+    }
+
+    @Test
     fun `missing session can bootstrap after auth-required 401`() {
         val provider = FakeProvider(current = null, bootstrap = "first")
         val response =
@@ -150,6 +164,21 @@ class TokenAuthenticatorTest {
 
         assertNull(TokenAuthenticator(provider).authenticate(null, response))
         assertEquals(0, provider.refreshCalls)
+    }
+
+    @Test
+    fun `history search 401 refreshes only for POST`() {
+        val provider = FakeProvider(current = "history-old", refreshed = "history-new")
+        val authenticator = TokenAuthenticator(provider)
+        val get = request("https://pixshaft.com/v2/history/search", "history-old")
+
+        assertNull(authenticator.authenticate(null, unauthorized(get, "access_token_expired", true)))
+        assertEquals(0, provider.refreshCalls)
+
+        val post = get.newBuilder().post("{}".toRequestBody()).build()
+        val replay = authenticator.authenticate(null, unauthorized(post, "access_token_expired", true))
+        assertEquals("Bearer history-new", replay?.header("Authorization"))
+        assertEquals(1, provider.refreshCalls)
     }
 
     private fun request(url: String, token: String? = null): Request {

@@ -1,7 +1,9 @@
 package ceui.pixiv.safe.auth
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -21,6 +23,25 @@ class BearerInterceptorTest {
                 "/v1/artlists",
                 "/v1/artlists/12/works",
                 "/v1/artlists/12/save",
+                "/v2/history/auth/device/challenge",
+                "/v2/history/auth/device/continuity/challenge",
+                "/v2/history/auth/device/continuity/register",
+                "/v2/history/auth/resume/claim",
+                "/v2/history/auth/legacy-upgrade/claim",
+                "/v2/history/auth/pair/start",
+                "/v2/history/auth/pair/claim",
+                "/v2/history/auth/recovery/email/destination",
+                "/v2/history/auth/recovery/email/status",
+                "/v2/history/auth/recovery/status",
+                "/v2/history/auth/recovery/email/start",
+                "/v2/history/auth/recovery/email/confirm",
+                "/v2/history/auth/recovery/start",
+                "/v2/history/auth/recovery/claim",
+                "/v2/history/changes",
+                "/v2/history/windows",
+                "/v2/history/search",
+                "/v2/history/details",
+                "/v2/history/mutations",
             )
         val server = MockWebServer()
         paths.forEach { _ -> server.enqueue(MockResponse().setResponseCode(200)) }
@@ -32,7 +53,11 @@ class BearerInterceptorTest {
                     .build()
 
             paths.forEach { path ->
-                client.newCall(Request.Builder().url(server.url(path)).build()).execute().close()
+                val requestBuilder = Request.Builder().url(server.url(path))
+                if (path == "/v2/history/search") {
+                    requestBuilder.post("""{"types":["illust"],"q":"summer"}""".toRequestBody("application/json".toMediaType()))
+                }
+                client.newCall(requestBuilder.build()).execute().close()
                 val request = server.takeRequest()
                 assertEquals(path, "Bearer access-token", request.getHeader("Authorization"))
                 assertEquals(path, "2", request.getHeader("X-Pixshaft-Auth-Version"))
@@ -46,17 +71,15 @@ class BearerInterceptorTest {
     fun `public route neither bootstraps nor receives bearer`() {
         val provider = FakeProvider("access-token")
         val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200))
+        val paths = listOf("/v1/config", "/v2/history/auth/token", "/v2/history/auth/logout", "/v2/history/search")
+        paths.forEach { server.enqueue(MockResponse().setResponseCode(200)) }
         server.start()
         try {
             val client = OkHttpClient.Builder().addInterceptor(BearerInterceptor(provider)).build()
-
-            client
-                .newCall(Request.Builder().url(server.url("/v1/config")).build())
-                .execute()
-                .close()
-
-            assertNull(server.takeRequest().getHeader("Authorization"))
+            paths.forEach { path ->
+                client.newCall(Request.Builder().url(server.url(path)).build()).execute().close()
+                assertNull(path, server.takeRequest().getHeader("Authorization"))
+            }
             assertEquals(0, provider.bootstrapCalls)
         } finally {
             server.shutdown()

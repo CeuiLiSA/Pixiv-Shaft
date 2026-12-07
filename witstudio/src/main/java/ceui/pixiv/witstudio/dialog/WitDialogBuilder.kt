@@ -61,6 +61,7 @@ public abstract class WitDialogBuilder<T : WitDialogBuilder<T>>(
     private var cancelable: Boolean = true
     private var canceledOnTouchOutside: Boolean = true
     private var actionContainerOrientation: Int = HORIZONTAL
+    private var multilineActions: Boolean = false
 
     @Suppress("UNCHECKED_CAST")
     private fun self(): T = this as T
@@ -78,7 +79,16 @@ public abstract class WitDialogBuilder<T : WitDialogBuilder<T>>(
 
     /** [HORIZONTAL]（默认，右对齐一行）或 [VERTICAL]（整宽竖向堆叠，按钮文案长时用）。 */
     public fun setActionContainerOrientation(orientation: Int): T =
-        self().also { actionContainerOrientation = orientation }
+        self().also {
+            actionContainerOrientation = orientation
+            multilineActions = false
+        }
+
+    /** 全宽纵向排列，允许长按钮文案随字体大小换行。 */
+    public fun setStackedMultilineActions(): T = self().also {
+        actionContainerOrientation = VERTICAL
+        multilineActions = true
+    }
 
     /**
      * 往标题右侧加一个图标按钮 —— 「帮助」「网络测试」这类不占按钮位的轻型动作。
@@ -345,8 +355,15 @@ public abstract class WitDialogBuilder<T : WitDialogBuilder<T>>(
         val space = WitDisplay.dp2px(context, WitDialogMetrics.ACTION_SPACE_DP)
         mActions.forEachIndexed { index, action ->
             val actionView = action.buildActionView(dialog, index, palette)
+            if (multilineActions) {
+                val padV = WitDisplay.dp2px(context, 8)
+                actionView.isSingleLine = false
+                actionView.minHeight = WitDisplay.dp2px(context, 48)
+                actionView.setPadding(actionView.paddingLeft, padV, actionView.paddingRight, padV)
+            }
             val lp = if (vertical) {
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply {
+                val actionHeight = if (multilineActions) ViewGroup.LayoutParams.WRAP_CONTENT else height
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, actionHeight).apply {
                     if (index > 0) topMargin = space
                 }
             } else {

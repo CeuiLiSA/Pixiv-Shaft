@@ -98,6 +98,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.db.discovery.ProfileManager profileManager;
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
     @Inject ceui.pixiv.actions.AccountOnlineReportOutbox accountOnlineReportOutbox;
+    @Inject dagger.Lazy<ceui.pixiv.ui.history.HistorySync> historySync;
     @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
@@ -817,6 +818,12 @@ public class Shaft extends Application implements ServicesProvider {
         // 登出后也必须继续补报刚 refresh 出来的新 token。Lite 渠道同样需要上报
         // /v1/account/online（仅隔离借号流程本身）。
         step("AccountOnlineReportOutbox", accountOnlineReportOutbox::start);
+
+        step("HistorySync", () -> {
+            if (sSettings.isCloudHistorySync() && sSettings.isCloudHistoryConsentShown()) {
+                historySync.get();
+            }
+        });
 
         // shaft-api-v2 chat WebSocket gateway. App-scoped — 一个 WebSocketManager
         // 全局复用,生命周期与进程一致(匿名协议没有"退登")。必须在

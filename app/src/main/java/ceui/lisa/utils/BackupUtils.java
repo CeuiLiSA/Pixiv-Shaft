@@ -47,6 +47,8 @@ import ceui.pixiv.download.DownloadsRegistry;
 import ceui.pixiv.download.config.DownloadConfigBackup;
 import ceui.pixiv.download.config.DownloadConfigStore;
 import ceui.pixiv.services.ServicesProvider;
+import ceui.pixiv.session.SessionManager;
+import ceui.pixiv.ui.history.BrowseHistoryBackup;
 import ceui.pixiv.ui.common.MutedWorkStores;
 
 public class BackupUtils {
@@ -239,6 +241,9 @@ public class BackupUtils {
                     offset += page.size();
                 }
                 writer.endArray();
+                writer.name("browseHistory");
+                BrowseHistoryBackup.writePortable(
+                        appDatabase, SessionManager.INSTANCE.getLoggedInUid(), writer, transferCheck);
             }
             // 「设置 · 下载」里的下载路径 / 文件名等已经搬到 V3 下载配置，不在 Settings 里，
             // 得单独打包（#949）。
@@ -369,6 +374,9 @@ public class BackupUtils {
                             TransferRecords.read(context, reader, transferCheck);
                             hasTransferRecords = true;
                         }
+                        break;
+                    case "browseHistory":
+                        BrowseHistoryBackup.readPortable(AppDatabase.getAppDatabase(context), reader, transferCheck);
                         break;
                     case "illustHistoryEntityList":
                         reader.beginArray();

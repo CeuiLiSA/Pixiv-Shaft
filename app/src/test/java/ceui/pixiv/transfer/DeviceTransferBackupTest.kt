@@ -9,12 +9,18 @@ import ceui.lisa.database.SearchEntity
 import ceui.lisa.database.UserEntity
 import ceui.lisa.utils.BackupUtils
 import ceui.lisa.utils.Settings
+import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.GeneralEntity
+import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.history.BrowseHistoryBackup
 import ceui.pixiv.ui.synonym.SynonymDictBackup
 import com.google.gson.Gson
+import dagger.Lazy
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -27,6 +33,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.zip.GZIPOutputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -52,6 +59,10 @@ class DeviceTransferBackupTest {
 
     @Test
     fun `migration merges records and preserves fresh local rows and sessions`() {
+        val portableHistory = HistoryRecord(0L, "manga", 3L, 12L, "local history", """{"id":3}""")
+        val summary = HistoryRecord(0L, "manga", 4L, 11L, "summary", "", "cover.jpg", "author")
+        db.localHistoryDao().record(portableHistory, null)
+        db.localHistoryDao().record(summary, null)
         val data = oldPhoneBackup()
         useFreshDatabase()
         db.downloadDao().insertUser(account(42, "new-session"))
@@ -71,6 +82,14 @@ class DeviceTransferBackupTest {
         assertEquals(false, Shaft.sSettings.isCloudHistorySync)
         assertEquals(true, Shaft.sSettings.isCloudHistoryConsentShown)
         assertEquals(0L, Shaft.sSettings.cloudHistoryBackfillDoneUid)
+        assertEquals(
+            listOf(portableHistory, summary),
+            db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10),
+        )
+        assertEquals(
+            emptyList<HistoryRecord>(),
+            db.localHistoryDao().accountPage(42L, listOf("manga"), null, null, null, null, 10),
+        )
         assertEquals("new-session", db.downloadDao().getUserByUid(42).userGson)
         assertEquals("second-account", db.downloadDao().getUserByUid(43).userGson)
         assertEquals(2, db.downloadDao().viewHistoryCount)
@@ -81,6 +100,26 @@ class DeviceTransferBackupTest {
         val dict = db.synonymDao().getAllWithSynonyms().single()
         assertEquals("EVA", dict.target.name)
         assertEquals("Evangelion", dict.synonyms.single().name)
+    }
+
+    @Test
+    fun `history export preserves summary-only records when imported on another device`() = runBlocking {
+        val scope = 42L
+        val summary = HistoryRecord(scope, "manga", 4L, 11L, "summary", "", "cover.jpg", "author")
+        db.localHistoryDao().record(summary, null)
+        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected sync") }, { scope }, emptyFlow())
+        val file = File.createTempFile("history", ".json", app.cacheDir)
+        try {
+            assertEquals(1, BrowseHistoryBackup.exportToFile(history, scope, file))
+            useFreshDatabase()
+            assertEquals(1, BrowseHistoryBackup.importFromJson(history, file.readText()))
+            assertEquals(
+                summary.copy(viewerUid = 0L),
+                db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10).single(),
+            )
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

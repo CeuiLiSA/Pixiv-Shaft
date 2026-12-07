@@ -19,6 +19,18 @@ public class AuthApiTest {
     }
 
     @Test
+    public fun `legacy upgrade extends the first-party refresh without changing ordinary refreshes`() {
+        val refresh = RefreshSessionRequest(refreshToken = "ps_rt_fixture", deviceId = "device-123456789")
+        val ordinary = gson.fromJson(gson.toJson(refresh), Map::class.java)
+        val upgrade = gson.fromJson(gson.toJson(refresh.copy(historyLegacyPublicKey = "fixture-key")), Map::class.java)
+        val outcome = gson.fromJson("""{"history_legacy_upgrade":"ready"}""", TokenResponse::class.java)
+
+        assertEquals(false, ordinary.containsKey("history_legacy_public_key"))
+        assertEquals("fixture-key", upgrade["history_legacy_public_key"])
+        assertEquals("ready", outcome.historyLegacyUpgrade)
+    }
+
+    @Test
     public fun `token response reads identity and generation wire fields`() {
         val response = gson.fromJson(
             """{"uid":123,"generation":7,"token_type":"Bearer"}""",

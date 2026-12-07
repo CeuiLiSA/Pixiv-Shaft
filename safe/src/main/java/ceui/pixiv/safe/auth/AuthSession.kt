@@ -12,6 +12,7 @@ data class AuthSession(
     @SerializedName("refreshExpiresAt") val refreshExpiresAt: Long,
     @SerializedName("generation") val generation: Long,
     @SerializedName("authorizationId") val authorizationId: String? = null,
+    @SerializedName("historyContinuityReceipt") val historyContinuityReceipt: String? = null,
 ) {
     fun isValidFor(expectedUid: Long): Boolean =
         uid > 0L && uid == expectedUid &&

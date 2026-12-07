@@ -29,6 +29,7 @@ import ceui.pixiv.shaftapi.MediaHttpTransport
 import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.shaftapi.TranslateUserAgentInterceptor
+import ceui.pixiv.ui.history.HistoryV2Api
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -114,6 +115,10 @@ object Client {
     // pixshaft-api (browse history).
     val pixshaft: PixshaftApi by lazy {
         clientManager.createPixshaftService(PixshaftApi::class.java)
+    }
+
+    internal val historyV2: HistoryV2Api by lazy {
+        clientManager.createPixshaftService(HistoryV2Api::class.java)
     }
 
     val artlists: ceui.pixiv.ui.artlist.ArtlistApi by lazy {
@@ -281,8 +286,9 @@ class ClientManager {
                 // Authenticator performs one single-flight refresh after an
                 // authoritative 401 and returns one replay request.
                 .addInterceptor(
-                    BearerInterceptor(sessions) { url ->
-                        AuthRoutes.requiresSession(url.encodedPath) ||
+                    BearerInterceptor(sessions) { request ->
+                        val url = request.url
+                        AuthRoutes.requiresSession(request) ||
                             (
                                 baseUrl == PIXSHAFT_API_HOST && url.isHttps && url.host == "pixshaft.com" &&
                                     url.port == 443 && DebugAppAuthorization.forUid(

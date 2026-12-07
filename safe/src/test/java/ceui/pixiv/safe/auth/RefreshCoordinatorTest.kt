@@ -53,6 +53,26 @@ class RefreshCoordinatorTest {
     }
 
     @Test
+    fun `upgrade refresh shares rotation with ordinary callers without repeating the upgrade`() {
+        var token = "old"
+        var calls = 0
+        val coordinator = RefreshCoordinator(
+            currentAccessToken = { token },
+            performRefresh = { error("unexpected ordinary rotation") },
+        )
+        val upgrade = {
+            calls++
+            token = "upgraded"
+            token
+        }
+
+        assertEquals("upgraded", coordinator.refresh("old", upgrade))
+        assertEquals("upgraded", coordinator.refresh("old"))
+        assertEquals("upgraded", coordinator.refresh("old", upgrade))
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun `waiters do not serially retry a failed refresh`() {
         val calls = AtomicInteger()
         val threads = 8

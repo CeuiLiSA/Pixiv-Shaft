@@ -74,6 +74,7 @@ internal data class RefreshSessionRequest(
     @SerializedName("grant_type") val grantType: String = "refresh_token",
     @SerializedName("refresh_token") val refreshToken: String,
     @SerializedName("device_id") val deviceId: String,
+    @SerializedName("history_legacy_public_key") val historyLegacyPublicKey: String? = null,
 )
 
 internal data class LogoutRequest(
@@ -90,6 +91,7 @@ internal data class TokenResponse(
     @SerializedName("session_id") val sessionId: String = "",
     @SerializedName("uid") val uid: Long = 0L,
     @SerializedName("generation") val generation: Long = 0L,
+    @SerializedName("history_legacy_upgrade") val historyLegacyUpgrade: String? = null,
 )
 
 internal fun TokenResponse.toSession(

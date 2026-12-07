@@ -2,12 +2,14 @@ package ceui.lisa.fragments;
 
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 
 import java.util.LinkedHashSet;
@@ -70,6 +72,12 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
     }
 
     @Override
+    public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
+        super.onViewStateRestored(savedInstanceState);
+        CloudHistoryConsent.bindSwitch(this, baseBind.cloudHistorySyncRela, baseBind.cloudHistorySync);
+    }
+
+    @Override
     protected void initData() {
         // 启动时自动刷新首页推荐（issue #955）。关掉后冷启动直接展示上次的推荐快照，
         // 下次冷启才生效，所以提示语用「重启后生效」而不是通用的「设置成功」。
@@ -126,15 +134,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
         baseBind.saveHistoryRela.setOnClickListener(v -> baseBind.saveHistory.performClick());
 
         // 浏览记录云同步开关 + 清除云端记录 (issue #889)
-        baseBind.cloudHistorySync.setChecked(Shaft.sSettings.isCloudHistorySync());
-        baseBind.cloudHistorySync.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                CloudHistoryConsent.setEnabled(isChecked);
-                Common.showToast(getString(R.string.string_428), 2);
-            }
-        });
-        baseBind.cloudHistorySyncRela.setOnClickListener(v -> baseBind.cloudHistorySync.performClick());
         baseBind.clearCloudHistoryRela.setOnClickListener(v ->
                 CloudHistoryConsent.clearCloudHistory(mActivity, SessionManager.INSTANCE.getLoggedInUid()));
 

@@ -37,7 +37,7 @@ import ceui.lisa.core.Container;
 import ceui.lisa.core.PageData;
 import ceui.lisa.core.JavaAsync;
 import ceui.lisa.database.AppDatabase;
-import ceui.lisa.database.IllustHistoryEntity;
+import ceui.pixiv.db.BrowseHistoryAccess;
 import ceui.lisa.database.MuteEntity;
 import ceui.lisa.database.SearchEntity;
 import ceui.lisa.file.LegacyFile;
@@ -437,52 +437,14 @@ public class PixivOperate {
     }
 
     public static void insertIllustViewHistory(Illust illust) {
-        if (illust == null) {
-            return;
-        }
-
-        if (illust.getId() > 0) {
-            JavaAsync.fireAndForget(() -> {
-                IllustHistoryEntity illustHistoryEntity = new IllustHistoryEntity();
-                illustHistoryEntity.setType(0);
-                illustHistoryEntity.setIllustID(illust.getId());
-                illustHistoryEntity.setIllustJson(Shaft.sGson.toJson(illust));
-                illustHistoryEntity.setTime(System.currentTimeMillis());
-                Common.showLog("插入了 " + illustHistoryEntity.getIllustID() + " time " + illustHistoryEntity.getTime());
-                AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insert(illustHistoryEntity);
-                // dual-write: report to pixshaft-api (same Illust payload the
-                // history list deserializes). illust tab covers illust + manga.
-                // Fully isolated: any failure here must never affect browsing.
-                try {
-                    String reportType = "manga".equals(illust.getType()) ? "manga" : "illust";
-                    ceui.pixiv.db.HistoryReporter.INSTANCE.enqueue(reportType, (long) illust.getId(), Shaft.sGson.toJsonTree(illust));
-                } catch (Throwable t) {
-                    Common.showLog("history report enqueue failed: " + t);
-                }
-            });
+        if (illust != null) {
+            BrowseHistoryAccess.browseHistory(Shaft.getContext()).recordIllust(illust);
         }
     }
 
-    public static void insertNovelViewHistory(Novel novelBean) {
-        if (novelBean == null) {
-            return;
-        }
-
-        if (novelBean.getId() > 0) {
-            JavaAsync.fireAndForget(() -> {
-                IllustHistoryEntity illustHistoryEntity = new IllustHistoryEntity();
-                illustHistoryEntity.setIllustID(novelBean.getId());
-                illustHistoryEntity.setType(1);
-                illustHistoryEntity.setIllustJson(Shaft.sGson.toJson(novelBean));
-                illustHistoryEntity.setTime(System.currentTimeMillis());
-                Common.showLog("插入了 " + illustHistoryEntity.getIllustID() + " time " + illustHistoryEntity.getTime());
-                AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insert(illustHistoryEntity);
-                try {
-                    ceui.pixiv.db.HistoryReporter.INSTANCE.enqueue("novel", (long) novelBean.getId(), Shaft.sGson.toJsonTree(novelBean));
-                } catch (Throwable t) {
-                    Common.showLog("history report enqueue failed: " + t);
-                }
-            });
+    public static void insertNovelViewHistory(Novel novel) {
+        if (novel != null) {
+            BrowseHistoryAccess.browseHistory(Shaft.getContext()).recordNovel(novel);
         }
     }
 
