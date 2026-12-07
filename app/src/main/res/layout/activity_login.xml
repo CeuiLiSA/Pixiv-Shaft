@@ -46,6 +46,17 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <include
+        android:id="@+id/invite_page"
+        layout="@layout/page_invite_code"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <include
         android:id="@+id/login_page"
         layout="@layout/page_login"
         android:layout_width="0dp"

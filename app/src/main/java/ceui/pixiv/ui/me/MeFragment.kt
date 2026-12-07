@@ -236,16 +236,21 @@ class MeFragment : Fragment(R.layout.fragment_me) {
                 Entry(R.string.muted_history, R.id.muted_list),
             ),
         )
+        val isLite = BuildConfig.IS_LITE
+        val othersEntries = mutableListOf(
+            Entry(R.string.string_ai_upscale_standalone, R.id.nav_ai_upscale),
+            Entry(R.string.local_manga_translate_entry, R.id.nav_local_manga_translate),
+            Entry(R.string.search_image_origin, R.id.nav_reverse),
+            Entry(R.string.latest_work, R.id.nav_new_work),
+        )
+        if (!isLite) {
+            othersEntries += Entry(R.string.my_invite_title, R.id.nav_login_invite)
+        }
+        othersEntries += Entry(R.string.referral_entry, R.id.nav_referral_plan)
+        othersEntries += Entry(R.string.about_app, R.id.nav_share)
         val others = Section(
             title = R.string.the_others,
-            entries = listOf(
-                Entry(R.string.string_ai_upscale_standalone, R.id.nav_ai_upscale),
-                Entry(R.string.local_manga_translate_entry, R.id.nav_local_manga_translate),
-                Entry(R.string.search_image_origin, R.id.nav_reverse),
-                Entry(R.string.latest_work, R.id.nav_new_work),
-                Entry(R.string.referral_entry, R.id.nav_referral_plan),
-                Entry(R.string.about_app, R.id.nav_share),
-            ),
+            entries = othersEntries,
         )
 
         val out = mutableListOf(mine, quickAccess, others)
@@ -253,7 +258,6 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         // 试验性分区:
         //   github 渠道 release 保留 操作记录 + 站长推荐(对齐 MainActivity drawer 可见性);其它仅 debug。
         //   google play 渠道为合规起见整段不出现,且服务端依赖入口(站长推荐 / 操作记录)在任何 google build 都不展示。
-        val isLite = BuildConfig.IS_LITE
         if (!(isLite && !BuildConfig.DEBUG)) {
             val experimentalEntries = mutableListOf(
                 Entry(R.string.local_novel_entry, R.id.nav_local_novel),

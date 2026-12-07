@@ -57,6 +57,7 @@ class TemplateRouteTest {
             "WATCH_LATER" to "稍后再看",
             "WEB_LINK" to "网页链接",
             "REFERRAL_PLAN" to "App推介计划",
+            "LOGIN_INVITE" to "我的邀请码",
             "YEAR_IN_REVIEW" to "YearInReview",
             "NANA7MI_USAGE" to "借号用量",
             "SETTINGS" to "设置",

@@ -23,6 +23,8 @@ class BearerInterceptorTest {
                 "/v1/artlists",
                 "/v1/artlists/12/works",
                 "/v1/artlists/12/save",
+                "/v1/invite-codes/redeem",
+                "/v1/invite-codes/me",
                 "/v2/history/auth/device/challenge",
                 "/v2/history/auth/device/continuity/challenge",
                 "/v2/history/auth/device/continuity/register",
@@ -71,7 +73,13 @@ class BearerInterceptorTest {
     fun `public route neither bootstraps nor receives bearer`() {
         val provider = FakeProvider("access-token")
         val server = MockWebServer()
-        val paths = listOf("/v1/config", "/v2/history/auth/token", "/v2/history/auth/logout", "/v2/history/search")
+        val paths = listOf(
+            "/v1/config",
+            "/v1/invite-codes/validate",
+            "/v2/history/auth/token",
+            "/v2/history/auth/logout",
+            "/v2/history/search",
+        )
         paths.forEach { server.enqueue(MockResponse().setResponseCode(200)) }
         server.start()
         try {

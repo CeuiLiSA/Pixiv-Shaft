@@ -101,6 +101,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Inject Analytics analytics;
     @Inject RemoteAppConfig remoteAppConfig;
     @Inject ProfileManager profileManager;
+    @Inject ceui.pixiv.login.LoginInviteRedemptionManager loginInviteRedemptionManager;
 
     public static final String[] ALL_SELECT_WAY = new String[] {"图库选图", "文件管理器选图"};
     private static final int REQUEST_CODE_LOCAL_MANGA = 10087;
@@ -1196,6 +1197,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     new DrawerEntry[] {
                         new DrawerEntry(
                                 R.id.nav_nana7mi_usage, R.string.nana7mi_usage_title, true, "NEW"),
+                        new DrawerEntry(R.id.nav_login_invite, R.string.my_invite_title, true),
                         // 开关来自 /v1/config;活动入口关闭时隐藏此行。
                         new DrawerEntry(
                                 R.id.nav_referral_plan,
@@ -1336,6 +1338,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         } else if (id == R.id.nav_referral_plan) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.REFERRAL_PLAN.key);
+        } else if (id == R.id.nav_login_invite) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN_INVITE.key);
         } else if (id == R.id.nav_nana7mi_usage) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key);
@@ -1663,6 +1668,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         }
         applyBottomBarStyle();
         if (SessionManager.INSTANCE.isLoggedIn()) {
+            loginInviteRedemptionManager.redeemPendingIfNeeded(this);
             String referralCode = ceui.pixiv.ui.referral.ReferralPendingInvite.consume();
             if (referralCode != null) {
                 Intent referral = new Intent(this, TemplateActivity.class);

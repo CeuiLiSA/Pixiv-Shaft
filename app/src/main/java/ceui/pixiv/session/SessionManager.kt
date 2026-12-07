@@ -347,6 +347,9 @@ object SessionManager {
             ObjectPool.resetViewerStateOnAccountSwitch()
             AuthSessionManager.logoutCurrentSession()
             ceui.pixiv.auth.MediaAuthSessionManager.logoutCurrentSession()
+            if (nextUid == 0L) {
+                ceui.pixiv.login.PendingLoginInviteStore.clearPersisted()
+            }
         }
     }
 
