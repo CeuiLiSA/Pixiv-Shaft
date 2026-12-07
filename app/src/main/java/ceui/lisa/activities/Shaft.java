@@ -99,6 +99,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
     @Inject ceui.pixiv.actions.AccountOnlineReportOutbox accountOnlineReportOutbox;
     @Inject dagger.Lazy<ceui.pixiv.ui.history.HistorySync> historySync;
+    @Inject ceui.pixiv.db.BrowseHistoryImport browseHistoryImport;
     @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
@@ -522,6 +523,7 @@ public class Shaft extends Application implements ServicesProvider {
         entityWrapper.initialize();
 
         SessionManager.INSTANCE.initialize();
+        browseHistoryImport.start();
 
         // 批量下载持久化队列（v33）：冷启动恢复 + 单并发消费循环。
         //

@@ -56,7 +56,7 @@ data class HistoryOperation(
     @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "order_id") val orderId: Long = 0,
 )
 
-private const val LEGACY_WORK_TYPE = """
+internal const val LEGACY_WORK_TYPE = """
     CASE WHEN type = 1 THEN 'novel'
          WHEN illustJson LIKE '%"type":"manga"%' THEN 'manga'
          ELSE 'illust' END
@@ -144,11 +144,11 @@ abstract class LocalHistoryDao {
 
     @Query(
         """
-        SELECT * FROM browse_history
+        SELECT viewed_at FROM browse_history
         WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id
     """
     )
-    protected abstract fun find(uid: Long, type: String, id: Long): HistoryRecord?
+    protected abstract fun viewedAt(uid: Long, type: String, id: Long): Long?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract fun put(record: HistoryRecord)
@@ -172,9 +172,15 @@ abstract class LocalHistoryDao {
     }
 
     @Transaction
-    open fun record(record: HistoryRecord, operation: HistoryOperation?): Boolean {
-        val old = find(record.viewerUid, record.targetType, record.targetId)
-        if (old != null && old.viewedAt > record.viewedAt) return false
+    open fun record(
+        record: HistoryRecord,
+        operation: HistoryOperation?,
+        keepExistingOnTie: Boolean = false,
+    ): Boolean {
+        val previousTime = viewedAt(record.viewerUid, record.targetType, record.targetId)
+        if (previousTime != null &&
+            (previousTime > record.viewedAt || (keepExistingOnTie && previousTime == record.viewedAt))
+        ) return false
         put(record)
         if (operation != null) enqueue(operation)
         return true
