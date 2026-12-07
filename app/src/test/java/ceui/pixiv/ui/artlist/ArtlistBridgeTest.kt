@@ -68,9 +68,14 @@ class ArtlistBridgeTest {
     }
 
     @Test
-    fun `byWork and related repository methods forward expected arguments`() = runTest {
+    fun `byWork related and unified workCommunity forward expected arguments`() = runTest {
         val calls = mutableListOf<String>()
         val sample = Artlist(7L, 99L, "Curated", "", "Owner", 10, 5, false, null, overlapCount = 3)
+        val post = ceui.pixiv.plaza.PlazaPost(
+            id = 88L, uid = 42L, displayName = "Bob", text = "hi", createdAt = 1L,
+            objectId = 555L, objectType = "illust", replyTo = null, likeCount = 1, replyCount = 0,
+            liked = false, images = emptyList(), title = "",
+        )
         ArtlistRepository.apiOverride = Proxy.newProxyInstance(
             ArtlistApi::class.java.classLoader,
             arrayOf(ArtlistApi::class.java),
@@ -79,6 +84,12 @@ class ArtlistBridgeTest {
             when (method.name) {
                 "byWork" -> Response.success(ArtlistByWorkPage(totalCount = 1, items = listOf(sample)))
                 "related" -> Response.success(ArtlistRelatedPage(items = listOf(sample)))
+                "workCommunity" -> Response.success(
+                    WorkCommunityResponse(
+                        artlists = ArtlistByWorkPage(totalCount = 1, items = listOf(sample)),
+                        plazaPosts = listOf(post),
+                    )
+                )
                 else -> error("unexpected ${method.name}")
             }
         } as ArtlistApi
@@ -89,7 +100,12 @@ class ArtlistBridgeTest {
 
         val related = ArtlistRepository.related(42L, 7L, limit = 6)
         assertEquals(3, related.items.single().overlapCount)
+
+        val community = ArtlistRepository.workCommunity(42L, 555L, objectType = "illust", artlistLimit = 6, plazaLimit = 3)
+        assertEquals(1, community.artlists.totalCount)
+        assertEquals(88L, community.plazaPosts.single().id)
         assertTrue(calls.any { it.startsWith("byWork:[555, 6,") })
         assertTrue(calls.any { it.startsWith("related:[7, 6,") })
+        assertTrue(calls.any { it.startsWith("workCommunity:[555, illust, 6, 3,") })
     }
 }

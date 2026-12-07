@@ -611,7 +611,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                     ArtlistRepository.revision.collect { rev ->
                         if (rev != seenArtlistRevision) {
                             seenArtlistRevision = rev
-                            sectionLoader?.refreshIfTriggered(ArtworkSection.ARTLISTS)
+                            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMUNITY)
                         }
                     }
                 }
@@ -619,7 +619,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                     PlazaRepository.revision.collect { rev ->
                         if (rev != seenPlazaRevision) {
                             seenPlazaRevision = rev
-                            sectionLoader?.refreshIfTriggered(ArtworkSection.PLAZA_DISCUSSIONS)
+                            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMUNITY)
                         }
                     }
                 }

@@ -1039,7 +1039,7 @@ internal fun ArtworkV3Fragment.artlistsSectionRenderer() =
         recycle = { it.binding.root.recycle() },
         attach = { cell ->
             if (!cell.item.fetched && cell.item.lists == null) {
-                onSectionVisible(ArtworkSection.ARTLISTS)
+                onSectionVisible(ArtworkSection.COMMUNITY)
             }
         },
     ) { cell ->
@@ -1053,7 +1053,7 @@ internal fun ArtworkV3Fragment.plazaDiscussionsRenderer() =
         recycle = { it.binding.root.recycle() },
         attach = { cell ->
             if (!cell.item.fetched && cell.item.posts == null) {
-                onSectionVisible(ArtworkSection.PLAZA_DISCUSSIONS)
+                onSectionVisible(ArtworkSection.COMMUNITY)
             }
         },
     ) { cell ->

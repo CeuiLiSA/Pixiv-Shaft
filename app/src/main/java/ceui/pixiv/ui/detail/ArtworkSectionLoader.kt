@@ -3,12 +3,9 @@ package ceui.pixiv.ui.detail
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.activities.Shaft
-import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.updateItems
-import ceui.pixiv.session.SessionManager
-import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.ui.common.getHumanReadableMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -69,26 +66,40 @@ enum class ArtworkSection {
         }
     },
 
-    /** 收录了此作品的热门公开画单(懒):塞进 [ArtworkArtlistsItem]。 */
-    ARTLISTS {
+    /** 单次聚合拉取画单与广场讨论(懒):同步回填 [ArtworkArtlistsItem] 和 [ArtworkPlazaItem]。 */
+    COMMUNITY {
         override suspend fun load(illustId: Long, vm: FeedViewModel<String>) {
-            val page = fetchArtworkArtlists(illustId)
-            vm.updateItems<ArtworkArtlistsItem> {
-                it.copy(totalCount = page.totalCount, lists = page.items, fetched = true)
+            val objectType = vm.uiState.value.items
+                .filterIsInstance<ArtworkPlazaItem>()
+                .firstOrNull()
+                ?.objectType
+                ?: "illust"
+            val community = fetchArtworkCommunity(illustId, objectType)
+            vm.mutateItems { existing ->
+                var changed = false
+                val updated = ArrayList<FeedItem>(existing.size)
+                existing.forEach { item ->
+                    when (item) {
+                        is ArtworkArtlistsItem -> {
+                            updated += item.copy(
+                                totalCount = community.artlists.totalCount,
+                                lists = community.artlists.items,
+                                fetched = true,
+                            )
+                            changed = true
+                        }
+                        is ArtworkPlazaItem -> {
+                            updated += item.copy(
+                                posts = community.plazaPosts.take(3),
+                                fetched = true,
+                            )
+                            changed = true
+                        }
+                        else -> updated += item
+                    }
+                }
+                if (changed) updated else existing
             }
-        }
-    },
-
-    /** 引用了此作品的广场讨论(懒):塞进 [ArtworkPlazaItem]。 */
-    PLAZA_DISCUSSIONS {
-        override suspend fun load(illustId: Long, vm: FeedViewModel<String>) {
-            val item = vm.uiState.value.items.filterIsInstance<ArtworkPlazaItem>().firstOrNull() ?: return
-            if (SessionManager.loggedInUid <= 0L) {
-                vm.updateItems<ArtworkPlazaItem> { it.copy(posts = emptyList(), fetched = true) }
-                return
-            }
-            val posts = fetchArtworkPlazaPosts(illustId, item.objectType)
-            vm.updateItems<ArtworkPlazaItem> { it.copy(posts = posts, fetched = true) }
         }
     },
 
