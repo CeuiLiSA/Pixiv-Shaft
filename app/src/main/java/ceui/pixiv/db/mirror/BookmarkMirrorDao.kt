@@ -137,8 +137,8 @@ interface BookmarkMirrorDao {
 
     // ───────────────────── 账号移除：整份级联清理 ─────────────────────
 
-    @Query("DELETE FROM bookmark_mirror_table WHERE ownerUid = :ownerUid")
-    fun deleteOwnerRows(ownerUid: Long): Int
+    @Query("DELETE FROM bookmark_mirror_table WHERE shelfKey IN (:shelfKeys)")
+    fun deleteRowsOfShelves(shelfKeys: List<String>): Int
 
     /**
      * 标签表没有 ownerUid 列（分区键只有 shelfKey），所以按 [BookmarkShelf.allOf] 算出来的
@@ -163,8 +163,9 @@ interface BookmarkMirrorDao {
      */
     @Transaction
     fun purgeOwner(ownerUid: Long) {
-        deleteOwnerRows(ownerUid)
-        deleteTagsOfShelves(BookmarkShelf.allOf(ownerUid).map { it.key })
+        val shelfKeys = BookmarkShelf.allOf(ownerUid).map { it.key }
+        deleteRowsOfShelves(shelfKeys)
+        deleteTagsOfShelves(shelfKeys)
         deleteOwnerStates(ownerUid)
     }
 
@@ -226,8 +227,8 @@ interface BookmarkMirrorDao {
      * 拆掉旧 Flow 再订一个新的；按 ownerUid 订一次就覆盖两边（Room 的失效通知本来就是
      * 表级的，粒度上没有任何损失）。
      */
-    @Query("SELECT COUNT(*) FROM bookmark_mirror_table WHERE ownerUid = :ownerUid")
-    fun observeOwnerCount(ownerUid: Long): Flow<Int>
+    @Query("SELECT COUNT(*) FROM bookmark_mirror_table WHERE shelfKey IN (:shelfKeys)")
+    fun observeCountOfShelves(shelfKeys: List<String>): Flow<Int>
 
     @Query("SELECT * FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND targetId = :targetId LIMIT 1")
     fun findRow(shelfKey: String, targetId: Long): BookmarkMirrorEntity?
