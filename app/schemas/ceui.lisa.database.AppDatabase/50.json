@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 50,
-    "identityHash": "93a65a454b7c34c7af5d447d1a4c78b3",
+    "identityHash": "10d31d2c21aa83f71acbdafc446a7ad9",
     "entities": [
       {
         "tableName": "illust_table",
@@ -47,12 +47,22 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_table_time` ON `${TABLE_NAME}` (`time`)"
+          },
+          {
+            "name": "index_illust_table_type_time",
+            "unique": false,
+            "columnNames": [
+              "type",
+              "time"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` ON `${TABLE_NAME}` (`type`, `time`)"
           }
         ]
       },
       {
         "tableName": "illust_download_table",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fileName` TEXT NOT NULL, `filePath` TEXT, `taskGson` TEXT, `illustGson` TEXT, `downloadTime` INTEGER NOT NULL, `illustId` INTEGER NOT NULL DEFAULT 0, `page` INTEGER NOT NULL DEFAULT -1, PRIMARY KEY(`fileName`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fileName` TEXT NOT NULL, `filePath` TEXT, `taskGson` TEXT, `illustGson` TEXT, `downloadTime` INTEGER NOT NULL, `illustId` INTEGER NOT NULL DEFAULT 0, `page` INTEGER NOT NULL DEFAULT -1, `cardKey` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`fileName`))",
         "fields": [
           {
             "fieldPath": "fileName",
@@ -94,6 +104,13 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "-1"
+          },
+          {
+            "fieldPath": "cardKey",
+            "columnName": "cardKey",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
           }
         ],
         "primaryKey": {
@@ -140,6 +157,17 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_downloadTime` ON `${TABLE_NAME}` (`downloadTime`)"
+          },
+          {
+            "name": "index_illust_download_table_cardKey_downloadTime_fileName",
+            "unique": false,
+            "columnNames": [
+              "cardKey",
+              "downloadTime",
+              "fileName"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime_fileName` ON `${TABLE_NAME}` (`cardKey`, `downloadTime`, `fileName`)"
           }
         ]
       },
@@ -2176,534 +2204,11 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_following_artist_tag_table_ownerUid_tagName` ON `${TABLE_NAME}` (`ownerUid`, `tagName`)"
           }
         ]
-      },
-      {
-        "tableName": "browse_history",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `title` TEXT, `payload` TEXT NOT NULL, `thumbnail_url` TEXT, `name` TEXT, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
-        "fields": [
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetType",
-            "columnName": "target_type",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetId",
-            "columnName": "target_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "viewedAt",
-            "columnName": "viewed_at",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "title",
-            "columnName": "title",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "payload",
-            "columnName": "payload",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "thumbnailUrl",
-            "columnName": "thumbnail_url",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "name",
-            "columnName": "name",
-            "affinity": "TEXT"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "viewer_uid",
-            "target_type",
-            "target_id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_browse_history_viewer_uid_viewed_at_target_type_target_id",
-            "unique": false,
-            "columnNames": [
-              "viewer_uid",
-              "viewed_at",
-              "target_type",
-              "target_id"
-            ],
-            "orders": [
-              "ASC",
-              "DESC",
-              "ASC",
-              "DESC"
-            ],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_browse_history_viewer_uid_viewed_at_target_type_target_id` ON `${TABLE_NAME}` (`viewer_uid` ASC, `viewed_at` DESC, `target_type` ASC, `target_id` DESC)"
-          }
-        ]
-      },
-      {
-        "tableName": "browse_history_operation",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` TEXT NOT NULL, `viewer_uid` INTEGER NOT NULL, `captured_generation` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `op` TEXT NOT NULL, `target_type` TEXT, `target_id` INTEGER, `viewed_at` INTEGER, `payload` TEXT, `enabled` INTEGER, `order_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)",
-        "fields": [
-          {
-            "fieldPath": "operationId",
-            "columnName": "operation_id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "capturedGeneration",
-            "columnName": "captured_generation",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "createdAt",
-            "columnName": "created_at",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "op",
-            "columnName": "op",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetType",
-            "columnName": "target_type",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "targetId",
-            "columnName": "target_id",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "viewedAt",
-            "columnName": "viewed_at",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "payload",
-            "columnName": "payload",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "enabled",
-            "columnName": "enabled",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "orderId",
-            "columnName": "order_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "order_id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_browse_history_operation_viewer_uid_order_id",
-            "unique": false,
-            "columnNames": [
-              "viewer_uid",
-              "order_id"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_browse_history_operation_viewer_uid_order_id` ON `${TABLE_NAME}` (`viewer_uid`, `order_id`)"
-          },
-          {
-            "name": "index_browse_history_operation_viewer_uid_op_target_type_target_id",
-            "unique": false,
-            "columnNames": [
-              "viewer_uid",
-              "op",
-              "target_type",
-              "target_id"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_browse_history_operation_viewer_uid_op_target_type_target_id` ON `${TABLE_NAME}` (`viewer_uid`, `op`, `target_type`, `target_id`)"
-          }
-        ]
-      },
-      {
-        "tableName": "browse_history_cloud_attempt",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`order_id` INTEGER NOT NULL, `generation` TEXT NOT NULL, `base` TEXT NOT NULL, `bound_through` INTEGER NOT NULL, `attempted` INTEGER NOT NULL, PRIMARY KEY(`order_id`), FOREIGN KEY(`order_id`) REFERENCES `browse_history_operation`(`order_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "orderId",
-            "columnName": "order_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "generation",
-            "columnName": "generation",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "base",
-            "columnName": "base",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "boundThrough",
-            "columnName": "bound_through",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "attempted",
-            "columnName": "attempted",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "order_id"
-          ]
-        },
-        "foreignKeys": [
-          {
-            "table": "browse_history_operation",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "order_id"
-            ],
-            "referencedColumns": [
-              "order_id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "browse_history_cloud_coverage",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `scope_types` TEXT NOT NULL, `next_cursor` TEXT, `end_of_cloud` INTEGER NOT NULL, `boundary_time` INTEGER, `boundary_type` TEXT, `boundary_id` INTEGER, `observed_through` INTEGER NOT NULL, `checked_at` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, PRIMARY KEY(`viewer_uid`, `scope_types`))",
-        "fields": [
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "scopeTypes",
-            "columnName": "scope_types",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "nextCursor",
-            "columnName": "next_cursor",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "endOfCloud",
-            "columnName": "end_of_cloud",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "boundaryTime",
-            "columnName": "boundary_time",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "boundaryType",
-            "columnName": "boundary_type",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "boundaryId",
-            "columnName": "boundary_id",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "observedThrough",
-            "columnName": "observed_through",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "checkedAt",
-            "columnName": "checked_at",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "dirty",
-            "columnName": "dirty",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "viewer_uid",
-            "scope_types"
-          ]
-        }
-      },
-      {
-        "tableName": "browse_history_cloud_delete",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `seq` INTEGER NOT NULL, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
-        "fields": [
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetType",
-            "columnName": "target_type",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetId",
-            "columnName": "target_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "seq",
-            "columnName": "seq",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "viewer_uid",
-            "target_type",
-            "target_id"
-          ]
-        }
-      },
-      {
-        "tableName": "browse_history_cloud_member",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `title` TEXT, `name` TEXT, `thumb_url` TEXT, `payload` TEXT, `row_version` INTEGER NOT NULL, `observed_through` INTEGER NOT NULL, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
-        "fields": [
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetType",
-            "columnName": "target_type",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetId",
-            "columnName": "target_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "viewedAt",
-            "columnName": "viewed_at",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "title",
-            "columnName": "title",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "name",
-            "columnName": "name",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "thumbUrl",
-            "columnName": "thumb_url",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "payload",
-            "columnName": "payload",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "rowVersion",
-            "columnName": "row_version",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "observedThrough",
-            "columnName": "observed_through",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "viewer_uid",
-            "target_type",
-            "target_id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_browse_history_cloud_member_viewer_uid_viewed_at_target_type_target_id",
-            "unique": false,
-            "columnNames": [
-              "viewer_uid",
-              "viewed_at",
-              "target_type",
-              "target_id"
-            ],
-            "orders": [
-              "ASC",
-              "DESC",
-              "ASC",
-              "DESC"
-            ],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_browse_history_cloud_member_viewer_uid_viewed_at_target_type_target_id` ON `${TABLE_NAME}` (`viewer_uid` ASC, `viewed_at` DESC, `target_type` ASC, `target_id` DESC)"
-          }
-        ]
-      },
-      {
-        "tableName": "browse_history_cloud_sync",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `generation` TEXT NOT NULL, `changes_cursor` TEXT NOT NULL, `through` INTEGER NOT NULL, `mutation_base` TEXT NOT NULL, `mutation_through` INTEGER NOT NULL, `cloud_enabled` INTEGER, PRIMARY KEY(`viewer_uid`))",
-        "fields": [
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "generation",
-            "columnName": "generation",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "changesCursor",
-            "columnName": "changes_cursor",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "through",
-            "columnName": "through",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "mutationBase",
-            "columnName": "mutation_base",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "mutationThrough",
-            "columnName": "mutation_through",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "cloudEnabled",
-            "columnName": "cloud_enabled",
-            "affinity": "INTEGER"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "viewer_uid"
-          ]
-        }
-      },
-      {
-        "tableName": "browse_history_cloud_ack",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `seq` INTEGER NOT NULL, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
-        "fields": [
-          {
-            "fieldPath": "viewerUid",
-            "columnName": "viewer_uid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetType",
-            "columnName": "target_type",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "targetId",
-            "columnName": "target_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "viewedAt",
-            "columnName": "viewed_at",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "seq",
-            "columnName": "seq",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "viewer_uid",
-            "target_type",
-            "target_id"
-          ]
-        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '93a65a454b7c34c7af5d447d1a4c78b3')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '10d31d2c21aa83f71acbdafc446a7ad9')"
     ]
   }
 }

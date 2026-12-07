@@ -94,11 +94,33 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun browseHistoryMigratesFromPreviewV49WithoutLosingHistory() {
-        val databaseName = "browse-history-preview-v49-test.db"
+    fun browseHistoryMigratesFromReleasedV50AndPreservesDownloadCardKeys() {
+        val databaseName = "browse-history-released-v50-test.db"
+        helper.createDatabase(databaseName, 50).use { db ->
+            db.execSQL(
+                "INSERT INTO illust_download_table (fileName, downloadTime, cardKey) VALUES ('cover.png', 10, 'work:42')",
+            )
+        }
+        helper.runMigrationsAndValidate(databaseName, AppDatabase.VERSION, true, *AppDatabase.migrations()).use { db ->
+            db.query("SELECT cardKey FROM illust_download_table WHERE fileName = 'cover.png'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("work:42", it.getString(0))
+            }
+        }
+    }
+
+    @Test
+    fun browseHistoryMigratesFromPreviewV49WithoutLosingHistory() = checkHistoryPreviewMigration(49)
+
+    @Test
+    fun browseHistoryMigratesFromPreviewV50WithoutLosingHistory() = checkHistoryPreviewMigration(50)
+
+    private fun checkHistoryPreviewMigration(version: Int) {
+        val databaseName = "browse-history-preview-v$version-test.db"
         helper.createDatabase(databaseName, 49).use { db ->
-            AppDatabase.MIGRATION_49_50.migrate(db)
-            db.execSQL("DROP INDEX index_discovery_table_shown_score")
+            AppDatabase.createBrowseHistoryTables(db)
+            if (version == 49) db.execSQL("DROP INDEX index_discovery_table_shown_score")
+            db.version = version
             db.execSQL(
                 "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
                     "VALUES (42, 'manga', 99, 100, '{}')",

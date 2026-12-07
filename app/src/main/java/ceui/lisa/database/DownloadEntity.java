@@ -17,7 +17,8 @@ import java.io.Serializable;
  */
 @Entity(tableName = "illust_download_table",
         indices = {@Index("illustId"), @Index({"illustId", "page"}),
-                @Index({"illustId", "fileName"}), @Index("downloadTime")})
+                @Index({"illustId", "fileName"}), @Index("downloadTime"),
+                @Index({"cardKey", "downloadTime", "fileName"})})
 public final class DownloadEntity implements Serializable {
 
     @PrimaryKey()
@@ -72,6 +73,11 @@ public final class DownloadEntity implements Serializable {
      */
     @ColumnInfo(defaultValue = "-1")
     private int page = -1;
+
+    /** 持久化分组键（novel:<fileName> / illust:<id> / anon:<fileName>），供已完成列表走索引 GROUP BY。 */
+    @ColumnInfo(defaultValue = "''")
+    @NonNull
+    private String cardKey = "";
 
     public String getFilePath() {
         return filePath;
@@ -138,5 +144,14 @@ public final class DownloadEntity implements Serializable {
 
     public void setPage(int page) {
         this.page = page;
+    }
+
+    @NonNull
+    public String getCardKey() {
+        return cardKey;
+    }
+
+    public void setCardKey(String cardKey) {
+        this.cardKey = cardKey == null ? "" : cardKey;
     }
 }

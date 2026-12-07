@@ -94,7 +94,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 50;
+    public static final int VERSION = 51;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -856,53 +856,90 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /**
+     * v49 → v50：为 `illust_table` 补充 `(type, time)` 索引，并为 `illust_download_table`
+     * 新增持久化 `cardKey` 列与 `(cardKey, downloadTime, fileName)` 覆盖索引（存量行由
+     * {@code DownloadCardKeyBackfill} 后台分批回填，不在开库事务内重写整表）。
+     */
     static final Migration MIGRATION_49_50 = new Migration(49, 50) {
         @Override
-        public void migrate(@NonNull SupportSQLiteDatabase db) {
-            // The PR's test builds used v49 for history before classic released the discovery index.
-            MIGRATION_48_49.migrate(db);
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history (" +
-                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
-                    "viewed_at INTEGER NOT NULL, title TEXT, payload TEXT NOT NULL, thumbnail_url TEXT, name TEXT, " +
-                    "PRIMARY KEY (viewer_uid, target_type, target_id))");
-            db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_viewer_uid_viewed_at_target_type_target_id " +
-                    "ON browse_history (viewer_uid ASC, viewed_at DESC, target_type ASC, target_id DESC)");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_operation (" +
-                    "operation_id TEXT NOT NULL, viewer_uid INTEGER NOT NULL, " +
-                    "captured_generation TEXT NOT NULL, created_at INTEGER NOT NULL, op TEXT NOT NULL, " +
-                    "target_type TEXT, target_id INTEGER, viewed_at INTEGER, payload TEXT, enabled INTEGER, " +
-                    "order_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)");
-            db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_operation_viewer_uid_order_id " +
-                    "ON browse_history_operation (viewer_uid, order_id)");
-            db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_operation_viewer_uid_op_target_type_target_id " +
-                    "ON browse_history_operation (viewer_uid, op, target_type, target_id)");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_member (" +
-                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
-                    "viewed_at INTEGER NOT NULL, title TEXT, name TEXT, thumb_url TEXT, payload TEXT, " +
-                    "row_version INTEGER NOT NULL, observed_through INTEGER NOT NULL, " +
-                    "PRIMARY KEY (viewer_uid, target_type, target_id))");
-            db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_cloud_member_viewer_uid_viewed_at_target_type_target_id " +
-                    "ON browse_history_cloud_member (viewer_uid ASC, viewed_at DESC, target_type ASC, target_id DESC)");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_coverage (" +
-                    "viewer_uid INTEGER NOT NULL, scope_types TEXT NOT NULL, next_cursor TEXT, " +
-                    "end_of_cloud INTEGER NOT NULL, boundary_time INTEGER, boundary_type TEXT, boundary_id INTEGER, " +
-                    "observed_through INTEGER NOT NULL, checked_at INTEGER NOT NULL, dirty INTEGER NOT NULL, " +
-                    "PRIMARY KEY (viewer_uid, scope_types))");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_sync (" +
-                    "viewer_uid INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, changes_cursor TEXT NOT NULL, " +
-                    "through INTEGER NOT NULL, mutation_base TEXT NOT NULL, mutation_through INTEGER NOT NULL, cloud_enabled INTEGER)");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_delete (" +
-                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, seq INTEGER NOT NULL, " +
-                    "PRIMARY KEY (viewer_uid, target_type, target_id))");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_ack (" +
-                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
-                    "viewed_at INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (viewer_uid, target_type, target_id))");
-            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_attempt (" +
-                    "order_id INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, base TEXT NOT NULL, " +
-                    "bound_through INTEGER NOT NULL, attempted INTEGER NOT NULL, " +
-                    "FOREIGN KEY (order_id) REFERENCES browse_history_operation(order_id) ON DELETE CASCADE)");
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` " +
+                    "ON `illust_table` (`type`, `time`)");
+
+            database.execSQL("ALTER TABLE `illust_download_table` " +
+                    "ADD COLUMN `cardKey` TEXT NOT NULL DEFAULT ''");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime_fileName` " +
+                    "ON `illust_download_table` (`cardKey`, `downloadTime`, `fileName`)");
         }
     };
+
+    static final Migration MIGRATION_50_51 = new Migration(50, 51) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            // History preview builds also used v49 and v50 before these versions were assigned on classic.
+            MIGRATION_48_49.migrate(db);
+            if (!hasDownloadCardKey(db)) {
+                MIGRATION_49_50.migrate(db);
+            }
+            createBrowseHistoryTables(db);
+        }
+    };
+
+    private static boolean hasDownloadCardKey(SupportSQLiteDatabase db) {
+        try (Cursor columns = db.query("PRAGMA table_info(`illust_download_table`)")) {
+            int name = columns.getColumnIndexOrThrow("name");
+            while (columns.moveToNext()) {
+                if ("cardKey".equalsIgnoreCase(columns.getString(name))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    static void createBrowseHistoryTables(SupportSQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                "viewed_at INTEGER NOT NULL, title TEXT, payload TEXT NOT NULL, thumbnail_url TEXT, name TEXT, " +
+                "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_viewer_uid_viewed_at_target_type_target_id " +
+                "ON browse_history (viewer_uid ASC, viewed_at DESC, target_type ASC, target_id DESC)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_operation (" +
+                "operation_id TEXT NOT NULL, viewer_uid INTEGER NOT NULL, " +
+                "captured_generation TEXT NOT NULL, created_at INTEGER NOT NULL, op TEXT NOT NULL, " +
+                "target_type TEXT, target_id INTEGER, viewed_at INTEGER, payload TEXT, enabled INTEGER, " +
+                "order_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_operation_viewer_uid_order_id " +
+                "ON browse_history_operation (viewer_uid, order_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_operation_viewer_uid_op_target_type_target_id " +
+                "ON browse_history_operation (viewer_uid, op, target_type, target_id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_member (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                "viewed_at INTEGER NOT NULL, title TEXT, name TEXT, thumb_url TEXT, payload TEXT, " +
+                "row_version INTEGER NOT NULL, observed_through INTEGER NOT NULL, " +
+                "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_cloud_member_viewer_uid_viewed_at_target_type_target_id " +
+                "ON browse_history_cloud_member (viewer_uid ASC, viewed_at DESC, target_type ASC, target_id DESC)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_coverage (" +
+                "viewer_uid INTEGER NOT NULL, scope_types TEXT NOT NULL, next_cursor TEXT, " +
+                "end_of_cloud INTEGER NOT NULL, boundary_time INTEGER, boundary_type TEXT, boundary_id INTEGER, " +
+                "observed_through INTEGER NOT NULL, checked_at INTEGER NOT NULL, dirty INTEGER NOT NULL, " +
+                "PRIMARY KEY (viewer_uid, scope_types))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_sync (" +
+                "viewer_uid INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, changes_cursor TEXT NOT NULL, " +
+                "through INTEGER NOT NULL, mutation_base TEXT NOT NULL, mutation_through INTEGER NOT NULL, cloud_enabled INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_delete (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, seq INTEGER NOT NULL, " +
+                "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_ack (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                "viewed_at INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_attempt (" +
+                "order_id INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, base TEXT NOT NULL, " +
+                "bound_through INTEGER NOT NULL, attempted INTEGER NOT NULL, " +
+                "FOREIGN KEY (order_id) REFERENCES browse_history_operation(order_id) ON DELETE CASCADE)");
+    }
 
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
@@ -932,6 +969,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_47_48,
             MIGRATION_48_49,
             MIGRATION_49_50,
+            MIGRATION_50_51,
     };
 
     /**

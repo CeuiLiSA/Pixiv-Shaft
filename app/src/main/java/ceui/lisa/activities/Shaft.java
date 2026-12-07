@@ -550,6 +550,9 @@ public class Shaft extends Application implements ServicesProvider {
         // 而不是只对之后新下载的生效。同样后台跑、跑完置标志、幂等。
         ceui.lisa.database.DownloadPageBackfill.runIfNeeded(this);
 
+        // v50 cardKey 列的一次性后台分批回填：避免在开库迁移里整表 UPDATE 重写数 GB 数据。
+        ceui.lisa.database.DownloadCardKeyBackfill.runIfNeeded(this);
+
         // 库「死锁 / 长排队」监测：量的是**真实调用**的耗时（见 DbCallTracker / DbTimingHelperFactory），
         // 不是定时探针 —— 没有调用在飞时一条定时器都不挂。单次调用超过 2s 就在当前页面弹一个
         // 不可取消的提示（带「复制日志」），库恢复后自动关闭。
