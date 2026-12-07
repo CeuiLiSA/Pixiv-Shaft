@@ -18,7 +18,7 @@ import java.io.Serializable;
 @Entity(tableName = "illust_download_table",
         indices = {@Index("illustId"), @Index({"illustId", "page"}),
                 @Index({"illustId", "fileName"}), @Index("downloadTime"),
-                @Index({"cardKey", "downloadTime"})})
+                @Index({"cardKey", "downloadTime", "fileName"})})
 public final class DownloadEntity implements Serializable {
 
     @PrimaryKey()

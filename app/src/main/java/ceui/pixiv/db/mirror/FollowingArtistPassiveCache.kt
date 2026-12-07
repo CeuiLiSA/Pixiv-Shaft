@@ -11,6 +11,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -88,22 +89,33 @@ class FollowingArtistPassiveCache @Inject constructor(
         val artistId = user.id
         val uid = sessionManager.loggedInUid
         if (uid <= 0L || artistId <= 0L || artistId == uid) return
-        val profileBean = response.profile
         scope.launch {
-            synchronized(writeLock) {
-                if (!isFollowedArtist(uid, artistId, user.is_followed)) return@synchronized
-                val existing = profileDao.findProfile(uid, artistId)
-                val updated = FollowingArtistProfileMapper.mergeUserDetail(
-                    ownerUid = uid,
-                    existing = existing,
-                    user = user,
-                    illustCount = profileBean?.total_illusts ?: -1,
-                    mangaCount = profileBean?.total_manga ?: -1,
-                    novelCount = profileBean?.total_novels ?: -1,
-                    now = System.currentTimeMillis(),
-                )
-                upsertProfileIfChanged(existing, updated)
-            }
+            recordUserDetailSync(uid, response)
+        }
+    }
+
+    internal fun recordUserDetailSync(
+        uid: Long,
+        response: UserDetailResponse,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val user = response.user ?: return
+        val artistId = user.id
+        if (uid <= 0L || artistId <= 0L || artistId == uid) return
+        val profileBean = response.profile
+        synchronized(writeLock) {
+            if (!isFollowedArtist(uid, artistId, user.is_followed)) return@synchronized
+            val existing = profileDao.findProfile(uid, artistId)
+            val updated = FollowingArtistProfileMapper.mergeUserDetail(
+                ownerUid = uid,
+                existing = existing,
+                user = user,
+                illustCount = profileBean?.total_illusts ?: -1,
+                mangaCount = profileBean?.total_manga ?: -1,
+                novelCount = profileBean?.total_novels ?: -1,
+                now = now,
+            )
+            upsertProfileIfChanged(existing, updated)
         }
     }
 
@@ -112,21 +124,34 @@ class FollowingArtistPassiveCache @Inject constructor(
         val uid = sessionManager.loggedInUid
         if (uid <= 0L || artistId <= 0L || artistId == uid) return
         scope.launch {
-            synchronized(writeLock) {
-                if (!isFollowedArtist(uid, artistId, detail.isFollowed)) return@synchronized
-                val existing = profileDao.findProfile(uid, artistId)
-                val mirrorRow = findMirrorUserRow(uid, artistId)
-                val updated = FollowingArtistProfileMapper.mergeWebUserDetail(
-                    ownerUid = uid,
-                    existing = existing,
-                    artistId = artistId,
-                    detail = detail,
-                    fallbackName = mirrorRow?.authorName.orEmpty(),
-                    fallbackAccount = "",
-                    now = System.currentTimeMillis(),
-                )
-                upsertProfileIfChanged(existing, updated)
-            }
+            recordWebUserDetailSync(uid, artistId, detail)
+        }
+    }
+
+    internal fun recordWebUserDetailSync(
+        uid: Long,
+        artistId: Long,
+        detail: WebUserDetail,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        if (uid <= 0L || artistId <= 0L || artistId == uid) return
+        synchronized(writeLock) {
+            if (!isFollowedArtist(uid, artistId, detail.isFollowed)) return@synchronized
+            val existing = profileDao.findProfile(uid, artistId)
+            val mirrorRow = findMirrorUserRow(uid, artistId)
+            val fallbackName = mirrorRow?.authorName.orEmpty()
+            val resolvedName = detail.name.orEmpty().ifEmpty { fallbackName }
+            val merged = FollowingArtistProfileMapper.mergeWebUserDetail(
+                ownerUid = uid,
+                existing = existing,
+                artistId = artistId,
+                detail = detail,
+                fallbackName = fallbackName,
+                fallbackAccount = "",
+                now = now,
+            )
+            val updated = preserveBioSearchAccountIfUnchanged(existing, merged, resolvedName)
+            upsertProfileIfChanged(existing, updated)
         }
     }
 
@@ -135,24 +160,35 @@ class FollowingArtistPassiveCache @Inject constructor(
         val uid = sessionManager.loggedInUid
         if (uid <= 0L || artistId <= 0L || artistId == uid || tags.isEmpty()) return
         scope.launch {
-            synchronized(writeLock) {
-                if (!isFollowedArtist(uid, artistId, followedHint = null)) return@synchronized
-                val existing = profileDao.findProfile(uid, artistId)
-                val existingTags = profileDao.findTagsOfArtist(uid, artistId).associateBy { it.tagName }
-                val mirrorRow = findMirrorUserRow(uid, artistId)
-                val (profile, tagRows) = FollowingArtistProfileMapper.mergeUserWorkTags(
-                    ownerUid = uid,
-                    existing = existing,
-                    existingTags = existingTags,
-                    artistId = artistId,
-                    category = category,
-                    tags = tags,
-                    fallbackName = mirrorRow?.authorName.orEmpty(),
-                    fallbackAccount = "",
-                    now = System.currentTimeMillis(),
-                )
-                upsertProfileAndTagsChunked(existing, profile, existingTags, tagRows)
-            }
+            recordUserWorkTagsSync(uid, artistId, category, tags)
+        }
+    }
+
+    internal fun recordUserWorkTagsSync(
+        uid: Long,
+        artistId: Long,
+        category: String,
+        tags: List<UserWorkTag>,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        if (uid <= 0L || artistId <= 0L || artistId == uid || tags.isEmpty()) return
+        synchronized(writeLock) {
+            if (!isFollowedArtist(uid, artistId, followedHint = null)) return@synchronized
+            val existing = profileDao.findProfile(uid, artistId)
+            val existingTags = profileDao.findTagsOfArtist(uid, artistId).associateBy { it.tagName }
+            val mirrorRow = findMirrorUserRow(uid, artistId)
+            val (profile, tagRows) = FollowingArtistProfileMapper.mergeUserWorkTags(
+                ownerUid = uid,
+                existing = existing,
+                existingTags = existingTags,
+                artistId = artistId,
+                category = category,
+                tags = tags,
+                fallbackName = mirrorRow?.authorName.orEmpty(),
+                fallbackAccount = "",
+                now = now,
+            )
+            upsertProfileAndTagsChunked(existing, profile, existingTags, tagRows)
         }
     }
 
@@ -206,6 +242,37 @@ class FollowingArtistPassiveCache @Inject constructor(
     ) {
         if (existing != null && updated.copy(updatedAt = existing.updatedAt) == existing) return
         profileDao.upsertProfile(updated)
+    }
+
+    /**
+     * Web 详情接口不返回画师 `account`。当昵称与简介均未变化时，保留既有 `bioSearchText` 中的
+     * `account` 片段，防止 `recordWebUserDetail` 与 `recordUserDetail` 在每次进入画师页时
+     * 互相覆盖 `bioSearchText` 导致无变更跳过失效及按账号检索退化。
+     */
+    private fun preserveBioSearchAccountIfUnchanged(
+        existing: FollowingArtistProfileEntity?,
+        updated: FollowingArtistProfileEntity,
+        resolvedName: String,
+    ): FollowingArtistProfileEntity {
+        if (existing == null || existing.bioSearchText.isEmpty() || updated.comment != existing.comment) {
+            return updated
+        }
+        if (existing.bioSearchText == updated.bioSearchText) return updated
+        val lowerName = resolvedName.lowercase(Locale.ROOT)
+        if (lowerName.isEmpty()) return updated.copy(bioSearchText = existing.bioSearchText)
+        val lowerComment = updated.comment.lowercase(Locale.ROOT)
+        val withoutComment = if (lowerComment.isEmpty()) {
+            existing.bioSearchText
+        } else {
+            val suffix = " $lowerComment"
+            if (!existing.bioSearchText.endsWith(suffix)) return updated
+            existing.bioSearchText.removeSuffix(suffix)
+        }
+        val prefix = "$lowerName "
+        if (!withoutComment.startsWith(prefix)) return updated
+        val accountPart = withoutComment.removePrefix(prefix)
+        if (accountPart.isEmpty() || accountPart.contains(' ')) return updated
+        return updated.copy(bioSearchText = existing.bioSearchText)
     }
 
     private fun isFollowedArtist(ownerUid: Long, artistId: Long, followedHint: Boolean?): Boolean {

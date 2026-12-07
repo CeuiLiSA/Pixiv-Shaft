@@ -694,19 +694,6 @@ public abstract class AppDatabase extends RoomDatabase {
      * 新增已关注画师本地档案表与标签缓存表（#1418），并纯离线从存量关注镜像
      * （`bookmark_mirror_table.contentType = 2`）回填基础作品类型/AI/分级与预览标签，零网络请求。
      */
-    static final Migration MIGRATION_48_49 = new Migration(48, 49) {
-        @Override
-        public void migrate(@NonNull SupportSQLiteDatabase database) {
-            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` " +
-                    "ON `illust_table` (`type`, `time`)");
-
-            database.execSQL("ALTER TABLE `illust_download_table` " +
-                    "ADD COLUMN `cardKey` TEXT NOT NULL DEFAULT ''");
-            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime` " +
-                    "ON `illust_download_table` (`cardKey`, `downloadTime`)");
-        }
-    };
-
     static final Migration MIGRATION_47_48 = new Migration(47, 48) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase database) {
@@ -834,6 +821,24 @@ public abstract class AppDatabase extends RoomDatabase {
             }
             Timber.tag(TAG).i("MIGRATION_47_48 done in %d ms (seeded %d following artist profiles)",
                     SystemClock.elapsedRealtime() - start, seeds.size());
+        }
+    };
+
+    /**
+     * v48 → v49：为 `illust_table` 补充 `(type, time)` 索引，并为 `illust_download_table`
+     * 新增持久化 `cardKey` 列与 `(cardKey, downloadTime, fileName)` 覆盖索引（存量行由
+     * {@code DownloadCardKeyBackfill} 后台分批回填，不在开库事务内重写整表）。
+     */
+    static final Migration MIGRATION_48_49 = new Migration(48, 49) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` " +
+                    "ON `illust_table` (`type`, `time`)");
+
+            database.execSQL("ALTER TABLE `illust_download_table` " +
+                    "ADD COLUMN `cardKey` TEXT NOT NULL DEFAULT ''");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime_fileName` " +
+                    "ON `illust_download_table` (`cardKey`, `downloadTime`, `fileName`)");
         }
     };
 

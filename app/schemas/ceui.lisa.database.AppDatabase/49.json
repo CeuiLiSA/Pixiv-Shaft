@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 49,
-    "identityHash": "7baf63976b7ad244c977750cc06d83a0",
+    "identityHash": "23dfa34979e54550635d5a22af1835c7",
     "entities": [
       {
         "tableName": "illust_table",
@@ -159,14 +159,15 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_downloadTime` ON `${TABLE_NAME}` (`downloadTime`)"
           },
           {
-            "name": "index_illust_download_table_cardKey_downloadTime",
+            "name": "index_illust_download_table_cardKey_downloadTime_fileName",
             "unique": false,
             "columnNames": [
               "cardKey",
-              "downloadTime"
+              "downloadTime",
+              "fileName"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime` ON `${TABLE_NAME}` (`cardKey`, `downloadTime`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime_fileName` ON `${TABLE_NAME}` (`cardKey`, `downloadTime`, `fileName`)"
           }
         ]
       },
@@ -2195,7 +2196,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7baf63976b7ad244c977750cc06d83a0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '23dfa34979e54550635d5a22af1835c7')"
     ]
   }
 }

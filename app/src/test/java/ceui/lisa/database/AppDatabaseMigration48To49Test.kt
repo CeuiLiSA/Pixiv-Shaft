@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
-import ceui.lisa.utils.Params
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,8 +18,9 @@ import org.robolectric.annotation.Config
 /**
  * 覆盖 [AppDatabase.MIGRATION_48_49]：
  * 1. `illust_table` 建立 `(type, time)` 复合索引并被按类型计数命中；
- * 2. `illust_download_table` 新增 `cardKey` 列、按规则回填存量行并建立 `(cardKey, downloadTime)` 索引；
- * 3. `EXPLAIN QUERY PLAN` 验证 `getDoneCardsIndexed` 走索引分组，无 `TEMP B-TREE FOR GROUP BY`。
+ * 2. `illust_download_table` 新增 `cardKey` 列（默认 `''`，不在迁移事务内重写存量行）并建立
+ *    `(cardKey, downloadTime, fileName)` 覆盖索引；
+ * 3. `EXPLAIN QUERY PLAN` 验证 `getDoneCardsIndexed` 走覆盖索引分组，无回表与 `TEMP B-TREE FOR GROUP BY`。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -91,7 +91,12 @@ class AppDatabaseMigration48To49Test {
                 "FROM illust_download_table GROUP BY cardKey " +
                 "ORDER BY downloadTime DESC, cardKey DESC LIMIT 30 OFFSET 0",
         )
-        assertTrue("expected cardKey index in plan: $donePlan", donePlan.any { it.contains("index_illust_download_table_cardKey_downloadTime") })
+        assertTrue(
+            "expected covering cardKey index in plan: $donePlan",
+            donePlan.any {
+                it.contains("USING COVERING INDEX index_illust_download_table_cardKey_downloadTime_fileName")
+            },
+        )
         assertFalse("unexpected TEMP B-TREE FOR GROUP BY: $donePlan", donePlan.any { it.contains("USE TEMP B-TREE FOR GROUP BY") })
 
         val countPlan = explain("SELECT COUNT(*) FROM illust_table WHERE type = 0")
