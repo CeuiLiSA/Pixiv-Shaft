@@ -12,10 +12,8 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
+import ceui.pixiv.ui.v3.setupV3Toolbar
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -67,16 +65,12 @@ class MyInviteCodeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val palette = V3Palette.from(requireContext())
 
-        binding.toolbarInclude.toolbarTitle.setText(R.string.my_invite_title)
-        binding.toolbarInclude.toolbar.setNavigationOnClickListener {
-            requireActivity().onBackPressedDispatcher.onBackPressed()
-        }
+        setupV3Toolbar(binding.root, getString(R.string.my_invite_title), content = binding.contentScroll)
 
         binding.swipeRefresh.applyV3RefreshTheme()
         binding.swipeRefresh.setOnRefreshListener { viewModel.refresh(initial = false) }
 
         applyV3Chrome(palette)
-        applyInsets()
         applyMaxWidth()
 
         binding.retryButton.setOnClickListener { viewModel.refresh(initial = true) }
@@ -138,15 +132,6 @@ class MyInviteCodeFragment : Fragment() {
         binding.statLoginValue.fontFeatureSettings = "tnum"
         binding.statSignupValue.fontFeatureSettings = "tnum"
         binding.loadMoreButton.setTextColor(palette.textAccent)
-    }
-
-    private fun applyInsets() {
-        val baseBottom = dp(32f)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.contentScroll) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.updatePadding(bottom = baseBottom + bars.bottom)
-            insets
-        }
     }
 
     private fun applyMaxWidth() {

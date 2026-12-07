@@ -7,9 +7,8 @@
     android:background="@color/v3_bg"
     android:orientation="vertical">
 
-    <include
-        android:id="@+id/toolbar_include"
-        layout="@layout/toolbar_layout" />
+    <!-- 不给 include 设 id，避免覆盖 Toolbar 自己的 @id/toolbar（见 setupV3Toolbar）。 -->
+    <include layout="@layout/toolbar_layout" />
 
     <FrameLayout
         android:layout_width="match_parent"
