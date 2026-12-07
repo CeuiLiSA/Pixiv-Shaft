@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.detail
 
 import android.text.TextUtils
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.Mapper
@@ -11,6 +12,10 @@ import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.artlist.ArtlistByWorkPage
+import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
 import ceui.pixiv.utils.isFullDetail
@@ -155,6 +160,13 @@ class ArtworkV3FeedSource(
                 list.add(ArtworkCommentsItem(illust.id, illust.title ?: "", illust.user?.id ?: 0L))
             }
             list.add(ArtworkAuthorWorksItem(illust.user?.name ?: "", illust.user?.id ?: 0L))
+            if (!BuildConfig.IS_LITE) {
+                list.add(ArtworkArtlistsItem(illust.id))
+                if (SessionManager.loggedInUid > 0L) {
+                    val objectType = if (illust.type == "manga") "manga" else "illust"
+                    list.add(ArtworkPlazaItem(illust.id, objectType))
+                }
+            }
             // 相关作品头初始 state=null(加载中);等区块滚到可见才拉,见 ArtworkSection.RELATED
             list.add(ArtworkRelatedHeaderItem(illust.id, illust.title ?: ""))
             return list
@@ -213,4 +225,22 @@ internal suspend fun fetchAuthorWorks(
     val resp = Client.appApi.getUserSubmitIllust(userId, "illust")
     if (resp.illusts != null) Mapper<ListIllust>().apply(resp)
     resp.list?.filter { it.id != excludeIllustId }?.take(10) ?: emptyList()
+}
+
+/** 收录了当前作品的公开热门画单(前 6 个)。main-safe。 */
+internal suspend fun fetchArtworkArtlists(illustId: Long): ArtlistByWorkPage =
+    withContext(Dispatchers.IO) {
+        Timber.tag(ARTWORK_LAZY_TAG).d("API 发出: 作品关联画单 illustId=%d", illustId)
+        ArtlistRepository.byWork(SessionManager.loggedInUid, illustId, limit = 6)
+    }
+
+/** 广场中引用了当前作品的公开讨论(前 3 条展示)。main-safe。 */
+internal suspend fun fetchArtworkPlazaPosts(
+    illustId: Long,
+    objectType: String,
+): List<PlazaPost> = withContext(Dispatchers.IO) {
+    Timber.tag(ARTWORK_LAZY_TAG).d(
+        "API 发出: 作品关联广场讨论 illustId=%d type=%s", illustId, objectType,
+    )
+    Client.plazaAPI.feed(limit = 5, objectId = illustId, objectType = objectType).items.take(3)
 }

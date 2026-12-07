@@ -593,7 +593,18 @@ object TemplateRouteFactory {
             }
             // 显式「打开全员公屏」入口：会话列表点 Global 行用。不带 peer_uid 走 CHAT 会回到列表本身。
             TemplateRoute.CHAT_GLOBAL_ROOM -> DemoChatListFragment()
-            TemplateRoute.PLAZA -> PlazaFragment()
+            TemplateRoute.PLAZA -> PlazaFragment().apply {
+                val objId = intent.getLongExtra(PlazaFragment.ARG_OBJECT_ID, 0L)
+                val objType = intent.getStringExtra(PlazaFragment.ARG_OBJECT_TYPE)
+                val topic = intent.getStringExtra(PlazaFragment.ARG_TOPIC)
+                if (objId > 0L || !topic.isNullOrBlank()) {
+                    arguments = bundleOf(
+                        PlazaFragment.ARG_OBJECT_ID to objId,
+                        PlazaFragment.ARG_OBJECT_TYPE to objType,
+                        PlazaFragment.ARG_TOPIC to topic,
+                    )
+                }
+            }
             TemplateRoute.PLAZA_BLOCKS -> ceui.pixiv.plaza.ui.PlazaBlockedUsersFragment().apply {
                 arguments = bundleOf(
                     "mode" to "blocks",
@@ -621,6 +632,8 @@ object TemplateRouteFactory {
                                 intent.getStringExtra(PlazaComposeFragment.ARG_OBJECT_TYPE),
                             PlazaComposeFragment.ARG_REPLY_TO to
                                 intent.getLongExtra(PlazaComposeFragment.ARG_REPLY_TO, 0L),
+                            PlazaComposeFragment.ARG_TOPIC to
+                                intent.getStringExtra(PlazaComposeFragment.ARG_TOPIC),
                         )
                 }
             // 从广场卡片点 illust 缩略走这条;只带 ILLUST_ID, ArtworkV3ViewModel 自己按 id lazy load。

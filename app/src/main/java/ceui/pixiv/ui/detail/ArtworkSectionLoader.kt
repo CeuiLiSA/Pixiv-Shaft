@@ -3,11 +3,15 @@ package ceui.pixiv.ui.detail
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.updateItems
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.ui.common.getHumanReadableMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
@@ -62,6 +66,29 @@ enum class ArtworkSection {
             }
             val works = fetchAuthorWorks(userId, illustId)
             vm.updateItems<ArtworkAuthorWorksItem> { it.copy(works = works) }
+        }
+    },
+
+    /** 收录了此作品的热门公开画单(懒):塞进 [ArtworkArtlistsItem]。 */
+    ARTLISTS {
+        override suspend fun load(illustId: Long, vm: FeedViewModel<String>) {
+            val page = fetchArtworkArtlists(illustId)
+            vm.updateItems<ArtworkArtlistsItem> {
+                it.copy(totalCount = page.totalCount, lists = page.items, fetched = true)
+            }
+        }
+    },
+
+    /** 引用了此作品的广场讨论(懒):塞进 [ArtworkPlazaItem]。 */
+    PLAZA_DISCUSSIONS {
+        override suspend fun load(illustId: Long, vm: FeedViewModel<String>) {
+            val item = vm.uiState.value.items.filterIsInstance<ArtworkPlazaItem>().firstOrNull() ?: return
+            if (SessionManager.loggedInUid <= 0L) {
+                vm.updateItems<ArtworkPlazaItem> { it.copy(posts = emptyList(), fetched = true) }
+                return
+            }
+            val posts = fetchArtworkPlazaPosts(illustId, item.objectType)
+            vm.updateItems<ArtworkPlazaItem> { it.copy(posts = posts, fetched = true) }
         }
     },
 
@@ -126,6 +153,9 @@ class SectionLoader<S : Any>(
     /** 自动重试已耗尽、仍未成功的区块。[retryFailed] 的候选集。 */
     private val exhausted = HashSet<S>()
 
+    /** 正在运行中的加载任务，供刷新已触发区块时先取消旧航班。 */
+    private val activeJobs = HashMap<S, Job>()
+
     /** 区块 holder attach 且数据仍空时调用。 */
     fun onVisible(section: S) {
         if (triggered.add(section)) {
@@ -134,6 +164,14 @@ class SectionLoader<S : Any>(
         } else {
             Timber.tag(ARTWORK_LAZY_TAG).v("区块再次可见(已加载/加载中,跳过): %s", section)
         }
+    }
+
+    /** 外部数据变更（如刚加入画单/发了讨论）时，仅重刷已经滚到过屏幕的区块。 */
+    fun refreshIfTriggered(section: S) {
+        if (section !in triggered && section !in exhausted) return
+        exhausted.remove(section)
+        triggered.add(section)
+        launchLoad(section)
     }
 
     /** 网络恢复等时机：把自动重试已耗尽的区块再拉一轮。没有失败区块时是免费的 no-op。 */
@@ -150,7 +188,8 @@ class SectionLoader<S : Any>(
     }
 
     private fun launchLoad(section: S) {
-        owner.lifecycleScope.launch {
+        activeJobs.remove(section)?.cancel()
+        val job = owner.lifecycleScope.launch {
             var attempt = 0
             while (true) {
                 try {
@@ -177,6 +216,8 @@ class SectionLoader<S : Any>(
                 }
             }
         }
+        activeJobs[section] = job
+        job.invokeOnCompletion { if (activeJobs[section] === job) activeJobs.remove(section) }
     }
 
     private companion object {

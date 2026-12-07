@@ -958,11 +958,16 @@ class PlazaStateTest {
         var postGate: CompletableDeferred<PlazaPost>? = null
         var postFailure: Exception? = null
 
+        override suspend fun topics() = ceui.pixiv.plaza.PlazaTopicsPage(emptyList())
+
         override suspend fun feed(
             before: Long?,
             limit: Int,
             author: Long?,
             replyTo: Long?,
+            topic: String?,
+            objectId: Long?,
+            objectType: String?,
         ): PlazaPage {
             feedCalls++
             return pages.removeFirst().await()

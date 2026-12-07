@@ -57,6 +57,11 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             }
         }
         if (empty) card.empty(getString(if (list.workCount == 0) R.string.artlist_works_empty else R.string.artlist_filtered_empty))
+    }, feedRenderer<ArtlistRelatedItem, ArtlistRelatedBinding>(
+        inflate = ArtlistRelatedBinding::inflate,
+        fullSpan = true,
+    ) { cell ->
+        cell.binding.root.bind(cell.item.lists)
     }) + super.onCreateRenderers()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

@@ -27,6 +27,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import ceui.lisa.R
 import ceui.pixiv.chat.base.launchSuspend
+import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.shaftapi.MediaHttpTransport
 import ceui.pixiv.shaftapi.MediaUploader
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -104,6 +105,9 @@ class PlazaComposeFragment : Fragment(R.layout.fragment_plaza_shell) {
         model.avatarUrl = ceui.pixiv.session.SessionManager.loggedInUser?.profile_image_urls?.medium
         if (savedInstanceState == null) {
             model.replyTo = arguments?.getLong(ARG_REPLY_TO)?.takeIf { it > 0 }
+            if (model.replyTo == null) {
+                arguments?.getString(ARG_TOPIC)?.takeIf { it.isNotBlank() }?.let { model.topic = it }
+            }
             val id = arguments?.getLong(ARG_PREFILL_ILLUST_ID) ?: 0L
             if (id > 0 && model.state.value.objectId == null)
                 model.reference(
@@ -278,6 +282,89 @@ class PlazaComposeFragment : Fragment(R.layout.fragment_plaza_shell) {
         referenceRow.setOnClickListener { chooseReference() }
         column.addView(referenceRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
 
+        // ── Topic channel selector for top-level posts ──
+        var topicChipsRow: LinearLayout? = null
+        var syncTopicSelection: (Boolean) -> Unit = {}
+        if (model.replyTo == null) {
+            val topicCard = card()
+            topicCard.addView(ctx.label(ctx.getString(R.string.plaza_topic_section), 15f, 500))
+            topicCard.addView(
+                ctx.label(ctx.getString(R.string.plaza_topic_hint), 12f, 400, ctx.color(R.color.v3_text_3)),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) },
+            )
+            val topicScroll = HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+            }
+            val chips = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topicChipsRow = chips
+            topicScroll.addView(chips)
+            topicCard.addView(topicScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+            column.addView(topicCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
+
+            fun renderTopicPicker(enabled: Boolean) {
+                val container = topicChipsRow ?: return
+                container.removeAllViews()
+                val current = model.topic
+                val isCustom = current.isNotEmpty() && current !in PlazaTopics.presets
+                val items = buildList {
+                    PlazaTopics.presets.forEach { preset ->
+                        add(preset to PlazaTopics.pillText(ctx, preset))
+                    }
+                    if (isCustom) {
+                        add(current to PlazaTopics.pillText(ctx, current))
+                    }
+                    add(CUSTOM_TOPIC_SENTINEL to ctx.getString(R.string.plaza_topic_custom))
+                }
+                items.forEachIndexed { idx, (key, text) ->
+                    val selected = key != CUSTOM_TOPIC_SENTINEL && current == key
+                    val chip = ctx.label(
+                        text,
+                        13f,
+                        if (selected) 700 else 500,
+                        if (selected) palette.textAccent else ctx.color(R.color.v3_text_2),
+                    ).apply {
+                        typeface = ctx.v3Font(if (selected) 600 else 500)
+                        gravity = Gravity.CENTER
+                        minHeight = ctx.dp(36)
+                        setPadding(ctx.dp(12), ctx.dp(7), ctx.dp(12), ctx.dp(7))
+                        background = if (selected) {
+                            shape(ctx.dpF(99f), palette.alpha20, palette.alpha30, ctx.hairlinePx())
+                        } else {
+                            shape(ctx.dpF(99f), palette.alpha08, palette.alpha15, ctx.hairlinePx())
+                        }
+                        isEnabled = enabled
+                        isClickable = true
+                        isFocusable = true
+                        pressScale()
+                        setOnClickListener {
+                            if (!enabled) return@setOnClickListener
+                            if (key == CUSTOM_TOPIC_SENTINEL) {
+                                promptCustomTopic { chosen ->
+                                    model.topic = chosen
+                                    renderTopicPicker(true)
+                                }
+                            } else {
+                                model.topic = if (model.topic == key) "" else key
+                                renderTopicPicker(true)
+                            }
+                        }
+                    }
+                    container.addView(
+                        chip,
+                        LinearLayout.LayoutParams(-2, -2).apply {
+                            if (idx > 0) marginStart = ctx.dp(8)
+                        },
+                    )
+                }
+            }
+            syncTopicSelection = ::renderTopicPicker
+            renderTopicPicker(true)
+        }
+
         // ── Field-adjacent error, announced politely ──
         val error =
             ctx.label("", 13f, 500, ctx.color(R.color.v3_danger)).apply {
@@ -337,6 +424,7 @@ class PlazaComposeFragment : Fragment(R.layout.fragment_plaza_shell) {
                 title.isEnabled = !state.sending
                 referenceRow.isEnabled = !state.sending
                 reference.isEnabled = !state.sending
+                syncTopicSelection(!state.sending)
                 reference.isVisible = state.objectId != null
                 referenceHint.isVisible = state.objectId == null
                 reference.text =
@@ -529,9 +617,31 @@ class PlazaComposeFragment : Fragment(R.layout.fragment_plaza_shell) {
             .show()
     }
 
+    private fun promptCustomTopic(onChosen: (String) -> Unit) {
+        val builder = WitDialog.EditTextDialogBuilder(requireContext())
+        builder
+            .setTitle(getString(R.string.plaza_topic_custom))
+            .setPlaceholder(getString(R.string.plaza_topic_custom_hint))
+            .setInputType(InputType.TYPE_CLASS_TEXT)
+            .addAction(getString(R.string.cancel)) { d, _ -> d.dismiss() }
+            .addAction(getString(R.string.add)) { d, _ ->
+                val raw = PlazaTopics.normalize(builder.editText.text?.toString())
+                if (raw.isNotEmpty()) {
+                    onChosen(raw)
+                    d.dismiss()
+                } else {
+                    builder.editText.error = getString(R.string.plaza_topic_custom_hint)
+                }
+            }
+            .show()
+        builder.editText.filters = arrayOf(InputFilter.LengthFilter(24))
+    }
+
     companion object {
         const val ARG_PREFILL_ILLUST_ID = "plaza_compose_prefill_illust_id"
         const val ARG_OBJECT_TYPE = "plaza_object_type"
         const val ARG_REPLY_TO = "plaza_reply_to"
+        const val ARG_TOPIC = "plaza_topic"
+        private const val CUSTOM_TOPIC_SENTINEL = "__custom__"
     }
 }

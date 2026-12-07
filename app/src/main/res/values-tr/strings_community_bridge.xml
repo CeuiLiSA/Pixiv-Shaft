@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">İçeren Listeler</string>
+    <string name="artwork_community_artlists_count">%1$d liste</string>
+    <string name="artwork_community_artlists_add">Listeye ekle</string>
+    <string name="artwork_community_plaza_title">Meydan Tartışmaları</string>
+    <string name="artwork_community_plaza_discuss">Tartış</string>
+    <string name="artwork_community_plaza_more">Tümü</string>
+    <string name="artwork_community_plaza_empty_cta">Henüz tartışma yok · Meydanda paylaş</string>
+
+    <string name="artlist_recommended">Önerilen</string>
+    <string name="artlist_related_title">Benzer Listeler</string>
+    <string name="artlist_overlap_badge">%1$d ortak eser</string>
+
+    <string name="plaza_topic_all">Tüm Konular</string>
+    <string name="plaza_topic_art_share">Sanat Seçkisi</string>
+    <string name="plaza_topic_acgn">Anime &amp; Oyun</string>
+    <string name="plaza_topic_creation">Çizim &amp; Sanat</string>
+    <string name="plaza_topic_novel_chat">Hikaye</string>
+    <string name="plaza_topic_shaft_tips">İpuçları</string>
+    <string name="plaza_topic_section">Konu</string>
+    <string name="plaza_topic_hint">Bir kanal seçin veya özel bir konu yazın</string>
+    <string name="plaza_topic_custom">+ Özel konu</string>
+    <string name="plaza_topic_custom_hint">Konu girin (en fazla 24 karakter)</string>
+    <string name="plaza_object_filter_title">Eser Tartışmaları</string>
+</resources>

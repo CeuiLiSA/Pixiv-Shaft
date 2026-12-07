@@ -15,6 +15,8 @@ import ceui.pixiv.plaza.PlazaFailure
 import ceui.pixiv.plaza.PlazaMessage
 import ceui.pixiv.plaza.PlazaPage
 import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.plaza.PlazaTopic
+import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.session.SessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +56,9 @@ internal class PlazaFeedSource(
         PlazaRepository::firstPageCache,
     private val cacheWriteScope: CoroutineScope = feedCacheWriteScope,
     private val onFirstPage: (revision: Long) -> Unit = {},
+    private val topic: () -> String? = { null },
+    private val objectId: () -> Long? = { null },
+    private val objectType: () -> String? = { null },
 ) : FeedSource<Long> {
 
     private fun requireAccount(expected: Long) {
@@ -63,6 +68,7 @@ internal class PlazaFeedSource(
 
     /** Disk snapshot of this scope's first page; malformed or foreign snapshots are a miss. */
     override suspend fun loadFromCache(): FeedPage<Long>? {
+        if (!topic().isNullOrBlank() || objectId() != null) return null
         val account = currentUid()
         if (account <= 0) return null
         val store = firstPageCache(mine(), account) ?: return null
@@ -81,22 +87,35 @@ internal class PlazaFeedSource(
         val account = currentUid()
         requireAccount(account)
         val own = mine()
+        val activeTopic = topic()?.takeIf { it.isNotBlank() }
+        val activeObjectId = objectId()
+        val activeObjectType = if (activeObjectId != null) objectType() ?: "illust" else null
         var page: PlazaPage
         while (true) {
             val revision = PlazaRepository.revision.value
-            page = api.feed(before = cursor, author = if (own) account else null)
+            page = api.feed(
+                before = cursor,
+                author = if (own) account else null,
+                topic = activeTopic,
+                objectId = activeObjectId,
+                objectType = activeObjectType,
+            )
             requireAccount(account)
+            if (mine() != own || topic()?.takeIf { it.isNotBlank() } != activeTopic || objectId() != activeObjectId) {
+                throw CancellationException("Plaza filter changed")
+            }
             // A mutation landed while this page was in flight; its posts are already stale.
             if (revision == PlazaRepository.revision.value) break
         }
         page.items.forEach { PlazaRepository.cache(it, account) }
         if (cursor == null) {
             onFirstPage(PlazaRepository.revision.value)
-            // Only successful network first pages are persisted (an empty one clears the old
-            // snapshot); appended pages never replace the slot.
-            firstPageCache(own, account)?.let { store ->
-                cacheWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    PlazaRepository.persistFirstPage(store, page)
+            // Only unfiltered all/mine first pages belong in the slot snapshot.
+            if (activeTopic == null && activeObjectId == null) {
+                firstPageCache(own, account)?.let { store ->
+                    cacheWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        PlazaRepository.persistFirstPage(store, page)
+                    }
                 }
             }
         }
@@ -126,13 +145,89 @@ constructor(
     }
 
     val source: PlazaFeedSource =
-        PlazaFeedSource(api, currentUid, { mine }, firstPageCache, cacheWriteScope, ::onFirstPage)
+        PlazaFeedSource(
+            api,
+            currentUid,
+            { mine },
+            firstPageCache,
+            cacheWriteScope,
+            ::onFirstPage,
+            topic = { topic },
+            objectId = { filterObjectId },
+            objectType = { filterObjectType },
+        )
 
     var mine: Boolean
         get() = saved["mine"] ?: false
         private set(value) {
             saved["mine"] = value
         }
+
+    var topic: String?
+        get() = saved["topic"]
+        private set(value) {
+            saved["topic"] = value
+        }
+
+    var filterObjectId: Long?
+        get() = saved.get<Long>("filterObjectId")?.takeIf { it > 0L }
+        private set(value) {
+            saved["filterObjectId"] = value ?: 0L
+        }
+
+    var filterObjectType: String?
+        get() = saved["filterObjectType"]
+        private set(value) {
+            saved["filterObjectType"] = value
+        }
+
+    private val mutableTopics =
+        MutableStateFlow(PlazaTopics.presets.map { PlazaTopic(id = it, builtin = true, postCount = 0) })
+    val topics = mutableTopics.asStateFlow()
+
+    fun initFilters(initialTopic: String?, initialObjectId: Long?, initialObjectType: String?) {
+        if (saved.get<Boolean>("filtersInitialized") == true) return
+        saved["filtersInitialized"] = true
+        val normalized = PlazaTopics.normalize(initialTopic).ifEmpty { null }
+        if (normalized != null) topic = normalized
+        if (initialObjectId != null && initialObjectId > 0L) {
+            filterObjectId = initialObjectId
+            filterObjectType = initialObjectType?.takeIf { it in listOf("illust", "manga", "novel", "user") } ?: "illust"
+        }
+    }
+
+    fun loadTopics() {
+        if (currentUid() <= 0L) return
+        viewModelScope.launch {
+            try {
+                val items = api.topics().items
+                if (items.isNotEmpty()) mutableTopics.value = items
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep preset topic fallback cleanly when offline/unavailable.
+            }
+        }
+    }
+
+    /** @return true when the topic filter changed and the feed should restart. */
+    fun selectTopic(value: String?): Boolean {
+        val next = PlazaTopics.normalize(value).ifEmpty { null }
+        if (topic == next) return false
+        topic = next
+        observedRevision = -1
+        loadedAt = 0
+        return true
+    }
+
+    fun clearObjectFilter(): Boolean {
+        if (filterObjectId == null) return false
+        filterObjectId = null
+        filterObjectType = null
+        observedRevision = -1
+        loadedAt = 0
+        return true
+    }
 
     /** Account the list currently belongs to; 0 until the first resume. */
     var account: Long = 0L

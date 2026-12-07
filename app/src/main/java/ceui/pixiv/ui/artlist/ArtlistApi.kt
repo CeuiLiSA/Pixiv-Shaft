@@ -18,9 +18,12 @@ data class Artlist(
     val saved: Boolean,
     val cover: Illust?,
     val containsWork: Boolean = false,
+    val overlapCount: Int = 0,
 )
 
 @Keep data class ArtlistPage(val items: List<Artlist>, val nextBefore: Long?)
+@Keep data class ArtlistByWorkPage(val totalCount: Int, val items: List<Artlist>)
+@Keep data class ArtlistRelatedPage(val items: List<Artlist>)
 @Keep data class ArtlistCreate(val name: String, val description: String, val ownerName: String, val requestId: String)
 @Keep data class ArtlistEdit(val name: String? = null, val description: String? = null, val coverId: Long? = null)
 @Keep data class ArtlistAdd(val illust: Illust)
@@ -30,6 +33,14 @@ interface ArtlistApi {
     @GET("v1/artlists")
     suspend fun lists(@Query("scope") scope: String, @Query("before") before: Long?,
         @Query("r18") r18: Int, @Query("contains") contains: Long?): Response<ArtlistPage>
+
+    @GET("v1/artlists/by-work/{workId}")
+    suspend fun byWork(@Path("workId") workId: Long, @Query("limit") limit: Int = 6,
+        @Query("r18") r18: Int): Response<ArtlistByWorkPage>
+
+    @GET("v1/artlists/{id}/related")
+    suspend fun related(@Path("id") id: Long, @Query("limit") limit: Int = 6,
+        @Query("r18") r18: Int): Response<ArtlistRelatedPage>
 
     @GET("v1/artlists/{id}")
     suspend fun detail(@Path("id") id: Long, @Query("r18") r18: Int): Response<Artlist>
