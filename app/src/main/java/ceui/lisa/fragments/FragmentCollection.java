@@ -128,6 +128,9 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
         baseBind.toolbar.setOnMenuItemClickListener(new Toolbar.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
+                if (type == 3 && ceui.pixiv.ui.watchlist.WatchlistCollectionUi.onMenuItemClick(FragmentCollection.this, baseBind.toolbar, item)) {
+                    return true;
+                }
                 String restrict = baseBind.viewPager.getCurrentItem() == 0
                         ? Params.TYPE_PUBLIC
                         : Params.TYPE_PRIVATE;
@@ -201,8 +204,10 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
 
             @Override
             public void onPageSelected(int i) {
-                baseBind.toolbar.getMenu().clear();
-                inflateToolbarMenu();
+                if (type != 3) {
+                    baseBind.toolbar.getMenu().clear();
+                    inflateToolbarMenu();
+                }
             }
 
             @Override
@@ -226,6 +231,8 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
                     .add(Menu.NONE, R.id.action_more, 200, R.string.more_actions)
                     .setIcon(R.drawable.ic_more_vert_black_24dp)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        } else if (type == 3) {
+            ceui.pixiv.ui.watchlist.WatchlistCollectionUi.setupToolbar(this, baseBind.toolbar);
         }
         MenuItem moreItem = baseBind.toolbar.getMenu().findItem(R.id.action_more);
         if (moreItem != null && moreItem.getIcon() != null) {

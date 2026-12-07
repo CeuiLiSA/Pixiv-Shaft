@@ -3294,6 +3294,12 @@
     </plurals>
     <string name="watchlist_empty">フォロー中のシリーズはまだありません</string>
     <string name="series_updated_at">%s 更新</string>
+    <string name="watchlist_search_hint">シリーズ名または作者を検索</string>
+    <string name="watchlist_filter_invalid_only">無効のみ表示</string>
+    <string name="watchlist_filter_empty">条件に一致するシリーズはありません</string>
+    <string name="watchlist_unfollow_confirm_message">「%s」のフォローを解除しますか？</string>
+    <string name="watchlist_filter_invalid_on_toast">フィルター有効：無効のみ表示</string>
+    <string name="watchlist_filter_invalid_off_toast">すべてのシリーズを表示中</string>
     <string name="series_total_bookmarks">累計ブックマーク %s</string>
 
     <!-- ============ 收藏库 / Bookmark library ============ -->

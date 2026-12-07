@@ -3595,6 +3595,12 @@
     <string name="watchlist_empty">还没有追更的系列</string>
     <string name="series_updated_at">更新于 %s</string>
     <string name="series_total_bookmarks">累计收藏 %s</string>
+    <string name="watchlist_search_hint">搜索系列标题或作者</string>
+    <string name="watchlist_filter_invalid_only">仅看已失效</string>
+    <string name="watchlist_filter_empty">没有符合条件的追更系列</string>
+    <string name="watchlist_unfollow_confirm_message">确定取消追更「%s」？</string>
+    <string name="watchlist_filter_invalid_on_toast">已开启：仅看已失效</string>
+    <string name="watchlist_filter_invalid_off_toast">已显示全部追更</string>
 
     <!-- ============ 收藏库（本地收藏镜像的浏览/筛选页） ============ -->
     <string name="settings_bookmark_mirror">收藏库本地镜像</string>

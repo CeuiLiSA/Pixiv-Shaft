@@ -3320,6 +3320,12 @@
     <string name="snapshot_promote_failed">Conversion failed: %1$s</string>
     <string name="watchlist_empty">No series in your watchlist yet</string>
     <string name="series_updated_at">Updated %s</string>
+    <string name="watchlist_search_hint">Search series title or author</string>
+    <string name="watchlist_filter_invalid_only">Unavailable only</string>
+    <string name="watchlist_filter_empty">No matching series in your watchlist</string>
+    <string name="watchlist_unfollow_confirm_message">Remove "%s" from your watchlist?</string>
+    <string name="watchlist_filter_invalid_on_toast">Filter on: unavailable only</string>
+    <string name="watchlist_filter_invalid_off_toast">Showing all watchlist series</string>
     <string name="series_total_bookmarks">%s bookmarks in total</string>
 
     <!-- ============ Bookmark library (local mirror browser) ============ -->
