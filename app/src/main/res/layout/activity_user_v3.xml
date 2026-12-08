@@ -305,163 +305,171 @@
                                 android:visibility="gone" />
                         </LinearLayout>
 
-                        <!-- 内联统计条:关注 · 好P友 · 收藏,每段可点。
+                        <!-- 内联统计条:关注 · 好P友 · 社区关注 · 社区粉丝,单行并排且每段可点。
                              数字(18sp Montserrat)和标签(12sp CJK)字体盒高度差异大,
                              center_vertical 会让基线错位看起来没对齐,必须走基线对齐:
-                             容器靠 baselineAlignedChildIndex 把数字的基线暴露出去。 -->
-                        <LinearLayout
-                            android:id="@+id/stats_strip"
-                            android:layout_width="wrap_content"
+                             容器靠 baselineAlignedChildIndex 把数字的基线暴露出去。
+                             外层套无滚动条 HorizontalScrollView:常规屏一屏完整铺开,窄屏/大字号下可横滑不截断。 -->
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="16dp"
-                            android:orientation="horizontal">
+                            android:overScrollMode="never"
+                            android:scrollbars="none">
 
                             <LinearLayout
-                                android:id="@+id/stat_following"
+                                android:id="@+id/stats_strip"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:baselineAlignedChildIndex="0"
-                                android:orientation="horizontal"
-                                android:paddingVertical="2dp">
+                                android:orientation="horizontal">
 
-                                <TextView
-                                    android:id="@+id/stat_following_num"
-                                    style="@style/textMontserratBold"
+                                <LinearLayout
+                                    android:id="@+id/stat_following"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:textColor="@color/v3_stat_following_num"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="111" />
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp">
+
+                                    <TextView
+                                        android:id="@+id/stat_following_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_stat_following_num"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="111" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/v3_label_following"
+                                        android:textColor="@color/v3_text_3"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="5dp"
-                                    android:text="@string/v3_label_following"
+                                    android:layout_marginHorizontal="10dp"
+                                    android:alpha="0.5"
+                                    android:text="·"
                                     android:textColor="@color/v3_text_3"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
+                                    android:textSize="16sp" />
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="12dp"
-                                android:alpha="0.5"
-                                android:text="·"
-                                android:textColor="@color/v3_text_3"
-                                android:textSize="16sp" />
-
-                            <LinearLayout
-                                android:id="@+id/stat_mypixiv"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:baselineAlignedChildIndex="0"
-                                android:orientation="horizontal"
-                                android:paddingVertical="2dp">
-
-                                <TextView
-                                    android:id="@+id/stat_mypixiv_num"
-                                    style="@style/textMontserratBold"
+                                <LinearLayout
+                                    android:id="@+id/stat_mypixiv"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:textColor="@color/v3_stat_mypixiv_num"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="0" />
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp">
+
+                                    <TextView
+                                        android:id="@+id/stat_mypixiv_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_stat_mypixiv_num"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="0" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/v3_label_mypixiv"
+                                        android:textColor="@color/v3_text_3"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
 
                                 <TextView
+                                    android:id="@+id/stat_community_following_divider"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="5dp"
-                                    android:text="@string/v3_label_mypixiv"
+                                    android:layout_marginHorizontal="10dp"
+                                    android:alpha="0.5"
+                                    android:text="·"
                                     android:textColor="@color/v3_text_3"
-                                    android:textSize="12sp" />
+                                    android:textSize="16sp"
+                                    android:visibility="gone" />
+
+                                <LinearLayout
+                                    android:id="@+id/stat_community_following"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/stat_community_following_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_text_1"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="8" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/user_community_following_label"
+                                        android:textColor="@color/v3_text_2"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/stat_community_divider"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginHorizontal="10dp"
+                                    android:alpha="0.5"
+                                    android:text="·"
+                                    android:textColor="@color/v3_text_3"
+                                    android:textSize="16sp"
+                                    android:visibility="gone" />
+
+                                <LinearLayout
+                                    android:id="@+id/stat_community_followers"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/stat_community_followers_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_text_1"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="12" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/user_community_followers_label"
+                                        android:textColor="@color/v3_text_2"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
                             </LinearLayout>
-
-                        </LinearLayout>
-
-                        <!-- 社区关注 / 社区粉丝独立统计行:与 Pixiv 关注清晰区分,且 320dp + 大字号下不横向挤裁 -->
-                        <LinearLayout
-                            android:id="@+id/stats_community_strip"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="horizontal"
-                            android:visibility="gone">
-
-                            <LinearLayout
-                                android:id="@+id/stat_community_following"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:baselineAlignedChildIndex="0"
-                                android:orientation="horizontal"
-                                android:paddingVertical="4dp"
-                                android:visibility="gone">
-
-                                <TextView
-                                    android:id="@+id/stat_community_following_num"
-                                    style="@style/textMontserratBold"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:textColor="@color/v3_text_1"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="8" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="5dp"
-                                    android:text="@string/user_community_following_label"
-                                    android:textColor="@color/v3_text_2"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/stat_community_divider"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="12dp"
-                                android:alpha="0.5"
-                                android:text="·"
-                                android:textColor="@color/v3_text_3"
-                                android:textSize="16sp"
-                                android:visibility="gone" />
-
-                            <LinearLayout
-                                android:id="@+id/stat_community_followers"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:baselineAlignedChildIndex="0"
-                                android:orientation="horizontal"
-                                android:paddingVertical="4dp"
-                                android:visibility="gone">
-
-                                <TextView
-                                    android:id="@+id/stat_community_followers_num"
-                                    style="@style/textMontserratBold"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:textColor="@color/v3_text_1"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="12" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="5dp"
-                                    android:text="@string/user_community_followers_label"
-                                    android:textColor="@color/v3_text_2"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
-
-                        </LinearLayout>
+                        </HorizontalScrollView>
                     </LinearLayout>
 
                 </LinearLayout>

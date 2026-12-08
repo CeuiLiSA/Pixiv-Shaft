@@ -711,7 +711,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         val isSelf = userId == SessionManager.loggedInUid
         val fmt = NumberFormat.getInstance()
         if (isSelf) {
-            baseBind.statsCommunityStrip.isVisible = true
+            baseBind.statCommunityFollowingDivider.isVisible = true
             baseBind.statCommunityFollowing.isVisible = true
             baseBind.statCommunityDivider.isVisible = true
             baseBind.statCommunityFollowers.isVisible = true
@@ -731,9 +731,9 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             }
         } else {
             val showStats = summary.followerCount > 0 || summary.artlistCount > 0 || summary.plazaPostCount > 0
-            baseBind.statsCommunityStrip.isVisible = showStats
+            baseBind.statCommunityFollowingDivider.isVisible = false
             baseBind.statCommunityFollowing.isVisible = false
-            baseBind.statCommunityDivider.isVisible = false
+            baseBind.statCommunityDivider.isVisible = showStats
             baseBind.statCommunityFollowers.isVisible = showStats
             if (showStats) {
                 baseBind.statCommunityFollowersNum.text = fmt.format(summary.followerCount)
