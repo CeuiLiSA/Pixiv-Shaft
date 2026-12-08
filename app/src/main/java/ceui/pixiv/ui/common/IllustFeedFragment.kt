@@ -193,6 +193,15 @@ abstract class IllustFeedFragment(
         )
     }
 
+    private val downloadedMarkerStore: DownloadedMarkerStore? by lazy(LazyThreadSafetyMode.NONE) {
+        requireContext().downloadedMarkerStoreOrNull()
+    }
+
+    /** 判断本页某条插画的本地下载角标状态（纯内存 O(1)，零 IO）。 */
+    internal fun downloadBadgeStateOf(item: IllustFeedItem): DownloadBadgeState {
+        return downloadedMarkerStore?.stateOf(item.illust) ?: DownloadBadgeState.NONE
+    }
+
     /**
      * 【调试】失效作品模拟在本页是否生效。默认关；只有两个收藏页（[ceui.pixiv.ui.collection.LikeIllustFeedFragment]
      * 与 [ceui.pixiv.ui.library.BookmarkLibraryFragment]）覆写成
@@ -232,6 +241,7 @@ abstract class IllustFeedFragment(
         observeMuteRevision()
         observeSnapshotRevision()
         observeFollowedAuthorMarkerRevision()
+        observeDownloadMarkerRevision()
         feedBinding.feedListView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -401,6 +411,7 @@ abstract class IllustFeedFragment(
 
     /** 本页上一次响应的 [FollowedAuthorMarkerStore.revision]。 */
     private var lastFollowMarkerRevision = -1L
+    private var lastDownloadMarkerRevision = -1L
 
     /**
      * 开关某条作品的屏蔽：写 [IllustMuteStore]（内存当帧生效、Room 的 `tag_mute_table` 异步落地，
@@ -502,6 +513,25 @@ abstract class IllustFeedFragment(
                     if (shouldShowFollowedAuthorMarker) {
                         rebindAllIllustCards(PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED)
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * 订阅本地已下载角标中枢的版本号：后台索引预热完成或下载表变更时，
+     * 仅对插画卡做局部 payload 重绑，不重发 Glide 图片请求。
+     */
+    private fun observeDownloadMarkerRevision() {
+        val store = downloadedMarkerStore ?: return
+        store.ensureStarted()
+        lastDownloadMarkerRevision = store.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.revision.collect { revision ->
+                    if (revision == lastDownloadMarkerRevision) return@collect
+                    lastDownloadMarkerRevision = revision
+                    rebindAllIllustCards(PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED)
                 }
             }
         }

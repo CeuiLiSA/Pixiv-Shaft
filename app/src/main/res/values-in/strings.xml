@@ -3827,6 +3827,12 @@
     <string name="show_followed_author_badge_setting">Tandai karya seniman yang diikuti</string>
     <string name="show_followed_author_badge_desc">Tampilkan lencana “Diikuti” dan bingkai sorotan pada karya seniman yang Anda ikuti</string>
     <string name="illust_badge_followed">Diikuti</string>
+    <string name="illust_badge_downloaded">Terunduh</string>
+    <string name="illust_badge_partially_downloaded">Sebagian</string>
+    <string name="bookmark_chip_download_any">Status unduhan</string>
+    <string name="bookmark_filter_section_download">Status unduhan</string>
+    <string name="bookmark_download_filter_downloaded">Terunduh</string>
+    <string name="bookmark_download_filter_not_downloaded">Belum diunduh</string>
 
     <string name="following_shelf_all">Semua</string>
     <string name="following_shelf_public">Publik</string>

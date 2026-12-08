@@ -3962,6 +3962,12 @@
     <string name="show_followed_author_badge_setting">Mark works by followed artists</string>
     <string name="show_followed_author_badge_desc">Show a “Following” badge and highlight border on works by artists you follow</string>
     <string name="illust_badge_followed">Following</string>
+    <string name="illust_badge_downloaded">Downloaded</string>
+    <string name="illust_badge_partially_downloaded">Partial</string>
+    <string name="bookmark_chip_download_any">Download</string>
+    <string name="bookmark_filter_section_download">Download status</string>
+    <string name="bookmark_download_filter_downloaded">Downloaded</string>
+    <string name="bookmark_download_filter_not_downloaded">Not downloaded</string>
 
     <string name="following_shelf_all">All</string>
     <string name="following_shelf_public">Public</string>

@@ -3974,6 +3974,12 @@
     <string name="show_followed_author_badge_setting">Отмечать работы отслеживаемых авторов</string>
     <string name="show_followed_author_badge_desc">Показывать значок «Подписка» и яркую рамку на работах авторов, на которых вы подписаны</string>
     <string name="illust_badge_followed">Подписка</string>
+    <string name="illust_badge_downloaded">Скачано</string>
+    <string name="illust_badge_partially_downloaded">Частично</string>
+    <string name="bookmark_chip_download_any">Загрузка</string>
+    <string name="bookmark_filter_section_download">Статус загрузки</string>
+    <string name="bookmark_download_filter_downloaded">Скачано</string>
+    <string name="bookmark_download_filter_not_downloaded">Не скачано</string>
 
     <string name="following_shelf_all">Все</string>
     <string name="following_shelf_public">Публичные</string>

@@ -204,4 +204,25 @@ class BookmarkMirrorQueryTest {
         assertTrue(ids, ids.contains("ORDER BY bookmarkSeq ASC"))
         assertFalse(ids, ids.contains("LIMIT"))
     }
+
+    @Test
+    fun `下载状态筛选映射到 illust_download_table 联查且占位符与参数数量匹配`() {
+        val any = BookmarkMirrorQuery.rows(BookmarkFilter(shelfKey = shelf, download = DownloadFilter.ANY), 30, 0)
+        assertFalse(any.sql, any.sql.contains("illust_download_table"))
+        assertEquals(0, BookmarkFilter(shelfKey = shelf, download = DownloadFilter.ANY).activeConditionCount)
+
+        val downloadedFilter = BookmarkFilter(shelfKey = shelf, download = DownloadFilter.DOWNLOADED)
+        assertEquals(1, downloadedFilter.activeConditionCount)
+        val downloaded = BookmarkMirrorQuery.rows(downloadedFilter, 30, 0)
+        assertTrue(downloaded.sql, downloaded.sql.contains("illust_download_table"))
+        assertTrue(downloaded.sql, downloaded.sql.contains("pageCount <= 1"))
+        assertEquals(downloaded.sql.count { it == '?' }, downloaded.captureArgs().size)
+
+        val notDownloadedFilter = BookmarkFilter(shelfKey = shelf, download = DownloadFilter.NOT_DOWNLOADED)
+        assertEquals(1, notDownloadedFilter.activeConditionCount)
+        val notDownloaded = BookmarkMirrorQuery.rows(notDownloadedFilter, 30, 0)
+        assertTrue(notDownloaded.sql, notDownloaded.sql.contains("NOT EXISTS"))
+        assertTrue(notDownloaded.sql, notDownloaded.sql.contains("illust_download_table"))
+        assertEquals(notDownloaded.sql.count { it == '?' }, notDownloaded.captureArgs().size)
+    }
 }

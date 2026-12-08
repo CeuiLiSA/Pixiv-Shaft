@@ -21,6 +21,7 @@ import ceui.pixiv.db.mirror.BookmarkFilter
 import ceui.pixiv.db.mirror.BookmarkMirrorMapper
 import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.DownloadFilter
 import ceui.pixiv.db.mirror.FollowingArtistAttribute
 import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
 import ceui.pixiv.db.mirror.PageFilter
@@ -461,6 +462,19 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         ) { filter, value -> filter.copy(ai = value) }
 
         buildValidityRow(section, profile, showTitle = true)
+
+        if (profile.isIllust) {
+            singleChoice(
+                section,
+                title = getString(R.string.bookmark_filter_section_download),
+                options = listOf(
+                    DownloadFilter.ANY to getString(R.string.bookmark_filter_any),
+                    DownloadFilter.DOWNLOADED to getString(R.string.bookmark_download_filter_downloaded),
+                    DownloadFilter.NOT_DOWNLOADED to getString(R.string.bookmark_download_filter_not_downloaded),
+                ),
+                selected = { it.download },
+            ) { filter, value -> filter.copy(download = value) }
+        }
     }
 
     private fun buildValidityRow(section: LinearLayout, profile: LibraryProfile, showTitle: Boolean) {

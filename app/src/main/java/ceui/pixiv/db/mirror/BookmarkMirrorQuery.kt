@@ -2,6 +2,7 @@ package ceui.pixiv.db.mirror
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
+import ceui.lisa.utils.Params
 import java.util.Locale
 
 /** 关注库检索范围（#1418）：综合 / 仅作品标签 / 画师名与个人简介。 */
@@ -60,6 +61,7 @@ data class BookmarkFilter(
     val age: AgeFilter = AgeFilter.ANY,
     val pages: PageFilter = PageFilter.ANY,
     val validity: ValidityFilter = ANY_VALIDITY,
+    val download: DownloadFilter = DownloadFilter.ANY,
 
     val minBookmarks: Int? = null,
     val maxBookmarks: Int? = null,
@@ -107,6 +109,7 @@ data class BookmarkFilter(
             age != AgeFilter.ANY,
             pages != PageFilter.ANY,
             validity != ANY_VALIDITY,
+            download != DownloadFilter.ANY,
             minBookmarks != null || maxBookmarks != null,
             minTextLength != null || maxTextLength != null,
             createdFromMs != null || createdToMs != null,
@@ -125,6 +128,8 @@ enum class AgeFilter { ANY, ALL_AGES, R18, R18G }
 enum class PageFilter { ANY, SINGLE_PAGE, MULTI_PAGE }
 
 enum class ValidityFilter { ANY, VALID_ONLY, INVALID_ONLY }
+
+enum class DownloadFilter { ANY, DOWNLOADED, NOT_DOWNLOADED }
 
 /**
  * 排序方式。[orderBy] 里的列名是**白名单常量**，永远不拼用户输入 —— 用户给的值一律走
@@ -353,6 +358,8 @@ object BookmarkMirrorQuery {
             ValidityFilter.INVALID_ONLY -> clauses += "isVisible = 0"
         }
 
+        appendDownloadFilter(filter.download, clauses, args)
+
         appendRange(clauses, args, "totalBookmarks", filter.minBookmarks, filter.maxBookmarks)
         appendRange(clauses, args, "textLength", filter.minTextLength, filter.maxTextLength)
         if (filter.createdFromMs != null || filter.createdToMs != null) {
@@ -364,6 +371,55 @@ object BookmarkMirrorQuery {
         if (filter.sort.requiresKnownRatio) clauses += "aspectRatio > 0"
 
         return clauses.joinToString(" AND ")
+    }
+
+    private fun appendDownloadFilter(
+        download: DownloadFilter,
+        clauses: MutableList<String>,
+        args: MutableList<Any?>,
+    ) {
+        when (download) {
+            DownloadFilter.ANY -> Unit
+            DownloadFilter.DOWNLOADED -> {
+                // 单页/动图有任意下载记录即算已下载；多 P 作品需全部页数（0..pageCount-1）都已下载，
+                // 或仅有尚未回填页码的旧版存量行（page < 0）。子查询按 illustId 走 (illustId, page) 索引。
+                clauses += """
+                    (
+                      CASE
+                        WHEN pageCount <= 1 THEN EXISTS (
+                          SELECT 1 FROM illust_download_table d
+                          WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0
+                        )
+                        ELSE (
+                          (SELECT COUNT(DISTINCT CASE WHEN d.page >= 0 AND d.page < $ROWS.pageCount THEN d.page END)
+                           FROM illust_download_table d
+                           WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0) >= $ROWS.pageCount
+                          OR (
+                            EXISTS (
+                              SELECT 1 FROM illust_download_table d
+                              WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0 AND d.page < 0
+                            )
+                            AND NOT EXISTS (
+                              SELECT 1 FROM illust_download_table d
+                              WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0 AND d.page >= 0
+                            )
+                          )
+                        )
+                      END
+                    )
+                """.trimIndent()
+                repeat(4) { args += Params.NOVEL_KEY }
+            }
+            DownloadFilter.NOT_DOWNLOADED -> {
+                clauses += """
+                    NOT EXISTS (
+                      SELECT 1 FROM illust_download_table d
+                      WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0
+                    )
+                """.trimIndent()
+                args += Params.NOVEL_KEY
+            }
+        }
     }
 
     /**

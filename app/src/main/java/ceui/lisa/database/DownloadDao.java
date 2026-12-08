@@ -318,6 +318,18 @@ public abstract class DownloadDao {
     public abstract List<DownloadedPage> getDownloadedPages(long illustId);
 
     /**
+     * 按作品汇总本地已下载页数（走 {@code (illustId, page)} 复合索引，不碰 {@code illustGson}）。
+     * 用于卡片「已下载 / 部分下载」角标的内存快照预热。
+     */
+    @Query("SELECT illustId, " +
+            "COUNT(DISTINCT CASE WHEN page >= 0 THEN page END) AS downloadedPages, " +
+            "MAX(CASE WHEN page < 0 THEN 1 ELSE 0 END) AS hasLegacyPage " +
+            "FROM illust_download_table " +
+            "WHERE illustId > 0 AND instr(fileName, :novelKey) = 0 " +
+            "GROUP BY illustId")
+    public abstract List<DownloadedIllustSummary> getDownloadedIllustSummaries(String novelKey);
+
+    /**
      * 同一页的全部候选，新的记录优先。不能 {@code LIMIT 1}：用户换模板、重复下载或导入
      * 旧目录后，同一个 (illustId,page) 可能有多行；任取一行若刚好已删除/失权，会无视
      * 另一条仍可读的记录而再次下载。只投影三列，避免批量下载逐页探测时读取

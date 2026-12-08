@@ -89,6 +89,11 @@ internal val PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED = Any()
 internal val PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED = Any()
 
 /**
+ * 本地「已下载 / 部分下载」索引预热完成或下载记录变更的局部重绑标记：只重绘角标，不碰图和爱心。
+ */
+internal val PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED = Any()
+
+/**
  * Glide 请求去重 key（存在 ImageView 的 tag 上）。带 [blurred]：屏蔽态切换时 URL 和尺寸都没变，
  * 少了这一维就会因为 key 相等而跳过重新加载，图永远不糊/不清。
  */
@@ -213,7 +218,8 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             val known = payloads.all {
                 it === PAYLOAD_ILLUST_LIKE_CHANGED || it === PAYLOAD_ILLUST_SPOILER_CHANGED ||
                     it === PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED ||
-                    it === PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED
+                    it === PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED ||
+                    it === PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED
             }
             if (known) {
                 if (payloads.any { it === PAYLOAD_ILLUST_LIKE_CHANGED }) {
@@ -221,6 +227,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                 }
                 val hasSpoilerPayload = payloads.any { it === PAYLOAD_ILLUST_SPOILER_CHANGED }
                 val hasFollowMarkerPayload = payloads.any { it === PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED }
+                val hasDownloadMarkerPayload = payloads.any { it === PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED }
                 if (hasSpoilerPayload) {
                     val bean = cell.item.illust
                     // 一律用 illust.id（Long）当名单 key：legacy bean.id 是 int，
@@ -251,17 +258,20 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                         followedMarked = isFollowedAuthorMarked(cell.item),
                     )
                 }
-                if (hasFollowMarkerPayload) {
+                if (hasFollowMarkerPayload || hasDownloadMarkerPayload) {
                     val bean = cell.item.illust
                     val spoilered = IllustMuteStore.isMuted(bean.id) ||
                         IllustNovelFilter.shouldBlurAi(bean)
                     val followedMarked = isFollowedAuthorMarked(cell.item)
+                    val downloadState = downloadBadgeStateOf(cell.item)
                     boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
                     val aiWork = IllustNovelFilter.isAiWork(bean)
                     cell.binding.badgeRow.setBadges(
-                        buildBadges(bean, cell.binding.root.resources, aiWork, followedMarked),
+                        buildBadges(bean, cell.binding.root.resources, aiWork, followedMarked, downloadState),
                     )
-                    applyFollowedCardBorder(cell.binding, show = followedMarked && !spoilered)
+                    if (hasFollowMarkerPayload) {
+                        applyFollowedCardBorder(cell.binding, show = followedMarked && !spoilered)
+                    }
                 }
                 true
             } else {
@@ -307,8 +317,9 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
         // 顺序与原布局一致：站长推荐 -> 已关注 -> R-18 -> 页数 -> W -> GIF -> AI -> NEW。
         boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
         val followedMarked = !fakeInvalid && isFollowedAuthorMarked(cell.item)
+        val downloadState = if (fakeInvalid) DownloadBadgeState.NONE else downloadBadgeStateOf(cell.item)
         cell.binding.badgeRow.setBadges(
-            buildBadges(display, cell.binding.root.resources, aiWork, followedMarked),
+            buildBadges(display, cell.binding.root.resources, aiWork, followedMarked, downloadState),
         )
         // 全量绑定可能是复用的卡换了条目：上一条残留的爆发动画/缩放必须清干净
         resetLikeAnim(cell.binding)
@@ -563,14 +574,24 @@ private fun buildBadges(
     res: Resources,
     aiWork: Boolean,
     followedMarked: Boolean = false,
+    downloadState: DownloadBadgeState = DownloadBadgeState.NONE,
 ): List<IllustBadgeRowView.Badge> {
-    val out = ArrayList<IllustBadgeRowView.Badge>(5)
+    val out = ArrayList<IllustBadgeRowView.Badge>(6)
     // 只有 trending repo 注入 trendingScore，其他页 null 走「不显示」（对齐 IAdapter 复用语义）
     formatTrendingScore(bean.trendingScore)?.let {
         out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_trending_score, it), amber = true)
     }
     if (followedMarked) {
         out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_followed), accent = true)
+    }
+    when (downloadState) {
+        DownloadBadgeState.FULL -> {
+            out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_downloaded), accent = true)
+        }
+        DownloadBadgeState.PARTIAL -> {
+            out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_partially_downloaded), accent = true)
+        }
+        DownloadBadgeState.NONE -> Unit
     }
     if (bean.isR18File()) {
         out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_r18))

@@ -49,6 +49,7 @@ import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BooleanQueryError
 import ceui.pixiv.db.mirror.BooleanQueryParser
 import ceui.pixiv.db.mirror.BooleanQueryResult
+import ceui.pixiv.db.mirror.DownloadFilter
 import ceui.pixiv.db.mirror.FollowingSearchScope
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.MirrorPhase
@@ -99,6 +100,7 @@ internal class BookmarkLibraryUi(
     private var filterChip: TextView? = null
     private var invalidChip: TextView? = null
     private var clearChip: TextView? = null
+    private var downloadChip: TextView? = null
     private var syncingChip: TextView? = null
     private var searchScopeGroup: LibraryFilterViews.ChoiceGroup? = null
 
@@ -624,6 +626,16 @@ internal class BookmarkLibraryUi(
             }
             if (viewModel.updateFilter { it.copy(validity = next) }) applyFilterChange()
         }
+        if (contentType == MirrorContentType.ILLUST) {
+            downloadChip = addChip(row, "") {
+                val next = when (viewModel.filter.value.download) {
+                    DownloadFilter.ANY -> DownloadFilter.DOWNLOADED
+                    DownloadFilter.DOWNLOADED -> DownloadFilter.NOT_DOWNLOADED
+                    DownloadFilter.NOT_DOWNLOADED -> DownloadFilter.ANY
+                }
+                if (viewModel.updateFilter { it.copy(download = next) }) applyFilterChange()
+            }
+        }
         clearChip = addChip(row, context.getString(R.string.bookmark_chip_clear)) {
             binding.searchInput.setText("")
             binding.searchSyntaxError.visibility = View.GONE
@@ -659,7 +671,7 @@ internal class BookmarkLibraryUi(
         val complete = isShelfComplete()
         binding.searchInput.isEnabled = complete
         syncingChip?.visibility = if (complete) View.GONE else View.VISIBLE
-        listOfNotNull(sortChip, reverseChip, randomChip, filterChip, invalidChip)
+        listOfNotNull(sortChip, reverseChip, randomChip, filterChip, invalidChip, downloadChip)
             .forEach { it.visibility = if (complete) View.VISIBLE else View.GONE }
         if (!complete) {
             pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
@@ -697,6 +709,14 @@ internal class BookmarkLibraryUi(
         }
         filterChip?.isActivated = conditions > 0
         invalidChip?.isActivated = filter.validity == ValidityFilter.INVALID_ONLY
+        downloadChip?.apply {
+            text = when (filter.download) {
+                DownloadFilter.ANY -> context.getString(R.string.bookmark_chip_download_any)
+                DownloadFilter.DOWNLOADED -> context.getString(R.string.bookmark_download_filter_downloaded)
+                DownloadFilter.NOT_DOWNLOADED -> context.getString(R.string.bookmark_download_filter_not_downloaded)
+            }
+            isActivated = filter.download != DownloadFilter.ANY
+        }
         // 「清空」只在真有东西可清时出现：常驻一个永远灰着的按钮只是噪音
         clearChip?.visibility = if (filter.hasAnyCondition) View.VISIBLE else View.GONE
     }
