@@ -2932,6 +2932,7 @@
     <string name="local_novel_clear_confirm_title">清空書架？</string>
     <string name="local_novel_clear_confirm_msg">只會移除已選的書庫資料夾，本機 txt 檔案不會被刪除。</string>
     <string name="image_host_title">圖片加速代理</string>
+    <string name="image_host_recommendation">使用自備代理或在中國大陸以外時，建議選擇「%1$s」。</string>
     <string name="image_host_pixiv_official">Pixiv 官方 (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">pixiv.cat 反代</string>
     <string name="image_host_pixiv_re">pixiv.re 反代 (中國大陸推薦)</string>

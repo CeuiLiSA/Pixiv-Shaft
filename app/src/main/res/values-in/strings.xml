@@ -2905,6 +2905,7 @@
     <string name="local_novel_clear_confirm_title">Kosongkan rak buku?</string>
     <string name="local_novel_clear_confirm_msg">Hanya folder pustaka yang dipilih yang dihapus; file txt lokal tidak akan dihapus.</string>
     <string name="image_host_title">Proxy akselerasi gambar</string>
+    <string name="image_host_recommendation">Jika Anda memakai proxy sendiri atau berada di luar Tiongkok daratan, sebaiknya pilih %1$s.</string>
     <string name="image_host_pixiv_official">Pixiv resmi (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">Reverse proxy pixiv.cat</string>
     <string name="image_host_pixiv_re">Reverse proxy pixiv.re (disarankan untuk Tiongkok daratan)</string>

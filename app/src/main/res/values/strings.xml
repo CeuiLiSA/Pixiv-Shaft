@@ -3228,6 +3228,7 @@
 
     <!-- 图片加速代理 issue #865 -->
     <string name="image_host_title">图片加速代理</string>
+    <string name="image_host_recommendation">使用自备代理或在中国大陆以外时，建议选择「%1$s」。</string>
     <string name="image_host_pixiv_official">Pixiv 官方 (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">pixiv.cat 反代</string>
     <string name="image_host_pixiv_re">pixiv.re 反代 (中国大陆推荐)</string>

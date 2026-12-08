@@ -2922,6 +2922,7 @@
     <string name="local_novel_clear_confirm_title">Kitaplık rafı temizlensin mi?</string>
     <string name="local_novel_clear_confirm_msg">Yalnızca seçili kitaplık klasörü kaldırılır. Yerel .txt dosyalarınız silinmez.</string>
     <string name="image_host_title">Görsel proxy</string>
+    <string name="image_host_recommendation">Kendi proxy sunucunuzu kullanıyorsanız veya Çin anakarası dışındaysanız %1$s seçeneğini öneririz.</string>
     <string name="image_host_pixiv_official">Pixiv resmi (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">pixiv.cat proxy</string>
     <string name="image_host_pixiv_re">pixiv.re proxy</string>

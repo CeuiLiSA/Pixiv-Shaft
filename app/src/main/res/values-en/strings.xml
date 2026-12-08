@@ -2939,6 +2939,7 @@
     <string name="local_novel_clear_confirm_title">Clear bookshelf?</string>
     <string name="local_novel_clear_confirm_msg">This only removes the selected library folder. Your local .txt files won\'t be deleted.</string>
     <string name="image_host_title">Image proxy</string>
+    <string name="image_host_recommendation">If you use your own proxy or are outside mainland China, we recommend %1$s.</string>
     <string name="image_host_pixiv_official">Pixiv official (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">pixiv.cat proxy</string>
     <string name="image_host_pixiv_re">pixiv.re proxy (mainland China)</string>

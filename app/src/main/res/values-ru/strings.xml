@@ -2934,6 +2934,7 @@
     <string name="local_novel_clear_confirm_title">Очистить книжную полку?</string>
     <string name="local_novel_clear_confirm_msg">Будет удалена только выбранная папка библиотеки. Ваши локальные .txt-файлы не будут удалены.</string>
     <string name="image_host_title">Прокси изображений</string>
+    <string name="image_host_recommendation">Если вы используете свой прокси или находитесь за пределами материкового Китая, рекомендуем выбрать «%1$s».</string>
     <string name="image_host_pixiv_official">Официальный Pixiv (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">Прокси pixiv.cat</string>
     <string name="image_host_pixiv_re">Прокси pixiv.re (материковый Китай)</string>

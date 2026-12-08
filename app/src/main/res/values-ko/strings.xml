@@ -2919,6 +2919,7 @@
     <string name="local_novel_clear_confirm_title">책장을 비울까요?</string>
     <string name="local_novel_clear_confirm_msg">선택한 라이브러리 폴더만 해제합니다. 로컬 txt 파일은 삭제되지 않습니다.</string>
     <string name="image_host_title">이미지 프록시</string>
+    <string name="image_host_recommendation">개인 프록시를 사용하거나 중국 본토 밖에 있다면 ‘%1$s’를 권장합니다.</string>
     <string name="image_host_pixiv_official">Pixiv 공식 (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">pixiv.cat 프록시</string>
     <string name="image_host_pixiv_re">pixiv.re 프록시</string>

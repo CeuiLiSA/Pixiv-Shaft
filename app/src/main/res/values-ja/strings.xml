@@ -2919,6 +2919,7 @@
     <string name="local_novel_clear_confirm_title">本棚をクリアしますか？</string>
     <string name="local_novel_clear_confirm_msg">選択した書庫フォルダの登録を解除するだけです。ローカルの txt ファイルは削除されません。</string>
     <string name="image_host_title">画像プロキシ</string>
+    <string name="image_host_recommendation">ご自身のプロキシを使用している場合や中国本土以外からアクセスする場合は、「%1$s」をおすすめします。</string>
     <string name="image_host_pixiv_official">Pixiv 公式 (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">pixiv.cat プロキシ</string>
     <string name="image_host_pixiv_re">pixiv.re プロキシ</string>
