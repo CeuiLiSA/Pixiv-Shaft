@@ -43,6 +43,8 @@ data class FeedPagingPolicy(
     val maxAutoPages: Int = DEFAULT_MAX_AUTO_PAGES,
     val minPageIntervalMs: Long = DEFAULT_MIN_PAGE_INTERVAL_MS,
     val burstIdleResetMs: Long = DEFAULT_BURST_IDLE_RESET_MS,
+    /** 跳过连续隐藏页达到上限时，保留游标并等用户点「加载更多」。 */
+    val pauseAfterHiddenPages: Boolean = false,
 ) {
     init {
         require(maxAutoPages >= 1) { "maxAutoPages 至少为 1（无上限用 Unlimited）：$maxAutoPages" }

@@ -161,14 +161,28 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
     // 内嵌 UserActivityV3 tab(无底栏)时,列表底部补手势条 inset;带 toolbar 独立页由 setUpToolbar 自理
     override val applyBottomSafeInset: Boolean = true
 
+    // 详情页的直接续拉绕过作者列表的数据源。过滤时由作者列表继续分页。
+    override val detailContinuationCursor: String?
+        get() = if (Shaft.sSettings.isFilterUserWorksBookmarked) null else super.detailContinuationCursor
+
+    override fun feedItemFromBean(bean: Illust?): IllustFeedItem? =
+        super.feedItemFromBean(bean)?.let {
+            it.withHidden(Shaft.sSettings.isFilterUserWorksBookmarked && it.illust.isBookmarked)
+        }
+
     /** 作者作品被屏蔽设置（AI / R18 / 标签…）整页滤空时，在通用空态下方换行追加说明。 */
     override val emptyStateText: CharSequence
-        get() = filteredEmptyStateText(
-            super.emptyStateText,
-            userWorksStateViewModel.allItemsFiltered.value,
-            userWorksStateViewModel.filteredReasons.value,
-            requireContext(),
-        )
+        get() {
+            if (feedViewModel.uiState.value.items.any { it.hidden }) {
+                return getString(R.string.user_works_bookmarked_empty)
+            }
+            return filteredEmptyStateText(
+                super.emptyStateText,
+                userWorksStateViewModel.allItemsFiltered.value,
+                userWorksStateViewModel.filteredReasons.value,
+                requireContext(),
+            )
+        }
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
         // 零捕获约定:userId / offset / type 先取成局部值,不把 Fragment 钉进长命 VM
@@ -179,7 +193,7 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         val stateVm = userWorksStateViewModel
         pixivFeedSource({
             Client.appApi.getUserCreatedIllusts(uid, type, offset.takeIf { it > 0 })
-        }) { resp, phase -> mapUserIllustPage(resp.displayList, phase, stateVm) }
+        }) { resp, phase -> mapUserIllustPage(resp.displayList, phase, stateVm) }.withUserWorksBookmarkPaging()
     }
 
     // showToolbar 是运行时参数,系统重建只走无参构造,不能靠构造器传 contentLayoutId,
@@ -207,6 +221,9 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
                         firstPageDelivered = true
                         deliverFirstPage(state.items)
                     }
+                    if (targetDate != null) {
+                        scrollToTargetDate(state.visibleItems.filterIsInstance<IllustFeedItem>().map { it.illust })
+                    }
                 }
             }
         }
@@ -229,13 +246,17 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         }
     }
 
-    /** 首屏交付:标签条回调(父 fragment 优先,退回 activity)+ targetDate 定位。 */
+    override fun onResume() {
+        super.onResume()
+        feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility)
+    }
+
+    /** 首屏交付给标签条，父 fragment 优先，退回 activity。 */
     private fun deliverFirstPage(items: List<FeedItem>) {
         val beans = items.filterIsInstance<IllustFeedItem>().map { it.illust }
         val listener = parentFragment as? UserIllustFirstPageListener
             ?: activity as? UserIllustFirstPageListener
         listener?.onUserIllustFirstPage(beans)
-        scrollToTargetDate(beans)
     }
 
     /** 定位到首个创建日期 ≤ targetDate 的作品并轻微放大高亮;一次性消费。 */
@@ -391,7 +412,7 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
             stateVm.reportPageFiltered(
                 rawCount = illusts.size, shownCount = items.size, reasons = reasons, firstPage = phase.isFirstPage,
             )
-            return items
+            return items.markBookmarkedUserWorksHidden(preferPool = phase == FeedLoadPhase.CacheRestore)
         }
     }
 }

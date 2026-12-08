@@ -186,8 +186,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 this,
                 (requestKey, result) -> renderAiBlockSubOptions());
 
-        // 「过滤已收藏」统一入口：排行榜 / 动态页 / 搜索页三处收进同一个 witstudio 弹窗，
-        // 旧字段（filterRankBookmarked / deleteStarIllust）保留，变的只是交互入口。
         renderFilterBookmarkedSummary();
         baseBind.filterBookmarkedRela.setOnClickListener(v ->
                 FilterBookmarkedDialog.show(mContext, this::onFilterBookmarkedChanged));
@@ -364,7 +362,7 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
     }
 
     /**
-     * 「过滤已收藏」入口行右侧摘要：显示当前启用的页面数，四处全关时显示「不过滤」。
+     * 「过滤已收藏」入口行右侧摘要：显示当前启用的页面数，全部关闭时显示「不过滤」。
      * 排行榜默认开启，所以全新安装通常显示「已启用 1 项」。
      */
     private void renderFilterBookmarkedSummary() {
@@ -373,6 +371,7 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
         if (Shaft.sSettings.isFilterRecmdBookmarked()) count++;
         if (Shaft.sSettings.isDeleteStarIllust()) count++;
         if (Shaft.sSettings.isSearchFilterBookmarked()) count++;
+        if (Shaft.sSettings.isFilterUserWorksBookmarked()) count++;
         baseBind.filterBookmarked.setText(count == 0
                 ? getString(R.string.filter_bookmarked_none)
                 : getString(R.string.filter_bookmarked_summary, count));

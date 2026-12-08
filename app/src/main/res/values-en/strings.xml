@@ -206,6 +206,8 @@
     <string name="filter_bookmarked_rank">Filter in rankings</string>
     <string name="filter_bookmarked_following">Filter in following feed</string>
     <string name="filter_bookmarked_search">Filter in search results</string>
+    <string name="filter_bookmarked_user_works">Filter on artist profiles</string>
+    <string name="user_works_bookmarked_empty">No works to show. Bookmarked works are hidden.</string>
     <string name="filter_bookmarked_recmd">Filter in home recommendations</string>
     <string name="filter_bookmarked_none">No filtering</string>
     <string name="filter_bookmarked_summary">%1$d enabled</string>

@@ -273,9 +273,7 @@
 
             </RelativeLayout>
 
-            <!-- 统一入口：点开 witstudio 弹窗，分别控制排行榜 / 动态页 / 搜索页三处过滤已收藏。
-                 原「排行榜过滤已收藏」「动态过滤已收藏」两个独立开关行已并入此处，
-                 底层 Settings 字段（filterRankBookmarked / deleteStarIllust）保留不动。 -->
+            <!-- 在同一个弹窗中为各页面设置「过滤已收藏」。 -->
             <RelativeLayout
                 android:id="@+id/filter_bookmarked_rela"
                 style="@style/M3SetRow"

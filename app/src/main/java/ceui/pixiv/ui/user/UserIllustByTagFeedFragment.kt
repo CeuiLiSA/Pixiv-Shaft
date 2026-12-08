@@ -55,7 +55,7 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
 
     override val feedViewModel by feedViewModels {
         // 零捕获：source 只吃 Long userId + String tag + String category。
-        UserIllustByTagFeedSource(userId, filterTag, category)
+        UserIllustByTagFeedSource(userId, filterTag, category).withUserWorksBookmarkPaging()
     }
 
     // 游标是网页 offset（"48"），不是 app-api illust nextUrl；base KDoc 要求本地/非 URL 源覆写成
@@ -71,6 +71,9 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
     // 某画师按标签筛选页全页均为同一作者，不重复展示「已关注」标记
     override val showFollowedAuthorMarker: Boolean get() = false
 
+    private val hasHiddenBookmarkedWorks: Boolean
+        get() = feedViewModel.uiState.value.items.any { it.hidden }
+
     /**
      * 这一页有个结构性错位：筛选条上的 tag 是 [ceui.lisa.activities.UserV3WorkTabFragment]
      * 从 **app-api**（已登录视角）首屏作品本地聚合出来的，而筛选本身走 **www.pixiv.net 的 ajax**。
@@ -82,15 +85,15 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
      * 主因是 sanity_level 而非 R-18，文案别写成「R-18」误导。
      */
     override val emptyStateText: CharSequence
-        get() = if (SessionManager.hasWebCookie) {
-            super.emptyStateText
-        } else {
-            getString(R.string.user_tag_filter_empty_need_web_login)
+        get() = when {
+            hasHiddenBookmarkedWorks -> getString(R.string.user_works_bookmarked_empty)
+            SessionManager.hasWebCookie -> super.emptyStateText
+            else -> getString(R.string.user_tag_filter_empty_need_web_login)
         }
 
     /** 缺网页会话时直接把「去登录」摆在空态上——原因写得再清楚，也不该让用户自己去侧边栏翻入口。 */
     override val emptyStateAction: Pair<CharSequence, () -> Unit>?
-        get() = if (SessionManager.hasWebCookie) {
+        get() = if (SessionManager.hasWebCookie || hasHiddenBookmarkedWorks) {
             null
         } else {
             getString(R.string.street_web_login_confirm) to {
@@ -123,6 +126,8 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
         super.onResume()
         if (hadWebCookieOnPause == false && SessionManager.hasWebCookie) {
             feedViewModel.refresh()
+        } else {
+            feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility, preferPool = true)
         }
     }
 
@@ -185,7 +190,7 @@ class UserIllustByTagFeedSource(
             works.mapNotNull { IllustFeedItem.of(it.toIllust(), skipMuteUserFilter = true) }
         }
         val next = if (works.isNotEmpty() && loaded < total) loaded.toString() else null
-        return FeedPage(items.withMirroredBookmarks(), next)
+        return FeedPage(items.withMirroredBookmarks().markBookmarkedUserWorksHidden(preferPool = true), next)
     }
 
     companion object {

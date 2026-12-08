@@ -304,6 +304,34 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `manual continuation can cross consecutive hidden pages without losing their items`() = runTest(dispatcher) {
+        val hiddenPages = List(5) { listOf(Row(it + 1, hidden = true)) }
+        val source = PolicySource(hiddenPages + listOf(listOf(Row(6))), noThrottle.copy(pauseAfterHiddenPages = true))
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+
+        assertEquals(3, source.loadCount)
+        assertTrue(vm.uiState.value.appendPaused)
+        assertFalse(vm.uiState.value.reachedEnd)
+        assertTrue(vm.uiState.value.visibleItems.isEmpty())
+
+        vm.continueAppend()
+        advanceUntilIdle()
+
+        assertEquals(5, source.loadCount)
+        assertTrue(vm.uiState.value.appendPaused)
+        assertFalse(vm.uiState.value.reachedEnd)
+
+        vm.continueAppend()
+        advanceUntilIdle()
+
+        assertEquals((1..6).toList(), vm.uiState.value.items.map { (it as Row).id })
+        assertEquals(listOf(Row(6)), vm.uiState.value.visibleItems)
+        assertTrue(vm.uiState.value.reachedEnd)
+        assertFalse(vm.uiState.value.appendPaused)
+    }
+
+    @Test
     fun `failed refresh does not leak new-generation cursor onto old items`() = runTest(dispatcher) {
         // 刷新的新一代首页整页被滤空（cursor=100 是新一代游标），hop 追载请求失败：
         // 屏幕上还是旧一代列表，游标必须停在旧一代（1），不能被推进到新一代（100）

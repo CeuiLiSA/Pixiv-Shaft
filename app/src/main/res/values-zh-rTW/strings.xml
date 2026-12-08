@@ -206,6 +206,8 @@
     <string name="filter_bookmarked_rank">對排行榜過濾</string>
     <string name="filter_bookmarked_following">對動態頁過濾</string>
     <string name="filter_bookmarked_search">對搜尋頁過濾</string>
+    <string name="filter_bookmarked_user_works">對作者主頁過濾</string>
+    <string name="user_works_bookmarked_empty">沒有可顯示的作品。已收藏的作品已隱藏。</string>
     <string name="filter_bookmarked_recmd">對首頁推薦過濾</string>
     <string name="filter_bookmarked_none">不過濾</string>
     <string name="filter_bookmarked_summary">已啟用 %1$d 項</string>

@@ -238,6 +238,8 @@ public class Settings {
     //入口在设置页「过滤已收藏」弹窗；开关变化时由 RecmdIllustFeedFragment 就地上下屏，不重新拉数据。
     private boolean filterRecmdBookmarked = false;
 
+    private boolean filterUserWorksBookmarked = false;
+
     //屏蔽，不显示AI创作的作品，默认不屏蔽
     private boolean deleteAIIllust = false;
 
@@ -882,6 +884,14 @@ public class Settings {
 
     public void setFilterRecmdBookmarked(boolean filterRecmdBookmarked) {
         this.filterRecmdBookmarked = filterRecmdBookmarked;
+    }
+
+    public boolean isFilterUserWorksBookmarked() {
+        return filterUserWorksBookmarked;
+    }
+
+    public void setFilterUserWorksBookmarked(boolean filterUserWorksBookmarked) {
+        this.filterUserWorksBookmarked = filterUserWorksBookmarked;
     }
 
     public boolean isDeleteAIIllust() {

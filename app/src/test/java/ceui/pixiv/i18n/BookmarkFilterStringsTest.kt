@@ -9,11 +9,11 @@ import javax.xml.parsers.DocumentBuilderFactory
 /**
  * 守门测试：「过滤已收藏」的文案必须在所有已翻译的 locale 里齐。
  *
- * 这十条散在两个功能块里，任何一条漏翻都不会编译报错，只会让对应语言出现「标题是译文、
+ * 这些文案散在两个功能块里，任何一条漏翻都不会编译报错，只会让对应语言出现「标题是译文、
  * 选项是中文」的混搭（或整行回落中文），很难在评审里被发现：
  *
  *  - 设置侧统一入口（[ceui.lisa.fragments.FragmentSettingsBrowsing] + `FilterBookmarkedDialog`）：
- *    title / rank / following / search / none / summary / dialog_hint；
+ *    包括标题、各页面开关和作者作品列表的空态；
  *  - 搜索筛选「其他条件」卡片（`OtherFilterSheet` + `SearchFilterV3BottomSheet.otherSummary`）：
  *    section_bookmark_filter（卡片标题，同时也是「其他条件」行的摘要）/ bookmark_filter_all /
  *    bookmark_filter_only（卡片里的两个选项）/ row_temporary_hint（勾左侧的「临时的（长按记住）」）/
@@ -22,18 +22,20 @@ import javax.xml.parsers.DocumentBuilderFactory
  *    issue #1240 三层持久化的文案。
  *
  * 判定口径（与 [DateFormatPatternStringsTest] 一致，不强制每个 locale 都翻，但要求**成组**）：
- *  1. 默认 `values/` 必须十条全在——防止资源改名后本测试静默空转；
+ *  1. 默认 `values/` 必须包含全部文案——防止资源改名后本测试静默空转；
  *  2. 翻了同块既有 key 的 locale（搜索块看 `search_filter_v3_section_ai`、设置块看
  *     `delete_star_illust`）就必须把这一组新 key 一起翻，不允许半块翻译。
  */
 class BookmarkFilterStringsTest {
 
-    /** 设置侧统一入口的 7 条。 */
+    /** 设置侧统一入口与作者作品列表的文案。 */
     private val settingsSideKeys = listOf(
         "filter_bookmarked_title",
         "filter_bookmarked_rank",
         "filter_bookmarked_following",
         "filter_bookmarked_search",
+        "filter_bookmarked_user_works",
+        "user_works_bookmarked_empty",
         "filter_bookmarked_none",
         "filter_bookmarked_summary",
         "filter_bookmarked_dialog_hint",

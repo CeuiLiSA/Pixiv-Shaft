@@ -216,6 +216,8 @@ class FeedViewModel<Cursor : Any>(
                     emptyHops++
                 }
                 val hopCapExhausted = !items.hasVisibleItem() && emptyHops >= MAX_EMPTY_PAGE_HOPS
+                val pauseAfterHiddenPages = hopCapExhausted && freshCursor != null &&
+                    items.isNotEmpty() && source.pagingPolicy().pauseAfterHiddenPages
                 nextCursor = freshCursor
                 // 新一代：预算从头来，刷新后的第一次翻页也不必等
                 lastPageLoadedAt = null
@@ -224,8 +226,8 @@ class FeedViewModel<Cursor : Any>(
                     it.copy(
                         items = items,
                         refresh = LoadState.Idle,
-                        reachedEnd = freshCursor == null || hopCapExhausted,
-                        appendPaused = false,
+                        reachedEnd = freshCursor == null || (hopCapExhausted && !pauseAfterHiddenPages),
+                        appendPaused = pauseAfterHiddenPages,
                         hasLoadedOnce = true,
                         itemsFromCache = false,
                         cacheBypass = page.cacheBypass,
@@ -258,8 +260,7 @@ class FeedViewModel<Cursor : Any>(
      * 预取由 onBind 驱动：如果某一页去重后零可展示新条目（空页 / 整页被过滤 / 新条目全被页面
      * 按设置隐藏 / 与已有内容重叠），列表不变、DiffUtil 零派发、onBind 不再发生，预取信号就断了。
      * 所以这里主动追载：只要拿到的页没有贡献可展示的新条目且还有游标，就继续取下一页
-     *（上限 [MAX_EMPTY_PAGE_HOPS]，触顶视为到底），保证一次 loadMore 结束后要么有新内容、
-     * 要么确定到底。
+     *（上限 [MAX_EMPTY_PAGE_HOPS]）。达到上限时按翻页策略决定是结束，还是保留游标供手动继续。
      *
      * 两条闸门（[FeedPagingPolicy]）都在这里：每一次网络翻页（含追载的每一跳）之前先等够
      * 与上一页的最小间隔——等待期间 append 已是 Loading，footer 转圈、预取信号不丢；连着
@@ -293,6 +294,7 @@ class FeedViewModel<Cursor : Any>(
                 if (idleFor != null && idleFor >= policy.burstIdleResetMs) pagesInBudget = 0
                 var cursor = firstCursor
                 var emptyHops = 0
+                var skippedHiddenItems = false
                 while (true) {
                     awaitPageInterval(policy, lastPageLoadedAt)
                     val page = source.load(cursor)
@@ -326,9 +328,10 @@ class FeedViewModel<Cursor : Any>(
                     // 这一跳有没有收获看的是可展示条目：整页新条目都被页面按设置隐藏时屏幕没变化，
                     // 继续往后翻才有机会拿到能看的内容
                     if (fresh.hasVisibleItem() || next == null) break
+                    skippedHiddenItems = skippedHiddenItems || fresh.isNotEmpty()
                     if (++emptyHops >= MAX_EMPTY_PAGE_HOPS) {
-                        Timber.w("feeds: 连续 %d 页零新条目，视为到底", emptyHops)
-                        _uiState.update { it.copy(reachedEnd = true) }
+                        val pauseAfterHiddenPages = skippedHiddenItems && policy.pauseAfterHiddenPages
+                        _uiState.update { it.copy(reachedEnd = !pauseAfterHiddenPages, appendPaused = pauseAfterHiddenPages) }
                         break
                     }
                     cursor = next

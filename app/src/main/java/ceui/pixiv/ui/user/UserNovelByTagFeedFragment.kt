@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.Params
@@ -22,6 +23,7 @@ import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.common.withMirroredBookmarks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -52,18 +54,21 @@ class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_f
 
     override val feedViewModel by feedViewModels {
         // 零捕获：source 只吃 Long userId + String tag。
-        UserNovelByTagFeedSource(userId, filterTag)
+        UserNovelByTagFeedSource(userId, filterTag).withUserWorksBookmarkPaging()
     }
 
+    private val hasHiddenBookmarkedWorks: Boolean
+        get() = feedViewModel.uiState.value.items.any { it.hidden }
+
     override val emptyStateText: CharSequence
-        get() = if (SessionManager.hasWebCookie) {
-            super.emptyStateText
-        } else {
-            getString(R.string.user_tag_filter_empty_need_web_login)
+        get() = when {
+            hasHiddenBookmarkedWorks -> getString(R.string.user_works_bookmarked_empty)
+            SessionManager.hasWebCookie -> super.emptyStateText
+            else -> getString(R.string.user_tag_filter_empty_need_web_login)
         }
 
     override val emptyStateAction: Pair<CharSequence, () -> Unit>?
-        get() = if (SessionManager.hasWebCookie) {
+        get() = if (SessionManager.hasWebCookie || hasHiddenBookmarkedWorks) {
             null
         } else {
             getString(R.string.street_web_login_confirm) to {
@@ -88,6 +93,8 @@ class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_f
         super.onResume()
         if (hadWebCookieOnPause == false && SessionManager.hasWebCookie) {
             feedViewModel.refresh()
+        } else {
+            feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility, preferPool = !SessionManager.hasWebCookie)
         }
     }
 
@@ -122,6 +129,7 @@ class UserNovelByTagFeedSource(
 
     override suspend fun load(cursor: String?): FeedPage<String> {
         val offset = cursor?.toIntOrNull() ?: 0
+        val hasWebCookie = SessionManager.hasWebCookie
         val resp = Client.webApi
             .getUserNovelsByTag(userId, tag, offset, PAGE_SIZE)
         // 网页 ajax 的业务错误是 HTTP 200 + error:true + body:null，同插画侧：
@@ -139,8 +147,11 @@ class UserNovelByTagFeedSource(
         val items = withContext(Dispatchers.Default) {
             works.mapNotNull { NovelFeedItem.of(it.toNovel(), skipMuteUserFilter = true) }
         }
+        val withBookmarks = if (!hasWebCookie && Shaft.sSettings.isFilterUserWorksBookmarked) {
+            items.withMirroredBookmarks()
+        } else items
         val next = if (works.isNotEmpty() && loaded < total) loaded.toString() else null
-        return FeedPage(items, next)
+        return FeedPage(withBookmarks.markBookmarkedUserWorksHidden(preferPool = !hasWebCookie), next)
     }
 
     companion object {
