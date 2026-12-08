@@ -407,7 +407,8 @@ internal fun ArtworkV3Fragment.descRenderer() =
                     b.description.tag = cell.item.caption
                     // 使用 HtmlCompat 配合 LinkMovementMethod，使带链接的简介可正常渲染并点击。
                     descFullCaption = HtmlCompat.fromHtml(
-                        cell.item.caption, HtmlCompat.FROM_HTML_MODE_COMPACT
+                        cell.item.caption,
+                        HtmlCompat.FROM_HTML_MODE_COMPACT,
                     ).replaceWithCustomTabSpans()
                     b.description.movementMethod = LinkMovementMethod.getInstance()
                 }
@@ -423,9 +424,12 @@ internal fun ArtworkV3Fragment.descRenderer() =
                 bindDescTranslateState(b)
                 b.descTranslate.setOnClickListener {
                     if (isTranslating) return@setOnClickListener
-                    val plain = (descFullCaption ?: HtmlCompat.fromHtml(
-                        cell.item.caption, HtmlCompat.FROM_HTML_MODE_COMPACT
-                    )).toString().trim()
+                    val plain = (
+                        descFullCaption ?: HtmlCompat.fromHtml(
+                            cell.item.caption,
+                            HtmlCompat.FROM_HTML_MODE_COMPACT,
+                        )
+                        ).toString().trim()
                     setTranslatingState(true)
                     translateTitleAndCaption(cell.item.title, plain) { loading ->
                         setTranslatingState(loading)

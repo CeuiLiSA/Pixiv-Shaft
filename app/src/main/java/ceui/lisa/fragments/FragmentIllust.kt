@@ -1435,7 +1435,8 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             descRestrictedActionsView.visibility = View.GONE
             // 使用 HtmlCompat 配合 LinkMovementMethod，使文本与链接均可正常渲染并点击。
             descriptionView.text = androidx.core.text.HtmlCompat.fromHtml(
-                caption, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT
+                caption,
+                androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT,
             ).replaceWithCustomTabSpans()
             descriptionView.movementMethod = LinkMovementMethod.getInstance()
             return

@@ -469,9 +469,8 @@ object ObjectPool {
         synchronized(lock) { webEmptyCaptionKeys.remove(ObjectKey(illustId, ObjectSpec.Illust)) }
     }
 
-    fun hasWebEmptyCaption(illustId: Long): Boolean {
-        return synchronized(lock) { ObjectKey(illustId, ObjectSpec.Illust) in webEmptyCaptionKeys }
-    }
+    fun hasWebEmptyCaption(illustId: Long): Boolean =
+        synchronized(lock) { ObjectKey(illustId, ObjectSpec.Illust) in webEmptyCaptionKeys }
 
     // ── viewer 态可信度 ────────────────────────────────────────────────────────
     //

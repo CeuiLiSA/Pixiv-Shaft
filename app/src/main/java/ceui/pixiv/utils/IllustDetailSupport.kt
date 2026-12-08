@@ -57,12 +57,11 @@ fun Illust.hasTrustedCaption(): Boolean {
 /**
  * issue #1433: GitHub 版检测到服务端因 restricted_mode 掐掉了简介（visible=true 但 caption 为空）。
  */
-fun Illust.isRestrictedCaptionMissing(isLite: Boolean = BuildConfig.IS_LITE): Boolean {
-    return !isLite &&
+fun Illust.isRestrictedCaptionMissing(isLite: Boolean = BuildConfig.IS_LITE): Boolean =
+    !isLite &&
         restriction_attributes?.contains("restricted_mode") == true &&
         caption.isNullOrEmpty() &&
         !ObjectPool.hasWebEmptyCaption(id)
-}
 
 sealed class WebCaptionBackfillResult {
     data class Filled(val caption: String) : WebCaptionBackfillResult()
@@ -265,14 +264,13 @@ fun fetchWebIllustFallbackAsync(
 // app 的 caption 渲染(fromHtml)会把它当相对路径,解开成真实地址。
 private val WEB_JUMP_LINK = Regex("(?<=href=\")/jump\\.php\\?([^\"]+)(?=\")")
 
-private fun decodeWebDescription(raw: String?): String? {
-    return raw?.replace(WEB_JUMP_LINK) { m ->
+private fun decodeWebDescription(raw: String?): String? =
+    raw?.replace(WEB_JUMP_LINK) { m ->
         // 单条链接畸形(坏 % 序列)只保留原样,不让 IllegalArgumentException
         // 把整个 web 兜底炸回「无法显示」
         runCatching { URLDecoder.decode(m.groupValues[1], "UTF-8") }
             .getOrDefault(m.value)
     }
-}
 
 /**
  * 网页 ajax 的时间戳是 UTC(+00:00),app-api 全是 JST(+09:00),而 DateParse 的展示
