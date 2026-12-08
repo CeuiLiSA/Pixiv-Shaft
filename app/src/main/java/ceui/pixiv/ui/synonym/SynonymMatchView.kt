@@ -137,6 +137,11 @@ class SynonymMatchView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         cancelAnimations()
+        // 动画进行中离屏（如 RecyclerView 滚出视野）会取消 withEndAction，
+        // 立即归位到 isExpanded 终态，避免重新 attach 时残留半透明/错位或未隐藏内容。
+        if (contentContainer != null) {
+            applyExpandedVisuals(animate = false)
+        }
         detachResumeObserver()
         dictLive?.removeObserver(dictObserver)
         dictLive = null
@@ -472,7 +477,10 @@ class SynonymMatchView @JvmOverloads constructor(
                     )
                     val trailingWidth = badgeView.measuredWidth + badgeMarginStart +
                         chevronSize + chevronMarginStart
-                    titleView.maxWidth = (avail - trailingWidth).coerceAtLeast(0)
+                    val maxTitleWidth = (avail - trailingWidth).coerceAtLeast(0)
+                    if (titleView.maxWidth != maxTitleWidth) {
+                        titleView.maxWidth = maxTitleWidth
+                    }
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
@@ -513,7 +521,10 @@ class SynonymMatchView @JvmOverloads constructor(
                 if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
                     val avail = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight)
                         .coerceAtLeast(0)
-                    manage.maxWidth = (avail * 0.42f).toInt()
+                    val maxManageWidth = (avail * 0.42f).toInt()
+                    if (manage.maxWidth != maxManageWidth) {
+                        manage.maxWidth = maxManageWidth
+                    }
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }

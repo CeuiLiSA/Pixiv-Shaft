@@ -160,6 +160,61 @@ class SynonymMatchViewTest {
     }
 
     @Test
+    fun `detaching mid-collapse animation snaps content and chevron to final collapsed state`() {
+        val app = RuntimeEnvironment.getApplication()
+        AndroidSettings.Global.putFloat(
+            app.contentResolver,
+            AndroidSettings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+        val container = FrameLayout(host)
+        host.setContentView(container)
+
+        val view = SynonymMatchView(host)
+        container.addView(view)
+        view.renderResults(sampleMatched(), unmatchedCount = 4)
+
+        // 先展开，再触发带动画收起：收起动画尚未结束前 contentContainer 仍为 VISIBLE
+        assertTrue(requireNotNull(view.toggleRow).performClick())
+        val content = requireNotNull(view.contentContainer)
+        val chevron = requireNotNull(view.chevronView)
+        assertEquals(View.VISIBLE, content.visibility)
+
+        assertTrue(requireNotNull(view.toggleRow).performClick())
+        // 模拟收起动画进行到一半时被 RecyclerView 滚出视野 detach
+        container.removeView(view)
+
+        assertEquals(View.GONE, content.visibility)
+        assertEquals(1f, content.alpha)
+        assertEquals(0f, content.translationY)
+        assertEquals(0f, chevron.rotation)
+    }
+
+    @Test
+    fun `steady-state remeasure does not re-request layout on header text views`() {
+        val widthPx = (360 * host.resources.displayMetrics.density).toInt()
+        val view = SynonymMatchView(host)
+        view.renderResults(sampleMatched(), unmatchedCount = 4)
+
+        val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        // 首轮 measure + layout 完成初始化约束并清除 PFLAG_FORCE_LAYOUT
+        view.measure(wSpec, hSpec)
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+
+        val toggle = requireNotNull(view.toggleRow) as ViewGroup
+        val title = toggle.getChildAt(0) as TextView
+        val manage = requireNotNull(view.manageButton)
+        assertFalse(title.isLayoutRequested)
+        assertFalse(manage.isLayoutRequested)
+
+        // 同宽度二次测量不应再调用 setMaxWidth() 触发多余的 requestLayout()
+        view.measure(wSpec, hSpec)
+        assertFalse("titleView should not requestLayout on steady-state remeasure", title.isLayoutRequested)
+        assertFalse("manageButton should not requestLayout on steady-state remeasure", manage.isLayoutRequested)
+    }
+
+    @Test
     fun `empty match hides view completely`() {
         val view = SynonymMatchView(host)
         view.renderResults(emptyList(), unmatchedCount = 100)
