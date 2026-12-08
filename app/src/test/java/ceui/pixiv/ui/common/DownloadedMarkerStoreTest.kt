@@ -6,58 +6,108 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadedMarkerStoreTest {
 
-    private fun summary(id: Long, pages: Int, hasLegacy: Int = 0) =
+    private fun pageRow(id: Long, page: Int) =
         DownloadedIllustSummary().apply {
             illustId = id
-            downloadedPages = pages
-            hasLegacyPage = hasLegacy
+            this.page = page
         }
 
     private fun illust(id: Long, pageCount: Int = 1) =
         Illust(id = id, page_count = pageCount)
 
     @Test
-    fun `单页与多页全下完返回 FULL，未下全返回 PARTIAL，无记录返回 NONE`() {
-        var rows = listOf(
-            summary(id = 1L, pages = 1),
-            summary(id = 2L, pages = 2),
-            summary(id = 3L, pages = 5),
-            summary(id = 4L, pages = 0, hasLegacy = 1),
+    fun `单页全下完返回 FULL，多页全下完返回 FULL，未下全或越界页码或旧记录返回 PARTIAL，无记录返回 NONE`() {
+        var pages = listOf(
+            pageRow(id = 1L, page = 0),
+            pageRow(id = 2L, page = 0),
+            pageRow(id = 2L, page = 1),
+            // 越界页码 page=9 不计入 3P 作品的有效页，应判为 PARTIAL 而非 FULL
+            pageRow(id = 2L, page = 9),
+            pageRow(id = 3L, page = 0),
+            pageRow(id = 3L, page = 1),
+            pageRow(id = 3L, page = 2),
+            pageRow(id = 4L, page = -1),
+            pageRow(id = 5L, page = -2),
         )
+        var legacyQueryCount = 0
         var invalidateCallback: (() -> Unit)? = null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val store = DownloadedMarkerStore(
-                loadSummaries = { rows },
+                loadIndexedPages = { pages },
+                loadLegacyIllustIds = { ids ->
+                    legacyQueryCount++
+                    ids
+                },
                 registerObserver = { cb -> invalidateCallback = cb },
                 coalesceDelayMs = 0L,
                 scope = scope,
             )
+            // 模拟存在活跃订阅者，使失效回调可立即触发刷新
+            val collector = scope.launch { store.revision.collect {} }
             store.ensureStarted()
 
+            assertEquals(1, legacyQueryCount)
             assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(1L, pageCount = 1)))
-            assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(illust(2L, pageCount = 4)))
-            assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(3L, pageCount = 5)))
-            assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(4L, pageCount = 3)))
+            assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(illust(2L, pageCount = 3)))
+            assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(3L, pageCount = 3)))
+            assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(illust(4L, pageCount = 3)))
+            assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(5L, pageCount = 1)))
             assertEquals(DownloadBadgeState.NONE, store.stateOf(illust(99L, pageCount = 1)))
 
-            // 模拟下载表变更：补齐 2L 剩余页、删除 1L
+            // 模拟下载表变更且无负页码：不应再触发 legacy 回表查询，且精准记录变更 ID
             val revBefore = store.revision.value
-            rows = listOf(
-                summary(id = 2L, pages = 4),
-                summary(id = 3L, pages = 5),
+            pages = listOf(
+                pageRow(id = 2L, page = 0),
+                pageRow(id = 2L, page = 1),
+                pageRow(id = 2L, page = 2),
+                pageRow(id = 3L, page = 0),
+                pageRow(id = 3L, page = 1),
+                pageRow(id = 3L, page = 2),
             )
             invalidateCallback?.invoke()
 
+            assertEquals(1, legacyQueryCount)
             assertTrue(store.revision.value > revBefore)
-            assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(2L, pageCount = 4)))
+            assertEquals(setOf(1L, 2L, 4L, 5L), store.changedIdsSince(revBefore))
+            assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(2L, pageCount = 3)))
             assertEquals(DownloadBadgeState.NONE, store.stateOf(illust(1L, pageCount = 1)))
+
+            // 模拟 4P 作品从 1 页变成 2 页：仍为 PARTIAL，未跨越 PARTIAL 筛选边界
+            val revBeforePartial = store.revision.value
+            pages = pages + pageRow(id = 20L, page = 0)
+            invalidateCallback?.invoke()
+            val revAfterOnePage = store.revision.value
+            pages = pages + pageRow(id = 20L, page = 1)
+            invalidateCallback?.invoke()
+            val diffs = store.changedEntriesSince(revAfterOnePage)!!
+            val (before20, after20) = diffs[20L]!!
+            assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(before20, pageCount = 4))
+            assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(after20, pageCount = 4))
+            assertEquals(
+                store.stateOf(before20, 4).matchesFilter(ceui.pixiv.db.mirror.DownloadFilter.PARTIAL),
+                store.stateOf(after20, 4).matchesFilter(ceui.pixiv.db.mirror.DownloadFilter.PARTIAL),
+            )
+            assertTrue(revAfterOnePage > revBeforePartial)
+
+            // 模拟退到后台（无订阅者）后发生下载变更，通过 observeRevision 重订阅应自动补刷
+            collector.cancel()
+            val revWhileIdle = store.revision.value
+            pages = pages + pageRow(id = 10L, page = 0)
+            invalidateCallback?.invoke()
+            assertEquals(revWhileIdle, store.revision.value)
+
+            val collector2 = scope.launch { store.observeRevision().collect {} }
+            assertTrue(store.revision.value > revWhileIdle)
+            assertEquals(setOf(10L), store.changedIdsSince(revWhileIdle))
+            collector2.cancel()
         } finally {
             scope.cancel()
         }

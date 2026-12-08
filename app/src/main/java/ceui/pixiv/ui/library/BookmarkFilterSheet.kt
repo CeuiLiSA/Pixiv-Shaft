@@ -470,6 +470,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
                 options = listOf(
                     DownloadFilter.ANY to getString(R.string.bookmark_filter_any),
                     DownloadFilter.DOWNLOADED to getString(R.string.bookmark_download_filter_downloaded),
+                    DownloadFilter.PARTIAL to getString(R.string.illust_badge_partially_downloaded),
                     DownloadFilter.NOT_DOWNLOADED to getString(R.string.bookmark_download_filter_not_downloaded),
                 ),
                 selected = { it.download },

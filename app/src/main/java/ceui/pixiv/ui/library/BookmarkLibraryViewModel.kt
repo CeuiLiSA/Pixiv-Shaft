@@ -332,7 +332,7 @@ class BookmarkLibraryViewModel : ViewModel() {
         }
     }
 
-    private fun refreshFacets() {
+    fun refreshFacets() {
         val current = _filter.value
         if (current.shelfKey.isEmpty()) return
         facetJob?.cancel()

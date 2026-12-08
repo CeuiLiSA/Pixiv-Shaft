@@ -218,11 +218,27 @@ class BookmarkMirrorQueryTest {
         assertTrue(downloaded.sql, downloaded.sql.contains("pageCount <= 1"))
         assertEquals(downloaded.sql.count { it == '?' }, downloaded.captureArgs().size)
 
+        val partialFilter = BookmarkFilter(shelfKey = shelf, download = DownloadFilter.PARTIAL)
+        assertEquals(1, partialFilter.activeConditionCount)
+        val partial = BookmarkMirrorQuery.rows(partialFilter, 30, 0)
+        assertTrue(partial.sql, partial.sql.contains("pageCount > 1"))
+        assertTrue(partial.sql, partial.sql.contains("BETWEEN 1 AND"))
+        assertEquals(partial.sql.count { it == '?' }, partial.captureArgs().size)
+
         val notDownloadedFilter = BookmarkFilter(shelfKey = shelf, download = DownloadFilter.NOT_DOWNLOADED)
         assertEquals(1, notDownloadedFilter.activeConditionCount)
         val notDownloaded = BookmarkMirrorQuery.rows(notDownloadedFilter, 30, 0)
         assertTrue(notDownloaded.sql, notDownloaded.sql.contains("NOT EXISTS"))
-        assertTrue(notDownloaded.sql, notDownloaded.sql.contains("illust_download_table"))
+        assertTrue(notDownloaded.sql, notDownloaded.sql.contains("MAX(1, bookmark_mirror_table.pageCount)"))
         assertEquals(notDownloaded.sql.count { it == '?' }, notDownloaded.captureArgs().size)
+
+        val matching = BookmarkMirrorQuery.matchingTargets(
+            BookmarkFilter(shelfKey = shelf, minBookmarks = 1000, download = DownloadFilter.NOT_DOWNLOADED),
+            listOf(10L, 20L),
+        )
+        assertTrue(matching.sql, matching.sql.startsWith("SELECT targetId, pageCount FROM bookmark_mirror_table WHERE "))
+        assertTrue(matching.sql, matching.sql.contains("totalBookmarks >="))
+        assertFalse(matching.sql, matching.sql.contains("illust_download_table"))
+        assertEquals(4, matching.captureArgs().size)
     }
 }

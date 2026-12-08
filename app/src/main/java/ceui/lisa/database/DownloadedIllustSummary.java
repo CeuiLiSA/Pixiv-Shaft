@@ -9,7 +9,5 @@ public final class DownloadedIllustSummary {
 
     public long illustId;
 
-    public int downloadedPages;
-
-    public int hasLegacyPage;
+    public int page;
 }

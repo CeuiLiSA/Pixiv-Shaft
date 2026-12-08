@@ -198,10 +198,8 @@ abstract class IllustFeedFragment(
     }
 
     /** 判断本页某条插画的本地下载角标状态（纯内存 O(1)，零 IO）。 */
-    internal fun downloadBadgeStateOf(item: IllustFeedItem): DownloadBadgeState {
-        return downloadedMarkerStore?.stateOf(item.illust) ?: DownloadBadgeState.NONE
-    }
-
+    internal fun downloadBadgeStateOf(item: IllustFeedItem): DownloadBadgeState =
+        downloadedMarkerStore?.stateOf(item.illust) ?: DownloadBadgeState.NONE
     /**
      * 【调试】失效作品模拟在本页是否生效。默认关；只有两个收藏页（[ceui.pixiv.ui.collection.LikeIllustFeedFragment]
      * 与 [ceui.pixiv.ui.library.BookmarkLibraryFragment]）覆写成
@@ -524,11 +522,10 @@ abstract class IllustFeedFragment(
      */
     private fun observeDownloadMarkerRevision() {
         val store = downloadedMarkerStore ?: return
-        store.ensureStarted()
         lastDownloadMarkerRevision = store.revision.value
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                store.revision.collect { revision ->
+                store.observeRevision().collect { revision ->
                     if (revision == lastDownloadMarkerRevision) return@collect
                     lastDownloadMarkerRevision = revision
                     rebindAllIllustCards(PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED)

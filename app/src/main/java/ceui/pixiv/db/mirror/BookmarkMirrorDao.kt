@@ -267,6 +267,10 @@ interface BookmarkMirrorDao {
     @RawQuery(observedEntities = [BookmarkMirrorEntity::class, BookmarkMirrorTagEntity::class])
     fun rawTargetIds(query: SupportSQLiteQuery): List<Long>
 
+    /** 仅投影作品 ID 与页数，用于判断下载筛选边界（不读取 payloadJson）。 */
+    @RawQuery(observedEntities = [BookmarkMirrorEntity::class, BookmarkMirrorTagEntity::class])
+    fun rawTargetPageCounts(query: SupportSQLiteQuery): List<BookmarkTargetPageCount>
+
     /** 标签云 / 作者云。SQL 同样由 [BookmarkMirrorQuery] 拼。 */
     @RawQuery(observedEntities = [BookmarkMirrorEntity::class, BookmarkMirrorTagEntity::class])
     fun rawTagFacets(query: SupportSQLiteQuery): List<BookmarkTagFacet>
@@ -297,3 +301,6 @@ interface BookmarkMirrorDao {
 
 /** 年份 facet 投影。 */
 data class BookmarkYearFacet(val year: Int, val hitCount: Int)
+
+/** 作品 ID 与页数的轻量投影。 */
+data class BookmarkTargetPageCount(val targetId: Long, val pageCount: Int)

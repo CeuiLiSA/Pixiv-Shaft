@@ -59,6 +59,8 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
+import ceui.pixiv.ui.common.DownloadBadgeState
+import ceui.pixiv.ui.common.downloadedMarkerStoreOrNull
 import ceui.pixiv.utils.NetworkStateManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
@@ -630,7 +632,8 @@ internal class BookmarkLibraryUi(
             downloadChip = addChip(row, "") {
                 val next = when (viewModel.filter.value.download) {
                     DownloadFilter.ANY -> DownloadFilter.DOWNLOADED
-                    DownloadFilter.DOWNLOADED -> DownloadFilter.NOT_DOWNLOADED
+                    DownloadFilter.DOWNLOADED -> DownloadFilter.PARTIAL
+                    DownloadFilter.PARTIAL -> DownloadFilter.NOT_DOWNLOADED
                     DownloadFilter.NOT_DOWNLOADED -> DownloadFilter.ANY
                 }
                 if (viewModel.updateFilter { it.copy(download = next) }) applyFilterChange()
@@ -713,6 +716,7 @@ internal class BookmarkLibraryUi(
             text = when (filter.download) {
                 DownloadFilter.ANY -> context.getString(R.string.bookmark_chip_download_any)
                 DownloadFilter.DOWNLOADED -> context.getString(R.string.bookmark_download_filter_downloaded)
+                DownloadFilter.PARTIAL -> context.getString(R.string.illust_badge_partially_downloaded)
                 DownloadFilter.NOT_DOWNLOADED -> context.getString(R.string.bookmark_download_filter_not_downloaded)
             }
             isActivated = filter.download != DownloadFilter.ANY
@@ -918,6 +922,12 @@ internal class BookmarkLibraryUi(
         val uid = viewModel.shelf.ownerUid
         val mirror = bookmarkMirror
         val actionQueue = pixivActionQueue
+        val downloadStore = if (contentType == MirrorContentType.ILLUST) {
+            fragment.requireContext().downloadedMarkerStoreOrNull()
+        } else {
+            null
+        }
+        var lastDownloadRevision = downloadStore?.revision?.value ?: -1L
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -927,6 +937,45 @@ internal class BookmarkLibraryUi(
                     }
                 }
                 launch { viewModel.resultCount.collectLatest { renderCleanupBanner() } }
+                if (downloadStore != null) {
+                    launch {
+                        downloadStore.observeRevision().collect { revision ->
+                            if (revision == lastDownloadRevision) return@collect
+                            val previousRevision = lastDownloadRevision
+                            val activeFilter = viewModel.filter.value
+                            if (activeFilter.download == DownloadFilter.ANY) {
+                                lastDownloadRevision = revision
+                                return@collect
+                            }
+                            val diffs = downloadStore.changedEntriesSince(previousRevision)
+                            val affectsResult = when {
+                                diffs == null -> true
+                                diffs.isEmpty() -> false
+                                else -> {
+                                    val pageCounts = BookmarkLibraryRepo.matchingTargetPageCounts(
+                                        activeFilter,
+                                        diffs.keys,
+                                    )
+                                    pageCounts.any { (id, pageCount) ->
+                                        val (beforeEntry, afterEntry) = diffs[id] ?: return@any false
+                                        val beforeMatched = downloadStore.stateOf(beforeEntry, pageCount)
+                                            .matchesFilter(activeFilter.download)
+                                        val afterMatched = downloadStore.stateOf(afterEntry, pageCount)
+                                            .matchesFilter(activeFilter.download)
+                                        beforeMatched != afterMatched
+                                    }
+                                }
+                            }
+                            if (affectsResult) {
+                                viewModel.refreshCounts()
+                                viewModel.refreshFacets()
+                                feedViewModel.refresh()
+                            }
+                            // 挂起查询与刷新安排完成后再推进版本：若期间生命周期取消，回前台会重试同一版本。
+                            lastDownloadRevision = revision
+                        }
+                    }
+                }
                 if (actionQueue != null) {
                     launch {
                         try {
