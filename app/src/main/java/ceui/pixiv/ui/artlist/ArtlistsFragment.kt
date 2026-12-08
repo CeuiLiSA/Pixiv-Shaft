@@ -2,36 +2,47 @@ package ceui.pixiv.ui.artlist
 
 import android.os.Bundle
 import android.text.method.ScrollingMovementMethod
+import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.appcompat.widget.Toolbar
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.utils.Common
+import ceui.pixiv.community.CommunityCenter
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
-import ceui.pixiv.ui.library.LibraryFilterViews
+import ceui.pixiv.ui.notification.CommunityBellActionView
+import ceui.pixiv.ui.v3.V3FilterPillBar
 import ceui.pixiv.ui.v3.setupV3Toolbar
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.theme.color
+import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.v3Font
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
+    @Inject lateinit var communityCenter: CommunityCenter
+
     private val model: ArtlistModel by viewModels()
     override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.lists }
-    private var filters: LibraryFilterViews.ChoiceGroup? = null
+    private var filters: V3FilterPillBar? = null
     private val scopes = listOf("all", "recommended", "mine", "saved")
 
     override val emptyStateText: CharSequence get() = getString(
@@ -60,7 +71,18 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         super.onViewCreated(view, savedInstanceState)
         val picking = model.picking
         val bottom = view.findViewById<FrameLayout>(R.id.artlist_actions)
-        setupV3Toolbar(view, getString(if (picking) R.string.artlist_add else R.string.artlist_title), bottom)
+        val toolbar = setupV3Toolbar(view, getString(if (picking) R.string.artlist_add else R.string.artlist_title), bottom)
+        val bellAction = if (!picking && !BuildConfig.IS_LITE) {
+            val ctx = requireContext()
+            CommunityBellActionView(ctx).also { bell ->
+                toolbar.addView(
+                    bell,
+                    Toolbar.LayoutParams(ctx.dp(48), ctx.dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                        marginEnd = ctx.dp(4)
+                    },
+                )
+            }
+        } else null
         val filterHost = view.findViewById<FrameLayout>(R.id.artlist_filters)
         val pickerHint = view.findViewById<TextView>(R.id.artlist_picker_hint).apply {
             isVisible = picking
@@ -76,14 +98,23 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         }
         filterHost.isVisible = !picking
         if (!picking) {
-            filters = LibraryFilterViews(requireContext()).choiceChips(
+            filters = V3FilterPillBar(
+                requireContext(),
                 listOf(R.string.artlist_explore, R.string.artlist_recommended, R.string.artlist_created, R.string.artlist_saved).map(::getString),
-                scroll = true,
-            ) { selectScope(scopes[it]) }.also { filterHost.addView(it.view); it.select(scopes.indexOf(model.scope)) }
+            ) { selectScope(scopes[it]) }.also {
+                filterHost.addView(it, FrameLayout.LayoutParams(-1, -2))
+                it.select(scopes.indexOf(model.scope))
+            }
         }
         val create = requireContext().artlistButton(getString(R.string.artlist_create), true) { create() }
         bottom.addView(create, FrameLayout.LayoutParams(-1, -2))
         feedBinding.feedListView.itemAnimator = null
+        feedBinding.feedListView.setPadding(
+            feedBinding.feedListView.paddingLeft,
+            requireContext().dp(6),
+            feedBinding.feedListView.paddingRight,
+            feedBinding.feedListView.paddingBottom,
+        )
         IllustMuteStore.revisionLive.observe(viewLifecycleOwner) {
             feedAdapter?.let { adapter ->
                 adapter.currentList.forEachIndexed { position, item ->
@@ -125,6 +156,14 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                     // the batch stops, rather than reloading the picker for every added work.
                     if (!busy && model.consumeRevisionChange(revision)) feedViewModel.refresh()
                 } }
+                if (bellAction != null) {
+                    launch {
+                        communityCenter.unread.collect { summary ->
+                            bellAction.updateUnread(summary.unreadCount)
+                        }
+                    }
+                    launch { communityCenter.refreshUnread(force = false) }
+                }
             }
         }
     }

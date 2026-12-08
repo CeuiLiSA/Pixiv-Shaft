@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatImageView
 import ceui.lisa.R
 import ceui.pixiv.services.appServices
+import ceui.pixiv.utils.clearGlideOnRecycle
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +52,7 @@ class StickerImageView @JvmOverloads constructor(context: Context, attrs: Attrib
                 .diskCacheStrategy(DiskCacheStrategy.NONE)
                 .placeholder(R.drawable.chat_ic_emoji).error(R.drawable.chat_ic_emoji).into(this)
         } else {
-            Glide.with(this).clear(this)
+            clearGlideOnRecycle()
             setImageResource(if (stickerId != null) R.drawable.chat_ic_emoji else 0)
         }
     }
@@ -59,7 +60,7 @@ class StickerImageView @JvmOverloads constructor(context: Context, attrs: Attrib
     override fun onDetachedFromWindow() {
         scope?.cancel()
         scope = null
-        Glide.with(this).clear(this)
+        clearGlideOnRecycle()
         super.onDetachedFromWindow()
     }
 }

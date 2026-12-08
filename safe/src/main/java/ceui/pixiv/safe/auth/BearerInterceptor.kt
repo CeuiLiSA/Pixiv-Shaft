@@ -25,6 +25,8 @@ object AuthRoutes {
             path == "/v2/history/details" || path == "/v2/history/mutations" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             path.startsWith("/v1/works/") ||
+            path.startsWith("/v1/users/") ||
+            path.startsWith("/v1/community/") ||
             // 推介计划与登录邀请码兑换/查询**只**收 Bearer，没有旧 HMAC 的退路：那把密钥打在
             // APK 里，谁都能替任何 uid 说话，而这条路的尽头是真的发出去几天 PRO。
             // 注意 /v1/invite-codes/validate 在登录前调用，不走 Bearer。

@@ -12,11 +12,17 @@ import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
+import ceui.lisa.utils.Common
 import ceui.pixiv.chat.base.launchSuspend
+import ceui.pixiv.community.CommunityCenter
 import ceui.pixiv.panel.BottomPanelCoordinator
 import ceui.pixiv.panel.PanelHost
 import ceui.pixiv.panel.WindowSoftInputModeLease
@@ -30,6 +36,12 @@ import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.theme.*
 import ceui.pixiv.witstudio.theme.V3Palette
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * Post detail: the content-first parent post, edge-to-edge hairline-separated comment rows,
@@ -37,8 +49,12 @@ import ceui.pixiv.witstudio.theme.V3Palette
  * The feed list moved to the feeds framework ([PlazaFragment]); this page still runs on
  * [PlazaTimelineViewModel] until the second migration step.
  */
+@AndroidEntryPoint
 open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
+    @Inject lateinit var communityCenter: CommunityCenter
+
     private val model: PlazaTimelineViewModel by viewModels()
+    private val busyFollowUids = MutableStateFlow<Set<Long>>(emptySet())
     private val replyModel: PlazaComposeViewModel by viewModels()
     private var replyBar: PlazaReplyBar? = null
     private var replyPanel: BottomPanelCoordinator? = null
@@ -142,8 +158,27 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
                 onReply = ::startReply,
                 onBind = model::ensureFreshImages,
                 onTopicClick = { selected -> requireContext().openPlazaTopic(selected) },
+                onFollowClick = if (!BuildConfig.IS_LITE) {
+                    { post, currentlyFollowing ->
+                        toggleFollowAuthor(post.uid, currentlyFollowing)
+                    }
+                } else null,
             )
         list.adapter = adapter
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    communityCenter.followStates.collect { states ->
+                        adapter.followStates = states
+                    }
+                }
+                launch {
+                    busyFollowUids.collect { busy ->
+                        adapter.busyFollowUids = busy
+                    }
+                }
+            }
+        }
         // Keep text and media readable on wide panes without changing toolbar geometry.
         frame.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
             val width = minOf(r - l, ctx.dp(720))
@@ -170,6 +205,12 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
             model.state.collect { state ->
                 model.takeErrorForAlert()?.let(ctx::showPlazaError)
                 val posts = listOfNotNull(state.parent) + state.items
+                state.parent?.let { parent ->
+                    val viewer = SessionManager.loggedInUid
+                    if (viewer > 0L && parent.uid != viewer) {
+                        communityCenter.seedFollowState(parent.uid, parent.authorFollowing, viewer)
+                    }
+                }
                 adapter.busy = state.busyIds
                 adapter.submitList(posts)
                 // SwipeRefreshLayout starts its spinner for the user's pull gesture.
@@ -214,6 +255,22 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
         model.enter(postId)
         if (softInputLease == null) {
             softInputLease = WindowSoftInputModeLease.acquireAdjustResize(requireActivity().window)
+        }
+    }
+
+    private fun toggleFollowAuthor(targetUid: Long, currentlyFollowing: Boolean) {
+        if (targetUid <= 0L || targetUid in busyFollowUids.value) return
+        busyFollowUids.update { it + targetUid }
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                communityCenter.setCommunityFollow(targetUid, !currentlyFollowing)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (isAdded) Common.showToast(getString(R.string.community_follow_failed))
+            } finally {
+                busyFollowUids.update { it - targetUid }
+            }
         }
     }
 

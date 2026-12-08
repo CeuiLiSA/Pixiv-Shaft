@@ -376,6 +376,7 @@ class PlazaFeedSourceTest {
             topic: String?,
             objectId: Long?,
             objectType: String?,
+            scope: String?,
         ): PlazaPage {
             feedCalls++
             authors += author
@@ -386,7 +387,7 @@ class PlazaFeedSourceTest {
 
         override suspend fun create(request: CreatePost): PlazaPost = this@PlazaFeedSourceTest.post(10)
 
-        override suspend fun like(id: Long): PlazaPost {
+        override suspend fun like(id: Long, meta: PlazaActorMeta): PlazaPost {
             likeCalls++
             if (likeFails) throw IOException("offline")
             return likeGate?.await() ?: this@PlazaFeedSourceTest.post(id, true)
@@ -394,11 +395,11 @@ class PlazaFeedSourceTest {
 
         override suspend fun unlike(id: Long) = this@PlazaFeedSourceTest.post(id, false)
 
-        override suspend fun react(id: Long, emoji: String) = this@PlazaFeedSourceTest.post(id)
+        override suspend fun react(id: Long, emoji: String, meta: PlazaActorMeta) = this@PlazaFeedSourceTest.post(id)
 
         override suspend fun unreact(id: Long, emoji: String) = this@PlazaFeedSourceTest.post(id)
 
-        override suspend fun reactSticker(id: Long, stickerId: Long) = this@PlazaFeedSourceTest.post(id)
+        override suspend fun reactSticker(id: Long, stickerId: Long, meta: PlazaActorMeta) = this@PlazaFeedSourceTest.post(id)
 
         override suspend fun unreactSticker(id: Long, stickerId: Long) = this@PlazaFeedSourceTest.post(id)
 

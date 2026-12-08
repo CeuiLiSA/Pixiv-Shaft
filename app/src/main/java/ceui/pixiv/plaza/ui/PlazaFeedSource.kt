@@ -29,7 +29,12 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /** One feed row. [busy] marks a post whose like / reaction / delete request is in flight. */
-internal data class PlazaPostItem(val post: PlazaPost, val busy: Boolean = false) : FeedItem {
+internal data class PlazaPostItem(
+    val post: PlazaPost,
+    val busy: Boolean = false,
+    val followingAuthor: Boolean = post.authorFollowing,
+    val followBusy: Boolean = false,
+) : FeedItem {
     override val feedKey: Any
         get() = post.id
 }
@@ -59,7 +64,14 @@ internal class PlazaFeedSource(
     private val topic: () -> String? = { null },
     private val objectId: () -> Long? = { null },
     private val objectType: () -> String? = { null },
+    private val scope: () -> PlazaScope = { if (mine()) PlazaScope.MINE else PlazaScope.ALL },
+    private val scopedCache: ((PlazaScope, Long) -> FeedFirstPageStore<PlazaPage>?)? = null,
+    private val onPostsLoaded: (List<PlazaPost>, Long) -> Unit = { _, _ -> },
 ) : FeedSource<Long> {
+
+    private fun resolveCache(activeScope: PlazaScope, account: Long): FeedFirstPageStore<PlazaPage>? =
+        scopedCache?.invoke(activeScope, account)
+            ?: if (activeScope == PlazaScope.FOLLOWING) null else firstPageCache(activeScope == PlazaScope.MINE, account)
 
     private fun requireAccount(expected: Long) {
         if (expected <= 0 || expected != currentUid())
@@ -71,7 +83,7 @@ internal class PlazaFeedSource(
         if (!topic().isNullOrBlank() || objectId() != null) return null
         val account = currentUid()
         if (account <= 0) return null
-        val store = firstPageCache(mine(), account) ?: return null
+        val store = resolveCache(scope(), account) ?: return null
         val safetyRevision = PlazaRepository.safetyRevision.value
         val snapshot = store.read() ?: return null
         if (safetyRevision != PlazaRepository.safetyRevision.value) return null
@@ -86,7 +98,7 @@ internal class PlazaFeedSource(
     override suspend fun load(cursor: Long?): FeedPage<Long> {
         val account = currentUid()
         requireAccount(account)
-        val own = mine()
+        val activeScope = scope()
         val activeTopic = topic()?.takeIf { it.isNotBlank() }
         val activeObjectId = objectId()
         val activeObjectType = if (activeObjectId != null) objectType() ?: "illust" else null
@@ -95,24 +107,26 @@ internal class PlazaFeedSource(
             val revision = PlazaRepository.revision.value
             page = api.feed(
                 before = cursor,
-                author = if (own) account else null,
+                author = if (activeScope == PlazaScope.MINE) account else null,
                 topic = activeTopic,
                 objectId = activeObjectId,
                 objectType = activeObjectType,
+                scope = if (activeScope == PlazaScope.FOLLOWING) "following" else null,
             )
             requireAccount(account)
-            if (mine() != own || topic()?.takeIf { it.isNotBlank() } != activeTopic || objectId() != activeObjectId) {
+            if (scope() != activeScope || topic()?.takeIf { it.isNotBlank() } != activeTopic || objectId() != activeObjectId) {
                 throw CancellationException("Plaza filter changed")
             }
             // A mutation landed while this page was in flight; its posts are already stale.
             if (revision == PlazaRepository.revision.value) break
         }
         page.items.forEach { PlazaRepository.cache(it, account) }
+        onPostsLoaded(page.items, account)
         if (cursor == null) {
             onFirstPage(PlazaRepository.revision.value)
-            // Only unfiltered all/mine first pages belong in the slot snapshot.
+            // Only unfiltered first pages belong in the slot snapshot.
             if (activeTopic == null && activeObjectId == null) {
-                firstPageCache(own, account)?.let { store ->
+                resolveCache(activeScope, account)?.let { store ->
                     cacheWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
                         PlazaRepository.persistFirstPage(store, page)
                     }
@@ -144,6 +158,8 @@ constructor(
             throw PlazaFailure(PlazaMessage(R.string.plaza_account_changed))
     }
 
+    var onPostsLoadedCallback: (List<PlazaPost>, Long) -> Unit = { _, _ -> }
+
     val source: PlazaFeedSource =
         PlazaFeedSource(
             api,
@@ -155,13 +171,32 @@ constructor(
             topic = { topic },
             objectId = { filterObjectId },
             objectType = { filterObjectType },
+            scope = { scope },
+            scopedCache = { s, uid ->
+                if (firstPageCache == PlazaRepository::firstPageCache) {
+                    PlazaRepository.scopedFirstPageCache(s, uid)
+                } else if (s == PlazaScope.FOLLOWING) {
+                    null
+                } else {
+                    firstPageCache(s == PlazaScope.MINE, uid)
+                }
+            },
+            onPostsLoaded = { posts, uid -> onPostsLoadedCallback(posts, uid) },
         )
 
-    var mine: Boolean
-        get() = saved["mine"] ?: false
-        private set(value) {
-            saved["mine"] = value
+    var scope: PlazaScope
+        get() {
+            val explicit = saved.get<String>("scope")
+            if (explicit != null) return PlazaScope.fromKey(explicit)
+            return if (saved.get<Boolean>("mine") == true) PlazaScope.MINE else PlazaScope.ALL
         }
+        private set(value) {
+            saved["scope"] = value.key
+            saved["mine"] = value == PlazaScope.MINE
+        }
+
+    val mine: Boolean
+        get() = scope == PlazaScope.MINE
 
     var topic: String?
         get() = saved["topic"]
@@ -290,13 +325,17 @@ constructor(
     }
 
     /** @return true when the scope changed and the list must restart from that scope. */
-    fun selectMine(value: Boolean): Boolean {
-        if (mine == value) return false
-        mine = value
+    fun selectScope(value: PlazaScope): Boolean {
+        if (scope == value) return false
+        scope = value
         observedRevision = -1
         loadedAt = 0
         return true
     }
+
+    /** @return true when the scope changed and the list must restart from that scope. */
+    fun selectMine(value: Boolean): Boolean =
+        selectScope(if (value) PlazaScope.MINE else PlazaScope.ALL)
 
     /**
      * @return true when the caller should refresh the list now. While a mutation is in flight
@@ -311,7 +350,7 @@ constructor(
     }
 
     fun like(post: PlazaPost) =
-        mutate(post.id) { if (post.liked) api.unlike(post.id) else api.like(post.id) }
+        mutate(post.id) { if (post.liked) api.unlike(post.id) else api.like(post.id, PlazaRepository.currentActorMeta()) }
 
     fun react(post: PlazaPost, emoji: String) =
         mutate(post.id) {
@@ -320,9 +359,10 @@ constructor(
             val selected = post.reactions.any { it.emoji == emoji && it.selected }
             if (stickerId != null) {
                 if (selected) api.unreactSticker(post.id, stickerId)
-                else api.reactSticker(post.id, stickerId)
+                else api.reactSticker(post.id, stickerId, PlazaRepository.currentActorMeta())
             } else {
-                if (selected) api.unreact(post.id, emoji) else api.react(post.id, emoji)
+                if (selected) api.unreact(post.id, emoji)
+                else api.react(post.id, emoji, PlazaRepository.currentActorMeta())
             }
         }
 

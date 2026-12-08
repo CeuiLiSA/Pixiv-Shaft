@@ -54,8 +54,10 @@ object ArtlistRepository {
         return result
     }
 
-    suspend fun lists(uid: Long, scope: String, before: Long?, workId: Long?) =
-        call(uid) { api.lists(scope, before, r18, workId) }
+    suspend fun lists(uid: Long, scope: String, before: Long?, workId: Long?, authorUid: Long? = null) =
+        call(uid) { api.lists(scope, before, r18, workId, authorUid) }
+    suspend fun userLists(uid: Long, authorUid: Long, before: Long?) =
+        call(uid) { api.lists("user", before, r18, null, authorUid) }
     suspend fun byWork(uid: Long, workId: Long, limit: Int = 6) =
         call(uid) { api.byWork(workId, limit, r18) }
     suspend fun workCommunity(
@@ -100,7 +102,16 @@ object ArtlistRepository {
     }
     suspend fun remove(uid: Long, id: Long, workId: Long) = call(uid, true) { api.remove(id, workId, uid, r18) }
     suspend fun save(uid: Long, id: Long, saved: Boolean) = call(uid, true) {
-        if (saved) api.save(id, uid, r18) else api.unsave(id, uid, r18)
+        if (saved) {
+            val user = SessionManager.loggedInUser
+            val actor = ArtlistSaveActor(
+                actorName = user?.name?.takeIf { it.isNotBlank() },
+                actorAvatarUrl = user?.profile_image_urls?.medium?.takeIf { it.isNotBlank() },
+            )
+            api.save(id, uid, r18, actor)
+        } else {
+            api.unsave(id, uid, r18)
+        }
     }
     suspend fun delete(uid: Long, id: Long) = call(uid, true) { api.delete(id, uid) }
     private fun message(id: Int) = Shaft.getContext().getString(id)

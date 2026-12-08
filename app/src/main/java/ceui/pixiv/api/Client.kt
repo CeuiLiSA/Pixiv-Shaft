@@ -125,12 +125,20 @@ object Client {
         clientManager.createPixshaftService(ceui.pixiv.ui.artlist.ArtlistApi::class.java)
     }
 
+    val community: ceui.pixiv.community.CommunityApi by lazy {
+        clientManager.createPixshaftService(ceui.pixiv.community.CommunityApi::class.java)
+    }
+
     /**
      * Media metadata and short-lived COS upload/download authorisation. Object bytes do not pass
      * through the Tokyo API.
      */
     val plazaAPI: ceui.pixiv.plaza.PlazaApi by lazy {
         clientManager.createMediaService(ceui.pixiv.plaza.PlazaApi::class.java)
+    }
+
+    val communityPlaza: ceui.pixiv.community.CommunityPlazaApi by lazy {
+        clientManager.createMediaService(ceui.pixiv.community.CommunityPlazaApi::class.java)
     }
 
     val mediaAPI: MediaApi by lazy {

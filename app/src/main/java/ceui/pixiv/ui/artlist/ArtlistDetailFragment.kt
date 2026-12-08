@@ -20,17 +20,29 @@ import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.IllustMuteStore
 import android.view.MenuItem
+import ceui.lisa.BuildConfig
+import ceui.lisa.activities.UActivity
+import ceui.lisa.utils.Params
+import ceui.pixiv.community.CommunityCenter
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.v3.setupV3Toolbar
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detail) {
+    @Inject lateinit var communityCenter: CommunityCenter
+
     private val model: ArtlistModel by viewModels()
     override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.works }
     private var boundContentState: Pair<Boolean, Boolean>? = null
+    private var followBusy = false
+    private var ownerSummaryFetchedKey: Pair<Long, Long>? = null
     private val currentList: Artlist? get() = feedViewModel.uiState.value.items.filterIsInstance<ArtlistHeaderItem>().firstOrNull()?.list
     // Public previews must not replace the current viewer's bookmark/follow state or full detail.
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
@@ -42,7 +54,37 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
     ) { cell ->
         val list = cell.item.list
         val card = cell.binding.root
-        card.bind(list)
+        val viewerUid = SessionManager.loggedInUid
+        val canFollowOwner = !BuildConfig.IS_LITE && viewerUid > 0L && list.uid > 0L && list.uid != viewerUid
+        val ownerSummaryKey = viewerUid to list.uid
+        if (canFollowOwner && ownerSummaryFetchedKey != ownerSummaryKey) {
+            ownerSummaryFetchedKey = ownerSummaryKey
+            viewLifecycleOwner.lifecycleScope.launch {
+                val summary = communityCenter.loadUserCommunity(list.uid)
+                if (summary != null) {
+                    if (isAdded) rebindHeader()
+                } else if (ownerSummaryFetchedKey == ownerSummaryKey) {
+                    ownerSummaryFetchedKey = null
+                }
+            }
+        }
+        val followingOwner = if (canFollowOwner) {
+            communityCenter.isFollowingCached(list.uid) ?: false
+        } else null
+        card.bind(
+            item = list,
+            onOwnerClick = {
+                startActivity(
+                    Intent(requireContext(), UActivity::class.java)
+                        .putExtra(Params.USER_ID, list.uid),
+                )
+            },
+            followingOwner = followingOwner,
+            followBusy = followBusy,
+            onFollowOwnerClick = if (canFollowOwner) {
+                { toggleFollowOwner(list.uid, followingOwner == true) }
+            } else null,
+        )
         val content = contentState(feedViewModel.uiState.value)
         boundContentState = content
         val (hasWorks, empty) = content
@@ -85,7 +127,11 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         feedBinding.feedListView.itemAnimator = null
         IllustMuteStore.revisionLive.observe(viewLifecycleOwner) { rebindHeader() }
         SessionManager.loggedInAccount.observe(viewLifecycleOwner) {
-            if (model.accountChanged()) { feedViewModel.mutateItems { emptyList() }; feedViewModel.refresh() }
+            if (model.accountChanged()) {
+                ownerSummaryFetchedKey = null
+                feedViewModel.mutateItems { emptyList() }
+                feedViewModel.refresh()
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -97,6 +143,27 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
                 launch { ArtlistRepository.revision.collect { revision ->
                     if (model.consumeRevisionChange(revision)) feedViewModel.refresh()
                 } }
+                launch { communityCenter.followStates.collect {
+                    if (currentList != null) rebindHeader()
+                } }
+            }
+        }
+    }
+
+    private fun toggleFollowOwner(ownerUid: Long, currentlyFollowing: Boolean) {
+        if (followBusy || ownerUid <= 0L) return
+        followBusy = true
+        rebindHeader()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                communityCenter.setCommunityFollow(ownerUid, !currentlyFollowing)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (isAdded) Common.showToast(getString(R.string.community_follow_failed))
+            } finally {
+                followBusy = false
+                if (isAdded) rebindHeader()
             }
         }
     }
@@ -119,7 +186,11 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         if (position >= 0) adapter.notifyItemChanged(position)
     }
 
-    override fun onDestroyView() { boundContentState = null; super.onDestroyView() }
+    override fun onDestroyView() {
+        boundContentState = null
+        ownerSummaryFetchedKey = null
+        super.onDestroyView()
+    }
 
     private fun share() {
         val list = currentList ?: return
