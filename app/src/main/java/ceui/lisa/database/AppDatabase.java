@@ -32,6 +32,10 @@ import ceui.pixiv.db.HistoryCloudVisitAck;
 import ceui.pixiv.db.HistoryOperation;
 import ceui.pixiv.db.HistoryRecord;
 import ceui.pixiv.db.LocalHistoryDao;
+import ceui.pixiv.db.HistoryImportDao;
+import ceui.pixiv.db.HistoryImportGuideChoice;
+import ceui.pixiv.db.HistoryImportJob;
+import ceui.pixiv.db.HistoryImportSkip;
 import ceui.pixiv.db.RemoteKey;
 import ceui.pixiv.db.mirror.BookmarkMirrorDao;
 import ceui.pixiv.db.mirror.BookmarkMirrorEntity;
@@ -81,6 +85,9 @@ import timber.log.Timber;
                 FollowingArtistProfileEntity.class, // 已关注画师本地档案缓存（v48，#1418）
                 FollowingArtistTagEntity.class, // 已关注画师本地标签缓存（v48，#1418）
                 HistoryRecord.class,
+                HistoryImportJob.class,
+                HistoryImportGuideChoice.class,
+                HistoryImportSkip.class,
                 HistoryOperation.class,
                 HistoryCloudAttempt.class,
                 HistoryCloudCoverage.class,
@@ -94,7 +101,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 51;
+    public static final int VERSION = 52;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -941,6 +948,22 @@ public abstract class AppDatabase extends RoomDatabase {
                 "FOREIGN KEY (order_id) REFERENCES browse_history_operation(order_id) ON DELETE CASCADE)");
     }
 
+    static final Migration MIGRATION_51_52 = new Migration(51, 52) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_import (" +
+                    "viewer_uid INTEGER NOT NULL PRIMARY KEY, request_id TEXT NOT NULL, " +
+                    "all_device INTEGER NOT NULL, allow_cloud INTEGER NOT NULL, stage INTEGER NOT NULL, " +
+                    "last_id INTEGER NOT NULL, processed INTEGER NOT NULL, copied INTEGER NOT NULL, " +
+                    "failure TEXT, completed INTEGER NOT NULL)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_import_guide (" +
+                    "id INTEGER NOT NULL PRIMARY KEY, hint_pending INTEGER NOT NULL)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_import_skip (" +
+                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                    "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -970,6 +993,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_48_49,
             MIGRATION_49_50,
             MIGRATION_50_51,
+            MIGRATION_51_52,
     };
 
     /**
@@ -1014,6 +1038,8 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract GeneralDao generalDao();
 
     public abstract LocalHistoryDao localHistoryDao();
+
+    public abstract HistoryImportDao historyImportDao();
 
     public abstract HistoryCloudDao cloudHistoryDao();
 

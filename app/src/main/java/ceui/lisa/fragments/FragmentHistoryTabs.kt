@@ -34,7 +34,9 @@ import ceui.lisa.download.IllustDownload
 import ceui.lisa.interfaces.Callback
 import ceui.lisa.utils.Common
 import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.BrowseHistoryImport
 import ceui.pixiv.db.HistoryViewer
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.history.HistoryDeviceAccess
 import ceui.pixiv.ui.history.HistoryDeviceCapabilities
 import ceui.pixiv.ui.history.HISTORY_ONLINE_SEARCH_QUERY_MAX
@@ -73,6 +75,11 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
 
     @Inject lateinit var historySync: HistorySync
 
+    @Inject lateinit var historyImport: BrowseHistoryImport
+
+    @Inject lateinit var sessionManager: SessionManager
+
+    private var historyImportUi: HistoryImportUi? = null
     private var deviceEnrollment: Pair<HistoryViewer, HistoryDeviceCapabilities>? = null
     private val binding by viewBinding(ViewpagerWithTablayoutBinding::bind)
     private val searchVm: HistorySearchSharedViewModel by activityViewModels()
@@ -96,6 +103,7 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         binding.toolbar.title = " "
         binding.toolbarTitle.text = getString(R.string.view_history)
         binding.toolbar.setNavigationOnClickListener { activity?.finish() }
+        historyImportUi = HistoryImportUi(viewLifecycleOwner, binding.appBar, history, historyImport, sessionManager)
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 deviceEnrollment = null
@@ -173,6 +181,11 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
                 }
             }
         }
+    }
+
+    override fun onDestroyView() {
+        historyImportUi = null
+        super.onDestroyView()
     }
 
     /** 让现存的子 tab 各自重走 VM.loadFirst(),按当前 useRemote() 重读数据源并回顶。 */
@@ -440,7 +453,7 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
                 }
                 if (deviceMode) {
                     item(getString(R.string.import_device_history_to_account), R.drawable.ic_file_download_black_24dp) {
-                        confirmDeviceImport()
+                        historyImportUi?.confirmDeviceImport()
                     }
                 }
             }
@@ -592,25 +605,6 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
                     history.clear(scope.uid)
                     reloadAllTabs()
                     Common.showToast(act.getString(R.string.string_220))
-                }
-            }
-            .show()
-    }
-
-    private fun confirmDeviceImport() {
-        val act = activity ?: return
-        val owner = history.viewer.value.takeIf { it.uid > 0L } ?: return
-        WitDialog.MessageDialogBuilder(act)
-            .setTitle(R.string.import_device_history_to_account)
-            .setMessage(getString(R.string.import_device_history_account_confirm, owner.uid.toString()))
-            .addAction(R.string.string_142) { d, _ -> d.dismiss() }
-            .addAction(0, R.string.sure, WitDialogAction.ACTION_PROP_POSITIVE) { d, _ ->
-                d.dismiss()
-                if (history.viewer.value != owner) return@addAction
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val count = history.importDeviceHistory(owner)
-                    if (history.viewer.value != owner) return@launch
-                    Common.showToast(getString(R.string.view_history_import_success, count))
                 }
             }
             .show()

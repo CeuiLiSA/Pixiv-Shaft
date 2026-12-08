@@ -176,6 +176,8 @@ class BrowseHistory internal constructor(
         if (uid != 0L && owner.uid != uid) return@withContext
         require(rows.all { it.viewerUid == uid })
         db.runInTransaction {
+            val imports = db.historyImportDao()
+            val importing = uid != 0L && imports.job(uid)?.completed == false
             for (row in rows) {
                 dao.delete(uid, row.targetType, row.targetId)
                 if (uid == 0L) {
@@ -185,6 +187,7 @@ class BrowseHistory internal constructor(
                         dao.deleteLegacyWork(row.targetId, row.targetType)
                     }
                 } else {
+                    if (importing) imports.skip(HistoryImportSkip(uid, row.targetType, row.targetId))
                     db.cloudHistoryDao().eraseCloudKey(uid, row.targetType, row.targetId)
                     if (syncRequested()) {
                         dao.enqueue(
@@ -210,6 +213,10 @@ class BrowseHistory internal constructor(
                 db.downloadDao().deleteAllHistory()
                 db.generalDao().deleteAllByRecordType(RecordType.VIEW_USER_HISTORY)
             } else {
+                db.historyImportDao().apply {
+                    deleteJob(uid)
+                    clearSkips(uid)
+                }
                 db.cloudHistoryDao().eraseCloudAccount(uid)
                 if (syncRequested()) dao.enqueue(newOperation(owner, "clear_all"))
             }
@@ -218,27 +225,15 @@ class BrowseHistory internal constructor(
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
-    suspend fun importDeviceHistory(owner: HistoryViewer): Int = withContext(writer) {
-        require(owner.uid > 0 && viewer.value == owner)
-        var cursor: HistoryCursor? = null
-        var count = 0
-        while (viewer.value == owner) {
-            val batch = page(0, TYPES, null, cursor, 100)
-            if (batch.isEmpty()) break
-            db.runInTransaction {
-                for (source in batch) {
-                    val record = source.copy(viewerUid = owner.uid, title = source.title ?: titleFromSnapshot(source.payload))
-                    val operation = if (syncRequested()) visitOperation(owner, record) else null
-                    if (dao.record(record, operation)) count++
-                }
-            }
-            cursor = batch.last().toCursor()
-        }
-        if (count > 0) {
-            _localChanges.tryEmit(owner.uid)
-            historySync.get().wakeQueue(owner)
-        }
-        count
+    internal fun mergeImportedHistory(owner: HistoryViewer, source: HistoryRecord, sync: Boolean): Boolean {
+        val record = source.copy(viewerUid = owner.uid, title = source.title ?: titleFromSnapshot(source.payload))
+        val operation = if (sync) visitOperation(owner, record) else null
+        return dao.record(record, operation, keepExistingOnTie = true)
+    }
+
+    internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {
+        _localChanges.tryEmit(owner.uid)
+        if (wakeCloud) historySync.get().wakeQueue(owner)
     }
 
     private fun newOperation(owner: HistoryViewer, op: String) = HistoryOperation(

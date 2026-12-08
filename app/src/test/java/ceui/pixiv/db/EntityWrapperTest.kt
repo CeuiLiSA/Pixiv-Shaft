@@ -98,6 +98,7 @@ class EntityWrapperTest {
         return object : AppDatabase() {
             override fun generalDao(): GeneralDao = failingDao
             override fun localHistoryDao() = error("unused")
+            override fun historyImportDao() = error("unused")
             override fun cloudHistoryDao() = error("unused")
             override fun downloadDao() = error("unused")
             override fun searchDao() = error("unused")
