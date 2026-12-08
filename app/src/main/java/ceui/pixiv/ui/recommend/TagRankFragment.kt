@@ -16,6 +16,7 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.shaftapi.CorpusTag
@@ -27,11 +28,18 @@ import ceui.pixiv.ui.prime.CorpusTagsFragment
 import ceui.pixiv.ui.prime.CorpusTopicNavigation
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.bumptech.glide.Glide
+import dagger.hilt.android.AndroidEntryPoint
 import java.text.NumberFormat
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
     private val numberFormat = NumberFormat.getIntegerInstance()
     private val previewGlide by lazy(LazyThreadSafetyMode.NONE) { Glide.with(this) }
@@ -48,7 +56,14 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
         binding.toolbarTitle.setText(R.string.tag_rank)
+        observeRankEntitlement(entitlements) { rerenderFeedState() }
     }
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.TAG_RANK, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(TemplateRoute.TAG_RANK, entitlements, visibleItems, state)
 
     override fun onListReady(listView: RecyclerView) {
         listView.itemAnimator = null
@@ -79,6 +94,7 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             cell.binding.workCount.text = getString(R.string.corpus_tag_work_count, numberFormat.format(tag.count))
             cell.binding.bindRankImagePreviews(tag.preview, previewGlide)
         },
+        rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
     )
 
     private fun showTagQuickMenu(tagName: String) {
@@ -88,15 +104,25 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         val actions = mutableListOf<() -> Unit>()
         if (CorpusTopicSupport.isAvailable() && topicTag != null) {
             labels += ctx.getString(R.string.corpus_topic_authors)
-            actions += { CorpusTopicNavigation.openAuthors(ctx, topicTag) }
+            actions += {
+                if (isRankPreviewGated(TemplateRoute.TAG_RANK, entitlements)) {
+                    showRankUpgradeSheet(TemplateRoute.TAG_RANK, RankUpgradeSheet.Trigger.TOPIC_ACTION)
+                } else {
+                    CorpusTopicNavigation.openAuthors(ctx, topicTag)
+                }
+            }
             labels += ctx.getString(R.string.corpus_topic_updates)
             actions += {
-                CorpusTopicNavigation.openUpdates(
-                    ctx,
-                    listOf(topicTag),
-                    ctx.getString(R.string.corpus_topic_updates),
-                    "#$topicTag",
-                )
+                if (isRankPreviewGated(TemplateRoute.TAG_RANK, entitlements)) {
+                    showRankUpgradeSheet(TemplateRoute.TAG_RANK, RankUpgradeSheet.Trigger.TOPIC_ACTION)
+                } else {
+                    CorpusTopicNavigation.openUpdates(
+                        ctx,
+                        listOf(topicTag),
+                        ctx.getString(R.string.corpus_topic_updates),
+                        "#$topicTag",
+                    )
+                }
             }
         }
         labels += ctx.getString(R.string.v3_tag_menu_copy_original)

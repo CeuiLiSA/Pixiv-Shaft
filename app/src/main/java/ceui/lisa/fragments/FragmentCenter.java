@@ -48,7 +48,12 @@ import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.recommend.DiscoverRankPolicy;
+import ceui.pixiv.ui.recommend.RankChipBadges;
+import ceui.pixiv.ui.usage.EntitlementSnapshot;
+import ceui.pixiv.ui.usage.PlanEntitlements;
 import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 import kotlin.Unit;
 
 /**
@@ -65,6 +70,8 @@ import kotlin.Unit;
  */
 @AndroidEntryPoint
 public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
+
+    @Inject PlanEntitlements planEntitlements;
 
     private ceui.pixiv.ui.pivision.PivisionRailFeedFragment pivisionFragment = null;
     private DiscoverViewModel discoverVM = null;
@@ -243,6 +250,15 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleCatChip(baseBind.catNiceFriend, palette, R.drawable.ic_baseline_how_to_reg_24);
         styleCatChip(baseBind.catCorpusLibrary, palette, R.drawable.ic_setcat_search);
 
+        // 发现页 Shaft 榜单 PRO / MAX 角标：首帧同步套用缓存档位，随后随权益变化实时刷新。
+        applyRankTierBadges(planEntitlements.currentSnapshot());
+        planEntitlements.observeSnapshot(
+                getViewLifecycleOwner(),
+                snapshot -> {
+                    applyRankTierBadges(snapshot);
+                    return Unit.INSTANCE;
+                });
+
         discoverVM = new ViewModelProvider(this).get(DiscoverViewModel.class);
         discoverVM.observeShelves(
                 getViewLifecycleOwner(),
@@ -402,6 +418,32 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
     private void styleBigModule(View card, View iconWrap, V3Palette palette) {
         card.setBackground(palette.seriesStripBg(DensityUtil.dp2px(18.0f)));
         iconWrap.setBackground(palette.seriesIconBg(DensityUtil.dp2px(12.0f)));
+    }
+
+    private void applyRankTierBadges(EntitlementSnapshot snapshot) {
+        if (baseBind == null || BuildConfig.IS_LITE) {
+            return;
+        }
+        applyRankBadge(baseBind.catMonthRank, R.string.month_rank, TemplateRoute.MONTH_RANK, snapshot);
+        applyRankBadge(baseBind.catSeriesRank, R.string.series_rank, TemplateRoute.SERIES_RANK, snapshot);
+        applyRankBadge(baseBind.catWallpaperRank, R.string.wallpaper_rank, TemplateRoute.WALLPAPER_RANK, snapshot);
+        applyRankBadge(baseBind.catUgoiraRank, R.string.ugoira_rank, TemplateRoute.UGOIRA_RANK, snapshot);
+        applyRankBadge(baseBind.catNovelLengthRank, R.string.novel_length_rank, TemplateRoute.NOVEL_LENGTH_RANK, snapshot);
+        applyRankBadge(baseBind.catTrendingArtists, R.string.trending_artists, TemplateRoute.TRENDING_ARTISTS, snapshot);
+        applyRankBadge(baseBind.catTagRank, R.string.tag_rank, TemplateRoute.TAG_RANK, snapshot);
+        applyRankBadge(baseBind.catCorpusLibrary, R.string.corpus_library, TemplateRoute.CORPUS_LIBRARY, snapshot);
+        applyRankBadge(baseBind.catDailyRecommendations, R.string.daily_recommendations, TemplateRoute.DAILY_RECOMMENDATIONS, snapshot);
+        applyRankBadge(baseBind.catArtistAvgRank, R.string.artist_avg_rank, TemplateRoute.ARTIST_AVG_RANK, snapshot);
+        applyRankBadge(baseBind.catYearRank, R.string.year_rank, TemplateRoute.YEAR_RANK, snapshot);
+    }
+
+    private void applyRankBadge(
+            TextView chip, int labelRes, TemplateRoute route, EntitlementSnapshot snapshot) {
+        RankChipBadges.apply(
+                chip,
+                getString(labelRes),
+                DiscoverRankPolicy.requiredTierOf(route),
+                snapshot);
     }
 
     private void openFragment(TemplateRoute route) {

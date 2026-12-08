@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s, %2$s özel, ücretsiz önizleme açık</string>
+    <string name="rank_chip_a11y_unlocked">%1$s, %2$s planınıza dahil</string>
+    <string name="rank_gate_preview_hint">İlk %1$d ücretsiz önizleniyor</string>
+    <string name="rank_gate_headline_pro">PRO ile tüm “%1$s” listesini aç</string>
+    <string name="rank_gate_headline_max">Tüm “%1$s” için MAX\'a yükselt</string>
+    <string name="rank_gate_footer_cta_pro">PRO planını gör · ¥9.9 / ay</string>
+    <string name="rank_gate_footer_cta_max">MAX planını gör · ¥19.9 / ay</string>
+    <string name="rank_gate_benefit_month">Son 36 ay arasında geçiş yapın ve tüm yeni popüler eserleri sınırsız gezin.</string>
+    <string name="rank_gate_benefit_series">Toplam yer imine göre sıralanan manga ve roman serilerini sınırsız keşfedin.</string>
+    <string name="rank_gate_benefit_wallpaper">Çözünürlük ve kaliteye göre seçilmiş telefon ve masaüstü duvar kağıtlarını sınırsız gezin.</string>
+    <string name="rank_gate_benefit_ugoira">Arşivdeki en çok yer imlenen Ugoira animasyonlarını sınırsız gezin.</string>
+    <string name="rank_gate_benefit_novel_length">Uzun, orta ve kısa roman sıralamalarını sınırsız keşfedin.</string>
+    <string name="rank_gate_benefit_trending_artists">Günlük, haftalık ve aylık en hızlı yükselen sanatçıları sınırsız inceleyin.</string>
+    <string name="rank_gate_benefit_tag">Popüler etiket sıralamalarını, en iyi etiket eserlerini ve konu sanatçılarını sınırsız gezin.</string>
+    <string name="rank_gate_benefit_corpus_library">Arama kotası harcamadan tüm popüler arama etiketleri ve yüksek yer imli arşive erişin.</string>
+    <string name="rank_gate_benefit_daily_recommendations">Yer imlerinize ve takiplerinize göre hazırlanan günlük kişisel önerilerin tamamını açın.</string>
+    <string name="rank_gate_benefit_artist_avg">Eser başına en yüksek ortalama yer imine sahip kaliteli sanatçıları sınırsız keşfedin.</string>
+    <string name="rank_gate_benefit_year">Tüm arşiv yılları arasında geçiş yapın ve klasikleri sınırsız gezin.</string>
+    <string name="rank_gate_sheet_close">Kapat</string>
+    <string name="rank_gate_sheet_title_pagination">Tüm “%1$s” listesini aç</string>
+    <string name="rank_gate_sheet_title_picker">Filtre değiştirmek için %1$s gerekir</string>
+    <string name="rank_gate_sheet_title_topic">Etiket konuları için %1$s gerekir</string>
+    <string name="rank_gate_sheet_status_guest">Giriş yapılmadı · İlk %1$d ücretsiz; tamamını açmak için giriş yapıp abone olun</string>
+    <string name="rank_gate_sheet_status_free">Mevcut plan: Ücretsiz · İlk %1$d önizleme açık</string>
+    <string name="rank_gate_sheet_status_pro_to_max">Mevcut plan: PRO · Tüm derin sıralamalar için MAX\'a yükseltin</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">6 PRO sıralamasının tamamı: Aylık Yeni, Seriler, Duvar Kağıtları, Ugoira, Romanlar ve Yükselen Sanatçılar</string>
+    <string name="rank_gate_sheet_perk_ranks_max">Tüm PRO ve MAX sıralamaları: Etiketler, Popüler Aramalar, Günlük Öneriler, Sanatçı Ortalaması ve Yıllık</string>
+    <string name="rank_gate_sheet_perk_quota_pro">Ayrıca 5× popülerlik sıralaması ve bulut çeviri kotası (¥9.9 / ay)</string>
+    <string name="rank_gate_sheet_perk_quota_max">Ayrıca 20× popülerlik sıralaması ve bulut çeviri kotası (¥19.9 / ay)</string>
+    <string name="rank_gate_sheet_cta_unlock">%1$s al</string>
+    <string name="rank_gate_sheet_cta_upgrade">%1$s\'a yükselt</string>
+    <string name="rank_gate_sheet_cta_referral">Veya Davet Programı ile ücretsiz deneyim kartı kazan</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">6 PRO sıralaması (Aylık / Seri / Duvar Kağıdı / Ugoira / Roman / Yükselen Sanatçılar)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Tüm Shaft sıralamaları (Etiket / Popüler Aramalar / Günlük Öneriler / Ortalama / Yıllık dahil)</string>
+</resources>

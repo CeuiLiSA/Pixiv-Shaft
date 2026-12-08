@@ -1,17 +1,25 @@
 package ceui.pixiv.ui.recommend
 
 import android.os.Bundle
+import android.view.View
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.activities.Shaft
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.withMirroredBookmarks
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -22,7 +30,10 @@ import timber.log.Timber
  * 倒是打不死限流,但 RESUME_ONLY_CURRENT + 手动加载是这组榜单子页的既定组合
  * (论证见 [YearRankIllustFeedFragment]),没理由单独破例。
  */
+@AndroidEntryPoint
 class WallpaperIllustFeedFragment : IllustFeedFragment() {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val screen: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_SCREEN) ?: WallpaperRankFragment.SCREEN_PHONE
@@ -39,6 +50,22 @@ class WallpaperIllustFeedFragment : IllustFeedFragment() {
 
     // 榜单 bean 是第三方上报快照,收藏/关注态不可信,不喂池。同 BookmarkRankFeedFragment。
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.WALLPAPER_RANK, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(TemplateRoute.WALLPAPER_RANK, entitlements, visibleItems, state)
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        observeRankEntitlement(entitlements) { rerenderFeedState() }
+    }
 
     companion object {
         private const val ARG_SCREEN = "wallpaper_screen"

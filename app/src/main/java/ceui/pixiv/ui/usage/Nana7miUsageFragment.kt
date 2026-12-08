@@ -74,20 +74,26 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
 
     @Inject lateinit var remoteAppConfig: RemoteAppConfig
 
-    private companion object {
+    companion object {
+        /** 可选 Intent Extra：透传给服务端购买台账的入口来源（如 `rank_gate:year_rank`）。 */
+        const val EXTRA_CHECKOUT_ENTRY = "nana7mi_checkout_entry"
+
+        /** 可选 Intent Extra：从付费榜单拦截跳转而来时，渲染后自动滚到订阅方案区。 */
+        const val EXTRA_FOCUS_TIER = "nana7mi_focus_tier"
+
         /** 进入警戒色阶的百分比。以下是主题色，从这里开始 黄 → 橙 → 红。 */
-        const val WARN_FROM = 60
+        private const val WARN_FROM = 60
 
         /**
-         * 这一页在下单请求里的署名。服务端把它连同 App 版本、机型一起记进购买台账，
-         * 于是「主动翻到用量页来买」和「被额度挡住才来买」在后台是分得开的两件事。
+         * 这一页在下单请求里的默认署名。服务端把它连同 App 版本、机型一起记进购买台账，
+         * 于是「主动翻到用量页来买」「被榜单拦截来买」和「被额度挡住才来买」在后台分得清。
          */
-        const val CHECKOUT_ENTRY = "usage_page"
+        private const val CHECKOUT_ENTRY = "usage_page"
 
         /** [onSaveInstanceState] 的键。只存「在飞的那笔单」，页面数据重建后重拉即可。 */
-        const val STATE_PENDING_SINCE = "pending_since"
-        const val STATE_PENDING_OWNED = "pending_owned"
-        const val STATE_PENDING_EXPIRES = "pending_expires"
+        private const val STATE_PENDING_SINCE = "pending_since"
+        private const val STATE_PENDING_OWNED = "pending_owned"
+        private const val STATE_PENDING_EXPIRES = "pending_expires"
 
         /**
          * 从收银台回来之后多久问一次服务端（见 [watchFulfilment]）。两档，不是一个定值。
@@ -99,11 +105,11 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
          * 轮询。这时候继续 5 秒一发只是在把一个纯读接口打成轮询：同样的等待时间，20 秒一次
          * 和 5 秒一次对用户没有可感知的差别，请求数却差四倍。
          */
-        const val FULFILMENT_POLL_FAST_MS = 5_000L
-        const val FULFILMENT_POLL_SLOW_MS = 20_000L
+        private const val FULFILMENT_POLL_FAST_MS = 5_000L
+        private const val FULFILMENT_POLL_SLOW_MS = 20_000L
 
         /** 多久之后从快档切到慢档。 */
-        const val FULFILMENT_FAST_MS = 30_000L
+        private const val FULFILMENT_FAST_MS = 30_000L
 
         /**
          * 最多等这么久。定成 5 分半是为了**盖住服务端那个 5 分钟的兜底轮询**——推送彻底没来
@@ -112,7 +118,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
          * 到点还没到账就说一句实话然后收手：这是个纯读接口上的轮询，必须有头。剩下的交给
          * 下拉刷新。
          */
-        const val FULFILMENT_WINDOW_MS = 5 * 60_000L + 30_000L
+        private const val FULFILMENT_WINDOW_MS = 5 * 60_000L + 30_000L
 
         /**
          * 在售的档位，按价格从低到高。这份表要和爱发电上真实挂着的方案对齐 —— app 这边
@@ -124,24 +130,24 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
          * 卖点只说**倍率**，不说绝对次数 —— 和这页顶上那条规矩是同一条：上限是服务端可调的
          * 运营参数，写进卖点就成了承诺，以后调小就变成「砍额度」。
          */
-        val PLANS = listOf(
+        private val PLANS = listOf(
             Plan(
                 key = PLAN_PRO,
                 titleRes = R.string.nana7mi_usage_plan_5x_title,
                 descRes = R.string.nana7mi_usage_plan_5x_desc,
+                rankFeatureRes = R.string.nana7mi_usage_plan_feature_ranks_pro,
                 monthlyYuan = 9.9,
                 multiplier = 5,
-                brand = Brand(a1 = 0xFF5BB0FF.toInt(), tint = 0xFF2E7BD6.toInt(),
-                    base = 0xFF0B1526.toInt()),
+                brand = PlanBrand.PRO,
             ),
             Plan(
                 key = PLAN_MAX,
                 titleRes = R.string.nana7mi_usage_plan_20x_title,
                 descRes = R.string.nana7mi_usage_plan_20x_desc,
+                rankFeatureRes = R.string.nana7mi_usage_plan_feature_ranks_max,
                 monthlyYuan = 19.9,
                 multiplier = 20,
-                brand = Brand(a1 = 0xFFFFC85C.toInt(), tint = 0xFFC77A16.toInt(),
-                    base = 0xFF150E04.toInt()),
+                brand = PlanBrand.MAX,
                 bestValue = true,
             ),
         )
@@ -150,36 +156,18 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
     private class Plan(
         /** 服务端的档位 key，用来认出「这一行就是他买的那一档」。 */
         val key: String,
-        @StringRes val titleRes: Int,
-        @StringRes val descRes: Int,
+        @param:StringRes @get:StringRes val titleRes: Int,
+        @param:StringRes @get:StringRes val descRes: Int,
+        @param:StringRes @get:StringRes val rankFeatureRes: Int,
         /** 元，可以带小数（¥9.9）。渲染走 [priceText]，别直接塞进 format。 */
         val monthlyYuan: Double,
         val multiplier: Int,
-        val brand: Brand,
+        val brand: PlanBrand,
         val bestValue: Boolean = false,
     )
 
-    /**
-     * 一档的固定品牌色，抄自订阅封面（pixshaft-covers/cover.html）——**不跟主题色走**。
-     *
-     * 这两档在爱发电的方案封面、商品图、对外物料上就是这两套颜色：5x 是蓝转青，20x 是
-     * 金转橙。用户是先在外面看到封面才进来买的，App 里的卡片要是跟着主题色变，同一档
-     * 在两处就是两个东西了。所以这里写死，只按日夜切换取哪一档色阶。
-     *
-     * 封面是深底设计，色值不能照搬到浅色界面上，所以按**角色**映射而不是按值搬：
-     *  - [tint] 中间调：实心面（按钮、档位牌）和浅色主题下的文字。深底上的 [a1] 放到
-     *    白底上会糊，而 [tint] 配白字是仓库里实心按钮一贯的配法
-     *  - [a1] 亮调：只给深色主题下的文字
-     *  - [base] 封面底色：只用来派生水波和分隔线那几层低不透明度
-     */
-    private class Brand(
-        @ColorInt val a1: Int,
-        @ColorInt val tint: Int,
-        @ColorInt val base: Int,
-    ) {
-        /** 文字用的强调色：浅色主题取中间调，深色主题取亮调。 */
-        @ColorInt fun text(isDark: Boolean): Int = if (isDark) a1 else tint
-    }
+    /** 仅在从付费榜单拦截页直达时自动滚动一次到方案区。 */
+    private var scrolledToFocusedPlans = false
 
     /** 正在换下单链接的那一档。同时也是防连点：一次只允许一笔在飞。 */
     private var checkoutInFlight: String? = null
@@ -301,6 +289,12 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
      * 拿不到就整块 gone。空着一块，比写个假的让人误判自己订阅状态强。
      */
     private fun bindPlanLabel() {
+        // pixiv 官方会员尚未开通 Shaft 订阅时，顶部卡片已展示金色「pixiv 会员 · 不限」，
+        // 不再在上方叠加「当前方案 Free（1x）」避免与下方「不限」观感冲突；真正拥有 Shaft PRO/MAX 后再显示。
+        if (SessionManager.isPremium && plan?.isPaid != true) {
+            baseBind.usagePlanLabel.visibility = View.GONE
+            return
+        }
         val owned = plan?.ownedDisplay
         baseBind.usagePlanLabel.apply {
             if (owned == null) {
@@ -420,6 +414,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         val inflater = LayoutInflater.from(mContext)
         val lines = listOf(
             getString(R.string.nana7mi_usage_plan_feature_sort),
+            getString(plan.rankFeatureRes),
             getString(R.string.nana7mi_usage_plan_feature_multiplier, plan.multiplier),
             getString(R.string.nana7mi_usage_plan_feature_lapse),
         )
@@ -477,6 +472,10 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         if (uid <= 0L) return
         checkoutInFlight = plan.key
         setupPlans(V3Palette.from(mContext))
+        val checkoutEntry = activity?.intent
+            ?.getStringExtra(EXTRA_CHECKOUT_ENTRY)
+            ?.takeIf { it.isNotBlank() }
+            ?: CHECKOUT_ENTRY
         viewLifecycleOwner.lifecycleScope.launch {
             val result = Client.pixshaft.requestAfdianCheckout(
                 uid = uid,
@@ -484,7 +483,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
                 client = Nana7miCheckoutClient(
                     appVersion = BuildConfig.VERSION_NAME,
                     versionCode = BuildConfig.VERSION_CODE,
-                    entry = CHECKOUT_ENTRY,
+                    entry = checkoutEntry,
                     device = Build.MODEL,
                     locale = Locale.getDefault().toLanguageTag(),
                     android = Build.VERSION.RELEASE,
@@ -573,7 +572,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
      * 卡片底。已订阅的那一档描实边（alpha60），其余是发丝边 —— 差别要在余光里就成立，
      * 不能只靠读文字。
      */
-    private fun planCardBackground(brand: Brand, highlighted: Boolean): RippleDrawable {
+    private fun planCardBackground(brand: PlanBrand, highlighted: Boolean): RippleDrawable {
         val density = resources.displayMetrics.density
         val radius = 20f * density
         val fill = GradientDrawable().apply {
@@ -593,24 +592,20 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
     }
 
     /** 右上角档位牌的底：同按钮一样的实心品牌色，只是圆成胶囊。 */
-    private fun pillBackground(brand: Brand): GradientDrawable = GradientDrawable().apply {
+    private fun pillBackground(brand: PlanBrand): GradientDrawable = GradientDrawable().apply {
         cornerRadius = 999f * resources.displayMetrics.density
-        setColor(brand.tint)
+        setColor(brand.solidFill)
     }
 
     /**
-     * 按钮底：实心品牌中间调，整页唯一一处实心填充 —— 它是这页唯一要人做的动作。
-     *
-     * 用 [Brand.tint] 而不是封面上那截亮色：`#5FE6DC`、`#FFC85C` 那两头太亮，
-     * 白字压不住、深字又跳，而中间调配白字是仓库里实心按钮一贯的配法（见 pillPrimary）。
-     * 色相还是那两档各自的，蓝和金分得开，只是不再拉渐变。
+     * 按钮底：实心品牌深调，与纯白文字在日夜双模下满足 ≥ 4.5:1 对比度。
      */
-    private fun ctaBackground(brand: Brand): RippleDrawable {
+    private fun ctaBackground(brand: PlanBrand): RippleDrawable {
         val density = resources.displayMetrics.density
         val radius = 14f * density
         val fill = GradientDrawable().apply {
             cornerRadius = radius
-            setColor(brand.tint)
+            setColor(brand.solidFill)
         }
         val mask = GradientDrawable().apply {
             cornerRadius = radius
@@ -647,13 +642,13 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
             return
         }
         if (SessionManager.isPremium) {
-            // pixiv 会员的热度排序走自己的账号（SearchIllustRepo / SearchNovelRepo 里
-            // isPremium 一律不借号），两只桶对他根本不会计数。这页于是不拉额度、不画进度条、
-            // 不摆订阅卡：画一根 0% 的条是在暗示他「用着用着会没」，卖他一份用不上的额度更糟。
-            baseBind.swipeRefresh.isRefreshing = false
-            renderPremium()
-            // 云翻译额度对会员照样计数（翻译不走 pixiv 会员身份），所以这一组还是要拉。
-            viewLifecycleOwner.lifecycleScope.launch { fetchAndRenderTranslate(uid) }
+            // pixiv 官方会员的热度排序走自己的账号，因此热度排序区保留「pixiv 会员 · 不限」行，
+            // 不画假的 0% 借号进度条；但 PRO / MAX 现在还包含 Shaft 独家榜单与云翻译额度倍率，
+            // 所以订阅卡片、恢复购买与档位拉取照常开放，不再对官方会员隐藏购买入口。
+            renderPremiumShell()
+            viewLifecycleOwner.lifecycleScope.launch {
+                fetchAndRender(uid, withSpinner = false, pulled = pulled)
+            }
             return
         }
         if (withSpinner) showLoading()
@@ -702,6 +697,9 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
             // 静默刷新失败就当没刷过：屏幕上那份数据还是有效的，把它换成错误页是在
             // 拿走一份能用的东西去换一句「加载失败」。
             else -> {
+                if (SessionManager.isPremium) {
+                    fetchAndRenderTranslate(uid)
+                }
                 if (withSpinner) {
                     showError(getString(R.string.nana7mi_usage_error), retryable = true)
                 } else if (pulled) {
@@ -713,23 +711,24 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
     }
 
     /**
-     * pixiv 会员版的这一页：一行「不限」，其余全收。
-     *
-     * 复用桶的那一行而不是另写一套布局——他看到的和别人看到的是同一页、同一种行，只是读数
-     * 是「不限」。订阅区、恢复购买、档位标签对他都是噪音，整块 gone；下拉刷新也关掉，没有
-     * 东西可刷，拽一下转个圈又收回去只会让人以为没刷成。
+     * pixiv 官方会员版的热度排序区：首屏直接展示「pixiv 会员 · 不限」行与订阅方案区，
+     * 后台仍拉取服务端档位与云翻译额度，支持购买 Shaft PRO / MAX 解锁独家榜单。
      */
-    private fun renderPremium() {
+    private fun renderPremiumShell() {
         baseBind.loading.visibility = View.GONE
         baseBind.errorState.visibility = View.GONE
         baseBind.swipeRefresh.visibility = View.VISIBLE
-        baseBind.swipeRefresh.isEnabled = false
-        baseBind.usagePlanLabel.visibility = View.GONE
-        baseBind.plansSectionTitle.visibility = View.GONE
-        baseBind.planRows.visibility = View.GONE
-        baseBind.claimEntry.visibility = View.GONE
-        baseBind.usageMotto.visibility = View.GONE
+        baseBind.swipeRefresh.isEnabled = true
+        baseBind.plansSectionTitle.visibility = View.VISIBLE
+        baseBind.planRows.visibility = View.VISIBLE
+        baseBind.claimEntry.visibility = View.VISIBLE
+        baseBind.usageMotto.visibility = View.VISIBLE
+        bindPlanLabel()
+        bindPremiumUsageRow()
+        scrollToPlansIfRequested()
+    }
 
+    private fun bindPremiumUsageRow() {
         val host = baseBind.usageRows
         host.removeAllViews()
         val row = LayoutInflater.from(mContext).inflate(R.layout.item_nana7mi_usage_row, host, false)
@@ -751,6 +750,20 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         row.findViewById<View>(R.id.usage_bar).visibility = View.GONE
         host.addView(row)
         WitRowStyle.applyThemedRowBg(host)
+    }
+
+    private fun scrollToPlansIfRequested() {
+        if (scrolledToFocusedPlans) return
+        val focusTier = activity?.intent?.getStringExtra(EXTRA_FOCUS_TIER)
+        if (focusTier.isNullOrBlank()) return
+        scrolledToFocusedPlans = true
+        baseBind.contentScroll.post {
+            if (view == null) return@post
+            val targetY = baseBind.plansSectionTitle.top
+            if (targetY > 0) {
+                baseBind.contentScroll.smoothScrollTo(0, targetY)
+            }
+        }
     }
 
     private fun showLoading() {
@@ -821,17 +834,22 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         baseBind.claimEntry.visibility = View.VISIBLE
         baseBind.usageMotto.visibility = View.VISIBLE
 
-        val host = baseBind.usageRows
-        host.removeAllViews()
-        val inflater = LayoutInflater.from(mContext)
-        quotas.forEachIndexed { index, window ->
-            val row = inflater.inflate(R.layout.item_nana7mi_usage_row, host, false)
-            row.setBackgroundResource(WitRowStyle.rowBackground(index, quotas.size))
-            bindRow(row, window, serverTime)
-            host.addView(row)
+        if (SessionManager.isPremium) {
+            bindPremiumUsageRow()
+        } else {
+            val host = baseBind.usageRows
+            host.removeAllViews()
+            val inflater = LayoutInflater.from(mContext)
+            quotas.forEachIndexed { index, window ->
+                val row = inflater.inflate(R.layout.item_nana7mi_usage_row, host, false)
+                row.setBackgroundResource(WitRowStyle.rowBackground(index, quotas.size))
+                bindRow(row, window, serverTime)
+                host.addView(row)
+            }
+            // 分段行的中性底换成主题 tint —— 必须等整组都 addView 完再调一次（见 WitRowStyle 文档）
+            WitRowStyle.applyThemedRowBg(baseBind.usageRows)
         }
-        // 分段行的中性底换成主题 tint —— 必须等整组都 addView 完再调一次（见 WitRowStyle 文档）
-        WitRowStyle.applyThemedRowBg(baseBind.usageRows)
+        scrollToPlansIfRequested()
     }
 
     private fun bindRow(row: View, window: Nana7miQuotaWindow, serverTime: Long) {

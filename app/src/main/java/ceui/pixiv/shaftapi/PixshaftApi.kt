@@ -655,6 +655,11 @@ data class AppConfigResponse(
      * 发真 PRO 天数的活动，不能因为「没被宣告过」就默认亮着。
      */
     val referralEnabled: Boolean? = null,
+    /**
+     * 发现页自建榜单的客户端分级预览门控开关。缺省（老服务端未下发）保持默认开，
+     * 仅在服务端显式返回 `false` 时紧急关停，不改动任何榜单 API 协议。
+     */
+    val rankGateEnabled: Boolean? = null,
     val historyV2Enabled: Boolean? = null,
     val historyDeviceEnrollmentEnabled: Boolean? = null,
     val historyFirstDeviceEnrollmentEnabled: Boolean? = null,

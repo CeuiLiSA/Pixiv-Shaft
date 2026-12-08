@@ -11,6 +11,11 @@ import ceui.lisa.databinding.FragmentRankPickerPageBinding
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.lisa.utils.Common
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -59,6 +64,11 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
     @get:StringRes protected abstract val pickTitleRes: Int
     @get:StringRes protected abstract val loadFailedRes: Int
     protected abstract val logTag: String
+    abstract val entitlements: PlanEntitlements
+    protected open val gateRoute: TemplateRoute? get() = null
+
+    private val requiredTier: MembershipTier
+        get() = gateRoute?.let(DiscoverRankPolicy::requiredTierOf) ?: MembershipTier.FREE
 
     /** 拉 [type] 类型的选项列表(主线程调用,挂起到网络回来)。 */
     protected abstract suspend fun fetchOptions(type: String): List<Option>
@@ -77,6 +87,9 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
         // 一次补上翻译 + 计数)。
         currentKey?.let { bindSelector(it) }
         binding.rankLoading.visibility = View.GONE
+        if (gateRoute != null) {
+            observeRankEntitlement(entitlements) { currentKey?.let(::bindSelector) }
+        }
     }
 
     override fun onResume() {
@@ -143,17 +156,28 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
         }
     }
 
-    /** 选择条文案:「碧蓝档案 · 20.0k ▾」;列表还没回来时先裸显 key。 */
+    /** 选择条文案:「碧蓝档案 · 20.0k ▾」;未解锁目标档位时附带 PRO/MAX 微胶囊提示。 */
     private fun bindSelector(key: String) {
         val option = options.find { it.key == key }
-        binding.rankSelector.text = if (option != null) {
+        val baseText = if (option != null) {
             "${option.label} · ${formatRankCount(option.count)}"
         } else {
             key
         }
+        binding.rankSelector.text = RankChipBadges.formatSelectorLabel(
+            requireContext(),
+            baseText,
+            requiredTier,
+            entitlements.hasAccess(requiredTier),
+        )
     }
 
     private fun openPicker() {
+        val route = gateRoute
+        if (route != null && !entitlements.hasAccess(requiredTier)) {
+            showRankUpgradeSheet(route, RankUpgradeSheet.Trigger.PICKER)
+            return
+        }
         if (options.isEmpty()) {
             // 列表还没回来 / 拉挂了:没在拉就当作重试。
             if (!optionsRequested) {
@@ -192,11 +216,15 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
  * 标签专区的某个类型页:选项来自 /discover/tags?type=(top-N,翻译优先 + 作品数),feed 是
  * discover/most-bookmarked?type=&tag=。
  */
+@AndroidEntryPoint
 class TagRankPageFragment : RankPickerPageFragment() {
+
+    @Inject override lateinit var entitlements: PlanEntitlements
 
     override val pickTitleRes: Int get() = R.string.tag_rank_pick
     override val loadFailedRes: Int get() = R.string.tag_rank_load_failed
     override val logTag: String get() = "TagRank"
+    override val gateRoute: TemplateRoute get() = TemplateRoute.TAG_RANK
 
     override suspend fun fetchOptions(type: String): List<Option> {
         val tags = ShaftApiV2Client.service.discoverTags(type = type, limit = TAG_LIST_COUNT).tags.orEmpty()
@@ -212,9 +240,9 @@ class TagRankPageFragment : RankPickerPageFragment() {
     }
 
     override fun createFeed(type: String, key: String): Fragment = if (type == RankType.NOVEL) {
-        BookmarkRankNovelFeedFragment.newInstance(tag = key)
+        BookmarkRankNovelFeedFragment.newInstance(tag = key, gateRoute = TemplateRoute.TAG_RANK)
     } else {
-        BookmarkRankIllustFeedFragment.newInstance(type = type, tag = key)
+        BookmarkRankIllustFeedFragment.newInstance(type = type, tag = key, gateRoute = TemplateRoute.TAG_RANK)
     }
 
     companion object {
@@ -234,11 +262,15 @@ class TagRankPageFragment : RankPickerPageFragment() {
  * ⚠️ 分布极度倾斜:2026 年占 56%,2007 年整年只有几十个作品。sheet 行里带上作品数,
  * 否则用户点进 2007 看到一屏就到底,会以为是 bug。
  */
+@AndroidEntryPoint
 class YearRankPageFragment : RankPickerPageFragment() {
+
+    @Inject override lateinit var entitlements: PlanEntitlements
 
     override val pickTitleRes: Int get() = R.string.year_rank_pick
     override val loadFailedRes: Int get() = R.string.year_rank_load_failed
     override val logTag: String get() = "YearRank"
+    override val gateRoute: TemplateRoute get() = TemplateRoute.YEAR_RANK
 
     override suspend fun fetchOptions(type: String): List<Option> {
         val years = ShaftApiV2Client.service.discoverYears(type = type).years.orEmpty()
@@ -246,9 +278,9 @@ class YearRankPageFragment : RankPickerPageFragment() {
     }
 
     override fun createFeed(type: String, key: String): Fragment = if (type == RankType.NOVEL) {
-        BookmarkRankNovelFeedFragment.newInstance(year = key)
+        BookmarkRankNovelFeedFragment.newInstance(year = key, gateRoute = TemplateRoute.YEAR_RANK)
     } else {
-        BookmarkRankIllustFeedFragment.newInstance(type = type, year = key)
+        BookmarkRankIllustFeedFragment.newInstance(type = type, year = key, gateRoute = TemplateRoute.YEAR_RANK)
     }
 
     companion object {

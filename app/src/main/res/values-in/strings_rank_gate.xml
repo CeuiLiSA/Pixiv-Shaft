@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s, khusus %2$s, pratinjau gratis tersedia</string>
+    <string name="rank_chip_a11y_unlocked">%1$s, termasuk dalam paket %2$s</string>
+    <string name="rank_gate_preview_hint">Pratinjau gratis %1$d teratas</string>
+    <string name="rank_gate_headline_pro">Buka penuh “%1$s” dengan PRO</string>
+    <string name="rank_gate_headline_max">Upgrade ke MAX untuk penuh “%1$s”</string>
+    <string name="rank_gate_footer_cta_pro">Lihat paket PRO · ¥9.9 / bln</string>
+    <string name="rank_gate_footer_cta_max">Lihat paket MAX · ¥19.9 / bln</string>
+    <string name="rank_gate_benefit_month">Ganti 36 bulan terakhir dengan bebas dan jelajahi rilisan baru populer tanpa batas.</string>
+    <string name="rank_gate_benefit_series">Jelajahi peringkat seri manga dan novel teratas berdasarkan total bookmark tanpa batas.</string>
+    <string name="rank_gate_benefit_wallpaper">Jelajahi wallpaper ponsel dan desktop terkurasi berdasarkan rasio dan kualitas tanpa batas.</string>
+    <string name="rank_gate_benefit_ugoira">Jelajahi peringkat animasi Ugoira dengan bookmark tertinggi tanpa batas.</string>
+    <string name="rank_gate_benefit_novel_length">Jelajahi peringkat novel panjang, sedang, dan pendek tanpa batas.</string>
+    <string name="rank_gate_benefit_trending_artists">Jelajahi seniman yang sedang naik daun harian, mingguan, dan bulanan tanpa batas.</string>
+    <string name="rank_gate_benefit_tag">Jelajahi peringkat tag populer, galeri karya teratas per tag, dan seniman topik tanpa batas.</string>
+    <string name="rank_gate_benefit_corpus_library">Buka katalog tag pencarian populer dan arsip karya teratas penuh tanpa memakai kuota pencarian.</string>
+    <string name="rank_gate_benefit_daily_recommendations">Buka umpan rekomendasi harian yang dipersonalisasi sesuai bookmark dan ikutan Anda.</string>
+    <string name="rank_gate_benefit_artist_avg">Jelajahi seniman berperingkat rata-rata bookmark tertinggi untuk menemukan kreator berkualitas.</string>
+    <string name="rank_gate_benefit_year">Ganti tahun arsip dengan bebas dan jelajahi karya legendaris sepanjang masa tanpa batas.</string>
+    <string name="rank_gate_sheet_close">Tutup</string>
+    <string name="rank_gate_sheet_title_pagination">Buka penuh “%1$s”</string>
+    <string name="rank_gate_sheet_title_picker">Perlu %1$s untuk mengganti filter</string>
+    <string name="rank_gate_sheet_title_topic">Perlu %1$s untuk topik tag</string>
+    <string name="rank_gate_sheet_status_guest">Belum masuk · Pratinjau %1$d teratas gratis; masuk dan berlangganan untuk membuka semua</string>
+    <string name="rank_gate_sheet_status_free">Paket saat ini: Gratis · Pratinjau %1$d teratas terbuka</string>
+    <string name="rank_gate_sheet_status_pro_to_max">Paket saat ini: PRO · Upgrade ke MAX untuk membuka semua peringkat mendalam</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">Membuka semua 6 peringkat PRO: Rilisan Bulanan, Seri, Wallpaper, Ugoira, Novel, dan Seniman Naik Daun</string>
+    <string name="rank_gate_sheet_perk_ranks_max">Membuka semua peringkat PRO &amp; MAX termasuk Tag, Pencarian Populer, Rekomendasi Harian, Rata-rata Seniman, dan Tahunan</string>
+    <string name="rank_gate_sheet_perk_quota_pro">Termasuk kuota 5× urut popularitas &amp; terjemahan cloud (¥9.9 / bln)</string>
+    <string name="rank_gate_sheet_perk_quota_max">Termasuk kuota 20× urut popularitas &amp; terjemahan cloud (¥19.9 / bln)</string>
+    <string name="rank_gate_sheet_cta_unlock">Dapatkan %1$s</string>
+    <string name="rank_gate_sheet_cta_upgrade">Upgrade ke %1$s</string>
+    <string name="rank_gate_sheet_cta_referral">Atau dapatkan kartu uji coba gratis lewat Program Referral</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">Buka 6 peringkat PRO (Bulanan / Seri / Wallpaper / Ugoira / Novel / Seniman Naik Daun)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Buka semua peringkat Shaft (termasuk Tag / Pencarian Populer / Harian / Rata-rata / Tahunan)</string>
+</resources>

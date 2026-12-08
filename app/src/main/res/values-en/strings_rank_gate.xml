@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s, %2$s exclusive, free preview available</string>
+    <string name="rank_chip_a11y_unlocked">%1$s, included in %2$s</string>
+    <string name="rank_gate_preview_hint">Previewing top %1$d free</string>
+    <string name="rank_gate_headline_pro">Unlock full “%1$s” with PRO</string>
+    <string name="rank_gate_headline_max">Upgrade to MAX for full “%1$s”</string>
+    <string name="rank_gate_footer_cta_pro">View PRO plan · ¥9.9 / mo</string>
+    <string name="rank_gate_footer_cta_max">View MAX plan · ¥19.9 / mo</string>
+    <string name="rank_gate_benefit_month">Switch across the last 36 months and browse unlimited top new releases.</string>
+    <string name="rank_gate_benefit_series">Browse unlimited top manga and novel series ranked by total bookmarks.</string>
+    <string name="rank_gate_benefit_wallpaper">Browse unlimited curated phone and desktop wallpapers filtered by aspect and quality.</string>
+    <string name="rank_gate_benefit_ugoira">Browse unlimited top bookmarked Ugoira animations across the archive.</string>
+    <string name="rank_gate_benefit_novel_length">Browse unlimited long, medium, and short novel bookmark rankings.</string>
+    <string name="rank_gate_benefit_trending_artists">Browse unlimited daily, weekly, and monthly fastest-rising artists.</string>
+    <string name="rank_gate_benefit_tag">Browse unlimited popular tag rankings, top-bookmarked tag walls, and topic authors.</string>
+    <string name="rank_gate_benefit_corpus_library">Unlock the full popular-search tag catalog and high-bookmark archive without using search quota.</string>
+    <string name="rank_gate_benefit_daily_recommendations">Unlock the full daily personalized feed tailored to your bookmarks and follows.</string>
+    <string name="rank_gate_benefit_artist_avg">Browse unlimited artists ranked by average bookmarks per work to discover high-craft creators.</string>
+    <string name="rank_gate_benefit_year">Switch across every historical year and browse unlimited timeless classics.</string>
+    <string name="rank_gate_sheet_close">Close</string>
+    <string name="rank_gate_sheet_title_pagination">Unlock full “%1$s”</string>
+    <string name="rank_gate_sheet_title_picker">%1$s required to switch filters</string>
+    <string name="rank_gate_sheet_title_topic">%1$s required for tag topics</string>
+    <string name="rank_gate_sheet_status_guest">Not signed in · Top %1$d preview is free; sign in and subscribe to unlock all</string>
+    <string name="rank_gate_sheet_status_free">Current plan: Free · Top %1$d preview unlocked</string>
+    <string name="rank_gate_sheet_status_pro_to_max">Current plan: PRO · Upgrade to MAX to unlock all deep rankings</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">Unlocks all 6 PRO rankings: Monthly New, Series, Wallpapers, Ugoira, Novel Length, and Rising Artists</string>
+    <string name="rank_gate_sheet_perk_ranks_max">Unlocks all PRO &amp; MAX rankings including Tag Rank, Popular Searches, Daily Picks, Artist Average, and Yearly</string>
+    <string name="rank_gate_sheet_perk_quota_pro">Includes 5× popularity-sort &amp; cloud translation quota (¥9.9 / mo)</string>
+    <string name="rank_gate_sheet_perk_quota_max">Includes 20× popularity-sort &amp; cloud translation quota (¥19.9 / mo)</string>
+    <string name="rank_gate_sheet_cta_unlock">Get %1$s</string>
+    <string name="rank_gate_sheet_cta_upgrade">Upgrade to %1$s</string>
+    <string name="rank_gate_sheet_cta_referral">Or earn a free pass via Referral Plan</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">Unlock 6 PRO rankings (Monthly / Series / Wallpaper / Ugoira / Novels / Rising Artists)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Unlock all Shaft rankings (incl. Tags / Popular Searches / Daily Picks / Artist Avg / Yearly)</string>
+</resources>

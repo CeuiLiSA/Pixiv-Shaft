@@ -23,16 +23,21 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.feedLikeSync
 import ceui.pixiv.ui.common.openUserActivity
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * 人气画师 —— 打自建 shaft-api-v2 的 trending/users:「本站用户在窗口内关注最多的画师」。
@@ -92,7 +97,10 @@ private val PAYLOAD_FOLLOW = Any()
  *
  * `autoLoad = false`:宿主 pager 是 RESUME_ONLY_CURRENT,三个 tab 不要一次三枪(同壁纸榜子页)。
  */
+@AndroidEntryPoint
 class TrendingArtistFeedFragment : FeedFragment() {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val window: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_WINDOW) ?: TrendingArtistsFragment.WINDOW_WEEK
@@ -114,14 +122,24 @@ class TrendingArtistFeedFragment : FeedFragment() {
             idOf = { it.user.id },
             transform = { item, followed -> item.withFollowed(followed) },
         ).bind(requireContext(), viewLifecycleOwner)
+        observeRankEntitlement(entitlements) { rerenderFeedState() }
     }
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.TRENDING_ARTISTS, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(TemplateRoute.TRENDING_ARTISTS, entitlements, visibleItems, state)
 
     override fun onListReady(listView: RecyclerView) {
         listView.addItemDecoration(LinearItemDecoration(12.ppppx))
     }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
-        return listOf(artistRenderer())
+        return listOf(
+            artistRenderer(),
+            rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
+        )
     }
 
     private fun artistRenderer() = feedRenderer<TrendingArtistItem, RecyTrendingArtistBinding>(

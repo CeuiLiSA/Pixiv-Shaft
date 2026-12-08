@@ -1,18 +1,26 @@
 package ceui.pixiv.ui.recommend
 
 import android.os.Bundle
+import android.view.View
 import androidx.fragment.app.Fragment
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.NovelFeedFragment
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,6 +39,7 @@ private const val ARG_AI = "bookmark_rank_ai"
 private const val ARG_RESTRICT = "bookmark_rank_restrict"
 private const val ARG_MONTH = "bookmark_rank_month"
 private const val ARG_LENGTH = "bookmark_rank_length"
+private const val ARG_GATE_ROUTE = "bookmark_rank_gate_route"
 
 /**
  * 全站收藏榜宿主:插画 / 漫画 / 小说 三个类型 tab([TypeTabsRankFragment]),每个 tab 一个
@@ -98,7 +107,16 @@ class BookmarkRankFragment : TypeTabsRankFragment() {
  * 单 feed 容器,首屏都由 FeedFragment.onResume 的 ensureLoaded 拉起 —— 只有可见页才打网络
  * (读端点 120 req/min/IP + CN 运营商级 NAT,多 tab 齐射会把整个 NAT 后的用户打成 429)。
  */
+@AndroidEntryPoint
 class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    private val gateRoute: TemplateRoute? by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(ARG_GATE_ROUTE)?.let { name ->
+            runCatching { TemplateRoute.valueOf(name) }.getOrNull()
+        }
+    }
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
         // 零捕获:只捕获局部值,不把 Fragment 钉进 VM。
@@ -122,6 +140,24 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
     // false 当空值,AppLevelStateHelper.fill 直接灌关注态)。同 WatchLaterFeedFragment 先例。
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(gateRoute, entitlements, visibleItems, state)
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (gateRoute != null) {
+            observeRankEntitlement(entitlements) { rerenderFeedState() }
+        }
+    }
+
     companion object {
         private const val ARG_TYPE = "bookmark_rank_type"
         private const val ARG_YEAR = "bookmark_rank_year"
@@ -140,6 +176,7 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
             tag: String? = null,
             restrict: String? = null,
             month: String? = null,
+            gateRoute: TemplateRoute? = null,
         ): BookmarkRankIllustFeedFragment {
             return BookmarkRankIllustFeedFragment().apply {
                 arguments = Bundle().apply {
@@ -149,6 +186,7 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
                     putString(ARG_TAG, tag)
                     putString(ARG_RESTRICT, restrict)
                     putString(ARG_MONTH, month)
+                    gateRoute?.let { putString(ARG_GATE_ROUTE, it.name) }
                 }
             }
         }
@@ -160,7 +198,16 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
  * 露 pill),数据同样走 [BookmarkRankFeedSource](type=novel)。没有 ai 参数:novel 不支持
  * ai 筛选(服务端 400),AI 榜压根不建小说 tab。其余约定同 [BookmarkRankIllustFeedFragment]。
  */
+@AndroidEntryPoint
 class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    private val gateRoute: TemplateRoute? by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(ARG_GATE_ROUTE)?.let { name ->
+            runCatching { TemplateRoute.valueOf(name) }.getOrNull()
+        }
+    }
 
     override val trustItemFollowState: Boolean get() = false
 
@@ -176,6 +223,24 @@ class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
             month = month, length = length)
     }
 
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(gateRoute, entitlements, visibleItems, state)
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (gateRoute != null) {
+            observeRankEntitlement(entitlements) { rerenderFeedState() }
+        }
+    }
+
     companion object {
         private const val ARG_YEAR = "bookmark_rank_year"
         private const val ARG_TAG = "bookmark_rank_tag"
@@ -188,6 +253,7 @@ class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
             restrict: String? = null,
             month: String? = null,
             length: String? = null,
+            gateRoute: TemplateRoute? = null,
         ): BookmarkRankNovelFeedFragment {
             return BookmarkRankNovelFeedFragment().apply {
                 arguments = Bundle().apply {
@@ -196,6 +262,7 @@ class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
                     putString(ARG_RESTRICT, restrict)
                     putString(ARG_MONTH, month)
                     putString(ARG_LENGTH, length)
+                    gateRoute?.let { putString(ARG_GATE_ROUTE, it.name) }
                 }
             }
         }

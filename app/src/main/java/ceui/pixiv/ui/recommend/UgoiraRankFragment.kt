@@ -7,6 +7,7 @@ import androidx.fragment.app.commit
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentRankPickerBinding
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * 动图收藏榜 — pixiv 给所有动图自动打「うごイラ」标签,所以这就是标签专区固定
@@ -33,7 +34,11 @@ class UgoiraRankFragment : Fragment(R.layout.fragment_rank_picker) {
             childFragmentManager.commit {
                 replace(
                     R.id.feed_container,
-                    BookmarkRankIllustFeedFragment.newInstance(type = RankType.ILLUST, tag = UGOIRA_TAG),
+                    BookmarkRankIllustFeedFragment.newInstance(
+                        type = RankType.ILLUST,
+                        tag = UGOIRA_TAG,
+                        gateRoute = TemplateRoute.UGOIRA_RANK,
+                    ),
                 )
             }
         }

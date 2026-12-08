@@ -688,79 +688,6 @@
                         android:textColor="@color/v3_text_1"
                         android:textSize="13sp" />
 
-                    <!-- 大家搜过的:自建后端的作品库(搜索缓存逐日沉淀),同 Lite 口径 GONE -->
-                    <TextView
-                        android:id="@+id/catCorpusLibrary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="9dp"
-                        android:layout_marginBottom="9dp"
-                        android:background="@drawable/bg_v3_chip"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="15dp"
-                        android:paddingTop="9dp"
-                        android:paddingEnd="15dp"
-                        android:paddingBottom="9dp"
-                        android:stateListAnimator="@animator/button_press_scale"
-                        android:text="@string/corpus_library"
-                        android:textColor="@color/v3_text_1"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/catNovelLengthRank"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="9dp"
-                        android:layout_marginBottom="9dp"
-                        android:background="@drawable/bg_v3_chip"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="15dp"
-                        android:paddingTop="9dp"
-                        android:paddingEnd="15dp"
-                        android:paddingBottom="9dp"
-                        android:stateListAnimator="@animator/button_press_scale"
-                        android:text="@string/novel_length_rank"
-                        android:textColor="@color/v3_text_1"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/catTrendingArtists"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="9dp"
-                        android:layout_marginBottom="9dp"
-                        android:background="@drawable/bg_v3_chip"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="15dp"
-                        android:paddingTop="9dp"
-                        android:paddingEnd="15dp"
-                        android:paddingBottom="9dp"
-                        android:stateListAnimator="@animator/button_press_scale"
-                        android:text="@string/trending_artists"
-                        android:textColor="@color/v3_text_1"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/catDailyRecommendations"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="9dp"
-                        android:layout_marginBottom="9dp"
-                        android:background="@drawable/bg_v3_chip"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="15dp"
-                        android:paddingTop="9dp"
-                        android:paddingEnd="15dp"
-                        android:paddingBottom="9dp"
-                        android:stateListAnimator="@animator/button_press_scale"
-                        android:text="@string/daily_recommendations"
-                        android:textColor="@color/v3_text_1"
-                        android:textSize="13sp" />
-
                     <TextView
                         android:id="@+id/catArtlists"
                         android:layout_width="wrap_content"
@@ -781,7 +708,9 @@
 
                 </com.google.android.flexbox.FlexboxLayout>
 
-                <!-- ============ Shaft 榜单(自建后端,Lite 整段 GONE) ============ -->
+                <!-- ============ Shaft 榜单(自建后端,Lite 整段 GONE) ============
+                     按 Free → PRO → MAX 顺排，便于一眼识别免费基础榜与进阶订阅榜；
+                     所有付费档均支持免费预览前 20 项，翻页或切换历史筛选时引导升级。 -->
                 <LinearLayout
                     android:id="@+id/shaftRankSection"
                     android:layout_width="match_parent"
@@ -810,8 +739,9 @@
                         android:layout_marginEnd="20dp"
                         app:flexWrap="wrap">
 
+                        <!-- ── Free 基础通榜（5） ── -->
                         <TextView
-                            android:id="@+id/catArtistRank"
+                            android:id="@+id/catBookmarkRank"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="9dp"
@@ -824,25 +754,7 @@
                             android:paddingEnd="15dp"
                             android:paddingBottom="9dp"
                             android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/artist_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catArtistAvgRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/artist_avg_rank"
+                            android:text="@string/bookmark_rank"
                             android:textColor="@color/v3_text_1"
                             android:textSize="13sp" />
 
@@ -864,9 +776,8 @@
                             android:textColor="@color/v3_text_1"
                             android:textSize="13sp" />
 
-                        <!-- 收藏榜 / AI 榜 / 年代榜:shaft-api-v2 discover/most-bookmarked,Lite 里 GONE -->
                         <TextView
-                            android:id="@+id/catBookmarkRank"
+                            android:id="@+id/catArtistRank"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="9dp"
@@ -879,116 +790,7 @@
                             android:paddingEnd="15dp"
                             android:paddingBottom="9dp"
                             android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/bookmark_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catAiRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/ai_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catYearRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/year_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catTagRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/tag_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catWallpaperRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/wallpaper_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <!-- 系列榜 / 新作榜:shaft-api-v2 discover/series & most-bookmarked?month,Lite 里 GONE -->
-                        <TextView
-                            android:id="@+id/catSeriesRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/series_rank"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catMonthRank"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/month_rank"
+                            android:text="@string/artist_rank"
                             android:textColor="@color/v3_text_1"
                             android:textSize="13sp" />
 
@@ -1011,6 +813,79 @@
                             android:textSize="13sp" />
 
                         <TextView
+                            android:id="@+id/catAiRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/ai_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <!-- ── PRO 进阶垂类榜（6） ── -->
+                        <TextView
+                            android:id="@+id/catMonthRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/month_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catSeriesRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/series_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catWallpaperRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/wallpaper_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
                             android:id="@+id/catUgoiraRank"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
@@ -1025,6 +900,133 @@
                             android:paddingBottom="9dp"
                             android:stateListAnimator="@animator/button_press_scale"
                             android:text="@string/ugoira_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catNovelLengthRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/novel_length_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catTrendingArtists"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/trending_artists"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <!-- ── MAX 深度淘金 / 语料 / 个性化榜（5） ── -->
+                        <TextView
+                            android:id="@+id/catTagRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/tag_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catCorpusLibrary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/corpus_library"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catDailyRecommendations"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/daily_recommendations"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catArtistAvgRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/artist_avg_rank"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/catYearRank"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/year_rank"
                             android:textColor="@color/v3_text_1"
                             android:textSize="13sp" />
 

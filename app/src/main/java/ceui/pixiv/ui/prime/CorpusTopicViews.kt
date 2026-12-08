@@ -66,6 +66,7 @@ data class TopicTagsHeaderItem(
 
 internal fun topicAuthorsStripRenderer(
     glide: RequestManager,
+    onSeeAll: ((String) -> Unit)? = null,
 ) = feedRenderer<TopicAuthorsStripItem, ItemCorpusTopicAuthorsStripBinding>(
     inflate = ItemCorpusTopicAuthorsStripBinding::inflate,
     fullSpan = true,
@@ -89,7 +90,11 @@ internal fun topicAuthorsStripRenderer(
         b.stripSeeAll.pressScale()
         b.stripSeeAll.setOnClickListener {
             val tag = cell.itemOrNull?.tag ?: return@setOnClickListener
-            CorpusTopicNavigation.openAuthors(b.root.context, tag)
+            if (onSeeAll != null) {
+                onSeeAll(tag)
+            } else {
+                CorpusTopicNavigation.openAuthors(b.root.context, tag)
+            }
         }
 
         val adapter = TopicAuthorMiniAdapter(glide, palette)

@@ -22,16 +22,26 @@ import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.shaftapi.CorpusTag
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.recommend.RankUpgradeSheet
+import ceui.pixiv.ui.recommend.applyRankPreviewGate
+import ceui.pixiv.ui.recommend.isRankPreviewGated
+import ceui.pixiv.ui.recommend.observeRankEntitlement
+import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
+import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.witstudio.dialog.WitDialog
+import dagger.hilt.android.AndroidEntryPoint
 import java.text.NumberFormat
+import javax.inject.Inject
 
 /**
  * 「热门搜索」的标签目录 —— 一级页。
@@ -44,7 +54,10 @@ import java.text.NumberFormat
  * 目录只有一页（服务端按作品数取前 [CATALOG_LIMIT] 个），所以游标恒为 null：这不是一条
  * 无尽流，是一份货架清单。点进某个标签之后的作品才翻页（见 [CorpusTagDetailFragment]）。
  */
+@AndroidEntryPoint
 class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -59,7 +72,14 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
         binding.toolbarTitle.text = getString(R.string.corpus_library)
+        observeRankEntitlement(entitlements) { rerenderFeedState() }
     }
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(TemplateRoute.CORPUS_LIBRARY, entitlements, visibleItems, state)
 
     override fun onListReady(listView: RecyclerView) {
         // 和 PrimeTagsFragment 同一套间距，两份目录看起来是同一种东西。
@@ -67,7 +87,10 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
-        return listOf(corpusTagRenderer())
+        return listOf(
+            corpusTagRenderer(),
+            rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
+        )
     }
 
     override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView {
@@ -108,15 +131,31 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         val actions = mutableListOf<() -> Unit>()
         if (CorpusTopicSupport.isAvailable() && topicTag != null) {
             labels += ctx.getString(R.string.corpus_topic_authors)
-            actions += { CorpusTopicNavigation.openAuthors(ctx, topicTag) }
+            actions += {
+                if (isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
+                    showRankUpgradeSheet(
+                        TemplateRoute.CORPUS_LIBRARY,
+                        RankUpgradeSheet.Trigger.TOPIC_ACTION,
+                    )
+                } else {
+                    CorpusTopicNavigation.openAuthors(ctx, topicTag)
+                }
+            }
             labels += ctx.getString(R.string.corpus_topic_updates)
             actions += {
-                CorpusTopicNavigation.openUpdates(
-                    ctx,
-                    listOf(topicTag),
-                    ctx.getString(R.string.corpus_topic_updates),
-                    "#$topicTag",
-                )
+                if (isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
+                    showRankUpgradeSheet(
+                        TemplateRoute.CORPUS_LIBRARY,
+                        RankUpgradeSheet.Trigger.TOPIC_ACTION,
+                    )
+                } else {
+                    CorpusTopicNavigation.openUpdates(
+                        ctx,
+                        listOf(topicTag),
+                        ctx.getString(R.string.corpus_topic_updates),
+                        "#$topicTag",
+                    )
+                }
             }
         }
         labels += ctx.getString(R.string.v3_tag_menu_copy_original)

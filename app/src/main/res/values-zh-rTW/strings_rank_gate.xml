@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s，%2$s 專享，支援免費預覽</string>
+    <string name="rank_chip_a11y_unlocked">%1$s，已包含在 %2$s 方案</string>
+    <string name="rank_gate_preview_hint">已免費預覽前 %1$d 項</string>
+    <string name="rank_gate_headline_pro">開通 PRO，解鎖完整「%1$s」</string>
+    <string name="rank_gate_headline_max">升級 MAX，解鎖完整「%1$s」</string>
+    <string name="rank_gate_footer_cta_pro">了解 PRO 方案 · ¥9.9 / 月</string>
+    <string name="rank_gate_footer_cta_max">了解 MAX 方案 · ¥19.9 / 月</string>
+    <string name="rank_gate_benefit_month">自由切換近 36 個月歷史新作，無限翻頁瀏覽全部高收藏作品。</string>
+    <string name="rank_gate_benefit_series">無限翻頁瀏覽漫畫與小說系列累計收藏總榜，快速找到完結神作。</string>
+    <string name="rank_gate_benefit_wallpaper">無限翻頁瀏覽經解析度與語意精選的手機直向與桌面橫向桌布榜。</string>
+    <string name="rank_gate_benefit_ugoira">無限翻頁瀏覽全站高收藏動圖榜，不錯過經典動畫佳作。</string>
+    <string name="rank_gate_benefit_novel_length">無限翻頁瀏覽長篇、中篇與短篇小說收藏榜，暢讀高口碑佳作。</string>
+    <string name="rank_gate_benefit_trending_artists">無限翻頁瀏覽今日、本週與本月關注飆升繪師，搶先發現寶藏作者。</string>
+    <string name="rank_gate_benefit_tag">無限翻頁瀏覽熱門標籤榜、標籤高收藏作品牆與題材專題作者。</string>
+    <string name="rank_gate_benefit_corpus_library">解鎖全部熱門搜尋標籤目錄與完整高收藏作品牆，免額度暢刷。</string>
+    <string name="rank_gate_benefit_daily_recommendations">解鎖完整每日個人化推薦流，持續發現貼合你收藏與關注偏好的佳作。</string>
+    <string name="rank_gate_benefit_artist_avg">無限翻頁瀏覽高均分品質派繪師榜，發掘作品件件精品的寶藏作者。</string>
+    <string name="rank_gate_benefit_year">自由切換歷年殿堂收藏榜並無限翻頁，回看每個年代的代表神作。</string>
+    <string name="rank_gate_sheet_close">關閉</string>
+    <string name="rank_gate_sheet_title_pagination">解鎖完整「%1$s」</string>
+    <string name="rank_gate_sheet_title_picker">切換歷史篩選需要 %1$s</string>
+    <string name="rank_gate_sheet_title_topic">查看標籤專題需要 %1$s</string>
+    <string name="rank_gate_sheet_status_guest">目前未登入 · 可先預覽前 %1$d 項，登入後開通訂閱即可解鎖全部內容</string>
+    <string name="rank_gate_sheet_status_free">目前方案：免費版 · 已為你開放前 %1$d 項預覽</string>
+    <string name="rank_gate_sheet_status_pro_to_max">目前方案：PRO · 升級 MAX 即可解鎖全部深度榜單</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">解鎖全部 6 項 PRO 榜單：新作榜、系列榜、桌布榜、動圖榜、長篇小說與人氣繪師</string>
+    <string name="rank_gate_sheet_perk_ranks_max">解鎖全部 PRO 與 MAX 榜單，含標籤榜、熱門搜尋、每日推薦、繪師均分與年代榜</string>
+    <string name="rank_gate_sheet_perk_quota_pro">同時享 5× 搜尋熱度排序與雲翻譯額度（¥9.9 / 月）</string>
+    <string name="rank_gate_sheet_perk_quota_max">同時享 20× 搜尋熱度排序與雲翻譯額度（¥19.9 / 月）</string>
+    <string name="rank_gate_sheet_cta_unlock">前往開通 %1$s</string>
+    <string name="rank_gate_sheet_cta_upgrade">前往升級 %1$s</string>
+    <string name="rank_gate_sheet_cta_referral">或透過推介計畫免費領體驗卡</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">解鎖 6 項 PRO 榜單（新作 / 系列 / 桌布 / 動圖 / 長篇小說 / 人氣繪師）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">解鎖全部 Shaft 榜單（含標籤榜 / 熱門搜尋 / 每日推薦 / 均分 / 年代榜）</string>
+</resources>

@@ -27,6 +27,16 @@ import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.recommend.RankUpgradeSheet
+import ceui.pixiv.ui.recommend.applyRankPreviewGate
+import ceui.pixiv.ui.recommend.isRankPreviewGated
+import ceui.pixiv.ui.recommend.observeRankEntitlement
+import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
+import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -45,7 +55,10 @@ import kotlinx.coroutines.withContext
  *   入库时就被删掉的（那是取页那个账号的状态，不是读者的），喂进 ObjectPool 会拿旧值盖掉
  *   用户刚点出来的收藏/关注态。
  */
+@AndroidEntryPoint
 class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -89,8 +102,32 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
 
     override val detailContinuationCursor: String? get() = null
 
-    override fun createDetailFeedPagination() =
-        IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> {
+        val gated = isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)
+        // 若 MAX 在会话中途过期，必须同时剥离已挂载的 CorpusContinueItem，防止点按绕过翻页门控。
+        val sanitized = if (gated) {
+            visibleItems.filterNot { it.isCorpusContinueItem() }
+        } else {
+            visibleItems
+        }
+        return applyRankPreviewGate(
+            route = TemplateRoute.CORPUS_TAG_DETAIL,
+            entitlements = entitlements,
+            visibleItems = sanitized,
+            state = state,
+            isAuxiliaryItem = { it is TopicAuthorsStripItem },
+        )
+    }
+
+    override fun createDetailFeedPagination(): IllustDetailFeedPagination? =
+        if (isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+            null
+        } else {
+            IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
+        }
 
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
@@ -106,12 +143,17 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
     }
 
     override fun onCreateRenderers() = super.onCreateRenderers() +
-        topicAuthorsStripRenderer(illustGlide) +
-        feedViewModel.corpusPagingContinuationRenderer()
+        topicAuthorsStripRenderer(illustGlide) { topicTag ->
+            openTopicAuthorsOrGate(topicTag)
+        } +
+        feedViewModel.corpusPagingContinuationRenderer() +
+        rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) }
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        feedViewModel.offerCorpusPagingContinuation()
+        if (!isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+            feedViewModel.offerCorpusPagingContinuation()
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -119,6 +161,12 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
         setUpToolbar(binding, feedBinding.feedListView)
         val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
         binding.toolbarTitle.text = tag
+        observeRankEntitlement(entitlements) {
+            rerenderFeedState()
+            if (!isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+                feedViewModel.offerCorpusPagingContinuation()
+            }
+        }
         if (CorpusTopicSupport.isAvailable()) {
             CorpusTopicSupport.withNormalizedSingleTopicTag(viewLifecycleOwner.lifecycleScope, tag) { topicTag ->
                 if (topicTag != null) {
@@ -126,13 +174,24 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
                         setIcon(R.drawable.ic_setcat_person)
                         setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                         setOnMenuItemClickListener {
-                            CorpusTopicNavigation.openAuthors(requireContext(), topicTag)
+                            openTopicAuthorsOrGate(topicTag)
                             true
                         }
                     }
                     binding.toolbar.tintMenuIconsWhite()
                 }
             }
+        }
+    }
+
+    private fun openTopicAuthorsOrGate(topicTag: String) {
+        if (isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+            showRankUpgradeSheet(
+                TemplateRoute.CORPUS_TAG_DETAIL,
+                RankUpgradeSheet.Trigger.TOPIC_ACTION,
+            )
+        } else {
+            CorpusTopicNavigation.openAuthors(requireContext(), topicTag)
         }
     }
 

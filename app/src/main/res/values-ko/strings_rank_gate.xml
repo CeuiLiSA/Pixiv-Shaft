@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s, %2$s 전용, 무료 미리보기 지원</string>
+    <string name="rank_chip_a11y_unlocked">%1$s, %2$s 플랜에 포함됨</string>
+    <string name="rank_gate_preview_hint">상위 %1$d개 무료 미리보기 중</string>
+    <string name="rank_gate_headline_pro">PRO로 「%1$s」 전체 잠금 해제</string>
+    <string name="rank_gate_headline_max">MAX로 업그레이드해 「%1$s」 전체 잠금 해제</string>
+    <string name="rank_gate_footer_cta_pro">PRO 플랜 보기 · ¥9.9 / 월</string>
+    <string name="rank_gate_footer_cta_max">MAX 플랜 보기 · ¥19.9 / 월</string>
+    <string name="rank_gate_benefit_month">최근 36개월 신작 랭킹을 자유롭게 전환하고 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_series">만화·소설 시리즈 누적 북마크 랭킹을 끝까지 탐색하세요.</string>
+    <string name="rank_gate_benefit_wallpaper">해상도와 테마로 엄선된 모바일·데스크톱 배경화면 랭킹을 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_ugoira">전체 고인기 움직이는 일러스트(우고이라) 랭킹을 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_novel_length">장편·중편·단편 소설 북마크 랭킹을 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_trending_artists">일간·주간·월간 팔로우 급상승 작가를 무제한으로 발견하세요.</string>
+    <string name="rank_gate_benefit_tag">인기 태그 랭킹, 태그별 고북마크 작품 및 주제 대표 작가를 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_corpus_library">검색 한도를 쓰지 않고 전체 인기 검색 태그 목록과 고북마크 보관함을 자유롭게 탐색하세요.</string>
+    <string name="rank_gate_benefit_daily_recommendations">북마크와 팔로우 취향에 맞춘 일일 맞춤 추천을 끝까지 확인하세요.</string>
+    <string name="rank_gate_benefit_artist_avg">작품당 평균 북마크가 높은 고품질 작가를 무제한으로 발굴하세요.</string>
+    <string name="rank_gate_benefit_year">연도별 명예의 전당 랭킹을 자유롭게 전환하고 역대 명작을 무제한 탐색하세요.</string>
+    <string name="rank_gate_sheet_close">닫기</string>
+    <string name="rank_gate_sheet_title_pagination">「%1$s」 전체 잠금 해제</string>
+    <string name="rank_gate_sheet_title_picker">기간 필터 변경에는 %1$s가 필요합니다</string>
+    <string name="rank_gate_sheet_title_topic">태그 특집을 보려면 %1$s가 필요합니다</string>
+    <string name="rank_gate_sheet_status_guest">로그인 필요 · 상위 %1$d개 미리보기 무료, 로그인 후 구독 시 전체 해제</string>
+    <string name="rank_gate_sheet_status_free">현재 플랜: 무료 · 상위 %1$d개 미리보기 제공 중</string>
+    <string name="rank_gate_sheet_status_pro_to_max">현재 플랜: PRO · MAX로 업그레이드하면 모든 심층 랭킹이 해제됩니다</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">6개 PRO 랭킹 해제: 신작, 시리즈, 배경화면, 우고이라, 장편 소설, 인기 작가</string>
+    <string name="rank_gate_sheet_perk_ranks_max">모든 PRO 및 MAX 랭킹 해제(태그, 인기 검색, 일일 추천, 작가 평균, 연도별 포함)</string>
+    <string name="rank_gate_sheet_perk_quota_pro">인기순 검색 및 클라우드 번역 한도 5× 함께 제공 (¥9.9 / 월)</string>
+    <string name="rank_gate_sheet_perk_quota_max">인기순 검색 및 클라우드 번역 한도 20× 함께 제공 (¥19.9 / 월)</string>
+    <string name="rank_gate_sheet_cta_unlock">%1$s 구독하기</string>
+    <string name="rank_gate_sheet_cta_upgrade">%1$s로 업그레이드</string>
+    <string name="rank_gate_sheet_cta_referral">또는 추천 프로그램으로 무료 체험권 받기</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">PRO 랭킹 6종 해제 (신작 / 시리즈 / 배경화면 / 우고이라 / 장편 소설 / 인기 작가)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">전체 Shaft 랭킹 해제 (태그 / 인기 검색 / 일일 추천 / 작가 평균 / 연도별 포함)</string>
+</resources>

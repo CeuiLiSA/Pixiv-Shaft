@@ -72,6 +72,33 @@ abstract class FeedFragment(
     protected open val loadMoreEnabled: Boolean = true
 
     /**
+     * 运行时翻页开关：默认委托 [loadMoreEnabled]。需要随会话/权益动态阻断与恢复翻页的页面
+     * （例如付费榜单免费预览首屏）覆写本方法，并在条件变化时调用 [rerenderFeedState]。
+     */
+    protected open fun canLoadMore(state: FeedUiState): Boolean = loadMoreEnabled
+
+    /**
+     * 对 [FeedUiState.visibleItems] 做展示层裁剪或附加尾部卡片（如免费预览截断 + 升级卡）。
+     * 默认原样返回 [visibleItems]，零额外分配。
+     */
+    protected open fun transformDisplayItems(
+        visibleItems: List<FeedItem>,
+        state: FeedUiState,
+    ): List<FeedItem> = visibleItems
+
+    /** 当前实际参与展示的条目（已应用 [transformDisplayItems]，不含框架的 AppendFooterItem）。 */
+    protected fun displayedFeedItems(
+        state: FeedUiState = feedViewModel.uiState.value,
+    ): List<FeedItem> = transformDisplayItems(state.visibleItems, state)
+
+    /** 立即按最新页面状态重跑一遍 [render]（例如权益升级后原地解锁列表并补检预取）。 */
+    protected fun rerenderFeedState() {
+        if (_binding != null) {
+            render(feedViewModel.uiState.value)
+        }
+    }
+
+    /**
      * 下拉刷新的**静态**开关（装配列表时读一次）。与 [loadMoreEnabled] 对称：横向 rail / 嵌在
      * 别人滚动容器里的货架覆写为 false（它们的手势归宿主，自己吃掉下拉会打架）。
      *
@@ -287,7 +314,9 @@ abstract class FeedFragment(
                 onRetry = { feedViewModel.retryAppend() },
                 onContinue = { feedViewModel.continueAppend() },
             ),
-            onNearEnd = { if (loadMoreEnabled) feedViewModel.loadMore() },
+            onNearEnd = {
+                if (canLoadMore(feedViewModel.uiState.value)) feedViewModel.loadMore()
+            },
         )
         feedAdapter = adapter
         lastCommittedGeneration = null
@@ -687,7 +716,7 @@ abstract class FeedFragment(
      * 重复触发无害：[FeedViewModel.loadMore] 自带 reachedEnd / 刷新中 / 单飞守卫。
      */
     private fun rearmPaginationIfNearEnd() {
-        if (!loadMoreEnabled) return
+        if (!canLoadMore(feedViewModel.uiState.value)) return
         val listView = _binding?.feedListView ?: return
         if (listView.isLayoutRequested) {
             listView.doOnNextLayout { checkNearEndNow() }
@@ -697,6 +726,7 @@ abstract class FeedFragment(
     }
 
     private fun checkNearEndNow() {
+        if (!canLoadMore(feedViewModel.uiState.value)) return
         // adapter 现取：rebuildList 可能已经换过一轮，别拿提交时那个
         val adapter = feedAdapter ?: return
         val listView = _binding?.feedListView ?: return
@@ -795,12 +825,14 @@ abstract class FeedFragment(
         // 页面按当前设置临时隐藏的条目（[FeedItem.hidden]）不进列表：它们仍留在 state.items 里，
         // 设置改回去就原地回来——既不用页面自己攒暂存表，也不用重新拉数据。
         val visibleItems = state.visibleItems
+        val contentItems = transformDisplayItems(visibleItems, state)
         val displayList = when {
+            !canLoadMore(state) -> contentItems
             state.append is LoadState.Loading || state.append is LoadState.Error ->
-                visibleItems + AppendFooterItem(state.append)
+                contentItems + AppendFooterItem(state.append)
             // 自动翻页预算用完：还有下一页，footer 变「点击加载更多」等用户点
-            state.appendPaused -> visibleItems + AppendFooterItem(state.append, paused = true)
-            else -> visibleItems
+            state.appendPaused -> contentItems + AppendFooterItem(state.append, paused = true)
+            else -> contentItems
         }
         // 整代替换（下拉刷新 / 冷启的缓存→网络）**且新旧两代真的会撕**时才绕开 DiffUtil，
         // 见 [FeedUiState.refreshGeneration] 和 [needsCleanSwapAcrossGenerations]。

@@ -14,6 +14,8 @@ private data object CorpusContinueItem : FeedItem {
     override val feedKey: Any get() = "corpus_continue"
 }
 
+internal fun FeedItem.isCorpusContinueItem(): Boolean = this === CorpusContinueItem
+
 internal fun FeedUiState.canContinueCorpusPaging(cursor: String?): Boolean =
     reachedEnd && cursor != null && append is LoadState.Idle && refresh !is LoadState.Loading
 
