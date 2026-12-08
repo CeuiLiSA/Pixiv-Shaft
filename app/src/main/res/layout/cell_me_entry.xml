@@ -12,18 +12,42 @@
     android:paddingTop="20dp"
     android:paddingBottom="20dp">
 
-    <ImageView
-        android:id="@+id/cellIcon"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:contentDescription="@null"
-        app:tint="@color/v3_text_2" />
+    <FrameLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <ImageView
+            android:id="@+id/cellIcon"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="center"
+            android:layout_marginHorizontal="8dp"
+            android:layout_marginTop="4dp"
+            android:contentDescription="@null"
+            app:tint="@color/v3_text_2" />
+
+        <TextView
+            android:id="@+id/cellBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="17dp"
+            android:layout_gravity="top|end"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:minWidth="17dp"
+            android:paddingHorizontal="4dp"
+            android:textColor="@color/always_white"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/cellLabel"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:textColor="@color/v3_text_1"
         android:textSize="13sp" />
 

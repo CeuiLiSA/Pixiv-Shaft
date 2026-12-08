@@ -66,7 +66,27 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         lineHeightRatio(1.3f)
         if (!header) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
     }
-    private val owner = context.label("", 13f, 500, context.color(R.color.v3_text_2)).apply { lineHeightRatio(1.4f) }
+    private val ownerRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val owner = context.label("", 13f, 500, context.color(R.color.v3_text_2)).apply {
+        lineHeightRatio(1.4f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+    private val ownerFollowPill = context.label("", 12f, 600, V3Palette.from(context).textAccent).apply {
+        gravity = Gravity.CENTER
+        minHeight = context.dp(48)
+        minWidth = context.dp(68)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
+        isClickable = true
+        isFocusable = true
+        pressScale()
+        isVisible = false
+    }
     private val description = context.label("", 14f, 400, context.color(R.color.v3_text_2)).apply {
         lineHeightRatio(1.5f)
         if (!header) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
@@ -89,7 +109,9 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         setPadding(context.dp(16), context.dp(6), context.dp(16), context.dp(6))
         addView(body, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
         body.addView(cover, LinearLayout.LayoutParams(-1, context.dp(if (header) 180 else 150)))
-        listOf(title, owner, description, counts, status, actions, empty).forEach { view ->
+        ownerRow.addView(owner, LinearLayout.LayoutParams(0, -2, 1f))
+        ownerRow.addView(ownerFollowPill, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
+        listOf(title, ownerRow, description, counts, status, actions, empty).forEach { view ->
             body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(10) })
         }
         val overlapIndex = body.indexOfChild(counts) + 1
@@ -103,10 +125,53 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    fun bind(item: Artlist, picker: Boolean = false, onClick: (() -> Unit)? = null) {
+    fun bind(
+        item: Artlist,
+        picker: Boolean = false,
+        onOwnerClick: (() -> Unit)? = null,
+        followingOwner: Boolean? = null,
+        followBusy: Boolean = false,
+        onFollowOwnerClick: (() -> Unit)? = null,
+        onClick: (() -> Unit)? = null,
+    ) {
+        val palette = V3Palette.from(context)
         title.text = item.name
         val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
         owner.text = context.getString(R.string.artlist_creator, author)
+        if (onOwnerClick != null && header) {
+            owner.setTextColor(palette.textAccent)
+            owner.isClickable = true
+            owner.isFocusable = true
+            owner.minHeight = context.dp(48)
+            owner.gravity = Gravity.CENTER_VERTICAL
+            owner.setOnClickListener { onOwnerClick() }
+        } else {
+            owner.setTextColor(context.color(R.color.v3_text_2))
+            owner.isClickable = false
+            owner.isFocusable = false
+            owner.minHeight = 0
+            owner.setOnClickListener(null)
+        }
+        val showFollow = header && followingOwner != null && onFollowOwnerClick != null
+        ownerFollowPill.isVisible = showFollow
+        if (showFollow) {
+            val isFollowing = followingOwner == true
+            ownerFollowPill.isEnabled = !followBusy
+            ownerFollowPill.alpha = if (followBusy) 0.55f else 1f
+            val pillDrawable = if (isFollowing) {
+                shape(context.dpF(999f), context.color(R.color.v3_surface_2), palette.cardHairline, context.hairlinePx())
+            } else {
+                shape(context.dpF(999f), palette.alpha15, palette.alpha30, context.hairlinePx())
+            }
+            ownerFollowPill.background = ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable(
+                pillDrawable, 0, context.dp(9), 0, context.dp(9),
+            )
+            ownerFollowPill.setTextColor(if (isFollowing) context.color(R.color.v3_text_2) else palette.textAccent)
+            ownerFollowPill.setText(
+                if (isFollowing) R.string.community_followed_short else R.string.community_follow_curator,
+            )
+            ownerFollowPill.setOnClickListener { if (!followBusy) onFollowOwnerClick?.invoke() }
+        }
         description.text = item.description
         description.isVisible = item.description.isNotBlank()
         counts.text = context.getString(R.string.artlist_counts, item.workCount, item.saveCount)

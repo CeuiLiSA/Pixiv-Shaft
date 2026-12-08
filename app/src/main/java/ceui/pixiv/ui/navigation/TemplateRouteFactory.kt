@@ -643,7 +643,9 @@ object TemplateRouteFactory {
                 PlazaPostDetailFragment.newInstance(
                     intent.getLongExtra(PlazaPostDetailFragment.EXTRA_POST_ID, 0L)
                 )
-            TemplateRoute.NOTIFICATION_CENTER -> NotificationPagerFragment()
+            TemplateRoute.NOTIFICATION_CENTER -> NotificationPagerFragment().apply {
+                arguments = intent.extras ?: Bundle()
+            }
             TemplateRoute.NOTIFICATION_VIEW_MORE -> NotificationViewMoreFragment()
             TemplateRoute.INFO_CATEGORY -> InfoCategoryListFragment()
             TemplateRoute.SNAPSHOT_MANAGER -> SnapshotManagerFragment()

@@ -31,11 +31,12 @@ object DateParse {
         if (createDate.isNullOrEmpty()) {
             return ""
         }
-
         val zonedDateTime = ZonedDateTime.parse(createDate, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-        val timeInMillis = zonedDateTime.toInstant().toEpochMilli()
+        return getTimeAgo(context, zonedDateTime.toInstant().toEpochMilli())
+    }
 
-        if (timeInMillis == 0L) {
+    fun getTimeAgo(context: Context, timeInMillis: Long): String {
+        if (timeInMillis <= 0L) {
             return ""
         }
         val date = Calendar.getInstance()
@@ -43,8 +44,8 @@ object DateParse {
 
         val now = Calendar.getInstance()
 
-        val intervalSec = (now.timeInMillis / 1000) - timeInMillis / 1000
-        val mins = intervalSec.toInt() / 60
+        val intervalSec = ((now.timeInMillis - timeInMillis) / 1000L).coerceAtLeast(0L)
+        val mins = (intervalSec / 60L).toInt()
 
         return when {
             mins < 1 -> {
@@ -74,12 +75,12 @@ object DateParse {
                     }
 
                     date.get(Calendar.DAY_OF_MONTH) != now.get(Calendar.DAY_OF_MONTH) -> {
-                        val days = now.get(Calendar.DAY_OF_MONTH) - date.get(Calendar.DAY_OF_MONTH)
+                        val days = (now.get(Calendar.DAY_OF_MONTH) - date.get(Calendar.DAY_OF_MONTH)).coerceAtLeast(1)
                         context.resources.getQuantityString(R.plurals.date_day, days, days)
                     }
 
                     else -> {
-                        val hours = intervalSec.toInt() / 3600
+                        val hours = (intervalSec / 3600L).toInt().coerceAtLeast(1)
                         context.resources.getQuantityString(R.plurals.date_hour, hours, hours)
                     }
                 }

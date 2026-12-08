@@ -255,7 +255,7 @@ constructor(
                 mutable.value.items.find { it.id == post.id }
                     ?: mutable.value.parent?.takeIf { it.id == post.id }
                     ?: throw PlazaFailure(PlazaMessage(R.string.plaza_not_found))
-            if (current.liked) api.unlike(post.id) else api.like(post.id)
+            if (current.liked) api.unlike(post.id) else api.like(post.id, PlazaRepository.currentActorMeta())
         }
 
     fun react(post: PlazaPost, emoji: String) =
@@ -267,9 +267,11 @@ constructor(
             val stickerId = emoji.takeIf { it.startsWith("sticker:") }?.substringAfter(':')?.toLongOrNull()
             val selected = current.reactions.any { it.emoji == emoji && it.selected }
             if (stickerId != null) {
-                if (selected) api.unreactSticker(post.id, stickerId) else api.reactSticker(post.id, stickerId)
+                if (selected) api.unreactSticker(post.id, stickerId)
+                else api.reactSticker(post.id, stickerId, PlazaRepository.currentActorMeta())
             } else {
-                if (selected) api.unreact(post.id, emoji) else api.react(post.id, emoji)
+                if (selected) api.unreact(post.id, emoji)
+                else api.react(post.id, emoji, PlazaRepository.currentActorMeta())
             }
         }
 

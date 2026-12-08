@@ -44,6 +44,8 @@ import ceui.pixiv.events.DownloadFinished
 import ceui.pixiv.events.FeedDetailSyncEvent
 import ceui.pixiv.events.R18FilterChanged
 import ceui.pixiv.events.WatchLaterChanged
+import ceui.pixiv.community.CommunityApi
+import ceui.pixiv.community.CommunityPlazaApi
 import ceui.pixiv.plaza.PlazaApi
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.MediaApi
@@ -140,7 +142,13 @@ object ServicesModule {
     fun artlistApi(): ArtlistApi = Client.artlists
 
     @Provides
+    fun communityApi(): CommunityApi = Client.community
+
+    @Provides
     fun plazaApi(): PlazaApi = Client.plazaAPI
+
+    @Provides
+    fun communityPlazaApi(): CommunityPlazaApi = Client.communityPlaza
 
     @Provides
     fun mediaApi(): MediaApi = Client.mediaAPI

@@ -15,7 +15,9 @@ import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.MainActivity
@@ -23,20 +25,29 @@ import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.api.Client
+import ceui.pixiv.community.CommunityCenter
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.BottomSafeInsets
 import ceui.pixiv.ui.navigation.DrawerIconCatalog
+import ceui.pixiv.witstudio.theme.v3Font
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade
 import com.bumptech.glide.request.RequestOptions.bitmapTransform
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 「我」 tab 设计参考自一张外部截图(hero 图 + 3 列亮点卡 + 分组网格),业务全部
  * 复用 [MainActivity.handleDrawerAction] —— 所有点击都是侧边栏入口的别名,不
  * 重复跳转逻辑。Debug 入口仍按 BuildConfig.DEBUG 隐藏,与侧边栏可见性保持一致。
  */
+@AndroidEntryPoint
 class MeFragment : Fragment(R.layout.fragment_me) {
+
+    @Inject lateinit var communityCenter: CommunityCenter
+
+    private var notificationBadgeView: TextView? = null
 
     private data class Entry(
         @StringRes val title: Int,
@@ -63,6 +74,34 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         bindHeroBackground(view)
         bindStatsRow(view)
         bindSections(view)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                communityCenter.unread.collect { summary ->
+                    updateNotificationBadge(summary.unreadCount)
+                }
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        notificationBadgeView = null
+        super.onDestroyView()
+    }
+
+    private fun updateNotificationBadge(count: Int) {
+        val badge = notificationBadgeView ?: return
+        if (count <= 0) {
+            badge.visibility = View.GONE
+            return
+        }
+        badge.text = if (count > 99) "99+" else count.toString()
+        badge.typeface = requireContext().v3Font(700)
+        badge.fontFeatureSettings = "tnum"
+        badge.background = GradientDrawable().apply {
+            cornerRadius = dp(99).toFloat()
+            setColor(ceui.pixiv.community.CommunityUnreadObserver.BADGE_RED_COLOR)
+        }
+        badge.visibility = View.VISIBLE
     }
 
     /**
@@ -187,6 +226,10 @@ class MeFragment : Fragment(R.layout.fragment_me) {
             cell.findViewById<ImageView>(R.id.cellIcon)
                 .setImageResource(DrawerIconCatalog.iconFor(entry.drawerActionId))
             cell.findViewById<TextView>(R.id.cellLabel).setText(entry.title)
+            if (entry.drawerActionId == R.id.nav_notifications) {
+                notificationBadgeView = cell.findViewById(R.id.cellBadge)
+                updateNotificationBadge(communityCenter.unread.value.unreadCount)
+            }
             cell.setOnClickListener { dispatch(entry.drawerActionId) }
             val params = GridLayout.LayoutParams().apply {
                 width = 0
@@ -225,16 +268,20 @@ class MeFragment : Fragment(R.layout.fragment_me) {
                 Entry(R.string.string_321, R.id.follow_user),
             ),
         )
+        val quickAccessEntries = mutableListOf(
+            Entry(R.string.view_history, R.id.nav_slideshow),
+            Entry(R.string.watch_later, R.id.watch_later),
+            Entry(R.string.artlist_mine_title, R.id.nav_artlists),
+            Entry(R.string.snapshot_manager_title, R.id.nav_snapshot),
+            Entry(R.string.prime_tags, R.id.nav_prime_tags),
+            Entry(R.string.muted_history, R.id.muted_list),
+        )
+        if (!BuildConfig.IS_LITE) {
+            quickAccessEntries.add(0, Entry(R.string.notifications_and_info, R.id.nav_notifications))
+        }
         val quickAccess = Section(
             title = R.string.me_section_quick,
-            entries = listOf(
-                Entry(R.string.view_history, R.id.nav_slideshow),
-                Entry(R.string.watch_later, R.id.watch_later),
-                Entry(R.string.artlist_mine_title, R.id.nav_artlists),
-                Entry(R.string.snapshot_manager_title, R.id.nav_snapshot),
-                Entry(R.string.prime_tags, R.id.nav_prime_tags),
-                Entry(R.string.muted_history, R.id.muted_list),
-            ),
+            entries = quickAccessEntries,
         )
         val isLite = BuildConfig.IS_LITE
         val othersEntries = mutableListOf(

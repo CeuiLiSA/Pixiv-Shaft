@@ -290,6 +290,19 @@
                                 android:textSize="11sp"
                                 android:textStyle="bold"
                                 android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/badge_community_follows_you"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="4dp"
+                                android:text="@string/community_follows_you_badge"
+                                android:textColor="@color/v3_text_2"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
                         </LinearLayout>
 
                         <!-- 内联统计条:关注 · 好P友 · 收藏,每段可点。
@@ -365,6 +378,46 @@
                                     android:layout_marginStart="5dp"
                                     android:text="@string/v3_label_mypixiv"
                                     android:textColor="@color/v3_text_3"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/stat_community_divider"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginHorizontal="12dp"
+                                android:alpha="0.5"
+                                android:text="·"
+                                android:textColor="@color/v3_text_3"
+                                android:textSize="16sp"
+                                android:visibility="gone" />
+
+                            <LinearLayout
+                                android:id="@+id/stat_community_followers"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:baselineAlignedChildIndex="0"
+                                android:orientation="horizontal"
+                                android:paddingVertical="2dp"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:id="@+id/stat_community_followers_num"
+                                    style="@style/textMontserratBold"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:textColor="@color/v3_text_1"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold"
+                                    tools:text="12" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="5dp"
+                                    android:text="@string/user_community_followers_label"
+                                    android:textColor="@color/v3_text_2"
                                     android:textSize="12sp" />
                             </LinearLayout>
 

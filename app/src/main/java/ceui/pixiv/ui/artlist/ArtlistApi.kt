@@ -29,12 +29,14 @@ data class Artlist(
 @Keep data class ArtlistCreate(val name: String, val description: String, val ownerName: String, val requestId: String)
 @Keep data class ArtlistEdit(val name: String? = null, val description: String? = null, val coverId: Long? = null)
 @Keep data class ArtlistAdd(val illust: Illust)
+@Keep data class ArtlistSaveActor(val actorName: String? = null, val actorAvatarUrl: String? = null)
 
 /** Artwork pages deliberately use the same ListIllust/next_url contract as existing feeds. */
 interface ArtlistApi {
     @GET("v1/artlists")
     suspend fun lists(@Query("scope") scope: String, @Query("before") before: Long?,
-        @Query("r18") r18: Int, @Query("contains") contains: Long?): Response<ArtlistPage>
+        @Query("r18") r18: Int, @Query("contains") contains: Long?,
+        @Query("author") author: Long? = null): Response<ArtlistPage>
 
     @GET("v1/artlists/by-work/{workId}")
     suspend fun byWork(@Path("workId") workId: Long, @Query("limit") limit: Int = 6,
@@ -81,7 +83,8 @@ interface ArtlistApi {
         @Query("uid") uid: Long, @Query("r18") r18: Int): Response<Artlist>
 
     @PUT("v1/artlists/{id}/save")
-    suspend fun save(@Path("id") id: Long, @Query("uid") uid: Long, @Query("r18") r18: Int): Response<Artlist>
+    suspend fun save(@Path("id") id: Long, @Query("uid") uid: Long, @Query("r18") r18: Int,
+        @Body body: ArtlistSaveActor = ArtlistSaveActor()): Response<Artlist>
 
     @DELETE("v1/artlists/{id}/save")
     suspend fun unsave(@Path("id") id: Long, @Query("uid") uid: Long, @Query("r18") r18: Int): Response<Artlist>

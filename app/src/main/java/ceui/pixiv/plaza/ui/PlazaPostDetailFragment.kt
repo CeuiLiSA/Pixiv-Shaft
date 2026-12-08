@@ -1,7 +1,9 @@
 package ceui.pixiv.plaza.ui
 
 import androidx.core.os.bundleOf
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class PlazaPostDetailFragment : PlazaTimelineFragment() {
     override val postId
         get() = arguments?.getLong(EXTRA_POST_ID) ?: 0L

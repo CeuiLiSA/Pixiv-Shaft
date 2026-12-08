@@ -15,6 +15,7 @@ import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import ceui.lisa.R
@@ -70,6 +71,8 @@ import java.text.NumberFormat
 import ceui.pixiv.ui.navigation.TemplateRoute
 
 private const val KEY_TAB_KINDS = "user_v3_tab_kinds"
+private const val KEY_USER_INTERACTED_TABS = "user_v3_interacted_tabs"
+private const val KEY_AUTO_SELECTED_COMMUNITY_TAB = "user_v3_auto_selected_community_tab"
 
 /**
  * V3 用户主页悬浮顶栏（Toolbar + TabLayout）高度注入契约：
@@ -114,15 +117,13 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
     @Inject lateinit var searchDaoLazy: dagger.Lazy<SearchDao>
 
     @Inject lateinit var followingArtistPassiveCache: FollowingArtistPassiveCache
+    @Inject lateinit var communityCenter: ceui.pixiv.community.CommunityCenter
 
     private lateinit var palette: V3Palette
 
-    // Tab 期望顺序:插画 · [漫画] · [漫画系列] · [小说] · [小说系列] · 收藏 · [约稿中] · 资料。
-    // 收藏 / 资料 常驻;漫画 / 漫画系列 / 小说 / 小说系列 / 约稿中 是条件 tab(有对应作品 / 开启接受约稿才插)。
-    // 小说系列紧跟小说之后(total_novel_series>0 才有,issue #951——旧版 UActivity 的入口在新版加回来);
-    // 漫画系列紧跟漫画之后(total_illust_series>0 才有,同一批被落下的旧版入口,做法对齐小说系列)。
-    // 约稿中紧贴资料左侧(is_accept_request=true 才有)。
-    private enum class TabKind { ILLUST, MANGA, MANGA_SERIES, NOVEL, NOVEL_SERIES, COLLECTION, REQUEST, INFO }
+    // Tab 期望顺序:插画 · [漫画] · [漫画系列] · [小说] · [小说系列] · 收藏 · [画单] · [广场] · [约稿中] · 资料。
+    // 收藏 / 资料 常驻;漫画 / 漫画系列 / 小说 / 小说系列 / 画单 / 广场 / 约稿中 是条件 tab(有对应内容才插)。
+    private enum class TabKind { ILLUST, MANGA, MANGA_SERIES, NOVEL, NOVEL_SERIES, COLLECTION, ARTLIST, PLAZA, REQUEST, INFO }
 
     // 哪些 tab 该展示要等 getUserDetail 返回才知道 (total_manga / total_novels),
     // 所以空列表起步,详情到手后一次性建全量 tab —— 不再「3 tab 先上、条件 tab 后插」闪一下。
@@ -138,6 +139,11 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
     private var lastAppBarOffset = 0
     private var pinnedTopChromeHeightPx = 0
     private var intrudingBehavior: IntrudingScrollingBehavior? = null
+    private var communitySummary: ceui.pixiv.community.UserCommunitySummary? = null
+    private var userInteractedWithTabs = false
+    private var autoSelectedCommunityTab = false
+    private var programmaticTabSwitch = false
+    private var lastObservedPixivFollowed: Boolean? = null
 
     override fun onResume() {
         super.onResume()
@@ -152,12 +158,18 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             tabKinds.clear()
             saved.mapTo(tabKinds) { TabKind.entries[it] }
         }
+        if (savedInstanceState != null) {
+            userInteractedWithTabs = savedInstanceState.getBoolean(KEY_USER_INTERACTED_TABS, false)
+            autoSelectedCommunityTab = savedInstanceState.getBoolean(KEY_AUTO_SELECTED_COMMUNITY_TAB, false)
+        }
         super.onCreate(savedInstanceState)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putIntArray(KEY_TAB_KINDS, tabKinds.map { it.ordinal }.toIntArray())
+        outState.putBoolean(KEY_USER_INTERACTED_TABS, userInteractedWithTabs)
+        outState.putBoolean(KEY_AUTO_SELECTED_COMMUNITY_TAB, autoSelectedCommunityTab)
     }
 
     override fun initLayout(): Int = R.layout.activity_user_v3
@@ -186,7 +198,31 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         }
 
         ObjectPool.get<User>(userId).observe(this) { user ->
+            val wasFollowed = lastObservedPixivFollowed
+            val nowFollowed = user.is_followed == true
+            lastObservedPixivFollowed = nowFollowed
             updateFollowState(user)
+            if (wasFollowed == false && nowFollowed && userId != SessionManager.loggedInUid) {
+                val summary = communitySummary
+                if (summary != null && (summary.artlistCount > 0 || summary.plazaPostCount > 0)) {
+                    lifecycleScope.launch { communityCenter.syncFollowQuietly(userId) }
+                }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                communityCenter.followChanges.collect { change ->
+                    if (change.targetUid != userId) return@collect
+                    val cur = communitySummary ?: return@collect
+                    val updated = cur.copy(
+                        following = change.following,
+                        followerCount = change.followerCount ?: cur.followerCount,
+                        followedBy = change.followedBy ?: cur.followedBy,
+                    )
+                    communitySummary = updated
+                    renderCommunityHeader(updated)
+                }
+            }
         }
         // 「怎么关的」是另一半事实，有自己的通知渠道（user/follow/detail 补上私密关注时
         // is_followed 没变，上面那条不会响）。见 FollowVisibility.changes。
@@ -518,6 +554,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 baseBind.refreshLayout.isRefreshing = false
             }
         }
+        loadUserCommunitySummary()
     }
 
     /** 看的是自己：把服务端最新资料回写会话，侧边栏/“我的”头像跟着更新。 */
@@ -583,6 +620,112 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 timber.log.Timber.d(e, "Web user detail fetch failed for user=$userId")
             }
         }
+
+        loadUserCommunitySummary()
+    }
+
+    private fun loadUserCommunitySummary() {
+        if (ceui.lisa.BuildConfig.IS_LITE || !SessionManager.isLoggedIn || userId <= 0L) return
+        lifecycleScope.launch {
+            val summary = communityCenter.loadUserCommunity(userId) ?: return@launch
+            communitySummary = summary
+            applyCommunitySummary(summary)
+        }
+    }
+
+    private fun applyCommunitySummary(summary: ceui.pixiv.community.UserCommunitySummary) {
+        val isSelf = userId == SessionManager.loggedInUid
+        updateTabCount(TabKind.ARTLIST, summary.artlistCount)
+        updateTabCount(TabKind.PLAZA, summary.plazaPostCount)
+        renderCommunityHeader(summary)
+
+        if (tabKinds.isNotEmpty()) {
+            insertCommunityTabsIfNeeded(summary, isSelf)
+            refreshTabTitles()
+            maybeFocusCommunityTab(summary)
+        }
+    }
+
+    private fun insertCommunityTabsIfNeeded(
+        summary: ceui.pixiv.community.UserCommunitySummary,
+        isSelf: Boolean,
+    ) {
+        val showArtlist = summary.artlistCount > 0 || isSelf
+        val showPlaza = summary.plazaPostCount > 0 || isSelf
+        val collectionIdx = tabKinds.indexOf(TabKind.COLLECTION)
+        if (collectionIdx < 0) return
+        var insertAt = collectionIdx + 1
+        if (showArtlist) {
+            if (!tabKinds.contains(TabKind.ARTLIST)) {
+                ensureConditionalTab(TabKind.ARTLIST, insertAt)
+            }
+            insertAt = tabKinds.indexOf(TabKind.ARTLIST) + 1
+        }
+        if (showPlaza && !tabKinds.contains(TabKind.PLAZA)) {
+            ensureConditionalTab(TabKind.PLAZA, insertAt)
+        }
+    }
+
+    private fun maybeFocusCommunityTab(summary: ceui.pixiv.community.UserCommunitySummary) {
+        if (userInteractedWithTabs || autoSelectedCommunityTab) return
+        val profile = mUserViewModel.user.value?.profile ?: return
+        val hasPixivWorks =
+            profile.total_illusts > 0 || profile.total_manga > 0 || profile.total_novels > 0
+        if (hasPixivWorks) return
+        val preferred = when {
+            summary.artlistCount > 0 -> TabKind.ARTLIST
+            summary.plazaPostCount > 0 -> TabKind.PLAZA
+            else -> return
+        }
+        val index = tabKinds.indexOf(preferred)
+        if (index >= 0 && baseBind.viewPager.currentItem != index) {
+            autoSelectedCommunityTab = true
+            runProgrammaticTabChange { baseBind.viewPager.setCurrentItem(index, false) }
+        }
+    }
+
+    private inline fun runProgrammaticTabChange(block: () -> Unit) {
+        val prev = programmaticTabSwitch
+        programmaticTabSwitch = true
+        try {
+            block()
+        } finally {
+            programmaticTabSwitch = prev
+        }
+    }
+
+    private fun renderCommunityHeader(summary: ceui.pixiv.community.UserCommunitySummary) {
+        val isSelf = userId == SessionManager.loggedInUid
+        val showStats = summary.followerCount > 0 || summary.artlistCount > 0 || summary.plazaPostCount > 0
+        baseBind.statCommunityDivider.isVisible = showStats
+        baseBind.statCommunityFollowers.isVisible = showStats
+        if (showStats) {
+            baseBind.statCommunityFollowersNum.text = NumberFormat.getInstance().format(summary.followerCount)
+            baseBind.statCommunityFollowers.setOnClickListener {
+                val target = when {
+                    tabKinds.contains(TabKind.PLAZA) -> TabKind.PLAZA
+                    tabKinds.contains(TabKind.ARTLIST) -> TabKind.ARTLIST
+                    else -> null
+                }
+                if (target != null) {
+                    val idx = tabKinds.indexOf(target)
+                    if (idx >= 0) baseBind.viewPager.setCurrentItem(idx, true)
+                }
+            }
+        }
+
+        val dp = resources.displayMetrics.density
+        if (!isSelf && summary.followedBy) {
+            baseBind.badgeCommunityFollowsYou.isVisible = true
+            baseBind.badgeCommunityFollowsYou.background = makeBadgeBg(dp, palette.alpha20)
+            baseBind.badgeCommunityFollowsYou.setText(
+                if (summary.following) R.string.community_mutual_followed
+                else R.string.community_follows_you_badge,
+            )
+            baseBind.badgesRow.isVisible = true
+        } else {
+            baseBind.badgeCommunityFollowsYou.isVisible = false
+        }
     }
 
     override fun hideStatusBar(): Boolean = true
@@ -603,6 +746,8 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                     UserV3WorkTabFragment.newInstance(userId, UserTagSearchSheet.CATEGORY_NOVELS)
                 TabKind.NOVEL_SERIES -> ceui.pixiv.ui.user.UserNovelSeriesFeedFragment.newInstance(userId, false)
                 TabKind.COLLECTION -> UserV3CollectionFragment.newInstance(userId)
+                TabKind.ARTLIST -> ceui.pixiv.ui.user.UserCommunityArtlistsFragment.newInstance(userId)
+                TabKind.PLAZA -> ceui.pixiv.ui.user.UserCommunityPlazaFragment.newInstance(userId)
                 TabKind.REQUEST -> ceui.pixiv.ui.user.RequestPlanFeedFragment.newInstance(userId)
                 TabKind.INFO -> UserV3InfoFragment()
             }
@@ -618,9 +763,27 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         // 才创建 fragment 发请求。保持 ViewPager2 默认 offscreenPageLimit(懒加载),不再强设成
         // 全 tab 保活 —— 那会一进主页就把所有 tab 的接口全打一遍。
 
-        TabLayoutMediator(baseBind.tabLayout, baseBind.viewPager) { tab, position ->
-            tab.text = tabTitle(tabKinds[position])
-        }.attach()
+        runProgrammaticTabChange {
+            TabLayoutMediator(baseBind.tabLayout, baseBind.viewPager) { tab, position ->
+                tab.text = tabTitle(tabKinds[position])
+            }.attach()
+        }
+        baseBind.viewPager.registerOnPageChangeCallback(object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_DRAGGING) {
+                    userInteractedWithTabs = true
+                }
+            }
+        })
+        baseBind.tabLayout.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: com.google.android.material.tabs.TabLayout.Tab?) {
+                if (tab != null && !programmaticTabSwitch) {
+                    userInteractedWithTabs = true
+                }
+            }
+            override fun onTabUnselected(tab: com.google.android.material.tabs.TabLayout.Tab?) = Unit
+            override fun onTabReselected(tab: com.google.android.material.tabs.TabLayout.Tab?) = Unit
+        })
     }
 
     private fun tabTitle(kind: TabKind): CharSequence {
@@ -631,6 +794,8 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             TabKind.NOVEL -> getString(R.string.string_237)
             TabKind.NOVEL_SERIES -> getString(R.string.string_257)
             TabKind.COLLECTION -> getString(R.string.v3_label_bookmarks)
+            TabKind.ARTLIST -> getString(R.string.artlist_title)
+            TabKind.PLAZA -> getString(R.string.plaza_title)
             TabKind.REQUEST -> getString(R.string.request_tab_title)
             TabKind.INFO -> getString(R.string.v3_label_profile_details)
         }
@@ -664,9 +829,15 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         if (hasNovel) tabKinds.add(TabKind.NOVEL)
         if (hasNovelSeries) tabKinds.add(TabKind.NOVEL_SERIES) // 紧跟小说
         tabKinds.add(TabKind.COLLECTION)
+        val summary = communitySummary
+        if (!ceui.lisa.BuildConfig.IS_LITE && summary != null) {
+            val isSelf = userId == SessionManager.loggedInUid
+            if (summary.artlistCount > 0 || isSelf) tabKinds.add(TabKind.ARTLIST)
+            if (summary.plazaPostCount > 0 || isSelf) tabKinds.add(TabKind.PLAZA)
+        }
         if (hasRequest) tabKinds.add(TabKind.REQUEST) // 约稿中紧贴资料左侧
         tabKinds.add(TabKind.INFO)
-        pagerAdapter?.notifyItemRangeInserted(0, tabKinds.size)
+        runProgrammaticTabChange { pagerAdapter?.notifyItemRangeInserted(0, tabKinds.size) }
     }
 
     /**
@@ -679,13 +850,15 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             .takeIf { it in tabKinds.indices }
             ?.let { tabKinds[it].ordinal.toLong() }
         tabKinds.add(insertIndex, kind)
-        pagerAdapter?.notifyItemInserted(insertIndex)
-        // 不动 offscreenPageLimit —— 保持懒加载,新插入的 tab 也只在滑到时才请求
-        // TabLayoutMediator 自身监听 adapter dataset 变化,会自动 re-populate tabs
-        if (currentId != null) {
-            val restored = tabKinds.indexOfFirst { it.ordinal.toLong() == currentId }
-            if (restored >= 0 && restored != baseBind.viewPager.currentItem) {
-                baseBind.viewPager.setCurrentItem(restored, false)
+        runProgrammaticTabChange {
+            pagerAdapter?.notifyItemInserted(insertIndex)
+            // 不动 offscreenPageLimit —— 保持懒加载,新插入的 tab 也只在滑到时才请求
+            // TabLayoutMediator 自身监听 adapter dataset 变化,会自动 re-populate tabs
+            if (currentId != null) {
+                val restored = tabKinds.indexOfFirst { it.ordinal.toLong() == currentId }
+                if (restored >= 0 && restored != baseBind.viewPager.currentItem) {
+                    baseBind.viewPager.setCurrentItem(restored, false)
+                }
             }
         }
     }
@@ -749,10 +922,9 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 hasNovelSeries = profile.total_novel_series > 0,
                 hasRequest = isAcceptRequest,
             )
+            communitySummary?.let { maybeFocusCommunityTab(it) }
         } else {
-            // 旋转恢复 / 下拉刷新:列表已在,只按需补插条件 tab。MANGA 在插画之后,MANGA_SERIES 紧跟
-            // MANGA(漫画 tab 不在时退到收藏之前的位置,等价于落在漫画本该在的地方),NOVEL / NOVEL_SERIES
-            // 在收藏之前(NOVEL_SERIES 先插使其落在 NOVEL 之后),REQUEST 在资料之前(紧贴资料左侧)。
+            // 旋转恢复 / 下拉刷新:列表已在,只按需补插条件 tab。
             if (profile.total_manga > 0) ensureConditionalTab(TabKind.MANGA, 1)
             if (profile.total_illust_series > 0) {
                 val mangaIndex = tabKinds.indexOf(TabKind.MANGA)
@@ -766,6 +938,10 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             }
             if (profile.total_novel_series > 0) {
                 ensureConditionalTab(TabKind.NOVEL_SERIES, tabKinds.indexOf(TabKind.COLLECTION))
+            }
+            communitySummary?.let {
+                insertCommunityTabsIfNeeded(it, isSelf)
+                maybeFocusCommunityTab(it)
             }
             if (isAcceptRequest) {
                 ensureConditionalTab(TabKind.REQUEST, tabKinds.indexOf(TabKind.INFO))
