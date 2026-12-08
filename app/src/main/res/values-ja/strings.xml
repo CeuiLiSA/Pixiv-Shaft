@@ -1556,6 +1556,14 @@
     <string name="export_md_desc">タイトルと段落を保持、画像はリンク参照</string>
     <string name="export_epub_desc">画像埋め込みの標準電子書籍</string>
     <string name="export_pdf_desc">A4レイアウト、印刷向け（画像なし）</string>
+    <string name="export_pdf">PDF として書き出す</string>
+    <string name="export_pdf_original">PDF として書き出す（原寸画質）</string>
+    <string name="export_pdf_channel">PDF 書き出し</string>
+    <string name="export_pdf_progress">%1$d/%2$d を書き出し中</string>
+    <string name="export_pdf_started">PDF の書き出しを開始しました。アプリを閉じても続行します</string>
+    <string name="export_pdf_complete">PDF の書き出しが完了しました</string>
+    <string name="export_pdf_failed">PDF の書き出しに失敗しました</string>
+    <string name="export_pdf_no_pages">一部のページを読み込めないため、PDF 書き出しを中止しました</string>
     <string name="bookmarks_title">位置ブックマーク</string>
     <string name="bookmarks_count">%d 件</string>
     <string name="bookmarks_empty">位置ブックマークがまだありません。\n「その他」メニューから「位置を保存」をタップしてください。</string>
@@ -1621,6 +1629,8 @@
     <string name="storage_request">リクエスト</string>
     <string name="download_path_title">保存先 / ファイル名</string>
     <string name="download_path_entry_desc">作品タイプごとに保存先とファイル名テンプレートを設定</string>
+    <string name="setting_pdf_export_folder">PDF 書き出し先</string>
+    <string name="setting_pdf_export_folder_not_set">未設定（書き出すたびに選択）</string>
     <string name="download_path_presets_title">クイックプリセット</string>
     <string name="download_path_preset_classic">Shaft クラシック（4.5.8 以前と互換）</string>
     <string name="download_path_preset_modern">Shaft モダン（R18/AI の入れ子フォルダ）</string>

@@ -1559,6 +1559,14 @@
     <string name="export_md_desc">Başlık ve paragrafları korur, görseller bağlantı olarak</string>
     <string name="export_epub_desc">Gömülü görsellerle standart e-kitap</string>
     <string name="export_pdf_desc">A4 düzeni, yazdırma için (görselsiz)</string>
+    <string name="export_pdf">PDF olarak dışa aktar</string>
+    <string name="export_pdf_original">PDF olarak dışa aktar (orijinal kalite)</string>
+    <string name="export_pdf_channel">PDF dışa aktarma</string>
+    <string name="export_pdf_progress">%1$d/%2$d dışa aktarılıyor</string>
+    <string name="export_pdf_started">PDF dışa aktarma başladı. Uygulamadan çıkabilirsiniz.</string>
+    <string name="export_pdf_complete">PDF dışa aktarma tamamlandı</string>
+    <string name="export_pdf_failed">PDF dışa aktarma başarısız</string>
+    <string name="export_pdf_no_pages">Tüm sayfalar yüklenemediği için PDF dışa aktarma iptal edildi</string>
     <string name="bookmarks_title">Konum yer imleri</string>
     <string name="bookmarks_count">%d adet</string>
     <string name="bookmarks_empty">Henüz konum yer imi yok.\nDaha fazla menüsünden \'Konumu kaydet\' seçin.</string>
@@ -1624,6 +1632,8 @@
     <string name="storage_request">İstek</string>
     <string name="download_path_title">İndirme yolu / dosya adı</string>
     <string name="download_path_entry_desc">Farklı eser türleri için kayıt konumlarını ve dosya adı şablonlarını özelleştir</string>
+    <string name="setting_pdf_export_folder">PDF dışa aktarma klasörü</string>
+    <string name="setting_pdf_export_folder_not_set">Ayarlanmadı — her dışa aktarmada seç</string>
     <string name="download_path_presets_title">Hızlı ön ayarlar</string>
     <string name="download_path_preset_classic">Shaft classic (4.5.8 öncesiyle uyumlu)</string>
     <string name="download_path_preset_modern">Shaft modern (R18/AI iç içe klasörler)</string>

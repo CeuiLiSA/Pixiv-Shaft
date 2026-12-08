@@ -1681,6 +1681,14 @@
     <string name="export_md_desc">保留标题与段落，图片用链接引用</string>
     <string name="export_epub_desc">标准电子书，含嵌入图片，可在阅读器打开</string>
     <string name="export_pdf_desc">A4 纸张，方便打印或归档（暂不含图片）</string>
+    <string name="export_pdf">导出为 PDF</string>
+    <string name="export_pdf_original">导出为 PDF（原图质量）</string>
+    <string name="export_pdf_channel">PDF 导出</string>
+    <string name="export_pdf_progress">正在导出 %1$d/%2$d</string>
+    <string name="export_pdf_started">已开始导出 PDF，可离开应用</string>
+    <string name="export_pdf_complete">PDF 导出完成</string>
+    <string name="export_pdf_failed">PDF 导出失败</string>
+    <string name="export_pdf_no_pages">部分页面无法加载，已取消 PDF 导出</string>
 
     <!-- Bookmarks / Annotations sheets -->
     <string name="bookmarks_title">位置书签</string>
@@ -1766,6 +1774,8 @@
     <!-- 下载路径与文件名设置页 -->
     <string name="download_path_title">下载路径 / 文件名</string>
     <string name="download_path_entry_desc">自定义不同类型作品的保存位置与文件名模板</string>
+    <string name="setting_pdf_export_folder">PDF 导出目录</string>
+    <string name="setting_pdf_export_folder_not_set">未设置（每次导出时选择）</string>
     <string name="download_path_presets_title">快捷预设</string>
     <string name="download_path_preset_classic">Shaft 经典（兼容 4.5.8 之前）</string>
     <string name="download_path_preset_modern">Shaft 现代（R18/AI 嵌套）</string>

@@ -88,6 +88,27 @@
             </RelativeLayout>
 
             <RelativeLayout
+                android:id="@+id/pdf_export_folder_rela"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid">
+
+                <LinearLayout style="@style/M3SetTexts">
+
+                    <TextView
+                        style="@style/M3SetTitle"
+                        android:text="@string/setting_pdf_export_folder" />
+
+                    <TextView
+                        android:id="@+id/pdf_export_folder"
+                        style="@style/M3SetDesc"
+                        android:text="@string/setting_pdf_export_folder_not_set" />
+                </LinearLayout>
+
+                <TextView style="@style/M3SetArrow" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
                 android:id="@+id/overwrite_policy_rela"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid">

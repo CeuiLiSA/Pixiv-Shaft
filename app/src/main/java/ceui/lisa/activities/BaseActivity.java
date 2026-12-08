@@ -45,6 +45,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     protected String className = this.getClass().getSimpleName() + " ";
 
     public static final int ASK_URI = 42;
+    private static final int ASK_PDF_URI = 43;
     private FeedBack mFeedBack;
     @Nullable
     private SafGrantInterceptor mSafGrantInterceptor;
@@ -176,7 +177,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == ASK_URI) {
+        if (requestCode == ASK_URI || requestCode == ASK_PDF_URI) {
             if (resultCode != RESULT_OK || data == null) {
                 return;
             }
@@ -185,6 +186,10 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
                 return;
             }
             Common.showLog(className + "onActivityResult " + treeUri.toString());
+            if (requestCode == ASK_PDF_URI) {
+                savePdfFolder(treeUri, data.getFlags());
+                return;
+            }
             Shaft.sSettings.setRootPathUri(treeUri.toString());
             Local.setSettings(Shaft.sSettings);
             try {
@@ -215,6 +220,28 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             Common.showToast(getString(R.string.saf_grant_success));
             doAfterGranted();
         }
+    }
+
+    private void savePdfFolder(Uri treeUri, int flags) {
+        final int access = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if ((flags & access) != access) {
+            showPdfFolderGrantFailure();
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(treeUri, access);
+        } catch (SecurityException e) {
+            showPdfFolderGrantFailure();
+            return;
+        }
+        Shaft.sSettings.setPdfExportUri(treeUri.toString());
+        Local.setSettings(Shaft.sSettings);
+        Common.showToast(getString(R.string.saf_grant_success));
+    }
+
+    private void showPdfFolderGrantFailure() {
+        Common.showToast(getString(R.string.download_settings_save_failed,
+                getString(R.string.setting_pdf_export_folder)));
     }
 
     /** 未被页面级拦截器接管时的默认 SAF 落库策略；拆成独立方法便于子类/单测观察。 */
@@ -269,18 +296,30 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
      * ComponentName,再 setComponent 把 intent 改成 explicit,vivo 才不会动它。
      */
     public static void launchSafTreePicker(Activity activity) {
+        launchSafTreePicker(activity, ASK_URI,
+                Shaft.sSettings != null ? Shaft.sSettings.getRootPathUri() : null);
+    }
+
+    /**
+     * 「设置 · 下载 → PDF 导出目录」专用：选中的目录写入 PDF 设置，
+     * 不碰下载根目录，也不触发下载存储重绑。
+     */
+    public void launchPdfFolderPicker() {
+        launchSafTreePicker(this, ASK_PDF_URI,
+                Shaft.sSettings != null ? Shaft.sSettings.getPdfExportUri() : null);
+    }
+
+    private static void launchSafTreePicker(Activity activity, int requestCode, String initialUri) {
         if (activity == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            activity.runOnUiThread(() -> launchSafTreePicker(activity));
+            activity.runOnUiThread(() -> launchSafTreePicker(activity, requestCode, initialUri));
             return;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && Shaft.sSettings != null
-                && !TextUtils.isEmpty(Shaft.sSettings.getRootPathUri())) {
+                && !TextUtils.isEmpty(initialUri)) {
             try {
-                intent.putExtra(EXTRA_INITIAL_URI,
-                        Uri.parse(Shaft.sSettings.getRootPathUri()));
+                intent.putExtra(EXTRA_INITIAL_URI, Uri.parse(initialUri));
             } catch (Exception ignored) {
             }
         }
@@ -291,7 +330,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
         }
         intent.setComponent(component);
         try {
-            activity.startActivityForResult(intent, ASK_URI);
+            activity.startActivityForResult(intent, requestCode);
         } catch (Exception e) {
             Common.showToast(activity.getString(R.string.saf_no_file_picker), true);
         }

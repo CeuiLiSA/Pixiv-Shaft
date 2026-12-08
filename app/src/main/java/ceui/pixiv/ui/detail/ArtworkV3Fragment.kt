@@ -46,6 +46,7 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
+import ceui.pixiv.pdf.PdfExportLauncher
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.utils.NetworkStateManager
 import ceui.pixiv.snapshot.AutoSnapshotEngine
@@ -124,6 +125,13 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             UgoiraEngine.invalidateAll()
             Common.showToast(getString(R.string.string_428))
         }
+    }
+
+    private val pdfExport = PdfExportLauncher(this)
+
+    /** 由 [ArtworkV3Actions] 的菜单调用；校验与 URL 解析见 [PdfExportLauncher]。 */
+    fun startPdfExport(illust: Illust, originalQuality: Boolean = false) {
+        pdfExport.start(illust, originalQuality)
     }
 
     private fun requestRifeModelDownload() {

@@ -1559,6 +1559,14 @@
     <string name="export_md_desc">Keeps titles &amp; paragraphs, images as links</string>
     <string name="export_epub_desc">Standard ebook with embedded images</string>
     <string name="export_pdf_desc">A4 layout for printing (no images yet)</string>
+    <string name="export_pdf">Export as PDF</string>
+    <string name="export_pdf_original">Export as PDF (original quality)</string>
+    <string name="export_pdf_channel">PDF export</string>
+    <string name="export_pdf_progress">Exporting %1$d/%2$d</string>
+    <string name="export_pdf_started">PDF export started. You can leave the app.</string>
+    <string name="export_pdf_complete">PDF export completed</string>
+    <string name="export_pdf_failed">PDF export failed</string>
+    <string name="export_pdf_no_pages">Couldn’t load all pages for PDF export</string>
     <string name="bookmarks_title">Position bookmarks</string>
     <string name="bookmarks_count">%d items</string>
     <string name="bookmarks_empty">No position bookmarks yet.\nTap "Save position" in the More menu.</string>
@@ -1624,6 +1632,8 @@
     <string name="storage_request">Request</string>
     <string name="download_path_title">Download path / file name</string>
     <string name="download_path_entry_desc">Customize save locations and filename templates for different work types</string>
+    <string name="setting_pdf_export_folder">PDF export folder</string>
+    <string name="setting_pdf_export_folder_not_set">Not set — choose every time</string>
     <string name="download_path_presets_title">Quick presets</string>
     <string name="download_path_preset_classic">Shaft classic (compatible with versions before 4.5.8)</string>
     <string name="download_path_preset_modern">Shaft modern (R18/AI nested folders)</string>

@@ -271,6 +271,15 @@ internal class ArtworkV3Actions(
             item(context.getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
                 ceui.pixiv.ui.artlist.ArtlistNavigation.add(context, illust)
             }
+            // ugoira 的 original 是 zip，逐页图片不存在，PDF 导出只对静态作品开放。
+            if (!illust.isGif()) {
+                item(context.getString(R.string.export_pdf), R.drawable.ic_baseline_picture_as_pdf_24) {
+                    (fragment as? ArtworkV3Fragment)?.startPdfExport(illust, originalQuality = false)
+                }
+                item(context.getString(R.string.export_pdf_original), R.drawable.ic_baseline_picture_as_pdf_24) {
+                    (fragment as? ArtworkV3Fragment)?.startPdfExport(illust, originalQuality = true)
+                }
+            }
             if (Dev.showPlazaShareInArtwork) {
                 item(
                     context.getString(R.string.plaza_share_illust_to_plaza),

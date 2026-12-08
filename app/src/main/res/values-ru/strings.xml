@@ -1565,6 +1565,14 @@
     <string name="export_md_desc">Сохраняет заголовки и абзацы, изображения — ссылками</string>
     <string name="export_epub_desc">Стандартная электронная книга со встроенными изображениями</string>
     <string name="export_pdf_desc">Формат A4 для печати (пока без изображений)</string>
+    <string name="export_pdf">Экспорт в PDF</string>
+    <string name="export_pdf_original">Экспорт в PDF (исходное качество)</string>
+    <string name="export_pdf_channel">Экспорт в PDF</string>
+    <string name="export_pdf_progress">Экспорт %1$d/%2$d</string>
+    <string name="export_pdf_started">Экспорт в PDF запущен. Можно свернуть приложение.</string>
+    <string name="export_pdf_complete">Экспорт в PDF завершён</string>
+    <string name="export_pdf_failed">Не удалось экспортировать в PDF</string>
+    <string name="export_pdf_no_pages">Не удалось загрузить все страницы для экспорта в PDF</string>
     <string name="bookmarks_title">Закладки позиций</string>
     <string name="bookmarks_count">%d шт.</string>
     <string name="bookmarks_empty">Закладок позиций пока нет.\nНажмите «Сохранить позицию» в меню «Ещё».</string>
@@ -1630,6 +1638,8 @@
     <string name="storage_request">Запрос</string>
     <string name="download_path_title">Путь загрузки / имя файла</string>
     <string name="download_path_entry_desc">Настройка папок сохранения и шаблонов имён файлов для разных типов работ</string>
+    <string name="setting_pdf_export_folder">Папка для PDF</string>
+    <string name="setting_pdf_export_folder_not_set">Не задана — выбирать при каждом экспорте</string>
     <string name="download_path_presets_title">Быстрые пресеты</string>
     <string name="download_path_preset_classic">Shaft classic (совместим с версиями до 4.5.8)</string>
     <string name="download_path_preset_modern">Shaft modern (вложенные папки для R18/AI)</string>
