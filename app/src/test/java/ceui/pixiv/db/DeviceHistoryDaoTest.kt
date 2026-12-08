@@ -51,10 +51,14 @@ class DeviceHistoryDaoTest {
             }
             assertEquals(
                 listOf(
-                    HistoryTarget("illust", 11), HistoryTarget("illust", 10),
-                    modernManga.target, HistoryTarget("manga", 30),
-                    HistoryTarget("novel", 17), modernUser.target,
-                    HistoryTarget("user", 17), modernOlder.target,
+                    HistoryTarget("illust", 11),
+                    HistoryTarget("illust", 10),
+                    modernManga.target,
+                    HistoryTarget("manga", 30),
+                    HistoryTarget("novel", 17),
+                    modernUser.target,
+                    HistoryTarget("user", 17),
+                    modernOlder.target,
                 ),
                 rows.map(HistoryRecord::target),
             )
