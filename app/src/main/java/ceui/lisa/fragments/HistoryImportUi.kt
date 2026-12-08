@@ -16,6 +16,7 @@ import ceui.lisa.R
 import ceui.lisa.utils.Common
 import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.BrowseHistoryImport
+import ceui.pixiv.db.HistoryImportEnqueueResult
 import ceui.pixiv.db.HistoryImportGuide
 import ceui.pixiv.db.HistoryImportJob
 import ceui.pixiv.db.HistoryViewer
@@ -115,7 +116,7 @@ internal class HistoryImportUi(
             R.string.sure,
             secondary = R.string.string_142,
             cancelable = true,
-            onPrimary = { imports.enqueue(owner, allDevice = true, allowCloud = cloud) },
+            onPrimary = { requestImport(owner, allDevice = true, allowCloud = cloud) },
         )
     }
 
@@ -132,11 +133,22 @@ internal class HistoryImportUi(
             context.getString(R.string.history_import_legacy_message, account) + cloudNote(cloud),
             R.string.history_import_now,
             secondary = R.string.update_later,
-            onPrimary = { imports.enqueue(owner, allDevice = false, allowCloud = cloud) },
+            onPrimary = { requestImport(owner, allDevice = false, allowCloud = cloud) },
             onSecondary = { imports.deferGuide(owner) },
         )
     }
 
+    private suspend fun requestImport(owner: HistoryViewer, allDevice: Boolean, allowCloud: Boolean): Boolean =
+        when (imports.enqueue(owner, allDevice, allowCloud)) {
+            HistoryImportEnqueueResult.Queued -> true
+            HistoryImportEnqueueResult.AlreadyPending -> {
+                if (history.isCurrentViewer(owner)) {
+                    Common.showToast(context.getString(R.string.history_import_already_pending))
+                }
+                true
+            }
+            HistoryImportEnqueueResult.Stale -> false
+        }
     private fun showEntryHint(owner: HistoryViewer): WitDialog = showDialog(
         R.string.history_import_hint_title,
         context.getString(
@@ -189,9 +201,12 @@ internal class HistoryImportUi(
                         }
                     }
                     buttons.forEachIndexed { index, button ->
-                        addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            if (index > 0) topMargin = context.dp(8)
-                        })
+                        addView(
+                            button,
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                if (index > 0) topMargin = context.dp(8)
+                            },
+                        )
                     }
                 }
             }

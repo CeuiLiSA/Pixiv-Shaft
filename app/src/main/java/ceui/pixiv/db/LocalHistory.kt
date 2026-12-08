@@ -180,7 +180,9 @@ abstract class LocalHistoryDao {
         val previousTime = viewedAt(record.viewerUid, record.targetType, record.targetId)
         if (previousTime != null &&
             (previousTime > record.viewedAt || (keepExistingOnTie && previousTime == record.viewedAt))
-        ) return false
+        ) {
+            return false
+        }
         put(record)
         if (operation != null) enqueue(operation)
         return true

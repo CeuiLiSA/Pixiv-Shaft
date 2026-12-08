@@ -2728,6 +2728,7 @@
     <string name="history_import_cloud_on">Cloud sync is on. Imported entries will be queued while sync stays on.</string>
     <string name="history_import_cloud_off">This import will be saved only on this device.</string>
     <string name="history_import_progress">Importing browsing history · %1$d processed</string>
+    <string name="history_import_already_pending">An import is already pending. Try again after it finishes.</string>
     <string name="history_import_retry">Import paused · %1$d processed. Tap to retry.</string>
     <string name="history_import_storage_full">Storage is full · %1$d processed. Free up space, then tap to retry.</string>
     <string name="history_import_save_failed">Could not save the import status. Try again.</string>

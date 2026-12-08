@@ -2720,6 +2720,7 @@
     <string name="history_import_cloud_on">已開啟雲端同步。同步功能仍開啟時，匯入的記錄會加入同步佇列。</string>
     <string name="history_import_cloud_off">這次匯入只會儲存在這部裝置上。</string>
     <string name="history_import_progress">正在匯入瀏覽記錄 · 已處理 %1$d 筆</string>
+    <string name="history_import_already_pending">已有匯入任務，請等它完成後再試。</string>
     <string name="history_import_retry">匯入已暫停 · 已處理 %1$d 筆，點此重試</string>
     <string name="history_import_storage_full">裝置空間不足 · 已處理 %1$d 筆，釋出空間後點此重試</string>
     <string name="history_import_save_failed">暫時無法儲存匯入狀態，請重試</string>

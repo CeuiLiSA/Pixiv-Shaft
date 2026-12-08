@@ -51,6 +51,7 @@ private const val USER_SOURCE_ROWS = """
      FROM general_table WHERE id > 0 AND
 """
 private const val USER_SOURCE = USER_SOURCE_ROWS + "recordType = 3)"
+
 // Unary + prevents the timestamp index from sorting all matching author rows for every ID page.
 private const val USER_SOURCE_BY_ID = USER_SOURCE_ROWS + "+recordType = 3)"
 
@@ -82,10 +83,12 @@ interface HistoryImportDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun save(job: HistoryImportJob)
 
-    @Query("""
+    @Query(
+        """
         UPDATE browse_history_import SET failure = :failure
         WHERE viewer_uid = :uid AND request_id = :requestId AND completed = 0
-    """)
+        """,
+    )
     fun setFailure(uid: Long, requestId: String, failure: String?)
 
     @Query("DELETE FROM browse_history_import WHERE viewer_uid = :uid")
@@ -106,23 +109,29 @@ interface HistoryImportDao {
     @Query("DELETE FROM browse_history_import_skip WHERE viewer_uid = :uid")
     fun clearSkips(uid: Long)
 
-    @Query("""
+    @Query(
+        """
         SELECT * FROM """ + WORK_SOURCE + """ source WHERE source.target_id > :afterId AND
         """ + LEGACY_IMPORT_FILTER + """ ORDER BY source.target_id LIMIT :limit
-    """)
+        """,
+    )
     fun works(uid: Long, allDevice: Boolean, afterId: Long, limit: Int): List<HistoryRecord>
 
-    @Query("""
+    @Query(
+        """
         SELECT * FROM """ + USER_SOURCE_BY_ID + """ source WHERE source.target_id > :afterId AND
         """ + LEGACY_IMPORT_FILTER + """ ORDER BY source.target_id LIMIT :limit
-    """)
+        """,
+    )
     fun users(uid: Long, allDevice: Boolean, afterId: Long, limit: Int): List<HistoryRecord>
 
-    @Query("""
+    @Query(
+        """
         SELECT source.* FROM browse_history source
         WHERE source.viewer_uid = 0 AND source.target_type = :type AND source.target_id > 0 AND source.target_id > :afterId
           AND """ + NOT_SKIPPED + """ ORDER BY source.target_id LIMIT :limit
-    """)
+        """,
+    )
     fun device(uid: Long, type: String, afterId: Long, limit: Int): List<HistoryRecord>
 
     @Query("SELECT EXISTS (SELECT 1 FROM " + WORK_SOURCE + " source WHERE " + LEGACY_IMPORT_FILTER + " AND " + UNCOVERED + ")")
@@ -131,9 +140,11 @@ interface HistoryImportDao {
     @Query("SELECT EXISTS (SELECT 1 FROM " + USER_SOURCE + " source WHERE " + LEGACY_IMPORT_FILTER + " AND " + UNCOVERED + ")")
     fun hasUncoveredUser(uid: Long, allDevice: Boolean): Boolean
 
-    @Query("""
+    @Query(
+        """
         SELECT EXISTS (SELECT 1 FROM browse_history source
         WHERE source.viewer_uid = 0 AND source.target_type = :type AND source.target_id > 0 AND
-        """ + NOT_SKIPPED + " AND " + UNCOVERED + ")")
+        """ + NOT_SKIPPED + " AND " + UNCOVERED + ")",
+    )
     fun hasUncoveredDevice(uid: Long, type: String): Boolean
 }

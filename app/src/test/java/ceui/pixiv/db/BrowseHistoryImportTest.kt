@@ -32,8 +32,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
@@ -75,7 +75,7 @@ class BrowseHistoryImportTest {
         }
         val firstOwner = history.viewer.value
         assertEquals(HistoryImportGuide.Offer, imports.guide(firstOwner).first())
-        assertTrue(imports.enqueue(firstOwner, allDevice = false, allowCloud = false))
+        assertEquals(HistoryImportEnqueueResult.Queued, imports.enqueue(firstOwner, allDevice = false, allowCloud = false))
         val job = requireNotNull(dao.job(UID))
 
         try {
@@ -151,9 +151,9 @@ class BrowseHistoryImportTest {
         putWork(50)
         db.localHistoryDao().record(HistoryRecord(0, "illust", 50, 80, "device", "{}"), null)
         db.localHistoryDao().record(HistoryRecord(0, "manga", 60, 130, "device manga", "{}"), null)
-        assertTrue(imports.enqueue(owner, allDevice = true, allowCloud = false))
+        assertEquals(HistoryImportEnqueueResult.Queued, imports.enqueue(owner, allDevice = true, allowCloud = false))
         val request = requireNotNull(dao.job(UID)).requestId
-        assertTrue(imports.enqueue(owner, allDevice = true, allowCloud = false))
+        assertEquals(HistoryImportEnqueueResult.AlreadyPending, imports.enqueue(owner, allDevice = true, allowCloud = false))
         assertEquals(request, dao.job(UID)?.requestId)
         finish(owner, request)
 
@@ -169,7 +169,7 @@ class BrowseHistoryImportTest {
         for (id in 1L..101L) putWork(id)
         val owner = history.viewer.value
         settings.isCloudHistorySync = false
-        assertTrue(imports.enqueue(owner, allDevice = false, allowCloud = true))
+        assertEquals(HistoryImportEnqueueResult.Queued, imports.enqueue(owner, allDevice = false, allowCloud = true))
         settings.isCloudHistorySync = true
         finish(owner, requireNotNull(dao.job(UID)).requestId)
         assertEquals(0, queuedVisits(UID))
@@ -177,7 +177,7 @@ class BrowseHistoryImportTest {
         signedInUid = OTHER_UID
         reopen()
         val other = history.viewer.value
-        assertTrue(imports.enqueue(other, allDevice = true, allowCloud = true))
+        assertEquals(HistoryImportEnqueueResult.Queued, imports.enqueue(other, allDevice = true, allowCloud = true))
         val requestId = requireNotNull(dao.job(OTHER_UID)).requestId
         assertTrue(requireNotNull(imports.runBatch(other, requestId)).queued)
         settings.isCloudHistorySync = false
@@ -185,6 +185,26 @@ class BrowseHistoryImportTest {
         finish(other, requestId)
         assertEquals(100, queuedVisits(OTHER_UID))
         assertEquals(101, accountRows(OTHER_UID).size)
+    }
+
+    @Test
+    fun fullDeviceImportReportsPendingLegacyJobThenCanBeQueued() = runBlocking {
+        putWork(1)
+        val deviceOnly = HistoryRecord(0, "manga", 2, 120, "device only", "{}")
+        db.localHistoryDao().record(deviceOnly, null)
+        val owner = history.viewer.value
+        assertEquals(HistoryImportEnqueueResult.Queued, imports.enqueue(owner, allDevice = false, allowCloud = false))
+        val legacy = requireNotNull(dao.job(UID))
+        assertEquals(HistoryImportEnqueueResult.AlreadyPending, imports.enqueue(owner, allDevice = true, allowCloud = true))
+        assertEquals(legacy, dao.job(UID))
+        finish(owner, legacy.requestId)
+        assertEquals(listOf(1L), accountRows(UID).map { it.targetId })
+
+        assertEquals(HistoryImportEnqueueResult.Queued, imports.enqueue(owner, allDevice = true, allowCloud = false))
+        val full = requireNotNull(dao.job(UID))
+        assertNotEquals(legacy.requestId, full.requestId)
+        finish(owner, full.requestId)
+        assertEquals(setOf(1L, 2L), accountRows(UID).map { it.targetId }.toSet())
     }
 
     @Test
@@ -234,9 +254,11 @@ class BrowseHistoryImportTest {
 
             waitUntil { !offer.isShowing && ShadowDialog.getLatestDialog()?.hasText(R.string.history_import_hint_title) == true }
             val hint = requireNotNull(ShadowDialog.getLatestDialog())
-            assertTrue(hint.textViews().any {
-                it.text.contains(activity.getString(R.string.import_device_history_to_account))
-            })
+            assertTrue(
+                hint.textViews().any {
+                    it.text.contains(activity.getString(R.string.import_device_history_to_account))
+                },
+            )
             assertNull(dao.job(UID))
             hint.clickAction(R.string.inapp_push_dismiss)
             waitUntil { !hint.isShowing }

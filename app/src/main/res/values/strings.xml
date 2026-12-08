@@ -2996,6 +2996,7 @@
     <string name="history_import_cloud_on">已开启云同步。仍开启时，导入的记录会加入云同步队列。</string>
     <string name="history_import_cloud_off">本次导入只保存在这部设备上。</string>
     <string name="history_import_progress">正在导入浏览记录 · 已处理 %1$d 条</string>
+    <string name="history_import_already_pending">已有导入任务，请等它完成后再试。</string>
     <string name="history_import_retry">导入已暂停 · 已处理 %1$d 条，点此重试</string>
     <string name="history_import_storage_full">设备空间不足 · 已处理 %1$d 条，释放空间后点此重试</string>
     <string name="history_import_save_failed">暂时无法保存导入状态，请重试</string>

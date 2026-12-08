@@ -15,21 +15,23 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import timber.log.Timber
 
 internal enum class HistoryImportGuide { Hidden, Offer, EntryHint }
+
+internal enum class HistoryImportEnqueueResult { Queued, AlreadyPending, Stale }
 
 @Singleton
 class BrowseHistoryImport @Inject constructor(
@@ -99,19 +101,18 @@ class BrowseHistoryImport @Inject constructor(
         }
     }
 
-    internal suspend fun enqueue(owner: HistoryViewer, allDevice: Boolean, allowCloud: Boolean): Boolean =
+    internal suspend fun enqueue(owner: HistoryViewer, allDevice: Boolean, allowCloud: Boolean): HistoryImportEnqueueResult =
         withContext(Dispatchers.IO) {
-            db.runInTransaction<Boolean> {
-                if (owner.uid <= 0 || !history.isCurrentViewer(owner)) return@runInTransaction false
+            db.runInTransaction<HistoryImportEnqueueResult> {
+                if (owner.uid <= 0 || !history.isCurrentViewer(owner)) return@runInTransaction HistoryImportEnqueueResult.Stale
+                if (dao.job(owner.uid)?.completed == false) return@runInTransaction HistoryImportEnqueueResult.AlreadyPending
                 if (!allDevice) {
-                    if (dao.guideChoice() != null) return@runInTransaction false
+                    if (dao.guideChoice() != null) return@runInTransaction HistoryImportEnqueueResult.Stale
                     dao.saveGuideChoice(HistoryImportGuideChoice(hintPending = false))
                 }
-                val existing = dao.job(owner.uid)
-                if (existing != null && !existing.completed) return@runInTransaction true
                 dao.clearSkips(owner.uid)
                 dao.save(HistoryImportJob(owner.uid, UUID.randomUUID().toString(), allDevice, allowCloud && history.syncRequested()))
-                true
+                HistoryImportEnqueueResult.Queued
             }
         }
 
