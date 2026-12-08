@@ -22,8 +22,8 @@ import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
-import ceui.pixiv.ui.library.LibraryFilterViews
 import ceui.pixiv.ui.notification.CommunityBellActionView
+import ceui.pixiv.ui.v3.V3FilterPillBar
 import ceui.pixiv.ui.v3.setupV3Toolbar
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -42,7 +42,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private val model: ArtlistModel by viewModels()
     override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.lists }
-    private var filters: LibraryFilterViews.ChoiceGroup? = null
+    private var filters: V3FilterPillBar? = null
     private val scopes = listOf("all", "recommended", "mine", "saved")
 
     override val emptyStateText: CharSequence get() = getString(
@@ -98,14 +98,23 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         }
         filterHost.isVisible = !picking
         if (!picking) {
-            filters = LibraryFilterViews(requireContext()).choiceChips(
+            filters = V3FilterPillBar(
+                requireContext(),
                 listOf(R.string.artlist_explore, R.string.artlist_recommended, R.string.artlist_created, R.string.artlist_saved).map(::getString),
-                scroll = true,
-            ) { selectScope(scopes[it]) }.also { filterHost.addView(it.view); it.select(scopes.indexOf(model.scope)) }
+            ) { selectScope(scopes[it]) }.also {
+                filterHost.addView(it, FrameLayout.LayoutParams(-1, -2))
+                it.select(scopes.indexOf(model.scope))
+            }
         }
         val create = requireContext().artlistButton(getString(R.string.artlist_create), true) { create() }
         bottom.addView(create, FrameLayout.LayoutParams(-1, -2))
         feedBinding.feedListView.itemAnimator = null
+        feedBinding.feedListView.setPadding(
+            feedBinding.feedListView.paddingLeft,
+            requireContext().dp(6),
+            feedBinding.feedListView.paddingRight,
+            feedBinding.feedListView.paddingBottom,
+        )
         IllustMuteStore.revisionLive.observe(viewLifecycleOwner) {
             feedAdapter?.let { adapter ->
                 adapter.currentList.forEachIndexed { position, item ->
