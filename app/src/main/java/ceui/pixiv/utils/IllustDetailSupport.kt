@@ -16,6 +16,7 @@ import ceui.pixiv.api.model.WebIllustPage
 import ceui.pixiv.api.model.WebIllustUrls
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,26 +58,55 @@ fun Illust.hasTrustedCaption(): Boolean {
  * issue #1433: GitHub 版检测到服务端因 restricted_mode 掐掉了简介（visible=true 但 caption 为空）。
  */
 fun Illust.isRestrictedCaptionMissing(isLite: Boolean = BuildConfig.IS_LITE): Boolean {
-    return !isLite && restriction_attributes?.contains("restricted_mode") == true && caption.isNullOrEmpty()
+    return !isLite &&
+        restriction_attributes?.contains("restricted_mode") == true &&
+        caption.isNullOrEmpty() &&
+        !ObjectPool.hasWebEmptyCaption(id)
 }
 
 sealed class WebCaptionBackfillResult {
     data class Filled(val caption: String) : WebCaptionBackfillResult()
     object Empty : WebCaptionBackfillResult()
+    object Unauthenticated : WebCaptionBackfillResult()
     object Failed : WebCaptionBackfillResult()
 }
 
 /**
  * issue #1433: 仅通过网页 /ajax/illust/{id} 补拉受限作品的真实简介，并保留 app-api 已有字段。
  */
+private fun handleUnauthenticatedWebCaption(
+    requestUid: Long,
+    requestCookie: String,
+): WebCaptionBackfillResult {
+    if (WebSessionManager.recordFailure(requestUid, requestCookie)) {
+        return WebCaptionBackfillResult.Unauthenticated
+    }
+    val currentCookie = WebSessionManager.getCookie()
+    if (currentCookie == requestCookie) {
+        if (currentCookie.isNotEmpty()) {
+            SessionManager.clearWebCookie()
+        }
+        return WebCaptionBackfillResult.Unauthenticated
+    }
+    return WebCaptionBackfillResult.Failed
+}
+
 suspend fun fetchWebCaptionBackfill(illustId: Long): WebCaptionBackfillResult {
+    val requestUid = SessionManager.loggedInUid
+    val requestCookie = WebSessionManager.getCookie()
     val resp = try {
-        Client.webApi.getWebIllust(illustId)
+        Client.webApi.getWebIllust(illustId, cookie = requestCookie.ifEmpty { null })
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {
+        if (SessionManager.isUnauthenticatedWebSession(e)) {
+            return handleUnauthenticatedWebCaption(requestUid, requestCookie)
+        }
         Timber.e(e, "fetchWebCaptionBackfill failed illustId=%d", illustId)
         return WebCaptionBackfillResult.Failed
+    }
+    if (SessionManager.isUnauthenticatedWebResponse(resp)) {
+        return handleUnauthenticatedWebCaption(requestUid, requestCookie)
     }
     val body = resp.body
     if (resp.error == true || body == null) {
@@ -86,11 +116,17 @@ suspend fun fetchWebCaptionBackfill(illustId: Long): WebCaptionBackfillResult {
     val decoded = decodeWebDescription(body.description)
     val current = ObjectPool.get<Illust>(illustId).value
     if (!decoded.isNullOrEmpty()) {
-        val updated = current?.copy(caption = decoded) ?: body.toIllust(illustId, null)
-        ObjectPool.update(updated, isFullVersion = true)
-        updated.user?.let { ObjectPool.update(it) }
+        ObjectPool.clearWebEmptyCaption(illustId)
+        if (current != null) {
+            ObjectPool.update(current.copy(caption = decoded), isFullVersion = true)
+        } else {
+            val fallback = body.toIllust(illustId, null)
+            ObjectPool.update(fallback, isFullVersion = true)
+            fallback.user?.let { ObjectPool.update(it) }
+        }
         return WebCaptionBackfillResult.Filled(decoded)
     }
+    ObjectPool.markWebEmptyCaption(illustId)
     if (current != null) {
         val cleared = current.restriction_attributes?.filterNot { it == "restricted_mode" }
         ObjectPool.update(current.copy(restriction_attributes = cleared), isFullVersion = true)
@@ -131,11 +167,22 @@ suspend fun fetchFullIllustDetail(
         // 同样 error,自然落回 null。
         fetchIllustViaWebApi(illustId) ?: return null
     }
-    if (toUpdate) {
-        ObjectPool.update(usable, isFullVersion = true)
-        usable.user?.let { ObjectPool.update(it) }
+    val existing = ObjectPool.get<Illust>(illustId).value
+    val hasRestrictedEmpty = !BuildConfig.IS_LITE &&
+        usable.restriction_attributes?.contains("restricted_mode") == true &&
+        usable.caption.isNullOrEmpty()
+    val merged = if (existing != null && !existing.caption.isNullOrEmpty() && hasRestrictedEmpty) {
+        usable.copy(caption = existing.caption)
+    } else if (ObjectPool.hasWebEmptyCaption(illustId) && hasRestrictedEmpty) {
+        usable.copy(restriction_attributes = usable.restriction_attributes?.filterNot { it == "restricted_mode" })
+    } else {
+        usable
     }
-    return usable
+    if (toUpdate) {
+        ObjectPool.update(merged, isFullVersion = true)
+        merged.user?.let { ObjectPool.update(it) }
+    }
+    return merged
 }
 
 /**

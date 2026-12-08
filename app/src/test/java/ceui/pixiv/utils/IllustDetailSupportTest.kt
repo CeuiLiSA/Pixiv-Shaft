@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = Application::class, shadows = [ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV::class])
 class IllustDetailSupportTest {
 
     private lateinit var server: MockWebServer
@@ -327,5 +327,192 @@ class IllustDetailSupportTest {
         val failedResult = fetchWebCaptionBackfill(failedId)
         assertTrue(failedResult is WebCaptionBackfillResult.Failed)
         assertEquals(listOf("restricted_mode"), ObjectPool.current<Illust>(failedId)?.restriction_attributes)
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_doesNotOverwriteUserFollowState() = runBlocking {
+        val illustId = 980_000_013L
+        val authorId = 880_000_013L
+        ObjectPool.update(User(id = authorId, name = "author", is_followed = true))
+        ObjectPool.update(
+            Illust(
+                id = illustId,
+                caption = "",
+                restriction_attributes = listOf("restricted_mode"),
+                user = User(id = authorId, name = "author", is_followed = false),
+            ),
+            isFullVersion = true,
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"error": false, "message": "", "body": {"illustId": "$illustId", "description": "web caption"}}"""
+            )
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        assertTrue(result is WebCaptionBackfillResult.Filled)
+        assertEquals("web caption", ObjectPool.current<Illust>(illustId)?.caption)
+        assertEquals(true, ObjectPool.current<User>(authorId)?.is_followed)
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_returnsUnauthenticatedOnSessionExpired() = runBlocking {
+        ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values.clear()
+        ReflectionHelpers.getField<androidx.lifecycle.MutableLiveData<ceui.pixiv.api.model.AccountResponse>>(ceui.pixiv.session.SessionManager, "_loggedInAccount").value =
+            ceui.pixiv.api.model.AccountResponse(user = User(id = 123L))
+        ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values[ceui.pixiv.session.SessionManager.COOKIE_KEY] = "PHPSESSID=123_expired"
+        val illustId = 980_000_014L
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"error": true, "message": "出现了未知错误"}""")
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        assertTrue(result is WebCaptionBackfillResult.Unauthenticated)
+        assertTrue(!ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values.containsKey(ceui.pixiv.session.SessionManager.COOKIE_KEY))
+    }
+
+    @Test
+    fun fetchFullIllustDetail_preservesWebBackfilledCaption() = runBlocking {
+        val illustId = 980_000_015L
+        ObjectPool.update(
+            Illust(
+                id = illustId,
+                caption = "web backfilled caption",
+                restriction_attributes = listOf("restricted_mode"),
+            ),
+            isFullVersion = true,
+        )
+        val oldAppApi: ceui.pixiv.api.API? = ReflectionHelpers.getField(Client, "_appApi")
+        val mockAppApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ceui.pixiv.api.API::class.java)
+        ReflectionHelpers.setField(Client, "_appApi", mockAppApi)
+        try {
+            server.enqueue(
+                MockResponse().setBody(
+                    """
+                    {
+                      "illust": {
+                        "id": $illustId,
+                        "title": "app-title",
+                        "caption": "",
+                        "visible": true,
+                        "restriction_attributes": ["restricted_mode"]
+                      }
+                    }
+                    """.trimIndent()
+                )
+            )
+            val fetched = fetchFullIllustDetail(illustId)
+            assertNotNull(fetched)
+            val expectedCaption = if (ceui.lisa.BuildConfig.IS_LITE) "" else "web backfilled caption"
+            assertEquals(expectedCaption, fetched!!.caption)
+            assertEquals(expectedCaption, ObjectPool.current<Illust>(illustId)?.caption)
+        } finally {
+            ReflectionHelpers.setField(Client, "_appApi", oldAppApi)
+        }
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_lateUnauthenticatedDoesNotClearNewCookie() = runBlocking {
+        val illustId = 980_000_016L
+        ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values.clear()
+        ReflectionHelpers.getField<androidx.lifecycle.MutableLiveData<ceui.pixiv.api.model.AccountResponse>>(ceui.pixiv.session.SessionManager, "_loggedInAccount").value =
+            ceui.pixiv.api.model.AccountResponse(user = User(id = 123L))
+        ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values[ceui.pixiv.session.SessionManager.COOKIE_KEY] =
+            "PHPSESSID=123_old"
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // Simulate user re-logging in with a new cookie while old request is in flight
+                ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values[ceui.pixiv.session.SessionManager.COOKIE_KEY] =
+                    "PHPSESSID=123_new"
+                return MockResponse()
+                    .setResponseCode(401)
+                    .setBody("""{"error": true, "message": "出现了未知错误"}""")
+            }
+        }
+        val result = fetchWebCaptionBackfill(illustId)
+        assertTrue(result is WebCaptionBackfillResult.Failed)
+        assertEquals("PHPSESSID=123_old", server.takeRequest().getHeader("Cookie"))
+        assertEquals(
+            "PHPSESSID=123_new",
+            ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values[ceui.pixiv.session.SessionManager.COOKIE_KEY],
+        )
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_mismatchedAccountCookieClearsAndReturnsUnauthenticated() = runBlocking {
+        val illustId = 980_000_018L
+        ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values.clear()
+        ReflectionHelpers.getField<androidx.lifecycle.MutableLiveData<ceui.pixiv.api.model.AccountResponse>>(ceui.pixiv.session.SessionManager, "_loggedInAccount").value =
+            ceui.pixiv.api.model.AccountResponse(user = User(id = 999L))
+        ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values[ceui.pixiv.session.SessionManager.COOKIE_KEY] =
+            "PHPSESSID=123_old_account"
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"error": true, "message": "出现了未知错误"}""")
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        assertTrue(result is WebCaptionBackfillResult.Unauthenticated)
+        assertTrue(!ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV.values.containsKey(ceui.pixiv.session.SessionManager.COOKIE_KEY))
+    }
+
+    @Test
+    fun isRestrictedCaptionMissing_returnsFalseAfterWebEmptyConfirmed() = runBlocking {
+        val illustId = 980_000_019L
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"error": false, "message": "", "body": {"illustId": "$illustId", "description": ""}}"""
+            )
+        )
+        assertTrue(fetchWebCaptionBackfill(illustId) is WebCaptionBackfillResult.Empty)
+        val listRefreshed = Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode"))
+        assertTrue(!listRefreshed.isRestrictedCaptionMissing(isLite = false))
+    }
+
+    @Test
+    fun fetchFullIllustDetail_plainEmptyCacheDoesNotSuppressNewlyReturnedRestrictedMode() = runBlocking {
+        val illustId = 980_000_017L
+        // Cached from a normal app-api detail without restricted_mode and without Web confirmation
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = emptyList()), isFullVersion = true)
+        val oldAppApi: ceui.pixiv.api.API? = ReflectionHelpers.getField(Client, "_appApi")
+        val mockAppApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ceui.pixiv.api.API::class.java)
+        ReflectionHelpers.setField(Client, "_appApi", mockAppApi)
+        try {
+            server.enqueue(
+                MockResponse().setBody(
+                    """
+                    {
+                      "illust": {
+                        "id": $illustId,
+                        "title": "app-title",
+                        "caption": "",
+                        "visible": true,
+                        "restriction_attributes": ["restricted_mode"]
+                      }
+                    }
+                    """.trimIndent()
+                )
+            )
+            val fetched = fetchFullIllustDetail(illustId)
+            assertNotNull(fetched)
+            assertTrue(fetched!!.isRestrictedCaptionMissing(isLite = false))
+            assertEquals(listOf("restricted_mode"), ObjectPool.current<Illust>(illustId)?.restriction_attributes)
+        } finally {
+            ReflectionHelpers.setField(Client, "_appApi", oldAppApi)
+        }
     }
 }

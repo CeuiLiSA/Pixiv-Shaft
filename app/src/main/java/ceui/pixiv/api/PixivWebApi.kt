@@ -50,6 +50,7 @@ interface PixivWebApi {
     suspend fun getWebIllust(
         @Path("illust_id") illust_id: Long,
         @Query("lang") lang: String = "zh",
+        @Header("Cookie") cookie: String? = null,
     ): WebResponse<WebIllustBody>
 
     /**

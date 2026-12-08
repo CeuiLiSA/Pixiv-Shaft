@@ -1463,7 +1463,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     }
 
     private fun bindRestrictedFetchState() {
-        if (!infoSectionReady) return
+        if (!infoSectionReady || view == null) return
         descRestrictedFetchView.isEnabled = !isFetchingWebCaption
         descRestrictedFetchView.alpha = if (isFetchingWebCaption) 0.5f else 1f
         descRestrictedProgressView.isVisible = isFetchingWebCaption
@@ -1487,18 +1487,33 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         isFetchingWebCaption = true
         bindRestrictedFetchState()
         viewLifecycleOwner.lifecycleScope.launch {
-            val result = fetchWebCaptionBackfill(safeArgs.illustId)
-            isFetchingWebCaption = false
-            when (result) {
-                is WebCaptionBackfillResult.Filled -> Unit // ObjectPool observer 会触发 setupDescription
-                WebCaptionBackfillResult.Empty -> {
-                    confirmedEmptyWebCaption = true
-                    ObjectPool.get<Illust>(safeArgs.illustId).value?.let(::setupDescription)
+            try {
+                when (fetchWebCaptionBackfill(safeArgs.illustId)) {
+                    is WebCaptionBackfillResult.Filled -> Unit // ObjectPool observer 会触发 setupDescription
+                    WebCaptionBackfillResult.Empty -> {
+                        if (ObjectPool.get<Illust>(safeArgs.illustId).value?.caption.isNullOrEmpty()) {
+                            confirmedEmptyWebCaption = true
+                            ObjectPool.get<Illust>(safeArgs.illustId).value?.let(::setupDescription)
+                        }
+                    }
+                    WebCaptionBackfillResult.Unauthenticated -> {
+                        if (ObjectPool.get<Illust>(safeArgs.illustId).value?.caption.isNullOrEmpty()) {
+                            pendingWebCaptionBackfill = true
+                            SessionManager.showWebLoginDialog(
+                                requireActivity(),
+                                getString(R.string.v3_desc_restricted_fetch_web),
+                            )
+                        }
+                    }
+                    WebCaptionBackfillResult.Failed -> {
+                        if (ObjectPool.get<Illust>(safeArgs.illustId).value?.caption.isNullOrEmpty()) {
+                            Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                        }
+                    }
                 }
-                WebCaptionBackfillResult.Failed -> {
-                    bindRestrictedFetchState()
-                    Common.showToast(R.string.v3_desc_restricted_fetch_failed)
-                }
+            } finally {
+                isFetchingWebCaption = false
+                bindRestrictedFetchState()
             }
         }
     }

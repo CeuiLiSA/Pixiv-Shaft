@@ -1670,16 +1670,35 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         isFetchingWebCaption = true
         updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = true)
         viewLifecycleOwner.lifecycleScope.launch {
-            val result = fetchWebCaptionBackfill(illustId)
-            isFetchingWebCaption = false
-            when (result) {
-                is WebCaptionBackfillResult.Filled -> Unit // ObjectPool observer 会触发 syncDescSection
-                WebCaptionBackfillResult.Empty -> {
-                    updateRestrictedDescItem(mode = ArtworkDescMode.EMPTY_CONFIRMED, fetching = false)
+            var result: WebCaptionBackfillResult? = null
+            try {
+                result = fetchWebCaptionBackfill(illustId)
+                when (result) {
+                    is WebCaptionBackfillResult.Filled -> Unit // ObjectPool observer 会触发 syncDescSection
+                    WebCaptionBackfillResult.Empty -> {
+                        updateRestrictedDescItem(mode = ArtworkDescMode.EMPTY_CONFIRMED, fetching = false)
+                    }
+                    WebCaptionBackfillResult.Unauthenticated -> {
+                        updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = false)
+                        if (currentPool().current<Illust>(illustId)?.caption.isNullOrEmpty()) {
+                            pendingWebCaptionBackfill = true
+                            SessionManager.showWebLoginDialog(
+                                requireActivity(),
+                                getString(R.string.v3_desc_restricted_fetch_web),
+                            )
+                        }
+                    }
+                    WebCaptionBackfillResult.Failed -> {
+                        updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = false)
+                        if (currentPool().current<Illust>(illustId)?.caption.isNullOrEmpty()) {
+                            Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                        }
+                    }
                 }
-                WebCaptionBackfillResult.Failed -> {
+            } finally {
+                isFetchingWebCaption = false
+                if (result == null) {
                     updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = false)
-                    Common.showToast(R.string.v3_desc_restricted_fetch_failed)
                 }
             }
         }
@@ -1690,6 +1709,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             val at = items.indexOfFirst { it is ArtworkDescItem }
             if (at < 0) return@mutateItems items
             val existing = items[at] as ArtworkDescItem
+            if (existing.mode != ArtworkDescMode.RESTRICTED_EMPTY) return@mutateItems items
             items.toMutableList().apply {
                 this[at] = existing.copy(mode = mode, isFetchingWebCaption = fetching)
             }

@@ -115,6 +115,7 @@ object ObjectPool {
             // 条目走了，「detail 确认过」的标记也没有存在意义（下次 update 会重新置）。
             fullVersionKeys.remove(entry.key)
             untrustedViewerKeys.remove(entry.key)
+            webEmptyCaptionKeys.remove(entry.key)
         }
     }
 
@@ -453,8 +454,23 @@ object ObjectPool {
     /** 见下方「viewer 态可信度」。与 [fullVersionKeys] 同生命周期：随条目一起 LRU 淘汰。只在 [lock] 内碰。 */
     private val untrustedViewerKeys = mutableSetOf<ObjectKey>()
 
+    /** issue #1433: 经 Web 端点明确确认过「真实简介为空」的 key。只在 [lock] 内碰。 */
+    private val webEmptyCaptionKeys = mutableSetOf<ObjectKey>()
+
     fun hasFullIllustVersion(illustId: Long): Boolean {
         return synchronized(lock) { ObjectKey(illustId, ObjectSpec.Illust) in fullVersionKeys }
+    }
+
+    fun markWebEmptyCaption(illustId: Long) {
+        synchronized(lock) { webEmptyCaptionKeys.add(ObjectKey(illustId, ObjectSpec.Illust)) }
+    }
+
+    fun clearWebEmptyCaption(illustId: Long) {
+        synchronized(lock) { webEmptyCaptionKeys.remove(ObjectKey(illustId, ObjectSpec.Illust)) }
+    }
+
+    fun hasWebEmptyCaption(illustId: Long): Boolean {
+        return synchronized(lock) { ObjectKey(illustId, ObjectSpec.Illust) in webEmptyCaptionKeys }
     }
 
     // ── viewer 态可信度 ────────────────────────────────────────────────────────
