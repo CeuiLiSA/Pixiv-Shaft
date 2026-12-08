@@ -157,6 +157,7 @@ data class Illust(
     val meta_single_page: MetaSinglePage? = null,
     val page_count: Int = 0,
     val restrict: Int? = null,
+    val restriction_attributes: List<String>? = null,
     val sanity_level: Int? = null,
     val series: Series? = null,
     val tags: List<Tag>? = null,

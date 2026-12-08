@@ -260,4 +260,72 @@ class IllustDetailSupportTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun isRestrictedCaptionMissing_checksLiteAndFields() {
+        val restrictedEmpty = Illust(id = 1L, caption = "", restriction_attributes = listOf("restricted_mode"))
+        assertTrue(restrictedEmpty.isRestrictedCaptionMissing(isLite = false))
+        assertTrue(!restrictedEmpty.isRestrictedCaptionMissing(isLite = true))
+
+        val restrictedFilled = Illust(id = 2L, caption = "hello", restriction_attributes = listOf("restricted_mode"))
+        assertTrue(!restrictedFilled.isRestrictedCaptionMissing(isLite = false))
+
+        val normalEmpty = Illust(id = 3L, caption = "", restriction_attributes = emptyList())
+        assertTrue(!normalEmpty.isRestrictedCaptionMissing(isLite = false))
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_handlesFilledEmptyAndFailed() = runBlocking {
+        // 1) Filled: merges decoded caption and preserves app-api fields
+        val filledId = 980_000_010L
+        val existing = Illust(
+            id = filledId,
+            title = "app-title",
+            caption = "",
+            restriction_attributes = listOf("restricted_mode"),
+            user = User(id = 77L, name = "app-artist", is_followed = true),
+        )
+        ObjectPool.update(existing, isFullVersion = true)
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "error": false,
+                  "message": "",
+                  "body": {
+                    "illustId": "$filledId",
+                    "description": "see <a href=\"/jump.php?https%3A%2F%2Fexample.com%2Fa\" target=\"_blank\">link</a>"
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+        val filledResult = fetchWebCaptionBackfill(filledId)
+        assertTrue(filledResult is WebCaptionBackfillResult.Filled)
+        val pooledFilled = ObjectPool.current<Illust>(filledId)
+        assertNotNull(pooledFilled)
+        assertEquals("see <a href=\"https://example.com/a\" target=\"_blank\">link</a>", pooledFilled!!.caption)
+        assertEquals("app-title", pooledFilled.title)
+        assertEquals(true, pooledFilled.user?.is_followed)
+
+        // 2) Empty: clears restricted_mode and returns Empty
+        val emptyId = 980_000_011L
+        ObjectPool.update(Illust(id = emptyId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"error": false, "message": "", "body": {"illustId": "$emptyId", "description": ""}}"""
+            )
+        )
+        val emptyResult = fetchWebCaptionBackfill(emptyId)
+        assertTrue(emptyResult is WebCaptionBackfillResult.Empty)
+        assertEquals(emptyList<String>(), ObjectPool.current<Illust>(emptyId)?.restriction_attributes)
+
+        // 3) Failed: preserves restricted_mode and returns Failed
+        val failedId = 980_000_012L
+        ObjectPool.update(Illust(id = failedId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(MockResponse().setResponseCode(500).setBody("server error"))
+        val failedResult = fetchWebCaptionBackfill(failedId)
+        assertTrue(failedResult is WebCaptionBackfillResult.Failed)
+        assertEquals(listOf("restricted_mode"), ObjectPool.current<Illust>(failedId)?.restriction_attributes)
+    }
 }

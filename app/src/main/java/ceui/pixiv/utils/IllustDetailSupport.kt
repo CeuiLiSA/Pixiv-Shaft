@@ -1,6 +1,7 @@
 package ceui.pixiv.utils
 
 import androidx.lifecycle.LifecycleOwner
+import ceui.lisa.BuildConfig
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.interfaces.Callback
 import ceui.loxia.ImageUrls
@@ -50,6 +51,51 @@ fun Illust.isFullDetail(): Boolean {
  */
 fun Illust.hasTrustedCaption(): Boolean {
     return !caption.isNullOrEmpty() || ObjectPool.hasFullIllustVersion(id)
+}
+
+/**
+ * issue #1433: GitHub 版检测到服务端因 restricted_mode 掐掉了简介（visible=true 但 caption 为空）。
+ */
+fun Illust.isRestrictedCaptionMissing(isLite: Boolean = BuildConfig.IS_LITE): Boolean {
+    return !isLite && restriction_attributes?.contains("restricted_mode") == true && caption.isNullOrEmpty()
+}
+
+sealed class WebCaptionBackfillResult {
+    data class Filled(val caption: String) : WebCaptionBackfillResult()
+    object Empty : WebCaptionBackfillResult()
+    object Failed : WebCaptionBackfillResult()
+}
+
+/**
+ * issue #1433: 仅通过网页 /ajax/illust/{id} 补拉受限作品的真实简介，并保留 app-api 已有字段。
+ */
+suspend fun fetchWebCaptionBackfill(illustId: Long): WebCaptionBackfillResult {
+    val resp = try {
+        Client.webApi.getWebIllust(illustId)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Timber.e(e, "fetchWebCaptionBackfill failed illustId=%d", illustId)
+        return WebCaptionBackfillResult.Failed
+    }
+    val body = resp.body
+    if (resp.error == true || body == null) {
+        Timber.d("fetchWebCaptionBackfill unavailable illust=%d error=%s msg=%s", illustId, resp.error, resp.message)
+        return WebCaptionBackfillResult.Failed
+    }
+    val decoded = decodeWebDescription(body.description)
+    val current = ObjectPool.get<Illust>(illustId).value
+    if (!decoded.isNullOrEmpty()) {
+        val updated = current?.copy(caption = decoded) ?: body.toIllust(illustId, null)
+        ObjectPool.update(updated, isFullVersion = true)
+        updated.user?.let { ObjectPool.update(it) }
+        return WebCaptionBackfillResult.Filled(decoded)
+    }
+    if (current != null) {
+        val cleared = current.restriction_attributes?.filterNot { it == "restricted_mode" }
+        ObjectPool.update(current.copy(restriction_attributes = cleared), isFullVersion = true)
+    }
+    return WebCaptionBackfillResult.Empty
 }
 
 /**
@@ -172,6 +218,15 @@ fun fetchWebIllustFallbackAsync(
 // app 的 caption 渲染(fromHtml)会把它当相对路径,解开成真实地址。
 private val WEB_JUMP_LINK = Regex("(?<=href=\")/jump\\.php\\?([^\"]+)(?=\")")
 
+private fun decodeWebDescription(raw: String?): String? {
+    return raw?.replace(WEB_JUMP_LINK) { m ->
+        // 单条链接畸形(坏 % 序列)只保留原样,不让 IllegalArgumentException
+        // 把整个 web 兜底炸回「无法显示」
+        runCatching { URLDecoder.decode(m.groupValues[1], "UTF-8") }
+            .getOrDefault(m.value)
+    }
+}
+
 /**
  * 网页 ajax 的时间戳是 UTC(+00:00),app-api 全是 JST(+09:00),而 DateParse 的展示
  * 逻辑直接取字符串本地部分 —— 不换算的话发布时间会差 9 小时。统一换算成 +09:00 形式;
@@ -231,12 +286,7 @@ private fun WebIllustBody.toIllust(illustId: Long, webPages: List<WebIllustPage>
             1 -> "manga"
             else -> "illust"
         },
-        caption = body.description?.replace(WEB_JUMP_LINK) { m ->
-            // 单条链接畸形(坏 % 序列)只保留原样,不让 IllegalArgumentException
-            // 把整个 web 兜底炸回「无法显示」
-            runCatching { URLDecoder.decode(m.groupValues[1], "UTF-8") }
-                .getOrDefault(m.value)
-        },
+        caption = decodeWebDescription(body.description),
         restrict = body.restrict,
         x_restrict = body.xRestrict,
         sanity_level = body.sl,
