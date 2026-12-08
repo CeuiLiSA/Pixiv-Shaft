@@ -46,8 +46,18 @@
     <string name="plaza_following_empty_title">Belum ada yang diikuti</string>
     <string name="plaza_following_empty_desc">Ikuti kurator dari Plaza atau Daftar Karya untuk melihat postingan terbaru mereka di sini</string>
     <string name="plaza_following_empty_action">Lihat Semua Plaza</string>
+    <string name="plaza_following_manage_entry">Anggota komunitas diikuti</string>
+    <string name="plaza_following_manage_action">Lihat daftar</string>
 
-    <string name="user_community_followers_label">Komunitas</string>
+    <string name="community_follows_title">Ikuti Komunitas</string>
+    <string name="community_follows_entry">Ikuti Komunitas</string>
+    <string name="community_follows_tab_following">Mengikuti</string>
+    <string name="community_follows_tab_followers">Pengikut</string>
+    <string name="community_follows_empty_following">Belum mengikuti siapa pun di komunitas\nIkuti kurator dari Plaza atau Daftar Karya agar daftarnya muncul di sini</string>
+    <string name="community_follows_empty_followers">Belum ada pengikut komunitas\nPosting di Plaza atau buat daftar karya publik agar orang lain dapat mengikutimu</string>
+
+    <string name="user_community_following_label">Mengikuti komunitas</string>
+    <string name="user_community_followers_label">Pengikut komunitas</string>
     <string name="user_tab_artlist_self_title">Daftar Karya Publik</string>
     <string name="user_tab_artlist_self_desc">Kurasi ilustrasi bertema untuk dibagikan dan disimpan</string>
     <string name="user_tab_plaza_self_title">Postingan Plaza Saya</string>

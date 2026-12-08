@@ -140,6 +140,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
     private var pinnedTopChromeHeightPx = 0
     private var intrudingBehavior: IntrudingScrollingBehavior? = null
     private var communitySummary: ceui.pixiv.community.UserCommunitySummary? = null
+    private var seenFollowRevision: Long = -1L
     private var userInteractedWithTabs = false
     private var autoSelectedCommunityTab = false
     private var programmaticTabSwitch = false
@@ -211,16 +212,27 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                communityCenter.followChanges.collect { change ->
-                    if (change.targetUid != userId) return@collect
-                    val cur = communitySummary ?: return@collect
-                    val updated = cur.copy(
-                        following = change.following,
-                        followerCount = change.followerCount ?: cur.followerCount,
-                        followedBy = change.followedBy ?: cur.followedBy,
-                    )
-                    communitySummary = updated
-                    renderCommunityHeader(updated)
+                launch {
+                    communityCenter.followChanges.collect { change ->
+                        if (change.targetUid != userId) return@collect
+                        seenFollowRevision = communityCenter.followRevision.value
+                        val cur = communitySummary ?: return@collect
+                        val updated = cur.copy(
+                            following = change.following,
+                            followerCount = change.followerCount ?: cur.followerCount,
+                            followedBy = change.followedBy ?: cur.followedBy,
+                        )
+                        communitySummary = updated
+                        renderCommunityHeader(updated)
+                    }
+                }
+                launch {
+                    communityCenter.followRevision.collect { rev ->
+                        if (seenFollowRevision >= 0L && rev != seenFollowRevision) {
+                            seenFollowRevision = rev
+                            loadUserCommunitySummary()
+                        }
+                    }
                 }
             }
         }
@@ -627,6 +639,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
     private fun loadUserCommunitySummary() {
         if (ceui.lisa.BuildConfig.IS_LITE || !SessionManager.isLoggedIn || userId <= 0L) return
         lifecycleScope.launch {
+            seenFollowRevision = communityCenter.followRevision.value
             val summary = communityCenter.loadUserCommunity(userId) ?: return@launch
             communitySummary = summary
             applyCommunitySummary(summary)
@@ -696,20 +709,44 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
 
     private fun renderCommunityHeader(summary: ceui.pixiv.community.UserCommunitySummary) {
         val isSelf = userId == SessionManager.loggedInUid
-        val showStats = summary.followerCount > 0 || summary.artlistCount > 0 || summary.plazaPostCount > 0
-        baseBind.statCommunityDivider.isVisible = showStats
-        baseBind.statCommunityFollowers.isVisible = showStats
-        if (showStats) {
-            baseBind.statCommunityFollowersNum.text = NumberFormat.getInstance().format(summary.followerCount)
+        val fmt = NumberFormat.getInstance()
+        if (isSelf) {
+            baseBind.statsCommunityStrip.isVisible = true
+            baseBind.statCommunityFollowing.isVisible = true
+            baseBind.statCommunityDivider.isVisible = true
+            baseBind.statCommunityFollowers.isVisible = true
+            baseBind.statCommunityFollowingNum.text = fmt.format(summary.followingCount)
+            baseBind.statCommunityFollowersNum.text = fmt.format(summary.followerCount)
+            baseBind.statCommunityFollowing.setOnClickListener {
+                ceui.pixiv.community.ui.CommunityFollowsFragment.open(
+                    this,
+                    ceui.pixiv.community.CommunityFollowKind.FOLLOWING,
+                )
+            }
             baseBind.statCommunityFollowers.setOnClickListener {
-                val target = when {
-                    tabKinds.contains(TabKind.PLAZA) -> TabKind.PLAZA
-                    tabKinds.contains(TabKind.ARTLIST) -> TabKind.ARTLIST
-                    else -> null
-                }
-                if (target != null) {
-                    val idx = tabKinds.indexOf(target)
-                    if (idx >= 0) baseBind.viewPager.setCurrentItem(idx, true)
+                ceui.pixiv.community.ui.CommunityFollowsFragment.open(
+                    this,
+                    ceui.pixiv.community.CommunityFollowKind.FOLLOWERS,
+                )
+            }
+        } else {
+            val showStats = summary.followerCount > 0 || summary.artlistCount > 0 || summary.plazaPostCount > 0
+            baseBind.statsCommunityStrip.isVisible = showStats
+            baseBind.statCommunityFollowing.isVisible = false
+            baseBind.statCommunityDivider.isVisible = false
+            baseBind.statCommunityFollowers.isVisible = showStats
+            if (showStats) {
+                baseBind.statCommunityFollowersNum.text = fmt.format(summary.followerCount)
+                baseBind.statCommunityFollowers.setOnClickListener {
+                    val target = when {
+                        tabKinds.contains(TabKind.PLAZA) -> TabKind.PLAZA
+                        tabKinds.contains(TabKind.ARTLIST) -> TabKind.ARTLIST
+                        else -> null
+                    }
+                    if (target != null) {
+                        val idx = tabKinds.indexOf(target)
+                        if (idx >= 0) baseBind.viewPager.setCurrentItem(idx, true)
+                    }
                 }
             }
         }

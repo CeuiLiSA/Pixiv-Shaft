@@ -381,6 +381,46 @@
                                     android:textSize="12sp" />
                             </LinearLayout>
 
+                        </LinearLayout>
+
+                        <!-- 社区关注 / 社区粉丝独立统计行:与 Pixiv 关注清晰区分,且 320dp + 大字号下不横向挤裁 -->
+                        <LinearLayout
+                            android:id="@+id/stats_community_strip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal"
+                            android:visibility="gone">
+
+                            <LinearLayout
+                                android:id="@+id/stat_community_following"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:baselineAlignedChildIndex="0"
+                                android:orientation="horizontal"
+                                android:paddingVertical="4dp"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:id="@+id/stat_community_following_num"
+                                    style="@style/textMontserratBold"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:textColor="@color/v3_text_1"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold"
+                                    tools:text="8" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="5dp"
+                                    android:text="@string/user_community_following_label"
+                                    android:textColor="@color/v3_text_2"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
                             <TextView
                                 android:id="@+id/stat_community_divider"
                                 android:layout_width="wrap_content"
@@ -399,7 +439,7 @@
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:baselineAlignedChildIndex="0"
                                 android:orientation="horizontal"
-                                android:paddingVertical="2dp"
+                                android:paddingVertical="4dp"
                                 android:visibility="gone">
 
                                 <TextView

@@ -55,6 +55,13 @@
                 android:paddingBottom="6dp"
                 android:visibility="gone" />
 
+            <LinearLayout
+                android:id="@+id/plaza_following_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
             <include
                 android:id="@+id/feed_root"
                 layout="@layout/fragment_feed"

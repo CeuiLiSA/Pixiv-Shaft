@@ -46,8 +46,18 @@
     <string name="plaza_following_empty_title">Henüz takip edilen kimse yok</string>
     <string name="plaza_following_empty_desc">Meydandan veya listelerden kişileri takip ederek son gönderilerini burada gör</string>
     <string name="plaza_following_empty_action">Tüm gönderiler</string>
+    <string name="plaza_following_manage_entry">Takip edilen topluluk üyeleri</string>
+    <string name="plaza_following_manage_action">Listeyi gör</string>
 
-    <string name="user_community_followers_label">Topluluk</string>
+    <string name="community_follows_title">Topluluk Takibi</string>
+    <string name="community_follows_entry">Topluluk Takibi</string>
+    <string name="community_follows_tab_following">Takip edilenler</string>
+    <string name="community_follows_tab_followers">Takipçiler</string>
+    <string name="community_follows_empty_following">Toplulukta henüz kimseyi takip etmiyorsun\nMeydandan veya listelerden takip ettiğin üyeler burada listelenir</string>
+    <string name="community_follows_empty_followers">Henüz topluluk takipçin yok\nMeydanda gönderi veya herkese açık liste paylaştığında takipçilerin burada görünür</string>
+
+    <string name="user_community_following_label">Topluluk takibi</string>
+    <string name="user_community_followers_label">Topluluk takipçisi</string>
     <string name="user_tab_artlist_self_title">Herkese açık listeler</string>
     <string name="user_tab_artlist_self_desc">Aynı temadaki çizimleri derleyip paylaş</string>
     <string name="user_tab_plaza_self_title">Meydan gönderilerim</string>

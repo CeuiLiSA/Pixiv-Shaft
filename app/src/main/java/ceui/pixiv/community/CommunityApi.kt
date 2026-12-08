@@ -142,6 +142,14 @@ data class CommunityFollowEntry(
     val followedBy: Boolean = false,
 )
 
+object CommunityFollowKind {
+    const val FOLLOWING = "following"
+    const val FOLLOWERS = "followers"
+
+    fun normalize(raw: String?): String =
+        if (raw == FOLLOWERS) FOLLOWERS else FOLLOWING
+}
+
 @Keep
 data class CommunityFollowPage(
     val items: List<CommunityFollowEntry> = emptyList(),

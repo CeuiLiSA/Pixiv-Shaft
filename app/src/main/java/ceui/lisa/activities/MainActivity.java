@@ -1191,6 +1191,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     new DrawerEntry(R.id.novel_markers, R.string.core_string_novel_marker),
                     new DrawerEntry(R.id.follow_user, R.string.string_321),
                     new DrawerEntry(R.id.nav_fans, R.string.string_322),
+                    new DrawerEntry(
+                            R.id.nav_community_follows,
+                            R.string.community_follows_entry,
+                            !isLite),
                 });
 
         // 「搜索按热度排序」分组:用量查询与领取体验卡的推介计划放在一起。
@@ -1431,6 +1435,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MY_FOLLOWING.key);
             intent.putExtra("hideStatusBar", false);
+        } else if (id == R.id.nav_community_follows) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMMUNITY_FOLLOWS.key);
         } else if (id == R.id.nav_current_hot) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.RECENT_RECOMMEND.key);

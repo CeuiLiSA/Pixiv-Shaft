@@ -46,7 +46,17 @@
     <string name="plaza_following_empty_title">还没有关注的同好</string>
     <string name="plaza_following_empty_desc">在广场或画单中关注同好后，这里会汇总 TA 们的最新动态</string>
     <string name="plaza_following_empty_action">前往全部广场</string>
+    <string name="plaza_following_manage_entry">我关注的同好</string>
+    <string name="plaza_following_manage_action">查看名单</string>
 
+    <string name="community_follows_title">社区关注</string>
+    <string name="community_follows_entry">社区关注</string>
+    <string name="community_follows_tab_following">我关注的</string>
+    <string name="community_follows_tab_followers">关注我的</string>
+    <string name="community_follows_empty_following">还没有关注的同好\n在广场或画单中关注同好后，这里会列出你关注的社区成员</string>
+    <string name="community_follows_empty_followers">还没有社区粉丝\n在广场发帖或公开画单后，关注你的同好会显示在这里</string>
+
+    <string name="user_community_following_label">社区关注</string>
     <string name="user_community_followers_label">社区粉丝</string>
     <string name="user_tab_artlist_self_title">公开画单</string>
     <string name="user_tab_artlist_self_desc">整理同主题插画，分享给其他同好收藏</string>

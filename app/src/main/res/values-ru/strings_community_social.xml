@@ -46,8 +46,18 @@
     <string name="plaza_following_empty_title">Нет подписок в сообществе</string>
     <string name="plaza_following_empty_desc">Подпишитесь на участников на площади или в подборках, чтобы видеть их записи здесь</string>
     <string name="plaza_following_empty_action">Все записи</string>
+    <string name="plaza_following_manage_entry">Мои подписки сообщества</string>
+    <string name="plaza_following_manage_action">Список</string>
 
-    <string name="user_community_followers_label">Сообщество</string>
+    <string name="community_follows_title">Подписки сообщества</string>
+    <string name="community_follows_entry">Подписки сообщества</string>
+    <string name="community_follows_tab_following">Подписки</string>
+    <string name="community_follows_tab_followers">Подписчики</string>
+    <string name="community_follows_empty_following">Вы ещё ни на кого не подписаны в сообществе\nПодпишитесь на участников на площади или в подборках, и они появятся здесь</string>
+    <string name="community_follows_empty_followers">Пока нет подписчиков в сообществе\nПубликуйте записи на площади или подборки, чтобы на вас подписывались</string>
+
+    <string name="user_community_following_label">Подписки сообщества</string>
+    <string name="user_community_followers_label">Подписчики сообщества</string>
     <string name="user_tab_artlist_self_title">Публичные подборки</string>
     <string name="user_tab_artlist_self_desc">Собирайте иллюстрации по темам и делитесь ими</string>
     <string name="user_tab_plaza_self_title">Мои записи на площади</string>

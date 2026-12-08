@@ -1,6 +1,7 @@
 package ceui.pixiv.arch
 
 import androidx.fragment.app.Fragment
+import ceui.pixiv.community.ui.CommunityFollowsFragment
 import ceui.pixiv.plaza.ui.PlazaFragment
 import ceui.pixiv.testing.HiltRobolectricTestApplication
 import ceui.pixiv.ui.artlist.ArtlistDetailFragment
@@ -41,6 +42,7 @@ class HiltFeedFragmentConstructorTest {
             RecmdIllustFeedFragment(),
             RecmdMangaFeedFragment(),
             CommunityNotificationFragment(),
+            CommunityFollowsFragment(),
             PlazaFragment(),
             ArtlistsFragment(),
             ArtlistDetailFragment(),

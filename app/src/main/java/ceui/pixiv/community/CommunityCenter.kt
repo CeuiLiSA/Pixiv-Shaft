@@ -61,6 +61,9 @@ class CommunityCenter @Inject constructor(
     private val _followChanges = MutableSharedFlow<CommunityFollowChange>(extraBufferCapacity = 16)
     val followChanges: SharedFlow<CommunityFollowChange> = _followChanges.asSharedFlow()
 
+    private val _followRevision = MutableStateFlow(0L)
+    val followRevision: StateFlow<Long> = _followRevision.asStateFlow()
+
     private val unreadVersion = AtomicLong(0L)
     private val _unreadRevision = MutableStateFlow(0L)
     val unreadRevision: StateFlow<Long> = _unreadRevision.asStateFlow()
@@ -87,6 +90,7 @@ class CommunityCenter @Inject constructor(
             bumpUnreadVersion()
             _unread.value = CommunityUnreadSummary.EMPTY
             _followStates.value = emptyMap()
+            _followRevision.value = _followRevision.value + 1L
         }
         return uid
     }
@@ -268,6 +272,7 @@ class CommunityCenter @Inject constructor(
             if (!resp.isSuccessful) throw IOException("http_${resp.code()}")
             val result = resp.body() ?: throw IOException("empty_body")
             seedFollowState(targetUid, result.following, uid)
+            _followRevision.value = _followRevision.value + 1L
             _followChanges.tryEmit(
                 CommunityFollowChange(
                     viewerUid = uid,
@@ -279,6 +284,39 @@ class CommunityCenter @Inject constructor(
             )
             result
         }
+    }
+
+    suspend fun loadFollows(
+        kind: String = CommunityFollowKind.FOLLOWING,
+        before: Long? = null,
+        limit: Int = 30,
+    ): CommunityFollowPage {
+        val uid = syncAccountScope()
+        if (!isCommunityEnabled || uid <= 0L) throw IOException("community_unavailable")
+        val normalizedKind = CommunityFollowKind.normalize(kind)
+        val resp = communityPlazaApiProvider.get().follows(
+            kind = normalizedKind,
+            before = before,
+            limit = limit,
+        )
+        if (currentViewerUid() != uid) throw CancellationException("account_changed")
+        if (!resp.isSuccessful) throw IOException("http_${resp.code()}")
+        val rawPage = resp.body() ?: throw IOException("empty_body")
+        val normalizedItems = rawPage.items.map { entry ->
+            entry.copy(
+                following = entry.following || normalizedKind == CommunityFollowKind.FOLLOWING,
+                followedBy = entry.followedBy || normalizedKind == CommunityFollowKind.FOLLOWERS,
+            )
+        }
+        val followSeeds = buildMap {
+            for (entry in normalizedItems) {
+                if (entry.uid > 0L && entry.uid != uid) {
+                    put(entry.uid, entry.following)
+                }
+            }
+        }
+        if (followSeeds.isNotEmpty()) seedFollowStates(followSeeds, uid)
+        return rawPage.copy(items = normalizedItems)
     }
 
     /** Silently syncs community follow when user follows a community-active creator on Pixiv. */

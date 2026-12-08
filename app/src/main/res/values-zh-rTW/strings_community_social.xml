@@ -46,7 +46,17 @@
     <string name="plaza_following_empty_title">還沒有關注的同好</string>
     <string name="plaza_following_empty_desc">在廣場或畫單中關注同好後，這裡會彙整他們的最新動態</string>
     <string name="plaza_following_empty_action">前往全部廣場</string>
+    <string name="plaza_following_manage_entry">我關注的同好</string>
+    <string name="plaza_following_manage_action">查看名單</string>
 
+    <string name="community_follows_title">社群關注</string>
+    <string name="community_follows_entry">社群關注</string>
+    <string name="community_follows_tab_following">我關注的</string>
+    <string name="community_follows_tab_followers">關注我的</string>
+    <string name="community_follows_empty_following">還沒有關注的同好\n在廣場或畫單中關注同好後，這裡會列出你關注的社群成員</string>
+    <string name="community_follows_empty_followers">還沒有社群粉絲\n在廣場發文或公開畫單後，關注你的同好會顯示在這裡</string>
+
+    <string name="user_community_following_label">社群關注</string>
     <string name="user_community_followers_label">社群粉絲</string>
     <string name="user_tab_artlist_self_title">公開畫單</string>
     <string name="user_tab_artlist_self_desc">整理同主題插畫，分享給其他同好收藏</string>

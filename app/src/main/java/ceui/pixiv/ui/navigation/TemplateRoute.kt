@@ -172,6 +172,7 @@ enum class TemplateRoute(@JvmField val key: String) {
     PLAZA_BLOCKS("广场屏蔽名单"),
     PLAZA_OPEN_ILLUST("Plaza打开作品"),
     PLAZA_POST_DETAIL("Plaza帖子详情"),
+    COMMUNITY_FOLLOWS("社区关注"),
     NOTIFICATION_CENTER("通知中心"),
     NOTIFICATION_VIEW_MORE("通知展开"),
     INFO_CATEGORY("公告分类"),

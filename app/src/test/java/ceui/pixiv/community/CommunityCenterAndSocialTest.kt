@@ -12,6 +12,11 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
+import ceui.pixiv.community.ui.CommunityFollowFeedItem
+import ceui.pixiv.community.ui.CommunityFollowRowView
+import ceui.pixiv.community.ui.CommunityFollowsFragment
+import ceui.pixiv.community.ui.CommunityFollowsViewModel
+import ceui.pixiv.community.ui.normalizeEpochMillis
 import ceui.pixiv.plaza.PlazaApi
 import ceui.pixiv.plaza.PlazaPage
 import ceui.pixiv.plaza.ui.PlazaFeedController
@@ -399,5 +404,214 @@ class CommunityCenterAndSocialTest {
             "FOLLOWING scope should resolve a scoped first-page cache store",
             scopedCache.invoke(PlazaScope.FOLLOWING, 42L) != null,
         )
+    }
+
+    @Test
+    fun `CommunityCenter loadFollows forwards params, normalizes flags, seeds states, and tracks followRevision`() = runTest {
+        val captured = mutableListOf<Triple<String, Long?, Int>>()
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long) = Response.success(UserCommunitySummary(uid = uid))
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) =
+                Response.success(CommunityNotificationPage())
+            override suspend fun unreadNotifications() = Response.success(CommunityUnreadSummary.EMPTY)
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest) =
+                Response.success(CommunityUnreadSummary.EMPTY)
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(
+                CommunityFollowResult(uid = uid, followerCount = 2, following = true, followedBy = true),
+            )
+            override suspend fun unfollow(uid: Long) = Response.success(
+                CommunityFollowResult(uid = uid, followerCount = 1, following = false, followedBy = true),
+            )
+            override suspend fun follows(kind: String, before: Long?, limit: Int): Response<CommunityFollowPage> {
+                captured += Triple(kind, before, limit)
+                return when (kind) {
+                    CommunityFollowKind.FOLLOWING -> Response.success(
+                        CommunityFollowPage(
+                            items = listOf(
+                                // Deliberately omit following=true to verify defensive normalization
+                                CommunityFollowEntry(
+                                    uid = 101L,
+                                    displayName = "CuratorA",
+                                    followedAt = 1_700_000_000L,
+                                    following = false,
+                                    followedBy = true,
+                                ),
+                            ),
+                            nextBefore = 1_699_000_000L,
+                        ),
+                    )
+                    else -> Response.success(
+                        CommunityFollowPage(
+                            items = listOf(
+                                CommunityFollowEntry(
+                                    uid = 202L,
+                                    displayName = "FollowerB",
+                                    followedAt = 1_700_000_500_000L,
+                                    following = false,
+                                    followedBy = false,
+                                ),
+                            ),
+                            nextBefore = null,
+                        ),
+                    )
+                }
+            }
+        }
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply { isLiteOverride = false }
+
+        val initialRev = center.followRevision.value
+        val followingPage = center.loadFollows(CommunityFollowKind.FOLLOWING, before = null, limit = 30)
+        assertEquals(listOf(Triple("following", null, 30)), captured)
+        assertEquals(1, followingPage.items.size)
+        assertTrue(followingPage.items.first().following)
+        assertTrue(followingPage.items.first().followedBy)
+        assertEquals(1_699_000_000L, followingPage.nextBefore)
+        assertEquals(true, center.isFollowingCached(101L))
+
+        val followersPage = center.loadFollows(CommunityFollowKind.FOLLOWERS, before = 999L, limit = 20)
+        assertEquals(Triple("followers", 999L, 20), captured.last())
+        assertFalse(followersPage.items.first().following)
+        assertTrue(followersPage.items.first().followedBy)
+        assertEquals(false, center.isFollowingCached(202L))
+
+        center.setCommunityFollow(202L, true)
+        assertTrue(center.followRevision.value > initialRev)
+        assertEquals(true, center.isFollowingCached(202L))
+
+        // Lite mode rejects loadFollows
+        center.isLiteOverride = true
+        var failed = false
+        try {
+            center.loadFollows(CommunityFollowKind.FOLLOWING)
+        } catch (_: java.io.IOException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `CommunityFollowsViewModel respects initial kind, paginates, switches tabs, and detects account change`() = runTest {
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long) = Response.success(UserCommunitySummary(uid = uid))
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) =
+                Response.success(CommunityNotificationPage())
+            override suspend fun unreadNotifications() = Response.success(CommunityUnreadSummary.EMPTY)
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest) =
+                Response.success(CommunityUnreadSummary.EMPTY)
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(
+                CommunityFollowResult(uid = uid, following = true, followedBy = true),
+            )
+            override suspend fun unfollow(uid: Long) = Response.success(
+                CommunityFollowResult(uid = uid, following = false, followedBy = true),
+            )
+            override suspend fun follows(kind: String, before: Long?, limit: Int) = Response.success(
+                CommunityFollowPage(
+                    items = listOf(
+                        CommunityFollowEntry(
+                            uid = if (kind == CommunityFollowKind.FOLLOWERS) 303L else 404L,
+                            displayName = "Member-$kind",
+                            following = kind == CommunityFollowKind.FOLLOWING,
+                            followedBy = kind == CommunityFollowKind.FOLLOWERS,
+                        ),
+                    ),
+                    nextBefore = 12345L,
+                ),
+            )
+        }
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply { isLiteOverride = false }
+
+        val vm = CommunityFollowsViewModel(
+            saved = SavedStateHandle(mapOf(CommunityFollowsFragment.EXTRA_INITIAL_KIND to CommunityFollowKind.FOLLOWERS)),
+            center = center,
+        )
+        assertEquals(CommunityFollowKind.FOLLOWERS, vm.kind)
+
+        val followersPage = vm.source.load(null)
+        assertEquals(12345L, followersPage.nextCursor)
+        val followerItem = followersPage.items.single() as CommunityFollowFeedItem
+        assertEquals(303L, followerItem.entry.uid)
+        assertEquals("followers:303", followerItem.feedKey)
+
+        assertTrue(vm.selectKind(CommunityFollowKind.FOLLOWING))
+        assertFalse(vm.selectKind(CommunityFollowKind.FOLLOWING))
+        val followingPage = vm.source.load(null)
+        val followingItem = followingPage.items.single() as CommunityFollowFeedItem
+        assertEquals(404L, followingItem.entry.uid)
+        assertEquals("following:404", followingItem.feedKey)
+        assertTrue(followingItem.following)
+
+        assertFalse(vm.consumeAccountChange())
+        account.value = AccountResponse(user = User(id = 777L, name = "NewUser"))
+        assertTrue(vm.consumeAccountChange())
+        assertFalse(vm.consumeAccountChange())
+    }
+
+    @Test
+    fun `CommunityFollowRowView lays out cleanly at 320dp 200 percent font scale and normalizes timestamps`() {
+        assertEquals(0L, normalizeEpochMillis(0L))
+        assertEquals(1_700_000_000_000L, normalizeEpochMillis(1_700_000_000L))
+        assertEquals(1_700_000_000_123L, normalizeEpochMillis(1_700_000_000_123L))
+
+        val app = RuntimeEnvironment.getApplication()
+        for (night in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+            val config = Configuration(app.resources.configuration).apply {
+                setLocale(Locale.SIMPLIFIED_CHINESE)
+                fontScale = 2.0f
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+            }
+            val ctx = ContextThemeWrapper(app.createConfigurationContext(config), R.style.AppTheme)
+            val glide = Glide.with(app)
+            val widthPx = (320 * ctx.resources.displayMetrics.density).toInt()
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+
+            val entries = listOf(
+                CommunityFollowEntry(
+                    uid = 501L,
+                    displayName = "超长社区同好昵称测试案例验证不挤压",
+                    avatarUrl = null,
+                    followedAt = System.currentTimeMillis() - 600_000L,
+                    following = true,
+                    followedBy = true,
+                ),
+                CommunityFollowEntry(
+                    uid = 502L,
+                    displayName = "CuratorTwo",
+                    avatarUrl = "https://i.pximg.net/user-profile/img/avatar.jpg",
+                    followedAt = 0L,
+                    following = false,
+                    followedBy = true,
+                ),
+            )
+            for (entry in entries) {
+                val row = CommunityFollowRowView(ctx)
+                row.bind(
+                    entry = entry,
+                    isFollowing = entry.following,
+                    followBusy = false,
+                    isSelf = false,
+                    glide = glide,
+                    onRowClick = {},
+                    onFollowClick = {},
+                )
+                row.measure(widthSpec, heightSpec)
+                row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+                assertEquals(widthPx, row.measuredWidth)
+                assertTrue("row height should be >= 48dp", row.measuredHeight >= 48)
+                row.clear(glide)
+            }
+        }
     }
 }

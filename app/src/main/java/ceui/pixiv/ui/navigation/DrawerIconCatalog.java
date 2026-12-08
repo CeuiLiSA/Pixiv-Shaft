@@ -34,7 +34,7 @@ public final class DrawerIconCatalog {
             return R.drawable.ic_baseline_bookmark_24;
         } else if (actionId == R.id.follow_user) {
             return R.drawable.ic_baseline_how_to_reg_24;
-        } else if (actionId == R.id.nav_fans) {
+        } else if (actionId == R.id.nav_fans || actionId == R.id.nav_community_follows) {
             return R.drawable.ic_supervisor_account_black_24dp;
         } else if (actionId == R.id.nav_slideshow) {
             return R.drawable.ic_history_black_24dp;

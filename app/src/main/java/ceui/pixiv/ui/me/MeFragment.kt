@@ -258,15 +258,19 @@ class MeFragment : Fragment(R.layout.fragment_me) {
      * 其它(the_others)+ 试验性(experimental_section,debug only 项目同 MainActivity)。
      */
     private fun sections(): List<Section> {
+        val mineEntries = mutableListOf(
+            Entry(R.string.string_319, R.id.illust_star),
+            Entry(R.string.string_320, R.id.novel_star),
+            Entry(R.string.watchlist, R.id.watchlist),
+            Entry(R.string.core_string_novel_marker, R.id.novel_markers),
+            Entry(R.string.string_321, R.id.follow_user),
+        )
+        if (!BuildConfig.IS_LITE) {
+            mineEntries += Entry(R.string.community_follows_entry, R.id.nav_community_follows)
+        }
         val mine = Section(
             title = R.string.string_318,
-            entries = listOf(
-                Entry(R.string.string_319, R.id.illust_star),
-                Entry(R.string.string_320, R.id.novel_star),
-                Entry(R.string.watchlist, R.id.watchlist),
-                Entry(R.string.core_string_novel_marker, R.id.novel_markers),
-                Entry(R.string.string_321, R.id.follow_user),
-            ),
+            entries = mineEntries,
         )
         val quickAccessEntries = mutableListOf(
             Entry(R.string.view_history, R.id.nav_slideshow),

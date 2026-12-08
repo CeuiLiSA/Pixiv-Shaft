@@ -46,8 +46,18 @@
     <string name="plaza_following_empty_title">No followed curators yet</string>
     <string name="plaza_following_empty_desc">Follow curators from Plaza or Artlists to see their latest posts here</string>
     <string name="plaza_following_empty_action">Browse All Posts</string>
+    <string name="plaza_following_manage_entry">Followed Curators</string>
+    <string name="plaza_following_manage_action">View list</string>
 
-    <string name="user_community_followers_label">Community</string>
+    <string name="community_follows_title">Community Follows</string>
+    <string name="community_follows_entry">Community Follows</string>
+    <string name="community_follows_tab_following">Following</string>
+    <string name="community_follows_tab_followers">Followers</string>
+    <string name="community_follows_empty_following">Not following anyone in the community yet\nFollow curators from Plaza or Artlists to see them listed here</string>
+    <string name="community_follows_empty_followers">No community followers yet\nPost in Plaza or publish Artlists so others can follow you</string>
+
+    <string name="user_community_following_label">Community following</string>
+    <string name="user_community_followers_label">Community followers</string>
     <string name="user_tab_artlist_self_title">Public Artlists</string>
     <string name="user_tab_artlist_self_desc">Curate themed illustrations for others to browse and save</string>
     <string name="user_tab_plaza_self_title">My Plaza Posts</string>

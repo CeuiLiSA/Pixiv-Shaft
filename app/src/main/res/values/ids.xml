@@ -13,6 +13,7 @@
     <item type="id" name="watch_later"/>
     <item type="id" name="nav_feature"/>
     <item type="id" name="nav_fans"/>
+    <item type="id" name="nav_community_follows"/>
     <item type="id" name="illust_star"/>
     <item type="id" name="novel_star"/>
     <item type="id" name="watchlist"/>

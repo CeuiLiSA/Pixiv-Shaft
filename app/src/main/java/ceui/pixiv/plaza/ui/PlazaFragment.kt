@@ -1,17 +1,20 @@
 package ceui.pixiv.plaza.ui
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -25,6 +28,8 @@ import ceui.lisa.R
 import ceui.lisa.utils.Common
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.community.CommunityCenter
+import ceui.pixiv.community.CommunityFollowKind
+import ceui.pixiv.community.ui.CommunityFollowsFragment
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
@@ -68,6 +73,7 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
     private val controller: PlazaFeedController by viewModels()
     private val busyFollowUids = MutableStateFlow<Set<Long>>(emptySet())
     private var syncScopeSegments: (() -> Unit)? = null
+    private var seenFollowRevision: Long = -1L
 
     // The source captures only the controller ViewModel, never this Fragment or its views.
     override val feedViewModel by feedViewModels { controller.source }
@@ -163,6 +169,7 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
             getString(R.string.plaza_following_empty_action) to {
                 if (controller.selectScope(PlazaScope.ALL)) {
                     syncScopeSegments?.invoke()
+                    view?.let(::renderFollowingBar)
                     feedBinding.feedListView.scrollToPosition(0)
                     restartScope()
                 }
@@ -201,6 +208,12 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                 )
             }
         } else null
+        if (!BuildConfig.IS_LITE) {
+            toolbar.menu.add(R.string.community_follows_entry).setOnMenuItemClickListener {
+                CommunityFollowsFragment.open(ctx, CommunityFollowKind.FOLLOWING)
+                true
+            }
+        }
         toolbar.menu.add(R.string.plaza_blocked_users).setOnMenuItemClickListener {
             ctx.showPlazaModeration(0, 0, "blocks")
             true
@@ -208,6 +221,10 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
         styleStateViews()
         renderTopicsBar(view, controller.topics.value)
         renderObjectFilterBar(view)
+        renderFollowingBar(view)
+        if (seenFollowRevision < 0L) {
+            seenFollowRevision = communityCenter.followRevision.value
+        }
         controller.loadTopics()
         // Every refresh entry point goes through the controller so it waits for a mutation.
         feedBinding.feedRefreshLayout.setOnRefreshListener {
@@ -290,9 +307,12 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                     }
                 }
                 launch {
-                    communityCenter.followChanges.collect {
-                        if (controller.scope == PlazaScope.FOLLOWING) {
-                            refreshNow()
+                    communityCenter.followRevision.collect { rev ->
+                        if (rev != seenFollowRevision) {
+                            seenFollowRevision = rev
+                            if (controller.scope == PlazaScope.FOLLOWING) {
+                                refreshNow()
+                            }
                         }
                     }
                 }
@@ -355,6 +375,7 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
 
     override fun onResume() {
         super.onResume()
+        view?.let(::renderFollowingBar)
         showSentPost()
         when (controller.enter()) {
             PlazaFeedController.Entry.SWITCH_SCOPE -> {
@@ -546,6 +567,7 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                     setOnClickListener {
                         if (!controller.selectScope(targetScope)) return@setOnClickListener
                         sync()
+                        view?.let(::renderFollowingBar)
                         feedBinding.feedListView.scrollToPosition(0)
                         restartScope()
                     }
@@ -623,6 +645,76 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                 },
             )
         }
+    }
+
+    private fun renderFollowingBar(root: View) {
+        val bar = root.findViewById<LinearLayout>(R.id.plaza_following_bar) ?: return
+        val visible = !BuildConfig.IS_LITE && controller.scope == PlazaScope.FOLLOWING
+        bar.isVisible = visible
+        if (!visible || bar.childCount > 0) return
+
+        val ctx = requireContext()
+        val palette = V3Palette.from(ctx)
+        val surfaceBg = ColorUtils.compositeColors(palette.alpha08, ctx.color(R.color.v3_bg))
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = ctx.dp(48)
+            setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+            background = ctx.ripple(ColorDrawable(surfaceBg), ColorDrawable(Color.WHITE))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                CommunityFollowsFragment.open(ctx, CommunityFollowKind.FOLLOWING)
+            }
+        }
+        val icon = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_supervisor_account_black_24dp)
+            setColorFilter(palette.textAccent)
+        }
+        val title = ctx.label(
+            ctx.getString(R.string.plaza_following_manage_entry),
+            13.5f,
+            600,
+            ctx.color(R.color.v3_text_1),
+        ).apply {
+            lineHeightRatio(1.35f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val action = ctx.label(
+            ctx.getString(R.string.plaza_following_manage_action),
+            12.5f,
+            600,
+            palette.textAccent,
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val chevron = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_v3_chevron_24)
+            setColorFilter(palette.textAccent)
+        }
+        row.addView(icon, LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)))
+        row.addView(
+            title,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = ctx.dp(10)
+                marginEnd = ctx.dp(8)
+            },
+        )
+        row.addView(action, LinearLayout.LayoutParams(-2, -2))
+        row.addView(
+            chevron,
+            LinearLayout.LayoutParams(ctx.dp(18), ctx.dp(18)).apply {
+                marginStart = ctx.dp(2)
+            },
+        )
+        bar.addView(row, LinearLayout.LayoutParams(-1, -2))
+        bar.addView(
+            View(ctx).apply { setBackgroundResource(R.drawable.hairline_divider) },
+            LinearLayout.LayoutParams(-1, 1),
+        )
     }
 
     private fun renderObjectFilterBar(root: View) {

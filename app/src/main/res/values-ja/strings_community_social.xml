@@ -46,8 +46,18 @@
     <string name="plaza_following_empty_title">フォロー中のユーザーはいません</string>
     <string name="plaza_following_empty_desc">広場やアートリストからフォローすると、最新投稿がここに表示されます</string>
     <string name="plaza_following_empty_action">すべての投稿を見る</string>
+    <string name="plaza_following_manage_entry">フォロー中のコミュニティメンバー</string>
+    <string name="plaza_following_manage_action">一覧を見る</string>
 
-    <string name="user_community_followers_label">コミュニティ</string>
+    <string name="community_follows_title">コミュニティフォロー</string>
+    <string name="community_follows_entry">コミュニティフォロー</string>
+    <string name="community_follows_tab_following">フォロー中</string>
+    <string name="community_follows_tab_followers">フォロワー</string>
+    <string name="community_follows_empty_following">まだコミュニティでフォローしている人はいません\n広場やアートリストからフォローすると一覧に表示されます</string>
+    <string name="community_follows_empty_followers">まだコミュニティフォロワーはいません\n広場で投稿したりアートリストを公開するとここに表示されます</string>
+
+    <string name="user_community_following_label">コミュニティフォロー</string>
+    <string name="user_community_followers_label">コミュニティフォロワー</string>
     <string name="user_tab_artlist_self_title">公開アートリスト</string>
     <string name="user_tab_artlist_self_desc">テーマ別にイラストをまとめて共有できます</string>
     <string name="user_tab_plaza_self_title">自分の広場投稿</string>

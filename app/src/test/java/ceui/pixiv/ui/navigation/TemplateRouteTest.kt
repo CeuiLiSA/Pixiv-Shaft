@@ -191,6 +191,7 @@ class TemplateRouteTest {
             "PLAZA_BLOCKS" to "广场屏蔽名单",
             "PLAZA_OPEN_ILLUST" to "Plaza打开作品",
             "PLAZA_POST_DETAIL" to "Plaza帖子详情",
+            "COMMUNITY_FOLLOWS" to "社区关注",
             "NOTIFICATION_CENTER" to "通知中心",
             "NOTIFICATION_VIEW_MORE" to "通知展开",
             "INFO_CATEGORY" to "公告分类",
