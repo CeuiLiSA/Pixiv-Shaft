@@ -2,116 +2,168 @@ package ceui.pixiv.pdf
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.OutputStream
-import timber.log.Timber
+import java.util.Locale
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-/**
- * 把一组已下载到本地的图片写进一个多页 PDF，一页一张图。
- *
- * 页面固定 A4（72 dpi，595×842 pt），图片按比例居中缩放并留白。PDF 里的图片
- * 以位图自身的像素数嵌入，所以 [originalQuality] 为 true 时放大查看仍保留原图细节；
- * 标准质量则按 [MAX_DECODE_WIDTH_STANDARD] 采样以控制内存和文件体积。
- *
- * [PdfDocument] 在 [write] 结束前会把所有页面留在内存里，因此调用方应尽量
- * 复用 Glide 已缓存的文件，并在 [write] 返回后立即关闭输出流。
- */
-object PdfStreamWriter {
-
+/** 一页一张图，按比例居中在 A4 上，逐页写入，内存中只保留当前页的位图。 */
+internal object PdfStreamWriter {
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
+    private const val STANDARD_EDGE = 1600
+    private const val OBJECTS_PER_PAGE = 4
 
-    /** 标准质量：超过这个宽度先降采样。 */
-    private const val MAX_DECODE_WIDTH_STANDARD = 1600
-
-    /** 原图质量：4096 已覆盖 Pixiv 绝大多数原图，同时给超大图留一条 OOM 退路。 */
-    private const val MAX_DECODE_WIDTH_ORIGINAL = 4096
-
-    private const val TAG = "PdfExport"
-
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val backgroundPaint = Paint().apply { color = Color.WHITE }
-
-    fun write(
-        files: List<File>,
+    suspend fun write(
+        pageCount: Int,
         output: OutputStream,
-        originalQuality: Boolean = false,
-        onPageWritten: ((Int) -> Unit)? = null,
+        originalQuality: Boolean,
+        pageFile: suspend (Int) -> File,
+        onPageWritten: (Int) -> Unit = {},
     ) {
-        require(files.isNotEmpty()) { "no pages to write" }
-        val maxDecodeWidth = if (originalQuality) MAX_DECODE_WIDTH_ORIGINAL else MAX_DECODE_WIDTH_STANDARD
-        val document = PdfDocument()
-        var written = 0
-        try {
-            files.forEachIndexed { index, file ->
-                val bitmap = decodeSampled(file, maxDecodeWidth)
-                if (bitmap == null) {
-                    Timber.tag(TAG).w("skip undecodable page %d: %s", index + 1, file.name)
-                    return@forEachIndexed
-                }
-                try {
-                    val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, index + 1).create()
-                    val page = document.startPage(pageInfo)
-                    drawFit(page.canvas, bitmap)
-                    document.finishPage(page)
-                    written++
-                    onPageWritten?.invoke(written)
-                } finally {
-                    bitmap.recycle()
-                }
+        require(pageCount > 0)
+        val pdf = PdfOutput(output.buffered(), 2 + pageCount * OBJECTS_PER_PAGE)
+        pdf.write("%PDF-1.4\n%âãÏÓ\n".toByteArray(Charsets.ISO_8859_1))
+        pdf.obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
+        val pages = (0 until pageCount).joinToString(" ") { "${pageId(it)} 0 R" }
+        pdf.obj(2, "<< /Type /Pages /Count $pageCount /Kids [$pages] >>")
+
+        val coroutine = currentCoroutineContext()
+        repeat(pageCount) { index ->
+            coroutine.ensureActive()
+            val bitmap = decode(pageFile(index), originalQuality)
+                ?: error("Cannot decode PDF page ${index + 1}")
+            try {
+                writePage(pdf, pageId(index), bitmap) { coroutine.ensureActive() }
+            } finally {
+                bitmap.recycle()
             }
-            check(written > 0) { "no page could be decoded" }
-            document.writeTo(output)
-        } finally {
-            document.close()
+            onPageWritten(index + 1)
         }
+        pdf.finish()
     }
 
-    private fun drawFit(canvas: Canvas, bitmap: Bitmap) {
-        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), PAGE_HEIGHT.toFloat(), backgroundPaint)
-        if (bitmap.width <= 0 || bitmap.height <= 0) return
-        val scale = minOf(
-            PAGE_WIDTH.toFloat() / bitmap.width,
-            PAGE_HEIGHT.toFloat() / bitmap.height,
+    private fun pageId(index: Int): Int = 3 + index * OBJECTS_PER_PAGE
+
+    private fun writePage(pdf: PdfOutput, pageId: Int, bitmap: Bitmap, checkActive: () -> Unit) {
+        val contentsId = pageId + 1
+        val imageId = pageId + 2
+        val lengthId = pageId + 3
+        pdf.obj(
+            pageId,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $PAGE_WIDTH $PAGE_HEIGHT] " +
+                "/Resources << /XObject << /Im0 $imageId 0 R >> >> /Contents $contentsId 0 R >>",
         )
+
+        val scale = minOf(PAGE_WIDTH.toDouble() / bitmap.width, PAGE_HEIGHT.toDouble() / bitmap.height)
         val width = bitmap.width * scale
         val height = bitmap.height * scale
-        val left = (PAGE_WIDTH - width) / 2f
-        val top = (PAGE_HEIGHT - height) / 2f
-        canvas.drawBitmap(bitmap, null, RectF(left, top, left + width, top + height), bitmapPaint)
+        val contents = String.format(
+            Locale.ROOT,
+            "q 1 g 0 0 $PAGE_WIDTH $PAGE_HEIGHT re f %.4f 0 0 %.4f %.4f %.4f cm /Im0 Do Q\n",
+            width,
+            height,
+            (PAGE_WIDTH - width) / 2,
+            (PAGE_HEIGHT - height) / 2,
+        )
+        pdf.obj(contentsId, "<< /Length ${contents.length} >>\nstream\n${contents}endstream")
+
+        pdf.beginObject(imageId)
+        pdf.text(
+            "<< /Type /XObject /Subtype /Image /Width ${bitmap.width} /Height ${bitmap.height} " +
+                "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length $lengthId 0 R >>\nstream\n",
+        )
+        val imageStart = pdf.position
+        writePixels(pdf, bitmap, checkActive)
+        val imageLength = pdf.position - imageStart
+        pdf.text("\nendstream\nendobj\n")
+        pdf.obj(lengthId, imageLength.toString())
     }
 
-    private fun decodeSampled(file: File, maxWidth: Int): Bitmap? {
-        if (!file.isFile || file.length() == 0L) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var sampleSize = 1
-        while (bounds.outWidth / (sampleSize * 2) >= maxWidth) {
-            sampleSize *= 2
-        }
-        // 原图可能在解码阶段就顶到堆上限，逐级加大采样重试比直接失败更友好。
-        while (true) {
-            try {
-                val options = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
+    private fun writePixels(output: OutputStream, bitmap: Bitmap, checkActive: () -> Unit) {
+        val pixels = IntArray(bitmap.width)
+        val row = ByteArray(bitmap.width * 3)
+        val deflater = Deflater()
+        try {
+            val stream = DeflaterOutputStream(output, deflater, 8192)
+            repeat(bitmap.height) { y ->
+                checkActive()
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+                var offset = 0
+                for (pixel in pixels) {
+                    val alpha = pixel ushr 24
+                    row[offset++] = onWhite(pixel ushr 16 and 0xff, alpha)
+                    row[offset++] = onWhite(pixel ushr 8 and 0xff, alpha)
+                    row[offset++] = onWhite(pixel and 0xff, alpha)
                 }
-                return BitmapFactory.decodeFile(file.absolutePath, options)
-            } catch (error: OutOfMemoryError) {
-                if (sampleSize >= 32) {
-                    Timber.tag(TAG).w(error, "decode OOM after sampleSize=%d: %s", sampleSize, file.name)
-                    return null
-                }
-                Timber.tag(TAG).w(error, "decode OOM, retry sampleSize=%d: %s", sampleSize * 2, file.name)
-                sampleSize *= 2
+                stream.write(row)
             }
+            stream.finish()
+        } finally {
+            deflater.end()
+        }
+    }
+
+    private fun onWhite(value: Int, alpha: Int): Byte =
+        (255 - ((255 - value) * alpha + 127) / 255).toByte()
+
+    private fun decode(file: File, originalQuality: Boolean): Bitmap? {
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        if (!originalQuality) {
+            options.inJustDecodeBounds = true
+            BitmapFactory.decodeFile(file.absolutePath, options)
+            val longestEdge = maxOf(options.outWidth, options.outHeight)
+            if (options.outWidth <= 0 || options.outHeight <= 0) return null
+            var sample = 1
+            while (longestEdge / (sample * 2) >= STANDARD_EDGE) {
+                sample *= 2
+            }
+            options.inSampleSize = sample
+            options.inJustDecodeBounds = false
+        }
+        return BitmapFactory.decodeFile(file.absolutePath, options)
+    }
+
+    private class PdfOutput(private val output: OutputStream, objectCount: Int) : OutputStream() {
+        private val offsets = LongArray(objectCount + 1)
+        var position = 0L
+            private set
+
+        override fun write(value: Int) {
+            output.write(value)
+            position++
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            output.write(bytes, offset, length)
+            position += length
+        }
+
+        fun text(value: String) = write(value.toByteArray(Charsets.US_ASCII))
+
+        fun beginObject(id: Int) {
+            offsets[id] = position
+            text("$id 0 obj\n")
+        }
+
+        fun obj(id: Int, value: String) {
+            beginObject(id)
+            text("$value\nendobj\n")
+        }
+
+        fun finish() {
+            val xref = position
+            text("xref\n0 ${offsets.size}\n0000000000 65535 f \n")
+            for (id in 1 until offsets.size) {
+                val offset = offsets[id].toString()
+                check(offset.length <= 10) { "PDF exceeds cross-reference table limit" }
+                text("${offset.padStart(10, '0')} 00000 n \n")
+            }
+            text("trailer\n<< /Size ${offsets.size} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+            output.flush()
         }
     }
 }

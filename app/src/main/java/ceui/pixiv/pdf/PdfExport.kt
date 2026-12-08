@@ -1,43 +1,61 @@
 package ceui.pixiv.pdf
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import androidx.work.ExistingWorkPolicy
+import android.provider.DocumentsContract
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import androidx.work.await
 import androidx.work.workDataOf
 import java.io.File
+import java.util.UUID
+import timber.log.Timber
 
 /** 作品详情页「导出为 PDF」的入队入口。 */
 object PdfExport {
 
-    fun enqueue(
-        ctx: Context,
+    fun newInputFile(context: Context): File =
+        inputFile(context, "pdf-urls-${UUID.randomUUID()}.txt")
+
+    fun inputFile(context: Context, name: String): File = File(context.noBackupFilesDir, name)
+
+    suspend fun enqueue(
+        context: Context,
         uri: Uri,
-        urls: List<String>,
+        urlsFile: File,
         originalQuality: Boolean,
         releasePermission: Boolean,
     ) {
-        val urlsFile = File(ctx.cacheDir, "pdf_urls_${System.currentTimeMillis()}.txt")
-            .apply { writeText(urls.joinToString("\n")) }
-        val req = OneTimeWorkRequestBuilder<PdfExportWorker>()
+        val request = OneTimeWorkRequestBuilder<PdfExportWorker>()
             .setInputData(
                 workDataOf(
-                    PdfExportWorker.KEY_URLS_FILE to urlsFile.path,
+                    PdfExportWorker.KEY_URLS_FILE to urlsFile.name,
                     PdfExportWorker.KEY_TARGET_URI to uri.toString(),
                     PdfExportWorker.KEY_ORIGINAL_QUALITY to originalQuality,
                     PdfExportWorker.KEY_RELEASE_PERMISSION to releasePermission,
                 )
             )
-            // 用户在详情页点导出时应用仍在前台，立刻以前台服务启动，切后台也不会被系统打断。
+            // 用户主动发起，优先调度；Worker 启动后再提升为前台服务。
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
-        // 同一目标文件只保留一个导出任务，避免重复点击时并发写同一个 URI。
-        WorkManager.getInstance(ctx).enqueueUniqueWork(
-            "pdf_${uri.hashCode()}",
-            ExistingWorkPolicy.KEEP,
-            req,
-        )
+        WorkManager.getInstance(context).enqueue(request).await()
+    }
+
+    fun deleteTarget(context: Context, uri: Uri) {
+        try {
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+        } catch (error: Exception) {
+            Timber.w(error, "Cannot delete incomplete PDF")
+        }
+    }
+
+    fun releaseWritePermission(context: Context, uri: Uri) {
+        try {
+            context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (error: SecurityException) {
+            Timber.w(error, "Cannot release PDF document permission")
+        }
     }
 }

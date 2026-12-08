@@ -45,7 +45,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     protected String className = this.getClass().getSimpleName() + " ";
 
     public static final int ASK_URI = 42;
-    public static final int ASK_PDF_URI = 43;
+    private static final int ASK_PDF_URI = 43;
     private FeedBack mFeedBack;
     @Nullable
     private SafGrantInterceptor mSafGrantInterceptor;
@@ -185,13 +185,12 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             if (treeUri == null) {
                 return;
             }
-            boolean pdfFolder = requestCode == ASK_PDF_URI;
             Common.showLog(className + "onActivityResult " + treeUri.toString());
-            if (pdfFolder) {
-                Shaft.sSettings.setPdfExportUri(treeUri.toString());
-            } else {
-                Shaft.sSettings.setRootPathUri(treeUri.toString());
+            if (requestCode == ASK_PDF_URI) {
+                savePdfFolder(treeUri, data.getFlags());
+                return;
             }
+            Shaft.sSettings.setRootPathUri(treeUri.toString());
             Local.setSettings(Shaft.sSettings);
             try {
                 final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -202,7 +201,6 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             }
             // 把存储重绑到新授权的 SAF 目录；之前 FragmentSettings 在 setFeedBack 里干这件事，
             // 但 Activity 被回收时回调丢失，落库不完整。抬到 Activity 层后保证一定执行。
-            // PDF 目录只是导出落点，不参与下载存储重绑。
             boolean intercepted = false;
             SafGrantInterceptor interceptor = mSafGrantInterceptor;
             if (interceptor != null) {
@@ -212,7 +210,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
                     t.printStackTrace();
                 }
             }
-            if (!intercepted && !pdfFolder) {
+            if (!intercepted) {
                 try {
                     applyDefaultSafGrant(treeUri);
                 } catch (Throwable t) {
@@ -222,6 +220,28 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             Common.showToast(getString(R.string.saf_grant_success));
             doAfterGranted();
         }
+    }
+
+    private void savePdfFolder(Uri treeUri, int flags) {
+        final int access = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if ((flags & access) != access) {
+            showPdfFolderGrantFailure();
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(treeUri, access);
+        } catch (SecurityException e) {
+            showPdfFolderGrantFailure();
+            return;
+        }
+        Shaft.sSettings.setPdfExportUri(treeUri.toString());
+        Local.setSettings(Shaft.sSettings);
+        Common.showToast(getString(R.string.saf_grant_success));
+    }
+
+    private void showPdfFolderGrantFailure() {
+        Common.showToast(getString(R.string.download_settings_save_failed,
+                getString(R.string.setting_pdf_export_folder)));
     }
 
     /** 未被页面级拦截器接管时的默认 SAF 落库策略；拆成独立方法便于子类/单测观察。 */
@@ -281,7 +301,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     }
 
     /**
-     * 「设置 · 下载 → PDF 导出目录」专用：选中的目录只写进 [Settings#getPdfExportUri()]，
+     * 「设置 · 下载 → PDF 导出目录」专用：选中的目录写入 PDF 设置，
      * 不碰下载根目录，也不触发下载存储重绑。
      */
     public void launchPdfFolderPicker() {

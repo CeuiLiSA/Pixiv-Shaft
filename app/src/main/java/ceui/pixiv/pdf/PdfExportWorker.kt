@@ -22,6 +22,9 @@ import com.bumptech.glide.Glide
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -40,106 +43,139 @@ class PdfExportWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
+    private val progressNotificationId = (id.hashCode() and 0x1fffffff) or 0x40000000
+    private val resultNotificationId = progressNotificationId or 0x20000000
+
     override suspend fun getForegroundInfo(): ForegroundInfo =
         ForegroundInfo(
-            PROGRESS_NOTIFICATION_ID,
+            progressNotificationId,
             buildProgressNotification(0, 1),
             foregroundServiceType(),
         )
 
-    override suspend fun doWork(): Result {
-        val urlsFile = inputData.getString(KEY_URLS_FILE) ?: return Result.failure()
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val uri = inputData.getString(KEY_TARGET_URI)?.let(Uri::parse) ?: return@withContext Result.failure()
+        val fileName = inputData.getString(KEY_URLS_FILE) ?: return@withContext Result.failure()
+        val urlsFile = PdfExport.inputFile(applicationContext, fileName)
         val releasePermission = inputData.getBoolean(KEY_RELEASE_PERMISSION, false)
-        var target: Uri? = null
+        val originalQuality = inputData.getBoolean(KEY_ORIGINAL_QUALITY, false)
+        val success = try {
+            val urls = urlsFile.readLines()
+            check(urls.isNotEmpty() && urls.none(String::isBlank)) { "No usable PDF page list" }
 
-        return try {
-            target = inputData.getString(KEY_TARGET_URI)?.let(Uri::parse) ?: return Result.failure()
-            val originalQuality = inputData.getBoolean(KEY_ORIGINAL_QUALITY, false)
-            val urls = withContext(Dispatchers.IO) {
-                File(urlsFile).takeIf { it.isFile }
-                    ?.readLines()
-                    ?.map(String::trim)
-                    ?.filter(String::isNotEmpty)
+            val totalSteps = urls.size * 2
+            val foreground = startForeground(totalSteps)
+            exportPdf(uri, urls, originalQuality) { done ->
+                if (foreground) updateProgress(done, totalSteps)
             }
-            if (urls.isNullOrEmpty()) return Result.failure()
-
-            val totalPages = urls.size
-            val totalSteps = totalPages * 2
-            startForeground(totalSteps)
-
-            withContext(Dispatchers.IO) {
-                val files = ArrayList<File>(totalPages)
-                urls.forEachIndexed { index, url ->
-                    val file = download(url) ?: error("page ${index + 1} failed: $url")
-                    files += file
-                    updateProgress(index + 1, totalSteps)
-                }
-                // 先写临时 PDF，成功后再复制到用户选的 URI：生成失败时不会留下半个损坏的文件。
-                val pdfFile = File(applicationContext.cacheDir, "export_${System.currentTimeMillis()}.pdf")
-                try {
-                    pdfFile.outputStream().use { output ->
-                        PdfStreamWriter.write(files, output, originalQuality) { written ->
-                            updateProgress(totalPages + written, totalSteps)
-                        }
-                    }
-                    val output = applicationContext.contentResolver.openOutputStream(target)
-                        ?: error("cannot open target: $target")
-                    output.use { out -> pdfFile.inputStream().use { it.copyTo(out) } }
-                } finally {
-                    pdfFile.delete()
-                }
-            }
-            notifyResult(success = true)
-            Result.success()
+            true
         } catch (cancelled: CancellationException) {
+            // 系统抢占后 WorkManager 会用原输入重跑。
             throw cancelled
         } catch (error: OutOfMemoryError) {
             Timber.tag(TAG).w(error, "pdf export out of memory")
-            notifyResult(success = false)
-            Result.failure()
+            false
         } catch (error: Exception) {
             Timber.tag(TAG).w(error, "pdf export failed")
-            notifyResult(success = false)
-            Result.failure()
-        } finally {
-            File(urlsFile).delete()
-            if (releasePermission) {
-                target?.let(::releasePersistedPermission)
+            false
+        }
+        currentCoroutineContext().ensureActive()
+        if (!success) PdfExport.deleteTarget(applicationContext, uri)
+        if (releasePermission) PdfExport.releaseWritePermission(applicationContext, uri)
+        urlsFile.delete()
+        notifyResult(success)
+        if (success) Result.success() else Result.failure()
+    }
+
+    private suspend fun exportPdf(
+        target: Uri,
+        urls: List<String>,
+        originalQuality: Boolean,
+        onProgress: (Int) -> Unit,
+    ) {
+        val pdfFile = File.createTempFile("pdf-export-", ".pdf", applicationContext.cacheDir)
+        try {
+            pdfFile.outputStream().use { output ->
+                PdfStreamWriter.write(
+                    urls.size,
+                    output,
+                    originalQuality,
+                    pageFile = { index ->
+                        download(urls[index]).also { onProgress(index * 2 + 1) }
+                    },
+                    onPageWritten = { written -> onProgress(written * 2) },
+                )
             }
+            publish(pdfFile, target)
+        } finally {
+            pdfFile.delete()
+        }
+    }
+
+    private suspend fun publish(pdfFile: File, target: Uri) {
+        val coroutine = currentCoroutineContext()
+        coroutine.ensureActive()
+        val resolver = applicationContext.contentResolver
+        val output = resolver.openOutputStream(target, "wt") ?: error("Cannot open PDF target")
+        try {
+            output.use { out ->
+                pdfFile.inputStream().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var count = input.read(buffer)
+                    while (count != -1) {
+                        coroutine.ensureActive()
+                        out.write(buffer, 0, count)
+                        count = input.read(buffer)
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            // 保留同一文档 URI 供重试，先清空已写入的部分。
+            try {
+                resolver.openOutputStream(target, "wt")?.close()
+            } catch (error: Exception) {
+                Timber.tag(TAG).w(error, "cannot reset interrupted PDF")
+            }
+            throw cancelled
         }
     }
 
     /** 前台服务启动失败（例如系统限制后台启动）时不该让整个导出直接失败。 */
-    private suspend fun startForeground(totalSteps: Int) {
+    private suspend fun startForeground(totalSteps: Int): Boolean =
         try {
             setForeground(
                 ForegroundInfo(
-                    PROGRESS_NOTIFICATION_ID,
+                    progressNotificationId,
                     buildProgressNotification(0, totalSteps),
                     foregroundServiceType(),
                 ),
             )
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             Timber.tag(TAG).w(error, "cannot start pdf export foreground service")
+            false
         }
-    }
 
-    private fun download(url: String): File? = try {
-        Glide.with(applicationContext)
+    private suspend fun download(url: String): File {
+        val glide = Glide.with(applicationContext)
+        val request = glide
             .asFile()
             .load(GlideUrlChild(url))
             .submit()
-            .get()
-    } catch (error: Exception) {
-        Timber.tag(TAG).w(error, "download failed: %s", url)
-        null
+        return try {
+            runInterruptible { request.get() }
+        } finally {
+            glide.clear(request)
+        }
     }
 
     @SuppressLint("MissingPermission")
     private fun updateProgress(done: Int, total: Int) {
         try {
             NotificationManagerCompat.from(applicationContext)
-                .notify(PROGRESS_NOTIFICATION_ID, buildProgressNotification(done, total))
+                .notify(progressNotificationId, buildProgressNotification(done, total))
         } catch (error: SecurityException) {
             Timber.tag(TAG).w(error, "cannot update pdf export notification")
         }
@@ -147,6 +183,7 @@ class PdfExportWorker(
 
     @SuppressLint("MissingPermission")
     private fun notifyResult(success: Boolean) {
+        ensureChannel()
         val text = when (success) {
             true -> R.string.export_pdf_complete
             false -> R.string.export_pdf_failed
@@ -160,7 +197,7 @@ class PdfExportWorker(
             .build()
         try {
             NotificationManagerCompat.from(applicationContext)
-                .notify(RESULT_NOTIFICATION_ID, notification)
+                .notify(resultNotificationId, notification)
         } catch (error: SecurityException) {
             Timber.tag(TAG).w(error, "cannot post pdf export result notification")
         }
@@ -211,17 +248,6 @@ class PdfExportWorker(
             0
         }
 
-    private fun releasePersistedPermission(uri: Uri) {
-        try {
-            applicationContext.contentResolver.releasePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        } catch (error: SecurityException) {
-            Timber.tag(TAG).w(error, "cannot release pdf target uri permission")
-        }
-    }
-
     companion object {
         const val KEY_URLS_FILE = "urlsFile"
         const val KEY_TARGET_URI = "targetUri"
@@ -229,7 +255,5 @@ class PdfExportWorker(
         const val KEY_RELEASE_PERMISSION = "releasePermission"
         private const val TAG = "PdfExport"
         private const val CHANNEL_ID = "pdf_export"
-        private const val PROGRESS_NOTIFICATION_ID = 0x50444631
-        private const val RESULT_NOTIFICATION_ID = 0x50444632
     }
 }
