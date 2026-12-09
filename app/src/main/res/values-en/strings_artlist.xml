@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">Last updated</string>
     <string name="artlist_detail_info_visibility">Visibility</string>
     <string name="artlist_detail_info_visibility_public">Public · Auto-synced when saved</string>
+    <string name="artlist_cover">Cover image</string>
+    <string name="artlist_cover_custom_hint">Custom 1:1 cover is set and shown first.</string>
+    <string name="artlist_cover_default_hint">No custom cover set. Uses a work from this artlist by default.</string>
+    <string name="artlist_cover_choose">Choose cover</string>
+    <string name="artlist_cover_change">Change cover</string>
+    <string name="artlist_cover_restore_default">Use default cover</string>
+    <string name="artlist_cover_crop_title">Crop cover (1:1)</string>
+    <string name="artlist_cover_crop_hint">Drag and pinch to adjust the 1:1 cover area</string>
+    <string name="artlist_cover_crop_reset">Reset</string>
+    <string name="artlist_cover_crop_confirm">Use this cover</string>
+    <string name="artlist_cover_crop_processing">Cropping…</string>
+    <string name="artlist_cover_crop_failed">Could not read or crop the selected image. Try another one.</string>
+    <string name="artlist_cover_uploading">Uploading cover %1$d%%</string>
+    <string name="artlist_cover_upload_failed">Failed to upload cover. Please try again.</string>
+    <string name="artlist_cover_invalid">Selected cover image is unavailable. Please choose another.</string>
+    <string name="artlist_cover_too_large">Cover image is too large. Please choose a smaller image.</string>
 </resources>

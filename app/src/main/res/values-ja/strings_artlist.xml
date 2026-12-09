@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">最終更新</string>
     <string name="artlist_detail_info_visibility">公開設定</string>
     <string name="artlist_detail_info_visibility_public">公開リスト · 保存で最新を同期</string>
+    <string name="artlist_cover">リストの表紙</string>
+    <string name="artlist_cover_custom_hint">1:1 のカスタム表紙が設定されており、優先的に表示されます。</string>
+    <string name="artlist_cover_default_hint">カスタム表紙は未設定です。デフォルトではリスト内の作品が表紙になります。</string>
+    <string name="artlist_cover_choose">表紙を選択</string>
+    <string name="artlist_cover_change">表紙を変更</string>
+    <string name="artlist_cover_restore_default">デフォルトに戻す</string>
+    <string name="artlist_cover_crop_title">表紙を切り抜き（1:1）</string>
+    <string name="artlist_cover_crop_hint">ドラッグとピンチで 1:1 の表紙範囲を調整</string>
+    <string name="artlist_cover_crop_reset">リセット</string>
+    <string name="artlist_cover_crop_confirm">この表紙を使う</string>
+    <string name="artlist_cover_crop_processing">切り抜き中…</string>
+    <string name="artlist_cover_crop_failed">選択した画像を読み込めないか切り抜けませんでした。別の画像をお試しください</string>
+    <string name="artlist_cover_uploading">表紙をアップロード中 %1$d%%</string>
+    <string name="artlist_cover_upload_failed">表紙のアップロードに失敗しました。もう一度お試しください</string>
+    <string name="artlist_cover_invalid">選択した表紙画像は使用できません。別の画像を選び直してください</string>
+    <string name="artlist_cover_too_large">表紙画像が大きすぎます。別の画像をお試しください</string>
 </resources>

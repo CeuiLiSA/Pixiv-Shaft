@@ -53,6 +53,7 @@ object ArtlistRepository {
                 response.code() == 429 -> R.string.artlist_busy_error
                 code == "artlist_limit" || code == "artlist_work_limit" -> R.string.artlist_limit_error
                 code == "artlist_work_unavailable" -> R.string.artlist_work_unavailable
+                code == "invalid_cover_media" -> R.string.artlist_cover_invalid
                 response.code() == 400 -> R.string.artlist_invalid_error
                 else -> R.string.artlist_network_error
             }

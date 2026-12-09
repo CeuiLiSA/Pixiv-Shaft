@@ -29,7 +29,7 @@ import ceui.pixiv.plaza.ui.PlazaComposeFragment
 import ceui.pixiv.plaza.ui.PlazaPostDetailFragment
 import ceui.pixiv.ui.artlist.Artlist
 import ceui.pixiv.ui.artlist.ArtlistNavigation
-import ceui.pixiv.ui.artlist.artlistCoverUrl
+import ceui.pixiv.ui.artlist.artlistCoverModel
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.cardSurface
@@ -267,8 +267,7 @@ internal class ArtworkArtlistsSectionView(context: Context) : LinearLayout(conte
             name.text = item.name
             val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
             meta.text = "$author · ${context.getString(R.string.artlist_counts, item.workCount, item.saveCount)}"
-            val url = artlistCoverUrl(item.cover)
-            Glide.with(this).load(url?.let(GlideUtil::getUrl)).centerCrop()
+            Glide.with(this).load(artlistCoverModel(item)).centerCrop()
                 .placeholder(ColorDrawable(context.color(R.color.v3_surface_2)))
                 .into(cover)
             setOnClickListener { ArtlistNavigation.open(context, item.id) }

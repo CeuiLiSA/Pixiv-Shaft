@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">最近更新</string>
     <string name="artlist_detail_info_visibility">访问权限</string>
     <string name="artlist_detail_info_visibility_public">公开画单 · 收藏后同步更新</string>
+    <string name="artlist_cover">画单封面</string>
+    <string name="artlist_cover_custom_hint">已设置 1:1 自定义封面，将优先展示。</string>
+    <string name="artlist_cover_default_hint">未设置自定义封面，默认使用画单内的作品封面。</string>
+    <string name="artlist_cover_choose">选择封面</string>
+    <string name="artlist_cover_change">更换封面</string>
+    <string name="artlist_cover_restore_default">恢复默认封面</string>
+    <string name="artlist_cover_crop_title">裁剪封面（1:1）</string>
+    <string name="artlist_cover_crop_hint">拖动和双指缩放以调整 1:1 封面区域</string>
+    <string name="artlist_cover_crop_reset">重置</string>
+    <string name="artlist_cover_crop_confirm">使用此封面</string>
+    <string name="artlist_cover_crop_processing">正在裁剪…</string>
+    <string name="artlist_cover_crop_failed">无法读取或裁剪所选图片，请换一张重试</string>
+    <string name="artlist_cover_uploading">上传封面 %1$d%%</string>
+    <string name="artlist_cover_upload_failed">封面上传失败，请重试</string>
+    <string name="artlist_cover_invalid">所选封面图片不可用，请重新选择</string>
+    <string name="artlist_cover_too_large">封面图片过大，请换一张图片重试</string>
 </resources>

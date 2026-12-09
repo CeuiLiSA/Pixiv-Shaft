@@ -25,6 +25,7 @@ import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.SkeletonBlock
 import ceui.pixiv.witstudio.theme.*
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.model.GlideUrl
 
 internal class ArtlistViewBinding(private val view: ArtlistCardView) : ViewBinding {
     override fun getRoot() = view
@@ -39,6 +40,44 @@ internal fun artlistCoverUrl(cover: Illust?): String? = cover?.takeUnless {
 internal fun artlistSpotlightUrl(cover: Illust?): String? = cover?.takeUnless {
     IllustMuteStore.isMuted(it.id) || IllustNovelFilter.shouldBlurAi(it)
 }?.let { it.image_urls?.large ?: it.image_urls?.medium }
+
+/**
+ * Stable Glide cache key across rotating signed download URLs for custom artlist covers.
+ * Distinct model identity per transport URL prevents reviving an expired signature.
+ */
+internal class ArtlistCoverMediaUrl(
+    cover: ArtlistCoverImage,
+    preview: Boolean = true,
+) : GlideUrl(if (preview) cover.previewUrl else cover.url) {
+    private val mediaKey = if (preview && cover.previewUrl != cover.url) {
+        "artlist-cover-v1:${cover.mediaId}:medium"
+    } else {
+        "artlist-cover-v1:${cover.mediaId}"
+    }
+
+    override fun getCacheKey(): String = mediaKey
+
+    override fun equals(other: Any?): Boolean =
+        other is ArtlistCoverMediaUrl && mediaKey == other.mediaKey && toStringUrl() == other.toStringUrl()
+
+    override fun hashCode(): Int = 31 * mediaKey.hashCode() + toStringUrl().hashCode()
+}
+
+/** Prefer custom uploaded cover when present; otherwise fall back to the existing work cover logic. */
+internal fun artlistCoverModel(item: Artlist): Any? {
+    val custom = item.coverImage
+    if (custom != null && custom.previewUrl.isNotBlank()) {
+        return ArtlistCoverMediaUrl(custom, preview = true)
+    }
+    return artlistCoverUrl(item.cover)?.let(GlideUtil::getUrl)
+}
+
+/** Deduplication key for Glide cover models (distinguishes custom media IDs from Pixiv work URLs). */
+internal fun artlistCoverKey(model: Any?): String? = when (model) {
+    is ArtlistCoverMediaUrl -> "media:${model.cacheKey}"
+    is GlideUrl -> model.toStringUrl()
+    else -> model?.toString()
+}
 
 internal fun Context.artlistButton(title: CharSequence, primary: Boolean = false, action: () -> Unit): TextView {
     val palette = V3Palette.from(this)
@@ -187,8 +226,7 @@ internal class ArtlistCardView(context: Context, private val header: Boolean = f
         status.isVisible = picker
         status.setText(if (item.containsWork) R.string.artlist_added else R.string.artlist_add)
         body.setOnClickListener { onClick?.invoke() }
-        val url = artlistCoverUrl(item.cover)
-        Glide.with(this).load(url?.let(GlideUtil::getUrl)).centerCrop()
+        Glide.with(this).load(artlistCoverModel(item)).centerCrop()
             .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(cover)
         actions.removeAllViews()
         empty.isVisible = false
@@ -323,8 +361,7 @@ internal class ArtlistRelatedView(context: Context) : FrameLayout(context) {
             name.text = item.name
             val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
             meta.text = "$author · ${context.getString(R.string.artlist_counts, item.workCount, item.saveCount)}"
-            val url = artlistCoverUrl(item.cover)
-            Glide.with(this).load(url?.let(GlideUtil::getUrl)).centerCrop()
+            Glide.with(this).load(artlistCoverModel(item)).centerCrop()
                 .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(cover)
             setOnClickListener { ArtlistNavigation.open(context, item.id) }
         }

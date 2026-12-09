@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">Terakhir diperbarui</string>
     <string name="artlist_detail_info_visibility">Visibilitas</string>
     <string name="artlist_detail_info_visibility_public">Publik · Tersinkronisasi otomatis</string>
+    <string name="artlist_cover">Sampul daftar</string>
+    <string name="artlist_cover_custom_hint">Sampul kustom 1:1 telah diatur dan akan ditampilkan terlebih dahulu.</string>
+    <string name="artlist_cover_default_hint">Belum ada sampul kustom. Secara default menggunakan karya dari daftar ini.</string>
+    <string name="artlist_cover_choose">Pilih sampul</string>
+    <string name="artlist_cover_change">Ganti sampul</string>
+    <string name="artlist_cover_restore_default">Gunakan sampul default</string>
+    <string name="artlist_cover_crop_title">Potong sampul (1:1)</string>
+    <string name="artlist_cover_crop_hint">Seret dan cubit untuk menyesuaikan area sampul 1:1</string>
+    <string name="artlist_cover_crop_reset">Atur ulang</string>
+    <string name="artlist_cover_crop_confirm">Gunakan sampul ini</string>
+    <string name="artlist_cover_crop_processing">Memotong…</string>
+    <string name="artlist_cover_crop_failed">Tidak dapat membaca atau memotong gambar yang dipilih. Coba gambar lain.</string>
+    <string name="artlist_cover_uploading">Mengunggah sampul %1$d%%</string>
+    <string name="artlist_cover_upload_failed">Gagal mengunggah sampul. Silakan coba lagi.</string>
+    <string name="artlist_cover_invalid">Gambar sampul yang dipilih tidak tersedia. Silakan pilih lagi.</string>
+    <string name="artlist_cover_too_large">Gambar sampul terlalu besar. Silakan pilih gambar yang lebih kecil.</string>
 </resources>

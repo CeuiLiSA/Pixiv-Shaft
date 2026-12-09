@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">최근 업데이트</string>
     <string name="artlist_detail_info_visibility">공개 범위</string>
     <string name="artlist_detail_info_visibility_public">공개 목록 · 저장 시 최신 동기화</string>
+    <string name="artlist_cover">목록 표지</string>
+    <string name="artlist_cover_custom_hint">1:1 사용자 지정 표지가 설정되어 우선 표시됩니다.</string>
+    <string name="artlist_cover_default_hint">사용자 지정 표지가 없습니다. 기본적으로 목록의 작품이 표지로 사용됩니다.</string>
+    <string name="artlist_cover_choose">표지 선택</string>
+    <string name="artlist_cover_change">표지 변경</string>
+    <string name="artlist_cover_restore_default">기본 표지로 복원</string>
+    <string name="artlist_cover_crop_title">표지 자르기 (1:1)</string>
+    <string name="artlist_cover_crop_hint">드래그와 핀치로 1:1 표지 영역을 조정하세요</string>
+    <string name="artlist_cover_crop_reset">초기화</string>
+    <string name="artlist_cover_crop_confirm">이 표지 사용</string>
+    <string name="artlist_cover_crop_processing">자르는 중…</string>
+    <string name="artlist_cover_crop_failed">선택한 이미지를 읽거나 자를 수 없습니다. 다른 이미지를 선택해 주세요</string>
+    <string name="artlist_cover_uploading">표지 업로드 중 %1$d%%</string>
+    <string name="artlist_cover_upload_failed">표지 업로드에 실패했습니다. 다시 시도해 주세요</string>
+    <string name="artlist_cover_invalid">선택한 표지 이미지를 사용할 수 없습니다. 다시 선택해 주세요</string>
+    <string name="artlist_cover_too_large">표지 이미지가 너무 큽니다. 더 작은 이미지를 선택해 주세요</string>
 </resources>

@@ -8,6 +8,8 @@ import ceui.pixiv.api.Client
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.translate.awaitOkHttpCall
 import com.google.gson.JsonParser
+import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -28,7 +30,25 @@ internal object MediaUploader {
     suspend fun fitsSelectionLimit(resolver: ContentResolver, uri: Uri): Boolean =
         withContext(Dispatchers.IO) { fileSize(resolver, uri) in 1..MAX_BYTES }
 
+    private fun resolveContentType(resolver: ContentResolver, uri: Uri): String? {
+        resolver.getType(uri)?.let { return it }
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            return when (uri.path?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)) {
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> null
+            }
+        }
+        return null
+    }
+
     private fun fileSize(resolver: ContentResolver, uri: Uri): Long {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val file = uri.path?.takeIf { it.isNotEmpty() }?.let(::File)
+            if (file != null && file.isFile) return file.length()
+        }
         val reportedSize = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
             if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
         } ?: -1L
@@ -62,12 +82,13 @@ internal object MediaUploader {
         onResume: suspend (MediaUploadResume) -> Unit,
         onProgress: (Int) -> Unit,
         ownerUid: Long?,
+        scene: String = "plaza",
     ): MediaObject =
         withContext(Dispatchers.IO) {
-            val trace = MediaUploadTrace("plaza_upload")
+            val trace = MediaUploadTrace("${scene}_upload")
             try {
                 trace.stage("metadata")
-                val type = resolver.getType(uri)
+                val type = resolveContentType(resolver, uri)
                 if (type !in setOf("image/jpeg", "image/png", "image/webp", "image/gif"))
                     throw MediaUploadException(MediaUploadException.Reason.TYPE)
                 val size = fileSize(resolver, uri)
@@ -117,7 +138,7 @@ internal object MediaUploader {
 
                 trace.stage("init")
                 val init =
-                    Client.mediaAPI.initUpload(MediaUploadInitRequest("plaza", type!!, size), trace)
+                    Client.mediaAPI.initUpload(MediaUploadInitRequest(scene, type!!, size), trace)
                 requireUploadOwner(ownerUid, init.objectKey)
                 if (init.method != "PUT")
                     throw MediaUploadException(MediaUploadException.Reason.METHOD)

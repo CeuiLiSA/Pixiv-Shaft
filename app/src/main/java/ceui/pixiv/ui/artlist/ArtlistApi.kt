@@ -4,8 +4,25 @@ import androidx.annotation.Keep
 import ceui.lisa.model.ListIllust
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.shaftapi.MediaResource
 import retrofit2.Response
 import retrofit2.http.*
+
+@Keep
+data class ArtlistCoverImage(
+    val mediaId: String,
+    val width: Int,
+    val height: Int,
+    val contentType: String,
+    val url: String,
+    val expiresAt: Long,
+    val resourceList: List<MediaResource>? = null,
+) {
+    val previewResource: MediaResource?
+        get() = resourceList?.firstOrNull { it.type == "medium" && it.url.isNotBlank() }
+    val previewUrl: String
+        get() = previewResource?.url ?: url
+}
 
 @Keep
 data class Artlist(
@@ -23,14 +40,32 @@ data class Artlist(
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val commentCount: Int = 0,
+    val coverMediaId: String? = null,
+    val coverImage: ArtlistCoverImage? = null,
 )
 
 @Keep data class ArtlistPage(val items: List<Artlist>, val nextBefore: Long?)
 @Keep data class ArtlistByWorkPage(val totalCount: Int, val items: List<Artlist>)
 @Keep data class ArtlistRelatedPage(val items: List<Artlist>)
 @Keep data class WorkCommunityResponse(val artlists: ArtlistByWorkPage, val plazaPosts: List<PlazaPost> = emptyList())
-@Keep data class ArtlistCreate(val name: String, val description: String, val ownerName: String, val requestId: String)
-@Keep data class ArtlistEdit(val name: String? = null, val description: String? = null, val coverId: Long? = null)
+
+@Keep
+data class ArtlistCreate(
+    val name: String,
+    val description: String,
+    val ownerName: String,
+    val requestId: String,
+    val coverMediaId: String? = null,
+)
+
+@Keep
+data class ArtlistEdit(
+    val name: String? = null,
+    val description: String? = null,
+    val coverId: Long? = null,
+    val coverMediaId: String? = null,
+    val clearCoverImage: Boolean? = null,
+)
 @Keep data class ArtlistAdd(val illust: Illust)
 @Keep data class ArtlistSaveActor(val actorName: String? = null, val actorAvatarUrl: String? = null)
 

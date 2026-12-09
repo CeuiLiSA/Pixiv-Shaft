@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">Обновлено</string>
     <string name="artlist_detail_info_visibility">Доступ</string>
     <string name="artlist_detail_info_visibility_public">Открытая · Обновляется автоматически</string>
+    <string name="artlist_cover">Обложка подборки</string>
+    <string name="artlist_cover_custom_hint">Установлена своя обложка 1:1, она отображается в приоритете.</string>
+    <string name="artlist_cover_default_hint">Своя обложка не задана. По умолчанию используется обложка работы из подборки.</string>
+    <string name="artlist_cover_choose">Выбрать обложку</string>
+    <string name="artlist_cover_change">Изменить обложку</string>
+    <string name="artlist_cover_restore_default">Вернуть стандартную</string>
+    <string name="artlist_cover_crop_title">Обрезка обложки (1:1)</string>
+    <string name="artlist_cover_crop_hint">Перетаскивайте и масштабируйте, чтобы выбрать квадратную область 1:1</string>
+    <string name="artlist_cover_crop_reset">Сбросить</string>
+    <string name="artlist_cover_crop_confirm">Использовать обложку</string>
+    <string name="artlist_cover_crop_processing">Обрезка…</string>
+    <string name="artlist_cover_crop_failed">Не удалось прочитать или обрезать изображение. Попробуйте другое.</string>
+    <string name="artlist_cover_uploading">Загрузка обложки %1$d%%</string>
+    <string name="artlist_cover_upload_failed">Не удалось загрузить обложку. Повторите попытку.</string>
+    <string name="artlist_cover_invalid">Выбранное изображение обложки недоступно. Выберите другое.</string>
+    <string name="artlist_cover_too_large">Изображение обложки слишком большое. Выберите файл меньшего размера.</string>
 </resources>

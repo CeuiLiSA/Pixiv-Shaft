@@ -1,5 +1,8 @@
 package ceui.pixiv.ui.artlist
 
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,9 +24,15 @@ import ceui.pixiv.plaza.ui.CommentThreadExpansion
 import ceui.pixiv.plaza.ui.CommunityCommentStore
 import ceui.pixiv.plaza.ui.PlazaRepository
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.MediaObject
+import ceui.pixiv.shaftapi.MediaUploadException
+import ceui.pixiv.shaftapi.MediaUploadResume
+import ceui.pixiv.shaftapi.MediaUploader
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import com.google.gson.Gson
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,7 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import retrofit2.HttpException
 
 internal data class ArtlistCardItem(val list: Artlist) : FeedItem { override val feedKey: Any = list.id }
 internal data class ArtlistHeaderItem(val list: Artlist) : FeedItem { override val feedKey: Any = "artlist_header" }
@@ -416,67 +425,333 @@ private fun Artlist.withFilteredCover(): Artlist = copy(cover = cover?.takeIf {
     IllustFeedItem.of(it) != null
 })
 
-internal data class ArtlistEditorState(val loading: Boolean = false, val saving: Boolean = false,
-    val error: String? = null, val completed: Artlist? = null)
+internal data class ArtlistEditorState(
+    val loading: Boolean = false,
+    val saving: Boolean = false,
+    val uploadProgress: Int? = null,
+    val localCoverPath: String? = null,
+    val serverCoverMediaId: String? = null,
+    val serverCoverImage: ArtlistCoverImage? = null,
+    val fallbackCover: Illust? = null,
+    val coverCleared: Boolean = false,
+    val error: String? = null,
+    val completed: Artlist? = null,
+) {
+    val hasCustomCover: Boolean
+        get() = localCoverPath != null ||
+            (!coverCleared && (serverCoverImage != null || !serverCoverMediaId.isNullOrBlank()))
+}
+
+internal typealias ArtlistCoverUploader = suspend (
+    ContentResolver,
+    Uri,
+    MediaUploadResume?,
+    suspend (MediaUploadResume) -> Unit,
+    (Int) -> Unit,
+    Long,
+) -> MediaObject
 
 internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewModel() {
+    private val gson = Gson()
     private val uid: Long = saved.get<Long>("editor_uid") ?: SessionManager.loggedInUid.also { saved["editor_uid"] = it }
     val listId: Long = saved[ArtlistNavigation.ID] ?: 0L
-    private val work = saved.get<String>(ArtlistNavigation.WORK)?.let { Gson().fromJson(it, Illust::class.java) }
+    private val work = saved.get<String>(ArtlistNavigation.WORK)?.let { gson.fromJson(it, Illust::class.java) }
     var name: String
         get() = saved["draft_name"] ?: ""
         set(value) { saved["draft_name"] = value }
     var description: String
         get() = saved["draft_description"] ?: ""
         set(value) { saved["draft_description"] = value }
-    private val mutable = MutableStateFlow(ArtlistEditorState())
+
+    private var savedServerCoverMediaId: String?
+        get() = saved["draft_server_cover_media_id"]
+        set(value) {
+            saved["draft_server_cover_media_id"] = value
+        }
+
+    private var savedServerCoverImage: ArtlistCoverImage?
+        get() = saved.get<String>("draft_server_cover_json")?.let { json ->
+            runCatching { gson.fromJson(json, ArtlistCoverImage::class.java) }.getOrNull()
+        }
+        set(value) {
+            saved["draft_server_cover_json"] = value?.let(gson::toJson)
+        }
+
+    private var savedFallbackCover: Illust?
+        get() = saved.get<String>("draft_fallback_cover_json")?.let { json ->
+            runCatching { gson.fromJson(json, Illust::class.java) }.getOrNull()
+        }
+        set(value) {
+            saved["draft_fallback_cover_json"] = value?.let(gson::toJson)
+        }
+
+    private var savedLocalCoverPath: String?
+        get() = saved["draft_local_cover_path"]
+        set(value) {
+            saved["draft_local_cover_path"] = value
+        }
+
+    private var savedUploadedCoverMediaId: String?
+        get() = saved["draft_uploaded_cover_media_id"]
+        set(value) {
+            saved["draft_uploaded_cover_media_id"] = value
+        }
+
+    private var savedCoverCleared: Boolean
+        get() = saved["draft_clear_cover"] ?: false
+        set(value) {
+            saved["draft_clear_cover"] = value
+        }
+
+    private fun savedCoverResume(): MediaUploadResume? =
+        saved.get<String>("draft_cover_resume_json")?.let { json ->
+            runCatching { gson.fromJson(json, MediaUploadResume::class.java) }.getOrNull()
+        }
+
+    private fun initialState(): ArtlistEditorState = ArtlistEditorState(
+        localCoverPath = savedLocalCoverPath,
+        serverCoverMediaId = savedServerCoverMediaId,
+        serverCoverImage = savedServerCoverImage,
+        fallbackCover = savedFallbackCover,
+        coverCleared = savedCoverCleared,
+    )
+
+    private val mutable = MutableStateFlow(initialState())
     val state = mutable.asStateFlow()
+
     init { if (listId > 0 && saved.get<Boolean>("draft_loaded") != true) load() }
 
     fun load() {
         if (mutable.value.loading) return
-        mutable.value = ArtlistEditorState(loading = true)
+        mutable.value = mutable.value.copy(loading = true, error = null)
         viewModelScope.launch {
             try {
                 val item = ArtlistRepository.detail(uid, listId)
                 if (item.uid != uid) throw IllegalStateException(Shaft.getContext().getString(R.string.artlist_forbidden))
-                name = item.name; description = item.description; saved["draft_loaded"] = true
-                mutable.value = ArtlistEditorState()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { mutable.value = ArtlistEditorState(error = e.message) }
+                name = item.name
+                description = item.description
+                savedServerCoverMediaId = item.coverMediaId
+                savedServerCoverImage = item.coverImage
+                savedFallbackCover = item.cover
+                saved["draft_loaded"] = true
+                mutable.value = mutable.value.copy(
+                    loading = false,
+                    serverCoverMediaId = item.coverMediaId,
+                    serverCoverImage = item.coverImage,
+                    fallbackCover = item.cover,
+                    error = null,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutable.value = mutable.value.copy(loading = false, error = e.message)
+            }
         }
     }
 
-    fun save() {
+    fun setCroppedCover(path: String) {
+        if (mutable.value.saving) return
+        val previous = savedLocalCoverPath
+        if (previous != null && previous != path) {
+            ArtlistCoverCropIO.deleteTempCover(previous)
+        }
+        savedLocalCoverPath = path
+        savedUploadedCoverMediaId = null
+        saved.remove<String>("draft_cover_resume_json")
+        savedCoverCleared = false
+        mutable.value = mutable.value.copy(
+            localCoverPath = path,
+            coverCleared = false,
+            error = null,
+        )
+    }
+
+    fun restoreDefaultCover() {
+        if (mutable.value.saving) return
+        val previous = savedLocalCoverPath
+        if (previous != null) {
+            ArtlistCoverCropIO.deleteTempCover(previous)
+        }
+        savedLocalCoverPath = null
+        savedUploadedCoverMediaId = null
+        saved.remove<String>("draft_cover_resume_json")
+        savedCoverCleared = true
+        mutable.value = mutable.value.copy(
+            localCoverPath = null,
+            coverCleared = true,
+            error = null,
+        )
+    }
+
+    fun save(resolver: ContentResolver = Shaft.getContext().contentResolver) {
         if (mutable.value.saving || mutable.value.loading) return
         if (listId > 0 && saved.get<Boolean>("draft_loaded") != true) { load(); return }
         val title = name.trim()
         if (title.isEmpty() || title.codePointCount(0, title.length) > 60) {
-            mutable.value = ArtlistEditorState(error = Shaft.getContext().getString(R.string.artlist_name_required)); return
+            mutable.value = mutable.value.copy(error = Shaft.getContext().getString(R.string.artlist_name_required))
+            return
         }
         val body = description.trim()
         if (body.codePointCount(0, body.length) > 1000) {
-            mutable.value = ArtlistEditorState(error = Shaft.getContext().getString(R.string.artlist_description_limit)); return
+            mutable.value = mutable.value.copy(error = Shaft.getContext().getString(R.string.artlist_description_limit))
+            return
         }
         val owner = SessionManager.loggedInAccount.value?.user?.name.orEmpty()
         val requestId = saved.get<String>("request_id") ?: UUID.randomUUID().toString().also { saved["request_id"] = it }
-        mutable.value = ArtlistEditorState(saving = true)
+        val pendingLocal = savedLocalCoverPath
+        val alreadyUploadedId = savedUploadedCoverMediaId
+        val needsUpload = pendingLocal != null && alreadyUploadedId == null
+        mutable.value = mutable.value.copy(
+            saving = true,
+            uploadProgress = if (needsUpload) 0 else null,
+            error = null,
+        )
         viewModelScope.launch {
             try {
+                ArtlistRepository.checkAccount(uid)
+                var uploadedMediaId = alreadyUploadedId
+                if (pendingLocal != null && uploadedMediaId == null) {
+                    val file = File(pendingLocal)
+                    if (!file.isFile || file.length() <= 0L) {
+                        savedLocalCoverPath = null
+                        mutable.value = mutable.value.copy(localCoverPath = null)
+                        throw MediaUploadException(MediaUploadException.Reason.READ)
+                    }
+                    val uploader = coverUploaderOverride ?: defaultCoverUploader
+                    val media = uploader(
+                        resolver,
+                        Uri.fromFile(file),
+                        savedCoverResume(),
+                        { resume ->
+                            withContext(Dispatchers.Main.immediate) {
+                                saved["draft_cover_resume_json"] = gson.toJson(resume)
+                            }
+                        },
+                        { percent ->
+                            mutable.value = mutable.value.copy(uploadProgress = percent)
+                        },
+                        uid,
+                    )
+                    ArtlistRepository.checkAccount(uid)
+                    uploadedMediaId = media.id
+                    savedUploadedCoverMediaId = media.id
+                    saved.remove<String>("draft_cover_resume_json")
+                    mutable.value = mutable.value.copy(uploadProgress = 100)
+                }
+
+                val clearCover = savedCoverCleared && uploadedMediaId == null && !savedServerCoverMediaId.isNullOrBlank()
                 val existingId = if (listId > 0) listId else saved.get<Long>("created_list_id") ?: 0L
-                var item = if (existingId > 0) ArtlistRepository.edit(uid, existingId, ArtlistEdit(title, body))
-                    else ArtlistRepository.create(uid, ArtlistCreate(title, body, owner, requestId))
+                var item = if (existingId > 0) {
+                    ArtlistRepository.edit(
+                        uid,
+                        existingId,
+                        ArtlistEdit(
+                            name = title,
+                            description = body,
+                            coverMediaId = uploadedMediaId,
+                            clearCoverImage = if (clearCover) true else null,
+                        ),
+                    )
+                } else {
+                    ArtlistRepository.create(
+                        uid,
+                        ArtlistCreate(title, body, owner, requestId, coverMediaId = uploadedMediaId),
+                    )
+                }
                 if (listId == 0L) {
                     saved["created_list_id"] = item.id
                     // A lost create response can be replayed after the user has amended the draft.
-                    if (item.name != title || item.description != body)
-                        item = ArtlistRepository.edit(uid, item.id, ArtlistEdit(title, body))
+                    if (item.name != title ||
+                        item.description != body ||
+                        (uploadedMediaId != null && item.coverMediaId != uploadedMediaId)
+                    ) {
+                        item = ArtlistRepository.edit(
+                            uid,
+                            item.id,
+                            ArtlistEdit(
+                                name = title,
+                                description = body,
+                                coverMediaId = uploadedMediaId,
+                            ),
+                        )
+                    }
                 }
                 if (work != null) item = ArtlistRepository.add(uid, item.id, work)
-                mutable.value = ArtlistEditorState(completed = item)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { mutable.value = ArtlistEditorState(error = e.message) }
+                ArtlistCoverCropIO.deleteTempCover(pendingLocal)
+                savedLocalCoverPath = null
+                savedUploadedCoverMediaId = null
+                saved.remove<String>("draft_cover_resume_json")
+                mutable.value = mutable.value.copy(
+                    saving = false,
+                    uploadProgress = null,
+                    localCoverPath = null,
+                    serverCoverMediaId = item.coverMediaId,
+                    serverCoverImage = item.coverImage,
+                    fallbackCover = item.cover,
+                    coverCleared = false,
+                    error = null,
+                    completed = item,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutable.value = mutable.value.copy(
+                    saving = false,
+                    uploadProgress = null,
+                    error = mapSaveError(e),
+                )
+            }
         }
     }
+
     fun consumeResult() { mutable.value = mutable.value.copy(completed = null) }
+
+    override fun onCleared() {
+        if (mutable.value.completed == null) {
+            ArtlistCoverCropIO.deleteTempCover(savedLocalCoverPath)
+        }
+        super.onCleared()
+    }
+
+    private fun mapSaveError(e: Exception): String {
+        val ctx = Shaft.getContext()
+        if (uid != SessionManager.loggedInUid) return ctx.getString(R.string.artlist_account_changed)
+        return when (e) {
+            is MediaUploadException -> when (e.reason) {
+                MediaUploadException.Reason.SIZE -> ctx.getString(R.string.artlist_cover_too_large)
+                MediaUploadException.Reason.TYPE,
+                MediaUploadException.Reason.BOUNDS,
+                MediaUploadException.Reason.DIMENSIONS,
+                MediaUploadException.Reason.READ,
+                -> ctx.getString(R.string.artlist_cover_invalid)
+                else -> ctx.getString(R.string.artlist_cover_upload_failed)
+            }
+            is HttpException -> when (e.code()) {
+                401 -> ctx.getString(R.string.artlist_login_required)
+                429 -> ctx.getString(R.string.artlist_busy_error)
+                413 -> ctx.getString(R.string.artlist_cover_too_large)
+                415, 422 -> ctx.getString(R.string.artlist_cover_invalid)
+                else -> ctx.getString(R.string.artlist_cover_upload_failed)
+            }
+            is IllegalStateException -> ctx.getString(R.string.artlist_account_changed)
+            else -> e.message ?: ctx.getString(R.string.artlist_network_error)
+        }
+    }
+
+    companion object {
+        @VisibleForTesting
+        internal var coverUploaderOverride: ArtlistCoverUploader? = null
+
+        private val defaultCoverUploader: ArtlistCoverUploader = { resolver, uri, resume, onResume, onProgress, ownerUid ->
+            MediaUploader.upload(
+                resolver = resolver,
+                uri = uri,
+                resume = resume,
+                onResume = onResume,
+                onProgress = onProgress,
+                ownerUid = ownerUid,
+                scene = "artlist_cover",
+            )
+        }
+    }
 }

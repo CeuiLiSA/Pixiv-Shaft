@@ -129,4 +129,20 @@
     <string name="artlist_detail_info_updated">Son güncelleme</string>
     <string name="artlist_detail_info_visibility">Görünürlük</string>
     <string name="artlist_detail_info_visibility_public">Herkese açık · Kaydedildiğinde güncellenir</string>
+    <string name="artlist_cover">Liste kapağı</string>
+    <string name="artlist_cover_custom_hint">Özel 1:1 kapak ayarlandı ve öncelikli olarak gösterilir.</string>
+    <string name="artlist_cover_default_hint">Özel kapak ayarlanmadı. Varsayılan olarak listedeki bir eser kullanılır.</string>
+    <string name="artlist_cover_choose">Kapak seç</string>
+    <string name="artlist_cover_change">Kapağı değiştir</string>
+    <string name="artlist_cover_restore_default">Varsayılan kapağa dön</string>
+    <string name="artlist_cover_crop_title">Kapağı kırp (1:1)</string>
+    <string name="artlist_cover_crop_hint">1:1 kapak alanını ayarlamak için sürükleyin ve yakınlaştırın</string>
+    <string name="artlist_cover_crop_reset">Sıfırla</string>
+    <string name="artlist_cover_crop_confirm">Bu kapağı kullan</string>
+    <string name="artlist_cover_crop_processing">Kırpılıyor…</string>
+    <string name="artlist_cover_crop_failed">Seçilen görsel okunamadı veya kırpılamadı. Başka bir görsel deneyin.</string>
+    <string name="artlist_cover_uploading">Kapak yükleniyor %1$d%%</string>
+    <string name="artlist_cover_upload_failed">Kapak yüklenemedi. Lütfen tekrar deneyin.</string>
+    <string name="artlist_cover_invalid">Seçilen kapak görseli kullanılamıyor. Lütfen yeniden seçin.</string>
+    <string name="artlist_cover_too_large">Kapak görseli çok büyük. Daha küçük bir görsel seçin.</string>
 </resources>

@@ -749,10 +749,11 @@ internal class ArtlistDetailHeaderView(
         }
         coverDeck.setOnClickListener { callbacks.onCoverClick() }
 
-        val coverUrl = artlistCoverUrl(list.cover) ?: insights.mosaicCovers.firstOrNull()
-        if (boundCoverUrl != coverUrl) {
-            boundCoverUrl = coverUrl
-            bindHeroCover(coverUrl)
+        val coverModel = artlistCoverModel(list) ?: insights.mosaicCovers.firstOrNull()?.let(GlideUtil::getUrl)
+        val coverKey = artlistCoverKey(coverModel)
+        if (boundCoverUrl != coverKey) {
+            boundCoverUrl = coverKey
+            bindHeroCover(coverModel)
         }
 
         // 2. Identity text, handle pill, timestamps & metrics
@@ -812,8 +813,8 @@ internal class ArtlistDetailHeaderView(
         }
     }
 
-    private fun bindHeroCover(coverUrl: String?) {
-        if (coverUrl.isNullOrBlank()) {
+    private fun bindHeroCover(coverModel: Any?) {
+        if (coverModel == null) {
             glide.clear(coverImage)
             glide.clear(heroBackdrop)
             coverImage.setImageDrawable(null)
@@ -824,9 +825,8 @@ internal class ArtlistDetailHeaderView(
             return
         }
         coverPlaceholderIcon.isVisible = false
-        val glideUrl = GlideUtil.getUrl(coverUrl)
         glide.asBitmap()
-            .load(glideUrl)
+            .load(coverModel)
             .centerCrop()
             .placeholder(ColorDrawable(0x22000000))
             .listener(object : RequestListener<Bitmap> {
@@ -851,7 +851,7 @@ internal class ArtlistDetailHeaderView(
             })
             .into(coverImage)
 
-        glide.load(glideUrl)
+        glide.load(coverModel)
             .transform(CpuBlurTransformation(HERO_BLUR_RADIUS, HERO_BLUR_SAMPLING))
             .into(heroBackdrop)
     }
