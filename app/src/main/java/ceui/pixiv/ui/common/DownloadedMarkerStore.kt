@@ -181,37 +181,42 @@ class DownloadedMarkerStore internal constructor(
     }
 
     /**
-     * 返回自 [sinceRevision] 之后发生过下载状态变更的作品 id 集合；
+     * 返回从 [sinceRevision] 之后到 [throughRevision]（含）发生过变更的作品 ID；
      * 若历史已被淘汰或跨度过大则返回 `null`（调用方按全量可能受影响处理）。
      */
-    fun changedIdsSince(sinceRevision: Long): Set<Long>? =
-        changedEntriesSince(sinceRevision)?.keys
+    fun changedIdsBetween(sinceRevision: Long, throughRevision: Long): Set<Long>? =
+        entryChangesBetween(sinceRevision, throughRevision)?.flatMapTo(HashSet()) { it.keys }
 
     /**
-     * 返回自 [sinceRevision] 之后发生过变更的作品的 `(变更前状态, 变更后状态)`；
+     * 返回指定版本区间内发生过变更的作品的 `(变更前状态, 变更后状态)`；
      * 跨多个版本合并时保留最早的 `before` 与最新的 `after`。
      */
-    internal fun changedEntriesSince(
+    internal fun changedEntriesBetween(
         sinceRevision: Long,
+        throughRevision: Long,
     ): Map<Long, Pair<IllustDownloadEntry?, IllustDownloadEntry?>>? {
-        val current = _revision.value
-        if (sinceRevision >= current) return emptyMap()
-        synchronized(changeHistoryLock) {
+        val changes = entryChangesBetween(sinceRevision, throughRevision) ?: return null
+        val merged = HashMap<Long, Pair<IllustDownloadEntry?, IllustDownloadEntry?>>()
+        for (diffs in changes) {
+            for ((id, pair) in diffs) {
+                val existing = merged[id]
+                merged[id] = if (existing == null) pair else existing.first to pair.second
+            }
+        }
+        return merged
+    }
+
+    private fun entryChangesBetween(
+        sinceRevision: Long,
+        throughRevision: Long,
+    ): List<Map<Long, Pair<IllustDownloadEntry?, IllustDownloadEntry?>>>? {
+        if (sinceRevision >= throughRevision) return emptyList()
+        return synchronized(changeHistoryLock) {
             val oldest = changeHistory.firstOrNull()?.first ?: return null
             if (sinceRevision + 1L < oldest) return null
-            val merged = HashMap<Long, Pair<IllustDownloadEntry?, IllustDownloadEntry?>>()
-            for ((rev, diffs) in changeHistory) {
-                if (rev <= sinceRevision) continue
-                for ((id, pair) in diffs) {
-                    val existing = merged[id]
-                    merged[id] = if (existing == null) {
-                        pair
-                    } else {
-                        existing.first to pair.second
-                    }
-                }
+            changeHistory.mapNotNull { (rev, diffs) ->
+                diffs.takeIf { rev > sinceRevision && rev <= throughRevision }
             }
-            return merged
         }
     }
 

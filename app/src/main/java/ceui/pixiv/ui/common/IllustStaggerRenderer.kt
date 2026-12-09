@@ -260,16 +260,16 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                 }
                 if (hasFollowMarkerPayload || hasDownloadMarkerPayload) {
                     val bean = cell.item.illust
-                    val spoilered = IllustMuteStore.isMuted(bean.id) ||
-                        IllustNovelFilter.shouldBlurAi(bean)
                     val followedMarked = isFollowedAuthorMarked(cell.item)
                     val downloadState = downloadBadgeStateOf(cell.item)
-                    boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
                     val aiWork = IllustNovelFilter.isAiWork(bean)
                     cell.binding.badgeRow.setBadges(
                         buildBadges(bean, cell.binding.root.resources, aiWork, followedMarked, downloadState),
                     )
                     if (hasFollowMarkerPayload) {
+                        boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
+                        val spoilered = IllustMuteStore.isMuted(bean.id) ||
+                            IllustNovelFilter.shouldBlurAi(bean, Shaft.sSettings.isDeleteAIIllust, aiWork)
                         applyFollowedCardBorder(cell.binding, show = followedMarked && !spoilered)
                     }
                 }

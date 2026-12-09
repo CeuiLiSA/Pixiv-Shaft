@@ -222,13 +222,13 @@ class BookmarkMirrorQueryTest {
         assertEquals(1, partialFilter.activeConditionCount)
         val partial = BookmarkMirrorQuery.rows(partialFilter, 30, 0)
         assertTrue(partial.sql, partial.sql.contains("pageCount > 1"))
-        assertTrue(partial.sql, partial.sql.contains("BETWEEN 1 AND"))
+        assertTrue(partial.sql, partial.sql.contains("COUNT(DISTINCT d.page)"))
         assertEquals(partial.sql.count { it == '?' }, partial.captureArgs().size)
 
         val notDownloadedFilter = BookmarkFilter(shelfKey = shelf, download = DownloadFilter.NOT_DOWNLOADED)
         assertEquals(1, notDownloadedFilter.activeConditionCount)
         val notDownloaded = BookmarkMirrorQuery.rows(notDownloadedFilter, 30, 0)
-        assertTrue(notDownloaded.sql, notDownloaded.sql.contains("NOT EXISTS"))
+        assertTrue(notDownloaded.sql, notDownloaded.sql.contains("NOT ("))
         assertTrue(notDownloaded.sql, notDownloaded.sql.contains("MAX(1, bookmark_mirror_table.pageCount)"))
         assertEquals(notDownloaded.sql.count { it == '?' }, notDownloaded.captureArgs().size)
 

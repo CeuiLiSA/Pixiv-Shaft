@@ -76,7 +76,7 @@ class DownloadedMarkerStoreTest {
 
             assertEquals(1, legacyQueryCount)
             assertTrue(store.revision.value > revBefore)
-            assertEquals(setOf(1L, 2L, 4L, 5L), store.changedIdsSince(revBefore))
+            assertEquals(setOf(1L, 2L, 4L, 5L), store.changedIdsBetween(revBefore, store.revision.value))
             assertEquals(DownloadBadgeState.FULL, store.stateOf(illust(2L, pageCount = 3)))
             assertEquals(DownloadBadgeState.NONE, store.stateOf(illust(1L, pageCount = 1)))
 
@@ -87,7 +87,8 @@ class DownloadedMarkerStoreTest {
             val revAfterOnePage = store.revision.value
             pages = pages + pageRow(id = 20L, page = 1)
             invalidateCallback?.invoke()
-            val diffs = store.changedEntriesSince(revAfterOnePage)!!
+            val revAfterTwoPages = store.revision.value
+            val diffs = store.changedEntriesBetween(revAfterOnePage, revAfterTwoPages)!!
             val (before20, after20) = diffs[20L]!!
             assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(before20, pageCount = 4))
             assertEquals(DownloadBadgeState.PARTIAL, store.stateOf(after20, pageCount = 4))
@@ -96,6 +97,10 @@ class DownloadedMarkerStoreTest {
                 store.stateOf(after20, 4).matchesFilter(ceui.pixiv.db.mirror.DownloadFilter.PARTIAL),
             )
             assertTrue(revAfterOnePage > revBeforePartial)
+
+            // 保存的版本区间不能混入随后发布的新状态。
+            val onePageDiff = store.changedEntriesBetween(revBeforePartial, revAfterOnePage)!!.getValue(20L)
+            assertEquals(1, onePageDiff.second!!.countInRange(4))
 
             // 模拟退到后台（无订阅者）后发生下载变更，通过 observeRevision 重订阅应自动补刷
             collector.cancel()
@@ -106,7 +111,7 @@ class DownloadedMarkerStoreTest {
 
             val collector2 = scope.launch { store.observeRevision().collect {} }
             assertTrue(store.revision.value > revWhileIdle)
-            assertEquals(setOf(10L), store.changedIdsSince(revWhileIdle))
+            assertEquals(setOf(10L), store.changedIdsBetween(revWhileIdle, store.revision.value))
             collector2.cancel()
         } finally {
             scope.cancel()

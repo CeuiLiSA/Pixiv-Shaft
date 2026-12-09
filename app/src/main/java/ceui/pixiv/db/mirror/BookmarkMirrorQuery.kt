@@ -388,66 +388,31 @@ object BookmarkMirrorQuery {
         clauses: MutableList<String>,
         args: MutableList<Any?>,
     ) {
-        when (download) {
-            DownloadFilter.ANY -> Unit
-            DownloadFilter.DOWNLOADED -> {
-                // 单页/动图需存在 page = 0 或 page < 0 的非小说记录（排除仅有越界页码的异常导入）；
-                // 多 P 作品必须 0..pageCount-1 全部齐全，仅有 page < 0 旧记录不视作全 P 已下完。
-                clauses += """
-                    (
-                      CASE
-                        WHEN pageCount <= 1 THEN EXISTS (
-                          SELECT 1 FROM illust_download_table d
-                          WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0
-                            AND (d.page = 0 OR d.page < 0)
-                        )
-                        ELSE (
-                          SELECT COUNT(DISTINCT CASE WHEN d.page >= 0 AND d.page < $ROWS.pageCount THEN d.page END)
-                          FROM illust_download_table d
-                          WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0
-                        ) >= $ROWS.pageCount
-                      END
-                    )
-                """.trimIndent()
-                repeat(2) { args += Params.NOVEL_KEY }
-            }
-            DownloadFilter.PARTIAL -> {
-                // 仅多 P 作品存在「部分下载」：有效页数在 1..pageCount-1，或仅有 page < 0 存量行。
-                clauses += """
-                    (
-                      pageCount > 1 AND (
-                        (
-                          (SELECT COUNT(DISTINCT CASE WHEN d.page >= 0 AND d.page < $ROWS.pageCount THEN d.page END)
-                           FROM illust_download_table d
-                           WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0)
-                          BETWEEN 1 AND ($ROWS.pageCount - 1)
-                        )
-                        OR (
-                          (SELECT COUNT(DISTINCT CASE WHEN d.page >= 0 AND d.page < $ROWS.pageCount THEN d.page END)
-                           FROM illust_download_table d
-                           WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0) = 0
-                          AND EXISTS (
-                            SELECT 1 FROM illust_download_table d
-                            WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0 AND d.page < 0
-                          )
-                        )
-                      )
-                    )
-                """.trimIndent()
-                repeat(3) { args += Params.NOVEL_KEY }
-            }
-            DownloadFilter.NOT_DOWNLOADED -> {
-                // 与角标中枢同口径：不存在有效范围内的下载记录（仅有越界页码也视为未下载）。
-                clauses += """
-                    NOT EXISTS (
-                      SELECT 1 FROM illust_download_table d
-                      WHERE d.illustId = $ROWS.targetId AND instr(d.fileName, ?) = 0
-                        AND (d.page < 0 OR (d.page >= 0 AND d.page < MAX(1, $ROWS.pageCount)))
-                    )
-                """.trimIndent()
-                args += Params.NOVEL_KEY
-            }
+        // 带页码的记录来自图片和动图写入路径。只有负页码需要按文件名排除同 ID 小说。
+        val hasAnyPage = """
+            (
+              EXISTS (
+                SELECT 1 FROM illust_download_table d
+                WHERE d.illustId = $ROWS.targetId AND d.page >= 0 AND d.page < MAX(1, $ROWS.pageCount)
+              ) OR EXISTS (
+                SELECT 1 FROM illust_download_table d
+                WHERE d.illustId = $ROWS.targetId AND d.page < 0 AND instr(d.fileName, ?) = 0
+              )
+            )
+        """.trimIndent()
+        val hasAllPages = """
+            (
+              (SELECT COUNT(DISTINCT d.page) FROM illust_download_table d
+               WHERE d.illustId = $ROWS.targetId AND d.page >= 0 AND d.page < $ROWS.pageCount) = $ROWS.pageCount
+            )
+        """.trimIndent()
+        clauses += when (download) {
+            DownloadFilter.ANY -> return
+            DownloadFilter.DOWNLOADED -> "(CASE WHEN pageCount <= 1 THEN $hasAnyPage ELSE $hasAllPages END)"
+            DownloadFilter.PARTIAL -> "(pageCount > 1 AND $hasAnyPage AND NOT $hasAllPages)"
+            DownloadFilter.NOT_DOWNLOADED -> "NOT $hasAnyPage"
         }
+        args += Params.NOVEL_KEY
     }
 
     /**

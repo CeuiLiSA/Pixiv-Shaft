@@ -474,6 +474,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
                     DownloadFilter.NOT_DOWNLOADED to getString(R.string.bookmark_download_filter_not_downloaded),
                 ),
                 selected = { it.download },
+                scroll = true,
             ) { filter, value -> filter.copy(download = value) }
         }
     }

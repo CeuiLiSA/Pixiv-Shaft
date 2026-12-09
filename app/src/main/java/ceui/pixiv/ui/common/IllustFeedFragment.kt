@@ -527,27 +527,30 @@ abstract class IllustFeedFragment(
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 store.observeRevision().collect { revision ->
                     if (revision == lastDownloadMarkerRevision) return@collect
+                    val changedIds = store.changedIdsBetween(lastDownloadMarkerRevision, revision)
                     lastDownloadMarkerRevision = revision
-                    rebindAllIllustCards(PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED)
+                    if (changedIds?.isEmpty() != true) {
+                        rebindAllIllustCards(PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED, changedIds)
+                    }
                 }
             }
         }
     }
 
     /**
-     * 给 currentList 里**每一段连续的 [IllustFeedItem]** 发 [payload]（插画卡认得的局部重绑标记）。
+     * 给 currentList 里**每一段连续的 [IllustFeedItem]** 发 [payload]，可按作品 ID 缩小范围。
      *
      * 逐段发而不是 `notifyItemRangeChanged(0, itemCount)`：混排页里通知到的非插画条目会因为
      * 「不认识这个 payload」被框架退回**全量重绑**。纯瀑布流页看不出差别，[ArtworkV3Fragment]
      * 这种就要命了——它也是 IllustFeedFragment，条目里混着大图页（重绑即重新发大图 Glide 请求）、
      * ugoira 播放器和评论，全被一条与它们无关的屏蔽通知砸一遍。纯插画列表仍然只发一次区间通知。
      */
-    private fun rebindAllIllustCards(payload: Any? = null) {
+    private fun rebindAllIllustCards(payload: Any? = null, changedIds: Set<Long>? = null) {
         val adapter = feedAdapter ?: return
         val items = adapter.currentList
         var start = -1
         items.forEachIndexed { index, item ->
-            if (item is IllustFeedItem) {
+            if (item is IllustFeedItem && (changedIds == null || item.illust.id in changedIds)) {
                 if (start < 0) start = index
             } else if (start >= 0) {
                 notifyIllustRange(adapter, start, index - start, payload)

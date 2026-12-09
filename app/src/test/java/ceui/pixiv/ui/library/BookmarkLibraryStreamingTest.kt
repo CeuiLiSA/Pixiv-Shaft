@@ -22,7 +22,9 @@ import androidx.room.Room
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadEntity
 import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
+import ceui.lisa.utils.Params
 import ceui.lisa.utils.Settings
 import ceui.loxia.Novel
 import ceui.loxia.Tag
@@ -35,6 +37,7 @@ import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.FeedPagingPolicy
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.LoadState
+import ceui.pixiv.ui.common.DownloadedMarkerStore
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.services.ServicesProvider
 import ceui.pixiv.utils.NetworkStateManager
@@ -491,6 +494,97 @@ class BookmarkLibraryStreamingTest {
         library.setMirrorState(null)
         assertEquals(BookmarkFilter(privateShelf.key), library.filter.value)
         assertNull(library.growingTailCursor())
+    }
+
+    @Test
+    fun `download filters use the same page rules as badges in Room`() = runTest(dispatcher) {
+        val shelf = shelf()
+        val mirrorDao = db.bookmarkMirrorDao()
+        val dao = db.downloadDao()
+        val counts = mapOf(1L to 1, 2L to 3, 3L to 3, 4L to 3, 5L to 1, 6L to 1, 7L to 3)
+        mirrorDao.insertRows(
+            counts.map { (id, count) ->
+                BookmarkMirrorMapper.fromIllust(
+                    shelf,
+                    Illust(id = id, page_count = count, visible = true),
+                    -id,
+                    1,
+                    0L,
+                ).row
+            },
+        )
+        fun download(id: Long, pageIndex: Int, name: String = "${id}_p$pageIndex.png") {
+            dao.insert(
+                DownloadEntity().apply {
+                    illustId = id
+                    page = pageIndex
+                    fileName = name
+                },
+            )
+        }
+        download(1L, 0, "1_p0_${Params.NOVEL_KEY}title.png")
+        download(2L, 0)
+        download(2L, 0, "alternate.png")
+        download(2L, 9)
+        (0..2).forEach { download(3L, it) }
+        download(4L, -2)
+        download(5L, -1, Params.NOVEL_KEY + 5)
+        download(6L, 9)
+        download(7L, -1, Params.NOVEL_KEY + 7)
+        val store = DownloadedMarkerStore(
+            loadIndexedPages = dao::getDownloadedIllustPages,
+            loadLegacyIllustIds = { dao.getLegacyDownloadedIllustIds(it, Params.NOVEL_KEY) },
+            scope = backgroundScope,
+        )
+        store.refreshSnapshotNow()
+        val expected = mapOf(
+            DownloadFilter.DOWNLOADED to setOf(1L, 3L),
+            DownloadFilter.PARTIAL to setOf(2L, 4L),
+            DownloadFilter.NOT_DOWNLOADED to setOf(5L, 6L, 7L),
+        )
+        expected.forEach { (downloadFilter, ids) ->
+            val filter = BookmarkFilter(shelf.key, download = downloadFilter)
+            assertEquals(ids, BookmarkLibraryRepo.targetIds(filter).toSet())
+            assertEquals(ids.size, BookmarkLibraryRepo.count(filter))
+            assertEquals(
+                ids,
+                counts.filter { (id, count) ->
+                    store.stateOf(Illust(id = id, page_count = count)).matchesFilter(downloadFilter)
+                }.keys,
+            )
+        }
+    }
+
+    @Test
+    fun `a recreated library view handles the pending download revision`() = runTest(dispatcher) {
+        val shelf = shelf()
+        insert(shelf, 1..1)
+        val library = model(shelf)
+        library.setMirrorState(state(shelf, complete = true))
+        library.updateFilter { it.copy(download = DownloadFilter.DOWNLOADED) }
+        val dao = db.downloadDao()
+        val store = DownloadedMarkerStore(
+            loadIndexedPages = dao::getDownloadedIllustPages,
+            loadLegacyIllustIds = { dao.getLegacyDownloadedIllustIds(it, Params.NOVEL_KEY) },
+            scope = backgroundScope,
+        )
+        library.trackDownloadRevision(store.revision.value)
+        assertEquals(0, library.resultCount.first { it != null })
+
+        dao.insert(
+            DownloadEntity().apply {
+                illustId = 1L
+                page = 0
+                fileName = "1_p0.png"
+            },
+        )
+        store.refreshSnapshotNow()
+        // 新建的 UI 记录当前版本时，仍需处理保留列表错过的变化。
+        val revision = store.revision.value
+        library.trackDownloadRevision(revision)
+        assertTrue(library.onDownloadRevision(store, revision))
+        assertEquals(1, library.resultCount.first { it == 1 })
+        assertFalse(library.onDownloadRevision(store, revision))
     }
 
     @Test
