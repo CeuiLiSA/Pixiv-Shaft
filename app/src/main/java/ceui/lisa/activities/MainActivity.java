@@ -80,6 +80,8 @@ import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.translate.LocalMangaViewer;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
+import ceui.pixiv.witstudio.haptic.ThresholdHapticState;
+import ceui.pixiv.witstudio.haptic.WitHaptics;
 import android.content.res.ColorStateList;
 import androidx.core.graphics.ColorUtils;
 import ceui.pixiv.witstudio.theme.V3Palette;
@@ -120,6 +122,12 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Nullable private ColorStateList defaultNavIconTint = null;
     @Nullable private ColorStateList defaultNavTextColor = null;
     @Nullable private WitLiquidGlassTabBar liquidGlassTabBar = null;
+    private boolean syncingNavFromPager = false;
+    private final ThresholdHapticState drawerThreshold =
+            new ThresholdHapticState(0.50f, 0.36f);
+    private boolean drawerDragging = false;
+    private boolean drawerDragStartTracked = false;
+    private boolean drawerOpeningDrag = true;
 
     /** 宽窗口下侧边导航栏代替底栏（#1087），见 {@link #applyNavigationMode}。 */
     private final MutableLiveData<Boolean> navigationRailShown = new MutableLiveData<>(false);
@@ -344,9 +352,21 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     }
                 });
         baseBind.navigationView.setOnNavigationItemSelectedListener(
-                item -> selectTabByMenuId(item.getItemId()));
+                item -> {
+                    if (!syncingNavFromPager
+                            && (liquidGlassTabBar == null || !liquidGlassTabBar.isEnabled())) {
+                        WitHaptics.selection(baseBind.navigationView);
+                    }
+                    return selectTabByMenuId(item.getItemId());
+                });
         baseBind.navigationView.setOnNavigationItemReselectedListener(
-                item -> refreshTabByMenuId(item.getItemId()));
+                item -> {
+                    if (!syncingNavFromPager
+                            && (liquidGlassTabBar == null || !liquidGlassTabBar.isEnabled())) {
+                        WitHaptics.tick(baseBind.navigationView);
+                    }
+                    refreshTabByMenuId(item.getItemId());
+                });
         baseBind.navigationRail.setOnMenuClickListener(
                 v -> getDrawer().openDrawer(GravityCompat.START, true));
         baseBind.navigationRail.setDestinationListener(
@@ -371,7 +391,12 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     @Override
                     public void onPageSelected(int position) {
                         if (tabMenuIds != null && position < tabMenuIds.length) {
-                            baseBind.navigationView.setSelectedItemId(tabMenuIds[position]);
+                            syncingNavFromPager = true;
+                            try {
+                                baseBind.navigationView.setSelectedItemId(tabMenuIds[position]);
+                            } finally {
+                                syncingNavFromPager = false;
+                            }
                             baseBind.navigationRail.setSelectedItemId(tabMenuIds[position]);
                             if (liquidGlassTabBar != null) {
                                 liquidGlassTabBar.syncSelection(true);
@@ -460,6 +485,23 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         baseBind.drawerLayout.addDrawerListener(
                 new DrawerLayout.SimpleDrawerListener() {
                     @Override
+                    public void onDrawerSlide(@NonNull View drawerView, float slideOffset) {
+                        if (!drawerDragging) return;
+                        if (!drawerDragStartTracked) {
+                            drawerDragStartTracked = true;
+                            drawerOpeningDrag = slideOffset < 0.5f;
+                        }
+                        float progress = drawerOpeningDrag ? slideOffset : (1f - slideOffset);
+                        ThresholdHapticState.Transition transition =
+                                drawerThreshold.update(progress);
+                        if (transition == ThresholdHapticState.Transition.ACTIVATED) {
+                            WitHaptics.thresholdActivate(drawerView);
+                        } else if (transition == ThresholdHapticState.Transition.DEACTIVATED) {
+                            WitHaptics.thresholdDeactivate(drawerView);
+                        }
+                    }
+
+                    @Override
                     public void onDrawerOpened(@NonNull View drawerView) {
                         refreshMainBackCallback();
                     }
@@ -471,6 +513,15 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
                     @Override
                     public void onDrawerStateChanged(int newState) {
+                        if (newState == DrawerLayout.STATE_DRAGGING) {
+                            drawerDragging = true;
+                            drawerDragStartTracked = false;
+                            drawerThreshold.reset();
+                        } else if (newState == DrawerLayout.STATE_IDLE) {
+                            drawerDragging = false;
+                            drawerDragStartTracked = false;
+                            drawerThreshold.reset();
+                        }
                         // 冷启动后逐帧队列要等首页刷新收尾才建抽屉菜单；用户抢在那之前拉抽屉，
                         // 就地补建，别让他看到空抽屉。队列里那次再建会因输入没变被跳过。
                         if (newState != DrawerLayout.STATE_IDLE && !drawerMenuReady) {

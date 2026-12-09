@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
@@ -24,6 +25,8 @@ import android.widget.OverScroller
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import ceui.lisa.R
+import ceui.pixiv.witstudio.haptic.RateLimitedTickGate
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dpF
@@ -104,6 +107,8 @@ class UgoiraTimelineView(context: Context) : View(context) {
 
     private var currentIndex = 0
     private var userActive = false
+    private val frameTickGate = RateLimitedTickGate(minIntervalMs = 24L)
+    private var zoomLimitEdge = 0
 
     // ── 尺寸 ────────────────────────────────────────────────────────
     private val markLaneH = context.dpF(16f)
@@ -212,13 +217,27 @@ class UgoiraTimelineView(context: Context) : View(context) {
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             scaling = true
+            zoomLimitEdge = 0
             stopMotion()
             return true
         }
 
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             // 围绕播放头缩放：positionMs 不变，只改每毫秒像素数。
-            pxPerMs = (pxPerMs * detector.scaleFactor).coerceIn(minPxPerMs, maxPxPerMs)
+            val raw = pxPerMs * detector.scaleFactor
+            val clamped = raw.coerceIn(minPxPerMs, maxPxPerMs)
+            val edge = when {
+                raw <= minPxPerMs && minPxPerMs < maxPxPerMs -> -1
+                raw >= maxPxPerMs && minPxPerMs < maxPxPerMs -> 1
+                else -> 0
+            }
+            if (edge == 0) {
+                zoomLimitEdge = 0
+            } else if (zoomLimitEdge != edge) {
+                zoomLimitEdge = edge
+                WitHaptics.softBump(this@UgoiraTimelineView, 0.28f)
+            }
+            pxPerMs = clamped
             invalidate()
             return true
         }
@@ -422,6 +441,7 @@ class UgoiraTimelineView(context: Context) : View(context) {
                 removeCallbacks(autoScroll)
                 userActive = false
                 if (r != null && edge != null) {
+                    WitHaptics.selection(this)
                     listener?.onTrimChanged(r.first, r.last, edge, finished = true)
                     snapTo(edge, animate = true, fromUser = true)
                 }
@@ -437,7 +457,14 @@ class UgoiraTimelineView(context: Context) : View(context) {
         val next = if (dragHandle == HANDLE_START) ClipRanges.dragStart(r, b) else ClipRanges.dragEnd(r, b, delays.size)
         if (next == r) return
         trim = next
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val atEnd = (dragHandle == HANDLE_START && next.first == 0) ||
+            (dragHandle == HANDLE_END && next.last == delays.lastIndex)
+        if (atEnd) {
+            frameTickGate.tryAcquire(SystemClock.uptimeMillis(), bypassThrottle = true)
+            WitHaptics.softBump(this, 0.30f)
+        } else if (frameTickGate.tryAcquire(SystemClock.uptimeMillis())) {
+            WitHaptics.tick(this)
+        }
         listener?.onTrimChanged(next.first, next.last, if (dragHandle == HANDLE_START) next.first else next.last, finished = false)
         postInvalidateOnAnimation()
     }
@@ -479,7 +506,15 @@ class UgoiraTimelineView(context: Context) : View(context) {
         val index = indexAt(positionMs)
         if (index != currentIndex) {
             currentIndex = index
-            if (fromUser) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (fromUser) {
+                val atEdge = delays.size > 1 && (index == 0 || index == delays.lastIndex)
+                if (atEdge) {
+                    frameTickGate.tryAcquire(SystemClock.uptimeMillis(), bypassThrottle = true)
+                    WitHaptics.softBump(this, 0.30f)
+                } else if (frameTickGate.tryAcquire(SystemClock.uptimeMillis())) {
+                    WitHaptics.tick(this)
+                }
+            }
         }
         listener?.onPositionChanged(positionMs, currentIndex, fromUser)
         postInvalidateOnAnimation()

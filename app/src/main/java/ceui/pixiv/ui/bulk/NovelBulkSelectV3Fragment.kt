@@ -31,6 +31,7 @@ import ceui.pixiv.ui.novel.reader.ui.ExportFormatCallback
 import ceui.pixiv.ui.novel.reader.ui.ExportSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.utils.SystemBars
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
@@ -105,7 +106,7 @@ class NovelBulkSelectV3Fragment : Fragment(), ExportFormatCallback {
     private val coverGlide: RequestManager by lazy { Glide.with(this) }
 
     private val adapter: NovelBulkSelectAdapter by lazy {
-        NovelBulkSelectAdapter(items, coverGlide) { pos -> toggleAt(pos) }
+        NovelBulkSelectAdapter(items, coverGlide) { pos, itemView -> toggleAt(pos, itemView) }
     }
 
     private lateinit var toolbar: Toolbar
@@ -232,15 +233,18 @@ class NovelBulkSelectV3Fragment : Fragment(), ExportFormatCallback {
         }
     }
 
-    private fun toggleAt(pos: Int) {
+    private fun toggleAt(pos: Int, itemView: View) {
         if (pos < 0 || pos >= items.size) return
-        items[pos] = items[pos].copy(selected = !items[pos].selected)
+        val nextSelected = !items[pos].selected
+        WitHaptics.toggle(itemView, nextSelected)
+        items[pos] = items[pos].copy(selected = nextSelected)
         adapter.notifyItemChanged(pos)
         refreshHeaderAndCta()
     }
 
     private fun selectAllToggle() {
         val target = items.any { !it.selected } // 有未选 → 全选；否则 → 全不选
+        WitHaptics.toggle(toolbar, target)
         viewLifecycleOwner.lifecycleScope.launch {
             val rebuilt = withContext(Dispatchers.IO) { items.map { it.copy(selected = target) } }
             items.clear()
@@ -282,6 +286,7 @@ class NovelBulkSelectV3Fragment : Fragment(), ExportFormatCallback {
     }
 
     private fun startDownload(picked: List<Novel>, format: ExportFormat) {
+        WitHaptics.confirm(btnConfirm)
         PixivActions.downloadNovels(picked, format)
         activity?.finish()
     }
@@ -471,7 +476,7 @@ private data class SelectableNovel(
 private class NovelBulkSelectAdapter(
     private val items: List<SelectableNovel>,
     private val glide: RequestManager,
-    private val onToggle: (position: Int) -> Unit,
+    private val onToggle: (position: Int, itemView: View) -> Unit,
 ) : RecyclerView.Adapter<NovelBulkSelectAdapter.VH>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -507,7 +512,7 @@ private class NovelBulkSelectAdapter(
             h.checkBadge.setImageDrawable(null)
         }
 
-        h.itemView.setOnClickListener { onToggle(h.bindingAdapterPosition) }
+        h.itemView.setOnClickListener { onToggle(h.bindingAdapterPosition, it) }
     }
 
     override fun getItemCount(): Int = items.size

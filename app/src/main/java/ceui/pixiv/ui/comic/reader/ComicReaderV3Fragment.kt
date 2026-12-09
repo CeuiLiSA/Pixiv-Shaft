@@ -54,6 +54,7 @@ import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.witstudio.haptic.WitHaptics
 
 /**
  * 漫画阅读器 V3 Fragment：MVVM-Lite + Hilt DI。
@@ -262,7 +263,9 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             ComicReaderSettingsSheet().show(childFragmentManager, ComicReaderSettingsSheet.TAG)
         }
         binding.comicBottomBar.comicBtnTheme.setOnChromeClickListener {
-            ComicReaderSettings.backgroundDark = !ComicReaderSettings.backgroundDark
+            val nextDark = !ComicReaderSettings.backgroundDark
+            WitHaptics.toggle(binding.comicBottomBar.comicBtnTheme, nextDark)
+            ComicReaderSettings.backgroundDark = nextDark
         }
         binding.comicBottomBar.comicBtnSeriesList.setOnChromeClickListener { showSeriesListSheet() }
     }

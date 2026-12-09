@@ -19,6 +19,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.ImageViewCompat
 import ceui.lisa.R
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -138,16 +139,22 @@ class HomeNavigationRail @JvmOverloads constructor(
     }
 
     fun addDestination(@IdRes id: Int, @StringRes title: Int, @DrawableRes icon: Int) {
-        destinations.addView(newItem(id, title, icon) {
+        val itemView = newItem(id, title, icon) { view ->
             val reselected = id == selectedId
+            if (reselected) WitHaptics.tick(view) else WitHaptics.selection(view)
             setSelectedItemId(id)
             destinationListener?.onDestinationClick(id, reselected)
-        })
+        }
+        destinations.addView(itemView)
     }
 
     fun addShortcut(@IdRes id: Int, @StringRes title: Int, @DrawableRes icon: Int) {
         shortcutDivider.visibility = VISIBLE
-        shortcuts.addView(newItem(id, title, icon) { shortcutListener?.onShortcutClick(id) })
+        val itemView = newItem(id, title, icon) { view ->
+            WitHaptics.tick(view)
+            shortcutListener?.onShortcutClick(id)
+        }
+        shortcuts.addView(itemView)
     }
 
     fun setSelectedItemId(@IdRes id: Int) {
@@ -160,7 +167,7 @@ class HomeNavigationRail @JvmOverloads constructor(
         @IdRes id: Int,
         @StringRes title: Int,
         @DrawableRes icon: Int,
-        onClick: () -> Unit,
+        onClick: (View) -> Unit,
     ): View {
         val ctx = context
         val iconView = ImageView(ctx).apply { setImageResource(icon) }
@@ -180,7 +187,7 @@ class HomeNavigationRail @JvmOverloads constructor(
             addView(labelView, LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = ctx.dp(6) })
-            setOnClickListener { onClick() }
+            setOnClickListener { onClick(it) }
             pressScale()
         }
         items[id] = iconView to labelView

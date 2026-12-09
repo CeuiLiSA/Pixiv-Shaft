@@ -55,6 +55,8 @@ import androidx.core.view.doOnPreDraw
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
 import ceui.pixiv.witstudio.R
+import ceui.pixiv.witstudio.haptic.ThresholdHapticState
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
@@ -294,6 +296,7 @@ public class WitLiquidGlassMenu private constructor(
     private var openSettled = false
     private var highlightedRow: RowBinding? = null
     private var highlightBoundsAnimator: ValueAnimator? = null
+    private val menuStretchBump = ThresholdHapticState(activateThreshold = 1f, deactivateThreshold = 0.45f)
 
     private var progress = 0f
     private var backStartProgress = 1f
@@ -806,7 +809,7 @@ public class WitLiquidGlassMenu private constructor(
             },
         )
 
-        anchor.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        WitHaptics.contextOpen(anchor)
 
         // Start animation in pre-draw so frame 0 renders at the exact anchor circle with zero flash.
         glass.doOnPreDraw {
@@ -942,9 +945,15 @@ public class WitLiquidGlassMenu private constructor(
                     return@setOnCheckedChangeListener
                 }
                 entry.onToggle(checked)
+                val actual = entry.isChecked()
                 syncingToggles = true
-                isChecked = entry.isChecked()
+                isChecked = actual
                 syncingToggles = false
+                if (actual == checked) {
+                    WitHaptics.toggle(this, actual)
+                } else {
+                    WitHaptics.tick(this)
+                }
             }
         }
         toggles += toggle to entry
@@ -1093,7 +1102,7 @@ public class WitLiquidGlassMenu private constructor(
         parentGlass.animate().cancel()
         sourceRow.animate().cancel()
         clearHighlight(animated = true)
-        sourceRow.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        WitHaptics.contextOpen(sourceRow)
 
         val rowLoc = IntArray(2)
         val hostLoc = IntArray(2)
@@ -2088,6 +2097,7 @@ public class WitLiquidGlassMenu private constructor(
         highlightRow: Boolean,
     ) {
         dragFingerDown = true
+        menuStretchBump.reset()
         dragTouchX = glassX
         dragTouchY = glassY
         if (highlightRow) {
@@ -2103,15 +2113,26 @@ public class WitLiquidGlassMenu private constructor(
         dragTouchX = x
         dragTouchY = y
         if (!openSettled || !motionEnabled() || isNoneQuality) return
+        val stretchThreshold = context.dpF(38f).coerceAtLeast(1f)
+        val stretchRatio = hypot(pullX, pullY) / stretchThreshold
+        if (menuStretchBump.update(stretchRatio) == ThresholdHapticState.Transition.ACTIVATED) {
+            menuGlass?.let { WitHaptics.softBump(it, 0.30f) }
+        }
         animateDragSpring(targetX = pullX, targetY = pullY, targetPress = 1f, releasing = false)
         applyDragDeform()
     }
 
     private fun onMenuFingerUp(commitRow: RowBinding?) {
         dragFingerDown = false
+        menuStretchBump.reset()
         if (commitRow != null) {
             when (val entry = commitRow.entry) {
                 is Entry.Action -> {
+                    if (entry.destructive) {
+                        WitHaptics.confirm(commitRow.view)
+                    } else {
+                        WitHaptics.tick(commitRow.view)
+                    }
                     clearHighlight(animated = false)
                     dismiss(animated = true)
                     entry.onClick()
@@ -2277,7 +2298,7 @@ public class WitLiquidGlassMenu private constructor(
             return
         }
         if (playHaptic && previous != null) {
-            scroller.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            WitHaptics.tick(scroller)
         }
         moveHighlightPillTo(found.view, instantPosition = previous == null)
     }

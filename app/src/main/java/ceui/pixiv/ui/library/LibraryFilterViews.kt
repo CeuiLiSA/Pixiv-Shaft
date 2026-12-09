@@ -27,6 +27,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.isNotEmpty
 import ceui.lisa.R
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -188,7 +189,12 @@ internal class LibraryFilterViews(private val context: Context) {
         val container = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val options = labels.mapIndexed { index, text ->
             segment(text, index, labels.size, keepSegmentShape).also { option ->
-                option.setOnClickListener { onSelect(index) }
+                option.setOnClickListener {
+                    if (!option.isSelected) {
+                        WitHaptics.selection(it)
+                    }
+                    onSelect(index)
+                }
                 container.addView(option, LinearLayout.LayoutParams(0, -2, 1f).also {
                     if (index > 0) it.marginStart = context.dp(SEGMENT_GAP)
                 })
@@ -203,7 +209,14 @@ internal class LibraryFilterViews(private val context: Context) {
      */
     fun choiceChips(labels: List<CharSequence>, scroll: Boolean = false, onSelect: (Int) -> Unit): ChoiceGroup {
         val options = labels.mapIndexed { index, text ->
-            chip(text).also { it.setOnClickListener { onSelect(index) } }
+            chip(text).also { option ->
+                option.setOnClickListener {
+                    if (!option.isSelected) {
+                        WitHaptics.selection(it)
+                    }
+                    onSelect(index)
+                }
+            }
         }
         val view: View = if (scroll) {
             val strip = LinearLayout(context).apply {
@@ -270,7 +283,10 @@ internal class LibraryFilterViews(private val context: Context) {
         onClick: (TextView) -> Unit,
     ): TextView =
         chip(withCount(text, count), pillShape).apply {
-            setOnClickListener { onClick(this) }
+            setOnClickListener {
+                WitHaptics.tick(this)
+                onClick(this)
+            }
             layoutParams = FlexboxLayout.LayoutParams(-2, -2).also {
                 it.marginEnd = context.dp(CHIP_GAP)
                 it.flexShrink = 0f
@@ -346,7 +362,10 @@ internal class LibraryFilterViews(private val context: Context) {
             }
             isClickable = true
             isFocusable = true
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                WitHaptics.tick(it)
+                onClick()
+            }
             pressScale()
             layoutParams = FlexboxLayout.LayoutParams(-2, -2).also { it.flexShrink = 0f }
         }
@@ -380,7 +399,11 @@ internal class LibraryFilterViews(private val context: Context) {
             isClickable = true
             isFocusable = true
             background = RippleDrawable(ColorStateList.valueOf(palette.alpha20), null, shape(context.dpF(12f), Color.WHITE))
-            setOnClickListener { onToggle(!switch.isChecked) }
+            setOnClickListener {
+                val target = !switch.isChecked
+                WitHaptics.toggle(this, target)
+                onToggle(target)
+            }
         }
         ViewCompat.setAccessibilityDelegate(row, object : androidx.core.view.AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(

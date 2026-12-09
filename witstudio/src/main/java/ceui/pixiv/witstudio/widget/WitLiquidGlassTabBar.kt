@@ -16,7 +16,6 @@ import android.os.Build
 import android.os.SystemClock
 import android.text.TextPaint
 import android.util.TypedValue
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -29,6 +28,8 @@ import androidx.core.view.get
 import androidx.core.view.isNotEmpty
 import androidx.core.view.size
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import ceui.pixiv.witstudio.haptic.ThresholdHapticState
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassLoupeShader
@@ -565,6 +566,10 @@ public class WitLiquidGlassTabBar private constructor(
     private var pendingReleaseAtMs = 0L
     private var appliedBarShiftX = 0f
     private var appliedBarShiftY = 0f
+    private val wallBumpState = ThresholdHapticState(
+        activateThreshold = WALL_BUMP_ACTIVATE,
+        deactivateThreshold = WALL_BUMP_DEACTIVATE,
+    )
 
     private var frameLoopRunning = false
     private var lastFrameUptimeMs = 0L
@@ -820,6 +825,7 @@ public class WitLiquidGlassTabBar private constructor(
                 downTimeMs = SystemClock.uptimeMillis()
                 didDrag = false
                 crossedOtherTab = false
+                wallBumpState.reset()
 
                 initialSelectedIndex = resolveCheckedMenuIndex().coerceIn(0, tabCenters.lastIndex)
                 lastKnownSelectedIndex = initialSelectedIndex
@@ -905,6 +911,9 @@ public class WitLiquidGlassTabBar private constructor(
                     val pullSign = sign(edge.overShiftPx)
                     physics.targetBarShiftX = pullSign * BAR_PULL_SHIFT_MAX_DP * density * edge.wallSquish
                     physics.targetBarPullStretchX = BAR_PULL_STRETCH_X_MAX * edge.wallSquish
+                    if (wallBumpState.update(edge.wallSquish) == ThresholdHapticState.Transition.ACTIVATED) {
+                        WitHaptics.softBump(glassBar, 0.40f)
+                    }
 
                     val hover = nearestTabIndex(edge.targetCx)
                     if (hover != currentHoverIndex) {
@@ -958,12 +967,26 @@ public class WitLiquidGlassTabBar private constructor(
             else -> nearestTabIndex(upX)
         }
 
+        val activeWasDragged = didDrag
+        wallBumpState.reset()
+
         // Commit tab selection immediately on ACTION_UP with zero navigation delay.
         if (!cancelled && !farVerticalCancel && targetIndex in tabMenuIds.indices) {
             val targetMenuId = tabMenuIds[targetIndex]
             val shouldReselectSameTab =
-                targetIndex == initialSelectedIndex && !didDrag && !crossedOtherTab
-            if (targetIndex != initialSelectedIndex || shouldReselectSameTab) {
+                targetIndex == initialSelectedIndex && !activeWasDragged && !crossedOtherTab
+            if (targetIndex != initialSelectedIndex) {
+                if (!activeWasDragged) {
+                    WitHaptics.selection(glassBar)
+                }
+                committingSelection = true
+                try {
+                    navigationView.selectedItemId = targetMenuId
+                } finally {
+                    committingSelection = false
+                }
+            } else if (shouldReselectSameTab) {
+                WitHaptics.tick(glassBar)
                 committingSelection = true
                 try {
                     navigationView.selectedItemId = targetMenuId
@@ -1639,12 +1662,7 @@ public class WitLiquidGlassTabBar private constructor(
     }
 
     private fun performTabBoundaryHaptic() {
-        val flag = if (Build.VERSION.SDK_INT >= 34) {
-            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
-        } else {
-            HapticFeedbackConstants.CLOCK_TICK
-        }
-        glassBar.performHapticFeedback(flag)
+        WitHaptics.tick(glassBar)
     }
 
     private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
@@ -1652,3 +1670,6 @@ public class WitLiquidGlassTabBar private constructor(
         return t * t * (3f - 2f * t)
     }
 }
+
+private const val WALL_BUMP_ACTIVATE: Float = 0.58f
+private const val WALL_BUMP_DEACTIVATE: Float = 0.22f

@@ -17,7 +17,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.utils.Common
@@ -31,6 +30,7 @@ import ceui.pixiv.plaza.PlazaPost
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.sticker.InlineStickerPicker
 import ceui.pixiv.ui.common.BottomDividerDecoration
+import ceui.pixiv.widgets.HapticSwipeRefreshLayout
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -93,7 +93,7 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
         // Content stage: list, first-screen skeleton and the state card share one slot so the
         // pull-to-refresh gesture works on all of them.
         val stage = FrameLayout(ctx)
-        val refresh = SwipeRefreshLayout(ctx)
+        val refresh = HapticSwipeRefreshLayout(ctx)
         val list =
             RecyclerView(ctx).apply {
                 layoutManager = LinearLayoutManager(ctx)

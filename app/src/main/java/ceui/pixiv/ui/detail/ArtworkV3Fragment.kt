@@ -83,6 +83,7 @@ import ceui.pixiv.ui.upscale.IllustAiHelper
 import ceui.pixiv.utils.isHostStillResumed
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
@@ -977,7 +978,10 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 }
             }
         // 悬浮「收起」胶囊点击 → 折叠(collapse() 触发 onExpandedChanged(false) → 收回页 + 回顶 + 藏胶囊)
-        chromeBind.collapsePill.setOnClickListener { collapsible.collapse() }
+        chromeBind.collapsePill.setOnClickListener {
+            WitHaptics.springLift(it)
+            collapsible.collapse()
+        }
         // 进页即展开态不会走 onExpandedChanged(true)，胶囊得由这里点亮：
         // 长作品更需要一个「收起」出口，否则只能一路滑到底。
         if (collapsible.isExpanded) showCollapsePill(animate = false)
@@ -1787,7 +1791,10 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 一键跳转评论区(#970):默认关,设置「看图与详情」里手动打开;评论区本身被关掉时无处可跳,一并不放出。
         if (currentSettings?.isArtworkV3ShowComments == true && currentSettings?.isArtworkV3ShowCommentJumpFab == true) {
             fabBarController.setCommentJumpVisible(true)
-            chromeBind.fabBar.fabComment.setOnClick { scrollToCommentsSection() }
+            chromeBind.fabBar.fabComment.setOnClick {
+                WitHaptics.selection(it)
+                scrollToCommentsSection()
+            }
             // 长按直达完整评论区(#1009),与下载/收藏 FAB 的长按增强同一套习惯。
             chromeBind.fabBar.fabComment.setOnLongClickListener {
                 val intent = Intent(requireContext(), TemplateActivity::class.java)

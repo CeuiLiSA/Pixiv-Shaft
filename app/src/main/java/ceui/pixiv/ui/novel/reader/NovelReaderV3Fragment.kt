@@ -116,14 +116,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     SeriesNavCallback, ExportFormatCallback, BookmarkSheetCallback, AnnotationSheetCallback,
     ChapterSheetCallback, SearchHitSheetCallback, NoteEditorCallback {
+
+    @Inject lateinit var settingsProvider: SettingsProvider
 
     private val binding by viewBinding(FragmentNovelReaderV3Binding::bind)
     private val viewModel: NovelReaderV3ViewModel by viewModels(
@@ -346,7 +351,11 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         rv.onLockedLongPress = { chrome.show() }
         rv.onImageTap = { image -> openImageElement(image) }
         rv.onJumpTap = { jump -> handleJumpTap(jump.target) }
-        rv.onEdgeHit = { /* edge feedback: vibrate later */ }
+        rv.onEdgeHit = {
+            if (settingsProvider.current()?.isScrollEdgeHapticEnable != false) {
+                WitHaptics.softBump(rv, 0.30f)
+            }
+        }
         rv.onPageChanged = { index ->
             viewModel.onPageChanged(index)
             refreshTtsPageAction()
@@ -363,7 +372,10 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         tb.onLikeClick = { togglePixivBookmark(tb.view) }
         tb.onLikeLongClick = { openTagBookmarkForCurrentNovel() }
         // 丝带图标 = pixiv 原版书签（しおり/marker），不是收藏 —— issue #935。
-        tb.onMarkerClick = { togglePixivMarker() }
+        tb.onMarkerClick = {
+            WitHaptics.confirm(tb.view)
+            togglePixivMarker()
+        }
         tb.onMoreClick = { showTopMoreMenu() }
     }
 
@@ -381,7 +393,9 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             val target = if (currentThemeIsDark()) ReaderTheme.KRAFT.id else ReaderTheme.NIGHT.id
             // 与设置面板走同一条路径：不会生效的选择会自动退出跟随。
             ReaderSettings.onThemePicked(target)
-            bb.setDarkMode(currentThemeIsDark())
+            val dark = currentThemeIsDark()
+            WitHaptics.toggle(bb.view, dark)
+            bb.setDarkMode(dark)
         }
         bb.onSearchClick = {
             chrome.hide()

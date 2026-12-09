@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import ceui.lisa.R
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.DensityUtil
+import ceui.pixiv.witstudio.haptic.WitHaptics
 
 /**
  * 分段选择条：一排文字胶囊，同一时刻只有一项选中（主题色描边 + 主题色文字）。
@@ -110,9 +111,11 @@ class SegmentedToggleLayout @JvmOverloads constructor(
 
     private fun onCellClick(index: Int, view: View) {
         if (index == currentIndex) {
+            WitHaptics.tick(view)
             listener?.onReselect(index, view)
             return
         }
+        WitHaptics.selection(view)
         currentIndex = index
         renderSelection()
         listener?.onSelect(index, view)

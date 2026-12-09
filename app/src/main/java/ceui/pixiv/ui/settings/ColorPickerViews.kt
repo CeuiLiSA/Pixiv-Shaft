@@ -7,10 +7,14 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.ColorInt
+import ceui.pixiv.witstudio.haptic.DiscreteStepHapticTracker
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import kotlin.math.roundToInt
 
 /**
  * 自定义主题色 picker 的两个手绘控件（issue #1014）：[SaturationValueView] 饱和度/明度方块 +
@@ -57,6 +61,7 @@ class SaturationValueView @JvmOverloads constructor(
         color = 0x33000000
     }
     private val rect = RectF()
+    private var restingEdgeMask = 0
 
     var hue: Float = 0f
         set(value) {
@@ -115,18 +120,61 @@ class SaturationValueView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                if (width <= 0 || height <= 0) return true
                 // sheet 里外面套着 NestedScrollView + BottomSheet 的竖向拖动，不拦住的话
                 // 竖着拖（调明度）会被当成拖 sheet，方块直接没法用
                 parent?.requestDisallowInterceptTouchEvent(true)
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    restingEdgeMask = 0
+                    WitHaptics.tick(this)
+                }
                 saturation = (event.x / width).coerceIn(0f, 1f)
                 value = (1f - event.y / height).coerceIn(0f, 1f)
+                if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                    checkEdgeBump()
+                } else {
+                    restingEdgeMask = edgeMaskFor(saturation, value)
+                }
                 invalidate()
                 onSaturationValueChanged?.invoke(saturation, value)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                restingEdgeMask = 0
                 parent?.requestDisallowInterceptTouchEvent(false)
+            }
         }
         return true
+    }
+
+    private fun checkEdgeBump() {
+        val current = edgeMaskFor(saturation, value)
+        // 离开边框至少 5% 后才解除该边的停靠标记，避免手指贴边滑动时抖动连震。
+        if (saturation > EDGE_RELEASE_MARGIN) restingEdgeMask = restingEdgeMask and EDGE_LEFT.inv()
+        if (saturation < 1f - EDGE_RELEASE_MARGIN) restingEdgeMask = restingEdgeMask and EDGE_RIGHT.inv()
+        if (value > EDGE_RELEASE_MARGIN) restingEdgeMask = restingEdgeMask and EDGE_BOTTOM.inv()
+        if (value < 1f - EDGE_RELEASE_MARGIN) restingEdgeMask = restingEdgeMask and EDGE_TOP.inv()
+        val newlyHit = current and restingEdgeMask.inv()
+        if (newlyHit != 0) {
+            restingEdgeMask = restingEdgeMask or newlyHit
+            WitHaptics.softBump(this, 0.22f)
+        }
+    }
+
+    private fun edgeMaskFor(s: Float, v: Float): Int {
+        var mask = 0
+        if (s <= 0f) mask = mask or EDGE_LEFT
+        if (s >= 1f) mask = mask or EDGE_RIGHT
+        if (v >= 1f) mask = mask or EDGE_TOP
+        if (v <= 0f) mask = mask or EDGE_BOTTOM
+        return mask
+    }
+
+    private companion object {
+        const val EDGE_LEFT = 1
+        const val EDGE_RIGHT = 2
+        const val EDGE_TOP = 4
+        const val EDGE_BOTTOM = 8
+        const val EDGE_RELEASE_MARGIN = 0.05f
     }
 }
 
@@ -147,6 +195,7 @@ class HueSliderView @JvmOverloads constructor(
     }
     private val trackRect = RectF()
     private val handleRect = RectF()
+    private val hueSteps = DiscreteStepHapticTracker(minIntervalMs = 28L)
 
     var hue: Float = 0f
         private set
@@ -186,14 +235,28 @@ class HueSliderView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                if (trackRect.width() <= 0f) return true
                 parent?.requestDisallowInterceptTouchEvent(true)
                 val ratio = ((event.x - trackRect.left) / trackRect.width()).coerceIn(0f, 1f)
                 hue = ratio * 360f
+                val stepIndex = (hue / HUE_DETENT_DEG).roundToInt().coerceIn(0, HUE_MAX_STEP)
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    hueSteps.reset(stepIndex)
+                    WitHaptics.tick(this)
+                } else {
+                    when (hueSteps.onStep(stepIndex, 0, HUE_MAX_STEP, SystemClock.uptimeMillis())) {
+                        DiscreteStepHapticTracker.StepSignal.BOUNDARY -> WitHaptics.softBump(this, 0.30f)
+                        DiscreteStepHapticTracker.StepSignal.TICK -> WitHaptics.tick(this)
+                        DiscreteStepHapticTracker.StepSignal.NONE -> Unit
+                    }
+                }
                 invalidate()
                 onHueChanged?.invoke(hue)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                hueSteps.reset()
                 parent?.requestDisallowInterceptTouchEvent(false)
+            }
         }
         return true
     }
@@ -203,6 +266,10 @@ class HueSliderView @JvmOverloads constructor(
 
         /** 彩虹渐变的采样点数；13 段（每 30°）足够平滑，再多肉眼看不出。 */
         const val HUE_STOPS = 13
+
+        /** 每 30° 主色相锚点给一次轻刻度（共 0..12 档，与 13 段色标对齐）。 */
+        const val HUE_DETENT_DEG = 30f
+        const val HUE_MAX_STEP = HUE_STOPS - 1
     }
 }
 

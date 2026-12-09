@@ -41,6 +41,7 @@ import ceui.pixiv.ui.filter.openImageFilter
 import ceui.pixiv.utils.toTagsBeans
 import ceui.pixiv.wallpaper.WallpaperSetter
 import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
@@ -102,6 +103,7 @@ internal class ArtworkV3Actions(
                 return@setOnClick
             }
             val currentDownloadState = viewModel.downloadFabState.value
+            WitHaptics.selection(it)
             if (currentDownloadState is DownloadFab.Paused || currentDownloadState is DownloadFab.Resume) {
                 Timber.tag(DownloadRecordStateSource.LOG_TAG).d("click resume paused download illustId=%d", illustId)
                 viewModel.resumeDownload()

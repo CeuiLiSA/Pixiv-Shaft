@@ -19,6 +19,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.utils.ppppx
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.pressScale
 import com.google.android.material.appbar.AppBarLayout
@@ -132,6 +133,7 @@ object FeedBackToTopFab {
 
         val expandHeader = { appBar?.setExpanded(true, true) }
         fab.setOnClickListener {
+            WitHaptics.springLift(it)
             fragment.scrollToTop()
             expandHeader()
         }

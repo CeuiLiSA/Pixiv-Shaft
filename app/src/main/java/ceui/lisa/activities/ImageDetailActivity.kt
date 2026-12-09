@@ -78,6 +78,7 @@ import ceui.pixiv.ui.works.ToggleToolnarViewModel
 import ceui.pixiv.utils.animateFadeInQuickly
 import ceui.pixiv.utils.animateFadeOutQuickly
 import ceui.pixiv.utils.playToggleHaptic
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.wallpaper.WallpaperSetter
@@ -1075,6 +1076,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
             val illust = likeTargetIllust() ?: return@setOnClick
             val page = baseBind!!.viewPager.currentItem
             if (illust.isGif()) {
+                WitHaptics.selection(it)
                 // ugoira/gif 要 zip→帧→gif 渲染,简单文件拷贝救不了,保留原下载链路(它做 unzipAndPlay)。
                 IllustDownload.downloadIllustCertainPage(illust, page, mContext as BaseActivity<*>)
                 autoLikeAfterDownloadIfNeeded(illust, fabBar)
@@ -1084,6 +1086,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
             // 保存中点一下 = 取消(开始写盘后不认,照常存完);其它(含上次失败的重试态)= 开始保存
             val key = ImagePageSaver.PageKey(illust.id, page)
             if (imagePageSaver.states.value[key] is ImagePageSaver.PageState.Saving) {
+                WitHaptics.tick(it)
                 imagePageSaver.cancel(key)
                 return@setOnClick
             }
@@ -1094,6 +1097,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
                         ?: IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_LARGE))
                         ?.let { ImagePageSaver.Target.Original(it) }
                     ?: return@setOnClick
+            WitHaptics.selection(it)
             imagePageSaver.save(illust, page, target)
         }
 

@@ -7,6 +7,8 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.RelativeLayout
+import ceui.pixiv.witstudio.haptic.ThresholdHapticState
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -103,6 +105,10 @@ class DragDismissLayout @JvmOverloads constructor(
     private var gestureRejected = false
     private var consumeUntilGestureEnd = false
     private var dragDirection = Direction.DOWN
+    private val dismissThreshold = ThresholdHapticState(
+        activateThreshold = 1f,
+        deactivateThreshold = DISMISS_HYSTERESIS_RATIO,
+    )
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -209,6 +215,7 @@ class DragDismissLayout @JvmOverloads constructor(
                     }
                     dragging = true
                     dragDirection = direction
+                    dismissThreshold.reset()
                     // 从拦截点起算位移,避免起手瞬间跳过一个 slop 的距离
                     dragStartX = ev.x
                     dragStartY = ev.y
@@ -243,6 +250,9 @@ class DragDismissLayout @JvmOverloads constructor(
                 val shouldDismiss = directedDistance > 0f &&
                         (directedDistance > height * dismissDistanceFraction ||
                                 directedVelocity > flingThreshold)
+                if (shouldDismiss && !dismissThreshold.isActivated) {
+                    WitHaptics.thresholdActivate(this)
+                }
                 endDrag(shouldDismiss, velocityY)
             }
             MotionEvent.ACTION_CANCEL -> endDrag(shouldDismiss = false, velocityY = 0f)
@@ -252,6 +262,7 @@ class DragDismissLayout @JvmOverloads constructor(
 
     private fun endDrag(shouldDismiss: Boolean, velocityY: Float) {
         dragging = false
+        dismissThreshold.reset()
         velocityTracker?.recycle()
         velocityTracker = null
         callback?.onDismissDragRelease(shouldDismiss, dragDirection, velocityY)
@@ -263,6 +274,13 @@ class DragDismissLayout @JvmOverloads constructor(
         // 拦截后反向拖过原点时只给轻微阻尼，不触发缩小/关闭。
         val ty = if (directedDistance >= 0f) dy else dy * 0.2f
         val fraction = (max(0f, directedDistance) / (height * 0.4f)).coerceIn(0f, 1f)
+        val triggerPx = (height * dismissDistanceFraction).coerceAtLeast(1f)
+        val dismissRatio = max(0f, directedDistance) / triggerPx
+        when (dismissThreshold.update(dismissRatio)) {
+            ThresholdHapticState.Transition.ACTIVATED -> WitHaptics.thresholdActivate(this)
+            ThresholdHapticState.Transition.DEACTIVATED -> WitHaptics.thresholdDeactivate(this)
+            ThresholdHapticState.Transition.NONE -> Unit
+        }
         val scale = 1f - maxDragScaleShrink * fraction
         target.translationX = dx
         target.translationY = ty
@@ -280,5 +298,8 @@ class DragDismissLayout @JvmOverloads constructor(
 
         /** 默认拖满缩小比例:0.3(缩到 0.7 倍)。 */
         const val DEFAULT_MAX_DRAG_SCALE_SHRINK = 0.3f
+
+        /** 退回滞回比例：拖回阈值 82% 以内时给一次轻解扣触感。 */
+        private const val DISMISS_HYSTERESIS_RATIO = 0.82f
     }
 }

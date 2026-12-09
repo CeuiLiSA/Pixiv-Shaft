@@ -6,13 +6,12 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -39,6 +38,8 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.library.LibraryFilterViews
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.v3.setupV3Toolbar
+import ceui.pixiv.witstudio.haptic.DiscreteStepHapticTracker
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -213,9 +214,13 @@ class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         holdOriginal(true)
-                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        WitHaptics.toggle(v, on = true)
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> holdOriginal(false)
+                    MotionEvent.ACTION_UP -> {
+                        holdOriginal(false)
+                        WitHaptics.toggle(v, on = false)
+                    }
+                    MotionEvent.ACTION_CANCEL -> holdOriginal(false)
                 }
                 true
             }
@@ -473,10 +478,7 @@ class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
         when (result) {
             FilterExportResult.Saved -> {
                 flashStage()
-                saveButton.performHapticFeedback(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                    else HapticFeedbackConstants.VIRTUAL_KEY,
-                )
+                WitHaptics.confirm(saveButton)
                 Toaster.show(getString(R.string.image_filter_saved_toast))
                 savedLabelUntil = System.currentTimeMillis() + SAVED_LABEL_MS
                 saveButton.setTextWithIcon(getString(R.string.image_filter_saved), R.drawable.ic_check_24dp)
@@ -594,7 +596,7 @@ class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                if (model.state.value.preset != preset) it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (model.state.value.preset != preset) WitHaptics.selection(it)
                 model.selectPreset(preset)
             }
             pressScale()
@@ -631,6 +633,8 @@ class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
             maxLines = 1
             minWidth = ctx.dp(56)
         }
+        private val sliderSteps = DiscreteStepHapticTracker(minIntervalMs = 32L)
+        private var lastUserIntValue: Int? = null
         private val value: TextView = ctx.label("", 14f, 600, palette.textAccent).apply {
             fontFeatureSettings = "tnum"
             gravity = Gravity.CENTER
@@ -638,7 +642,12 @@ class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
             minHeight = ctx.dp(48)
             background = ctx.ripple(null, shape(999f, Color.WHITE))
             isClickable = true
-            setOnClickListener { onChange(neutral) }
+            setOnClickListener {
+                if (slider.value.toInt() != neutral) {
+                    WitHaptics.selection(it)
+                }
+                onChange(neutral)
+            }
         }
         val slider: Slider = Slider(
             ContextThemeWrapper(ctx, com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar),
@@ -650,10 +659,53 @@ class ImageFilterFragment : Fragment(R.layout.fragment_image_filter) {
             trackInactiveTintList = ColorStateList.valueOf(palette.alpha20)
             thumbTintList = ColorStateList.valueOf(palette.primary)
             haloTintList = ColorStateList.valueOf(palette.alpha20)
+            addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                override fun onStartTrackingTouch(slider: Slider) {
+                    val cur = slider.value.toInt()
+                    lastUserIntValue = cur
+                    val (bucket, _, _) = DiscreteStepHapticTracker.quantize(
+                        cur,
+                        slider.valueFrom.toInt(),
+                        slider.valueTo.toInt(),
+                        maxBuckets = 32,
+                    )
+                    sliderSteps.reset(bucket)
+                }
+
+                override fun onStopTrackingTouch(slider: Slider) {
+                    lastUserIntValue = null
+                    sliderSteps.reset()
+                }
+            })
             addOnChangeListener { s, v, fromUser ->
                 if (!fromUser) return@addOnChangeListener
-                if (this@SliderRow.bipolar && v == 0f) s.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                onChange(v.toInt())
+                val intVal = v.toInt()
+                val prevVal = lastUserIntValue
+                lastUserIntValue = intVal
+                val minInt = s.valueFrom.toInt()
+                val maxInt = s.valueTo.toInt()
+                val (bucket, bMin, bMax) = DiscreteStepHapticTracker.quantize(
+                    intVal,
+                    minInt,
+                    maxInt,
+                    maxBuckets = 32,
+                )
+                val now = SystemClock.uptimeMillis()
+                val crossedZero = this@SliderRow.bipolar && (
+                    (intVal == 0 && prevVal != 0) ||
+                        (prevVal != null && ((prevVal < 0 && intVal > 0) || (prevVal > 0 && intVal < 0)))
+                    )
+                if (crossedZero) {
+                    sliderSteps.onStep(bucket, bMin, bMax, now)
+                    WitHaptics.snapCenter(s)
+                } else {
+                    when (sliderSteps.onStep(bucket, bMin, bMax, now)) {
+                        DiscreteStepHapticTracker.StepSignal.BOUNDARY -> WitHaptics.softBump(s, 0.30f)
+                        DiscreteStepHapticTracker.StepSignal.TICK -> WitHaptics.tick(s)
+                        DiscreteStepHapticTracker.StepSignal.NONE -> Unit
+                    }
+                }
+                onChange(intVal)
             }
         }
         val root = LinearLayout(ctx).apply {

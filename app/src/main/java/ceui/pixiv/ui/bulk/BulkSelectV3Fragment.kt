@@ -31,6 +31,7 @@ import ceui.pixiv.ui.download.DownloadExportLinks
 import ceui.pixiv.ui.download.originalUrlsOf
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.utils.SystemBars
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
@@ -76,13 +77,15 @@ class BulkSelectV3Fragment : Fragment() {
 
     private val items = mutableListOf<SelectableItem>()
     private val adapter: BulkSelectAdapter by lazy {
-        BulkSelectAdapter(items) { pos -> toggleAt(pos) }
+        BulkSelectAdapter(items) { pos, itemView -> toggleAt(pos, itemView) }
     }
 
-    private fun toggleAt(pos: Int) {
+    private fun toggleAt(pos: Int, itemView: View) {
         if (pos < 0 || pos >= items.size) return
         if (!items[pos].selectable) return
-        items[pos] = items[pos].copy(selected = !items[pos].selected)
+        val nextSelected = !items[pos].selected
+        WitHaptics.toggle(itemView, nextSelected)
+        items[pos] = items[pos].copy(selected = nextSelected)
         adapter.notifyItemChanged(pos)
         refreshHeaderAndCta()
     }
@@ -187,6 +190,7 @@ class BulkSelectV3Fragment : Fragment() {
         }
 
         btnConfirm.setOnClickListener {
+            WitHaptics.confirm(it)
             // 大列表（10000+）的 filter/map 也走 IO 防卡帧；快照后立刻禁用按钮防双击。
             btnConfirm.isEnabled = false
             val snapshot = items.toList()
@@ -389,6 +393,7 @@ class BulkSelectV3Fragment : Fragment() {
     private fun selectAllToggle() {
         val anyUnselected = items.any { it.selectable && !it.selected }
         val target = anyUnselected // 有未选 → 全选；否则 → 全不选
+        WitHaptics.toggle(toolbar, target)
         viewLifecycleOwner.lifecycleScope.launch {
             val rebuilt = withContext(Dispatchers.IO) {
                 items.map { if (it.selectable) it.copy(selected = target) else it }
@@ -449,7 +454,7 @@ private data class SelectableItem(
 
 private class BulkSelectAdapter(
     private val items: List<SelectableItem>,
-    private val onToggle: (position: Int) -> Unit,
+    private val onToggle: (position: Int, itemView: View) -> Unit,
 ) : RecyclerView.Adapter<BulkSelectAdapter.VH>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -495,7 +500,7 @@ private class BulkSelectAdapter(
         // 不可选项视觉弱化
         h.itemView.alpha = if (item.selectable) 1f else 0.45f
 
-        h.itemView.setOnClickListener { onToggle(h.bindingAdapterPosition) }
+        h.itemView.setOnClickListener { onToggle(h.bindingAdapterPosition, it) }
     }
 
     override fun getItemCount(): Int = items.size
