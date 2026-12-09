@@ -45,7 +45,7 @@ Android 复用 witstudio 与 V3Palette，尺寸用 dp/sp，关键操作热区至
 
 - **字体**：Montserrat 400/500/600/700 承担英文与数字，中文走系统回退；广场不再携带 Inter 字体文件。
 - **图标**：复用 app 现有图标（`ic_like_heart_*`、`ic_baseline_comment_24`、`chat_ic_emoji`、`ic_more_vert_black_24dp`、`ic_add_black_24dp`、`ic_close_black_24dp`、`ic_v3_chevron_24`），由 `V3Palette` 着色；不保留 Figma 导出的 `ic_plaza_figma_*`。
-- **表面**：列表帖子**无界平铺**，与小说卡列表、评论列表同款：不套卡底、edge-to-edge，左右 16dp、上下 14dp 内边距，条目间只有通栏 hairline（`BottomDividerDecoration` + `hairline_divider`），点按用 `selectableItemBackground` 同款矩形涟漪；详情页帖子直接坐在 `v3_bg` 上（内容优先），评论同样无界平铺（与插画评论列表一致：无卡底、通栏 hairline、左右 16dp、上下 12dp），不做连通分段行；创建页字段放在 22dp 卡片内，引用入口是单个 20dp 分段行。图片格子 12dp 圆角、间距 4dp，单图 16dp。
+- **表面**：列表帖子**无界平铺**，与小说卡列表、评论列表同款：不套卡底、edge-to-edge，左右 16dp、上下 14dp 内边距，条目间只有通栏 hairline（`BottomDividerDecoration` + `hairline_divider`），点按用 `selectableItemBackground` 同款矩形涟漪；详情页帖子直接坐在 `v3_bg` 上（内容优先），帖子评论与画单评论统一由 `CommentThreadView` / `CommentSectionHeaderView` 承载（2026-12-09 统一）：顶部通栏浅染色「评论 (N)」分隔带，根评论 36dp 头像 + 可选 `作者` 强调徽标 + 超过 4 行按真实 `lineCount` 折叠并给「展开全部 / 收起」+ 心形与表情/贴纸回应胶囊 + 「相对时间 · 回复」底栏；二级子回复缩进 64dp 对齐根评论正文列，展示 30dp 头像、「回复 用户名」强调副标与完整回应能力，剩余回复以「展开更多回复 (N)」原地展开，根评论之间用通栏 hairline 分隔；创建页字段放在 22dp 卡片内，引用入口是单个 20dp 分段行。图片格子 12dp 圆角、间距 4dp，单图 16dp。
 - **回应**：32dp 视觉胶囊 + 48dp 触控热区；未选中 `alpha08` 底、次要文字色，选中 `alpha20` 底 + `alpha30` 描边 + `textAccent`；18sp 表情或同尺寸贴纸、14sp 等宽数字（`tnum`）。点赞心形按下一次 1.25 倍回弹，不循环。
 - **顶栏与主操作**：三页 include `toolbar_layout.xml`；列表页顶栏中央放「全部 / 我的」MD3-E 连通分段（`bg_toolbar_segment_*`，同书签库），主操作是右下角实色胶囊 Extended FAB「发帖」，向下滚动收起、上滚出现；详情页保留标准「更多」菜单；创建页「发布」仍是标准菜单项。
 - **状态**：首屏用 `FeedSkeletonView` 骨架（`PlazaSkeletonView`）而非文字；空 / 失败 / 不存在照 feeds 框架 `fragment_feed.xml` 的空态做：120dp 插画（空态 `empty_img`、错误 `ic_feed_error`）以 `textAccent` 60% 着色、一句 14sp 次要文字、至多一个主色胶囊动作。Android 和 iOS 广场列表均将整组状态内容在顶栏、话题等筛选条下方至底部安全区之间居中；帖子详情评论为空时，同一套空态放在「评论 (0)」标签下方，最小高度 320dp，随列表滚动，不做成一行小字；分页加载与评论加载在列表底部显示进度，分页失败给「重试」胶囊。
@@ -261,10 +261,10 @@ ID、URL、作者搜索记录仍保留自己的路由与菜单，不按标签处
 
 ## 哪些是固定的，哪些可以变化
 
-画单（2026-11-12）采用「作品 / 作者 / 阅读」配方：封面、标题、创建者、简介与计数、浏览 / 收藏操作。
-画单列表和详情作品列表统一使用 Feeds；详情头作为 full-span 条目跟随列表滚动。
+画单（2026-11-12，详情页 2026-12-09 升级）采用「作品 / 作者 / 阅读」配方：列表页保持卡片与 `V3FilterPillBar` 范围筛选；一级详情页升级为全出血模糊封面 Hero（提取封面主色调渐变 + 叠层封面 + 编号复制胶囊 + 毛玻璃创建者条）叠加 26dp 圆角内容 Sheet，提供「作品 / 概览」双页签、竖条强调分节头、高频多色标签（≥ 4.5:1 对比度校验）、收录画师头像条与榜单、精选聚焦横滑轮播、画单全景统计 Bento、作品类型/标签/画师原地筛选，以及 `WitScrollEdgeBlurView` + `WitLiquidGlassView` 悬浮顶底栏。
+画单列表和详情作品列表统一使用 Feeds；详情头、概览、空态与相似画单均为 full-span 条目跟随列表滚动，详情页对 full-span 条目零留白以保证 Hero 贴边延伸至状态栏后方。
 画单列表顶部范围筛选条使用 V3 单选胶囊筛选条（`V3FilterPillBar`，对齐社区互动通知筛选条）：全圆 999dp 胶囊、34dp 可见高度 + 48dp 触控热区、不带前置对勾，未选为 `alpha08` 底 + `alpha15` 描边 + `v3_text_2`，选中为 `alpha20` 底 + `alpha30` 描边 + `textAccent`，满宽横滑无渐隐裁边，底部配通栏 1px `hairline_divider`。
-画单封面不提供揭示遮罩：命中单作品屏蔽或 AI 模糊时显示占位，并随屏蔽名单变更更新；作品卡继续使用标准遮罩交互。
+画单封面与精选聚焦轮播不提供揭示遮罩：命中单作品屏蔽或 AI 模糊时显示占位或跳过，并随屏蔽名单变更更新；作品卡继续使用标准遮罩交互。
 日夜主题、真实字重、48dp 触控区域和 720dp 内容列上限沿用公共组件；长简介自然换行，表单处理键盘安全区。
 入口、状态和验证方式见 [画单](artlists.md)。
 

@@ -960,6 +960,40 @@ class PlazaStateTest {
 
         override suspend fun topics() = ceui.pixiv.plaza.PlazaTopicsPage(emptyList())
 
+        override suspend fun comments(
+            targetType: String?,
+            targetId: Long?,
+            threadId: Long?,
+            before: Long?,
+            after: Long?,
+            limit: Int,
+            previewLimit: Int,
+        ): PlazaCommentPage {
+            val page = feed(before = before, limit = limit, replyTo = threadId ?: targetId)
+            return PlazaCommentPage(
+                items = page.items,
+                nextBefore = page.nextBefore,
+                totalCount = page.items.size,
+                rootCount = page.items.size,
+            )
+        }
+
+        override suspend fun commentSummary(targetType: String, targetId: Long) =
+            PlazaCommentSummary(targetType, targetId, 0, 0)
+
+        override suspend fun createComment(request: CreateComment): PlazaPost =
+            create(
+                CreatePost(
+                    requestId = request.requestId,
+                    text = request.text,
+                    displayName = request.displayName,
+                    mediaIds = request.mediaIds,
+                    replyTo = request.replyTo,
+                    avatarUrl = request.avatarUrl,
+                    policyVersion = request.policyVersion,
+                ),
+            )
+
         override suspend fun feed(
             before: Long?,
             limit: Int,

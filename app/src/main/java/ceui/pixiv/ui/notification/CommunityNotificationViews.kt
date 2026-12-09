@@ -329,7 +329,13 @@ internal class CommunityNotificationRowView(context: Context) : FrameLayout(cont
 
         // Reply snippet quote block
         val snippet = item.snippet.trim()
-        if (snippet.isNotEmpty() && (item.type == "plaza_reply" || item.type == "plaza_comment_reply")) {
+        if (snippet.isNotEmpty() && (
+                item.type == "plaza_reply" ||
+                    item.type == "plaza_comment_reply" ||
+                    item.type == "artlist_comment" ||
+                    item.type == "artlist_comment_reply"
+                )
+        ) {
             quoteBox.isVisible = true
             quoteText.text = snippet
         } else {
@@ -339,7 +345,7 @@ internal class CommunityNotificationRowView(context: Context) : FrameLayout(cont
         // Target reference + relative time
         val timeLabel = DateParse.getTimeAgo(context, item.createdAt)
         val contextLabel = when {
-            item.type == "artlist_save" && item.targetTitle.isNotBlank() ->
+            (item.type == "artlist_save" || item.type == "artlist_comment") && item.targetTitle.isNotBlank() ->
                 context.getString(R.string.community_notif_target_artlist, item.targetTitle)
             item.targetTitle.isNotBlank() -> item.targetTitle
             else -> ""
@@ -426,8 +432,16 @@ internal class CommunityNotificationRowView(context: Context) : FrameLayout(cont
         val actionText = when (item.type) {
             "plaza_reply" -> context.getString(R.string.community_notif_action_reply_post)
             "plaza_comment_reply" -> context.getString(R.string.community_notif_action_reply_comment)
-            "plaza_like" -> context.getString(R.string.community_notif_action_like_post)
-            "plaza_react" -> context.getString(R.string.community_notif_action_react_post)
+            "artlist_comment" -> context.getString(R.string.community_notif_action_comment_artlist)
+            "artlist_comment_reply" -> context.getString(R.string.community_notif_action_reply_comment)
+            "plaza_like" -> context.getString(
+                if (item.replyId != null && item.artlistId != null) R.string.community_notif_action_like_comment
+                else R.string.community_notif_action_like_post,
+            )
+            "plaza_react" -> context.getString(
+                if (item.replyId != null && item.artlistId != null) R.string.community_notif_action_react_comment
+                else R.string.community_notif_action_react_post,
+            )
             "artlist_save" -> context.getString(R.string.community_notif_action_save_artlist)
             "community_follow" -> context.getString(R.string.community_notif_action_follow)
             else -> context.getString(R.string.community_notif_action_generic)

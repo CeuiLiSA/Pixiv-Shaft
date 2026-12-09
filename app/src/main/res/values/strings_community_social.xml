@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">赞了你的帖子</string>
     <string name="community_notif_action_react_post">回应了你的帖子</string>
     <string name="community_notif_action_save_artlist">收藏了你的画单</string>
+    <string name="community_notif_action_comment_artlist">评论了你的画单</string>
+    <string name="community_notif_action_like_comment">赞了你的评论</string>
+    <string name="community_notif_action_react_comment">回应了你的评论</string>
     <string name="community_notif_action_follow">关注了你的社区动态</string>
     <string name="community_notif_action_generic">与你进行了互动</string>
     <string name="community_notif_target_artlist">画单 · %1$s</string>

@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">оценил(а) вашу запись</string>
     <string name="community_notif_action_react_post">отреагировал(а) на вашу запись</string>
     <string name="community_notif_action_save_artlist">сохранил(а) вашу подборку</string>
+    <string name="community_notif_action_comment_artlist">прокомментировал(а) вашу подборку</string>
+    <string name="community_notif_action_like_comment">оценил(а) ваш комментарий</string>
+    <string name="community_notif_action_react_comment">отреагировал(а) на ваш комментарий</string>
     <string name="community_notif_action_follow">подписался(лась) на ваши записи</string>
     <string name="community_notif_action_generic">взаимодействовал(а) с вами</string>
     <string name="community_notif_target_artlist">Подборка · %1$s</string>

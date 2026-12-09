@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">님이 게시글을 좋아합니다</string>
     <string name="community_notif_action_react_post">님이 게시글에 반응했습니다</string>
     <string name="community_notif_action_save_artlist">님이 컬렉션을 저장했습니다</string>
+    <string name="community_notif_action_comment_artlist">님이 컬렉션에 댓글을 남겼습니다</string>
+    <string name="community_notif_action_like_comment">님이 댓글에 좋아요를 눌렀습니다</string>
+    <string name="community_notif_action_react_comment">님이 댓글에 반응했습니다</string>
     <string name="community_notif_action_follow">님이 커뮤니티 소식을 팔로우했습니다</string>
     <string name="community_notif_action_generic">님이 상호작용했습니다</string>
     <string name="community_notif_target_artlist">컬렉션 · %1$s</string>

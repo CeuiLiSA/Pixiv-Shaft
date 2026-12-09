@@ -35,6 +35,11 @@ internal fun artlistCoverUrl(cover: Illust?): String? = cover?.takeUnless {
     IllustMuteStore.isMuted(it.id) || IllustNovelFilter.shouldBlurAi(it)
 }?.image_urls?.medium
 
+/** Higher-resolution safe cover for wide spotlight banners, preserving the same masking guard. */
+internal fun artlistSpotlightUrl(cover: Illust?): String? = cover?.takeUnless {
+    IllustMuteStore.isMuted(it.id) || IllustNovelFilter.shouldBlurAi(it)
+}?.let { it.image_urls?.large ?: it.image_urls?.medium }
+
 internal fun Context.artlistButton(title: CharSequence, primary: Boolean = false, action: () -> Unit): TextView {
     val palette = V3Palette.from(this)
     return label(title, 14f, 600, if (primary) palette.onPrimary else palette.textAccent).apply {
@@ -211,22 +216,19 @@ internal class ArtlistRelatedBinding(private val view: ArtlistRelatedView) : Vie
     }
 }
 
-internal class ArtlistRelatedView(context: Context) : LinearLayout(context) {
+internal class ArtlistRelatedView(context: Context) : FrameLayout(context) {
     private var renderedItems: List<Artlist>? = null
-    private val headerLabel = TextView(context).apply {
-        text = context.getString(R.string.artlist_related_title)
-        textSize = 12f
-        letterSpacing = 0.12f
-        isAllCaps = true
-        setTextColor(context.color(R.color.v3_text_3))
-        typeface = context.v3Font(700)
-        setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(10))
+    private val body = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, context.dp(18), 0, context.dp(10))
     }
+    private val headerHost = FrameLayout(context)
     private val carousel = RecyclerView(context).apply {
         clipToPadding = false
         isNestedScrollingEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        setPadding(context.dp(16), 0, context.dp(16), context.dp(24))
+        itemAnimator = null
+        setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(20))
         layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
         addItemDecoration(object : RecyclerView.ItemDecoration() {
             override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
@@ -236,15 +238,32 @@ internal class ArtlistRelatedView(context: Context) : LinearLayout(context) {
     }
 
     init {
-        orientation = VERTICAL
         layoutParams = ViewGroup.LayoutParams(-1, -2)
-        setPadding(0, context.dp(14), 0, 0)
-        addView(headerLabel)
-        addView(carousel, LayoutParams(-1, -2))
+        headerHost.addView(
+            context.artlistSectionHeader(context.getString(R.string.artlist_related_title)),
+            LayoutParams(-1, -2),
+        )
+        body.addView(
+            headerHost,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(context.dp(16), 0, context.dp(16), context.dp(8))
+            },
+        )
+        body.addView(carousel, LinearLayout.LayoutParams(-1, -2))
+        addView(body, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = MeasureSpec.getSize(widthMeasureSpec)
+        val capped = minOf(available, context.dp(720))
+        if (body.layoutParams.width != capped) {
+            body.layoutParams.width = capped
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     fun bind(lists: List<Artlist>) {
-        if (renderedItems === lists) return
+        if (renderedItems == lists) return
         renderedItems = lists
         carousel.adapter = RelatedAdapter(lists)
     }
@@ -262,34 +281,35 @@ internal class ArtlistRelatedView(context: Context) : LinearLayout(context) {
         private val palette = V3Palette.from(context)
         private val cover = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = shape(context.dpF(12f), context.color(R.color.v3_surface_2))
+            background = shape(context.dpF(14f), context.color(R.color.v3_surface_2))
             clipToOutline = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         private val badge = context.label("", 11f, 600, palette.textAccent).apply {
             setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
-            background = shape(context.dpF(99f), palette.alpha08)
+            background = shape(context.dpF(99f), palette.alpha10)
             maxLines = 1
         }
         private val name = context.label("", 14f, 600, context.color(R.color.v3_text_1)).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        private val meta = context.label("", 12f, 500, context.color(R.color.v3_text_3)).apply {
+        private val meta = context.label("", 12f, 500, context.color(R.color.v3_text_2)).apply {
+            fontFeatureSettings = "tnum"
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
 
         init {
             orientation = VERTICAL
-            layoutParams = RecyclerView.LayoutParams(context.dp(208), -2)
+            layoutParams = RecyclerView.LayoutParams(context.dp(216), -2)
             setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(12))
-            background = context.cardSurface()
+            background = context.cardSurface(20)
             isClickable = true
             isFocusable = true
             pressScale()
 
-            addView(cover, LayoutParams(-1, context.dp(100)))
+            addView(cover, LayoutParams(-1, context.dp(108)))
             addView(badge, LayoutParams(-2, -2).apply { topMargin = context.dp(8) })
             addView(name, LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
             addView(meta, LayoutParams(-1, -2).apply { topMargin = context.dp(3) })
@@ -311,6 +331,103 @@ internal class ArtlistRelatedView(context: Context) : LinearLayout(context) {
 
         fun recycle() {
             Glide.with(this).clear(cover)
+        }
+    }
+}
+
+internal class ArtlistDetailEmptyBinding(
+    private val view: ArtlistDetailEmptyView,
+) : ViewBinding {
+    override fun getRoot(): ArtlistDetailEmptyView = view
+}
+
+internal class ArtlistDetailEmptyView(context: Context) : FrameLayout(context) {
+    private val body = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(context.dp(24), context.dp(36), context.dp(24), context.dp(44))
+    }
+    private val iconTile = context.iconTile(R.drawable.ic_collections_black_24dp, size = 56)
+    private val message = context.label("", 14f, 400, context.color(R.color.v3_text_2)).apply {
+        gravity = Gravity.CENTER
+        lineHeightRatio(1.6f)
+    }
+    private val resetBtn = context.artlistButton(context.getString(R.string.artlist_detail_filter_reset), primary = false) {
+        onReset?.invoke()
+    }.apply { isVisible = false }
+    private var onReset: (() -> Unit)? = null
+
+    init {
+        layoutParams = ViewGroup.LayoutParams(-1, -2)
+        body.addView(iconTile, LinearLayout.LayoutParams(context.dp(56), context.dp(56)))
+        body.addView(message, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+        body.addView(resetBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(14) })
+        addView(body, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = MeasureSpec.getSize(widthMeasureSpec)
+        val capped = minOf(available, context.dp(720))
+        if (body.layoutParams.width != capped) {
+            body.layoutParams.width = capped
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    fun bind(text: CharSequence, canResetFilter: Boolean, onResetFilter: () -> Unit) {
+        message.text = text
+        resetBtn.isVisible = canResetFilter
+        onReset = onResetFilter
+    }
+}
+
+internal class ArtlistDetailSkeletonView(context: Context) : FeedSkeletonView(context) {
+    override fun buildBlocks(w: Float, h: Float, out: MutableList<SkeletonBlock>) {
+        val colWidth = minOf(w - 32 * density, 688 * density)
+        if (colWidth <= 0) return
+        val left = (w - colWidth) / 2f
+        val topBase = 92 * density
+
+        // Hero cover + title + metrics skeleton
+        val coverSize = 96 * density
+        out.add(block(left, topBase, coverSize, coverSize, 20 * density))
+        val textLeft = left + coverSize + 14 * density
+        val textW = (colWidth - coverSize - 14 * density).coerceAtLeast(80 * density)
+        out.add(block(textLeft, topBase + 6 * density, textW * 0.85f, 22 * density, 6 * density))
+        out.add(block(textLeft, topBase + 36 * density, textW * 0.48f, 18 * density, 9 * density))
+        out.add(block(textLeft, topBase + 66 * density, textW * 0.70f, 16 * density, 6 * density))
+
+        // Curator strip skeleton
+        val curatorTop = topBase + coverSize + 16 * density
+        out.add(block(left, curatorTop, colWidth, 54 * density, 18 * density))
+
+        // Tab bar + chips skeleton
+        val tabTop = curatorTop + 82 * density
+        out.add(block(left, tabTop, 72 * density, 22 * density, 8 * density))
+        out.add(block(left + 88 * density, tabTop, 56 * density, 22 * density, 8 * density))
+        val chipTop = tabTop + 42 * density
+        out.add(block(left, chipTop, 92 * density, 30 * density, 15 * density))
+        out.add(block(left + 102 * density, chipTop, 78 * density, 30 * density, 15 * density))
+        out.add(block(left + 190 * density, chipTop, 104 * density, 30 * density, 15 * density))
+
+        // Two-column work tiles skeleton
+        val gridTop = chipTop + 50 * density
+        val gap = 8 * density
+        val tileW = (w - 24 * density) / 2f
+        var yLeft = gridTop
+        var yRight = gridTop
+        val heights = floatArrayOf(210f, 168f, 185f, 224f)
+        var idx = 0
+        while (minOf(yLeft, yRight) < h && idx < 8) {
+            val th = heights[idx % heights.size] * density
+            if (yLeft <= yRight) {
+                out.add(block(8 * density, yLeft, tileW, th, 14 * density))
+                yLeft += th + gap
+            } else {
+                out.add(block(16 * density + tileW, yRight, tileW, th, 14 * density))
+                yRight += th + gap
+            }
+            idx++
         }
     }
 }

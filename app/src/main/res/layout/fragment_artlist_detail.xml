@@ -1,16 +1,243 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ceui.pixiv.witstudio.widget.WitLiquidGlassLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/artlist_glass_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/v3_bg"
-    android:orientation="vertical">
-
-    <include layout="@layout/toolbar_layout" />
+    android:background="@color/v3_bg">
 
     <include
         android:id="@+id/feed_root"
         layout="@layout/fragment_feed"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-</LinearLayout>
+        android:layout_height="match_parent" />
+
+    <!-- Progressive soft edge blur behind floating top chrome after Hero scrolls away -->
+    <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
+        android:id="@+id/top_scroll_edge"
+        android:layout_width="match_parent"
+        android:layout_height="96dp"
+        android:layout_gravity="top"
+        android:alpha="0"
+        app:wit_edgeFeatherHeight="20dp"
+        app:wit_edgeOpaqueHeaderFallback="false"
+        app:wit_edgeScrimColor="@color/v3_bg" />
+
+    <!-- Floating top navigation chrome (Back + scrolling title + Share/More capsule) -->
+    <LinearLayout
+        android:id="@+id/top_bar_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/top_bar_row"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <FrameLayout
+                android:id="@+id/nav_back_container"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="start|center_vertical"
+                android:clickable="true"
+                android:contentDescription="@string/artlist_detail_back"
+                android:focusable="true">
+
+                <View
+                    android:id="@+id/nav_back_pill"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no" />
+
+                <ImageView
+                    android:id="@+id/nav_back_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_toolbar_back_24" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/top_title_group"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:layout_marginStart="54dp"
+                android:layout_marginEnd="100dp"
+                android:alpha="0"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/top_bar_title"
+                    style="@style/textMontserratBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/v3_text_1"
+                    android:textSize="15.5sp" />
+
+                <TextView
+                    android:id="@+id/top_bar_subtitle"
+                    style="@style/textMontserratMedium"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="@color/v3_text_2"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Paired Share + More capsule echoing ProjZ top-right floating pill -->
+            <LinearLayout
+                android:id="@+id/top_actions_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/nav_share"
+                    android:layout_width="42dp"
+                    android:layout_height="38dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/artlist_share"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/nav_share_icon"
+                        android:layout_width="19dp"
+                        android:layout_height="19dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_share_black_24dp" />
+                </FrameLayout>
+
+                <View
+                    android:id="@+id/top_actions_divider"
+                    android:layout_width="1dp"
+                    android:layout_height="16dp"
+                    android:importantForAccessibility="no" />
+
+                <FrameLayout
+                    android:id="@+id/nav_more"
+                    android:layout_width="42dp"
+                    android:layout_height="38dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/more_actions"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/nav_more_icon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/wit_ic_more_vert" />
+                </FrameLayout>
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Floating Liquid Glass Bottom Action Dock -->
+    <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+        android:id="@+id/bottom_dock_glass"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp"
+        android:elevation="8dp"
+        android:visibility="gone"
+        app:wit_glassInteractive="true"
+        app:wit_glassMaterial="regular"
+        app:wit_glassTone="theme">
+
+        <LinearLayout
+            android:id="@+id/bottom_dock_content"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/dock_primary_btn"
+                style="@style/textMontserratBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="44dp"
+                android:paddingStart="18dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="10dp"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dock_secondary_btn"
+                style="@style/textMontserratSemiBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="44dp"
+                android:paddingStart="14dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="10dp"
+                android:textSize="13.5sp"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:id="@+id/dock_slideshow_btn"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:clickable="true"
+                android:contentDescription="@string/slideshow_play"
+                android:focusable="true"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/dock_slideshow_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_baseline_play_arrow_24" />
+            </FrameLayout>
+        </LinearLayout>
+    </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+
+    <!-- Docked V3 Comment Composer Bar (visible on the Comments tab) -->
+    <FrameLayout
+        android:id="@+id/comment_composer_host"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:visibility="gone" />
+
+</ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>

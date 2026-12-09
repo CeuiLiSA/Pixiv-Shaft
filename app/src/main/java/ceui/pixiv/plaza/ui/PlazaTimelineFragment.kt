@@ -29,7 +29,6 @@ import ceui.pixiv.panel.attachBottomPanel
 import ceui.pixiv.plaza.PlazaPost
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.sticker.InlineStickerPicker
-import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.widgets.HapticSwipeRefreshLayout
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -99,10 +98,8 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
                 layoutManager = LinearLayoutManager(ctx)
                 clipToPadding = false
                 setPadding(0, 0, 0, ctx.dp(16))
-                // Rows are edge-to-edge; only a full-bleed hairline separates them, drawn by
-                // the decoration so prepends and appends never miss a line. No item animator:
-                // like the download lists, updates snap instead of cross-fading or sliding.
-                addItemDecoration(BottomDividerDecoration(ctx, R.drawable.hairline_divider))
+                // CommentThreadView draws its own full-width bottom hairline divider so root
+                // comment threads stay visually identical across Plaza posts and Artlists.
                 itemAnimator = null
             }
         recycler = list
@@ -163,6 +160,7 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
                         toggleFollowAuthor(post.uid, currentlyFollowing)
                     }
                 } else null,
+                onExpandThread = model::loadMoreReplies,
             )
         list.adapter = adapter
         viewLifecycleOwner.lifecycleScope.launch {
@@ -212,6 +210,8 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
                     }
                 }
                 adapter.busy = state.busyIds
+                adapter.totalCommentCount = state.totalCommentCount
+                adapter.threadExpansions = state.threadExpansions
                 adapter.submitList(posts)
                 // SwipeRefreshLayout starts its spinner for the user's pull gesture.
                 // Loading cached content or comments must never start that animation.

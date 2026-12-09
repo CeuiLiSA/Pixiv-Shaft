@@ -59,12 +59,51 @@ data class PlazaPost(
     // Nullable so legacy Room snapshots lacking "topic" remain readable through Gson.
     val topic: String? = null,
     val authorFollowing: Boolean = false,
+    val commentTargetType: String? = null,
+    val commentTargetId: Long? = null,
+    val threadRootId: Long? = null,
+    val replyToUid: Long? = null,
+    val replyToDisplayName: String? = null,
+    val repliesPreview: List<PlazaPost>? = null,
 ) {
     val normalizedTopic: String
         get() = topic?.trim().orEmpty()
+
+    val safeRepliesPreview: List<PlazaPost>
+        get() = repliesPreview.orEmpty()
 }
 
 data class PlazaPage(val items: List<PlazaPost>, val nextBefore: Long?)
+
+@Keep
+data class PlazaCommentPage(
+    val items: List<PlazaPost> = emptyList(),
+    val nextBefore: Long? = null,
+    val nextAfter: Long? = null,
+    val totalCount: Int = 0,
+    val rootCount: Int = 0,
+)
+
+@Keep
+data class PlazaCommentSummary(
+    val targetType: String = "",
+    val targetId: Long = 0L,
+    val totalCount: Int = 0,
+    val rootCount: Int = 0,
+)
+
+@Keep
+data class CreateComment(
+    val requestId: String,
+    val targetType: String,
+    val targetId: Long,
+    val text: String,
+    val displayName: String,
+    val replyTo: Long? = null,
+    val avatarUrl: String? = null,
+    val mediaIds: List<String> = emptyList(),
+    val policyVersion: String = "2026-09-16",
+)
 
 data class PlazaTopic(
     val id: String,
@@ -117,6 +156,26 @@ interface PlazaApi {
 
     @GET("v1/plaza/topics")
     suspend fun topics(): PlazaTopicsPage
+
+    @GET("v1/plaza/comments")
+    suspend fun comments(
+        @Query("targetType") targetType: String? = null,
+        @Query("targetId") targetId: Long? = null,
+        @Query("threadId") threadId: Long? = null,
+        @Query("before") before: Long? = null,
+        @Query("after") after: Long? = null,
+        @Query("limit") limit: Int = 20,
+        @Query("previewLimit") previewLimit: Int = 2,
+    ): PlazaCommentPage
+
+    @GET("v1/plaza/comments/summary")
+    suspend fun commentSummary(
+        @Query("targetType") targetType: String,
+        @Query("targetId") targetId: Long,
+    ): PlazaCommentSummary
+
+    @POST("v1/plaza/comments")
+    suspend fun createComment(@Body request: CreateComment): PlazaPost
 
     @GET("v1/plaza/posts")
     suspend fun feed(

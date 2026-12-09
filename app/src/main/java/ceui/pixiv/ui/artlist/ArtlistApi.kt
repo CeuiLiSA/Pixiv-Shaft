@@ -20,6 +20,9 @@ data class Artlist(
     val cover: Illust?,
     val containsWork: Boolean = false,
     val overlapCount: Int = 0,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val commentCount: Int = 0,
 )
 
 @Keep data class ArtlistPage(val items: List<Artlist>, val nextBefore: Long?)

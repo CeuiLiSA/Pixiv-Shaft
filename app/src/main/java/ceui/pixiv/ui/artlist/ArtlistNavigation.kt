@@ -10,6 +10,7 @@ import com.google.gson.Gson
 object ArtlistNavigation {
     const val ID = "artlist_id"
     const val SCOPE = "artlist_scope"
+    const val TAB = "artlist_tab"
     const val WORK = "artlist_work"
     internal const val WORK_IDS = "artlist_work_ids"
     internal const val RETURN_TO_PICKER = "artlist_return_to_picker"
@@ -18,9 +19,13 @@ object ArtlistNavigation {
         context.startActivity(intent(context, TemplateRoute.ARTLISTS).putExtra(SCOPE, "mine"))
     }
 
-    @JvmStatic fun open(context: Context, id: Long) {
+    @JvmStatic @JvmOverloads fun open(context: Context, id: Long, initialTab: String? = null) {
         if (id <= 0) return
-        context.startActivity(intent(context, TemplateRoute.ARTLIST_DETAIL).putExtra(ID, id))
+        context.startActivity(
+            intent(context, TemplateRoute.ARTLIST_DETAIL)
+                .putExtra(ID, id)
+                .apply { if (!initialTab.isNullOrBlank()) putExtra(TAB, initialTab) },
+        )
     }
 
     fun add(context: Context, illust: Illust) {

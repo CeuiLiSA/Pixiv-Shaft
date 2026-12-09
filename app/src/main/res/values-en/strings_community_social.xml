@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">liked your post</string>
     <string name="community_notif_action_react_post">reacted to your post</string>
     <string name="community_notif_action_save_artlist">saved your artlist</string>
+    <string name="community_notif_action_comment_artlist">commented on your artlist</string>
+    <string name="community_notif_action_like_comment">liked your comment</string>
+    <string name="community_notif_action_react_comment">reacted to your comment</string>
     <string name="community_notif_action_follow">followed your community updates</string>
     <string name="community_notif_action_generic">interacted with you</string>
     <string name="community_notif_target_artlist">Artlist · %1$s</string>

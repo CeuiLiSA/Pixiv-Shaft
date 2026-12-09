@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">讚了你的貼文</string>
     <string name="community_notif_action_react_post">回應了你的貼文</string>
     <string name="community_notif_action_save_artlist">收藏了你的畫單</string>
+    <string name="community_notif_action_comment_artlist">評論了你的畫單</string>
+    <string name="community_notif_action_like_comment">讚了你的評論</string>
+    <string name="community_notif_action_react_comment">回應了你的評論</string>
     <string name="community_notif_action_follow">關注了你的社群動態</string>
     <string name="community_notif_action_generic">與你進行了互動</string>
     <string name="community_notif_target_artlist">畫單 · %1$s</string>

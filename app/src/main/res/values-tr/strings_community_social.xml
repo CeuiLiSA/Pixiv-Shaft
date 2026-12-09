@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">gönderini beğendi</string>
     <string name="community_notif_action_react_post">gönderine tepki verdi</string>
     <string name="community_notif_action_save_artlist">çizim listeni kaydetti</string>
+    <string name="community_notif_action_comment_artlist">çizim listene yorum yaptı</string>
+    <string name="community_notif_action_like_comment">yorumunu beğendi</string>
+    <string name="community_notif_action_react_comment">yorumuna tepki verdi</string>
     <string name="community_notif_action_follow">topluluk paylaşımlarını takip etti</string>
     <string name="community_notif_action_generic">seninle etkileşime geçti</string>
     <string name="community_notif_target_artlist">Liste · %1$s</string>

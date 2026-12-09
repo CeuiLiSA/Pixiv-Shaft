@@ -38,6 +38,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.plaza.ui.PlazaPostDetailFragment
 import ceui.pixiv.services.SettingsProvider
+import ceui.pixiv.ui.artlist.ArtlistDetailTab
 import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -338,6 +339,11 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
         val ctx = requireContext()
         when (item.type) {
             "plaza_reply", "plaza_comment_reply", "plaza_like", "plaza_react" -> {
+                val artlistId = item.artlistId
+                if (artlistId != null && artlistId > 0L) {
+                    ArtlistNavigation.open(ctx, artlistId, ArtlistDetailTab.COMMENTS.key)
+                    return
+                }
                 val postId = item.postId ?: return
                 startActivity(
                     Intent(ctx, TemplateActivity::class.java).apply {
@@ -345,6 +351,10 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
                         putExtra(PlazaPostDetailFragment.EXTRA_POST_ID, postId)
                     },
                 )
+            }
+            "artlist_comment", "artlist_comment_reply" -> {
+                val artlistId = item.artlistId ?: return
+                ArtlistNavigation.open(ctx, artlistId, ArtlistDetailTab.COMMENTS.key)
             }
             "artlist_save" -> {
                 val artlistId = item.artlistId ?: return

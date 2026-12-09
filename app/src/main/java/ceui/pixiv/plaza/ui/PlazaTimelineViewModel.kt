@@ -27,6 +27,8 @@ internal data class TimelineState(
     val next: Long? = null,
     val error: PlazaMessage? = null,
     val busyIds: Set<Long> = emptySet(),
+    val totalCommentCount: Int? = null,
+    val threadExpansions: Map<Long, CommentThreadExpansion> = emptyMap(),
 )
 
 internal class PlazaTimelineViewModel
@@ -45,6 +47,7 @@ constructor(
     }
 
     private val postObservers = mutableMapOf<Long, Job>()
+    private val threadJobs = mutableMapOf<Long, Job>()
     private var refreshPendingForcePost: Boolean? = null
     private var mutation: Job? = null
     private val mutable = MutableStateFlow(TimelineState())
@@ -77,6 +80,8 @@ constructor(
             refreshPendingForcePost = null
             request?.cancel()
             mutation?.cancel()
+            threadJobs.values.forEach { it.cancel() }
+            threadJobs.clear()
             clearPostObservers()
             uid = account
             postId = id
@@ -171,28 +176,56 @@ constructor(
                     // A cold-link post is also visible before the comments request finishes.
                     mutable.value = mutable.value.copy(parent = parent)
                 }
-                val page =
-                    api.feed(
-                        author = if (mine && postId == 0L) account else null,
-                        replyTo = postId.takeIf { it > 0 },
+                val parentNow = mutable.value.parent
+                val useUnifiedComments = postId > 0 && parentNow != null &&
+                    parentNow.replyTo == null && parentNow.commentTargetType == null
+                val loadedItems: List<PlazaPost>
+                val nextCursor: Long?
+                val totalCount: Int?
+                val pageForCache: PlazaPage?
+                if (useUnifiedComments) {
+                    val commentPage = api.comments(
+                        targetType = "post",
+                        targetId = postId,
+                        limit = 20,
+                        previewLimit = 2,
                     )
+                    loadedItems = commentPage.items
+                    nextCursor = commentPage.nextBefore
+                    totalCount = commentPage.totalCount
+                    pageForCache = null
+                } else {
+                    val page =
+                        api.feed(
+                            author = if (mine && postId == 0L) account else null,
+                            replyTo = postId.takeIf { it > 0 },
+                        )
+                    loadedItems = page.items
+                    nextCursor = page.nextBefore
+                    totalCount = null
+                    pageForCache = page
+                }
                 requireAccount(account)
                 if (requestRevision != PlazaRepository.revision.value) {
                     refresh(forcePost = false)
                     return@launch
                 }
-                page.items.forEach { PlazaRepository.cache(it, account) }
+                loadedItems.forEach { PlazaRepository.cache(it, account) }
+                threadJobs.values.forEach { it.cancel() }
+                threadJobs.clear()
                 mutable.value =
                     mutable.value.copy(
-                        items = page.items,
-                        next = page.nextBefore,
+                        items = loadedItems,
+                        next = nextCursor,
                         loading = false,
+                        totalCommentCount = totalCount,
+                        threadExpansions = emptyMap(),
                     )
                 observePosts()
                 loadedAt = System.currentTimeMillis()
                 // Only successful network first pages are persisted; appends never replace the slot.
-                if (cache != null) cacheWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    PlazaRepository.persistFirstPage(cache, page)
+                if (cache != null && pageForCache != null) cacheWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    PlazaRepository.persistFirstPage(cache, pageForCache)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -222,23 +255,46 @@ constructor(
         request = viewModelScope.launch {
             try {
                 requireAccount(account)
-                val page =
-                    api.feed(
+                val parentNow = mutable.value.parent
+                val useUnifiedComments = postId > 0 && parentNow != null &&
+                    parentNow.replyTo == null && parentNow.commentTargetType == null
+                val nextItems: List<PlazaPost>
+                val nextCursor: Long?
+                val totalCount: Int?
+                if (useUnifiedComments) {
+                    val commentPage = api.comments(
+                        targetType = "post",
+                        targetId = postId,
                         before = cursor,
-                        author = if (mine && postId == 0L) uid else null,
-                        replyTo = postId.takeIf { it > 0 },
+                        limit = 20,
+                        previewLimit = 2,
                     )
+                    nextItems = commentPage.items
+                    nextCursor = commentPage.nextBefore
+                    totalCount = commentPage.totalCount
+                } else {
+                    val page =
+                        api.feed(
+                            before = cursor,
+                            author = if (mine && postId == 0L) uid else null,
+                            replyTo = postId.takeIf { it > 0 },
+                        )
+                    nextItems = page.items
+                    nextCursor = page.nextBefore
+                    totalCount = mutable.value.totalCommentCount
+                }
                 requireAccount(account)
                 if (requestRevision != PlazaRepository.revision.value) {
                     refresh(forcePost = false)
                     return@launch
                 }
-                page.items.forEach { PlazaRepository.cache(it, account) }
+                nextItems.forEach { PlazaRepository.cache(it, account) }
                 mutable.value =
                     mutable.value.copy(
-                        items = (mutable.value.items + page.items).distinctBy { it.id },
-                        next = page.nextBefore,
+                        items = (mutable.value.items + nextItems).distinctBy { it.id },
+                        next = nextCursor,
                         loadingMore = false,
+                        totalCommentCount = totalCount,
                     )
                 observePosts()
             } catch (e: CancellationException) {
@@ -249,21 +305,94 @@ constructor(
         }
     }
 
+    fun loadMoreReplies(rootComment: PlazaPost) {
+        val rootId = rootComment.id
+        val existing = mutable.value.threadExpansions[rootId]
+        if (existing?.loading == true) return
+        val account = uid
+        val afterCursor = existing?.nextAfter
+            ?: existing?.fetchedWatermarkId
+            ?: rootComment.safeRepliesPreview.lastOrNull()?.id
+        mutable.update { cur ->
+            cur.copy(
+                threadExpansions = cur.threadExpansions + (
+                    rootId to (existing ?: CommentThreadExpansion()).copy(loading = true, error = null)
+                    ),
+            )
+        }
+        threadJobs[rootId]?.cancel()
+        threadJobs[rootId] = viewModelScope.launch {
+            try {
+                requireAccount(account)
+                val page = api.comments(
+                    threadId = rootId,
+                    after = afterCursor,
+                    limit = 20,
+                    previewLimit = 0,
+                )
+                requireAccount(account)
+                mutable.update { cur ->
+                    val prev = cur.threadExpansions[rootId] ?: CommentThreadExpansion()
+                    val combined = (prev.replies + page.items).distinctBy { it.id }.sortedBy { it.id }
+                    val watermark = page.nextAfter ?: page.items.lastOrNull()?.id ?: prev.fetchedWatermarkId
+                    val updatedItems = cur.items.map { item ->
+                        if (item.id == rootId && page.totalCount > item.replyCount) {
+                            item.copy(replyCount = page.totalCount)
+                        } else item
+                    }
+                    cur.copy(
+                        items = updatedItems,
+                        threadExpansions = cur.threadExpansions + (
+                            rootId to CommentThreadExpansion(
+                                replies = combined,
+                                nextAfter = page.nextAfter,
+                                fetchedWatermarkId = watermark,
+                                loading = false,
+                                loadedAll = page.nextAfter == null,
+                                error = null,
+                            )
+                            ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = plazaError(e)
+                mutable.update { cur ->
+                    val prev = cur.threadExpansions[rootId] ?: CommentThreadExpansion()
+                    cur.copy(
+                        error = msg,
+                        threadExpansions = cur.threadExpansions + (rootId to prev.copy(loading = false, error = msg)),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun findTarget(id: Long): PlazaPost? {
+        val s = mutable.value
+        s.items.find { it.id == id }?.let { return it }
+        s.parent?.takeIf { it.id == id }?.let { return it }
+        for (root in s.items) {
+            root.safeRepliesPreview.find { it.id == id }?.let { return it }
+        }
+        for (exp in s.threadExpansions.values) {
+            exp.replies.find { it.id == id }?.let { return it }
+        }
+        return null
+    }
+
     fun like(post: PlazaPost) =
         mutate(post.id) {
-            val current =
-                mutable.value.items.find { it.id == post.id }
-                    ?: mutable.value.parent?.takeIf { it.id == post.id }
-                    ?: throw PlazaFailure(PlazaMessage(R.string.plaza_not_found))
+            val current = findTarget(post.id)
+                ?: throw PlazaFailure(PlazaMessage(R.string.plaza_not_found))
             if (current.liked) api.unlike(post.id) else api.like(post.id, PlazaRepository.currentActorMeta())
         }
 
     fun react(post: PlazaPost, emoji: String) =
         mutate(post.id) {
-            val current =
-                mutable.value.items.find { it.id == post.id }
-                    ?: mutable.value.parent?.takeIf { it.id == post.id }
-                    ?: throw PlazaFailure(PlazaMessage(R.string.plaza_not_found))
+            val current = findTarget(post.id)
+                ?: throw PlazaFailure(PlazaMessage(R.string.plaza_not_found))
             val stickerId = emoji.takeIf { it.startsWith("sticker:") }?.substringAfter(':')?.toLongOrNull()
             val selected = current.reactions.any { it.emoji == emoji && it.selected }
             if (stickerId != null) {
@@ -281,6 +410,59 @@ constructor(
             null
         }
 
+    private fun applyNestedMutation(id: Long, updated: PlazaPost?) {
+        mutable.update { cur ->
+            if (updated != null) {
+                val nextItems = cur.items.map { root ->
+                    when {
+                        root.id == updated.id -> updated.copy(
+                            repliesPreview = root.repliesPreview,
+                            replyCount = maxOf(updated.replyCount, root.replyCount),
+                        )
+                        root.safeRepliesPreview.any { it.id == updated.id } -> root.copy(
+                            repliesPreview = root.safeRepliesPreview.map { c -> if (c.id == updated.id) updated else c },
+                        )
+                        else -> root
+                    }
+                }
+                val nextExpansions = cur.threadExpansions.mapValues { (_, exp) ->
+                    if (exp.replies.any { it.id == updated.id }) {
+                        exp.copy(replies = exp.replies.map { c -> if (c.id == updated.id) updated else c })
+                    } else exp
+                }
+                cur.copy(items = nextItems, threadExpansions = nextExpansions)
+            } else {
+                val target = findTarget(id)
+                val rootId = target?.threadRootId
+                if (rootId != null) {
+                    val nextItems = cur.items.map { item ->
+                        if (item.id == rootId) {
+                            item.copy(
+                                replyCount = (item.replyCount - 1).coerceAtLeast(0),
+                                repliesPreview = item.safeRepliesPreview.filterNot { it.id == id },
+                            )
+                        } else item
+                    }
+                    val nextExpansions = cur.threadExpansions.mapValues { (key, exp) ->
+                        if (key == rootId) exp.copy(replies = exp.replies.filterNot { it.id == id })
+                        else exp
+                    }
+                    cur.copy(
+                        items = nextItems,
+                        threadExpansions = nextExpansions,
+                        totalCommentCount = cur.totalCommentCount?.let { (it - 1).coerceAtLeast(0) },
+                    )
+                } else {
+                    val removedTotal = 1 + (target?.replyCount ?: 0).coerceAtLeast(0)
+                    cur.copy(
+                        threadExpansions = cur.threadExpansions - id,
+                        totalCommentCount = cur.totalCommentCount?.let { (it - removedTotal).coerceAtLeast(0) },
+                    )
+                }
+            }
+        }
+    }
+
     private fun mutate(id: Long, action: suspend () -> PlazaPost?) {
         if (mutable.value.busyIds.isNotEmpty()) return
         // A cached post is already interactive while comments/the first page refresh in the
@@ -296,8 +478,20 @@ constructor(
                     val updated = action()
                     requireAccount(account)
                     PlazaRepository.changed()
-                    if (updated != null) PlazaRepository.cache(updated, account)
-                    else PlazaRepository.invalidate(id, account)
+                    if (updated != null) {
+                        val existingRoot = mutable.value.items.find { it.id == updated.id }
+                        val preserved = if (existingRoot != null && updated.repliesPreview.isNullOrEmpty() && existingRoot.safeRepliesPreview.isNotEmpty()) {
+                            updated.copy(
+                                repliesPreview = existingRoot.repliesPreview,
+                                replyCount = maxOf(updated.replyCount, existingRoot.replyCount),
+                            )
+                        } else updated
+                        PlazaRepository.cache(preserved, account)
+                        applyNestedMutation(id, preserved)
+                    } else {
+                        applyNestedMutation(id, null)
+                        PlazaRepository.invalidate(id, account)
+                    }
                     if (updated == null && id == postId) {
                         request?.cancel()
                         refreshPendingForcePost = null
@@ -372,10 +566,24 @@ constructor(
             postObservers[id] = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 flow.collect { entry ->
                     if (entry == null || entry.viewerUid != uid || uid != currentUid()) return@collect
+                    val incoming = entry.post
                     mutable.value = mutable.value.copy(
-                        parent = if (id == postId) entry.post else mutable.value.parent,
-                        items = if (id == postId && entry.post == null) emptyList()
-                            else mutable.value.items.mapNotNull { if (it.id == id) entry.post else it },
+                        parent = if (id == postId) incoming else mutable.value.parent,
+                        items = if (id == postId && incoming == null) emptyList()
+                            else mutable.value.items.mapNotNull { existing ->
+                                if (existing.id != id) {
+                                    existing
+                                } else if (incoming == null) {
+                                    null
+                                } else if (incoming.repliesPreview.isNullOrEmpty() && existing.safeRepliesPreview.isNotEmpty()) {
+                                    incoming.copy(
+                                        repliesPreview = existing.repliesPreview,
+                                        replyCount = maxOf(incoming.replyCount, existing.replyCount),
+                                    )
+                                } else {
+                                    incoming
+                                }
+                            },
                     )
                 }
             }
@@ -388,6 +596,8 @@ constructor(
     }
 
     override fun onCleared() {
+        threadJobs.values.forEach { it.cancel() }
+        threadJobs.clear()
         clearPostObservers()
         super.onCleared()
     }

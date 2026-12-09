@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">menyukai postingan Anda</string>
     <string name="community_notif_action_react_post">memberi reaksi pada postingan Anda</string>
     <string name="community_notif_action_save_artlist">menyimpan daftar karya Anda</string>
+    <string name="community_notif_action_comment_artlist">mengomentari daftar karya Anda</string>
+    <string name="community_notif_action_like_comment">menyukai komentar Anda</string>
+    <string name="community_notif_action_react_comment">bereaksi pada komentar Anda</string>
     <string name="community_notif_action_follow">mengikuti pembaruan komunitas Anda</string>
     <string name="community_notif_action_generic">berinteraksi dengan Anda</string>
     <string name="community_notif_target_artlist">Daftar · %1$s</string>

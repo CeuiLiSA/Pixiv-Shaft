@@ -368,6 +368,22 @@ class PlazaFeedSourceTest {
 
         override suspend fun topics() = ceui.pixiv.plaza.PlazaTopicsPage(emptyList())
 
+        override suspend fun comments(
+            targetType: String?,
+            targetId: Long?,
+            threadId: Long?,
+            before: Long?,
+            after: Long?,
+            limit: Int,
+            previewLimit: Int,
+        ) = ceui.pixiv.plaza.PlazaCommentPage()
+
+        override suspend fun commentSummary(targetType: String, targetId: Long) =
+            ceui.pixiv.plaza.PlazaCommentSummary(targetType, targetId, 0, 0)
+
+        override suspend fun createComment(request: ceui.pixiv.plaza.CreateComment): PlazaPost =
+            this@PlazaFeedSourceTest.post(10)
+
         override suspend fun feed(
             before: Long?,
             limit: Int,

@@ -18,6 +18,9 @@
     <string name="community_notif_action_like_post">があなたの投稿にいいねしました</string>
     <string name="community_notif_action_react_post">があなたの投稿にリアクションしました</string>
     <string name="community_notif_action_save_artlist">があなたのアートリストを保存しました</string>
+    <string name="community_notif_action_comment_artlist">があなたのアートリストにコメントしました</string>
+    <string name="community_notif_action_like_comment">があなたのコメントにいいねしました</string>
+    <string name="community_notif_action_react_comment">があなたのコメントにリアクションしました</string>
     <string name="community_notif_action_follow">があなたのコミュニティをフォローしました</string>
     <string name="community_notif_action_generic">が反応しました</string>
     <string name="community_notif_target_artlist">リスト · %1$s</string>
