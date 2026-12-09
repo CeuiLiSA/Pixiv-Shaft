@@ -282,4 +282,39 @@ class LeakSafeOkHttpStreamFetcherTest {
         assertNotNull(callback.error)
         fetcher.cleanup()
     }
+
+    @Test
+    fun `GlideFirstPartyMediaRouter 只将 pixshaft 域名切到标准 TLS 客户端`() {
+        val defaultHits = mutableListOf<String>()
+        val firstPartyHits = mutableListOf<String>()
+        val dummyCallFactory: (MutableList<String>) -> okhttp3.Call.Factory = { bucket ->
+            okhttp3.Call.Factory { req ->
+                bucket += req.url.host
+                client.newCall(req)
+            }
+        }
+        val router = GlideFirstPartyMediaRouter(
+            defaultClient = dummyCallFactory(defaultHits),
+            firstPartyClient = dummyCallFactory(firstPartyHits),
+        )
+
+        listOf(
+            "https://api.pixshaft.com/pixshaft-private/users/1/a.jpg",
+            "https://media.pixshaft.com/users/1/a.jpg",
+            "https://pixshaft.com/artlists/59",
+            "https://i.pximg.net/img-master/img.jpg",
+            "https://evilpixshaft.com/a.jpg",
+        ).forEach { url ->
+            router.newCall(okhttp3.Request.Builder().url(url).build())
+        }
+
+        assertEquals(
+            listOf("api.pixshaft.com", "media.pixshaft.com", "pixshaft.com"),
+            firstPartyHits,
+        )
+        assertEquals(
+            listOf("i.pximg.net", "evilpixshaft.com"),
+            defaultHits,
+        )
+    }
 }

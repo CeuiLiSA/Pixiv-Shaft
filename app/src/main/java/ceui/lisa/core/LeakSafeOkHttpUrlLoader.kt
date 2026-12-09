@@ -1,5 +1,7 @@
 package ceui.lisa.core
 
+import ceui.lisa.http.BufferCorruptionGuardInterceptor
+import ceui.pixiv.shaftapi.MediaHttpTransport
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.HttpException
@@ -10,15 +12,16 @@ import com.bumptech.glide.load.model.ModelLoader
 import com.bumptech.glide.load.model.ModelLoaderFactory
 import com.bumptech.glide.load.model.MultiModelLoaderFactory
 import com.bumptech.glide.util.ContentLengthInputStream
-import okhttp3.Call
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.ResponseBody
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import okhttp3.Call
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 
 /**
  * 官方 okhttp3-integration `OkHttpUrlLoader` 的替代品，修复其 fetcher 的连接泄漏
@@ -59,6 +62,39 @@ class LeakSafeOkHttpUrlLoader(private val client: Call.Factory) : ModelLoader<Gl
         }
 
         override fun teardown() = Unit
+    }
+}
+
+/**
+ * Routes first-party media hosts (`pixshaft.com` / `*.pixshaft.com`, behind Cloudflare / COS)
+ * through standard TLS with SNI and [ceui.lisa.http.CfPreferredDns], instead of Pixiv's direct-connect
+ * no-SNI [ceui.lisa.http.RubySSLSocketFactory] client which Cloudflare rejects with
+ * `SSLV3_ALERT_HANDSHAKE_FAILURE`.
+ */
+class GlideFirstPartyMediaRouter(
+    private val defaultClient: Call.Factory,
+    private val firstPartyClient: Call.Factory,
+) : Call.Factory {
+
+    override fun newCall(request: Request): Call {
+        val target = if (isFirstPartyMediaHost(request.url.host)) firstPartyClient else defaultClient
+        return target.newCall(request)
+    }
+
+    companion object {
+        @JvmStatic
+        fun isFirstPartyMediaHost(host: String): Boolean =
+            host.equals("pixshaft.com", ignoreCase = true) ||
+                host.endsWith(".pixshaft.com", ignoreCase = true)
+
+        @JvmStatic
+        fun create(defaultClient: Call.Factory): Call.Factory {
+            val firstPartyClient = MediaHttpTransport.storageClient.newBuilder()
+                .protocols(listOf(Protocol.HTTP_1_1))
+                .addNetworkInterceptor(BufferCorruptionGuardInterceptor())
+                .build()
+            return GlideFirstPartyMediaRouter(defaultClient, firstPartyClient)
+        }
     }
 }
 
