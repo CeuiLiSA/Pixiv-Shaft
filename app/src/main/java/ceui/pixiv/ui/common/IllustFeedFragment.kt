@@ -193,6 +193,13 @@ abstract class IllustFeedFragment(
         )
     }
 
+    private val downloadedMarkerStore: DownloadedMarkerStore? by lazy(LazyThreadSafetyMode.NONE) {
+        requireContext().downloadedMarkerStoreOrNull()
+    }
+
+    /** 判断本页某条插画的本地下载角标状态（纯内存 O(1)，零 IO）。 */
+    internal fun downloadBadgeStateOf(item: IllustFeedItem): DownloadBadgeState =
+        downloadedMarkerStore?.stateOf(item.illust) ?: DownloadBadgeState.NONE
     /**
      * 【调试】失效作品模拟在本页是否生效。默认关；只有两个收藏页（[ceui.pixiv.ui.collection.LikeIllustFeedFragment]
      * 与 [ceui.pixiv.ui.library.BookmarkLibraryFragment]）覆写成
@@ -232,6 +239,7 @@ abstract class IllustFeedFragment(
         observeMuteRevision()
         observeSnapshotRevision()
         observeFollowedAuthorMarkerRevision()
+        observeDownloadMarkerRevision()
         feedBinding.feedListView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -401,6 +409,7 @@ abstract class IllustFeedFragment(
 
     /** 本页上一次响应的 [FollowedAuthorMarkerStore.revision]。 */
     private var lastFollowMarkerRevision = -1L
+    private var lastDownloadMarkerRevision = -1L
 
     /**
      * 开关某条作品的屏蔽：写 [IllustMuteStore]（内存当帧生效、Room 的 `tag_mute_table` 异步落地，
@@ -508,19 +517,40 @@ abstract class IllustFeedFragment(
     }
 
     /**
-     * 给 currentList 里**每一段连续的 [IllustFeedItem]** 发 [payload]（插画卡认得的局部重绑标记）。
+     * 订阅本地已下载角标中枢的版本号：后台索引预热完成或下载表变更时，
+     * 仅对插画卡做局部 payload 重绑，不重发 Glide 图片请求。
+     */
+    private fun observeDownloadMarkerRevision() {
+        val store = downloadedMarkerStore ?: return
+        lastDownloadMarkerRevision = store.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.observeRevision().collect { revision ->
+                    if (revision == lastDownloadMarkerRevision) return@collect
+                    val changedIds = store.changedIdsBetween(lastDownloadMarkerRevision, revision)
+                    lastDownloadMarkerRevision = revision
+                    if (changedIds?.isEmpty() != true) {
+                        rebindAllIllustCards(PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED, changedIds)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 给 currentList 里**每一段连续的 [IllustFeedItem]** 发 [payload]，可按作品 ID 缩小范围。
      *
      * 逐段发而不是 `notifyItemRangeChanged(0, itemCount)`：混排页里通知到的非插画条目会因为
      * 「不认识这个 payload」被框架退回**全量重绑**。纯瀑布流页看不出差别，[ArtworkV3Fragment]
      * 这种就要命了——它也是 IllustFeedFragment，条目里混着大图页（重绑即重新发大图 Glide 请求）、
      * ugoira 播放器和评论，全被一条与它们无关的屏蔽通知砸一遍。纯插画列表仍然只发一次区间通知。
      */
-    private fun rebindAllIllustCards(payload: Any? = null) {
+    private fun rebindAllIllustCards(payload: Any? = null, changedIds: Set<Long>? = null) {
         val adapter = feedAdapter ?: return
         val items = adapter.currentList
         var start = -1
         items.forEachIndexed { index, item ->
-            if (item is IllustFeedItem) {
+            if (item is IllustFeedItem && (changedIds == null || item.illust.id in changedIds)) {
                 if (start < 0) start = index
             } else if (start >= 0) {
                 notifyIllustRange(adapter, start, index - start, payload)

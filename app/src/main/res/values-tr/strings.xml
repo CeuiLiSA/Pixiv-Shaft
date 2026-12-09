@@ -3950,6 +3950,12 @@
     <string name="show_followed_author_badge_setting">Takip edilen sanatçı eserlerini işaretle</string>
     <string name="show_followed_author_badge_desc">Eser listelerinde takip ettiğiniz sanatçıların eserlerinde “Takip” rozeti ve vurgulu kenarlık göster</string>
     <string name="illust_badge_followed">Takip</string>
+    <string name="illust_badge_downloaded">İndirildi</string>
+    <string name="illust_badge_partially_downloaded">Kısmi</string>
+    <string name="bookmark_chip_download_any">İndirme durumu</string>
+    <string name="bookmark_filter_section_download">İndirme durumu</string>
+    <string name="bookmark_download_filter_downloaded">İndirildi</string>
+    <string name="bookmark_download_filter_not_downloaded">İndirilmedi</string>
 
     <string name="following_shelf_all">Tümü</string>
     <string name="following_shelf_public">Herkese açık</string>

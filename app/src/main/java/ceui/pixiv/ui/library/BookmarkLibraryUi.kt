@@ -49,6 +49,7 @@ import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BooleanQueryError
 import ceui.pixiv.db.mirror.BooleanQueryParser
 import ceui.pixiv.db.mirror.BooleanQueryResult
+import ceui.pixiv.db.mirror.DownloadFilter
 import ceui.pixiv.db.mirror.FollowingSearchScope
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.MirrorPhase
@@ -58,6 +59,7 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
+import ceui.pixiv.ui.common.downloadedMarkerStoreOrNull
 import ceui.pixiv.utils.NetworkStateManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
@@ -99,6 +101,7 @@ internal class BookmarkLibraryUi(
     private var filterChip: TextView? = null
     private var invalidChip: TextView? = null
     private var clearChip: TextView? = null
+    private var downloadChip: TextView? = null
     private var syncingChip: TextView? = null
     private var searchScopeGroup: LibraryFilterViews.ChoiceGroup? = null
 
@@ -242,6 +245,7 @@ internal class BookmarkLibraryUi(
         filterChip = null
         invalidChip = null
         clearChip = null
+        downloadChip = null
         syncingChip = null
         searchScopeGroup = null
     }
@@ -624,6 +628,17 @@ internal class BookmarkLibraryUi(
             }
             if (viewModel.updateFilter { it.copy(validity = next) }) applyFilterChange()
         }
+        if (contentType == MirrorContentType.ILLUST) {
+            downloadChip = addChip(row, "") {
+                val next = when (viewModel.filter.value.download) {
+                    DownloadFilter.ANY -> DownloadFilter.DOWNLOADED
+                    DownloadFilter.DOWNLOADED -> DownloadFilter.PARTIAL
+                    DownloadFilter.PARTIAL -> DownloadFilter.NOT_DOWNLOADED
+                    DownloadFilter.NOT_DOWNLOADED -> DownloadFilter.ANY
+                }
+                if (viewModel.updateFilter { it.copy(download = next) }) applyFilterChange()
+            }
+        }
         clearChip = addChip(row, context.getString(R.string.bookmark_chip_clear)) {
             binding.searchInput.setText("")
             binding.searchSyntaxError.visibility = View.GONE
@@ -659,7 +674,7 @@ internal class BookmarkLibraryUi(
         val complete = isShelfComplete()
         binding.searchInput.isEnabled = complete
         syncingChip?.visibility = if (complete) View.GONE else View.VISIBLE
-        listOfNotNull(sortChip, reverseChip, randomChip, filterChip, invalidChip)
+        listOfNotNull(sortChip, reverseChip, randomChip, filterChip, invalidChip, downloadChip)
             .forEach { it.visibility = if (complete) View.VISIBLE else View.GONE }
         if (!complete) {
             pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
@@ -697,6 +712,15 @@ internal class BookmarkLibraryUi(
         }
         filterChip?.isActivated = conditions > 0
         invalidChip?.isActivated = filter.validity == ValidityFilter.INVALID_ONLY
+        downloadChip?.apply {
+            text = when (filter.download) {
+                DownloadFilter.ANY -> context.getString(R.string.bookmark_chip_download_any)
+                DownloadFilter.DOWNLOADED -> context.getString(R.string.bookmark_download_filter_downloaded)
+                DownloadFilter.PARTIAL -> context.getString(R.string.illust_badge_partially_downloaded)
+                DownloadFilter.NOT_DOWNLOADED -> context.getString(R.string.bookmark_download_filter_not_downloaded)
+            }
+            isActivated = filter.download != DownloadFilter.ANY
+        }
         // 「清空」只在真有东西可清时出现：常驻一个永远灰着的按钮只是噪音
         clearChip?.visibility = if (filter.hasAnyCondition) View.VISIBLE else View.GONE
     }
@@ -898,6 +922,12 @@ internal class BookmarkLibraryUi(
         val uid = viewModel.shelf.ownerUid
         val mirror = bookmarkMirror
         val actionQueue = pixivActionQueue
+        val downloadStore = if (contentType == MirrorContentType.ILLUST) {
+            fragment.requireContext().downloadedMarkerStoreOrNull()
+        } else {
+            null
+        }
+        downloadStore?.let { viewModel.trackDownloadRevision(it.revision.value) }
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -907,6 +937,15 @@ internal class BookmarkLibraryUi(
                     }
                 }
                 launch { viewModel.resultCount.collectLatest { renderCleanupBanner() } }
+                if (downloadStore != null) {
+                    launch {
+                        downloadStore.observeRevision().collect { revision ->
+                            if (viewModel.onDownloadRevision(downloadStore, revision)) {
+                                feedViewModel.refresh()
+                            }
+                        }
+                    }
+                }
                 if (actionQueue != null) {
                     launch {
                         try {

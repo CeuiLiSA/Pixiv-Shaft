@@ -3939,6 +3939,12 @@
     <string name="show_followed_author_badge_setting">フォロー中作者の作品を目立たせる</string>
     <string name="show_followed_author_badge_desc">作品一覧でフォロー中の作者の作品に「フォロー中」バッジと強調枠を表示します</string>
     <string name="illust_badge_followed">フォロー中</string>
+    <string name="illust_badge_downloaded">保存済み</string>
+    <string name="illust_badge_partially_downloaded">一部保存</string>
+    <string name="bookmark_chip_download_any">保存状態</string>
+    <string name="bookmark_filter_section_download">保存状態</string>
+    <string name="bookmark_download_filter_downloaded">保存済み</string>
+    <string name="bookmark_download_filter_not_downloaded">未保存</string>
 
     <string name="following_shelf_all">すべて</string>
     <string name="following_shelf_public">公開</string>

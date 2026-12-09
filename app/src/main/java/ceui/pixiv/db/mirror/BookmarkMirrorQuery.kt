@@ -2,6 +2,7 @@ package ceui.pixiv.db.mirror
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
+import ceui.lisa.utils.Params
 import java.util.Locale
 
 /** 关注库检索范围（#1418）：综合 / 仅作品标签 / 画师名与个人简介。 */
@@ -60,6 +61,7 @@ data class BookmarkFilter(
     val age: AgeFilter = AgeFilter.ANY,
     val pages: PageFilter = PageFilter.ANY,
     val validity: ValidityFilter = ANY_VALIDITY,
+    val download: DownloadFilter = DownloadFilter.ANY,
 
     val minBookmarks: Int? = null,
     val maxBookmarks: Int? = null,
@@ -107,6 +109,7 @@ data class BookmarkFilter(
             age != AgeFilter.ANY,
             pages != PageFilter.ANY,
             validity != ANY_VALIDITY,
+            download != DownloadFilter.ANY,
             minBookmarks != null || maxBookmarks != null,
             minTextLength != null || maxTextLength != null,
             createdFromMs != null || createdToMs != null,
@@ -125,6 +128,8 @@ enum class AgeFilter { ANY, ALL_AGES, R18, R18G }
 enum class PageFilter { ANY, SINGLE_PAGE, MULTI_PAGE }
 
 enum class ValidityFilter { ANY, VALID_ONLY, INVALID_ONLY }
+
+enum class DownloadFilter { ANY, DOWNLOADED, PARTIAL, NOT_DOWNLOADED }
 
 /**
  * 排序方式。[orderBy] 里的列名是**白名单常量**，永远不拼用户输入 —— 用户给的值一律走
@@ -292,6 +297,16 @@ object BookmarkMirrorQuery {
         return SimpleSQLiteQuery(sql, args.toTypedArray())
     }
 
+    /** 读取当前筛选（除下载条件外）命中的指定 [targetIds] 行，用于精确判断是否跨越下载筛选边界。 */
+    fun matchingTargets(filter: BookmarkFilter, targetIds: Collection<Long>): SupportSQLiteQuery {
+        val args = mutableListOf<Any?>()
+        val baseWhere = buildWhere(filter.copy(download = DownloadFilter.ANY), args)
+        val idIn = targetIds.joinToString(",") { "?" }
+        args.addAll(targetIds)
+        val sql = "SELECT targetId, pageCount FROM $ROWS WHERE ($baseWhere) AND targetId IN ($idIn)"
+        return SimpleSQLiteQuery(sql, args.toTypedArray())
+    }
+
     // ───────────────────────────── 内部 ─────────────────────────────
 
     private fun orderClause(filter: BookmarkFilter): String {
@@ -353,6 +368,8 @@ object BookmarkMirrorQuery {
             ValidityFilter.INVALID_ONLY -> clauses += "isVisible = 0"
         }
 
+        appendDownloadFilter(filter.download, clauses, args)
+
         appendRange(clauses, args, "totalBookmarks", filter.minBookmarks, filter.maxBookmarks)
         appendRange(clauses, args, "textLength", filter.minTextLength, filter.maxTextLength)
         if (filter.createdFromMs != null || filter.createdToMs != null) {
@@ -364,6 +381,38 @@ object BookmarkMirrorQuery {
         if (filter.sort.requiresKnownRatio) clauses += "aspectRatio > 0"
 
         return clauses.joinToString(" AND ")
+    }
+
+    private fun appendDownloadFilter(
+        download: DownloadFilter,
+        clauses: MutableList<String>,
+        args: MutableList<Any?>,
+    ) {
+        // 带页码的记录来自图片和动图写入路径。只有负页码需要按文件名排除同 ID 小说。
+        val hasAnyPage = """
+            (
+              EXISTS (
+                SELECT 1 FROM illust_download_table d
+                WHERE d.illustId = $ROWS.targetId AND d.page >= 0 AND d.page < MAX(1, $ROWS.pageCount)
+              ) OR EXISTS (
+                SELECT 1 FROM illust_download_table d
+                WHERE d.illustId = $ROWS.targetId AND d.page < 0 AND instr(d.fileName, ?) = 0
+              )
+            )
+        """.trimIndent()
+        val hasAllPages = """
+            (
+              (SELECT COUNT(DISTINCT d.page) FROM illust_download_table d
+               WHERE d.illustId = $ROWS.targetId AND d.page >= 0 AND d.page < $ROWS.pageCount) = $ROWS.pageCount
+            )
+        """.trimIndent()
+        clauses += when (download) {
+            DownloadFilter.ANY -> return
+            DownloadFilter.DOWNLOADED -> "(CASE WHEN pageCount <= 1 THEN $hasAnyPage ELSE $hasAllPages END)"
+            DownloadFilter.PARTIAL -> "(pageCount > 1 AND $hasAnyPage AND NOT $hasAllPages)"
+            DownloadFilter.NOT_DOWNLOADED -> "NOT $hasAnyPage"
+        }
+        args += Params.NOVEL_KEY
     }
 
     /**

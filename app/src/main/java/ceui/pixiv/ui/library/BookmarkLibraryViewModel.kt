@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.library
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.pixiv.db.mirror.BookmarkAuthorFacet
@@ -10,14 +11,18 @@ import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BookmarkTagFacet
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.DownloadFilter
 import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.ui.common.DownloadedMarkerStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -149,6 +154,50 @@ class BookmarkLibraryViewModel : ViewModel() {
     /** 单飞：筛选条件连着改（用户在 sheet 里一路点）时只留最后一次的查询。 */
     private var countJob: Job? = null
     private var facetJob: Job? = null
+
+    // 与保留的列表同寿，视图重建后仍从上一次已处理的版本续上。
+    private var lastDownloadRevision: Long? = null
+
+    internal fun trackDownloadRevision(revision: Long) {
+        if (lastDownloadRevision == null) lastDownloadRevision = revision
+    }
+
+    internal suspend fun onDownloadRevision(store: DownloadedMarkerStore, revision: Long): Boolean {
+        val previousRevision = lastDownloadRevision ?: revision
+        if (revision <= previousRevision) return false
+        val current = _filter.value
+        val affectsResult = current.download != DownloadFilter.ANY &&
+            downloadChangeAffectsFilter(store, previousRevision, revision, current)
+        // 如果查询期间换了筛选，换筛选时发起的新查询已经能看到这批下载记录。
+        val refresh = affectsResult && _filter.value === current
+        if (refresh) {
+            refreshCounts()
+            refreshFacets()
+        }
+        lastDownloadRevision = revision
+        return refresh
+    }
+
+    private suspend fun downloadChangeAffectsFilter(
+        store: DownloadedMarkerStore,
+        previousRevision: Long,
+        revision: Long,
+        filter: BookmarkFilter,
+    ): Boolean = withContext(Dispatchers.Default) {
+        val changes = store.changedEntriesBetween(previousRevision, revision) ?: return@withContext true
+        if (changes.isEmpty()) return@withContext false
+        val pageCounts = try {
+            BookmarkLibraryRepo.matchingTargetPageCounts(filter, changes.keys)
+        } catch (e: SQLiteException) {
+            Timber.tag(TAG).w(e, "检查下载筛选边界失败，重新查询当前筛选")
+            return@withContext true
+        }
+        pageCounts.any { (id, pageCount) ->
+            val (before, after) = changes.getValue(id)
+            store.stateOf(before, pageCount).matchesFilter(filter.download) !=
+                store.stateOf(after, pageCount).matchesFilter(filter.download)
+        }
+    }
 
     /** 幂等绑定：Fragment 与 FeedSource 都会调，谁先谁后都行。 */
     fun bind(shelf: BookmarkShelf) {

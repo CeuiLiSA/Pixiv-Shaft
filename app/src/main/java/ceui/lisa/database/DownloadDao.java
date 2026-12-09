@@ -318,6 +318,19 @@ public abstract class DownloadDao {
     public abstract List<DownloadedPage> getDownloadedPages(long illustId);
 
     /**
+     * 走 {@code (illustId, page)} 覆盖索引读取全部正 ID 记录的页码（零回表、零临时 B-tree）。
+     */
+    @Query("SELECT illustId, page FROM illust_download_table WHERE illustId > 0")
+    public abstract List<DownloadedIllustSummary> getDownloadedIllustPages();
+
+    /**
+     * 仅在覆盖索引扫出 {@code page < 0} 候选 ID 时按需回表过滤小说记录（无负页码时不执行）。
+     */
+    @Query("SELECT DISTINCT illustId FROM illust_download_table " +
+            "WHERE illustId IN (:illustIds) AND page < 0 AND instr(fileName, :novelKey) = 0")
+    public abstract List<Long> getLegacyDownloadedIllustIds(List<Long> illustIds, String novelKey);
+
+    /**
      * 同一页的全部候选，新的记录优先。不能 {@code LIMIT 1}：用户换模板、重复下载或导入
      * 旧目录后，同一个 (illustId,page) 可能有多行；任取一行若刚好已删除/失权，会无视
      * 另一条仍可读的记录而再次下载。只投影三列，避免批量下载逐页探测时读取

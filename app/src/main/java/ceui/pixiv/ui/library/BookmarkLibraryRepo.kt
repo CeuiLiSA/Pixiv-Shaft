@@ -14,6 +14,7 @@ import ceui.pixiv.db.mirror.BookmarkMirrorQuery
 import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkTagFacet
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.DownloadFilter
 import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
 import ceui.pixiv.db.mirror.FollowingArtistProfileDao
 import ceui.pixiv.db.mirror.FollowingArtistProfileEntity
@@ -76,6 +77,24 @@ object BookmarkLibraryRepo {
 
     suspend fun count(filter: BookmarkFilter): Int = withContext(Dispatchers.IO) {
         dao.rawCount(BookmarkMirrorQuery.count(filter))
+    }
+
+    suspend fun matchingTargetPageCounts(
+        filter: BookmarkFilter,
+        targetIds: Collection<Long>,
+    ): Map<Long, Int> {
+        if (filter.shelfKey.isEmpty() || targetIds.isEmpty()) return emptyMap()
+        return withContext(Dispatchers.IO) {
+            val baseArgCount = BookmarkMirrorQuery.count(filter.copy(download = DownloadFilter.ANY)).argCount
+            val chunkLimit = (900 - baseArgCount).coerceAtLeast(1)
+            val out = HashMap<Long, Int>(targetIds.size)
+            for (chunk in targetIds.chunked(chunkLimit)) {
+                for (row in dao.rawTargetPageCounts(BookmarkMirrorQuery.matchingTargets(filter, chunk))) {
+                    out[row.targetId] = row.pageCount
+                }
+            }
+            out
+        }
     }
 
     suspend fun targetIds(filter: BookmarkFilter): List<Long> = withContext(Dispatchers.IO) {
