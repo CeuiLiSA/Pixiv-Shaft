@@ -22,9 +22,6 @@ import com.hjq.toast.Toaster;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.nio.charset.UnsupportedCharsetException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -50,11 +47,6 @@ import ceui.lisa.file.LegacyFile;
 import ceui.lisa.file.SAFile;
 import ceui.pixiv.api.model.Illust;
 import ceui.lisa.models.UserContainer;
-import okhttp3.MediaType;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
-import okio.Buffer;
-import okio.BufferedSource;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import timber.log.Timber;
 
@@ -250,30 +242,6 @@ public class Common {
         } else {
             return "";
         }
-    }
-
-    public static String getResponseBody(Response response) {
-
-        Charset UTF8 = StandardCharsets.UTF_8;
-        ResponseBody responseBody = response.body();
-        BufferedSource source = responseBody.source();
-        try {
-            source.request(Long.MAX_VALUE); // Buffer the entire body.
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        Buffer buffer = source.getBuffer();
-
-        Charset charset = UTF8;
-        MediaType contentType = responseBody.contentType();
-        if (contentType != null) {
-            try {
-                charset = contentType.charset(UTF8);
-            } catch (UnsupportedCharsetException e) {
-                e.printStackTrace();
-            }
-        }
-        return buffer.clone().readString(charset);
     }
 
     public static void showUser(Context context, UserContainer userContainer) {

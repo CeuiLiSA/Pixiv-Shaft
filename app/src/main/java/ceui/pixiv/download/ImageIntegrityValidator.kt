@@ -11,6 +11,7 @@ import com.google.gson.JsonPrimitive
 import com.google.gson.Strictness
 import timber.log.Timber
 import java.io.File
+import ceui.lisa.utils.StreamIo
 import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -108,15 +109,14 @@ object ImageIntegrityValidator {
             return IntegrityResult.error("文件过短（${len} 字节）")
         }
 
-        val header = ByteArray(12)
-        try {
+        val header = try {
             FileInputStream(file).use { input ->
-                val read = input.read(header)
-                if (read < 8) return IntegrityResult.error("读取头部失败")
+                StreamIo.readNBytes(input, 12)
             }
         } catch (e: Exception) {
             return IntegrityResult.error("无法读取文件: ${e.message}")
         }
+        if (header.size < 8) return IntegrityResult.error("读取头部失败")
 
         return when {
             isPng(header) -> validateAndRepairPng(file, len, fullResponseBytes == len)
@@ -244,10 +244,11 @@ object ImageIntegrityValidator {
     }
 
     private fun isWebp(header: ByteArray): Boolean {
-        return header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
-                header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
-                header[8] == 'W'.code.toByte() && header[9] == 'E'.code.toByte() &&
-                header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte()
+        return header.size >= 12 &&
+            header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
+            header[8] == 'W'.code.toByte() && header[9] == 'E'.code.toByte() &&
+            header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte()
     }
 
     private fun validateAndRepairPng(file: File, fileLen: Long, fromFullResponse: Boolean): IntegrityResult {

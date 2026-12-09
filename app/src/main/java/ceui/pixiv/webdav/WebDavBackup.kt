@@ -81,12 +81,18 @@ object WebDavBackup {
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
                 // 摘要算在压缩前的 JSON 上：gzip 头里没有时间戳之类的变量，但不依赖它更稳。
-                BackupUtils.writeBackup(
-                    context.applicationContext,
-                    includeHistory,
-                    false,
-                    DigestOutputStream(GZIPOutputStream(temp.outputStream().buffered()), digest),
-                )
+                temp.outputStream().buffered().use { raw ->
+                    GZIPOutputStream(raw).use { gzip ->
+                        DigestOutputStream(gzip, digest).use { out ->
+                            BackupUtils.writeBackup(
+                                context.applicationContext,
+                                includeHistory,
+                                false,
+                                out,
+                            )
+                        }
+                    }
+                }
                 val hex = digest.digest().joinToString("") { "%02x".format(it) }
 
                 // 只认「上次上传的那个文件还在」：只看目录里有没有任意备份的话，本机的备份被用户在网盘

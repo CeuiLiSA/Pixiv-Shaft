@@ -2,13 +2,15 @@ package ceui.pixiv.ui.artlist
 
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.http.fromJson
 import ceui.lisa.model.ListIllust
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.isFullDetail
-import com.google.gson.JsonParser
+import com.google.gson.Gson
+import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +19,7 @@ import retrofit2.Response
 import java.io.IOException
 
 object ArtlistRepository {
+    private val errorGson = Gson()
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
     @androidx.annotation.VisibleForTesting
@@ -35,7 +38,13 @@ object ArtlistRepository {
         catch (e: IOException) { throw IOException(message(R.string.artlist_network_error), e) }
         checkAccount(uid)
         if (!response.isSuccessful) {
-            val code = runCatching { JsonParser.parseString(response.errorBody()?.string()).asJsonObject["error"].asString }.getOrNull()
+            val code = runCatching {
+                response.errorBody()
+                    ?.fromJson(errorGson, JsonObject::class.java)
+                    ?.get("error")
+                    ?.takeIf { it.isJsonPrimitive }
+                    ?.asString
+            }.getOrNull()
             val resource = when {
                 code == "uid_forbidden" -> R.string.artlist_account_changed
                 response.code() == 401 -> R.string.artlist_login_required

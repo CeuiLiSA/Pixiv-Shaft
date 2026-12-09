@@ -21,6 +21,7 @@ import timber.log.Timber;
 public class TokenInterceptor implements Interceptor {
 
     private static final String EXPLICIT_AUTH_MARKER = "X-Shaft-Explicit-Authorization";
+    static final long TOKEN_ERROR_PEEK_BYTES = 4096L;
 
     @NotNull
     @Override
@@ -40,7 +41,7 @@ public class TokenInterceptor implements Interceptor {
             // 在没有账号时抛的是 RuntimeException —— okhttp 的 AsyncCall.run 只把 IOException
             // 当作请求失败，其余 Throwable 会被重新抛出，直接炸掉 Dispatcher 线程。
             // 匿名请求同样会收到 400 "Error occurred at the OAuth process"，走的就是这里。
-            // 服务端的 400 原样交回上层（getResponseBody 只 peek 不消费，body 仍可读），
+            // 服务端的 400 原样交回上层（peekErrorBody 只 peek 不消费，body 仍可读），
             // 比抛 IOException 更好：后者会被 toAppError 归成「网络不可用」，盖掉真实原因。
             if (!SessionManager.INSTANCE.isLoggedIn()) {
                 Timber.w("Authentication failed without an active session; skipping refresh");
@@ -82,7 +83,10 @@ public class TokenInterceptor implements Interceptor {
         if (response.code() != PixivOAuthFailureMatcher.HTTP_BAD_REQUEST) {
             return false;
         }
-        final String body = Common.getResponseBody(response);
+        final String body = peekErrorBody(response);
+        if (body == null) {
+            return false;
+        }
         if (PixivOAuthFailureMatcher.isOAuthProcessError(body)) {
             return true;
         }
@@ -90,6 +94,19 @@ public class TokenInterceptor implements Interceptor {
             logoutAndRestart();
         }
         return false;
+    }
+
+    static String peekErrorBody(Response response) {
+        if (response.body() == null) {
+            return null;
+        }
+        try {
+            // 只为 Pixiv OAuth 错误文案做匹配，有上限地 peek，避免把任意大小的 400 响应体整个读进内存。
+            return response.peekBody(TOKEN_ERROR_PEEK_BYTES).string();
+        } catch (IOException e) {
+            Timber.tag("TokenRefresh").w(e, "Failed to peek 400 response body");
+            return null;
+        }
     }
 
     private static void logoutAndRestart() {

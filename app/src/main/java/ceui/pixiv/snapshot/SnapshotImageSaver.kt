@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.BufferedOutputStream
 import java.io.File
+import ceui.lisa.utils.StreamIo
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
@@ -48,9 +49,7 @@ private const val TRANSLATED_FILENAME_SUFFIX = "_translated"
 internal fun resolveSnapshotImageExtension(file: File): String {
     val header = runCatching {
         FileInputStream(file).use { input ->
-            val buf = ByteArray(12)
-            val read = input.read(buf)
-            if (read > 0) buf.copyOf(read) else ByteArray(0)
+            StreamIo.readNBytes(input, 12)
         }
     }.getOrDefault(ByteArray(0))
 

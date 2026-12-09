@@ -23,7 +23,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import ceui.lisa.R;
@@ -278,7 +280,8 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
                             Common.showToast(mContext.getString(R.string.mute_records_export_empty));
                             return;
                         }
-                        try (JsonWriter writer = new JsonWriter(new OutputStreamWriter(new FileOutputStream(file)))) {
+                        try (OutputStream out = new FileOutputStream(file);
+                             JsonWriter writer = new JsonWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8))) {
                             writer.beginArray();
                             for (MuteEntity entity : all) {
                                 Shaft.sGson.toJson(entity, MuteEntity.class, writer);
@@ -313,15 +316,14 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
                 return;
             }
             new Thread(() -> {
-                try {
-                    InputStream is = mContext.getContentResolver().openInputStream(uri);
+                try (InputStream is = mContext.getContentResolver().openInputStream(uri)) {
                     if (is == null) {
                         mActivity.runOnUiThread(() ->
                                 Common.showToast(getString(R.string.mute_records_import_no_file)));
                         return;
                     }
                     int imported = 0;
-                    try (JsonReader reader = new JsonReader(new InputStreamReader(is))) {
+                    try (JsonReader reader = new JsonReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                         reader.beginArray();
                         while (reader.hasNext()) {
                             MuteEntity entity = Shaft.sGson.fromJson(reader, MuteEntity.class);

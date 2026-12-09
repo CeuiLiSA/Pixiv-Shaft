@@ -33,7 +33,9 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.ShareIllust
 import ceui.loxia.Novel
+import ceui.lisa.http.fromJson
 import ceui.pixiv.api.Client
+import java.io.EOFException
 import ceui.pixiv.api.model.NovelSeriesDetail
 import ceui.pixiv.api.model.NovelSeriesResp
 import ceui.pixiv.cache.ObjectPool
@@ -153,10 +155,10 @@ class NovelSeriesFeedSource(private val seriesId: Long) : FeedSource<String> {
         val resp: NovelSeriesResp = if (cursor == null) {
             Client.appApi.getNovelSeries(seriesId)
         } else {
-            // .string() 阻塞读 body + gson 解析都是重活，必须切 IO（FeedSource main-safe 约定）
+            // 阻塞读 body + gson 解析都是重活，必须切 IO（FeedSource main-safe 约定）
             withContext(Dispatchers.IO) {
-                val body = Client.appApi.generalGet(cursor).string()
-                Shaft.sGson.fromJson(body, NovelSeriesResp::class.java)
+                Client.appApi.generalGet(cursor).fromJson(Shaft.sGson, NovelSeriesResp::class.java)
+                    ?: throw EOFException("Empty JSON response for NovelSeriesResp")
             }
         }
         val items = mutableListOf<FeedItem>()

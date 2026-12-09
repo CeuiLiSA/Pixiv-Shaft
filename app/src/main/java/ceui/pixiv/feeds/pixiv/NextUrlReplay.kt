@@ -1,7 +1,9 @@
 package ceui.pixiv.feeds.pixiv
 
+import ceui.lisa.http.fromJson
 import ceui.pixiv.api.Client
 import com.google.gson.Gson
+import java.io.EOFException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -16,7 +18,7 @@ import kotlinx.coroutines.withContext
  */
 suspend fun <T> replayNextUrl(gson: Gson, nextUrl: String, responseClass: Class<T>): T {
     return withContext(Dispatchers.IO) {
-        val responseJson = Client.appApi.generalGet(nextUrl).string()
-        gson.fromJson(responseJson, responseClass)
+        Client.appApi.generalGet(nextUrl).fromJson(gson, responseClass)
+            ?: throw EOFException("Empty JSON response for ${responseClass.simpleName}")
     }
 }
