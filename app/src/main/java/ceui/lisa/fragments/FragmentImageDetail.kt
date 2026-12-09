@@ -45,6 +45,7 @@ import ceui.pixiv.ui.translate.MangaOcrModel
 import ceui.pixiv.ui.works.ToggleToolnarViewModel
 import ceui.pixiv.utils.loadZoomImage
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import com.bumptech.glide.Glide
 import com.github.panpf.zoomimage.ZoomImageView
 import com.github.panpf.zoomimage.util.IntSizeCompat
@@ -115,6 +116,9 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     private var largeDisposable: Disposable? = null
     // 原图是否已显示（网络成功 / 本地直读）。large 占位仅在其为 false 时才铺，兜住 large/原图竞态。
     private var originalShown: Boolean = false
+
+    // 本页当前展示会话是否已播放过原图加载收尾触感，避免滑走再滑回或重绑重复触发。
+    private var originalReadyHapticPlayed: Boolean = false
 
     // 已铺到底图上的 large 占位文件：原图解码期间挂给 Glide thumbnail，避免切换时闪黑。
     private var shownLargePlaceholderFile: File? = null
@@ -189,6 +193,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         localLookupJob = null
         // 下次 onViewCreated 由译图观察重放重新判定,别让旧路径挡住新 view 上的译图
         shownTranslatedPath = null
+        originalReadyHapticPlayed = false
         super.onDestroyView()
     }
 
@@ -692,6 +697,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         imageDisposable = null
         // 重新加载（重试 / onViewCreated 再进）时复位「large 占位 → 原图」竞态状态。
         originalShown = false
+        originalReadyHapticPlayed = false
         shownLargePlaceholderFile = null
         largeDisposable?.dispose()
         largeDisposable = null
@@ -878,7 +884,11 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                 try {
                     val file = source.file(requireContext(), index)
                     originalShown = true
-                    baseBind.image.loadZoomImage(file, requestManager = Glide.with(this@FragmentImageDetail))
+                    baseBind.image.loadZoomImage(
+                        model = file,
+                        requestManager = Glide.with(this@FragmentImageDetail),
+                        onSuccess = { notifyOriginalLoadedHaptic() },
+                    )
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -901,6 +911,10 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         val task = ImageLoaderV3.obtainOriginal(imageUrl)
         // 上一次(可能在一级详情)失败的话，打开大图时重来一次——对齐旧 TaskPool「取到 errored 任务即换新重下」。
         if (task.state.value is ImageLoadState.Error) task.retry()
+        // 仅当本次真正经历了网络加载等待（非打开即命中内存/原图磁盘缓存），原图渲染到位时才播放收尾触感。
+        var waitedForOriginal =
+            task.state.value !is ImageLoadState.Success &&
+                ImageLoaderV3.peekFile(imageUrl, isOriginal = true) == null
         Timber.d(
             "[ImageDetail] task acquired. state=${task.state.value}, hasResult=${task.currentFile != null}, url=$shortUrl"
         )
@@ -911,6 +925,11 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                 requestManager = Glide.with(this),
                 skipMemoryCache = skipMemoryCache,
                 thumbnailModel = shownLargePlaceholderFile,
+                onSuccess = {
+                    if (waitedForOriginal) {
+                        notifyOriginalLoadedHaptic()
+                    }
+                },
                 onError = { error ->
                     owner.lifecycleScope.launch(Dispatchers.Main) {
                         if (shownTranslatedPath != null) return@launch
@@ -953,6 +972,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                         baseBind.progressCircular.progress = 0
                     }
                     is ImageLoadState.Loading -> {
+                        waitedForOriginal = true
                         // large 占位下，进度条照旧盖在图上显示原图下载进度（与一级详情页 B 一致）。
                         baseBind.progressCircular.visibility = View.VISIBLE
                         baseBind.progressCircular.progress = state.percent
@@ -997,6 +1017,26 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                     }
                 }
             }
+    }
+
+    /**
+     * 仅当前前台展示的这一页 Fragment 才允许响应原图就绪触感，严格排除 ViewPager 隔壁预加载页。
+     */
+    private fun isCurrentActiveFragment(): Boolean {
+        if (!isAdded || view == null || !isResumed) return false
+        val host = activity ?: return false
+        if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+        return if (host is ImageDetailActivity) {
+            host.isCurrentImageFragment(this)
+        } else {
+            true
+        }
+    }
+
+    private fun notifyOriginalLoadedHaptic() {
+        if (originalReadyHapticPlayed || shownTranslatedPath != null || !isCurrentActiveFragment()) return
+        originalReadyHapticPlayed = true
+        WitHaptics.contentSettled(baseBind.image) { isCurrentActiveFragment() }
     }
 
     companion object {

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -21,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -37,6 +39,7 @@ import ceui.pixiv.download.DownloadedPageIndex
 import ceui.pixiv.imageloader.ImageLoaderV3
 import ceui.pixiv.ui.common.resolveIllustThumbnailUrl
 import ceui.pixiv.ui.upscale.IllustAiStore
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -494,6 +497,13 @@ internal class ArtworkTabletStage(
     ) : RecyclerView.Adapter<PageAdapter.Holder>() {
 
         private val requests = lazy(LazyThreadSafetyMode.NONE) { Glide.with(fragment) }
+        private val originalHapticPlayedPages = HashSet<Int>()
+        private var lastOriginalHapticUptimeMs = 0L
+
+        private fun isCurrentActivePage(pageIndex: Int): Boolean =
+            fragment.isResumed &&
+                fragment.activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true &&
+                pager.currentItem == pageIndex
 
         inner class Holder(val frame: RatioFitFrame, val image: ImageView, val layers: FrameLayout) : RecyclerView.ViewHolder(frame) {
             var localLookup: Job? = null
@@ -573,7 +583,21 @@ internal class ArtworkTabletStage(
                         resource: Drawable, model: Any, target: Target<Drawable>?,
                         dataSource: DataSource, isFirstResource: Boolean,
                     ): Boolean {
-                        if (holder.bindingGeneration == generation) holder.waitingForManualOriginal = false
+                        if (holder.bindingGeneration == generation) {
+                            val wasManualOriginal = holder.waitingForManualOriginal
+                            holder.waitingForManualOriginal = false
+                            val wantsOriginal = Shaft.sSettings.isShowOriginalPreviewImage || forceOriginal()
+                            val loadedRemotely = dataSource == DataSource.REMOTE || wasManualOriginal
+                            if (wantsOriginal && loadedRemotely && isCurrentActivePage(pageIndex)) {
+                                val now = SystemClock.uptimeMillis()
+                                if (now - lastOriginalHapticUptimeMs >= ORIGINAL_HAPTIC_COOLDOWN_MS &&
+                                    originalHapticPlayedPages.add(pageIndex)
+                                ) {
+                                    lastOriginalHapticUptimeMs = now
+                                    WitHaptics.contentSettled(holder.image) { isCurrentActivePage(pageIndex) }
+                                }
+                            }
+                        }
                         return false
                     }
 
@@ -819,6 +843,8 @@ internal class ArtworkTabletStage(
 
         /** 浮在作品/环境色上的胶囊底：黑 45%，白字在任何作品上都读得出。 */
         const val SCRIM_PILL = 0x73000000
+
+        private const val ORIGINAL_HAPTIC_COOLDOWN_MS = 650L
 
         fun withAlpha(color: Int, alpha: Float): Int =
             (color and 0x00FFFFFF) or ((alpha * 255).toInt() shl 24)

@@ -1041,6 +1041,16 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         imageFragmentAt(baseBind!!.viewPager.currentItem)
 
     /**
+     * 校验 [fragment] 是否正是当前前台正在看的那一页。
+     * 本页的 `FragmentPagerAdapter` 会让左右隔壁页也停在 `RESUMED`，不能仅靠 Fragment 的 `isResumed` 判当前页。
+     */
+    internal fun isCurrentImageFragment(fragment: FragmentImageDetail): Boolean {
+        val vp = baseBind?.viewPager ?: return false
+        return lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            imageFragmentAt(vp.currentItem) === fragment
+    }
+
+    /**
      * 「二级详情」装配底部下载 + 收藏胶囊(布局/着色/顺序偏好/底距逻辑与一级 V3 详情页 共用 [V3FabBarController];点击语义归本页:下载 =
      * 保存**当前页**,收藏 = 收藏整个作品)。
      */

@@ -4,9 +4,11 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,6 +18,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
+import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 
 import java.io.File;
@@ -69,6 +72,7 @@ import ceui.pixiv.imageloader.ImageLoadTask;
 import ceui.pixiv.imageloader.ImageLoaderV3;
 import ceui.pixiv.imageloader.ImageViewBindingKt;
 import ceui.pixiv.ui.task.TaskStatus;
+import ceui.pixiv.witstudio.haptic.WitHaptics;
 
 public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDetailBinding>> {
 
@@ -163,6 +167,12 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
 
     /** 已对当前 holder 显示过缓存原图 overlay 的页码，避免 onResume 重复触发淡入。 */
     private final Set<Integer> cachedOriginalShownPages = ConcurrentHashMap.newKeySet();
+
+    /** 本 adapter 生命周期内已播过原图就绪收尾触感的页码，避免滑走重绑重复震动。 */
+    private final Set<Integer> originalHapticPlayedPages = ConcurrentHashMap.newKeySet();
+
+    private long lastOriginalHapticUptimeMs = 0L;
+    private static final long ORIGINAL_HAPTIC_COOLDOWN_MS = 650L;
 
     /**
      * V3 详情页的常驻槽位数：只有 p0。
@@ -363,6 +373,8 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         boundLocalPageUris.clear();
         pendingDestinationChangeSizes.clear();
         cachedOriginalShownPages.clear();
+        originalHapticPlayedPages.clear();
+        lastOriginalHapticUptimeMs = 0L;
         destinationChecks.clear();
         mainHandler.removeCallbacksAndMessages(null);
     }
@@ -898,6 +910,11 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (task.getState().getValue() instanceof ImageLoadState.Error) {
             task.retry();
         }
+        // 仅当本次经历了真实网络加载等待或用户主动点击「加载原图」，原图上屏时才给温润收尾触感。
+        final boolean[] waitedForOriginal = new boolean[]{
+                isForceOriginal || (!(task.getState().getValue() instanceof ImageLoadState.Success)
+                        && ImageLoaderV3.peekFile(targetUrl, true) == null)
+        };
         Timber.d("[IllustAdapter] loadIllust original pos=%d, state=%s, url=%s",
                 position, task.getState().getValue(), shortUrl);
 
@@ -906,13 +923,14 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                 return kotlin.Unit.INSTANCE;
             }
             if (state instanceof ImageLoadState.Loading) {
+                waitedForOriginal[0] = true;
                 int percent = ((ImageLoadState.Loading) state).getPercent();
                 holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
                 holder.baseBind.progressLayout.donutProgress.setProgress(percent);
                 reportPageStatus(position, new TaskStatus.Executing(percent));
             } else if (state instanceof ImageLoadState.Success) {
                 // 原图就绪 → 加载进「顶层」illust_hd，就绪后淡入盖住底层 large(large 从不被清 → 零闪烁)。
-                renderOverlay(holder, ((ImageLoadState.Success) state).getFile(), targetUrl, position);
+                renderOverlay(holder, ((ImageLoadState.Success) state).getFile(), targetUrl, position, waitedForOriginal[0]);
                 reportPageStatus(position, TaskStatus.Finished.INSTANCE);
             } else if (state instanceof ImageLoadState.Error) {
                 holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
@@ -1064,7 +1082,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
      * 原图 → 顶层 {@code illust_hd},就绪后设为可见 + crossfade 淡入,盖住底层 large。底层 large 全程不被清、
      * 不共享/回收 bitmap → 大图换原图零闪烁。尺寸随底层 illust(布局四边对齐)。原图失败则保留底层 large、亮重载。
      */
-    private void renderOverlay(ViewHolder<RecyIllustDetailBinding> holder, File file, String guardUrl, int position) {
+    private void renderOverlay(ViewHolder<RecyIllustDetailBinding> holder, File file, String guardUrl, int position, boolean playOriginalHaptic) {
         // 仅对首图(pos 0,点进去最常打开的那张)且「详情展示原图」设置开启时,把原图预热进 Glide 内存缓存,
         // 让二级大图页 C 首次打开秒开不黑屏。只挂 pos 0 是为避免翻多图时每页都多解一遍原图的性能开销。
         if (position == 0 && Shaft.sSettings.isShowOriginalPreviewImage()) {
@@ -1116,10 +1134,36 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                         holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
                         holder.baseBind.illustHd.setVisibility(View.VISIBLE);
                         Shaft.getMMKV().encode(guardUrl, true);
+                        if (playOriginalHaptic && !alreadyShowing) {
+                            maybePlayOriginalReadyHaptic(holder.baseBind.illustHd, position);
+                        }
                         return false;
                     }
                 })
                 .into(holder.baseBind.illustHd);
+    }
+
+    /**
+     * 校验当前宿主是否为唯一前台 RESUMED 的详情页 Fragment（VActivity 的 LazyFragmentStatePagerAdapter
+     * 将隔壁预加载页压在 STARTED/CREATED，因此隔壁 Fragment 不会触发原图就绪触感）。
+     */
+    private boolean isCurrentResumedHost() {
+        return !released
+                && mFragment != null
+                && mFragment.isResumed()
+                && mFragment.getView() != null
+                && mActivity != null
+                && mActivity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED);
+    }
+
+    private void maybePlayOriginalReadyHaptic(@NonNull View target, int position) {
+        if (!isCurrentResumedHost()) return;
+        if (!target.isAttachedToWindow() || !target.getGlobalVisibleRect(new Rect())) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastOriginalHapticUptimeMs < ORIGINAL_HAPTIC_COOLDOWN_MS) return;
+        if (!originalHapticPlayedPages.add(position)) return;
+        lastOriginalHapticUptimeMs = now;
+        WitHaptics.contentSettled(target, this::isCurrentResumedHost);
     }
 
     /**
