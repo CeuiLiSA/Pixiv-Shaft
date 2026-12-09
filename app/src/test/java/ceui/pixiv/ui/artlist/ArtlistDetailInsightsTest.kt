@@ -4,11 +4,16 @@ import android.app.Application
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.graphics.ColorUtils
+import androidx.viewpager2.widget.ViewPager2
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
@@ -20,8 +25,11 @@ import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.community.UserCommunitySummary
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.dp
 import com.bumptech.glide.Glide
+import com.google.android.material.appbar.AppBarLayout
 import com.google.gson.Gson
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -264,14 +272,14 @@ class ArtlistDetailInsightsTest {
             following = false,
         )
 
-        val noopHeaderCallbacks = object : ArtlistDetailHeaderCallbacks {
+        val noopHeroCallbacks = object : ArtlistHeroCallbacks {
             override fun onCoverClick() {}
             override fun onCopyLinkClick() {}
             override fun onQuickActionClick() {}
             override fun onCuratorClick() {}
             override fun onFollowCuratorClick() {}
-            override fun onSelectTab(tab: ArtlistDetailTab) {}
-            override fun onSlideshowClick() {}
+        }
+        val noopWorksHeaderCallbacks = object : ArtlistWorksHeaderCallbacks {
             override fun onToggleDescription() {}
             override fun onArtistClick(artist: ArtlistArtistStat) {}
             override fun onArtistLongClick(artist: ArtlistArtistStat) {}
@@ -312,36 +320,91 @@ class ArtlistDetailInsightsTest {
             val ctx = ContextThemeWrapper(app.createConfigurationContext(cfg), R.style.AppTheme)
             val glide = Glide.with(app)
 
-            val header = ArtlistDetailHeaderView(ctx, glide)
-            header.applyStatusBarInset(24)
-            header.bind(
-                state = ArtlistDetailHeaderState(
+            for (followingOwner in listOf(null, false)) {
+                val hero = ArtlistHeroView(ctx, glide)
+                hero.applyTopToolbarHeight(ctx.dp(76))
+                hero.bind(
+                    state = ArtlistHeroState(
+                        list = artlist,
+                        insights = insights,
+                        isOwner = followingOwner == null,
+                        ownerAvatarUrl = null,
+                        ownerCommunity = summary,
+                        followingOwner = followingOwner,
+                        followBusy = false,
+                    ),
+                    callbacks = noopHeroCallbacks,
+                )
+                hero.measure(
+                    View.MeasureSpec.makeMeasureSpec(widthDp, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                )
+                hero.layout(0, 0, widthDp, hero.measuredHeight)
+                assertTrue(hero.measuredHeight > 180)
+                assertEquals(widthDp, hero.measuredWidth)
+                assertVisibleLabelsHaveWidth(hero)
+
+                // Regression check (A): curator role badge ("创建者") must be vertically centered in curatorStrip.
+                val strip = hero.curatorStrip
+                val badge = hero.curatorRoleBadge
+                assertEquals(strip, badge.parent)
+                assertEquals(Gravity.CENTER, badge.gravity)
+                val stripContentMidY = strip.paddingTop + (strip.height - strip.paddingTop - strip.paddingBottom) / 2f
+                val badgeMidY = (badge.top + badge.bottom) / 2f
+                assertTrue(
+                    "curatorRoleBadge must be vertically centered in curatorStrip (badgeMidY=$badgeMidY, stripContentMidY=$stripContentMidY)",
+                    abs(badgeMidY - stripContentMidY) <= 1.5f,
+                )
+                hero.recycle()
+            }
+
+            val tabBar = ArtlistStickyTabBarView(ctx)
+            for (pos in ArtlistDetailTab.entries.indices) {
+                val tab = tabBar.tabLayout.newTab()
+                tabBar.configureTab(tab, pos)
+                tabBar.tabLayout.addTab(tab, pos == 0)
+            }
+            tabBar.bind(
+                state = ArtlistStickyTabState(
+                    workCount = artlist.workCount,
+                    commentCount = 3,
+                    activeTab = ArtlistDetailTab.WORKS,
+                    hasWorks = true,
+                ),
+                onSlideshowClick = {},
+            )
+            tabBar.measure(
+                View.MeasureSpec.makeMeasureSpec(widthDp, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            tabBar.layout(0, 0, widthDp, tabBar.measuredHeight)
+            assertEquals(3, tabBar.tabLayout.tabCount)
+            assertEquals(widthDp, tabBar.measuredWidth)
+            assertTrue(tabBar.measuredHeight >= ctx.dp(48))
+            assertVisibleLabelsHaveWidth(tabBar)
+
+            val worksHeader = ArtlistWorksHeaderView(ctx, glide)
+            worksHeader.bind(
+                state = ArtlistWorksHeaderState(
                     list = artlist,
                     insights = insights,
-                    isOwner = false,
-                    hasWorks = true,
                     displayedWorkCount = 3,
-                    activeTab = ArtlistDetailTab.WORKS,
                     typeFilter = ArtlistWorkTypeFilter.ALL,
                     selectedTag = "夏",
                     selectedArtistId = null,
                     descriptionExpanded = false,
-                    ownerAvatarUrl = null,
-                    ownerCommunity = summary,
-                    followingOwner = false,
-                    followBusy = false,
                 ),
-                callbacks = noopHeaderCallbacks,
+                callbacks = noopWorksHeaderCallbacks,
             )
-            header.measure(
+            worksHeader.measure(
                 View.MeasureSpec.makeMeasureSpec(widthDp, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
-            header.layout(0, 0, widthDp, header.measuredHeight)
-            assertTrue(header.measuredHeight > 200)
-            assertEquals(widthDp, header.measuredWidth)
-            assertVisibleLabelsHaveWidth(header)
-            header.recycle()
+            worksHeader.layout(0, 0, widthDp, worksHeader.measuredHeight)
+            assertTrue(worksHeader.measuredHeight > 120)
+            assertEquals(widthDp, worksHeader.measuredWidth)
+            assertVisibleLabelsHaveWidth(worksHeader)
+            worksHeader.recycle()
 
             val overview = ArtlistOverviewView(ctx, glide)
             overview.bind(
@@ -365,6 +428,125 @@ class ArtlistDetailInsightsTest {
             assertVisibleLabelsHaveWidth(overview)
             overview.recycle()
         }
+    }
+
+    @Test
+    fun `detail layout omits bottom slideshow button B, provides ViewPager2, and pins TabLayout flush to toolbar C`() {
+        val app = RuntimeEnvironment.getApplication()
+        val cfg = Configuration(app.resources.configuration).apply {
+            densityDpi = 160
+            fontScale = 1.0f
+            uiMode = Configuration.UI_MODE_NIGHT_NO
+        }
+        val ctx = ContextThemeWrapper(app.createConfigurationContext(cfg), R.style.AppTheme)
+        val glide = Glide.with(app)
+
+        val root = LayoutInflater.from(ctx).inflate(R.layout.fragment_artlist_detail, null)
+
+        // Regression check (B): bottom dock only keeps primary + secondary actions (no play/slideshow button).
+        val dockContent = root.findViewById<LinearLayout>(R.id.bottom_dock_content)
+        assertEquals(2, dockContent.childCount)
+        assertEquals(R.id.dock_primary_btn, dockContent.getChildAt(0).id)
+        assertEquals(R.id.dock_secondary_btn, dockContent.getChildAt(1).id)
+
+        val coordinator = root.findViewById<CoordinatorLayout>(R.id.artlist_coordinator)
+        val appBar = root.findViewById<AppBarLayout>(R.id.artlist_app_bar)
+        val viewPager = root.findViewById<ViewPager2>(R.id.artlist_view_pager)
+        assertTrue(viewPager.isUserInputEnabled)
+
+        val hero = ArtlistHeroView(ctx, glide)
+        val tabBar = ArtlistStickyTabBarView(ctx)
+        appBar.addView(
+            hero,
+            AppBarLayout.LayoutParams(
+                AppBarLayout.LayoutParams.MATCH_PARENT,
+                AppBarLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+                    AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
+            },
+        )
+        appBar.addView(
+            tabBar,
+            AppBarLayout.LayoutParams(
+                AppBarLayout.LayoutParams.MATCH_PARENT,
+                AppBarLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                scrollFlags = 0
+                topMargin = -ctx.dp(ARTLIST_SHEET_OVERLAP_DP)
+            },
+        )
+
+        val artlist = Artlist(
+            id = 59L,
+            uid = 10L,
+            name = "桌面端壁纸",
+            description = "精选高清桌面端壁纸合集",
+            ownerName = "meppoi",
+            workCount = 199,
+            saveCount = 0,
+            saved = false,
+            cover = null,
+        )
+        hero.bind(
+            state = ArtlistHeroState(
+                list = artlist,
+                insights = ArtlistDetailInsights.EMPTY,
+                isOwner = true,
+                ownerAvatarUrl = null,
+                ownerCommunity = null,
+                followingOwner = null,
+                followBusy = false,
+            ),
+            callbacks = object : ArtlistHeroCallbacks {
+                override fun onCoverClick() {}
+                override fun onCopyLinkClick() {}
+                override fun onQuickActionClick() {}
+                override fun onCuratorClick() {}
+                override fun onFollowCuratorClick() {}
+            },
+        )
+        for (pos in ArtlistDetailTab.entries.indices) {
+            val tab = tabBar.tabLayout.newTab()
+            tabBar.configureTab(tab, pos)
+            tabBar.tabLayout.addTab(tab, pos == 0)
+        }
+
+        // Regression check (C): across different status bar + toolbar heights, fully collapsing
+        // AppBarLayout must pin stickyTabBar.top to the EXACT bottom of toolbar C (0px drift).
+        val screenW = 412
+        val screenH = 892
+        for (toolbarHeightDp in listOf(52, 76, 100)) {
+            val toolbarH = ctx.dp(toolbarHeightDp)
+            hero.applyTopToolbarHeight(toolbarH)
+
+            coordinator.measure(
+                View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(screenH, View.MeasureSpec.EXACTLY),
+            )
+            coordinator.layout(0, 0, screenW, screenH)
+
+            val scrollRange = appBar.totalScrollRange
+            assertTrue("AppBarLayout must be scrollable", scrollRange > 0)
+            val pinnedTabTopY = tabBar.top - scrollRange
+            assertEquals(
+                "Sticky TabLayout top when collapsed must equal exact toolbar bottom (toolbarH=$toolbarH)",
+                toolbarH,
+                pinnedTabTopY,
+            )
+            assertEquals(
+                "ViewPager2 height must fill exact space below pinned toolbar + TabLayout",
+                screenH - toolbarH - tabBar.measuredHeight,
+                viewPager.measuredHeight,
+            )
+        }
+
+        // Curved sheet top corners flatten smoothly to 0dp as TabLayout docks at toolbar C.
+        tabBar.setCornerCollapseProgress(0f)
+        assertTrue(tabBar.currentCornerRadiusPx > 0f)
+        tabBar.setCornerCollapseProgress(1f)
+        assertEquals(0f, tabBar.currentCornerRadiusPx, 0.001f)
+        hero.recycle()
     }
 
     private fun assertVisibleLabelsHaveWidth(root: View) {

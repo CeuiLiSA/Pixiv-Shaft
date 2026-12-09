@@ -151,7 +151,10 @@ internal class ArtlistOverviewView(
             spotlightHeaderHost,
             LinearLayout.LayoutParams(-1, -2).apply { setMargins(context.dp(16), 0, context.dp(14), context.dp(2)) },
         )
-        spotlightSection.addView(spotlightCarousel, LinearLayout.LayoutParams(-1, -2))
+        spotlightSection.addView(
+            ArtlistHorizontalScrollGuard(context, spotlightCarousel),
+            LinearLayout.LayoutParams(-1, -2),
+        )
         spotlightSection.addView(
             spotlightDots,
             LinearLayout.LayoutParams(-1, -2).apply {

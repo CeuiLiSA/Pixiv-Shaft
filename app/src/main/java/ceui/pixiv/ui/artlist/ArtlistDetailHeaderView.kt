@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -16,6 +17,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -23,8 +25,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -53,39 +55,53 @@ import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
+import com.google.android.material.tabs.TabLayout
+import kotlin.math.abs
 
-internal class ArtlistDetailHeaderBinding(
-    private val view: ArtlistDetailHeaderView,
+internal const val ARTLIST_SHEET_OVERLAP_DP = 20
+
+internal class ArtlistWorksHeaderBinding(
+    private val view: ArtlistWorksHeaderView,
 ) : ViewBinding {
-    override fun getRoot(): ArtlistDetailHeaderView = view
+    override fun getRoot(): ArtlistWorksHeaderView = view
 }
 
-internal data class ArtlistDetailHeaderState(
+internal data class ArtlistHeroState(
     val list: Artlist,
     val insights: ArtlistDetailInsights,
     val isOwner: Boolean,
-    val hasWorks: Boolean,
-    val displayedWorkCount: Int,
-    val activeTab: ArtlistDetailTab,
-    val typeFilter: ArtlistWorkTypeFilter,
-    val selectedTag: String?,
-    val selectedArtistId: Long?,
-    val descriptionExpanded: Boolean,
     val ownerAvatarUrl: String?,
     val ownerCommunity: UserCommunitySummary?,
     val followingOwner: Boolean?,
     val followBusy: Boolean,
-    val commentCount: Int = 0,
 )
 
-internal interface ArtlistDetailHeaderCallbacks {
+internal interface ArtlistHeroCallbacks {
     fun onCoverClick()
     fun onCopyLinkClick()
     fun onQuickActionClick()
     fun onCuratorClick()
     fun onFollowCuratorClick()
-    fun onSelectTab(tab: ArtlistDetailTab)
-    fun onSlideshowClick()
+}
+
+internal data class ArtlistStickyTabState(
+    val workCount: Int,
+    val commentCount: Int,
+    val activeTab: ArtlistDetailTab,
+    val hasWorks: Boolean,
+)
+
+internal data class ArtlistWorksHeaderState(
+    val list: Artlist,
+    val insights: ArtlistDetailInsights,
+    val displayedWorkCount: Int,
+    val typeFilter: ArtlistWorkTypeFilter,
+    val selectedTag: String?,
+    val selectedArtistId: Long?,
+    val descriptionExpanded: Boolean,
+)
+
+internal interface ArtlistWorksHeaderCallbacks {
     fun onToggleDescription()
     fun onArtistClick(artist: ArtlistArtistStat)
     fun onArtistLongClick(artist: ArtlistArtistStat)
@@ -99,25 +115,24 @@ internal interface ArtlistDetailHeaderCallbacks {
 }
 
 /**
- * Full-bleed atmospheric Hero + curved overlapping V3 content sheet for the 1st-level Artlist Detail page.
+ * Full-bleed atmospheric Hero stage hosted as Child 0 of [com.google.android.material.appbar.AppBarLayout]
+ * (`scroll|exitUntilCollapsed`). Its `minimumHeight` is kept equal to `toolbarHeightPx + ARTLIST_SHEET_OVERLAP_DP`
+ * so the overlapping curved [ArtlistStickyTabBarView] (with `-ARTLIST_SHEET_OVERLAP_DP` topMargin) pins
+ * flush against the exact bottom edge of the floating top toolbar.
  */
-internal class ArtlistDetailHeaderView(
+internal class ArtlistHeroView(
     context: Context,
     private val glide: RequestManager,
-) : LinearLayout(context) {
+) : FrameLayout(context) {
 
     private val palette = V3Palette.from(context)
-    private var statusBarInsetPx = 0
+    private val overlapPx = context.dp(ARTLIST_SHEET_OVERLAP_DP)
+    private var appliedToolbarHeightPx = -1
     private var boundCoverUrl: String? = UNSET_KEY
     private var boundAvatarUrl: String? = UNSET_KEY
-    private var boundArtistsKey: Any? = null
-    private var boundTagsKey: Any? = null
-    private var boundTypeBarKey: Any? = null
     private var lastSavedState: Boolean? = null
     private var pendingBackdropTask: Runnable? = null
 
-    // ── Hero Stage ───────────────────────────────────────────────────────────────
-    private val heroContainer = FrameLayout(context)
     private val heroBackdrop = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         background = artlistHeroFallbackDrawable(palette.primary)
@@ -128,8 +143,8 @@ internal class ArtlistDetailHeaderView(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val heroContent = LinearLayout(context).apply {
-        orientation = VERTICAL
-        setPadding(context.dp(16), context.dp(60), context.dp(16), context.dp(38))
+        orientation = LinearLayout.VERTICAL
+        setPadding(context.dp(16), context.dp(60), context.dp(16), overlapPx + context.dp(18))
     }
 
     // Stacked cover deck
@@ -158,6 +173,7 @@ internal class ArtlistDetailHeaderView(
     }
     private val coverCountBadge = context.label("", 10.5f, 700, Color.WHITE).apply {
         fontFeatureSettings = "tnum"
+        gravity = Gravity.CENTER
         setPadding(context.dp(7), context.dp(3), context.dp(7), context.dp(3))
         background = shape(context.dpF(99f), 0xA8090D16.toInt(), 0x33FFFFFF, context.hairlinePx())
         maxLines = 1
@@ -166,12 +182,12 @@ internal class ArtlistDetailHeaderView(
         background = shape(context.dpF(20f), 0x33000000)
         clipToOutline = true
         elevation = context.dpF(6f)
-        addView(coverImage, FrameLayout.LayoutParams(-1, -1))
-        addView(coverPlaceholderIcon, FrameLayout.LayoutParams(context.dp(34), context.dp(34), Gravity.CENTER))
-        addView(coverBorder, FrameLayout.LayoutParams(-1, -1))
+        addView(coverImage, LayoutParams(-1, -1))
+        addView(coverPlaceholderIcon, LayoutParams(context.dp(34), context.dp(34), Gravity.CENTER))
+        addView(coverBorder, LayoutParams(-1, -1))
         addView(
             coverCountBadge,
-            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = context.dp(6)
                 bottomMargin = context.dp(6)
             },
@@ -181,16 +197,16 @@ internal class ArtlistDetailHeaderView(
         isClickable = true
         isFocusable = true
         pressScale(0.95f)
-        addView(stackBack2, FrameLayout.LayoutParams(context.dp(72), context.dp(72), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        addView(stackBack2, LayoutParams(context.dp(72), context.dp(72), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         addView(
             stackBack1,
-            FrameLayout.LayoutParams(context.dp(84), context.dp(84), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            LayoutParams(context.dp(84), context.dp(84), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = context.dp(4)
             },
         )
         addView(
             coverFrame,
-            FrameLayout.LayoutParams(context.dp(96), context.dp(96), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            LayoutParams(context.dp(96), context.dp(96), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = context.dp(8)
             },
         )
@@ -210,7 +226,7 @@ internal class ArtlistDetailHeaderView(
         maxLines = 1
     }
     private val idPill = LinearLayout(context).apply {
-        orientation = HORIZONTAL
+        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
         background = context.ripple(
@@ -220,14 +236,14 @@ internal class ArtlistDetailHeaderView(
         isClickable = true
         isFocusable = true
         pressScale(0.95f)
-        addView(idPillText, LayoutParams(-2, -2))
+        addView(idPillText, LinearLayout.LayoutParams(-2, -2))
         addView(
             ImageView(context).apply {
                 setImageResource(R.drawable.chat_ic_content_copy)
                 imageTintList = ColorStateList.valueOf(0xD9FFFFFF.toInt())
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },
-            LayoutParams(context.dp(12), context.dp(12)).apply { marginStart = context.dp(5) },
+            LinearLayout.LayoutParams(context.dp(12), context.dp(12)).apply { marginStart = context.dp(5) },
         )
     }
     private val updatedText = context.label("", 11.5f, 500, 0xD9FFFFFF.toInt()).apply {
@@ -252,11 +268,11 @@ internal class ArtlistDetailHeaderView(
         isClickable = true
         isFocusable = true
         pressScale(0.90f)
-        quickActionCircle.addView(quickActionIcon, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
-        addView(quickActionCircle, FrameLayout.LayoutParams(context.dp(40), context.dp(40), Gravity.CENTER))
+        quickActionCircle.addView(quickActionIcon, LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
+        addView(quickActionCircle, LayoutParams(context.dp(40), context.dp(40), Gravity.CENTER))
     }
 
-    // Frosted curator strip (echoing ProjZ's translucent announcement bar)
+    // Frosted curator strip
     private val curatorMonogram = context.label("", 14f, 700, Color.WHITE).apply {
         gravity = Gravity.CENTER
         background = shape(context.dpF(999f), V3Palette.withAlpha(palette.primary, 0.72f))
@@ -270,15 +286,22 @@ internal class ArtlistDetailHeaderView(
     private val curatorAvatarRing = FrameLayout(context).apply {
         background = shape(context.dpF(999f), Color.TRANSPARENT, 0x66FFFFFF, context.dp(1).coerceAtLeast(2))
         setPadding(context.dp(2), context.dp(2), context.dp(2), context.dp(2))
-        addView(curatorMonogram, FrameLayout.LayoutParams(-1, -1))
-        addView(curatorAvatar, FrameLayout.LayoutParams(-1, -1))
+        addView(curatorMonogram, LayoutParams(-1, -1))
+        addView(curatorAvatar, LayoutParams(-1, -1))
     }
     private val curatorName = context.label("", 13.5f, 600, Color.WHITE).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
-    private val curatorRoleBadge = context.label(context.getString(R.string.artlist_detail_curator_badge), 10f, 700, 0xF0FFFFFF.toInt()).apply {
-        setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
+    @VisibleForTesting
+    internal val curatorRoleBadge: TextView = context.label(
+        context.getString(R.string.artlist_detail_curator_badge),
+        10f,
+        700,
+        0xF0FFFFFF.toInt(),
+    ).apply {
+        gravity = Gravity.CENTER
+        setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
         background = shape(context.dpF(99f), 0x2BFFFFFF)
         maxLines = 1
     }
@@ -304,8 +327,9 @@ internal class ArtlistDetailHeaderView(
         imageTintList = ColorStateList.valueOf(0xCCFFFFFF.toInt())
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val curatorStrip = LinearLayout(context).apply {
-        orientation = HORIZONTAL
+    @VisibleForTesting
+    internal val curatorStrip: LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = context.dp(54)
         setPadding(context.dp(12), context.dp(8), context.dp(10), context.dp(8))
@@ -318,402 +342,71 @@ internal class ArtlistDetailHeaderView(
         pressScale(0.98f)
     }
 
-    // ── Curved Overlapping Sheet ─────────────────────────────────────────────────
-    private val sheetContainer = LinearLayout(context).apply {
-        orientation = VERTICAL
-        val r = context.dpF(26f)
-        background = GradientDrawable().apply {
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            setColor(context.color(R.color.v3_bg))
-        }
-    }
-    private val sheetBody = LinearLayout(context).apply {
-        orientation = VERTICAL
-    }
-
-    // Tab Bar
-    private val tabWorksLabel = context.label(context.getString(R.string.artlist_detail_tab_works), 15f, 700, context.color(R.color.v3_text_1))
-    private val tabWorksCount = context.label("", 11f, 700, palette.textAccent).apply {
-        fontFeatureSettings = "tnum"
-        setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
-        background = shape(context.dpF(99f), palette.alpha15)
-        maxLines = 1
-    }
-    private val tabWorksIndicator = View(context).apply {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(palette.primary, palette.scrollProgressMid),
-        ).apply { cornerRadius = context.dpF(99f) }
-    }
-    private val tabWorksBtn = FrameLayout(context).apply {
-        minimumHeight = context.dp(48)
-        setPadding(context.dp(14), 0, context.dp(14), 0)
-        background = context.ripple(null, shape(context.dpF(14f), Color.WHITE))
-        isClickable = true
-        isFocusable = true
-        pressScale(0.96f)
-        val inner = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(tabWorksLabel, LayoutParams(-2, -2))
-            addView(tabWorksCount, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
-        }
-        addView(inner, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(tabWorksIndicator, FrameLayout.LayoutParams(context.dp(28), context.dp(3), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-    }
-
-    private val tabOverviewLabel = context.label(context.getString(R.string.artlist_detail_tab_overview), 15f, 600, context.color(R.color.v3_text_2))
-    private val tabOverviewIndicator = View(context).apply {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(palette.primary, palette.scrollProgressMid),
-        ).apply { cornerRadius = context.dpF(99f) }
-    }
-    private val tabOverviewBtn = FrameLayout(context).apply {
-        minimumHeight = context.dp(48)
-        setPadding(context.dp(12), 0, context.dp(12), 0)
-        background = context.ripple(null, shape(context.dpF(14f), Color.WHITE))
-        isClickable = true
-        isFocusable = true
-        pressScale(0.96f)
-        addView(tabOverviewLabel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(tabOverviewIndicator, FrameLayout.LayoutParams(context.dp(28), context.dp(3), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-    }
-
-    private val tabCommentsLabel = context.label(context.getString(R.string.artlist_detail_tab_comments), 15f, 600, context.color(R.color.v3_text_2))
-    private val tabCommentsCount = context.label("", 11f, 700, palette.textAccent).apply {
-        fontFeatureSettings = "tnum"
-        setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
-        background = shape(context.dpF(99f), palette.alpha15)
-        maxLines = 1
-        isVisible = false
-    }
-    private val tabCommentsIndicator = View(context).apply {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(palette.primary, palette.scrollProgressMid),
-        ).apply { cornerRadius = context.dpF(99f) }
-    }
-    private val tabCommentsBtn = FrameLayout(context).apply {
-        minimumHeight = context.dp(48)
-        setPadding(context.dp(12), 0, context.dp(12), 0)
-        background = context.ripple(null, shape(context.dpF(14f), Color.WHITE))
-        isClickable = true
-        isFocusable = true
-        pressScale(0.96f)
-        val inner = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(tabCommentsLabel, LayoutParams(-2, -2))
-            addView(tabCommentsCount, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
-        }
-        addView(inner, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(tabCommentsIndicator, FrameLayout.LayoutParams(context.dp(28), context.dp(3), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-    }
-
-    private val slideshowBtn = context.label(context.getString(R.string.artlist_detail_slideshow), 12.5f, 600, palette.textAccent).apply {
-        gravity = Gravity.CENTER
-        minHeight = context.dp(48)
-        setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
-        val pill = palette.pillSecondary(context.dpF(999f), context.hairlinePx())
-        background = ZeroPaddingInsetDrawable(
-            context.ripple(pill, shape(context.dpF(999f), Color.WHITE)),
-            0,
-            context.dp(8),
-            0,
-            context.dp(8),
-        )
-        ContextCompat.getDrawable(context, R.drawable.ic_baseline_play_arrow_24)?.mutate()?.let { icon ->
-            icon.setTint(palette.textAccent)
-            icon.setBounds(0, 0, context.dp(16), context.dp(16))
-            setCompoundDrawablesRelative(icon, null, null, null)
-            compoundDrawablePadding = context.dp(3)
-        }
-        isClickable = true
-        isFocusable = true
-        pressScale(0.95f)
-        isVisible = false
-    }
-
-    private val tabDivider = View(context).apply {
-        setBackgroundColor(palette.cardHairline)
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
-    // ── Works Tab Showcase Modules ───────────────────────────────────────────────
-    private val worksModules = LinearLayout(context).apply {
-        orientation = VERTICAL
-    }
-
-    // Curator note peek card
-    private val noteText = context.label("", 14f, 400, context.color(R.color.v3_text_1)).apply {
-        lineHeightRatio(1.52f)
-    }
-    private val noteExpandHint = context.label("", 12f, 600, palette.textAccent).apply {
-        isVisible = false
-    }
-    private val noteCard = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        background = context.ripple(context.card(18), shape(context.dpF(18f), Color.WHITE))
-        setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
-        isClickable = true
-        isFocusable = true
-        val bar = View(context).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(palette.primary, palette.scrollProgressMid),
-            ).apply { cornerRadius = context.dpF(99f) }
-        }
-        addView(bar, LayoutParams(context.dp(3), LayoutParams.MATCH_PARENT).apply { marginEnd = context.dp(11) })
-        val textCol = LinearLayout(context).apply {
-            orientation = VERTICAL
-            addView(noteText, LayoutParams(-1, -2))
-            addView(noteExpandHint, LayoutParams(-2, -2).apply { topMargin = context.dp(6) })
-        }
-        addView(textCol, LayoutParams(0, -2, 1f))
-        isVisible = false
-    }
-
-    // Featured artists horizontal rail
-    private val artistsSection = LinearLayout(context).apply {
-        orientation = VERTICAL
-        isVisible = false
-    }
-    private val artistsHeaderHost = FrameLayout(context)
-    private val artistsAdapter = ArtistRailAdapter()
-    private val artistsRail = RecyclerView(context).apply {
-        clipToPadding = false
-        isNestedScrollingEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        itemAnimator = null
-        setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(4))
-        layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
-        adapter = artistsAdapter
-        addItemDecoration(object : RecyclerView.ItemDecoration() {
-            override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-                if (parent.getChildAdapterPosition(view) < state.itemCount - 1) {
-                    outRect.right = context.dp(10)
-                }
-            }
-        })
-    }
-
-    // Top tags horizontal strip
-    private val tagsSection = LinearLayout(context).apply {
-        orientation = VERTICAL
-        isVisible = false
-    }
-    private val tagsHeaderHost = FrameLayout(context)
-    private val tagsChipRow = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(context.dp(16), 0, context.dp(16), 0)
-    }
-    private val tagsScroll = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        addView(tagsChipRow, FrameLayout.LayoutParams(-2, -2))
-    }
-
-    // Works section header + type filters + active filter bar
-    private val worksBarSection = LinearLayout(context).apply {
-        orientation = VERTICAL
-        isVisible = false
-    }
-    private val worksHeaderHost = FrameLayout(context)
-    private val typeFilterRow = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(context.dp(16), 0, context.dp(16), 0)
-    }
-    private val typeFilterScroll = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        isVisible = false
-        addView(typeFilterRow, FrameLayout.LayoutParams(-2, -2))
-    }
-    private val activeFilterSummary = context.label("", 12.5f, 600, palette.textAccent).apply {
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-    private val activeFilterJump = context.label("", 12f, 600, palette.textAccent).apply {
-        gravity = Gravity.CENTER
-        minHeight = context.dp(40)
-        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
-        background = context.ripple(shape(context.dpF(999f), palette.alpha15), shape(context.dpF(999f), Color.WHITE))
-        isClickable = true
-        isFocusable = true
-        pressScale(0.95f)
-        isVisible = false
-    }
-    private val activeFilterClear = context.label(context.getString(R.string.artlist_detail_filter_clear), 12f, 600, context.color(R.color.v3_text_2)).apply {
-        gravity = Gravity.CENTER
-        minHeight = context.dp(40)
-        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
-        background = context.ripple(
-            shape(context.dpF(999f), context.color(R.color.v3_surface_2)),
-            shape(context.dpF(999f), Color.WHITE),
-        )
-        isClickable = true
-        isFocusable = true
-        pressScale(0.95f)
-    }
-    private val activeFilterBanner = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(context.dp(12), context.dp(6), context.dp(8), context.dp(6))
-        background = shape(context.dpF(14f), palette.alpha08, palette.alpha20, context.hairlinePx())
-        addView(activeFilterSummary, LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(8) })
-        addView(activeFilterJump, LayoutParams(-2, -2).apply { marginEnd = context.dp(6) })
-        addView(activeFilterClear, LayoutParams(-2, -2))
-        isVisible = false
-    }
-
     init {
-        orientation = VERTICAL
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-        // Assemble Hero Identity Row
         val identityRight = LinearLayout(context).apply {
-            orientation = VERTICAL
-            addView(titleView, LayoutParams(-1, -2))
+            orientation = LinearLayout.VERTICAL
+            addView(titleView, LinearLayout.LayoutParams(-1, -2))
             val handleRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(idPill, LayoutParams(-2, -2))
-                addView(updatedText, LayoutParams(0, -2, 1f).apply { marginStart = context.dp(8) })
+                addView(idPill, LinearLayout.LayoutParams(-2, -2))
+                addView(updatedText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(8) })
             }
-            addView(handleRow, LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
+            addView(handleRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
             val metricsRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(metricsText, LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
-                addView(quickActionBtn, LayoutParams(-2, -2))
+                addView(metricsText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
+                addView(quickActionBtn, LinearLayout.LayoutParams(-2, -2))
             }
-            addView(metricsRow, LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
+            addView(metricsRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
         }
 
         val identityRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
-            addView(coverDeck, LayoutParams(context.dp(96), context.dp(104)))
+            addView(coverDeck, LinearLayout.LayoutParams(context.dp(96), context.dp(104)))
             addView(
                 identityRight,
-                LayoutParams(0, -2, 1f).apply {
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginStart = context.dp(14)
                     topMargin = context.dp(4)
-                }
+                },
             )
         }
 
-        // Assemble Curator Strip
+        // Keep the role badge as a direct child of curatorStrip (gravity = CENTER_VERTICAL) so
+        // it sits vertically centered alongside the avatar, metadata block, and chevron/follow pill.
         val curatorMetaCol = LinearLayout(context).apply {
-            orientation = VERTICAL
-            val topLine = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(
-                    curatorName,
-                    LayoutParams(-2, -2).apply {
-                        // Use constrained width when alongside role badge.
-                    }
-                )
-                addView(curatorRoleBadge, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
-            }
-            // Ensure long curator names ellipsize instead of pushing badge offscreen.
-            (curatorName.layoutParams as LayoutParams).apply {
-                width = 0
-                weight = 1f
-            }
-            addView(topLine, LayoutParams(-1, -2))
-            addView(curatorSubtitle, LayoutParams(-1, -2).apply { topMargin = context.dp(2) })
+            orientation = LinearLayout.VERTICAL
+            addView(curatorName, LinearLayout.LayoutParams(-1, -2))
+            addView(curatorSubtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(2) })
         }
-        curatorStrip.addView(curatorAvatarRing, LayoutParams(context.dp(36), context.dp(36)))
+        curatorStrip.addView(curatorAvatarRing, LinearLayout.LayoutParams(context.dp(36), context.dp(36)))
         curatorStrip.addView(
             curatorMetaCol,
-            LayoutParams(0, -2, 1f).apply {
+            LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = context.dp(10)
                 marginEnd = context.dp(8)
-            }
+            },
         )
-        curatorStrip.addView(curatorFollowPill, LayoutParams(-2, -2))
-        curatorStrip.addView(curatorChevron, LayoutParams(context.dp(18), context.dp(18)))
-
-        heroContent.addView(identityRow, LayoutParams(-1, -2))
-        heroContent.addView(curatorStrip, LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
-
-        heroContainer.addView(heroBackdrop, FrameLayout.LayoutParams(-1, -1))
-        heroContainer.addView(heroScrim, FrameLayout.LayoutParams(-1, -1))
-        heroContainer.addView(heroContent, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
-        addView(heroContainer, LayoutParams(-1, -2))
-
-        // Assemble Curved Sheet + Tab Bar (horizontally scrollable tabs stay crisp at 320dp & 200% font)
-        val tabsRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(tabWorksBtn, LayoutParams(-2, -2))
-            addView(tabOverviewBtn, LayoutParams(-2, -2))
-            addView(tabCommentsBtn, LayoutParams(-2, -2))
-        }
-        val tabsScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(tabsRow, FrameLayout.LayoutParams(-2, -2))
-        }
-        val tabBarRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(6), context.dp(6), context.dp(12), 0)
-            addView(tabsScroll, LayoutParams(0, -2, 1f))
-            addView(slideshowBtn, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
-        }
-        sheetBody.addView(tabBarRow, LayoutParams(-1, -2))
-        sheetBody.addView(tabDivider, LayoutParams(-1, context.hairlinePx()))
-
-        // Assemble Works Tab Modules
-        worksModules.addView(
-            noteCard,
-            LayoutParams(-1, -2).apply {
-                setMargins(context.dp(16), context.dp(14), context.dp(16), 0)
-            }
+        curatorStrip.addView(
+            curatorRoleBadge,
+            LinearLayout.LayoutParams(-2, -2).apply {
+                marginEnd = context.dp(6)
+            },
         )
+        curatorStrip.addView(curatorFollowPill, LinearLayout.LayoutParams(-2, -2))
+        curatorStrip.addView(curatorChevron, LinearLayout.LayoutParams(context.dp(18), context.dp(18)))
 
-        artistsSection.addView(
-            artistsHeaderHost,
-            LayoutParams(-1, -2).apply {
-                setMargins(context.dp(16), context.dp(10), context.dp(14), context.dp(2))
-            }
-        )
-        artistsSection.addView(artistsRail, LayoutParams(-1, -2))
-        worksModules.addView(artistsSection, LayoutParams(-1, -2))
+        heroContent.addView(identityRow, LinearLayout.LayoutParams(-1, -2))
+        heroContent.addView(curatorStrip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
 
-        tagsSection.addView(
-            tagsHeaderHost,
-            LayoutParams(-1, -2).apply {
-                setMargins(context.dp(16), context.dp(8), context.dp(14), context.dp(2))
-            }
-        )
-        tagsSection.addView(tagsScroll, LayoutParams(-1, -2))
-        worksModules.addView(tagsSection, LayoutParams(-1, -2))
-
-        worksBarSection.addView(
-            worksHeaderHost,
-            LayoutParams(-1, -2).apply {
-                setMargins(context.dp(16), context.dp(10), context.dp(14), context.dp(4))
-            }
-        )
-        worksBarSection.addView(typeFilterScroll, LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) })
-        worksBarSection.addView(
-            activeFilterBanner,
-            LayoutParams(-1, -2).apply {
-                setMargins(context.dp(16), context.dp(4), context.dp(16), context.dp(4))
-            }
-        )
-        worksModules.addView(worksBarSection, LayoutParams(-1, -2).apply { bottomMargin = context.dp(8) })
-
-        sheetBody.addView(worksModules, LayoutParams(-1, -2))
-        sheetContainer.addView(sheetBody, LayoutParams(-1, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        addView(sheetContainer, LayoutParams(-1, -2).apply { topMargin = -context.dp(20) })
+        addView(heroBackdrop, LayoutParams(-1, -1))
+        addView(heroScrim, LayoutParams(-1, -1))
+        addView(heroContent, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -722,25 +415,41 @@ internal class ArtlistDetailHeaderView(
         if (heroContent.layoutParams.width != capped) {
             heroContent.layoutParams.width = capped
         }
-        if (sheetBody.layoutParams.width != capped) {
-            sheetBody.layoutParams.width = capped
-        }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    fun applyStatusBarInset(insetTopPx: Int) {
-        if (statusBarInsetPx == insetTopPx) return
-        statusBarInsetPx = insetTopPx
-        heroContent.updatePadding(top = insetTopPx + context.dp(60))
+    /**
+     * Synchronizes both top breathing room and collapsed `minimumHeight` with the exact measured
+     * height of the floating top toolbar (C).
+     */
+    fun applyTopToolbarHeight(toolbarHeightPx: Int) {
+        val clamped = toolbarHeightPx.coerceAtLeast(context.dp(52))
+        if (appliedToolbarHeightPx == clamped) return
+        appliedToolbarHeightPx = clamped
+        heroContent.updatePadding(top = clamped + context.dp(8))
+        val targetMinHeight = clamped + overlapPx
+        if (minimumHeight != targetMinHeight) {
+            minimumHeight = targetMinHeight
+            requestLayout()
+        }
     }
 
-    fun heroBackdropHeightPx(): Int = heroContainer.height
+    fun setCollapseVisualProgress(progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        val targetAlpha = if (clamped <= 0.72f) {
+            1f
+        } else {
+            (1f - (clamped - 0.72f) / 0.28f).coerceIn(0f, 1f)
+        }
+        if (abs(heroContent.alpha - targetAlpha) > 0.004f) {
+            heroContent.alpha = targetAlpha
+        }
+    }
 
-    fun bind(state: ArtlistDetailHeaderState, callbacks: ArtlistDetailHeaderCallbacks) {
+    fun bind(state: ArtlistHeroState, callbacks: ArtlistHeroCallbacks) {
         val list = state.list
         val insights = state.insights
 
-        // 1. Cover & atmospheric hero backdrop
         stackBack1.isVisible = list.workCount >= 2
         stackBack2.isVisible = list.workCount >= 3
         coverCountBadge.text = if (list.workCount > 0) {
@@ -757,7 +466,6 @@ internal class ArtlistDetailHeaderView(
             bindHeroCover(coverModel, coverKey)
         }
 
-        // 2. Identity text, handle pill, timestamps & metrics
         titleView.text = list.name
         idPillText.text = context.getString(R.string.artlist_detail_id_badge, list.id)
         idPill.setOnClickListener {
@@ -772,46 +480,8 @@ internal class ArtlistDetailHeaderView(
         }
         metricsText.text = buildMetricsText(list, insights)
 
-        // 3. Quick action icon button (Save heart or Edit for owner)
         bindQuickAction(state, callbacks)
-
-        // 4. Frosted curator strip
         bindCuratorStrip(state, callbacks)
-
-        // 5. Tab bar & Slideshow trigger
-        tabWorksCount.text = list.workCount.toString()
-        tabWorksCount.isVisible = list.workCount > 0
-        tabCommentsCount.text = state.commentCount.toString()
-        tabCommentsCount.isVisible = state.commentCount > 0
-
-        val worksActive = state.activeTab == ArtlistDetailTab.WORKS
-        val overviewActive = state.activeTab == ArtlistDetailTab.OVERVIEW
-        val commentsActive = state.activeTab == ArtlistDetailTab.COMMENTS
-
-        tabWorksLabel.typeface = context.v3Font(if (worksActive) 700 else 500)
-        tabWorksLabel.setTextColor(context.color(if (worksActive) R.color.v3_text_1 else R.color.v3_text_2))
-        tabWorksIndicator.isVisible = worksActive
-
-        tabOverviewLabel.typeface = context.v3Font(if (overviewActive) 700 else 500)
-        tabOverviewLabel.setTextColor(context.color(if (overviewActive) R.color.v3_text_1 else R.color.v3_text_2))
-        tabOverviewIndicator.isVisible = overviewActive
-
-        tabCommentsLabel.typeface = context.v3Font(if (commentsActive) 700 else 500)
-        tabCommentsLabel.setTextColor(context.color(if (commentsActive) R.color.v3_text_1 else R.color.v3_text_2))
-        tabCommentsIndicator.isVisible = commentsActive
-
-        tabWorksBtn.setOnClickListener { callbacks.onSelectTab(ArtlistDetailTab.WORKS) }
-        tabOverviewBtn.setOnClickListener { callbacks.onSelectTab(ArtlistDetailTab.OVERVIEW) }
-        tabCommentsBtn.setOnClickListener { callbacks.onSelectTab(ArtlistDetailTab.COMMENTS) }
-
-        slideshowBtn.isVisible = worksActive && state.hasWorks
-        slideshowBtn.setOnClickListener { callbacks.onSlideshowClick() }
-
-        // 6. Works Tab showcase modules
-        worksModules.isVisible = worksActive
-        if (worksActive) {
-            bindWorksModules(state, callbacks)
-        }
     }
 
     private fun bindHeroCover(coverModel: Any?, coverKey: String?) {
@@ -889,7 +559,7 @@ internal class ArtlistDetailHeaderView(
         return sb
     }
 
-    private fun bindQuickAction(state: ArtlistDetailHeaderState, callbacks: ArtlistDetailHeaderCallbacks) {
+    private fun bindQuickAction(state: ArtlistHeroState, callbacks: ArtlistHeroCallbacks) {
         if (state.isOwner) {
             quickActionBtn.contentDescription = context.getString(R.string.artlist_edit)
             quickActionCircle.background = shape(context.dpF(999f), 0x2EFFFFFF, 0x45FFFFFF, context.hairlinePx())
@@ -927,7 +597,7 @@ internal class ArtlistDetailHeaderView(
         }
     }
 
-    private fun bindCuratorStrip(state: ArtlistDetailHeaderState, callbacks: ArtlistDetailHeaderCallbacks) {
+    private fun bindCuratorStrip(state: ArtlistHeroState, callbacks: ArtlistHeroCallbacks) {
         val list = state.list
         val displayName = list.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, list.uid) }
         curatorName.text = displayName
@@ -950,8 +620,7 @@ internal class ArtlistDetailHeaderView(
             }
         }
 
-        val summary = state.ownerCommunity
-        curatorSubtitle.text = formatCuratorSubtitle(summary)
+        curatorSubtitle.text = formatCuratorSubtitle(state.ownerCommunity)
 
         val showFollow = state.followingOwner != null
         curatorFollowPill.isVisible = showFollow
@@ -999,7 +668,441 @@ internal class ArtlistDetailHeaderView(
         }
     }
 
-    private fun bindWorksModules(state: ArtlistDetailHeaderState, callbacks: ArtlistDetailHeaderCallbacks) {
+    fun recycle() {
+        pendingBackdropTask?.let(heroBackdrop::removeCallbacks)
+        pendingBackdropTask = null
+        boundCoverUrl = UNSET_KEY
+        boundAvatarUrl = UNSET_KEY
+        glide.clear(coverImage)
+        glide.clear(heroBackdrop)
+        glide.clear(curatorAvatar)
+    }
+
+    companion object {
+        private const val UNSET_KEY = "__unset__"
+        private const val HERO_BLUR_RADIUS = 22
+        private const val HERO_BLUR_SAMPLING = 4
+    }
+}
+
+/**
+ * Curved V3 sheet cap + real Material [TabLayout] + trailing slideshow pill, hosted as the
+ * pinned non-scrolling Child 1 of [com.google.android.material.appbar.AppBarLayout].
+ *
+ * When expanded, its 26dp top corners sit over the blurred Hero backdrop; as the Hero collapses,
+ * its top corners smoothly flatten to 0dp and pin seamlessly against the exact bottom of the C toolbar.
+ */
+internal class ArtlistStickyTabBarView(
+    context: Context,
+) : LinearLayout(context) {
+
+    private val palette = V3Palette.from(context)
+    private val maxCornerRadiusPx = context.dpF(26f)
+    @VisibleForTesting
+    internal var currentCornerRadiusPx: Float = maxCornerRadiusPx
+        private set
+
+    private val sheetBackground = GradientDrawable().apply {
+        setColor(context.color(R.color.v3_bg))
+        cornerRadii = floatArrayOf(
+            maxCornerRadiusPx,
+            maxCornerRadiusPx,
+            maxCornerRadiusPx,
+            maxCornerRadiusPx,
+            0f,
+            0f,
+            0f,
+            0f,
+        )
+    }
+
+    // Custom views for the 3 TabLayout tabs (Works / Overview / Comments)
+    private val tabWorksLabel = context.label(
+        context.getString(R.string.artlist_detail_tab_works),
+        15f,
+        700,
+        context.color(R.color.v3_text_1),
+    ).apply { maxLines = 1 }
+    private val tabWorksCount = context.label("", 11f, 700, palette.textAccent).apply {
+        fontFeatureSettings = "tnum"
+        gravity = Gravity.CENTER
+        setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
+        background = shape(context.dpF(99f), palette.alpha15)
+        maxLines = 1
+        isVisible = false
+    }
+    private val tabWorksCustomView = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(tabWorksLabel, LayoutParams(-2, -2))
+        addView(tabWorksCount, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
+    }
+
+    private val tabOverviewLabel = context.label(
+        context.getString(R.string.artlist_detail_tab_overview),
+        15f,
+        500,
+        context.color(R.color.v3_text_2),
+    ).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+    }
+
+    private val tabCommentsLabel = context.label(
+        context.getString(R.string.artlist_detail_tab_comments),
+        15f,
+        500,
+        context.color(R.color.v3_text_2),
+    ).apply { maxLines = 1 }
+    private val tabCommentsCount = context.label("", 11f, 700, palette.textAccent).apply {
+        fontFeatureSettings = "tnum"
+        gravity = Gravity.CENTER
+        setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
+        background = shape(context.dpF(99f), palette.alpha15)
+        maxLines = 1
+        isVisible = false
+    }
+    private val tabCommentsCustomView = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(tabCommentsLabel, LayoutParams(-2, -2))
+        addView(tabCommentsCount, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
+    }
+
+    val tabLayout: TabLayout = (LayoutInflater.from(context).inflate(
+        R.layout.view_artlist_tab_layout,
+        this,
+        false,
+    ) as TabLayout).apply {
+        val gradient = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(palette.primary, palette.scrollProgressMid),
+        ).apply {
+            cornerRadius = context.dpF(99f)
+            setSize(-1, context.dp(3))
+        }
+        setSelectedTabIndicator(InsetDrawable(gradient, context.dp(4), 0, context.dp(4), 0))
+        setSelectedTabIndicatorColor(Color.TRANSPARENT)
+        tabRippleColor = ColorStateList.valueOf(palette.alpha20)
+    }
+
+    private val slideshowBtn = context.label(
+        context.getString(R.string.artlist_detail_slideshow),
+        12.5f,
+        600,
+        palette.textAccent,
+    ).apply {
+        gravity = Gravity.CENTER
+        minHeight = context.dp(48)
+        setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
+        val pill = palette.pillSecondary(context.dpF(999f), context.hairlinePx())
+        background = ZeroPaddingInsetDrawable(
+            context.ripple(pill, shape(context.dpF(999f), Color.WHITE)),
+            0,
+            context.dp(8),
+            0,
+            context.dp(8),
+        )
+        ContextCompat.getDrawable(context, R.drawable.ic_baseline_play_arrow_24)?.mutate()?.let { icon ->
+            icon.setTint(palette.textAccent)
+            icon.setBounds(0, 0, context.dp(16), context.dp(16))
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = context.dp(3)
+        }
+        isClickable = true
+        isFocusable = true
+        pressScale(0.95f)
+        isVisible = false
+    }
+
+    private val tabBarRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(6), context.dp(6), context.dp(12), 0)
+        addView(tabLayout, LayoutParams(0, context.dp(48), 1f))
+        addView(slideshowBtn, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
+    }
+
+    private val tabDivider = View(context).apply {
+        setBackgroundColor(palette.cardHairline)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    init {
+        orientation = VERTICAL
+        background = sheetBackground
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        addView(tabBarRow, LayoutParams(-1, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        addView(tabDivider, LayoutParams(-1, context.hairlinePx()))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val fullWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val capped = minOf(fullWidth, context.dp(720))
+        if (tabBarRow.layoutParams.width != capped) {
+            tabBarRow.layoutParams.width = capped
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    /** Configures each tab created by [com.google.android.material.tabs.TabLayoutMediator]. */
+    fun configureTab(tab: TabLayout.Tab, position: Int) {
+        val kind = ArtlistDetailTab.entries.getOrElse(position) { ArtlistDetailTab.WORKS }
+        val custom: View = when (kind) {
+            ArtlistDetailTab.WORKS -> tabWorksCustomView
+            ArtlistDetailTab.OVERVIEW -> tabOverviewLabel
+            ArtlistDetailTab.COMMENTS -> tabCommentsCustomView
+        }
+        (custom.parent as? ViewGroup)?.removeView(custom)
+        tab.customView = custom
+        tab.contentDescription = when (kind) {
+            ArtlistDetailTab.WORKS -> context.getString(R.string.artlist_detail_tab_works)
+            ArtlistDetailTab.OVERVIEW -> context.getString(R.string.artlist_detail_tab_overview)
+            ArtlistDetailTab.COMMENTS -> context.getString(R.string.artlist_detail_tab_comments)
+        }
+        tab.view.minimumWidth = 0
+        tab.view.setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
+    }
+
+    fun bind(state: ArtlistStickyTabState, onSlideshowClick: () -> Unit) {
+        tabWorksCount.text = state.workCount.toString()
+        tabWorksCount.isVisible = state.workCount > 0
+        tabCommentsCount.text = state.commentCount.toString()
+        tabCommentsCount.isVisible = state.commentCount > 0
+
+        val worksActive = state.activeTab == ArtlistDetailTab.WORKS
+        val overviewActive = state.activeTab == ArtlistDetailTab.OVERVIEW
+        val commentsActive = state.activeTab == ArtlistDetailTab.COMMENTS
+
+        tabWorksLabel.typeface = context.v3Font(if (worksActive) 700 else 500)
+        tabWorksLabel.setTextColor(context.color(if (worksActive) R.color.v3_text_1 else R.color.v3_text_2))
+
+        tabOverviewLabel.typeface = context.v3Font(if (overviewActive) 700 else 500)
+        tabOverviewLabel.setTextColor(context.color(if (overviewActive) R.color.v3_text_1 else R.color.v3_text_2))
+
+        tabCommentsLabel.typeface = context.v3Font(if (commentsActive) 700 else 500)
+        tabCommentsLabel.setTextColor(context.color(if (commentsActive) R.color.v3_text_1 else R.color.v3_text_2))
+
+        slideshowBtn.isVisible = worksActive && state.hasWorks
+        slideshowBtn.setOnClickListener { onSlideshowClick() }
+    }
+
+    /**
+     * Smoothly flattens the 26dp rounded top sheet corners into 0dp right as the tab bar reaches
+     * the pinned toolbar bottom so there are no dark hero corner cutouts when docked at line C.
+     */
+    fun setCornerCollapseProgress(progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        val flattenT = ((clamped - 0.78f) / 0.22f).coerceIn(0f, 1f)
+        val radius = maxCornerRadiusPx * (1f - flattenT)
+        if (abs(radius - currentCornerRadiusPx) > 0.25f || (flattenT == 1f && currentCornerRadiusPx != 0f) || (flattenT == 0f && currentCornerRadiusPx != maxCornerRadiusPx)) {
+            currentCornerRadiusPx = radius
+            sheetBackground.cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+        }
+    }
+}
+
+/**
+ * Full-span showcase header modules rendered at position 0 of the Works tab inside ViewPager2:
+ * Curator note peek -> Featured artists horizontal rail -> Top tags strip -> Works section header,
+ * type filters, and active filter banner.
+ */
+internal class ArtlistWorksHeaderView(
+    context: Context,
+    private val glide: RequestManager,
+) : FrameLayout(context) {
+
+    private val palette = V3Palette.from(context)
+    private var boundArtistsKey: Any? = null
+    private var boundTagsKey: Any? = null
+    private var boundTypeBarKey: Any? = null
+
+    private val body = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+
+    // Curator note peek card
+    private val noteText = context.label("", 14f, 400, context.color(R.color.v3_text_1)).apply {
+        lineHeightRatio(1.52f)
+    }
+    private val noteExpandHint = context.label("", 12f, 600, palette.textAccent).apply {
+        isVisible = false
+    }
+    private val noteCard = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = context.ripple(context.card(18), shape(context.dpF(18f), Color.WHITE))
+        setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
+        isClickable = true
+        isFocusable = true
+        val bar = View(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(palette.primary, palette.scrollProgressMid),
+            ).apply { cornerRadius = context.dpF(99f) }
+        }
+        addView(bar, LinearLayout.LayoutParams(context.dp(3), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginEnd = context.dp(11) })
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(noteText, LinearLayout.LayoutParams(-1, -2))
+            addView(noteExpandHint, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(6) })
+        }
+        addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
+        isVisible = false
+    }
+
+    // Featured artists horizontal rail
+    private val artistsSection = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isVisible = false
+    }
+    private val artistsHeaderHost = FrameLayout(context)
+    private val artistsAdapter = ArtistRailAdapter()
+    private val artistsRail = RecyclerView(context).apply {
+        clipToPadding = false
+        isNestedScrollingEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        itemAnimator = null
+        setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(4))
+        layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
+        adapter = artistsAdapter
+        addItemDecoration(object : RecyclerView.ItemDecoration() {
+            override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                if (parent.getChildAdapterPosition(view) < state.itemCount - 1) {
+                    outRect.right = context.dp(10)
+                }
+            }
+        })
+    }
+
+    // Top tags horizontal strip
+    private val tagsSection = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isVisible = false
+    }
+    private val tagsHeaderHost = FrameLayout(context)
+    private val tagsChipRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(16), 0, context.dp(16), 0)
+    }
+    private val tagsScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(tagsChipRow, LayoutParams(-2, -2))
+    }
+
+    // Works section header + type filters + active filter bar
+    private val worksBarSection = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isVisible = false
+    }
+    private val worksHeaderHost = FrameLayout(context)
+    private val typeFilterRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(16), 0, context.dp(16), 0)
+    }
+    private val typeFilterScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(typeFilterRow, LayoutParams(-2, -2))
+    }
+    private val typeFilterHost = ArtlistHorizontalScrollGuard(context, typeFilterScroll).apply {
+        isVisible = false
+    }
+    private val activeFilterSummary = context.label("", 12.5f, 600, palette.textAccent).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+    private val activeFilterJump = context.label("", 12f, 600, palette.textAccent).apply {
+        gravity = Gravity.CENTER
+        minHeight = context.dp(40)
+        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+        background = context.ripple(shape(context.dpF(999f), palette.alpha15), shape(context.dpF(999f), Color.WHITE))
+        isClickable = true
+        isFocusable = true
+        pressScale(0.95f)
+        isVisible = false
+    }
+    private val activeFilterClear = context.label(context.getString(R.string.artlist_detail_filter_clear), 12f, 600, context.color(R.color.v3_text_2)).apply {
+        gravity = Gravity.CENTER
+        minHeight = context.dp(40)
+        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+        background = context.ripple(
+            shape(context.dpF(999f), context.color(R.color.v3_surface_2)),
+            shape(context.dpF(999f), Color.WHITE),
+        )
+        isClickable = true
+        isFocusable = true
+        pressScale(0.95f)
+    }
+    private val activeFilterBanner = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(12), context.dp(6), context.dp(8), context.dp(6))
+        background = shape(context.dpF(14f), palette.alpha08, palette.alpha20, context.hairlinePx())
+        addView(activeFilterSummary, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(8) })
+        addView(activeFilterJump, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(6) })
+        addView(activeFilterClear, LinearLayout.LayoutParams(-2, -2))
+        isVisible = false
+    }
+
+    init {
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+        body.addView(
+            noteCard,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(context.dp(16), context.dp(14), context.dp(16), 0)
+            },
+        )
+
+        artistsSection.addView(
+            artistsHeaderHost,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(context.dp(16), context.dp(10), context.dp(14), context.dp(2))
+            },
+        )
+        artistsSection.addView(ArtlistHorizontalScrollGuard(context, artistsRail), LinearLayout.LayoutParams(-1, -2))
+        body.addView(artistsSection, LinearLayout.LayoutParams(-1, -2))
+
+        tagsSection.addView(
+            tagsHeaderHost,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(context.dp(16), context.dp(8), context.dp(14), context.dp(2))
+            },
+        )
+        tagsSection.addView(ArtlistHorizontalScrollGuard(context, tagsScroll), LinearLayout.LayoutParams(-1, -2))
+        body.addView(tagsSection, LinearLayout.LayoutParams(-1, -2))
+
+        worksBarSection.addView(
+            worksHeaderHost,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(context.dp(16), context.dp(10), context.dp(14), context.dp(4))
+            },
+        )
+        worksBarSection.addView(typeFilterHost, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) })
+        worksBarSection.addView(
+            activeFilterBanner,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(context.dp(16), context.dp(4), context.dp(16), context.dp(4))
+            },
+        )
+        body.addView(worksBarSection, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(8) })
+
+        addView(body, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val fullWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val capped = minOf(fullWidth, context.dp(720))
+        if (body.layoutParams.width != capped) {
+            body.layoutParams.width = capped
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    fun bind(state: ArtlistWorksHeaderState, callbacks: ArtlistWorksHeaderCallbacks) {
         val list = state.list
         val insights = state.insights
 
@@ -1084,7 +1187,7 @@ internal class ArtlistDetailHeaderView(
             )
 
             val showTypeBar = insights.hasMultipleTypes || state.typeFilter != ArtlistWorkTypeFilter.ALL
-            typeFilterScroll.isVisible = showTypeBar
+            typeFilterHost.isVisible = showTypeBar
             if (showTypeBar) {
                 val typeKey = listOf(insights.illustCount, insights.mangaCount, insights.ugoiraCount, state.typeFilter)
                 if (boundTypeBarKey != typeKey) {
@@ -1103,7 +1206,7 @@ internal class ArtlistDetailHeaderView(
     private fun rebuildTagChips(
         tags: List<ArtlistTagStat>,
         selectedTag: String?,
-        callbacks: ArtlistDetailHeaderCallbacks,
+        callbacks: ArtlistWorksHeaderCallbacks,
     ) {
         tagsChipRow.removeAllViews()
         val pageBg = context.color(R.color.v3_bg)
@@ -1147,9 +1250,9 @@ internal class ArtlistDetailHeaderView(
             }
             tagsChipRow.addView(
                 chip,
-                LayoutParams(-2, -2).apply {
+                LinearLayout.LayoutParams(-2, -2).apply {
                     if (index < tags.lastIndex) marginEnd = context.dp(8)
-                }
+                },
             )
         }
     }
@@ -1157,7 +1260,7 @@ internal class ArtlistDetailHeaderView(
     private fun rebuildTypeFilterPills(
         insights: ArtlistDetailInsights,
         active: ArtlistWorkTypeFilter,
-        callbacks: ArtlistDetailHeaderCallbacks,
+        callbacks: ArtlistWorksHeaderCallbacks,
     ) {
         typeFilterRow.removeAllViews()
         val entries = buildList {
@@ -1197,14 +1300,14 @@ internal class ArtlistDetailHeaderView(
             }
             typeFilterRow.addView(
                 pill,
-                LayoutParams(-2, -2).apply {
+                LinearLayout.LayoutParams(-2, -2).apply {
                     if (index < entries.lastIndex) marginEnd = context.dp(8)
-                }
+                },
             )
         }
     }
 
-    private fun bindActiveFilterBanner(state: ArtlistDetailHeaderState, callbacks: ArtlistDetailHeaderCallbacks) {
+    private fun bindActiveFilterBanner(state: ArtlistWorksHeaderState, callbacks: ArtlistWorksHeaderCallbacks) {
         val parts = ArrayList<String>(3)
         val selectedArtist = state.selectedArtistId?.let { id ->
             state.insights.topArtists.firstOrNull { it.uid == id }
@@ -1249,27 +1352,20 @@ internal class ArtlistDetailHeaderView(
     }
 
     fun recycle() {
-        pendingBackdropTask?.let(heroBackdrop::removeCallbacks)
-        pendingBackdropTask = null
-        boundCoverUrl = UNSET_KEY
-        boundAvatarUrl = UNSET_KEY
         boundArtistsKey = null
         boundTagsKey = null
         boundTypeBarKey = null
-        glide.clear(coverImage)
-        glide.clear(heroBackdrop)
-        glide.clear(curatorAvatar)
     }
 
     private inner class ArtistRailAdapter : RecyclerView.Adapter<ArtistRailAdapter.Holder>() {
         private var items: List<ArtlistArtistStat> = emptyList()
         private var selectedUid: Long? = null
-        private var callbacks: ArtlistDetailHeaderCallbacks? = null
+        private var callbacks: ArtlistWorksHeaderCallbacks? = null
 
         fun submit(
             newItems: List<ArtlistArtistStat>,
             selectedArtistId: Long?,
-            cb: ArtlistDetailHeaderCallbacks,
+            cb: ArtlistWorksHeaderCallbacks,
         ) {
             items = newItems
             selectedUid = selectedArtistId
@@ -1309,6 +1405,7 @@ internal class ArtlistDetailHeaderView(
         }
         private val countBadge = context.label("", 10f, 700, palette.onPrimary).apply {
             fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
             setPadding(context.dp(5), context.dp(1), context.dp(5), context.dp(1))
             background = palette.pillPrimary(context.dpF(99f))
             maxLines = 1
@@ -1341,7 +1438,7 @@ internal class ArtlistDetailHeaderView(
             addView(nameLabel, LayoutParams(-1, -2).apply { topMargin = context.dp(5) })
         }
 
-        fun bind(item: ArtlistArtistStat, selected: Boolean, cb: ArtlistDetailHeaderCallbacks) {
+        fun bind(item: ArtlistArtistStat, selected: Boolean, cb: ArtlistWorksHeaderCallbacks) {
             ring.background = if (selected) {
                 shape(context.dpF(999f), Color.TRANSPARENT, palette.primary, context.dp(2).coerceAtLeast(3))
             } else {
@@ -1371,11 +1468,5 @@ internal class ArtlistDetailHeaderView(
         fun recycle() {
             glide.clear(avatar)
         }
-    }
-
-    companion object {
-        private const val UNSET_KEY = "__unset__"
-        private const val HERO_BLUR_RADIUS = 22
-        private const val HERO_BLUR_SAMPLING = 4
     }
 }

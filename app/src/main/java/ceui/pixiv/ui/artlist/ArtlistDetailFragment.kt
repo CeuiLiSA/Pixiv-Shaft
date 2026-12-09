@@ -3,42 +3,39 @@ package ceui.pixiv.ui.artlist
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Rect
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.StaggeredGridLayoutManager
-import androidx.viewbinding.ViewBinding
+import androidx.viewpager2.adapter.FragmentStateAdapter
+import androidx.viewpager2.widget.ViewPager2
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.SearchActivity
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.activities.UActivity
+import ceui.lisa.activities.VActivity
+import ceui.lisa.core.Container
+import ceui.lisa.core.PageData
 import ceui.lisa.databinding.FragmentArtlistDetailBinding
 import ceui.lisa.utils.Common
-import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.chat.ui.chatComposerSurface
@@ -46,19 +43,15 @@ import ceui.pixiv.chat.ui.chatPalette
 import ceui.pixiv.community.CommunityCenter
 import ceui.pixiv.communication.EventSource
 import ceui.pixiv.events.ContentReactionChanged
-import ceui.pixiv.feeds.FeedCell
-import ceui.pixiv.feeds.FeedIndexedLayoutManager
 import ceui.pixiv.feeds.FeedItem
-import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedUiState
-import ceui.pixiv.feeds.feedRenderer
+import ceui.pixiv.feeds.FeedViewModel
+import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.feeds.host.ShaftFeedHost
 import ceui.pixiv.panel.WindowSoftInputModeLease
 import ceui.pixiv.plaza.PlazaPost
-import ceui.pixiv.plaza.ui.CommentListSkeletonView
-import ceui.pixiv.plaza.ui.CommentSectionHeaderView
 import ceui.pixiv.plaza.ui.CommentThreadCallbacks
-import ceui.pixiv.plaza.ui.CommentThreadView
 import ceui.pixiv.plaza.ui.PlazaImageViewer
 import ceui.pixiv.plaza.ui.PlazaReplyBar
 import ceui.pixiv.plaza.ui.PlazaRepository
@@ -67,15 +60,14 @@ import ceui.pixiv.plaza.ui.showPlazaError
 import ceui.pixiv.plaza.ui.withPlazaPolicy
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
-import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.IllustListLayout
 import ceui.pixiv.ui.common.IllustMuteStore
-import ceui.pixiv.ui.common.JustifiedItemDecoration
-import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.settings.IllustListLayoutPicker
 import ceui.pixiv.ui.slideshow.SlideshowLauncher
+import ceui.pixiv.utils.pinHostGlide
+import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -84,31 +76,47 @@ import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
 import ceui.pixiv.witstudio.theme.motionEnabled
-import ceui.pixiv.witstudio.theme.pillButton
 import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
-import ceui.pixiv.witstudio.widget.WitLiquidGlassView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.RequestManager
+import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
-class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detail) {
+class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     @Inject lateinit var communityCenter: CommunityCenter
 
     @Inject lateinit var settingsProvider: SettingsProvider
 
     @Inject lateinit var contentReactions: EventSource<ContentReactionChanged>
 
-    private val model: ArtlistModel by viewModels()
-    override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.works }
+    internal val model: ArtlistModel by viewModels()
+    internal val worksFeedViewModel: FeedViewModel<String> by feedViewModels<String>(autoLoad = false) { model.works }
+
+    private val glide: RequestManager by lazy { Glide.with(this) }
 
     private var chromeBinding: FragmentArtlistDetailBinding? = null
+    private var heroView: ArtlistHeroView? = null
+    private var stickyTabBar: ArtlistStickyTabBarView? = null
+    private var tabMediator: TabLayoutMediator? = null
+    private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
+    private var tabSelectedListener: TabLayout.OnTabSelectedListener? = null
+    private var initialSkeletonView: ArtlistDetailSkeletonView? = null
+    private var initialErrorView: PlazaStateView? = null
     private var commentBar: PlazaReplyBar? = null
     private var softInputLease: WindowSoftInputModeLease.Handle? = null
     private var imageViewerOpen = false
@@ -116,11 +124,16 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             imageViewerOpen = false
         }
-    private var followBusy = false
+
+    private val mutableFollowBusy = MutableStateFlow(false)
+    internal val followBusyState: StateFlow<Boolean> = mutableFollowBusy.asStateFlow()
+
     private var statusBarInset = 0
     private var navigationBarInset = 0
     private var imeBottomInset = 0
-    private var appliedRefreshTop = -1
+    private var appliedToolbarHeightPx = -1
+    private var lastAppBarOffset = 0
+    private var viewPagerScrollState = ViewPager2.SCROLL_STATE_IDLE
     private var topChromeOverHero: Boolean? = null
     private var dockHiddenByScroll = false
     private var dockShown = false
@@ -130,369 +143,33 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
     private var cachedInsightsMuteRev: Int = -1
     private var cachedInsights: ArtlistDetailInsights = ArtlistDetailInsights.EMPTY
 
-    private val currentList: Artlist?
-        get() = feedViewModel.uiState.value.items.filterIsInstance<ArtlistHeaderItem>().firstOrNull()?.list
-
-    // Public previews must not replace the current viewer's bookmark/follow state or full detail.
-    override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
-
-    // Filtered results must not hand off nextUrl to VActivity: IllustFeedDetailSync unconditionally
-    // appends returned pages and adopts the cursor into the unfiltered feedViewModel.
-    override val detailContinuationCursor: String?
-        get() = if (model.hasActiveFilter()) null else feedViewModel.currentCursor
-
-    override fun canLoadMore(state: FeedUiState): Boolean =
-        shouldAllowArtlistLoadMore(
-            activeTab = model.activeTab.value,
-            hasActiveFilter = model.hasActiveFilter(),
-            adapterItems = feedAdapter?.currentList,
-        )
-
-    override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView =
-        ArtlistDetailSkeletonView(requireContext())
-
-    override fun onListReady(listView: RecyclerView) {
-        listView.clipToPadding = false
-        val manager = listView.layoutManager
-        listView.addItemDecoration(
-            if (manager is JustifiedLayoutManager) {
-                JustifiedItemDecoration(manager, fullBleedFullSpan = true)
-            } else {
-                ArtlistFullBleedSpaceDecoration(DensityUtil.dp2px(8.0f))
-            },
-        )
-    }
-
-    override fun transformDisplayItems(
-        visibleItems: List<FeedItem>,
-        state: FeedUiState,
-    ): List<FeedItem> {
-        val header = visibleItems.filterIsInstance<ArtlistHeaderItem>().firstOrNull() ?: return visibleItems
-        val allWorks = visibleItems.filterIsInstance<IllustFeedItem>()
-        val insights = computeCachedInsights(header.list, allWorks)
-        val related = model.relatedLists.value
-
-        return when (model.activeTab.value) {
-            ArtlistDetailTab.WORKS -> {
-                val useServerFilter = shouldUseServerFilter(header.list, state.reachedEnd)
-                if (useServerFilter) {
-                    val fState = model.filteredWorks.value
-                    val keyMatches = fState.key == model.currentFilterKey(header.list.id, state.refreshGeneration)
-                    val out = ArrayList<FeedItem>(fState.items.size + 3)
-                    out.add(header)
-                    if (!keyMatches || (fState.loading && fState.items.isEmpty())) {
-                        out.add(ArtlistFilterStateItem(loading = true))
-                    } else if (fState.items.isNotEmpty()) {
-                        out.addAll(fState.items)
-                        if (fState.loadingMore || fState.error != null) {
-                            out.add(
-                                ArtlistFilterStateItem(
-                                    loadingMore = fState.loadingMore,
-                                    error = fState.error,
-                                    hasItems = true,
-                                ),
-                            )
-                        }
-                    } else if (fState.error != null) {
-                        out.add(ArtlistFilterStateItem(error = fState.error, hasItems = false))
-                    } else {
-                        out.add(
-                            ArtlistEmptyItem(
-                                message = getString(R.string.artlist_detail_local_filter_empty),
-                                canResetFilter = true,
-                            ),
-                        )
-                    }
-                    return out
-                }
-
-                val filtered = filterArtlistWorks(
-                    works = allWorks,
-                    typeFilter = model.typeFilter.value,
-                    selectedTag = model.selectedTag.value,
-                    selectedArtistId = model.selectedArtistId.value,
-                )
-                val out = ArrayList<FeedItem>(filtered.size + 3)
-                out.add(header)
-                if (filtered.isNotEmpty()) {
-                    out.addAll(filtered)
-                } else if (allWorks.isNotEmpty() && model.hasActiveFilter()) {
-                    out.add(
-                        ArtlistEmptyItem(
-                            message = getString(R.string.artlist_detail_local_filter_empty),
-                            canResetFilter = true,
-                        ),
-                    )
-                } else if (state.reachedEnd) {
-                    val emptyMsg = getString(
-                        if (header.list.workCount == 0) R.string.artlist_works_empty else R.string.artlist_filtered_empty,
-                    )
-                    out.add(ArtlistEmptyItem(message = emptyMsg, canResetFilter = false))
-                }
-                if (state.reachedEnd && related.isNotEmpty() && !model.hasActiveFilter()) {
-                    out.add(ArtlistRelatedItem(header.list.id, related))
-                }
-                out
-            }
-
-            ArtlistDetailTab.OVERVIEW -> {
-                val list = header.list
-                val viewerUid = SessionManager.loggedInUid
-                val canFollow = !BuildConfig.IS_LITE && viewerUid > 0L && list.uid > 0L && list.uid != viewerUid
-                val following = if (canFollow) communityCenter.isFollowingCached(list.uid) ?: false else null
-                val out = ArrayList<FeedItem>(3)
-                out.add(header)
-                out.add(
-                    ArtlistOverviewItem(
-                        list = list,
-                        insights = insights,
-                        ownerAvatarUrl = model.ownerAvatarUrl.value,
-                        ownerCommunity = model.ownerCommunity.value,
-                        followingOwner = following,
-                        followBusy = followBusy,
-                    ),
-                )
-                if (related.isNotEmpty()) {
-                    out.add(ArtlistRelatedItem(list.id, related))
-                }
-                out
-            }
-
-            ArtlistDetailTab.COMMENTS -> {
-                val list = header.list
-                val cState = model.commentsStore.state.value
-                val liveCount = if (cState.loadedOnce) cState.totalCount else maxOf(model.commentCount.value, list.commentCount)
-                val out = ArrayList<FeedItem>(cState.items.size + 4)
-                out.add(header)
-                out.add(ArtlistCommentsHeaderItem(liveCount))
-                if (cState.items.isNotEmpty()) {
-                    cState.items.forEach { comment ->
-                        out.add(
-                            ArtlistCommentThreadItem(
-                                comment = comment,
-                                targetOwnerUid = list.uid,
-                                expansion = cState.expansions[comment.id],
-                                busyIds = cState.busyIds,
-                            ),
-                        )
-                    }
-                    if (cState.loadingMore || cState.error != null) {
-                        out.add(
-                            ArtlistCommentsStateItem(
-                                loadingMore = cState.loadingMore,
-                                error = cState.error,
-                                hasItems = true,
-                            ),
-                        )
-                    }
-                } else {
-                    val isFirstLoading = cState.loading || (!cState.loadedOnce && cState.error == null)
-                    out.add(
-                        ArtlistCommentsStateItem(
-                            loading = isFirstLoading,
-                            empty = !isFirstLoading && cState.error == null,
-                            error = if (isFirstLoading) null else cState.error,
-                            hasItems = false,
-                        ),
-                    )
-                }
-                out
-            }
-        }
-    }
-
-    override fun onCreateRenderers() = listOf(
-        feedRenderer<ArtlistHeaderItem, ArtlistDetailHeaderBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistDetailHeaderBinding(ArtlistDetailHeaderView(inflater.context, illustGlide))
-            },
-            fullSpan = true,
-            recycle = { it.binding.root.recycle() },
-        ) { cell ->
-            val list = cell.item.list
-            val headerView = cell.binding.root
-            headerView.applyStatusBarInset(statusBarInset)
-
-            val feedState = feedViewModel.uiState.value
-            val allWorks = feedState.visibleItems.filterIsInstance<IllustFeedItem>()
-            model.ensureEnrichmentLoaded(list, communityCenter, allWorks)
-            val insights = computeCachedInsights(list, allWorks)
-            val displayedWorkCount = if (shouldUseServerFilter(list, feedState.reachedEnd)) {
-                val fState = model.filteredWorks.value
-                if (fState.key == model.currentFilterKey(list.id, feedState.refreshGeneration)) fState.items.size else 0
-            } else {
-                filterArtlistWorks(
-                    works = allWorks,
-                    typeFilter = model.typeFilter.value,
-                    selectedTag = model.selectedTag.value,
-                    selectedArtistId = model.selectedArtistId.value,
-                ).size
-            }
-            val viewerUid = SessionManager.loggedInUid
-            val isOwner = list.uid == viewerUid
-            val canFollowOwner = !BuildConfig.IS_LITE && viewerUid > 0L && list.uid > 0L && !isOwner
-            val followingOwner = if (canFollowOwner) {
-                communityCenter.isFollowingCached(list.uid) ?: false
-            } else {
-                null
-            }
-
-            val cState = model.commentsStore.state.value
-            val liveCommentCount = if (cState.loadedOnce) {
-                cState.totalCount
-            } else {
-                maxOf(model.commentCount.value, list.commentCount)
-            }
-            headerView.bind(
-                state = ArtlistDetailHeaderState(
-                    list = list,
-                    insights = insights,
-                    isOwner = isOwner,
-                    hasWorks = allWorks.isNotEmpty(),
-                    displayedWorkCount = displayedWorkCount,
-                    activeTab = model.activeTab.value,
-                    typeFilter = model.typeFilter.value,
-                    selectedTag = model.selectedTag.value,
-                    selectedArtistId = model.selectedArtistId.value,
-                    descriptionExpanded = model.descriptionExpanded.value,
-                    ownerAvatarUrl = model.ownerAvatarUrl.value,
-                    ownerCommunity = model.ownerCommunity.value,
-                    followingOwner = followingOwner,
-                    followBusy = followBusy,
-                    commentCount = liveCommentCount,
-                ),
-                callbacks = headerCallbacks,
-            )
-        },
-        feedRenderer<ArtlistOverviewItem, ArtlistOverviewBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistOverviewBinding(ArtlistOverviewView(inflater.context, illustGlide))
-            },
-            fullSpan = true,
-            recycle = { it.binding.root.recycle() },
-        ) { cell ->
-            val isOwner = cell.item.list.uid == SessionManager.loggedInUid
-            cell.binding.root.bind(cell.item, isOwner, overviewCallbacks)
-        },
-        feedRenderer<ArtlistCommentsHeaderItem, ArtlistCommentsHeaderBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistCommentsHeaderBinding(CommentSectionHeaderView(inflater.context))
-            },
-            fullSpan = true,
-        ) { cell ->
-            cell.binding.root.bind(cell.item.totalCount)
-        },
-        feedRenderer<ArtlistCommentThreadItem, ArtlistCommentThreadBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistCommentThreadBinding(CommentThreadView(inflater.context, illustGlide))
-            },
-            fullSpan = true,
-            recycle = { it.binding.root.clear() },
-        ) { cell ->
-            cell.binding.root.bind(
-                root = cell.item.comment,
-                targetOwnerUid = cell.item.targetOwnerUid,
-                expansion = cell.item.expansion,
-                busyIds = cell.item.busyIds,
-                callbacks = commentCallbacks,
-            )
-        },
-        feedRenderer<ArtlistCommentsStateItem, ArtlistCommentsStateBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistCommentsStateBinding(ArtlistCommentsStateView(inflater.context))
-            },
-            fullSpan = true,
-        ) { cell ->
-            cell.binding.root.bind(cell.item) {
-                if (cell.item.hasItems) model.commentsStore.loadMore(retry = true)
-                else model.commentsStore.refresh()
-            }
-        },
-        feedRenderer<ArtlistFilterStateItem, ArtlistFilterStateBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistFilterStateBinding(ArtlistFilterStateView(inflater.context))
-            },
-            fullSpan = true,
-        ) { cell ->
-            cell.binding.root.bind(cell.item) {
-                if (cell.item.hasItems) model.loadMoreFilteredWorks(retry = true)
-                else syncServerFilterIfNeeded(force = true)
-            }
-        },
-        feedRenderer<ArtlistEmptyItem, ArtlistDetailEmptyBinding>(
-            inflate = { inflater, _, _ ->
-                ArtlistDetailEmptyBinding(ArtlistDetailEmptyView(inflater.context))
-            },
-            fullSpan = true,
-        ) { cell ->
-            cell.binding.root.bind(cell.item.message, cell.item.canResetFilter) {
-                model.clearFilters()
-                onFilterChanged()
-            }
-        },
-        feedRenderer<ArtlistRelatedItem, ArtlistRelatedBinding>(
-            inflate = ArtlistRelatedBinding::inflate,
-            fullSpan = true,
-        ) { cell ->
-            cell.binding.root.bind(cell.item.lists)
-        },
-    ) + super.onCreateRenderers()
+    internal val currentList: Artlist?
+        get() = worksFeedViewModel.uiState.value.visibleItems
+            .filterIsInstance<ArtlistHeaderItem>()
+            .firstOrNull()
+            ?.list
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        pinHostGlide(glide)
         val b = FragmentArtlistDetailBinding.bind(view)
         chromeBinding = b
         val ctx = requireContext()
-        val palette = V3Palette.from(ctx)
 
-        setupChromeButtons(b, palette)
+        setupInitialStateViews(b)
+        setupAppBar(b)
+        setupViewPager(b)
+        setupRefresh(b)
+        setupChromeButtons(b)
         setupCommentComposer(b)
         syncGlassQuality()
 
-        feedBinding.feedRefreshLayout.setOnRefreshListener {
-            if (model.activeTab.value == ArtlistDetailTab.COMMENTS) {
-                model.commentsStore.refresh()
+        b.topBarContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            val h = bottom - top
+            if (h > 0 && h != appliedToolbarHeightPx) {
+                v.post { syncToolbarMetrics() }
             }
-            model.resetRelatedIfFailed()
-            feedViewModel.refresh()
         }
-
-        val listView = feedBinding.feedListView
-        listView.itemAnimator = null
-        listView.clipToPadding = false
-        listView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                when (model.activeTab.value) {
-                    ArtlistDetailTab.WORKS -> {
-                        when {
-                            !recyclerView.canScrollVertically(-1) -> dockHiddenByScroll = false
-                            dy > DOCK_SCROLL_SLOP_PX -> dockHiddenByScroll = true
-                            dy < -DOCK_SCROLL_SLOP_PX -> dockHiddenByScroll = false
-                        }
-                        if (dy >= 0) {
-                            if (model.hasActiveFilter()) {
-                                maybeLoadMoreFilteredWorks()
-                            } else {
-                                maybeLoadRelatedOnWorks()
-                            }
-                        }
-                    }
-                    ArtlistDetailTab.OVERVIEW -> {
-                        dockHiddenByScroll = false
-                    }
-                    ArtlistDetailTab.COMMENTS -> {
-                        dockHiddenByScroll = true
-                        val lastChild = recyclerView.getChildAt(recyclerView.childCount - 1)
-                        val lastPos = if (lastChild != null) recyclerView.getChildAdapterPosition(lastChild) else RecyclerView.NO_POSITION
-                        val total = recyclerView.adapter?.itemCount ?: 0
-                        if (dy >= 0 && total > 0 && lastPos >= total - 4) {
-                            model.commentsStore.loadMore()
-                        }
-                    }
-                }
-                updateScrollChrome()
-            }
-        })
 
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -502,34 +179,27 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             imeBottomInset = ime.bottom
 
             b.topBarContainer.updatePadding(top = bars.top)
-            b.topScrollEdge.updateLayoutParams { height = bars.top + ctx.dp(72) }
             b.bottomDockGlass.updateLayoutParams<FrameLayout.LayoutParams> {
                 bottomMargin = bars.bottom + ctx.dp(16)
             }
             b.commentComposerHost.updatePadding(bottom = maxOf(bars.bottom, ime.bottom))
-            updateListBottomPadding()
-            activeHeaderView()?.applyStatusBarInset(bars.top)
-
-            if (bars.top != appliedRefreshTop) {
-                appliedRefreshTop = bars.top
-                feedBinding.feedRefreshLayout.setProgressViewOffset(
-                    false,
-                    bars.top + ctx.dp(8),
-                    bars.top + ctx.dp(72),
-                )
-            }
+            syncToolbarMetrics()
+            dispatchTabBottomPaddings()
             insets
         }
         ViewCompat.requestApplyInsets(view)
 
         IllustMuteStore.revisionLive.observe(viewLifecycleOwner) {
             cachedInsightsMuteRev = -1
-            rebindHeaderAndOverview()
+            if (currentList != null) {
+                rebindHeroAndTabs()
+                updateDockAndChrome()
+            }
         }
         SessionManager.loggedInAccount.observe(viewLifecycleOwner) {
             if (model.accountChanged()) {
-                feedViewModel.mutateItems { emptyList() }
-                feedViewModel.refresh()
+                worksFeedViewModel.mutateItems { emptyList() }
+                worksFeedViewModel.refresh()
                 if (model.activeTab.value == ArtlistDetailTab.COMMENTS) {
                     model.commentsStore.refresh()
                 }
@@ -552,8 +222,21 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             }
         }
 
+        ShaftFeedHost.observeNetworkRestored(this) {
+            val state = worksFeedViewModel.uiState.value
+            when {
+                state.showFullscreenError -> worksFeedViewModel.refresh()
+                state.append is LoadState.Error -> worksFeedViewModel.retryAppend()
+            }
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    worksFeedViewModel.uiState.collect { state ->
+                        renderFeedState(state)
+                    }
+                }
                 launch {
                     model.notice.collect { notice ->
                         notice ?: return@collect
@@ -565,7 +248,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
                 launch {
                     ArtlistRepository.revision.collect { revision ->
                         if (model.consumeRevisionChange(revision)) {
-                            feedViewModel.refresh()
+                            worksFeedViewModel.refresh()
                         }
                     }
                 }
@@ -575,21 +258,11 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
                         model.ownerCommunity,
                         communityCenter.followStates,
                         model.commentCount,
-                    ) { _, _, _, _ -> Unit }.collect {
-                        if (currentList != null) rebindHeaderAndOverview()
-                    }
-                }
-                launch {
-                    model.relatedLists.collect { related ->
-                        if (related.isNotEmpty() && currentList != null) {
-                            rerenderFeedState()
-                        }
-                    }
-                }
-                launch {
-                    model.filteredWorks.collect {
-                        if (currentList != null && model.activeTab.value == ArtlistDetailTab.WORKS && model.hasActiveFilter()) {
-                            rerenderFeedState()
+                        followBusyState,
+                    ) { _, _, _, _, _ -> Unit }.collect {
+                        if (currentList != null) {
+                            rebindHeroAndTabs()
+                            updateDockAndChrome()
                         }
                     }
                 }
@@ -601,10 +274,8 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
                         }
                         renderCommentComposer()
                         if (currentList != null) {
-                            if (model.activeTab.value == ArtlistDetailTab.COMMENTS) {
-                                rerenderFeedState()
-                            }
-                            rebindHeaderOnly()
+                            rebindTabsOnly()
+                            updateRefreshSpinner()
                         }
                     }
                 }
@@ -632,9 +303,10 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
 
     override fun onResume() {
         super.onResume()
+        worksFeedViewModel.ensureLoaded()
         syncGlassQuality()
         syncSoftInputLease()
-        updateScrollChrome()
+        syncAppBarCollapse(lastAppBarOffset)
     }
 
     override fun onPause() {
@@ -643,20 +315,259 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         super.onPause()
     }
 
-    override fun onListCommitted(state: FeedUiState) {
-        super.onListCommitted(state)
-        syncServerFilterIfNeeded(state = state)
-        updateDockAndChrome()
-        rebindHeaderOnly()
-        scheduleMaybeLoadMoreFiltered(state)
-        scheduleMaybeLoadRelated()
+    override fun onDestroyView() {
+        softInputLease?.release()
+        softInputLease = null
+        tabMediator?.detach()
+        tabMediator = null
+        pageChangeCallback?.let { chromeBinding?.artlistViewPager?.unregisterOnPageChangeCallback(it) }
+        pageChangeCallback = null
+        tabSelectedListener?.let { stickyTabBar?.tabLayout?.removeOnTabSelectedListener(it) }
+        tabSelectedListener = null
+        chromeBinding?.artlistViewPager?.adapter = null
+        heroView?.recycle()
+        heroView = null
+        stickyTabBar = null
+        initialSkeletonView = null
+        initialErrorView = null
+        commentBar = null
+        chromeBinding = null
+        topChromeOverHero = null
+        dockShown = false
+        dockHiddenByScroll = false
+        appliedToolbarHeightPx = -1
+        lastAppBarOffset = 0
+        viewPagerScrollState = ViewPager2.SCROLL_STATE_IDLE
+        super.onDestroyView()
     }
 
-    private fun shouldUseServerFilter(list: Artlist, unfilteredReachedEnd: Boolean): Boolean =
+    private fun setupInitialStateViews(b: FragmentArtlistDetailBinding) {
+        val ctx = requireContext()
+        val skeleton = ArtlistDetailSkeletonView(ctx)
+        val errorView = PlazaStateView(ctx).apply { isVisible = false }
+        initialSkeletonView = skeleton
+        initialErrorView = errorView
+        b.initialStateHost.removeAllViews()
+        b.initialStateHost.addView(
+            skeleton,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+        )
+        b.initialStateHost.addView(
+            errorView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+    }
+
+    private fun setupAppBar(b: FragmentArtlistDetailBinding) {
+        val ctx = requireContext()
+        val hero = ArtlistHeroView(ctx, glide)
+        val tabBar = ArtlistStickyTabBarView(ctx)
+        heroView = hero
+        stickyTabBar = tabBar
+
+        b.artlistAppBar.removeAllViews()
+        b.artlistAppBar.addView(
+            hero,
+            AppBarLayout.LayoutParams(
+                AppBarLayout.LayoutParams.MATCH_PARENT,
+                AppBarLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+                    AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
+            },
+        )
+        b.artlistAppBar.addView(
+            tabBar,
+            AppBarLayout.LayoutParams(
+                AppBarLayout.LayoutParams.MATCH_PARENT,
+                AppBarLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                scrollFlags = 0
+                topMargin = -ctx.dp(ARTLIST_SHEET_OVERLAP_DP)
+            },
+        )
+
+        syncToolbarMetrics()
+
+        b.artlistAppBar.addOnOffsetChangedListener { _, verticalOffset ->
+            syncAppBarCollapse(verticalOffset)
+        }
+        b.artlistAppBar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (top != oldTop || bottom != oldBottom) {
+                syncAppBarCollapse(lastAppBarOffset)
+            }
+        }
+    }
+
+    private fun setupViewPager(b: FragmentArtlistDetailBinding) {
+        val tabBar = stickyTabBar ?: return
+        val pager = b.artlistViewPager
+        pager.isUserInputEnabled = true
+        pager.offscreenPageLimit = ViewPager2.OFFSCREEN_PAGE_LIMIT_DEFAULT
+        pager.adapter = ArtlistPagerAdapter(this)
+
+        val mediator = TabLayoutMediator(tabBar.tabLayout, pager) { tab, position ->
+            tabBar.configureTab(tab, position)
+        }
+        mediator.attach()
+        tabMediator = mediator
+
+        // Restore the target tab before registering page callbacks so initial attachment never
+        // overwrites deep-linked COMMENTS / rotated state back to WORKS.
+        val initialTab = model.activeTab.value
+        pager.setCurrentItem(initialTab.ordinal, false)
+        dockHiddenByScroll = initialTab == ArtlistDetailTab.COMMENTS
+
+        val cb = object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                val tab = ArtlistDetailTab.entries.getOrElse(position) { ArtlistDetailTab.WORKS }
+                onTabSelected(tab)
+            }
+
+            override fun onPageScrollStateChanged(state: Int) {
+                viewPagerScrollState = state
+                updateRefreshEnabled()
+            }
+        }
+        pageChangeCallback = cb
+        pager.registerOnPageChangeCallback(cb)
+
+        val reselectListener = object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) = Unit
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) {
+                b.artlistAppBar.setExpanded(true, true)
+                activeTabFragment()?.scrollTabToTop()
+            }
+        }
+        tabSelectedListener = reselectListener
+        tabBar.tabLayout.addOnTabSelectedListener(reselectListener)
+    }
+
+    private fun setupRefresh(b: FragmentArtlistDetailBinding) {
+        b.artlistRefreshLayout.applyV3RefreshTheme()
+        b.artlistRefreshLayout.setOnChildScrollUpCallback { _, _ ->
+            lastAppBarOffset < 0 ||
+                viewPagerScrollState != ViewPager2.SCROLL_STATE_IDLE ||
+                activeTabCanScrollUp()
+        }
+        b.artlistRefreshLayout.setOnRefreshListener {
+            if (model.activeTab.value == ArtlistDetailTab.COMMENTS || model.commentsStore.state.value.loadedOnce) {
+                model.commentsStore.refresh()
+            }
+            model.resetRelatedIfFailed()
+            worksFeedViewModel.refresh()
+        }
+    }
+
+    private fun effectiveToolbarHeightPx(): Int {
+        val measured = chromeBinding?.topBarContainer?.height ?: 0
+        return if (measured > 0) measured else statusBarInset + requireContext().dp(TOOLBAR_ROW_HEIGHT_DP)
+    }
+
+    private fun syncToolbarMetrics() {
+        val b = chromeBinding ?: return
+        val ctx = requireContext()
+        val toolbarH = effectiveToolbarHeightPx()
+        heroView?.applyTopToolbarHeight(toolbarH)
+        if (b.topBarScrim.layoutParams.height != toolbarH) {
+            b.topBarScrim.updateLayoutParams { height = toolbarH }
+        }
+        if (toolbarH != appliedToolbarHeightPx) {
+            appliedToolbarHeightPx = toolbarH
+            b.artlistRefreshLayout.setProgressViewOffset(
+                false,
+                toolbarH + ctx.dp(8),
+                toolbarH + ctx.dp(72),
+            )
+            syncAppBarCollapse(lastAppBarOffset)
+        }
+    }
+
+    private fun renderFeedState(state: FeedUiState) {
+        val b = chromeBinding ?: return
+        val list = state.visibleItems.filterIsInstance<ArtlistHeaderItem>().firstOrNull()?.list
+
+        if (list == null) {
+            b.artlistCoordinator.visibility = View.INVISIBLE
+            b.initialStateHost.isVisible = true
+            val isError = state.showFullscreenError
+            initialSkeletonView?.isVisible = !isError
+            if (isError) {
+                val err = (state.refresh as LoadState.Error).throwable
+                val msg = runCatching { ShaftFeedHost.humanReadableError(requireContext(), err) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.artlist_network_error)
+                initialErrorView?.show(
+                    ceui.pixiv.feeds.R.drawable.ic_feed_error,
+                    msg,
+                    getString(R.string.plaza_retry),
+                ) { worksFeedViewModel.refresh() }
+            } else {
+                initialErrorView?.hide()
+            }
+            updateDockAndChrome()
+            updateRefreshSpinner()
+            updateRefreshEnabled()
+            return
+        }
+
+        b.initialStateHost.isVisible = false
+        initialErrorView?.hide()
+        b.artlistCoordinator.visibility = View.VISIBLE
+
+        val allWorks = state.visibleItems.filterIsInstance<IllustFeedItem>()
+        model.ensureEnrichmentLoaded(list, communityCenter, allWorks)
+        rebindHeroAndTabs(state)
+        syncServerFilterIfNeeded(state = state)
+        updateDockAndChrome()
+        updateRefreshSpinner()
+        updateRefreshEnabled()
+
+        if (model.activeTab.value == ArtlistDetailTab.OVERVIEW) {
+            model.ensureRelatedLoaded(list.id)
+        }
+
+        val refreshError = state.refresh as? LoadState.Error
+        if (refreshError != null && state.items.isNotEmpty() &&
+            worksFeedViewModel.shouldNotifyRefreshError(refreshError)
+        ) {
+            val ctx = requireContext()
+            val msg = runCatching { ShaftFeedHost.humanReadableError(ctx, refreshError.throwable) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.artlist_network_error)
+            ShaftFeedHost.showMessage(ctx, msg)
+        }
+    }
+
+    internal fun onWorksListCommitted(state: FeedUiState) {
+        syncServerFilterIfNeeded(state = state)
+        rebindHeroAndTabs(state)
+        updateDockAndChrome()
+    }
+
+    internal fun onWorksScrolled(recyclerView: RecyclerView, dy: Int) {
+        if (model.activeTab.value != ArtlistDetailTab.WORKS) return
+        when {
+            !recyclerView.canScrollVertically(-1) -> dockHiddenByScroll = false
+            dy > DOCK_SCROLL_SLOP_PX -> dockHiddenByScroll = true
+            dy < -DOCK_SCROLL_SLOP_PX -> dockHiddenByScroll = false
+        }
+        setDockVisible(!dockHiddenByScroll)
+        updateRefreshEnabled()
+    }
+
+    internal fun shouldUseServerFilter(list: Artlist, unfilteredReachedEnd: Boolean): Boolean =
         model.hasActiveFilter() && list.insights != null && !unfilteredReachedEnd
 
-    private fun syncServerFilterIfNeeded(
-        state: FeedUiState = feedViewModel.uiState.value,
+    internal fun syncServerFilterIfNeeded(
+        state: FeedUiState = worksFeedViewModel.uiState.value,
         force: Boolean = false,
     ) {
         model.syncFilteredWorks(
@@ -669,109 +580,90 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
 
     private fun onFilterChanged() {
         syncServerFilterIfNeeded()
-        rerenderFeedState()
+        worksTabFragment()?.refreshDisplay()
         updateDockAndChrome()
     }
 
-    private fun scheduleMaybeLoadMoreFiltered(state: FeedUiState) {
-        val list = currentList ?: return
-        if (model.activeTab.value != ArtlistDetailTab.WORKS || !shouldUseServerFilter(list, state.reachedEnd)) return
-        val fState = model.filteredWorks.value
-        if (fState.key != model.currentFilterKey(list.id, state.refreshGeneration) ||
-            fState.items.isEmpty() || fState.nextUrl == null ||
-            fState.loading || fState.loadingMore || fState.error != null
-        ) {
-            return
+    internal fun onClearFiltersFromWorks() {
+        model.clearFilters()
+        onFilterChanged()
+    }
+
+    private fun selectTab(tab: ArtlistDetailTab, smoothScroll: Boolean = true) {
+        val pager = chromeBinding?.artlistViewPager
+        if (pager != null && pager.currentItem != tab.ordinal) {
+            pager.setCurrentItem(tab.ordinal, smoothScroll)
         }
-        val listView = view?.let { feedBinding.feedListView } ?: return
-        if (listView.isLayoutRequested || listView.childCount == 0) {
-            listView.doOnNextLayout { maybeLoadMoreFilteredWorks() }
+        onTabSelected(tab)
+    }
+
+    private fun onTabSelected(tab: ArtlistDetailTab) {
+        val changed = model.activeTab.value != tab
+        if (changed) {
+            model.setActiveTab(tab)
+        }
+        dockHiddenByScroll = tab == ArtlistDetailTab.COMMENTS
+        when (tab) {
+            ArtlistDetailTab.WORKS -> worksTabFragment()?.scheduleMaybeLoadRelated()
+            ArtlistDetailTab.OVERVIEW -> currentList?.let { model.ensureRelatedLoaded(it.id) }
+            ArtlistDetailTab.COMMENTS -> model.commentsStore.ensureLoaded()
+        }
+        rebindTabsOnly()
+        syncSoftInputLease()
+        updateDockAndChrome()
+        dispatchTabBottomPaddings()
+        updateRefreshSpinner()
+        updateRefreshEnabled()
+    }
+
+    private fun rebindHeroAndTabs(state: FeedUiState = worksFeedViewModel.uiState.value) {
+        val list = state.visibleItems.filterIsInstance<ArtlistHeaderItem>().firstOrNull()?.list ?: return
+        val allWorks = state.visibleItems.filterIsInstance<IllustFeedItem>()
+        val insights = computeCachedInsights(list, allWorks)
+        val viewerUid = SessionManager.loggedInUid
+        val isOwner = list.uid == viewerUid
+        val canFollowOwner = !BuildConfig.IS_LITE && viewerUid > 0L && list.uid > 0L && !isOwner
+        val followingOwner = if (canFollowOwner) {
+            communityCenter.isFollowingCached(list.uid) ?: false
         } else {
-            maybeLoadMoreFilteredWorks()
+            null
         }
+        heroView?.bind(
+            state = ArtlistHeroState(
+                list = list,
+                insights = insights,
+                isOwner = isOwner,
+                ownerAvatarUrl = model.ownerAvatarUrl.value,
+                ownerCommunity = model.ownerCommunity.value,
+                followingOwner = followingOwner,
+                followBusy = mutableFollowBusy.value,
+            ),
+            callbacks = heroCallbacks,
+        )
+        rebindTabsOnly(state)
     }
 
-    private fun maybeLoadMoreFilteredWorks() {
-        if (view == null || model.activeTab.value != ArtlistDetailTab.WORKS) return
-        val list = currentList ?: return
-        val state = feedViewModel.uiState.value
-        if (!shouldUseServerFilter(list, state.reachedEnd)) return
-        val fState = model.filteredWorks.value
-        if (fState.key != model.currentFilterKey(list.id, state.refreshGeneration) ||
-            fState.items.isEmpty() || fState.nextUrl == null
-        ) {
-            return
+    private fun rebindTabsOnly(state: FeedUiState = worksFeedViewModel.uiState.value) {
+        val list = state.visibleItems.filterIsInstance<ArtlistHeaderItem>().firstOrNull()?.list ?: return
+        val hasWorks = state.visibleItems.any { it is IllustFeedItem }
+        val cState = model.commentsStore.state.value
+        val liveCommentCount = if (cState.loadedOnce) {
+            cState.totalCount
+        } else {
+            maxOf(model.commentCount.value, list.commentCount)
         }
-        val listView = feedBinding.feedListView
-        val adapter = feedAdapter ?: return
-        val total = adapter.itemCount
-        if (total <= 0 || listView.childCount == 0) return
-        val lastVisible = lastVisibleAdapterPosition(listView)
-        val nearBottom = !listView.canScrollVertically(1) ||
-            (lastVisible != RecyclerView.NO_POSITION && lastVisible >= total - RELATED_PREFETCH_THRESHOLD)
-        if (nearBottom) {
-            model.loadMoreFilteredWorks()
-        }
+        stickyTabBar?.bind(
+            state = ArtlistStickyTabState(
+                workCount = list.workCount,
+                commentCount = liveCommentCount,
+                activeTab = model.activeTab.value,
+                hasWorks = hasWorks,
+            ),
+            onSlideshowClick = ::launchSlideshow,
+        )
     }
 
-    private fun scheduleMaybeLoadRelated() {
-        val list = currentList ?: return
-        when (model.activeTab.value) {
-            ArtlistDetailTab.OVERVIEW -> model.ensureRelatedLoaded(list.id)
-            ArtlistDetailTab.WORKS -> {
-                val state = feedViewModel.uiState.value
-                if (!state.reachedEnd || model.hasActiveFilter()) return
-                val listView = view?.let { feedBinding.feedListView } ?: return
-                if (listView.isLayoutRequested || listView.childCount == 0) {
-                    listView.doOnNextLayout { maybeLoadRelatedOnWorks() }
-                } else {
-                    maybeLoadRelatedOnWorks()
-                }
-            }
-            ArtlistDetailTab.COMMENTS -> Unit
-        }
-    }
-
-    private fun maybeLoadRelatedOnWorks() {
-        if (view == null || model.activeTab.value != ArtlistDetailTab.WORKS) return
-        val list = currentList ?: return
-        val state = feedViewModel.uiState.value
-        if (!state.reachedEnd || model.hasActiveFilter()) return
-        val listView = feedBinding.feedListView
-        val adapter = feedAdapter ?: return
-        val total = adapter.itemCount
-        if (total <= 0 || listView.childCount == 0) return
-        val lastVisible = lastVisibleAdapterPosition(listView)
-        val nearBottom = !listView.canScrollVertically(1) ||
-            (lastVisible != RecyclerView.NO_POSITION && lastVisible >= total - RELATED_PREFETCH_THRESHOLD)
-        if (nearBottom) {
-            model.ensureRelatedLoaded(list.id)
-        }
-    }
-
-    private fun lastVisibleAdapterPosition(listView: RecyclerView): Int =
-        when (val manager = listView.layoutManager) {
-            is FeedIndexedLayoutManager -> manager.findLastVisibleFeedPosition()
-            is StaggeredGridLayoutManager ->
-                manager.findLastVisibleItemPositions(null).maxOrNull() ?: RecyclerView.NO_POSITION
-            is LinearLayoutManager -> manager.findLastVisibleItemPosition()
-            else -> RecyclerView.NO_POSITION
-        }
-
-    override fun onDestroyView() {
-        softInputLease?.release()
-        softInputLease = null
-        commentBar = null
-        chromeBinding = null
-        topChromeOverHero = null
-        dockShown = false
-        dockHiddenByScroll = false
-        appliedRefreshTop = -1
-        super.onDestroyView()
-    }
-
-    private fun setupChromeButtons(b: FragmentArtlistDetailBinding, palette: V3Palette) {
-        val ctx = requireContext()
+    private fun setupChromeButtons(b: FragmentArtlistDetailBinding) {
         b.navBackContainer.pressScale(0.92f)
         b.navBackContainer.setOnClickListener {
             requireActivity().onBackPressedDispatcher.onBackPressed()
@@ -783,13 +675,6 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
 
         b.dockPrimaryBtn.pressScale(0.95f)
         b.dockSecondaryBtn.pressScale(0.95f)
-        b.dockSlideshowBtn.pressScale(0.92f)
-        b.dockSlideshowBtn.background = ctx.ripple(
-            palette.pillSecondary(ctx.dpF(999f), ctx.hairlinePx()),
-            shape(ctx.dpF(999f), Color.WHITE),
-        )
-        b.dockSlideshowIcon.imageTintList = ColorStateList.valueOf(palette.textAccent)
-        b.dockSlideshowBtn.setOnClickListener { launchSlideshow() }
 
         applyTopChromeStyle(overHero = false)
     }
@@ -805,13 +690,20 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
         commentBar = bar
         host.removeAllViews()
-        host.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        host.addView(
+            bar,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL,
+            ),
+        )
         host.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
             val capped = minOf(r - l, ctx.dp(720))
             if (capped > 0 && bar.layoutParams.width != capped) {
                 bar.updateLayoutParams<FrameLayout.LayoutParams> { width = capped }
             }
-            updateListBottomPadding()
+            dispatchTabBottomPaddings()
         }
 
         val input = bar.composer
@@ -840,7 +732,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         val b = chromeBinding ?: return
         val showComposer = currentList != null && model.activeTab.value == ArtlistDetailTab.COMMENTS
         b.commentComposerHost.isVisible = showComposer
-        updateListBottomPadding()
+        dispatchTabBottomPaddings()
 
         val input = commentBar?.composer ?: return
         val cState = model.commentsStore.state.value
@@ -885,19 +777,25 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
     }
 
-    private fun updateListBottomPadding() {
-        val b = chromeBinding ?: return
-        val listView = view?.let { feedBinding.feedListView } ?: return
-        val ctx = requireContext()
-        val desiredBottom = if (model.activeTab.value == ArtlistDetailTab.COMMENTS && b.commentComposerHost.isVisible) {
+    internal fun currentTabBottomPaddingPx(tab: ArtlistDetailTab): Int {
+        val ctx = context ?: return 0
+        val b = chromeBinding
+        return if (tab == ArtlistDetailTab.COMMENTS && b?.commentComposerHost?.isVisible == true) {
             val composerHeight = b.commentComposerHost.height.takeIf { it > 0 }
                 ?: (maxOf(navigationBarInset, imeBottomInset) + ctx.dp(72))
             composerHeight + ctx.dp(8)
         } else {
             navigationBarInset + ctx.dp(96)
         }
-        if (listView.paddingBottom != desiredBottom) {
-            listView.updatePadding(top = 0, bottom = desiredBottom)
+    }
+
+    private fun dispatchTabBottomPaddings() {
+        for (fragment in childFragmentManager.fragments) {
+            when (fragment) {
+                is ArtlistWorksTabFragment -> fragment.applyBottomPadding(currentTabBottomPaddingPx(ArtlistDetailTab.WORKS))
+                is ArtlistOverviewTabFragment -> fragment.applyBottomPadding(currentTabBottomPaddingPx(ArtlistDetailTab.OVERVIEW))
+                is ArtlistCommentsTabFragment -> fragment.applyBottomPadding(currentTabBottomPaddingPx(ArtlistDetailTab.COMMENTS))
+            }
         }
     }
 
@@ -906,8 +804,38 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         val settings = if (::settingsProvider.isInitialized) settingsProvider.current() else null
         val quality = WitLiquidGlassQuality.fromOrdinal(settings?.liquidGlassQuality ?: 0)
         b.artlistGlassRoot.quality = quality
-        b.topScrollEdge.quality = quality
-        b.topScrollEdge.tone = WitLiquidGlassView.Tone.THEME
+    }
+
+    private fun updateRefreshSpinner() {
+        val b = chromeBinding ?: return
+        val hasContent = currentList != null
+        val worksLoading = worksFeedViewModel.uiState.value.refresh is LoadState.Loading
+        val cState = model.commentsStore.state.value
+        val commentsRefreshing = model.activeTab.value == ArtlistDetailTab.COMMENTS && cState.loading && cState.loadedOnce
+        b.artlistRefreshLayout.isRefreshing = hasContent && (worksLoading || commentsRefreshing)
+    }
+
+    private fun updateRefreshEnabled() {
+        val b = chromeBinding ?: return
+        val enabled = currentList != null &&
+            lastAppBarOffset >= 0 &&
+            viewPagerScrollState == ViewPager2.SCROLL_STATE_IDLE &&
+            !activeTabCanScrollUp()
+        if (b.artlistRefreshLayout.isEnabled != enabled) {
+            b.artlistRefreshLayout.isEnabled = enabled
+        }
+    }
+
+    private fun activeTabCanScrollUp(): Boolean =
+        activeTabFragment()?.canScrollVerticallyUp() == true
+
+    private fun worksTabFragment(): ArtlistWorksTabFragment? =
+        childFragmentManager.fragments.filterIsInstance<ArtlistWorksTabFragment>().firstOrNull { it.view != null }
+
+    private fun activeTabFragment(): ArtlistScrollableTab? = when (model.activeTab.value) {
+        ArtlistDetailTab.WORKS -> childFragmentManager.fragments.filterIsInstance<ArtlistWorksTabFragment>().firstOrNull()
+        ArtlistDetailTab.OVERVIEW -> childFragmentManager.fragments.filterIsInstance<ArtlistOverviewTabFragment>().firstOrNull()
+        ArtlistDetailTab.COMMENTS -> childFragmentManager.fragments.filterIsInstance<ArtlistCommentsTabFragment>().firstOrNull()
     }
 
     private fun updateDockAndChrome() {
@@ -917,7 +845,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             b.bottomDockGlass.isVisible = false
             dockShown = false
             renderCommentComposer()
-            updateScrollChrome()
+            syncAppBarCollapse(lastAppBarOffset)
             return
         }
 
@@ -926,7 +854,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
 
         val ctx = requireContext()
         val palette = V3Palette.from(ctx)
-        val state = feedViewModel.uiState.value
+        val state = worksFeedViewModel.uiState.value
         val allWorks = state.visibleItems.filterIsInstance<IllustFeedItem>()
         val hasWorks = allWorks.isNotEmpty()
         val isOwner = list.uid == SessionManager.loggedInUid
@@ -985,11 +913,9 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
                     toggleSaveArtlist(list)
                 }
             }
-            b.dockSlideshowBtn.isVisible = true
         } else {
-            // No visible works: hide Browse and Slideshow, elevate Edit / Collect to primary CTA.
+            // No visible works: hide Browse, elevate Edit / Collect to primary CTA.
             b.dockSecondaryBtn.isVisible = false
-            b.dockSlideshowBtn.isVisible = false
             b.dockPrimaryBtn.setCompoundDrawablesRelative(null, null, null, null)
             if (isOwner) {
                 b.dockPrimaryBtn.text = getString(R.string.artlist_edit)
@@ -1021,7 +947,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         val showDock = !dockHiddenByScroll && model.activeTab.value != ArtlistDetailTab.COMMENTS
         setDockVisible(showDock)
         renderCommentComposer()
-        updateScrollChrome()
+        syncAppBarCollapse(lastAppBarOffset)
     }
 
     private fun setDockVisible(show: Boolean) {
@@ -1055,31 +981,28 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
     }
 
-    private fun updateScrollChrome() {
+    private fun syncAppBarCollapse(verticalOffset: Int) {
+        lastAppBarOffset = verticalOffset
         val b = chromeBinding ?: return
         val hasHeader = currentList != null
-        val headerView = activeHeaderView()
+        val totalRange = b.artlistAppBar.totalScrollRange
 
-        val progress: Float
-        val overHero: Boolean
-        if (!hasHeader) {
-            progress = 0f
-            overHero = false
-        } else if (headerView != null) {
-            val heroHeight = headerView.heroBackdropHeightPx()
-            val scrolled = (-headerView.top).coerceAtLeast(0).toFloat()
-            val fadeStart = (heroHeight - statusBarInset - requireContext().dp(96)).coerceAtLeast(requireContext().dp(48)).toFloat()
-            val fadeSpan = requireContext().dp(64).toFloat()
-            progress = ((scrolled - fadeStart * 0.45f) / fadeSpan).coerceIn(0f, 1f)
-            overHero = progress < 0.55f
+        val progress = if (!hasHeader) {
+            0f
+        } else if (totalRange > 0) {
+            (-verticalOffset.toFloat() / totalRange.toFloat()).coerceIn(0f, 1f)
         } else {
-            progress = 1f
-            overHero = false
+            0f
         }
+        val scrimProgress = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        val overHero = hasHeader && scrimProgress < 0.55f
 
-        b.topScrollEdge.alpha = progress
-        b.topTitleGroup.alpha = progress
+        heroView?.setCollapseVisualProgress(progress)
+        stickyTabBar?.setCornerCollapseProgress(progress)
+        b.topBarScrim.alpha = scrimProgress
+        b.topTitleGroup.alpha = scrimProgress
         applyTopChromeStyle(overHero)
+        updateRefreshEnabled()
         setDockVisible(!dockHiddenByScroll && model.activeTab.value != ArtlistDetailTab.COMMENTS)
     }
 
@@ -1116,16 +1039,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
     }
 
-    private fun activeHeaderView(): ArtlistDetailHeaderView? {
-        val listView = view?.let { feedBinding.feedListView } ?: return null
-        for (i in 0 until listView.childCount) {
-            val holder = listView.getChildViewHolder(listView.getChildAt(i)) as? FeedCell<*, *> ?: continue
-            (holder.binding as? ArtlistDetailHeaderBinding)?.let { return it.root }
-        }
-        return null
-    }
-
-    private fun computeCachedInsights(
+    internal fun computeCachedInsights(
         list: Artlist,
         allWorks: List<IllustFeedItem>,
     ): ArtlistDetailInsights {
@@ -1141,31 +1055,6 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         return cachedInsights
     }
 
-    private fun rebindHeaderOnly() {
-        val listView = view?.let { feedBinding.feedListView } ?: return
-        val notify = {
-            val adapter = feedAdapter
-            if (adapter != null && isAdded) {
-                val position = adapter.currentList.indexOfFirst { it is ArtlistHeaderItem }
-                if (position >= 0) adapter.notifyItemChanged(position)
-            }
-        }
-        if (listView.isComputingLayout) {
-            listView.post(notify)
-        } else {
-            notify()
-        }
-    }
-
-    private fun rebindHeaderAndOverview() {
-        if (model.activeTab.value == ArtlistDetailTab.OVERVIEW) {
-            rerenderFeedState()
-        } else {
-            rebindHeaderOnly()
-        }
-        updateDockAndChrome()
-    }
-
     private fun toggleSaveArtlist(list: Artlist) {
         model.mutate { uid ->
             ArtlistRepository.save(uid, list.id, !list.saved)
@@ -1175,9 +1064,8 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
     }
 
     private fun toggleFollowOwner(ownerUid: Long, currentlyFollowing: Boolean) {
-        if (followBusy || ownerUid <= 0L) return
-        followBusy = true
-        rebindHeaderAndOverview()
+        if (mutableFollowBusy.value || ownerUid <= 0L) return
+        mutableFollowBusy.value = true
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 communityCenter.setCommunityFollow(ownerUid, !currentlyFollowing)
@@ -1186,31 +1074,54 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             } catch (_: Exception) {
                 if (isAdded) Common.showToast(getString(R.string.community_follow_failed))
             } finally {
-                followBusy = false
-                if (isAdded) rebindHeaderAndOverview()
+                mutableFollowBusy.value = false
             }
         }
     }
 
+    internal fun currentIllustItems(): List<IllustFeedItem> =
+        worksTabFragment()?.currentIllustItems()
+            ?: worksFeedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>()
+
     private fun openFirstDisplayedWork() {
-        currentIllustItems().firstOrNull()?.let(::openDetail)
-            ?: feedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>().firstOrNull()?.let(::openDetail)
+        val worksTab = worksTabFragment()
+        if (worksTab != null && worksTab.openFirstWork()) return
+        val first = worksFeedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>().firstOrNull()
+            ?: return
+        openWorkFallback(first.illust)
     }
 
     private fun openWork(illust: Illust) {
-        val target = feedViewModel.uiState.value.visibleItems
-            .filterIsInstance<IllustFeedItem>()
-            .firstOrNull { it.illust.id == illust.id }
-        if (target != null) {
-            openDetail(target)
-        } else {
-            openDetail(IllustFeedItem(illust = illust))
+        val worksTab = worksTabFragment()
+        if (worksTab != null) {
+            worksTab.openWork(illust)
+            return
         }
+        openWorkFallback(illust)
+    }
+
+    private fun openWorkFallback(illust: Illust) {
+        val items = worksFeedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>()
+        val position = items.indexOfFirst { it.illust.id == illust.id }
+        val sessionUuid = UUID.randomUUID().toString()
+        val pageData = if (position >= 0) {
+            val cursor = if (model.hasActiveFilter()) null else worksFeedViewModel.currentCursor
+            PageData(sessionUuid, cursor, items.map { it.illust })
+        } else {
+            PageData(sessionUuid, null, listOf(illust))
+        }
+        Container.get().addPageToMap(pageData)
+        startActivity(
+            Intent(requireContext(), VActivity::class.java).apply {
+                putExtra(Params.POSITION, position.coerceAtLeast(0))
+                putExtra(Params.PAGE_UUID, sessionUuid)
+            },
+        )
     }
 
     private fun launchSlideshow() {
         val works = currentIllustItems().map { it.illust }
-            .ifEmpty { feedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>().map { it.illust } }
+            .ifEmpty { worksFeedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>().map { it.illust } }
         if (works.isEmpty()) return
         SlideshowLauncher.launchFromIllusts(requireContext(), ArrayList(works), 0, false)
     }
@@ -1226,7 +1137,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             Intent(requireContext(), SearchActivity::class.java).apply {
                 putExtra(Params.KEY_WORD, tagName)
                 putExtra(Params.INDEX, 0)
-            }
+            },
         )
     }
 
@@ -1252,7 +1163,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
 
     private fun more(anchor: View) {
         val list = currentList ?: return
-        val hasWorks = feedViewModel.uiState.value.visibleItems.any { it is IllustFeedItem }
+        val hasWorks = worksFeedViewModel.uiState.value.visibleItems.any { it is IllustFeedItem }
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
@@ -1263,11 +1174,12 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             }
             item(getString(R.string.illust_list_layout), R.drawable.ic_baseline_grid_view_24) {
                 IllustListLayoutPicker.show(requireContext()) { layout ->
-                    if (view == null) {
+                    val worksTab = worksTabFragment()
+                    if (view == null || worksTab == null) {
                         IllustListLayout.save(layout)
                     } else {
                         val anchorId = currentIllustItems().firstOrNull()?.illust?.id ?: 0L
-                        changeIllustListLayout(layout, anchorId)
+                        worksTab.changeLayout(layout, anchorId)
                     }
                 }
             }
@@ -1294,10 +1206,10 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
     }
 
-    private val headerCallbacks = object : ArtlistDetailHeaderCallbacks {
+    private val heroCallbacks = object : ArtlistHeroCallbacks {
         override fun onCoverClick() {
             val cover = currentList?.cover
-            if (cover != null && feedViewModel.uiState.value.visibleItems.any { it is IllustFeedItem && it.illust.id == cover.id }) {
+            if (cover != null && worksFeedViewModel.uiState.value.visibleItems.any { it is IllustFeedItem && it.illust.id == cover.id }) {
                 openWork(cover)
             } else {
                 openFirstDisplayedWork()
@@ -1326,26 +1238,12 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             val following = communityCenter.isFollowingCached(list.uid) ?: false
             toggleFollowOwner(list.uid, following)
         }
+    }
 
-        override fun onSelectTab(tab: ArtlistDetailTab) {
-            if (model.activeTab.value == tab) return
-            model.setActiveTab(tab)
-            dockHiddenByScroll = tab == ArtlistDetailTab.COMMENTS
-            if (tab == ArtlistDetailTab.COMMENTS) {
-                model.commentsStore.ensureLoaded()
-            } else if (tab == ArtlistDetailTab.OVERVIEW) {
-                currentList?.let { model.ensureRelatedLoaded(it.id) }
-            }
-            syncSoftInputLease()
-            rerenderFeedState()
-            updateDockAndChrome()
-        }
-
-        override fun onSlideshowClick() = launchSlideshow()
-
+    internal val worksHeaderCallbacks = object : ArtlistWorksHeaderCallbacks {
         override fun onToggleDescription() {
             model.toggleDescriptionExpanded()
-            rebindHeaderOnly()
+            worksTabFragment()?.rebindWorksHeaderOnly()
         }
 
         override fun onArtistClick(artist: ArtlistArtistStat) {
@@ -1381,15 +1279,11 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
 
         override fun onSeeAllOverview() {
-            model.setActiveTab(ArtlistDetailTab.OVERVIEW)
-            currentList?.let { model.ensureRelatedLoaded(it.id) }
-            dockHiddenByScroll = false
-            rerenderFeedState()
-            updateDockAndChrome()
+            selectTab(ArtlistDetailTab.OVERVIEW)
         }
     }
 
-    private val overviewCallbacks = object : ArtlistOverviewCallbacks {
+    internal val overviewCallbacks = object : ArtlistOverviewCallbacks {
         override fun onSpotlightWorkClick(illust: Illust) = openWork(illust)
 
         override fun onCopyDescription(text: String) {
@@ -1403,6 +1297,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         override fun onFilterByTag(tag: ArtlistTagStat) {
             model.selectTagAndShowWorks(tag.name)
             dockHiddenByScroll = false
+            selectTab(ArtlistDetailTab.WORKS)
             onFilterChanged()
         }
 
@@ -1413,6 +1308,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         override fun onFilterByArtist(artist: ArtlistArtistStat) {
             model.selectArtistAndShowWorks(artist.uid)
             dockHiddenByScroll = false
+            selectTab(ArtlistDetailTab.WORKS)
             onFilterChanged()
         }
 
@@ -1435,7 +1331,7 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
         }
     }
 
-    private val commentCallbacks = object : CommentThreadCallbacks {
+    internal val commentCallbacks = object : CommentThreadCallbacks {
         override fun onLike(comment: PlazaPost) {
             model.commentsStore.like(comment)
         }
@@ -1496,29 +1392,27 @@ class ArtlistDetailFragment : IllustFeedFragment(R.layout.fragment_artlist_detai
             .show()
     }
 
-    /** Adds standard 8dp spacing only to artwork grid tiles; full-span Hero/Overview/Related bleed edge-to-edge. */
-    private class ArtlistFullBleedSpaceDecoration(
-        private val space: Int,
-    ) : RecyclerView.ItemDecoration() {
-        override fun getItemOffsets(
-            outRect: Rect,
-            view: View,
-            parent: RecyclerView,
-            state: RecyclerView.State,
-        ) {
-            val lp = view.layoutParams
-            if (lp !is StaggeredGridLayoutManager.LayoutParams || lp.isFullSpan) return
-            val spanCount = (parent.layoutManager as? StaggeredGridLayoutManager)?.spanCount ?: 1
-            outRect.bottom = space
-            val spanIndex = lp.spanIndex
-            outRect.left = if (spanIndex == 0) space else space / 2
-            outRect.right = if (spanIndex == spanCount - 1) space else space / 2
+    private class ArtlistPagerAdapter(
+        host: Fragment,
+    ) : FragmentStateAdapter(host) {
+        override fun getItemCount(): Int = ArtlistDetailTab.entries.size
+
+        override fun getItemId(position: Int): Long =
+            ArtlistDetailTab.entries[position].ordinal.toLong()
+
+        override fun containsItem(itemId: Long): Boolean =
+            itemId in 0L until ArtlistDetailTab.entries.size
+
+        override fun createFragment(position: Int): Fragment = when (ArtlistDetailTab.entries[position]) {
+            ArtlistDetailTab.WORKS -> ArtlistWorksTabFragment()
+            ArtlistDetailTab.OVERVIEW -> ArtlistOverviewTabFragment()
+            ArtlistDetailTab.COMMENTS -> ArtlistCommentsTabFragment()
         }
     }
 
     companion object {
+        private const val TOOLBAR_ROW_HEIGHT_DP = 52
         private const val DOCK_SCROLL_SLOP_PX = 8
-        private const val RELATED_PREFETCH_THRESHOLD = 4
     }
 }
 
@@ -1536,156 +1430,5 @@ internal fun shouldAllowArtlistLoadMore(
             it is ArtlistCommentsStateItem ||
             it is ArtlistFilterStateItem ||
             it is ArtlistEmptyItem
-    }
-}
-
-private class ArtlistFilterStateBinding(
-    private val view: ArtlistFilterStateView,
-) : ViewBinding {
-    override fun getRoot(): ArtlistFilterStateView = view
-}
-
-private class ArtlistFilterStateView(context: android.content.Context) : FrameLayout(context) {
-    private val palette = V3Palette.from(context)
-    private val container = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-    }
-    private val progress = ProgressBar(context).apply {
-        indeterminateTintList = ColorStateList.valueOf(palette.primary)
-        isVisible = false
-    }
-    private val stateView = PlazaStateView(context).apply {
-        minimumHeight = context.dp(180)
-        isVisible = false
-    }
-    private var footerRetryBtn: android.widget.TextView? = null
-
-    init {
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        container.addView(progress, LinearLayout.LayoutParams(context.dp(26), context.dp(26)))
-        container.addView(stateView, LinearLayout.LayoutParams(-2, -2))
-        addView(container, LayoutParams(-1, -2, Gravity.CENTER))
-    }
-
-    fun bind(item: ArtlistFilterStateItem, onRetry: () -> Unit) {
-        footerRetryBtn?.let(container::removeView)
-        footerRetryBtn = null
-
-        if (item.hasItems) {
-            stateView.hide()
-            container.setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
-            progress.isVisible = item.loadingMore
-            if (!item.loadingMore && item.error != null) {
-                footerRetryBtn = context.pillButton(context.getString(R.string.plaza_retry), primary = false) {
-                    onRetry()
-                }.also { container.addView(it, LinearLayout.LayoutParams(-2, -2)) }
-            }
-            return
-        }
-
-        if (item.loading) {
-            stateView.hide()
-            container.setPadding(context.dp(16), context.dp(48), context.dp(16), context.dp(48))
-            progress.isVisible = true
-        } else if (item.error != null) {
-            progress.isVisible = false
-            container.setPadding(context.dp(24), context.dp(20), context.dp(24), context.dp(20))
-            stateView.show(
-                ceui.pixiv.feeds.R.drawable.ic_feed_error,
-                item.error,
-                context.getString(R.string.plaza_retry),
-                onRetry,
-            )
-        } else {
-            progress.isVisible = false
-            stateView.hide()
-        }
-    }
-}
-
-private class ArtlistCommentsHeaderBinding(
-    private val view: CommentSectionHeaderView,
-) : ViewBinding {
-    override fun getRoot(): CommentSectionHeaderView = view
-}
-
-private class ArtlistCommentThreadBinding(
-    private val view: CommentThreadView,
-) : ViewBinding {
-    override fun getRoot(): CommentThreadView = view
-}
-
-private class ArtlistCommentsStateBinding(
-    private val view: ArtlistCommentsStateView,
-) : ViewBinding {
-    override fun getRoot(): ArtlistCommentsStateView = view
-}
-
-private class ArtlistCommentsStateView(context: android.content.Context) : FrameLayout(context) {
-    private val palette = V3Palette.from(context)
-    private val skeleton = CommentListSkeletonView(context).apply { isVisible = false }
-    private val stateView = PlazaStateView(context).apply {
-        minimumHeight = context.dp(260)
-        isVisible = false
-    }
-    private val footerRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER
-        setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
-        isVisible = false
-    }
-    private val footerProgress = ProgressBar(context).apply {
-        indeterminateTintList = ColorStateList.valueOf(palette.primary)
-        isVisible = false
-    }
-    private var footerRetryBtn: android.widget.TextView? = null
-
-    init {
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        addView(skeleton, LayoutParams(-1, context.dp(320)))
-        addView(
-            stateView,
-            LayoutParams(-2, -2, Gravity.CENTER).apply {
-                setMargins(context.dp(24), context.dp(20), context.dp(24), context.dp(20))
-            },
-        )
-        footerRow.addView(footerProgress, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
-        addView(footerRow, LayoutParams(-1, -2))
-    }
-
-    fun bind(item: ArtlistCommentsStateItem, onRetry: () -> Unit) {
-        footerRetryBtn?.let(footerRow::removeView)
-        footerRetryBtn = null
-
-        if (item.hasItems) {
-            skeleton.isVisible = false
-            stateView.hide()
-            footerRow.isVisible = item.loadingMore || item.error != null
-            footerProgress.isVisible = item.loadingMore
-            if (!item.loadingMore && item.error != null) {
-                footerRetryBtn = context.pillButton(context.getString(R.string.plaza_retry), primary = false) {
-                    onRetry()
-                }.also { footerRow.addView(it, LinearLayout.LayoutParams(-2, -2)) }
-            }
-            return
-        }
-
-        footerRow.isVisible = false
-        skeleton.isVisible = item.loading
-        when {
-            item.loading -> stateView.hide()
-            item.error != null -> stateView.show(
-                ceui.pixiv.feeds.R.drawable.ic_feed_error,
-                context.getString(R.string.plaza_load_error_title) + "\n" + item.error.resolve(context),
-                context.getString(R.string.plaza_retry),
-                onRetry,
-            )
-            item.empty -> stateView.show(
-                R.mipmap.empty_img,
-                context.getString(R.string.comment_empty_artlist),
-            )
-            else -> stateView.hide()
-        }
     }
 }

@@ -287,7 +287,7 @@ internal class ArtlistRelatedView(context: Context) : FrameLayout(context) {
                 setMargins(context.dp(16), 0, context.dp(16), context.dp(8))
             },
         )
-        body.addView(carousel, LinearLayout.LayoutParams(-1, -2))
+        body.addView(ArtlistHorizontalScrollGuard(context, carousel), LinearLayout.LayoutParams(-1, -2))
         addView(body, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
     }
 

@@ -24,15 +24,9 @@ import ceui.pixiv.plaza.PlazaReaction
 import ceui.pixiv.plaza.PlazaReportReceipt
 import ceui.pixiv.plaza.PlazaReportRequest
 import ceui.pixiv.plaza.PlazaTopicsPage
-import ceui.pixiv.ui.artlist.Artlist
-import ceui.pixiv.ui.artlist.ArtlistDetailHeaderCallbacks
-import ceui.pixiv.ui.artlist.ArtlistDetailHeaderState
-import ceui.pixiv.ui.artlist.ArtlistDetailHeaderView
-import ceui.pixiv.ui.artlist.ArtlistDetailInsights
 import ceui.pixiv.ui.artlist.ArtlistDetailTab
-import ceui.pixiv.ui.artlist.ArtlistWorkTypeFilter
-import ceui.pixiv.ui.artlist.ArtlistArtistStat
-import ceui.pixiv.ui.artlist.ArtlistTagStat
+import ceui.pixiv.ui.artlist.ArtlistStickyTabBarView
+import ceui.pixiv.ui.artlist.ArtlistStickyTabState
 import com.bumptech.glide.Glide
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -370,63 +364,32 @@ class CommunityCommentTest {
         val base = RuntimeEnvironment.getApplication()
         val config = Configuration(base.resources.configuration).apply { fontScale = 1.6f }
         val ctx = ContextThemeWrapper(base.createConfigurationContext(config), R.style.AppTheme)
-        val header = ArtlistDetailHeaderView(ctx, Glide.with(ctx))
-        val artlist = Artlist(
-            id = 42L, uid = 10L, name = "Summer Breeze", description = "Warm sky",
-            ownerName = "Hana", workCount = 12, saveCount = 5, saved = false, cover = null,
-            commentCount = 9,
-        )
-        var pickedTab: ArtlistDetailTab? = null
-        header.bind(
-            state = ArtlistDetailHeaderState(
-                list = artlist,
-                insights = ArtlistDetailInsights.EMPTY,
-                isOwner = false,
-                hasWorks = true,
-                displayedWorkCount = 12,
-                activeTab = ArtlistDetailTab.COMMENTS,
-                typeFilter = ArtlistWorkTypeFilter.ALL,
-                selectedTag = null,
-                selectedArtistId = null,
-                descriptionExpanded = false,
-                ownerAvatarUrl = null,
-                ownerCommunity = null,
-                followingOwner = false,
-                followBusy = false,
+        val tabBar = ArtlistStickyTabBarView(ctx)
+        for (pos in ArtlistDetailTab.entries.indices) {
+            val tab = tabBar.tabLayout.newTab()
+            tabBar.configureTab(tab, pos)
+            tabBar.tabLayout.addTab(tab, pos == ArtlistDetailTab.COMMENTS.ordinal)
+        }
+        tabBar.bind(
+            state = ArtlistStickyTabState(
+                workCount = 12,
                 commentCount = 9,
+                activeTab = ArtlistDetailTab.COMMENTS,
+                hasWorks = true,
             ),
-            callbacks = object : ArtlistDetailHeaderCallbacks {
-                override fun onCoverClick() {}
-                override fun onCopyLinkClick() {}
-                override fun onQuickActionClick() {}
-                override fun onCuratorClick() {}
-                override fun onFollowCuratorClick() {}
-                override fun onSelectTab(tab: ArtlistDetailTab) { pickedTab = tab }
-                override fun onSlideshowClick() {}
-                override fun onToggleDescription() {}
-                override fun onArtistClick(artist: ArtlistArtistStat) {}
-                override fun onArtistLongClick(artist: ArtlistArtistStat) {}
-                override fun onOpenArtistProfile(uid: Long) {}
-                override fun onTagClick(tag: ArtlistTagStat) {}
-                override fun onTagLongClick(tag: ArtlistTagStat) {}
-                override fun onSearchTagClick(tagName: String) {}
-                override fun onSelectTypeFilter(filter: ArtlistWorkTypeFilter) {}
-                override fun onClearFilters() {}
-                override fun onSeeAllOverview() {}
-            },
+            onSlideshowClick = {},
         )
         val widthPx = (320 * ctx.resources.displayMetrics.density).toInt()
-        header.measure(
+        tabBar.measure(
             View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
-        header.layout(0, 0, header.measuredWidth, header.measuredHeight)
-        val visibleTexts = collectVisibleTexts(header)
+        tabBar.layout(0, 0, tabBar.measuredWidth, tabBar.measuredHeight)
+        val visibleTexts = collectVisibleTexts(tabBar)
         assertTrue(visibleTexts.contains(ctx.getString(R.string.artlist_detail_tab_works)))
         assertTrue(visibleTexts.contains(ctx.getString(R.string.artlist_detail_tab_overview)))
         assertTrue(visibleTexts.contains(ctx.getString(R.string.artlist_detail_tab_comments)))
         assertTrue(visibleTexts.contains("9"))
-        header.recycle()
     }
 
     private fun collectVisibleTexts(root: View): List<String> {

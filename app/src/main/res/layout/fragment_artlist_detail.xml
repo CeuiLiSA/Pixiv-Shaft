@@ -6,22 +6,55 @@
     android:layout_height="match_parent"
     android:background="@color/v3_bg">
 
-    <include
-        android:id="@+id/feed_root"
-        layout="@layout/fragment_feed"
+    <!-- Child 0: Pull-to-refresh wrapping CoordinatorLayout (Collapsing Hero + Sticky TabLayout + ViewPager2) -->
+    <ceui.pixiv.ui.artlist.ArtlistSwipeRefreshLayout
+        android:id="@+id/artlist_refresh_layout"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent">
 
-    <!-- Progressive soft edge blur behind floating top chrome after Hero scrolls away -->
-    <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
-        android:id="@+id/top_scroll_edge"
+        <androidx.coordinatorlayout.widget.CoordinatorLayout
+            android:id="@+id/artlist_coordinator"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/v3_bg"
+            android:visibility="invisible">
+
+            <com.google.android.material.appbar.AppBarLayout
+                android:id="@+id/artlist_app_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:stateListAnimator="@null"
+                app:elevation="0dp"
+                app:liftOnScroll="false" />
+
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/artlist_view_pager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/v3_bg"
+                app:layout_behavior="@string/appbar_scrolling_view_behavior" />
+
+        </androidx.coordinatorlayout.widget.CoordinatorLayout>
+    </ceui.pixiv.ui.artlist.ArtlistSwipeRefreshLayout>
+
+    <!-- Initial fullscreen loading skeleton / error overlay before the artlist detail arrives -->
+    <FrameLayout
+        android:id="@+id/initial_state_host"
         android:layout_width="match_parent"
-        android:layout_height="96dp"
+        android:layout_height="match_parent"
+        android:background="@color/v3_bg"
+        android:visibility="gone" />
+
+    <!-- Solid v3_bg scrim behind the floating top bar, aligned exactly to top_bar_container height (C) -->
+    <View
+        android:id="@+id/top_bar_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
         android:layout_gravity="top"
         android:alpha="0"
-        app:wit_edgeFeatherHeight="20dp"
-        app:wit_edgeOpaqueHeaderFallback="false"
-        app:wit_edgeScrimColor="@color/v3_bg" />
+        android:background="@color/v3_bg"
+        android:importantForAccessibility="no" />
 
     <!-- Floating top navigation chrome (Back + scrolling title + Share/More capsule) -->
     <LinearLayout
@@ -210,25 +243,6 @@
                 android:paddingBottom="10dp"
                 android:textSize="13.5sp"
                 android:visibility="gone" />
-
-            <FrameLayout
-                android:id="@+id/dock_slideshow_btn"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_marginStart="6dp"
-                android:clickable="true"
-                android:contentDescription="@string/slideshow_play"
-                android:focusable="true"
-                android:visibility="gone">
-
-                <ImageView
-                    android:id="@+id/dock_slideshow_icon"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_baseline_play_arrow_24" />
-            </FrameLayout>
         </LinearLayout>
     </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
 

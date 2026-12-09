@@ -70,7 +70,8 @@ internal fun IllustFeedFragment.showCardMenu(
         item(getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
             ceui.pixiv.ui.artlist.ArtlistNavigation.add(requireContext(), bean)
         }
-        val artlist = this@showCardMenu as? ceui.pixiv.ui.artlist.ArtlistDetailFragment
+        val artlist = (this@showCardMenu as? ceui.pixiv.ui.artlist.ArtlistDetailFragment)
+            ?: (this@showCardMenu.parentFragment as? ceui.pixiv.ui.artlist.ArtlistDetailFragment)
         if (artlist?.canEdit() == true) {
             item(getString(R.string.artlist_set_cover), R.drawable.ic_collections_black_24dp) { artlist.setCover(bean) }
             item(getString(R.string.artlist_remove), R.drawable.ic_delete_black_24dp) { artlist.remove(bean) }

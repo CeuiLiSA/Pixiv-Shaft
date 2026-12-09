@@ -49,6 +49,7 @@ import retrofit2.HttpException
 
 internal data class ArtlistCardItem(val list: Artlist) : FeedItem { override val feedKey: Any = list.id }
 internal data class ArtlistHeaderItem(val list: Artlist) : FeedItem { override val feedKey: Any = "artlist_header" }
+internal data class ArtlistWorksHeaderItem(val list: Artlist) : FeedItem { override val feedKey: Any = "artlist_works_header" }
 internal data class ArtlistOverviewItem(
     val list: Artlist,
     val insights: ArtlistDetailInsights,
