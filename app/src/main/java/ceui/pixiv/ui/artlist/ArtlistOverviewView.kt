@@ -290,7 +290,10 @@ internal class ArtlistOverviewView(
 
         val artistVal = if (insights.distinctArtistCount > 0) insights.distinctArtistCount.toString() else "—"
         val artistSub = if (insights.loadedCount > 0) {
-            context.getString(R.string.artlist_detail_stat_loaded_basis, insights.loadedCount)
+            context.getString(
+                if (insights.isServerFull) R.string.artlist_detail_stat_full_basis else R.string.artlist_detail_stat_loaded_basis,
+                insights.loadedCount,
+            )
         } else {
             context.getString(R.string.artlist_detail_stat_no_works_sub)
         }

@@ -111,6 +111,7 @@
     <string name="artlist_detail_public_sync_short">공개 · 자동 동기화</string>
     <string name="artlist_detail_stat_artists">수록 작가</string>
     <string name="artlist_detail_stat_loaded_basis">불러온 %1$d개 기준</string>
+    <string name="artlist_detail_stat_full_basis">전체 %1$d개 기준</string>
     <string name="artlist_detail_stat_no_works_sub">불러온 작품이 없습니다</string>
     <string name="artlist_detail_stat_bookmarks">총 북마크</string>
     <string name="artlist_detail_stat_pages_sub">총 %1$d페이지</string>

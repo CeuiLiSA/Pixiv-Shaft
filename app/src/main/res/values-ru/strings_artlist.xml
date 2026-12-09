@@ -111,6 +111,7 @@
     <string name="artlist_detail_public_sync_short">Живая подборка</string>
     <string name="artlist_detail_stat_artists">Художников</string>
     <string name="artlist_detail_stat_loaded_basis">По %1$d загруженным</string>
+    <string name="artlist_detail_stat_full_basis">По всем %1$d работам</string>
     <string name="artlist_detail_stat_no_works_sub">Нет загруженных работ</string>
     <string name="artlist_detail_stat_bookmarks">Всего закладок</string>
     <string name="artlist_detail_stat_pages_sub">Всего %1$d стр.</string>

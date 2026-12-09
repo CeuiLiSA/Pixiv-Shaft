@@ -80,8 +80,15 @@ object ArtlistRepository {
     suspend fun related(uid: Long, id: Long, limit: Int = 6) =
         call(uid) { api.related(id, limit, r18) }
     suspend fun detail(uid: Long, id: Long) = call(uid) { api.detail(id, r18) }
-    suspend fun works(uid: Long, id: Long, cursor: String?): ListIllust = if (cursor == null) {
-        call(uid) { api.works(id, r18) }
+    suspend fun works(
+        uid: Long,
+        id: Long,
+        cursor: String?,
+        artist: Long? = null,
+        type: String? = null,
+        tag: String? = null,
+    ): ListIllust = if (cursor == null) {
+        call(uid) { api.works(id, r18, artist, type, tag) }
     } else {
         require(pageListId(cursor) == id) { "Invalid artlist cursor" }
         nextWorks(cursor, uid)

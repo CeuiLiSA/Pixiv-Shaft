@@ -111,6 +111,7 @@
     <string name="artlist_detail_public_sync_short">公開・自動同期</string>
     <string name="artlist_detail_stat_artists">収録絵師</string>
     <string name="artlist_detail_stat_loaded_basis">読込済み %1$d 件より集計</string>
+    <string name="artlist_detail_stat_full_basis">全 %1$d 件より集計</string>
     <string name="artlist_detail_stat_no_works_sub">読み込み済みの作品はありません</string>
     <string name="artlist_detail_stat_bookmarks">合計ブックマーク</string>
     <string name="artlist_detail_stat_pages_sub">全 %1$d ページ</string>

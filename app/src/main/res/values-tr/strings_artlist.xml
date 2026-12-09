@@ -111,6 +111,7 @@
     <string name="artlist_detail_public_sync_short">Canlı açık liste</string>
     <string name="artlist_detail_stat_artists">Sanatçılar</string>
     <string name="artlist_detail_stat_loaded_basis">Yüklenen %1$d eserden</string>
+    <string name="artlist_detail_stat_full_basis">Toplam %1$d eserden</string>
     <string name="artlist_detail_stat_no_works_sub">Henüz yüklenen eser yok</string>
     <string name="artlist_detail_stat_bookmarks">Toplam beğeni</string>
     <string name="artlist_detail_stat_pages_sub">Toplam %1$d sayfa</string>

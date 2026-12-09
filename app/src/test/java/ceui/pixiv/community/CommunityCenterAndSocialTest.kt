@@ -614,4 +614,111 @@ class CommunityCenterAndSocialTest {
             }
         }
     }
+
+    @Test
+    fun `CommunityCenter caches user community summary with TTL, skips degraded responses, patches on follow, and clears on account switch`() = runTest {
+        var calls = 0
+        var degradedNext = false
+        var now = 2_000_000L
+
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long): Response<UserCommunitySummary> {
+                calls++
+                return Response.success(
+                    UserCommunitySummary(
+                        uid = uid,
+                        artlistCount = 4,
+                        artlistSaveTotal = 120,
+                        plazaPostCount = 3,
+                        followerCount = if (uid == 88L) 9 else 5,
+                        followingCount = if (uid == 42L) 11 else 2,
+                        following = false,
+                        followedBy = false,
+                        degraded = degradedNext,
+                    ),
+                )
+            }
+
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) =
+                Response.success(CommunityNotificationPage())
+
+            override suspend fun unreadNotifications() =
+                Response.success(CommunityUnreadSummary.EMPTY)
+
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest) =
+                Response.success(CommunityUnreadSummary.EMPTY)
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(
+                CommunityFollowResult(uid = uid, followerCount = 10, following = true, followedBy = true),
+            )
+
+            override suspend fun unfollow(uid: Long) = Response.success(
+                CommunityFollowResult(uid = uid, followerCount = 9, following = false, followedBy = true),
+            )
+
+            override suspend fun follows(kind: String, before: Long?, limit: Int) =
+                Response.success(CommunityFollowPage())
+        }
+
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply {
+            isLiteOverride = false
+            clock = { now }
+        }
+
+        // Initial load hits network and populates cache
+        val first = center.loadUserCommunity(88L)
+        assertEquals(9, first?.followerCount)
+        assertEquals(1, calls)
+        assertEquals(first, center.cachedUserCommunity(88L))
+
+        // Repeat within TTL hits cache without network
+        now += 30_000L
+        val cached = center.loadUserCommunity(88L)
+        assertEquals(9, cached?.followerCount)
+        assertEquals(1, calls)
+
+        // Load viewer's own community summary too
+        assertEquals(11, center.loadUserCommunity(42L)?.followingCount)
+        assertEquals(2, calls)
+        assertEquals(11, center.cachedUserCommunity(42L)?.followingCount)
+
+        // Following target patches target's cached summary and evicts viewer's summary
+        center.setCommunityFollow(88L, true)
+        val patched = center.cachedUserCommunity(88L)
+        assertEquals(true, patched?.following)
+        assertEquals(true, patched?.followedBy)
+        assertEquals(10, patched?.followerCount)
+        assertNull(center.cachedUserCommunity(42L))
+
+        // Force refresh bypasses cache
+        center.loadUserCommunity(88L, force = true)
+        assertEquals(3, calls)
+
+        // After TTL expires, cache returns null and load hits network
+        now += CommunityCenter.USER_COMMUNITY_CACHE_TTL_MS
+        assertNull(center.cachedUserCommunity(88L))
+        center.loadUserCommunity(88L)
+        assertEquals(4, calls)
+
+        // Degraded responses must never be cached
+        degradedNext = true
+        val degraded = center.loadUserCommunity(77L)
+        assertEquals(true, degraded?.degraded)
+        assertNull(center.cachedUserCommunity(77L))
+        assertEquals(5, calls)
+        degradedNext = false
+        center.loadUserCommunity(77L)
+        assertEquals(6, calls)
+        assertEquals(false, center.cachedUserCommunity(77L)?.degraded)
+
+        // Account switch immediately clears cached summaries
+        account.value = AccountResponse(user = User(id = 99L, name = "Other"))
+        assertNull(center.cachedUserCommunity(88L))
+        assertNull(center.cachedUserCommunity(77L))
+    }
 }

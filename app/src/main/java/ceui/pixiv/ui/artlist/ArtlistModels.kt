@@ -18,6 +18,7 @@ import ceui.pixiv.community.UserCommunitySummary
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.plaza.PlazaCommentSummary
 import ceui.pixiv.plaza.PlazaMessage
 import ceui.pixiv.plaza.PlazaPost
 import ceui.pixiv.plaza.ui.CommentThreadExpansion
@@ -34,8 +35,11 @@ import com.google.gson.Gson
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +88,30 @@ internal data class ArtlistCommentsStateItem(
 ) : FeedItem {
     override val feedKey: Any = "artlist_comments_state"
 }
+internal data class ArtlistFilterStateItem(
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+    val hasItems: Boolean = false,
+) : FeedItem {
+    override val feedKey: Any = "artlist_filter_state"
+}
+internal data class ArtlistWorkFilterKey(
+    val listId: Long,
+    val viewerUid: Long,
+    val typeFilter: ArtlistWorkTypeFilter,
+    val selectedTag: String?,
+    val selectedArtistId: Long?,
+    val refreshGeneration: Int = 0,
+)
+internal data class ArtlistFilteredWorksState(
+    val key: ArtlistWorkFilterKey? = null,
+    val items: List<IllustFeedItem> = emptyList(),
+    val nextUrl: String? = null,
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+)
 internal data class ArtlistNotice(val message: String? = null, val finish: Boolean = false)
 internal data class ArtlistBatchProgress(val completed: Int, val total: Int, val name: String, val error: String? = null)
 
@@ -129,6 +157,8 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
     val relatedLists = mutableRelatedLists.asStateFlow()
     private val mutableCommentCount = MutableStateFlow(0)
     val commentCount = mutableCommentCount.asStateFlow()
+    private val mutableFilteredWorks = MutableStateFlow(ArtlistFilteredWorksState())
+    val filteredWorks = mutableFilteredWorks.asStateFlow()
 
     val commentsStore: CommunityCommentStore = CommunityCommentStore(
         scope = viewModelScope,
@@ -144,11 +174,36 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
 
     private var enrichmentKey: Triple<Long, Long, Long>? = null
     private var enrichmentJob: Job? = null
+    private var commentSummaryJob: Job? = null
+    private var relatedKey: Pair<Long, Long>? = null
+    private var relatedJob: Job? = null
+    private var relatedFailed: Boolean = false
+    private var filteredWorksJob: Job? = null
+
+    @VisibleForTesting
+    internal var isLiteOverride: Boolean? = null
+
+    @VisibleForTesting
+    internal var computeDispatcher: CoroutineDispatcher = Dispatchers.Default
+
+    @VisibleForTesting
+    internal var userProfileFetcher: suspend (Long) -> User? = { uid ->
+        Client.appApi.getUserProfile(uid).user
+    }
+
+    @VisibleForTesting
+    internal var commentSummaryFetcher: suspend (Long) -> PlazaCommentSummary = { id ->
+        PlazaRepository.api.commentSummary("artlist", id)
+    }
 
     fun setActiveTab(tab: ArtlistDetailTab) {
         if (mutableActiveTab.value == tab) return
         mutableActiveTab.value = tab
         saved["detail_tab"] = tab.key
+        if (tab == ArtlistDetailTab.COMMENTS) {
+            commentSummaryJob?.cancel()
+            commentSummaryJob = null
+        }
     }
 
     fun setTypeFilter(filter: ArtlistWorkTypeFilter) {
@@ -188,6 +243,7 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         saved["detail_selected_tag"] = null
         mutableSelectedArtistId.value = null
         saved["detail_selected_artist_id"] = 0L
+        clearFilteredWorksState()
     }
 
     fun hasActiveFilter(): Boolean =
@@ -195,21 +251,236 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
             !mutableSelectedTag.value.isNullOrBlank() ||
             mutableSelectedArtistId.value != null
 
+    fun currentFilterKey(
+        targetListId: Long = listId,
+        refreshGeneration: Int = 0,
+    ): ArtlistWorkFilterKey? {
+        if (!hasActiveFilter() || targetListId <= 0L) return null
+        return ArtlistWorkFilterKey(
+            listId = targetListId,
+            viewerUid = SessionManager.loggedInUid,
+            typeFilter = mutableTypeFilter.value,
+            selectedTag = mutableSelectedTag.value?.trim()?.takeIf { it.isNotEmpty() },
+            selectedArtistId = mutableSelectedArtistId.value,
+            refreshGeneration = refreshGeneration,
+        )
+    }
+
+    fun clearFilteredWorksState() {
+        filteredWorksJob?.cancel()
+        filteredWorksJob = null
+        if (mutableFilteredWorks.value != ArtlistFilteredWorksState()) {
+            mutableFilteredWorks.value = ArtlistFilteredWorksState()
+        }
+    }
+
+    /**
+     * Loads full server-filtered results when the artlist has more pages not yet loaded locally.
+     * Single-page or already-fully-loaded artlists filter instantaneously in memory with 0 requests.
+     */
+    fun syncFilteredWorks(
+        list: Artlist?,
+        unfilteredReachedEnd: Boolean,
+        refreshGeneration: Int = 0,
+        force: Boolean = false,
+    ) {
+        if (list == null || !hasActiveFilter() || list.insights == null || unfilteredReachedEnd) {
+            clearFilteredWorksState()
+            return
+        }
+        val key = currentFilterKey(list.id, refreshGeneration) ?: run {
+            clearFilteredWorksState()
+            return
+        }
+        val cur = mutableFilteredWorks.value
+        if (!force && cur.key == key && (cur.loading || cur.error == null)) {
+            return
+        }
+        filteredWorksJob?.cancel()
+        mutableFilteredWorks.value = ArtlistFilteredWorksState(key = key, loading = true)
+        filteredWorksJob = viewModelScope.launch {
+            try {
+                var page = ArtlistRepository.works(
+                    uid = key.viewerUid,
+                    id = key.listId,
+                    cursor = null,
+                    artist = key.selectedArtistId,
+                    type = key.typeFilter.apiParam,
+                    tag = key.selectedTag,
+                )
+                var items = withContext(computeDispatcher) {
+                    page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+                }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>().distinctBy { it.illust.id }
+                var nextUrl = page.nextUrl
+                var emptyHops = 0
+                while (items.isEmpty() && nextUrl != null && emptyHops < MAX_FILTER_EMPTY_PAGE_HOPS) {
+                    page = ArtlistRepository.works(
+                        uid = key.viewerUid,
+                        id = key.listId,
+                        cursor = nextUrl,
+                    )
+                    items = withContext(computeDispatcher) {
+                        page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+                    }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>().distinctBy { it.illust.id }
+                    nextUrl = page.nextUrl
+                    emptyHops++
+                }
+                ArtlistRepository.checkAccount(key.viewerUid)
+                if (currentFilterKey(key.listId, key.refreshGeneration) == key) {
+                    mutableFilteredWorks.value = ArtlistFilteredWorksState(
+                        key = key,
+                        items = items,
+                        nextUrl = nextUrl,
+                        loading = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (currentFilterKey(key.listId, key.refreshGeneration) == key) {
+                    mutableFilteredWorks.value = ArtlistFilteredWorksState(
+                        key = key,
+                        loading = false,
+                        error = e.message ?: Shaft.getContext().getString(R.string.artlist_network_error),
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreFilteredWorks(retry: Boolean = false) {
+        val cur = mutableFilteredWorks.value
+        val key = cur.key ?: return
+        val cursor = cur.nextUrl ?: return
+        if (cur.loading || cur.loadingMore || (!retry && cur.error != null)) return
+        if (currentFilterKey(key.listId, key.refreshGeneration) != key) return
+        filteredWorksJob?.cancel()
+        mutableFilteredWorks.value = cur.copy(loadingMore = true, error = null)
+        filteredWorksJob = viewModelScope.launch {
+            try {
+                var cursorToLoad: String? = cursor
+                val collected = ArrayList<IllustFeedItem>()
+                var emptyHops = 0
+                while (cursorToLoad != null) {
+                    val page = ArtlistRepository.works(
+                        uid = key.viewerUid,
+                        id = key.listId,
+                        cursor = cursorToLoad,
+                    )
+                    val fresh = withContext(computeDispatcher) {
+                        page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+                    }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>()
+                    collected.addAll(fresh)
+                    cursorToLoad = page.nextUrl
+                    if (collected.isNotEmpty() || cursorToLoad == null || ++emptyHops >= MAX_FILTER_EMPTY_PAGE_HOPS) {
+                        break
+                    }
+                }
+                ArtlistRepository.checkAccount(key.viewerUid)
+                if (currentFilterKey(key.listId, key.refreshGeneration) == key) {
+                    val latest = mutableFilteredWorks.value
+                    if (latest.key == key) {
+                        val merged = (latest.items + collected).distinctBy { it.illust.id }
+                        mutableFilteredWorks.value = latest.copy(
+                            items = merged,
+                            nextUrl = cursorToLoad,
+                            loadingMore = false,
+                            error = null,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (currentFilterKey(key.listId, key.refreshGeneration) == key) {
+                    val latest = mutableFilteredWorks.value
+                    if (latest.key == key) {
+                        mutableFilteredWorks.value = latest.copy(
+                            loadingMore = false,
+                            error = e.message ?: Shaft.getContext().getString(R.string.artlist_network_error),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun applyFilteredBookmark(illustId: Long, liked: Boolean) {
+        val cur = mutableFilteredWorks.value
+        if (cur.items.isEmpty()) return
+        var changed = false
+        val updated = cur.items.map { item ->
+            if (item.illust.id == illustId && (item.illust.is_bookmarked == true) != liked) {
+                changed = true
+                item.withBookmarked(liked)
+            } else {
+                item
+            }
+        }
+        if (changed) {
+            mutableFilteredWorks.value = cur.copy(items = updated)
+        }
+    }
+
     fun toggleDescriptionExpanded() {
         val next = !mutableDescriptionExpanded.value
         mutableDescriptionExpanded.value = next
         saved["detail_desc_expanded"] = next
     }
 
-    fun ensureEnrichmentLoaded(list: Artlist, communityCenter: CommunityCenter) {
+    fun ensureEnrichmentLoaded(
+        list: Artlist,
+        communityCenter: CommunityCenter,
+        loadedWorks: List<IllustFeedItem> = emptyList(),
+    ) {
+        if (list.commentCount > 0) {
+            mutableCommentCount.value = maxOf(mutableCommentCount.value, list.commentCount)
+            commentsStore.seedCount(list.commentCount)
+        }
         val viewerUid = SessionManager.loggedInUid
         val key = Triple(viewerUid, list.id, list.uid)
         if (enrichmentKey == key) return
         enrichmentKey = key
         enrichmentJob?.cancel()
+        commentSummaryJob?.cancel()
+        commentSummaryJob = null
+
+        val isLite = isLiteOverride ?: BuildConfig.IS_LITE
+
+        // 1. Apply synchronous cache hits immediately so the initial header bind avoids extra rebinds/requests.
+        val cachedCommunity = if (!isLite && viewerUid > 0L && list.uid > 0L) {
+            communityCenter.cachedUserCommunity(list.uid)
+        } else {
+            null
+        }
+        if (cachedCommunity != null) {
+            mutableOwnerCommunity.value = cachedCommunity
+        }
+
+        val cachedAvatar = resolveCachedOwnerAvatar(viewerUid, list, loadedWorks)
+        if (cachedAvatar != null) {
+            mutableOwnerAvatarUrl.value = cachedAvatar
+        }
+
+        val needCommunity = !isLite && viewerUid > 0L && list.uid > 0L && cachedCommunity == null
+        val needAvatar = viewerUid > 0L && list.uid > 0L && cachedAvatar == null
+        val cState = commentsStore.state.value
+        val needCommentSummary = !isLite &&
+            viewerUid > 0L &&
+            list.id > 0L &&
+            list.commentCount <= 0 &&
+            mutableActiveTab.value != ArtlistDetailTab.COMMENTS &&
+            !cState.loading &&
+            !cState.loadedOnce
+
+        if (!needCommunity && !needAvatar && !needCommentSummary) {
+            enrichmentJob = null
+            return
+        }
+
         enrichmentJob = viewModelScope.launch {
-            launch {
-                if (!BuildConfig.IS_LITE && viewerUid > 0L && list.uid > 0L) {
+            if (needCommunity) {
+                launch {
                     val summary = try {
                         communityCenter.loadUserCommunity(list.uid)
                     } catch (e: CancellationException) {
@@ -222,48 +493,28 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
                     }
                 }
             }
-            launch {
-                if (list.uid <= 0L) return@launch
-                val cached = ObjectPool.current<User>(list.uid)?.profile_image_urls?.findMaxSizeUrl()
-                if (!cached.isNullOrBlank()) {
-                    if (enrichmentKey == key) mutableOwnerAvatarUrl.value = cached
-                    return@launch
-                }
-                val fetched = withContext(Dispatchers.IO) {
-                    try {
-                        Client.appApi.getUserProfile(list.uid).user?.profile_image_urls?.findMaxSizeUrl()
+            if (needAvatar) {
+                launch {
+                    val fetchedUser = try {
+                        userProfileFetcher(list.uid)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         null
                     }
-                }
-                if (enrichmentKey == key && !fetched.isNullOrBlank()) {
-                    mutableOwnerAvatarUrl.value = fetched
-                }
-            }
-            launch {
-                val related = try {
-                    ArtlistRepository.related(viewerUid, list.id, limit = 6).items.map {
-                        withContext(Dispatchers.Default) { it.withFilteredCover() }
+                    if (fetchedUser != null && fetchedUser.id == list.uid && SessionManager.loggedInUid == viewerUid) {
+                        ObjectPool.updateObjects(listOf(fetchedUser), isFullVersion = false, isTrusted = true)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                if (enrichmentKey == key && related.isNotEmpty()) {
-                    mutableRelatedLists.value = related
+                    val fetchedUrl = fetchedUser?.profile_image_urls?.findMaxSizeUrl()
+                    if (enrichmentKey == key && !fetchedUrl.isNullOrBlank()) {
+                        mutableOwnerAvatarUrl.value = fetchedUrl
+                    }
                 }
             }
-            launch {
-                if (list.commentCount > 0) {
-                    mutableCommentCount.value = maxOf(mutableCommentCount.value, list.commentCount)
-                    commentsStore.seedCount(list.commentCount)
-                }
-                if (!BuildConfig.IS_LITE && viewerUid > 0L && list.id > 0L) {
+            if (needCommentSummary) {
+                commentSummaryJob = launch {
                     val summary = try {
-                        PlazaRepository.api.commentSummary("artlist", list.id)
+                        commentSummaryFetcher(list.id)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -278,10 +529,81 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         }
     }
 
+    /** Lazy, single-flight fetch for related artlists (only when Overview is shown or Works nears the end). */
+    fun ensureRelatedLoaded(targetListId: Long = listId) {
+        if (targetListId <= 0L) return
+        val viewerUid = SessionManager.loggedInUid
+        val key = viewerUid to targetListId
+        if (relatedKey == key) return
+        relatedKey = key
+        relatedFailed = false
+        relatedJob?.cancel()
+        relatedJob = viewModelScope.launch {
+            val related = try {
+                val rawItems = ArtlistRepository.related(viewerUid, targetListId, limit = 6).items
+                withContext(computeDispatcher) {
+                    rawItems.map { it.withFilteredCover() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (relatedKey == key) relatedFailed = true
+                return@launch
+            }
+            if (relatedKey == key) {
+                mutableRelatedLists.value = related
+            }
+        }
+    }
+
+    fun resetRelatedIfFailed() {
+        if (relatedFailed) {
+            relatedKey = null
+            relatedFailed = false
+        }
+    }
+
+    private fun resolveCachedOwnerAvatar(
+        viewerUid: Long,
+        list: Artlist,
+        loadedWorks: List<IllustFeedItem>,
+    ): String? {
+        val ownerUid = list.uid
+        if (ownerUid <= 0L) return null
+        list.ownerAvatarUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        if (ownerUid == viewerUid) {
+            SessionManager.loggedInUser
+                ?.takeIf { it.id == ownerUid }
+                ?.profile_image_urls
+                ?.findMaxSizeUrl()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        ObjectPool.current<User>(ownerUid)
+            ?.profile_image_urls
+            ?.findMaxSizeUrl()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        return loadedWorks.firstNotNullOfOrNull { item ->
+            item.illust.user
+                ?.takeIf { it.id == ownerUid }
+                ?.profile_image_urls
+                ?.findMaxSizeUrl()
+                ?.takeIf { it.isNotBlank() }
+        }
+    }
+
     fun resetEnrichment() {
         enrichmentKey = null
         enrichmentJob?.cancel()
         enrichmentJob = null
+        commentSummaryJob?.cancel()
+        commentSummaryJob = null
+        relatedKey = null
+        relatedJob?.cancel()
+        relatedJob = null
+        relatedFailed = false
+        clearFilteredWorksState()
         mutableOwnerCommunity.value = null
         mutableOwnerAvatarUrl.value = null
         mutableRelatedLists.value = emptyList()
@@ -376,8 +698,16 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         var page: ceui.lisa.model.ListIllust
         do {
             revision = ArtlistRepository.revision.value
-            if (cursor == null) detail = ArtlistRepository.detail(uid, listId)
-            page = ArtlistRepository.works(uid, listId, cursor)
+            if (cursor == null) {
+                coroutineScope {
+                    val detailDeferred = async { ArtlistRepository.detail(uid, listId) }
+                    val worksDeferred = async { ArtlistRepository.works(uid, listId, null) }
+                    detail = detailDeferred.await()
+                    page = worksDeferred.await()
+                }
+            } else {
+                page = ArtlistRepository.works(uid, listId, cursor)
+            }
         } while (revision != ArtlistRepository.revision.value)
         val items = withContext(Dispatchers.Default) {
             page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
@@ -386,22 +716,8 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
             val filtered = withContext(Dispatchers.Default) { raw.withFilteredCover() }
             listOf(ArtlistHeaderItem(filtered))
         }.orEmpty()
-        val related = if (page.nextUrl == null) {
-            try {
-                ArtlistRepository.related(uid, listId, limit = 6).items.map {
-                    withContext(Dispatchers.Default) { it.withFilteredCover() }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-        val footer = if (related.isNotEmpty()) listOf(ArtlistRelatedItem(listId, related)) else emptyList()
         ArtlistRepository.checkAccount(uid)
-        FeedPage(header + items + footer, page.nextUrl)
+        FeedPage(header + items, page.nextUrl)
     }
 
     fun mutate(finish: Boolean = false, block: suspend (Long) -> String?) {
@@ -419,6 +735,10 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         }
     }
     fun consumeNotice() { mutableNotice.value = null }
+
+    companion object {
+        private const val MAX_FILTER_EMPTY_PAGE_HOPS = 2
+    }
 }
 
 private fun Artlist.withFilteredCover(): Artlist = copy(cover = cover?.takeIf {

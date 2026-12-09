@@ -25,6 +25,36 @@ data class ArtlistCoverImage(
 }
 
 @Keep
+data class ArtlistInsightsArtist(
+    val uid: Long = 0L,
+    val name: String = "",
+    val avatarUrl: String? = null,
+    val workCount: Int = 0,
+    val totalBookmarks: Long = 0L,
+    val previewUrls: List<String> = emptyList(),
+)
+
+@Keep
+data class ArtlistInsightsTag(
+    val name: String = "",
+    val translatedName: String? = null,
+    val count: Int = 0,
+)
+
+@Keep
+data class ArtlistServerInsights(
+    val totalWorks: Int = 0,
+    val illustCount: Int = 0,
+    val mangaCount: Int = 0,
+    val ugoiraCount: Int = 0,
+    val distinctArtistCount: Int = 0,
+    val totalPages: Int = 0,
+    val totalBookmarks: Long = 0L,
+    val artists: List<ArtlistInsightsArtist> = emptyList(),
+    val topTags: List<ArtlistInsightsTag> = emptyList(),
+)
+
+@Keep
 data class Artlist(
     val id: Long,
     val uid: Long,
@@ -42,6 +72,8 @@ data class Artlist(
     val commentCount: Int = 0,
     val coverMediaId: String? = null,
     val coverImage: ArtlistCoverImage? = null,
+    val ownerAvatarUrl: String? = null,
+    val insights: ArtlistServerInsights? = null,
 )
 
 @Keep data class ArtlistPage(val items: List<Artlist>, val nextBefore: Long?)
@@ -97,7 +129,13 @@ interface ArtlistApi {
     suspend fun detail(@Path("id") id: Long, @Query("r18") r18: Int): Response<Artlist>
 
     @GET("v1/artlists/{id}/works")
-    suspend fun works(@Path("id") id: Long, @Query("r18") r18: Int): Response<ListIllust>
+    suspend fun works(
+        @Path("id") id: Long,
+        @Query("r18") r18: Int,
+        @Query("artist") artist: Long? = null,
+        @Query("type") type: String? = null,
+        @Query("tag") tag: String? = null,
+    ): Response<ListIllust>
 
     @GET
     suspend fun nextWorks(@Url url: String): Response<ListIllust>

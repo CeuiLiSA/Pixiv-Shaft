@@ -114,6 +114,7 @@ internal class ArtlistDetailHeaderView(
     private var boundTagsKey: Any? = null
     private var boundTypeBarKey: Any? = null
     private var lastSavedState: Boolean? = null
+    private var pendingBackdropTask: Runnable? = null
 
     // ── Hero Stage ───────────────────────────────────────────────────────────────
     private val heroContainer = FrameLayout(context)
@@ -753,7 +754,7 @@ internal class ArtlistDetailHeaderView(
         val coverKey = artlistCoverKey(coverModel)
         if (boundCoverUrl != coverKey) {
             boundCoverUrl = coverKey
-            bindHeroCover(coverModel)
+            bindHeroCover(coverModel, coverKey)
         }
 
         // 2. Identity text, handle pill, timestamps & metrics
@@ -813,7 +814,9 @@ internal class ArtlistDetailHeaderView(
         }
     }
 
-    private fun bindHeroCover(coverModel: Any?) {
+    private fun bindHeroCover(coverModel: Any?, coverKey: String?) {
+        pendingBackdropTask?.let(heroBackdrop::removeCallbacks)
+        pendingBackdropTask = null
         if (coverModel == null) {
             glide.clear(coverImage)
             glide.clear(heroBackdrop)
@@ -825,6 +828,9 @@ internal class ArtlistDetailHeaderView(
             return
         }
         coverPlaceholderIcon.isVisible = false
+        glide.clear(heroBackdrop)
+        heroBackdrop.setImageDrawable(null)
+        heroBackdrop.background = artlistHeroFallbackDrawable(palette.primary)
         glide.asBitmap()
             .load(coverModel)
             .centerCrop()
@@ -846,14 +852,22 @@ internal class ArtlistDetailHeaderView(
                 ): Boolean {
                     val accent = extractCoverAccentColor(resource, palette.primary)
                     heroScrim.background = artlistHeroScrimDrawable(accent)
+                    // Load blurred backdrop only after the cover fetch completes so Glide hits
+                    // its disk cache instead of issuing two parallel downloads for the same URL.
+                    pendingBackdropTask?.let(heroBackdrop::removeCallbacks)
+                    val task = Runnable {
+                        pendingBackdropTask = null
+                        if (boundCoverUrl != coverKey) return@Runnable
+                        glide.load(coverModel)
+                            .transform(CpuBlurTransformation(HERO_BLUR_RADIUS, HERO_BLUR_SAMPLING))
+                            .into(heroBackdrop)
+                    }
+                    pendingBackdropTask = task
+                    heroBackdrop.post(task)
                     return false
                 }
             })
             .into(coverImage)
-
-        glide.load(coverModel)
-            .transform(CpuBlurTransformation(HERO_BLUR_RADIUS, HERO_BLUR_SAMPLING))
-            .into(heroBackdrop)
     }
 
     private fun buildMetricsText(list: Artlist, insights: ArtlistDetailInsights): CharSequence {
@@ -1022,10 +1036,11 @@ internal class ArtlistDetailHeaderView(
                     onTrailingClick = callbacks::onSeeAllOverview,
                 ),
             )
-            val artistsKey = Triple(insights.topArtists, state.selectedArtistId, insights.loadedCount)
+            val displayedArtists = if (insights.isServerFull) insights.topArtists else insights.topArtists.take(12)
+            val artistsKey = Pair(displayedArtists, state.selectedArtistId)
             if (boundArtistsKey != artistsKey) {
                 boundArtistsKey = artistsKey
-                artistsAdapter.submit(insights.topArtists.take(12), state.selectedArtistId, callbacks)
+                artistsAdapter.submit(displayedArtists, state.selectedArtistId, callbacks)
             }
         }
 
@@ -1234,6 +1249,8 @@ internal class ArtlistDetailHeaderView(
     }
 
     fun recycle() {
+        pendingBackdropTask?.let(heroBackdrop::removeCallbacks)
+        pendingBackdropTask = null
         boundCoverUrl = UNSET_KEY
         boundAvatarUrl = UNSET_KEY
         boundArtistsKey = null

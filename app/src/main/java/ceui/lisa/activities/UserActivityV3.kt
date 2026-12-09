@@ -566,7 +566,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 baseBind.refreshLayout.isRefreshing = false
             }
         }
-        loadUserCommunitySummary()
+        loadUserCommunitySummary(force = true)
     }
 
     /** 看的是自己：把服务端最新资料回写会话，侧边栏/“我的”头像跟着更新。 */
@@ -636,11 +636,11 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         loadUserCommunitySummary()
     }
 
-    private fun loadUserCommunitySummary() {
+    private fun loadUserCommunitySummary(force: Boolean = false) {
         if (ceui.lisa.BuildConfig.IS_LITE || !SessionManager.isLoggedIn || userId <= 0L) return
         lifecycleScope.launch {
             seenFollowRevision = communityCenter.followRevision.value
-            val summary = communityCenter.loadUserCommunity(userId) ?: return@launch
+            val summary = communityCenter.loadUserCommunity(userId, force = force) ?: return@launch
             communitySummary = summary
             applyCommunitySummary(summary)
         }

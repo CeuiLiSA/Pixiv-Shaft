@@ -111,6 +111,7 @@
     <string name="artlist_detail_public_sync_short">公开同步更新</string>
     <string name="artlist_detail_stat_artists">涵盖画师</string>
     <string name="artlist_detail_stat_loaded_basis">统计自已载入的 %1$d 幅</string>
+    <string name="artlist_detail_stat_full_basis">涵盖全部 %1$d 幅作品</string>
     <string name="artlist_detail_stat_no_works_sub">暂无已加载作品</string>
     <string name="artlist_detail_stat_bookmarks">作品总赞</string>
     <string name="artlist_detail_stat_pages_sub">共 %1$d 页画面</string>

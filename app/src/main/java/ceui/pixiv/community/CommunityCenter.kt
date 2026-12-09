@@ -45,6 +45,15 @@ class CommunityCenter @Inject constructor(
 ) {
     private val unreadMutex = Mutex()
     private val followMutex = Mutex()
+    private val userCommunityCacheLock = Any()
+
+    private data class CachedUserCommunity(
+        val summary: UserCommunitySummary,
+        val fetchedAt: Long,
+    )
+
+    private var userCommunityCacheOwnerUid: Long = 0L
+    private val userCommunityCache = LinkedHashMap<Long, CachedUserCommunity>(16, 0.75f, true)
 
     @Volatile
     private var ownerUid: Long = 0L
@@ -91,6 +100,10 @@ class CommunityCenter @Inject constructor(
             _unread.value = CommunityUnreadSummary.EMPTY
             _followStates.value = emptyMap()
             _followRevision.value = _followRevision.value + 1L
+            synchronized(userCommunityCacheLock) {
+                userCommunityCacheOwnerUid = uid
+                userCommunityCache.clear()
+            }
         }
         return uid
     }
@@ -232,10 +245,41 @@ class CommunityCenter @Inject constructor(
         if (decremented) bumpUnreadVersion()
     }
 
-    suspend fun loadUserCommunity(targetUid: Long): UserCommunitySummary? {
+    fun cachedUserCommunity(targetUid: Long): UserCommunitySummary? {
         if (!isCommunityEnabled || targetUid <= 0L) return null
         val uid = syncAccountScope()
         if (uid <= 0L) return null
+        val now = clock()
+        return synchronized(userCommunityCacheLock) {
+            if (userCommunityCacheOwnerUid != uid) return@synchronized null
+            val entry = userCommunityCache[targetUid] ?: return@synchronized null
+            if (now - entry.fetchedAt >= USER_COMMUNITY_CACHE_TTL_MS) {
+                userCommunityCache.remove(targetUid)
+                null
+            } else {
+                entry.summary
+            }
+        }
+    }
+
+    fun invalidateUserCommunity(targetUid: Long? = null) {
+        synchronized(userCommunityCacheLock) {
+            if (targetUid == null) {
+                userCommunityCache.clear()
+            } else {
+                userCommunityCache.remove(targetUid)
+            }
+        }
+    }
+
+    suspend fun loadUserCommunity(targetUid: Long, force: Boolean = false): UserCommunitySummary? {
+        if (!isCommunityEnabled || targetUid <= 0L) return null
+        val uid = syncAccountScope()
+        if (uid <= 0L) return null
+        if (!force) {
+            cachedUserCommunity(targetUid)?.let { return it }
+        }
+        val startFollowRev = _followRevision.value
         val resp = try {
             communityApiProvider.get().userCommunity(targetUid)
         } catch (e: CancellationException) {
@@ -245,8 +289,25 @@ class CommunityCenter @Inject constructor(
         }
         if (currentViewerUid() != uid || !resp.isSuccessful) return null
         val summary = resp.body() ?: return null
-        if (!summary.degraded && targetUid != uid) {
-            seedFollowState(targetUid, summary.following, uid)
+        val followUnchanged = _followRevision.value == startFollowRev
+        if (!summary.degraded && followUnchanged) {
+            if (targetUid != uid) {
+                seedFollowState(targetUid, summary.following, uid)
+            }
+            val fetchedAt = clock()
+            synchronized(userCommunityCacheLock) {
+                if (ownerUid == uid) {
+                    if (userCommunityCacheOwnerUid != uid) {
+                        userCommunityCache.clear()
+                        userCommunityCacheOwnerUid = uid
+                    }
+                    userCommunityCache[targetUid] = CachedUserCommunity(summary, fetchedAt)
+                    while (userCommunityCache.size > MAX_USER_COMMUNITY_CACHE_SIZE) {
+                        val oldestKey = userCommunityCache.keys.firstOrNull() ?: break
+                        userCommunityCache.remove(oldestKey)
+                    }
+                }
+            }
         }
         return summary
     }
@@ -272,6 +333,20 @@ class CommunityCenter @Inject constructor(
             if (!resp.isSuccessful) throw IOException("http_${resp.code()}")
             val result = resp.body() ?: throw IOException("empty_body")
             seedFollowState(targetUid, result.following, uid)
+            synchronized(userCommunityCacheLock) {
+                if (userCommunityCacheOwnerUid == uid) {
+                    userCommunityCache[targetUid]?.let { cached ->
+                        userCommunityCache[targetUid] = cached.copy(
+                            summary = cached.summary.copy(
+                                following = result.following,
+                                followedBy = result.followedBy,
+                                followerCount = result.followerCount,
+                            ),
+                        )
+                    }
+                    userCommunityCache.remove(uid)
+                }
+            }
             _followRevision.value = _followRevision.value + 1L
             _followChanges.tryEmit(
                 CommunityFollowChange(
@@ -330,6 +405,8 @@ class CommunityCenter @Inject constructor(
 
     companion object {
         const val UNREAD_POLL_MIN_INTERVAL_MS = 45_000L
+        const val USER_COMMUNITY_CACHE_TTL_MS = 60_000L
+        private const val MAX_USER_COMMUNITY_CACHE_SIZE = 64
     }
 }
 

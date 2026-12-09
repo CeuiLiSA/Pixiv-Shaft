@@ -111,6 +111,7 @@
     <string name="artlist_detail_public_sync_short">Daftar publik langsung</string>
     <string name="artlist_detail_stat_artists">Kreator</string>
     <string name="artlist_detail_stat_loaded_basis">Dari %1$d karya termuat</string>
+    <string name="artlist_detail_stat_full_basis">Dari semua %1$d karya</string>
     <string name="artlist_detail_stat_no_works_sub">Belum ada karya termuat</string>
     <string name="artlist_detail_stat_bookmarks">Total bookmark</string>
     <string name="artlist_detail_stat_pages_sub">Total %1$d halaman</string>

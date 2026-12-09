@@ -23,6 +23,9 @@ internal enum class ArtlistWorkTypeFilter(val key: String) {
     UGOIRA("ugoira"),
     ;
 
+    val apiParam: String?
+        get() = if (this == ALL) null else key
+
     companion object {
         fun fromKey(raw: String?): ArtlistWorkTypeFilter =
             entries.firstOrNull { it.key == raw } ?: ALL
@@ -65,6 +68,7 @@ internal data class ArtlistDetailInsights(
     val topTags: List<ArtlistTagStat> = emptyList(),
     val spotlightWorks: List<ArtlistSpotlightWork> = emptyList(),
     val mosaicCovers: List<String> = emptyList(),
+    val isServerFull: Boolean = false,
 ) {
     val hasMultipleTypes: Boolean
         get() {
@@ -95,6 +99,90 @@ private class TagAccumulator(
     var translatedName: String?,
 ) {
     var count: Int = 0
+}
+
+/**
+ * Resolves insights preferring server-computed full-artlist aggregates (so artist counts, tags,
+ * and composition stay fixed regardless of pagination progress), falling back to client-side
+ * aggregation when the server omits [server].
+ */
+internal fun resolveArtlistInsights(
+    server: ArtlistServerInsights?,
+    illusts: List<Illust>,
+    coverUrlProvider: (Illust) -> String? = ::artlistCoverUrl,
+    spotlightCoverProvider: (Illust) -> String? = ::artlistSpotlightUrl,
+    maxSpotlight: Int = 6,
+): ArtlistDetailInsights {
+    if (server == null) {
+        return computeArtlistInsights(
+            illusts = illusts,
+            coverUrlProvider = coverUrlProvider,
+            spotlightCoverProvider = spotlightCoverProvider,
+            maxSpotlight = maxSpotlight,
+        )
+    }
+
+    val mosaic = ArrayList<String>(3)
+    val spotlightCandidates = ArrayList<Pair<Illust, String>>()
+    for (work in illusts) {
+        val safeMedium = coverUrlProvider(work)
+        if (safeMedium != null && mosaic.size < 3) {
+            mosaic.add(safeMedium)
+        }
+        val safeSpotlight = spotlightCoverProvider(work)
+        if (safeSpotlight != null) {
+            spotlightCandidates.add(work to safeSpotlight)
+        }
+    }
+    val spotlight = spotlightCandidates
+        .sortedWith(
+            compareByDescending<Pair<Illust, String>> { it.first.total_bookmarks ?: 0 }
+                .thenByDescending { it.first.total_view ?: 0 }
+        )
+        .take(maxSpotlight)
+        .mapIndexed { idx, (work, url) ->
+            ArtlistSpotlightWork(illust = work, coverUrl = url, rank = idx + 1)
+        }
+
+    val topArtists = server.artists
+        .orEmpty()
+        .filter { it.uid > 0L && it.workCount > 0 }
+        .map { a ->
+            ArtlistArtistStat(
+                uid = a.uid,
+                name = a.name.ifBlank { "#${a.uid}" },
+                avatarUrl = a.avatarUrl?.takeIf { it.isNotBlank() },
+                workCount = a.workCount,
+                totalBookmarks = a.totalBookmarks.coerceAtLeast(0L),
+                previewUrls = a.previewUrls.orEmpty().filter { it.isNotBlank() }.take(3),
+            )
+        }
+
+    val topTags = server.topTags
+        .orEmpty()
+        .filter { it.name.isNotBlank() && it.count > 0 }
+        .map { t ->
+            ArtlistTagStat(
+                name = t.name,
+                translatedName = t.translatedName?.takeIf { it.isNotBlank() },
+                count = t.count,
+            )
+        }
+
+    return ArtlistDetailInsights(
+        loadedCount = server.totalWorks.coerceAtLeast(0),
+        illustCount = server.illustCount.coerceAtLeast(0),
+        mangaCount = server.mangaCount.coerceAtLeast(0),
+        ugoiraCount = server.ugoiraCount.coerceAtLeast(0),
+        distinctArtistCount = server.distinctArtistCount.coerceAtLeast(topArtists.size),
+        totalPages = server.totalPages.coerceAtLeast(0),
+        totalBookmarks = server.totalBookmarks.coerceAtLeast(0L),
+        topArtists = topArtists,
+        topTags = topTags,
+        spotlightWorks = spotlight,
+        mosaicCovers = mosaic,
+        isServerFull = true,
+    )
 }
 
 /**
