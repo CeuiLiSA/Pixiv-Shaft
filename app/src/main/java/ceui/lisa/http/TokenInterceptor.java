@@ -21,6 +21,7 @@ import timber.log.Timber;
 public class TokenInterceptor implements Interceptor {
 
     private static final String EXPLICIT_AUTH_MARKER = "X-Shaft-Explicit-Authorization";
+    static final long TOKEN_ERROR_PEEK_BYTES = 4096L;
 
     @NotNull
     @Override
@@ -82,7 +83,10 @@ public class TokenInterceptor implements Interceptor {
         if (response.code() != PixivOAuthFailureMatcher.HTTP_BAD_REQUEST) {
             return false;
         }
-        final String body = Common.getResponseBody(response);
+        final String body = peekErrorBody(response);
+        if (body == null) {
+            return false;
+        }
         if (PixivOAuthFailureMatcher.isOAuthProcessError(body)) {
             return true;
         }
@@ -90,6 +94,19 @@ public class TokenInterceptor implements Interceptor {
             logoutAndRestart();
         }
         return false;
+    }
+
+    static String peekErrorBody(Response response) {
+        if (response.body() == null) {
+            return null;
+        }
+        try {
+            // 只为 Pixiv OAuth 错误文案做匹配，有上限地 peek，避免把任意大小的 400 响应体整个读进内存。
+            return response.peekBody(TOKEN_ERROR_PEEK_BYTES).string();
+        } catch (IOException e) {
+            Timber.tag("TokenRefresh").w(e, "Failed to peek 400 response body");
+            return null;
+        }
     }
 
     private static void logoutAndRestart() {

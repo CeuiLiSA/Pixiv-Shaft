@@ -3,21 +3,20 @@ package ceui.lisa.http
 import ceui.lisa.fragments.WebNovelParser
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.buffer
 import okio.Buffer
 import okio.Timeout
-import org.junit.Assert.assertArrayEquals
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.nio.charset.StandardCharsets
 
 class ResponseBodiesTest {
 
@@ -28,7 +27,7 @@ class ResponseBodiesTest {
         val json = """{"v":42}"""
         val body = TrackingResponseBody(oneByteBody(json, "application/json"))
         val parsed = body.fromJson(gson, Box::class.java)
-        assertEquals(42, parsed.v)
+        assertEquals(42, parsed?.v)
         assertEquals(1, body.closeCount)
     }
 
@@ -37,7 +36,7 @@ class ResponseBodiesTest {
         val json = """{"v":7}"""
         val bytes = json.toByteArray(StandardCharsets.UTF_16)
         val body = bytes.toResponseBody("application/json; charset=utf-16".toMediaType())
-        assertEquals(7, body.fromJson(gson, Box::class.java).v)
+        assertEquals(7, body.fromJson(gson, Box::class.java)?.v)
     }
 
     @Test
@@ -45,7 +44,32 @@ class ResponseBodiesTest {
         val json = """{"v":9}"""
         val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + json.toByteArray()
         val body = bytes.toResponseBody("application/json".toMediaType())
-        assertEquals(9, body.fromJson(gson, Box::class.java).v)
+        assertEquals(9, body.fromJson(gson, Box::class.java)?.v)
+    }
+
+    @Test
+    fun fromJsonReturnsNullAndClosesForEmptyOrNullBody() {
+        val emptyBody = TrackingResponseBody("".toResponseBody("application/json".toMediaType()))
+        assertNull(emptyBody.fromJson(gson, Box::class.java))
+        assertEquals(1, emptyBody.closeCount)
+
+        val nullBody = TrackingResponseBody("null".toResponseBody("application/json".toMediaType()))
+        assertNull(nullBody.fromJson(gson, Box::class.java))
+        assertEquals(1, nullBody.closeCount)
+    }
+
+    @Test
+    fun fromJsonRethrowsCancellationExceptionWithoutUnwrapping() {
+        val body = TrackingResponseBody(
+            CancellingSource(CancellationException("cancelled", IOException("io-cause")))
+                .buffer()
+                .asResponseBody("application/json".toMediaType(), 8),
+        )
+        val error = assertThrows(CancellationException::class.java) {
+            body.fromJson(gson, Box::class.java)
+        }
+        assertEquals("cancelled", error.message)
+        assertEquals(1, body.closeCount)
     }
 
     @Test
@@ -108,9 +132,8 @@ class ResponseBodiesTest {
         return OneByteSource(data).buffer().asResponseBody(mediaType.toMediaType(), data.size.toLong())
     }
 
-    private fun failingBody(): ResponseBody {
-        return FailingSource().buffer().asResponseBody("application/json".toMediaType(), 8)
-    }
+    private fun failingBody(): ResponseBody =
+        FailingSource().buffer().asResponseBody("application/json".toMediaType(), 8)
 
     private fun pixivHtml(text: String): String = """
         <html><body>
@@ -155,6 +178,12 @@ private class OneByteSource(private val data: ByteArray) : okio.Source {
 
 private class FailingSource : okio.Source {
     override fun read(sink: Buffer, byteCount: Long): Long = throw IOException("boom")
+    override fun timeout() = Timeout.NONE
+    override fun close() = Unit
+}
+
+private class CancellingSource(private val error: CancellationException) : okio.Source {
+    override fun read(sink: Buffer, byteCount: Long): Long = throw error
     override fun timeout() = Timeout.NONE
     override fun close() = Unit
 }

@@ -3,6 +3,7 @@ package ceui.pixiv.snapshot
 import android.content.Context
 import ceui.lisa.activities.Shaft
 import ceui.lisa.http.fromJson
+import java.io.EOFException
 import ceui.pixiv.actionqueue.ActionHandler
 import ceui.pixiv.actionqueue.ActionOutcome
 import ceui.pixiv.actionqueue.ActionRequest
@@ -115,6 +116,7 @@ internal class BackfillScanHandler(
                 Client.appApi.getUserBookmarkedIllusts(payload.owner, payload.restrict)
             } else {
                 Client.appApi.generalGet(next).fromJson(Shaft.sGson, IllustResponse::class.java)
+                    ?: throw EOFException("Empty JSON response for IllustResponse")
             }
         } catch (ce: CancellationException) {
             throw ce

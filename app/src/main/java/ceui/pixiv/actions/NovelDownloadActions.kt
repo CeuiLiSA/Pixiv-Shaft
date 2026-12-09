@@ -5,6 +5,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.fragments.WebNovelParser
 import ceui.lisa.http.fromJson
+import java.io.EOFException
 import ceui.loxia.Novel
 import ceui.pixiv.actionqueue.ActionEvent
 import ceui.pixiv.actionqueue.ActionHandler
@@ -250,6 +251,7 @@ internal class NovelSeriesDownloadHandler(
                 if (next.isNullOrEmpty()) break
                 delay(PAGE_GAP_MS)
                 page = Client.appApi.generalGet(next).fromJson(Shaft.sGson, NovelSeriesResp::class.java)
+                    ?: throw EOFException("Empty JSON response for NovelSeriesResp")
                 novels += page.displayList
             }
         } catch (ce: CancellationException) {

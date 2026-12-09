@@ -17,6 +17,7 @@ import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.PixivHeaders
 import ceui.lisa.http.RubySSLSocketFactory
 import ceui.lisa.http.TrustAllCertManager
+import ceui.lisa.http.fromJson
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
 import ceui.pixiv.network.HeaderInterceptor
@@ -248,6 +249,8 @@ enum class NetworkTestModule {
 
 @HiltViewModel
 class NetworkTestViewModel @Inject constructor() : ViewModel() {
+
+    private val probeGson = Gson()
 
     /** 用户选中的测试模块集合，默认全选。仅在内存中记忆（旋转屏幕保留，不落盘持久化）。 */
     private val _selectedModules = MutableStateFlow<Set<NetworkTestModule>>(NetworkTestModule.entries.toSet())
@@ -1453,7 +1456,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 .build()
             client.newCall(request).execute().use { resp ->
                 val ms = System.currentTimeMillis() - t0
-                val json = runCatching { Gson().fromJson(resp.body?.string(), JsonObject::class.java) }.getOrNull()
+                val json = runCatching { resp.body?.fromJson(probeGson, JsonObject::class.java) }.getOrNull()
                 val error = json?.get("error")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
                 val bodyObj = json?.getAsJsonObject("body")
                 val urls = bodyObj?.getAsJsonObject("urls")
@@ -1516,7 +1519,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     val bodyStr = resp.body?.byteStream()
                         ?.let { readCapped(it, MAX_HEALTH_RESPONSE_BYTES).first.toString(Charsets.UTF_8) }
                         .orEmpty()
-                    val json = runCatching { Gson().fromJson(bodyStr, JsonObject::class.java) }.getOrNull()
+                    val json = runCatching { probeGson.fromJson(bodyStr, JsonObject::class.java) }.getOrNull()
                     val ok = json?.get("ok")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
                     alive = ok
                     if (alive) {
@@ -1952,7 +1955,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             client.newCall(
                 Request.Builder().url("https://www.pixiv.net/ajax/illust/$SAMPLE_ILLUST_ID?lang=zh").get().build(),
             ).execute().use { resp ->
-                val json = runCatching { Gson().fromJson(resp.body?.string(), JsonObject::class.java) }.getOrNull()
+                val json = runCatching { resp.body?.fromJson(probeGson, JsonObject::class.java) }.getOrNull()
                 val bodyObj = json?.getAsJsonObject("body")
                 val urls = bodyObj?.getAsJsonObject("urls")
                 val small = urls?.get("small")?.takeIf { it.isJsonPrimitive }?.asString
@@ -1981,7 +1984,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             client.newCall(
                 Request.Builder().url("https://www.pixiv.net/ajax/user/$userId?full=1&lang=zh").get().build(),
             ).execute().use { resp ->
-                val json = runCatching { Gson().fromJson(resp.body?.string(), JsonObject::class.java) }.getOrNull()
+                val json = runCatching { resp.body?.fromJson(probeGson, JsonObject::class.java) }.getOrNull()
                 val bodyObj = json?.getAsJsonObject("body")
                 bodyObj?.get("image")?.takeIf { it.isJsonPrimitive }?.asString
             }
@@ -2012,7 +2015,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 .build()
             client.newCall(request).execute().use { resp ->
                 val ms = System.currentTimeMillis() - t0
-                val json = runCatching { Gson().fromJson(resp.body?.string(), JsonObject::class.java) }.getOrNull()
+                val json = runCatching { resp.body?.fromJson(probeGson, JsonObject::class.java) }.getOrNull()
                 val error = json?.get("error")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
                 val firstPage = json?.getAsJsonArray("body")?.firstOrNull()?.asJsonObject
                 val w = firstPage?.get("width")?.takeIf { it.isJsonPrimitive }?.asInt

@@ -64,7 +64,7 @@ object StreamIo {
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
-            if (total + n > maxBytes) {
+            if (n > maxBytes - total) {
                 throw IOException("Stream exceeds $maxBytes bytes")
             }
             output.write(buf, 0, n)

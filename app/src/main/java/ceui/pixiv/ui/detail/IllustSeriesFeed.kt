@@ -48,6 +48,7 @@ import ceui.pixiv.ui.common.bindOpenLinkChip
 import ceui.pixiv.ui.novel.NovelSeriesHeaderActionReceiver
 import ceui.lisa.http.fromJson
 import ceui.pixiv.api.Client
+import java.io.EOFException
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
@@ -118,6 +119,7 @@ class IllustSeriesFeedSource(private val seriesId: Long) : FeedSource<String> {
             // 阻塞读 body + gson 解析都是重活，必须切 IO（FeedSource main-safe 约定）
             withContext(Dispatchers.IO) {
                 Client.appApi.generalGet(cursor).fromJson(Shaft.sGson, IllustSeriesResp::class.java)
+                    ?: throw EOFException("Empty JSON response for IllustSeriesResp")
             }
         }
 

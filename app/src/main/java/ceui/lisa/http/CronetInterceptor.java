@@ -520,7 +520,7 @@ public class CronetInterceptor implements Interceptor {
     }
 
     static ResponseBody bodyOf(Buffer buffer, MediaType mediaType) {
-        return ResponseBody.create(mediaType, buffer.size(), buffer);
+        return ResponseBody.create(buffer, mediaType, buffer.size());
     }
 
     static int maxResponseBytes() {

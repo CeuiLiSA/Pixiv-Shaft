@@ -2,6 +2,7 @@ package ceui.pixiv.ui.referral
 
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
+import ceui.lisa.http.fromJson
 import ceui.pixiv.config.RemoteAppConfig
 import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.shaftapi.ReferralActionResponse
@@ -73,6 +74,8 @@ class ReferralRepository internal constructor(
     /** 渠道随每条请求上报：Lite 不参加这个活动，而那道闸在服务端（见 [PixshaftApi]）。 */
     private val flavor: String get() = BuildConfig.FLAVOR
 
+    private val gson = Gson()
+
     internal suspend fun load(campaign: String? = null): ReferralResult<ReferralSnapshot> =
         call { api().referralState(flavor, campaign) }.map { snapshot(it) }
 
@@ -140,7 +143,7 @@ class ReferralRepository internal constructor(
         if (response.code() == 401) return ReferralFailure("unauthorized", R.string.referral_error_auth)
         if (response.code() == 429) return ReferralFailure("rate_limited", R.string.referral_error_busy)
         val parsed = runCatching {
-            Gson().fromJson(response.errorBody()?.string().orEmpty(), ReferralActionResponse::class.java)
+            response.errorBody()?.fromJson(gson, ReferralActionResponse::class.java)
         }.getOrNull()
         val code = parsed?.error
         return ReferralFailure(

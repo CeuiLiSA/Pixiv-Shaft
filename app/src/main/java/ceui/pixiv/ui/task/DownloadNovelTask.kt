@@ -69,7 +69,9 @@ class DownloadNovelTask(
                 delay(1500L)
                 webNovel
             } else {
-                WebNovelParser.parsePixivObject(Client.appApi.getNovelText(novel.id))?.novel
+                withContext(Dispatchers.IO) {
+                    WebNovelParser.parsePixivObject(Client.appApi.getNovelText(novel.id))?.novel
+                }
             }
 
             if (wNovel == null) {

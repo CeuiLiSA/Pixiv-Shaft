@@ -1,14 +1,14 @@
 package ceui.lisa.utils
 
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
 
 /**
  * [StreamIo] must not treat [InputStream.available] as a length, must tolerate
@@ -87,6 +87,22 @@ class StreamIoTest {
             assertTrue(error.message, error.message!!.contains("exceeds"))
         }
         assertEquals(1, stream.closeCount)
+    }
+
+    @Test
+    fun `exact maxBytes succeeds and zero limit rejects non-empty stream`() {
+        val payload = byteArrayOf(1, 2, 3, 4)
+        ScriptedStream(listOf(byteArrayOf(1, 2), byteArrayOf(3, 4))).use {
+            assertArrayEquals(payload, StreamIo.readAllBytes(it, maxBytes = 4))
+        }
+        ScriptedStream(emptyList()).use {
+            assertArrayEquals(ByteArray(0), StreamIo.readAllBytes(it, maxBytes = 0))
+        }
+        ScriptedStream(listOf(byteArrayOf(1))).use {
+            assertThrows(IOException::class.java) {
+                StreamIo.readAllBytes(it, maxBytes = 0)
+            }
+        }
     }
 
     @Test

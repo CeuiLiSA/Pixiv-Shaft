@@ -1,5 +1,6 @@
 package ceui.lisa.http
 
+import java.nio.ByteBuffer
 import okhttp3.MediaType.Companion.toMediaType
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
@@ -7,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
 
 class CronetInterceptorBufferTest {
 

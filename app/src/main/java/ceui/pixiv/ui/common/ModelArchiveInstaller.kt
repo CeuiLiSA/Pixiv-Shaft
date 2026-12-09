@@ -1,7 +1,6 @@
 package ceui.pixiv.ui.common
 
 import ceui.lisa.utils.StreamIo
-
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipInputStream

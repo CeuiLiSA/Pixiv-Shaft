@@ -6,11 +6,11 @@ import ceui.lisa.models.NovelDetail
 import ceui.pixiv.api.model.PixivHtmlObject
 import ceui.pixiv.api.model.WebNovel
 import com.google.gson.Gson
+import java.io.IOException
 import okhttp3.ResponseBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import retrofit2.Response
-import java.io.IOException
 
 abstract class WebNovelParser(response: Response<ResponseBody>) {
 
@@ -20,12 +20,16 @@ abstract class WebNovelParser(response: Response<ResponseBody>) {
             if (body != null) {
                 parsePixivObject(body)?.let { pixivHtmlObject ->
                     pixivHtmlObject.novel?.let { webNovel ->
-                        onNovelPrepared(NovelDetail().apply {
-                            novel_text = webNovel.text
-                            series_next = webNovel.seriesNavigation?.nextNovel
-                            series_prev = webNovel.seriesNavigation?.prevNovel
-                            novel_marker = if (webNovel.marker == null) NovelDetail.NovelMarkerBean() else webNovel.marker
-                        }, webNovel)
+                        onNovelPrepared(
+                            NovelDetail().apply {
+                                novel_text = webNovel.text
+                                series_next = webNovel.seriesNavigation?.nextNovel
+                                series_prev = webNovel.seriesNavigation?.prevNovel
+                                novel_marker =
+                                    if (webNovel.marker == null) NovelDetail.NovelMarkerBean() else webNovel.marker
+                            },
+                            webNovel,
+                        )
                     }
                 }
             }
@@ -40,13 +44,9 @@ abstract class WebNovelParser(response: Response<ResponseBody>) {
 
         @WorkerThread
         @Throws(IOException::class)
-        fun parsePixivObject(body: ResponseBody): PixivHtmlObject? {
-            return extractPixivObject(body.parseHtml())
-        }
+        fun parsePixivObject(body: ResponseBody): PixivHtmlObject? = extractPixivObject(body.parseHtml())
 
-        fun parsePixivObject(html: String): PixivHtmlObject? {
-            return extractPixivObject(Jsoup.parse(html))
-        }
+        fun parsePixivObject(html: String): PixivHtmlObject? = extractPixivObject(Jsoup.parse(html))
 
         private fun extractPixivObject(doc: Document): PixivHtmlObject? {
             val scripts = doc.getElementsByTag("script")

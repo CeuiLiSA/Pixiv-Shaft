@@ -1,10 +1,10 @@
 package ceui.lisa.download
 
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 /**
  * Size queries must use [File.length], never [java.io.InputStream.available],

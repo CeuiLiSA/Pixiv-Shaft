@@ -3,10 +3,11 @@ package ceui.lisa.http
 import androidx.annotation.WorkerThread
 import com.google.gson.Gson
 import com.google.gson.stream.JsonReader
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import okhttp3.ResponseBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import java.io.IOException
 
 /**
  * Blocking [ResponseBody] parsers. Call on a background thread / `Dispatchers.IO`.
@@ -20,7 +21,7 @@ object ResponseBodies {
     @WorkerThread
     @JvmStatic
     @Throws(IOException::class)
-    fun <T> fromJson(body: ResponseBody, gson: Gson, type: Class<T>): T {
+    fun <T> fromJson(body: ResponseBody, gson: Gson, type: Class<T>): T? {
         try {
             body.use { owned ->
                 JsonReader(owned.charStream()).use { reader ->
@@ -28,10 +29,11 @@ object ResponseBodies {
                 }
             }
         } catch (e: Exception) {
-            generateSequence(e as Throwable?) { it.cause }
-                .filterIsInstance<IOException>()
-                .firstOrNull()
-                ?.let { throw it }
+            // CancellationException extends IllegalStateException, so Gson wraps it in
+            // JsonSyntaxException when thrown from the reader. Check cancellation first.
+            val causes = generateSequence(e as Throwable?) { it.cause }.toList()
+            causes.filterIsInstance<CancellationException>().firstOrNull()?.let { throw it }
+            causes.filterIsInstance<IOException>().firstOrNull()?.let { throw it }
             throw e
         }
     }
@@ -50,7 +52,7 @@ object ResponseBodies {
 
 @WorkerThread
 @Throws(IOException::class)
-fun <T> ResponseBody.fromJson(gson: Gson, type: Class<T>): T =
+fun <T> ResponseBody.fromJson(gson: Gson, type: Class<T>): T? =
     ResponseBodies.fromJson(this, gson, type)
 
 @WorkerThread
