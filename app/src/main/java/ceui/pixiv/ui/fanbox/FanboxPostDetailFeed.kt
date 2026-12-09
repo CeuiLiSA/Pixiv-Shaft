@@ -37,7 +37,8 @@ import ceui.pixiv.api.FanboxImage
 import ceui.pixiv.api.FanboxPlan
 import ceui.pixiv.api.FanboxPost
 import ceui.pixiv.api.FanboxUrlEmbed
-import ceui.pixiv.services.appServices
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import ceui.pixiv.api.fetchFanboxPostInfo
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.ui.common.ImageUrlViewer
@@ -67,7 +68,10 @@ import com.bumptech.glide.Glide
  *
  * 受限帖子(没赞助到档)服务端本来就不下发 body,那是正常态,走的是赞助方案那一段。
  */
+@AndroidEntryPoint
 class FanboxPostDetailFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var fanboxWebBridge: FanboxWebBridge
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -86,7 +90,7 @@ class FanboxPostDetailFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         val commentsTitle = getString(R.string.fanbox_section_comments)
         val commentsLocked = getString(R.string.fanbox_comments_locked)
         // 桥是进程级服务(应用 Context 持有),捕获它不会把 Fragment 带进 VM。
-        val bridge = requireContext().appServices().fanboxWebBridge
+        val bridge = fanboxWebBridge
         FeedSource { _ -> loadFanboxPostDetail(bridge, id, plansTitle, commentsTitle, commentsLocked) }
     }
 

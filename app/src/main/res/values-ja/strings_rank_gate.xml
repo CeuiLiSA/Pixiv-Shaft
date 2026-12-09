@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s、%2$s 限定、無料プレビュー対応</string>
+    <string name="rank_chip_a11y_unlocked">%1$s、%2$s プランに含まれます</string>
+    <string name="rank_gate_preview_hint">上位 %1$d 件を無料プレビュー中</string>
+    <string name="rank_gate_headline_pro">PRO で「%1$s」をすべて解放</string>
+    <string name="rank_gate_headline_max">MAX にアップグレードして「%1$s」をすべて解放</string>
+    <string name="rank_gate_footer_cta_pro">PRO プランを見る · ¥9.9 / 月</string>
+    <string name="rank_gate_footer_cta_max">MAX プランを見る · ¥19.9 / 月</string>
+    <string name="rank_gate_benefit_month">過去 36 か月の新作ランキングを自由に切り替え、無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_series">マンガ・小説シリーズの累計ブックマークランキングを無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_wallpaper">比率と品質で厳選したスマホ縦向き・PC 横向き壁紙ランキングを無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_ugoira">全作品から高ブックマークのうごイラを無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_novel_length">長編・中編・短編の小説ブックマークランキングを無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_trending_artists">日・週・月ごとにフォロー急上昇中の絵師ランキングを無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_tag">人気タグランキング、高評価タグ一覧、テーマ別おすすめ絵師を無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_corpus_library">人気検索タグのカタログと高ブックマーク作品群を検索枠を消費せず閲覧できます。</string>
+    <string name="rank_gate_benefit_daily_recommendations">ブックマークやフォロー傾向に合わせたデイリーおすすめを全件閲覧できます。</string>
+    <string name="rank_gate_benefit_artist_avg">作品あたりの平均ブックマーク数が高い実力派絵師を無制限に探せます。</string>
+    <string name="rank_gate_benefit_year">歴代の年代別ランキングを自由に切り替え、往年の名作を無制限に閲覧できます。</string>
+    <string name="rank_gate_sheet_close">閉じる</string>
+    <string name="rank_gate_sheet_title_pagination">「%1$s」をすべて解放</string>
+    <string name="rank_gate_sheet_title_picker">履歴フィルターの切り替えには %1$s が必要です</string>
+    <string name="rank_gate_sheet_title_topic">タグ特集の閲覧には %1$s が必要です</string>
+    <string name="rank_gate_sheet_status_guest">未ログイン · 上位 %1$d 件まで無料プレビュー可能。ログイン後にプラン加入ですべて解放</string>
+    <string name="rank_gate_sheet_status_free">現在のプラン：無料 · 上位 %1$d 件をプレビュー中</string>
+    <string name="rank_gate_sheet_status_pro_to_max">現在のプラン：PRO · MAX へアップグレードですべての深掘りランキングを解放</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">PRO 対象 6 ランキングを解放（新作・シリーズ・壁紙・うごイラ・長編小説・注目絵師）</string>
+    <string name="rank_gate_sheet_perk_ranks_max">PRO と MAX の全ランキングを解放（タグ・人気検索・毎日のおすすめ・絵師平均・年代別）</string>
+    <string name="rank_gate_sheet_perk_quota_pro">人気順検索とクラウド翻訳の枠も 5× に拡大（¥9.9 / 月）</string>
+    <string name="rank_gate_sheet_perk_quota_max">人気順検索とクラウド翻訳の枠も 20× に拡大（¥19.9 / 月）</string>
+    <string name="rank_gate_sheet_cta_unlock">%1$s に申し込む</string>
+    <string name="rank_gate_sheet_cta_upgrade">%1$s にアップグレード</string>
+    <string name="rank_gate_sheet_cta_referral">または紹介プログラムで無料体験パスを入手</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">PRO ランキング 6 種を解放（新作 / シリーズ / 壁紙 / うごイラ / 長編小説 / 注目絵師）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキングを解放（タグ / 人気検索 / 毎日のおすすめ / 絵師平均 / 年代別）</string>
+</resources>

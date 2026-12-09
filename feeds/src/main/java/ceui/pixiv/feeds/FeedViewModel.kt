@@ -92,7 +92,37 @@ class FeedViewModel<Cursor : Any>(
      * 继续向后翻，直到拿到可展示内容或确定到底——否则空列表上没有任何 onBind，
      * loadMore 的预取信号永远不会点火。
      */
-    fun refresh() {
+    fun refresh() = refresh(bypassCache = false)
+
+    fun refreshBypassingCache() = refresh(bypassCache = true)
+
+    /** Stops an old account's loading and removes its visible items before loading the new scope. */
+    fun invalidateScope(reload: Boolean) {
+        refreshJob?.cancel()
+        appendJob?.cancel()
+        nextCursor = null
+        lastPageLoadedAt = null
+        pagesInBudget = 0
+        _uiState.update { state ->
+            FeedUiState(
+                structureVersion = state.structureVersion + 1,
+                refreshGeneration = state.refreshGeneration,
+            )
+        }
+        if (reload) refresh()
+    }
+
+    fun markItemsReused() {
+        _uiState.update { state ->
+            if (state.cacheBypass == FeedCacheBypass.WhenReused) {
+                state.copy(cacheBypass = FeedCacheBypass.Available)
+            } else {
+                state
+            }
+        }
+    }
+
+    private fun refresh(bypassCache: Boolean) {
         refreshJob?.cancel()
         appendJob?.cancel()
         refreshJob = viewModelScope.launch {
@@ -103,7 +133,7 @@ class FeedViewModel<Cursor : Any>(
             // loadFromCache 会跑用户 mapper（缓存恢复态），可能在 gson 还原出的边界数据上抛错。
             // 必须自兜底：缓存恢复失败绝不能崩进程，吞掉照常走网络刷新（与网络首屏路径对称——
             // 那条 mapper 抛错也只是转 Error，不炸）。取消照常向上传播。
-            val cached = if (coldStart) {
+            val cached = if (coldStart && !bypassCache) {
                 try {
                     // 本地优先是 FeedSource 的可选默认能力：无缓存的源默认返回 null，直接调不用 as? 探测
                     source.loadFromCache()
@@ -143,6 +173,7 @@ class FeedViewModel<Cursor : Any>(
                         //（IllustFeedPoolSync 喂 ObjectPool / 关注态）靠它门控，抹掉就会让陈旧
                         // bean 把更新的收藏 / 关注态盖回去。
                         itemsFromCache = true,
+                        cacheBypass = cached.cacheBypass,
                         // 整代替换：磁盘快照的条目实例与之前任何一代都无关
                         structureVersion = it.structureVersion + 1,
                         refreshGeneration = it.refreshGeneration + 1,
@@ -168,7 +199,7 @@ class FeedViewModel<Cursor : Any>(
             try {
                 // 刷新链路整条不节流、不计预算：首屏是用户的动作，追载有 MAX_EMPTY_PAGE_HOPS
                 // 硬上限跑不飞，节流它只会让重过滤用户（#729）的首屏多白等一两秒。
-                var page = source.load(null)
+                var page = if (bypassCache) source.loadFirstPageBypassingCache() else source.load(null)
                 // 新一代游标先记在局部，与 items 一起在成功时提交：中途失败（空页追载的
                 // 后续请求挂掉）不能让屏幕上的旧一代列表配上新一代游标，否则后续
                 // loadMore 会把两代内容混排进同一张列表
@@ -185,6 +216,8 @@ class FeedViewModel<Cursor : Any>(
                     emptyHops++
                 }
                 val hopCapExhausted = !items.hasVisibleItem() && emptyHops >= MAX_EMPTY_PAGE_HOPS
+                val pauseAfterHiddenPages = hopCapExhausted && freshCursor != null &&
+                    items.isNotEmpty() && source.pagingPolicy().pauseAfterHiddenPages
                 nextCursor = freshCursor
                 // 新一代：预算从头来，刷新后的第一次翻页也不必等
                 lastPageLoadedAt = null
@@ -193,10 +226,11 @@ class FeedViewModel<Cursor : Any>(
                     it.copy(
                         items = items,
                         refresh = LoadState.Idle,
-                        reachedEnd = freshCursor == null || hopCapExhausted,
-                        appendPaused = false,
+                        reachedEnd = freshCursor == null || (hopCapExhausted && !pauseAfterHiddenPages),
+                        appendPaused = pauseAfterHiddenPages,
                         hasLoadedOnce = true,
                         itemsFromCache = false,
+                        cacheBypass = page.cacheBypass,
                         // 整代替换：新一代网络首屏与屏幕上的旧条目实例无关
                         structureVersion = it.structureVersion + 1,
                         refreshGeneration = it.refreshGeneration + 1,
@@ -226,8 +260,7 @@ class FeedViewModel<Cursor : Any>(
      * 预取由 onBind 驱动：如果某一页去重后零可展示新条目（空页 / 整页被过滤 / 新条目全被页面
      * 按设置隐藏 / 与已有内容重叠），列表不变、DiffUtil 零派发、onBind 不再发生，预取信号就断了。
      * 所以这里主动追载：只要拿到的页没有贡献可展示的新条目且还有游标，就继续取下一页
-     *（上限 [MAX_EMPTY_PAGE_HOPS]，触顶视为到底），保证一次 loadMore 结束后要么有新内容、
-     * 要么确定到底。
+     *（上限 [MAX_EMPTY_PAGE_HOPS]）。达到上限时按翻页策略决定是结束，还是保留游标供手动继续。
      *
      * 两条闸门（[FeedPagingPolicy]）都在这里：每一次网络翻页（含追载的每一跳）之前先等够
      * 与上一页的最小间隔——等待期间 append 已是 Loading，footer 转圈、预取信号不丢；连着
@@ -261,6 +294,7 @@ class FeedViewModel<Cursor : Any>(
                 if (idleFor != null && idleFor >= policy.burstIdleResetMs) pagesInBudget = 0
                 var cursor = firstCursor
                 var emptyHops = 0
+                var skippedHiddenItems = false
                 while (true) {
                     awaitPageInterval(policy, lastPageLoadedAt)
                     val page = source.load(cursor)
@@ -276,6 +310,13 @@ class FeedViewModel<Cursor : Any>(
                             // 和下游按 identity 跳过的扫描（如 ObjectPool 合池）
                             items = if (fresh.isEmpty()) state.items else state.items + fresh,
                             reachedEnd = page.nextCursor == null,
+                            cacheBypass = if (page.cacheBypass == FeedCacheBypass.WhenReused &&
+                                state.cacheBypass == FeedCacheBypass.Available
+                            ) {
+                                FeedCacheBypass.Available
+                            } else {
+                                page.cacheBypass
+                            },
                         )
                     }
                     val next = page.nextCursor
@@ -287,9 +328,10 @@ class FeedViewModel<Cursor : Any>(
                     // 这一跳有没有收获看的是可展示条目：整页新条目都被页面按设置隐藏时屏幕没变化，
                     // 继续往后翻才有机会拿到能看的内容
                     if (fresh.hasVisibleItem() || next == null) break
+                    skippedHiddenItems = skippedHiddenItems || fresh.isNotEmpty()
                     if (++emptyHops >= MAX_EMPTY_PAGE_HOPS) {
-                        Timber.w("feeds: 连续 %d 页零新条目，视为到底", emptyHops)
-                        _uiState.update { it.copy(reachedEnd = true) }
+                        val pauseAfterHiddenPages = skippedHiddenItems && policy.pauseAfterHiddenPages
+                        _uiState.update { it.copy(reachedEnd = !pauseAfterHiddenPages, appendPaused = pauseAfterHiddenPages) }
                         break
                     }
                     cursor = next

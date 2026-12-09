@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">互動</string>
+    <string name="community_notif_unread_cd">社群互動，%1$d 則未讀</string>
+    <string name="community_notif_mark_all_read">全部已讀</string>
+    <string name="community_notif_marked_all_read">已全部標為已讀</string>
+    <string name="community_notif_mark_read_failed">標記已讀失敗，請稍後再試</string>
+    <string name="community_notif_partial_warning">廣場服務暫時無法使用，目前僅顯示畫單互動</string>
+
+    <string name="community_notif_filter_all">全部</string>
+    <string name="community_notif_filter_reply">評論回覆</string>
+    <string name="community_notif_filter_like">讚與回應</string>
+    <string name="community_notif_filter_artlist">畫單收藏</string>
+    <string name="community_notif_filter_follow">新關注</string>
+
+    <string name="community_notif_action_reply_post">評論了你的貼文</string>
+    <string name="community_notif_action_reply_comment">回覆了你的評論</string>
+    <string name="community_notif_action_like_post">讚了你的貼文</string>
+    <string name="community_notif_action_react_post">回應了你的貼文</string>
+    <string name="community_notif_action_save_artlist">收藏了你的畫單</string>
+    <string name="community_notif_action_follow">關注了你的社群動態</string>
+    <string name="community_notif_action_generic">與你進行了互動</string>
+    <string name="community_notif_target_artlist">畫單 · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s、%2$s</string>
+    <string name="community_notif_actors_many">%1$s、%2$s 等 %3$d 人</string>
+    <string name="community_notif_actors_count">%1$s 等 %2$d 人</string>
+
+    <string name="community_notif_empty_all">暫無社群互動\n貼文收到按讚、評論或畫單被收藏後會顯示在這裡</string>
+    <string name="community_notif_empty_reply">暫無評論與回覆</string>
+    <string name="community_notif_empty_like">暫無按讚與回應</string>
+    <string name="community_notif_empty_artlist">暫無畫單收藏提醒</string>
+    <string name="community_notif_empty_follow">暫無新關注</string>
+    <string name="community_notif_empty_action_plaza">前往廣場</string>
+    <string name="community_notif_empty_action_artlists">瀏覽畫單</string>
+
+    <string name="community_follow_short">+ 關注</string>
+    <string name="community_followed_short">已關注</string>
+    <string name="community_follow_curator">關注同好</string>
+    <string name="community_follow_back">回關</string>
+    <string name="community_mutual_followed">互相關注</string>
+    <string name="community_follows_you_badge">關注了你的社群</string>
+    <string name="community_follow_failed">操作失敗，請稍後再試</string>
+
+    <string name="plaza_filter_following">關注</string>
+    <string name="plaza_following_empty_title">還沒有關注的同好</string>
+    <string name="plaza_following_empty_desc">在廣場或畫單中關注同好後，這裡會彙整他們的最新動態</string>
+    <string name="plaza_following_empty_action">前往全部廣場</string>
+    <string name="plaza_following_manage_entry">我關注的同好</string>
+    <string name="plaza_following_manage_action">查看名單</string>
+
+    <string name="community_follows_title">社群關注</string>
+    <string name="community_follows_entry">社群關注</string>
+    <string name="community_follows_tab_following">我關注的</string>
+    <string name="community_follows_tab_followers">關注我的</string>
+    <string name="community_follows_empty_following">還沒有關注的同好\n在廣場或畫單中關注同好後，這裡會列出你關注的社群成員</string>
+    <string name="community_follows_empty_followers">還沒有社群粉絲\n在廣場發文或公開畫單後，關注你的同好會顯示在這裡</string>
+
+    <string name="user_community_following_label">社群關注</string>
+    <string name="user_community_followers_label">社群粉絲</string>
+    <string name="user_tab_artlist_self_title">公開畫單</string>
+    <string name="user_tab_artlist_self_desc">整理同主題插畫，分享給其他同好收藏</string>
+    <string name="user_tab_plaza_self_title">我的廣場動態</string>
+    <string name="user_tab_plaza_self_desc">分享作品推薦、圖文討論或關聯插畫</string>
+    <string name="user_tab_community_follow_title">關注他的社群動態</string>
+    <string name="user_tab_community_follow_desc">關注後可在廣場「關注」分頁查看他的最新貼文</string>
+    <string name="user_tab_community_followed_title">已關注他的社群動態</string>
+    <string name="user_tab_community_followed_desc">他的新貼文會出現在你的廣場「關注」動態中</string>
+    <string name="user_tab_artlists_empty_other">暫未建立公開畫單</string>
+    <string name="user_tab_plaza_empty_other">暫未發布廣場動態</string>
+</resources>

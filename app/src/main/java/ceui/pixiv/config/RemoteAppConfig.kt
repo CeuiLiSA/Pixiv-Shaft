@@ -7,6 +7,7 @@ import ceui.lisa.BuildConfig
 import ceui.pixiv.shaftapi.AppConfigResponse
 import ceui.pixiv.shaftapi.CloudTranslateEngine
 import ceui.pixiv.api.Client
+import ceui.pixiv.auth.DebugAppAuthorization
 import ceui.pixiv.shaftapi.Nana7miPlan
 import ceui.pixiv.push.InAppPushArrival
 import com.google.gson.Gson
@@ -18,8 +19,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import timber.log.Timber
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,6 +56,10 @@ class RemoteAppConfig @Inject constructor() {
 
     private val initialized = AtomicBoolean(false)
     private val fetching = AtomicBoolean(false)
+    private val authorizationRevision = AtomicLong()
+    private val planLock = Any()
+    private var planRevision = 0L
+    private val planListeners = CopyOnWriteArraySet<(Nana7miPlan?, Boolean) -> Unit>()
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO +
                 CoroutineExceptionHandler { _, error ->
@@ -79,6 +88,21 @@ class RemoteAppConfig @Inject constructor() {
     private var nana7miRequestId = false
 
     /**
+     * 借号搜索绕过一级缓存协议能力（`/v1/account/nana7mi/search-cache/bypass`），不持久化。
+     * 仅在本进程从服务端明确看到 true 时启用，缺字段时 fail-closed 保持 false。
+     */
+    @Volatile
+    private var nana7miSearchCacheBypass = false
+
+    /**
+     * 借号来源请求体字段协议（`source`/`app`、`borrowSource`/`borrowApp`），同样不是功能开关、
+     * 不持久化。只有本进程从当前服务端明确看到 true 才写入请求体（覆盖进 HMAC）；老服务端缺字段时
+     * 保持 false，HTTP 头 `X-Borrow-Source`/`X-Borrow-App` 仍照常发送。
+     */
+    @Volatile
+    private var nana7miSource = false
+
+    /**
      * 这个 uid 的订阅档位，null = 还不知道。
      *
      * 和上面那个开关的缓存规矩**不一样**，因为它不是开关：
@@ -92,6 +116,10 @@ class RemoteAppConfig @Inject constructor() {
     @Volatile
     private var plan: Nana7miPlan? = null
 
+    /** [plan] 里现在装的是哪个 uid 的订阅档位；切号或登出时不能把上一个账号的 PRO/MAX 借给下一个账号。 */
+    @Volatile
+    private var planForUid: Long? = null
+
     /**
      * App 推介计划在服务端开着。
      *
@@ -100,6 +128,8 @@ class RemoteAppConfig @Inject constructor() {
      */
     @Volatile
     private var referral = DEFAULT_REFERRAL
+    @Volatile
+    private var rankGate = DEFAULT_RANK_GATE
     private val referralLive = MutableLiveData<Boolean>()
     val referralEnabledLive: LiveData<Boolean> get() = referralLive
 
@@ -114,6 +144,24 @@ class RemoteAppConfig @Inject constructor() {
      */
     val nana7miPlanLive: LiveData<Nana7miPlan?>
         get() = planLive
+
+    /**
+     * 供新 Kotlin 服务（如 `PlanEntitlements`）订阅档位与门控开关变化，避免在同文件混用 LiveData 与 Flow。
+     * 注册不会立即重放，调用方通过 [nana7miPlan] 与 [rankGateEnabled] 取初值；回调在锁外触发，可能在任意线程。
+     */
+    fun addPlanListener(listener: (Nana7miPlan?, Boolean) -> Unit) {
+        planListeners += listener
+    }
+
+    fun removePlanListener(listener: (Nana7miPlan?, Boolean) -> Unit) {
+        planListeners -= listener
+    }
+
+    private fun notifyPlanListeners(current: Nana7miPlan?, rankGateEnabled: Boolean) {
+        for (listener in planListeners) {
+            listener(current, rankGateEnabled)
+        }
+    }
 
     private val pushLive = MutableLiveData<InAppPushArrival?>()
 
@@ -165,6 +213,16 @@ class RemoteAppConfig @Inject constructor() {
             return nana7miRequestId
         }
 
+    val nana7miSearchCacheBypassEnabled: Boolean
+        get() = nana7miSearchEnabled && nana7miRequestIdEnabled && nana7miSearchCacheBypass
+
+    val nana7miSourceEnabled: Boolean
+        get() {
+            if (BuildConfig.IS_LITE) return false
+            refreshIfStale()
+            return nana7miSource
+        }
+
     /**
      * 云翻译（PixShaft 服务器代理的 AI 翻译）在服务端开着。这是服务端的总开关，不是用户偏好；
      * 用户自己那只开关在 `Settings.cloudTranslateEnabled`，两者都开才走云翻译（见 CloudTranslator）。
@@ -187,6 +245,21 @@ class RemoteAppConfig @Inject constructor() {
             return referral
         }
 
+    /**
+     * 发现页榜单分级预览门控开关：默认开，服务端缺省字段不改变该值，
+     * 仅在服务端显式下发 `rankGateEnabled=false` 时远程关停。Lite 渠道恒为 false。
+     */
+    val rankGateEnabled: Boolean
+        get() {
+            if (BuildConfig.IS_LITE) return false
+            val uid = SessionManager.loggedInUid
+            if (initialized.get() && valueForUid != uid) {
+                loadCached(uid)
+            }
+            refreshIfStale()
+            return rankGate
+        }
+
     /** 设置页和用量页展示用的「OpenAI · gpt-5.4-mini」；没拉到过就是 null，别画空标签。 */
     val cloudTranslateEngineInfo: CloudTranslateEngine?
         get() {
@@ -203,8 +276,13 @@ class RemoteAppConfig @Inject constructor() {
     val nana7miPlan: Nana7miPlan?
         get() {
             if (BuildConfig.IS_LITE) return null
+            val uid = SessionManager.loggedInUid
+            if (initialized.get() && planForUid != uid) {
+                loadCached(uid)
+            }
             refreshIfStale()
-            return plan
+            if (uid <= 0L) return null
+            return plan?.takeIf { planForUid == uid }
         }
 
     /**
@@ -217,8 +295,17 @@ class RemoteAppConfig @Inject constructor() {
      * 只认当前登录账号的：切号后回来的旧响应不能盖到新账号头上。
      */
     fun updateNana7miPlan(uid: Long, incoming: Nana7miPlan?) {
-        if (!initialized.get() || uid != SessionManager.loggedInUid) return
-        applyPlan(uid, incoming)
+        if (!initialized.get() || uid <= 0L) return
+        var notify: Pair<Nana7miPlan?, Boolean>? = null
+        synchronized(planLock) {
+            if (uid != SessionManager.loggedInUid) return
+            planRevision++
+            val applied = applyPlanLocked(uid, incoming)
+            notify = applied to rankGate
+        }
+        notify?.let { (currentPlan, gateEnabled) ->
+            notifyPlanListeners(currentPlan, gateEnabled)
+        }
     }
 
     /**
@@ -237,6 +324,17 @@ class RemoteAppConfig @Inject constructor() {
         if (!initialized.compareAndSet(false, true)) return
         // 同步读，让首帧就有确定答案；一次 mmap 读，不值得为它排一次调度。
         loadCached(SessionManager.loggedInUid)
+        if (BuildConfig.DEBUG) {
+            scope.launch {
+                DebugAppAuthorization.changes.map { it?.takeIf { grant -> grant.currentState == "active" }?.id }
+                    .distinctUntilChanged().collect {
+                        authorizationRevision.incrementAndGet()
+                        fetchedForUid = null
+                        failedForUid = null
+                        refreshIfStale()
+                    }
+            }
+        }
         refreshIfStale()
     }
 
@@ -248,27 +346,53 @@ class RemoteAppConfig @Inject constructor() {
      * 这个开关要拦的事。分键还顺带让切回旧账号时立刻恢复它自己的答案。
      */
     private fun loadCached(uid: Long) {
-        if (valueForUid == uid) return
-        nana7miSearch = if (BuildConfig.IS_LITE) {
+        if (valueForUid == uid && planForUid == uid) return
+        val nextNana7miSearch = if (BuildConfig.IS_LITE) {
             false
         } else {
             runCatching {
                 store.getBoolean(cacheKey(uid), DEFAULT_NANA7MI_SEARCH)
             }.getOrDefault(DEFAULT_NANA7MI_SEARCH)
         }
-        cloudTranslate = runCatching {
+        val nextCloudTranslate = runCatching {
             store.getBoolean(translateKey(uid), DEFAULT_CLOUD_TRANSLATE)
         }.getOrDefault(DEFAULT_CLOUD_TRANSLATE)
-        referral = !BuildConfig.IS_LITE && runCatching {
+        val nextReferral = !BuildConfig.IS_LITE && runCatching {
             store.getBoolean(referralKey(uid), DEFAULT_REFERRAL)
         }.getOrDefault(DEFAULT_REFERRAL)
-        referralLive.postValue(referral)
-        cloudTranslateEngine = runCatching {
-            store.getString(KEY_CLOUD_TRANSLATE_ENGINE, null)?.let { gson.fromJson(it, CloudTranslateEngine::class.java) }
+        val nextRankGate = !BuildConfig.IS_LITE && runCatching {
+            store.decodeBool(rankGateKey(uid), DEFAULT_RANK_GATE)
+        }.getOrDefault(DEFAULT_RANK_GATE)
+        val nextEngine = runCatching {
+            store.getString(KEY_CLOUD_TRANSLATE_ENGINE, null)
+                ?.let { gson.fromJson(it, CloudTranslateEngine::class.java) }
         }.getOrNull()
-        plan = if (BuildConfig.IS_LITE) null else loadCachedPlan(uid)
-        planLive.postValue(plan)
-        valueForUid = uid
+        val cachedPlan = if (BuildConfig.IS_LITE || uid <= 0L) null else loadCachedPlan(uid)
+        var notify: Pair<Nana7miPlan?, Boolean>? = null
+        synchronized(planLock) {
+            if (valueForUid == uid && planForUid == uid) return
+            nana7miSearch = nextNana7miSearch
+            cloudTranslate = nextCloudTranslate
+            referral = nextReferral
+            val rankGateChanged = rankGate != nextRankGate
+            rankGate = nextRankGate
+            cloudTranslateEngine = nextEngine
+            val planSwitched = planForUid != uid
+            if (planSwitched) {
+                plan = cachedPlan
+                planForUid = uid
+                planRevision++
+                planLive.postValue(plan)
+            }
+            valueForUid = uid
+            referralLive.postValue(referral)
+            if (planSwitched || rankGateChanged) {
+                notify = plan to rankGate
+            }
+        }
+        notify?.let { (currentPlan, gateEnabled) ->
+            notifyPlanListeners(currentPlan, gateEnabled)
+        }
         Timber.tag(TAG).d(
             "loaded cached config uid=%d nana7mi_search_enabled=%s",
             uid,
@@ -294,39 +418,84 @@ class RemoteAppConfig @Inject constructor() {
             return
         }
         if (!fetching.compareAndSet(false, true)) return
+        val revision = authorizationRevision.get()
         scope.launch {
             try {
                 // 会话中途切了账号：先把新 uid 上次的答案顶上（一次 mmap 读），别让接下来这一
                 // 个网络往返期间继续用着上一个账号的许可。冷启动时 start 已经读过，这里是空转。
                 loadCached(uid)
-                apply(
-                    uid,
-                    Client.pixshaft.appConfig(
-                        uid.takeIf { it > 0L },
-                        BuildConfig.FLAVOR,
-                    ),
-                )
+                val expectedPlanRevision = capturePlanRevision()
+                val response = Client.pixshaft.appConfig(uid.takeIf { it > 0L }, BuildConfig.FLAVOR)
+                if (revision == authorizationRevision.get() && uid == SessionManager.loggedInUid) {
+                    apply(uid, response, expectedPlanRevision)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 // 拿不到就继续用上一次的值：这是个 kill switch，网络抖动不该改变行为。
-                failedForUid = uid
-                lastFailureAt = SystemClock.elapsedRealtime()
+                if (revision == authorizationRevision.get()) {
+                    failedForUid = uid
+                    lastFailureAt = SystemClock.elapsedRealtime()
+                }
                 Timber.tag(TAG).w(e, "fetch failed, keeping cached config uid=%d", uid)
             } finally {
                 fetching.set(false)
+                if (revision != authorizationRevision.get()) {
+                    fetchedForUid = null
+                    failedForUid = null
+                    refreshIfStale()
+                }
             }
         }
     }
 
-    private fun apply(uid: Long, response: AppConfigResponse) {
+    internal fun capturePlanRevision(): Long = synchronized(planLock) { planRevision }
+
+    internal fun apply(
+        uid: Long,
+        response: AppConfigResponse,
+        expectedPlanRevision: Long = capturePlanRevision(),
+    ) {
         fetchedForUid = uid
         failedForUid = null
         // Capability negotiation is deliberately fail-closed. Unlike the
         // search kill switch below, an absent field is a real answer: this is
-        // an older server, whose strict /nana body rejects requestId.
+        // an older server, whose strict /nana body rejects requestId/source.
+        nana7miSearchCacheBypass = !BuildConfig.IS_LITE && response.nana7miSearchCacheBypassEnabled == true
         nana7miRequestId = !BuildConfig.IS_LITE && response.nana7miRequestIdEnabled == true
-        applyPlan(uid, response.plan)
+        nana7miSource = !BuildConfig.IS_LITE && response.nana7miSourceEnabled == true
+        var notify: Pair<Nana7miPlan?, Boolean>? = null
+        synchronized(planLock) {
+            var rankGateChanged = false
+            response.rankGateEnabled?.let { on ->
+                val next = !BuildConfig.IS_LITE && on
+                if (rankGate != next) {
+                    rankGate = next
+                    rankGateChanged = true
+                }
+                runCatching { store.encode(rankGateKey(uid), rankGate) }
+            }
+            val planApplied = if (planRevision == expectedPlanRevision && uid == SessionManager.loggedInUid) {
+                planRevision++
+                applyPlanLocked(uid, response.plan)
+                true
+            } else {
+                Timber.tag(TAG).d(
+                    "skip stale fetched plan uid=%d expectedRev=%d actualRev=%d",
+                    uid,
+                    expectedPlanRevision,
+                    planRevision,
+                )
+                false
+            }
+            if (planApplied || rankGateChanged) {
+                val activePlan = plan?.takeIf { planForUid == SessionManager.loggedInUid }
+                notify = activePlan to rankGate
+            }
+        }
+        notify?.let { (currentPlan, gateEnabled) ->
+            notifyPlanListeners(currentPlan, gateEnabled)
+        }
         // 推送和档位一样只给签了名的登录用户；Lite 连 plan 都拿不到，推送也一并屏蔽。
         val push = if (BuildConfig.IS_LITE || uid <= 0L) null else response.push
         pushLive.postValue(push?.let { InAppPushArrival(uid, it) })
@@ -355,9 +524,10 @@ class RemoteAppConfig @Inject constructor() {
         val enabled = if (BuildConfig.IS_LITE) false else response.nana7miSearchEnabled
         if (enabled == null) {
             Timber.tag(TAG).d(
-                "server has no opinion on nana7mi search, keeping %s request_id=%s",
+                "server has no opinion on nana7mi search, keeping %s request_id=%s source=%s",
                 nana7miSearch,
                 nana7miRequestId,
+                nana7miSource,
             )
             return
         }
@@ -365,33 +535,41 @@ class RemoteAppConfig @Inject constructor() {
         valueForUid = uid
         runCatching { store.putBoolean(cacheKey(uid), enabled) }
         Timber.tag(TAG).i(
-            "config applied uid=%d nana7mi_search_enabled=%s request_id=%s",
+            "config applied uid=%d nana7mi_search_enabled=%s request_id=%s source=%s",
             uid,
             enabled,
             nana7miRequestId,
+            nana7miSource,
         )
     }
 
     /**
      * 档位单独走一条路：服务端**明确说了 null**（没签名 / 查不到）也要落地成 null，
      * 不能像开关那样「没意见就保留旧值」—— 那会让一个已经撤销的订阅在缓存里活下去。
+     * 必须在持有 [planLock] 时调用，且由调用方在锁外分发 [notifyPlanListeners]。
      */
-    private fun applyPlan(uid: Long, incoming: Nana7miPlan?) {
-        plan = if (BuildConfig.IS_LITE) null else incoming?.takeIf { it.stillValid() }
+    private fun applyPlanLocked(uid: Long, incoming: Nana7miPlan?): Nana7miPlan? {
+        val resolved = if (BuildConfig.IS_LITE) null else incoming?.takeIf { it.stillValid() }
+        plan = resolved
+        planForUid = uid
         // postValue：这里跑在 IO 线程上（配置是后台拉的），LiveData 只能从主线程 setValue。
-        planLive.postValue(plan)
+        planLive.postValue(resolved)
         runCatching {
-            if (plan == null) store.removeValueForKey(planKey(uid))
-            else store.putString(planKey(uid), gson.toJson(plan))
+            if (resolved == null) store.removeValueForKey(planKey(uid))
+            else store.encode(planKey(uid), gson.toJson(resolved))
         }
-        Timber.tag(TAG).i("plan applied uid=%d owned=%s source=%s", uid, plan?.owned, plan?.source)
+        Timber.tag(TAG).i("plan applied uid=%d owned=%s source=%s", uid, resolved?.owned, resolved?.source)
+        return resolved
     }
 
-    private fun loadCachedPlan(uid: Long): Nana7miPlan? = runCatching {
-        store.getString(planKey(uid), null)
-            ?.let { gson.fromJson(it, Nana7miPlan::class.java) }
-            ?.takeIf { it.stillValid() }
-    }.getOrNull()
+    private fun loadCachedPlan(uid: Long): Nana7miPlan? {
+        if (uid <= 0L) return null
+        return runCatching {
+            store.decodeString(planKey(uid), null)
+                ?.let { gson.fromJson(it, Nana7miPlan::class.java) }
+                ?.takeIf { it.stillValid() }
+        }.getOrNull()
+    }
 
     /**
      * 缓存里那份还算不算数。只看**买的那一档**的到期时间：计量档位可能是试运营给的，
@@ -418,6 +596,30 @@ class RemoteAppConfig @Inject constructor() {
             store.removeValueForKey(planKey(uid))
             store.removeValueForKey(translateKey(uid))
             store.removeValueForKey(referralKey(uid))
+            store.removeValueForKey(rankGateKey(uid))
+        }
+        var notifyRankGate: Boolean? = null
+        synchronized(planLock) {
+            if (fetchedForUid == uid) fetchedForUid = null
+            if (failedForUid == uid) failedForUid = null
+            if (planForUid == uid || valueForUid == uid) {
+                plan = null
+                planForUid = null
+                if (valueForUid == uid) {
+                    valueForUid = null
+                    nana7miSearch = DEFAULT_NANA7MI_SEARCH
+                    cloudTranslate = DEFAULT_CLOUD_TRANSLATE
+                    referral = DEFAULT_REFERRAL
+                    rankGate = !BuildConfig.IS_LITE && DEFAULT_RANK_GATE
+                    referralLive.postValue(referral)
+                }
+                planRevision++
+                planLive.postValue(null)
+                notifyRankGate = rankGate
+            }
+        }
+        notifyRankGate?.let { gateEnabled ->
+            notifyPlanListeners(null, gateEnabled)
         }
         Timber.tag(TAG).i("已清理账号 %d 的私有配置缓存", uid)
     }
@@ -430,6 +632,8 @@ class RemoteAppConfig @Inject constructor() {
 
     private fun referralKey(uid: Long) = KEY_REFERRAL_PREFIX + uid
 
+    private fun rankGateKey(uid: Long) = KEY_RANK_GATE_PREFIX + uid
+
     private val gson by lazy { Gson() }
 
     private companion object {
@@ -439,10 +643,13 @@ class RemoteAppConfig @Inject constructor() {
         const val KEY_NANA7MI_PLAN_PREFIX = "nana7mi_plan_"
         const val KEY_CLOUD_TRANSLATE_PREFIX = "cloud_translate_enabled_"
         const val KEY_REFERRAL_PREFIX = "referral_enabled_"
+        const val KEY_RANK_GATE_PREFIX = "rank_gate_enabled_"
         const val KEY_CLOUD_TRANSLATE_ENGINE = "cloud_translate_engine"
         // 服务端没宣告过之前不打这条路由：老服务端对它是 404。
         const val DEFAULT_CLOUD_TRANSLATE = false
         const val DEFAULT_REFERRAL = false
+        // 榜单预览门控默认开，仅由服务端显式下发 false 紧急回滚。
+        const val DEFAULT_RANK_GATE = true
         // 没拿到服务端许可之前不开：这是灰度中的功能，默认关比默认开安全。
         const val DEFAULT_NANA7MI_SEARCH = false
         const val RETRY_COOLDOWN_MS = 5 * 60 * 1000L

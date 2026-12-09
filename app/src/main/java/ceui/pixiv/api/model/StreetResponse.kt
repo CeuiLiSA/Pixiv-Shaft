@@ -3,6 +3,12 @@ package ceui.pixiv.api.model
 import com.google.gson.annotations.SerializedName
 import java.io.Serializable
 
+interface WebApiResponse<T> : Serializable {
+    val error: Boolean?
+    val message: String?
+    val body: T?
+}
+
 data class StreetResponse(
     override val error: Boolean? = null,
     override val message: String? = null,

@@ -6,7 +6,11 @@ import android.view.View
 import androidx.annotation.LayoutRes
 import androidx.core.view.doOnNextLayout
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -62,8 +66,13 @@ import java.util.UUID
  * - StaggeredManager 瀑布流（吞 SGLM predictive-layout 在 fling+插页同帧时的 AOSP 内部崩溃）。
  */
 abstract class IllustFeedFragment(
-    @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
+    @LayoutRes contentLayoutId: Int,
 ) : FeedFragment(contentLayoutId) {
+
+    // 必须用显式无参次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用
+    // (IILkotlin/jvm/internal/DefaultConstructorMarker;)V 合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(ceui.pixiv.feeds.R.layout.fragment_feed)
 
     abstract override val feedViewModel: FeedViewModel<String>
 
@@ -158,6 +167,40 @@ abstract class IllustFeedFragment(
     internal var boundHideLikeButton: Boolean? = null
 
     /**
+     * 本页是否允许显示「已关注画师」醒目标识（#1417）。默认开启（受全局设置门控）；
+     * 画师个人作品页与关注动态页覆写为 false，避免整页全是同一画师或 100% 已关注时的视觉噪音。
+     */
+    internal open val showFollowedAuthorMarker: Boolean
+        get() = true
+
+    internal val shouldShowFollowedAuthorMarker: Boolean
+        get() = showFollowedAuthorMarker && Shaft.sSettings.isShowFollowedAuthorBadge
+
+    /** 卡片最近一次绑定时的「显示已关注标记」开关状态，供 [onResume] 检测设置变更后局部重绑。 */
+    internal var boundShowFollowedAuthorMarker: Boolean? = null
+
+    private val followedAuthorMarkerStore: FollowedAuthorMarkerStore? by lazy(LazyThreadSafetyMode.NONE) {
+        requireContext().followedAuthorMarkerStoreOrNull()
+    }
+
+    /** 判断本页某条插画的作者是否应显示「已关注」标识（纯内存 O(1)，零 IO）。 */
+    internal fun isFollowedAuthorMarked(item: IllustFeedItem): Boolean {
+        if (!shouldShowFollowedAuthorMarker) return false
+        val store = followedAuthorMarkerStore ?: return false
+        return store.isFollowedAuthor(
+            author = item.illust.user,
+            trustAuthorField = poolableBeansOf(item).isNotEmpty(),
+        )
+    }
+
+    private val downloadedMarkerStore: DownloadedMarkerStore? by lazy(LazyThreadSafetyMode.NONE) {
+        requireContext().downloadedMarkerStoreOrNull()
+    }
+
+    /** 判断本页某条插画的本地下载角标状态（纯内存 O(1)，零 IO）。 */
+    internal fun downloadBadgeStateOf(item: IllustFeedItem): DownloadBadgeState =
+        downloadedMarkerStore?.stateOf(item.illust) ?: DownloadBadgeState.NONE
+    /**
      * 【调试】失效作品模拟在本页是否生效。默认关；只有两个收藏页（[ceui.pixiv.ui.collection.LikeIllustFeedFragment]
      * 与 [ceui.pixiv.ui.library.BookmarkLibraryFragment]）覆写成
      * [ceui.pixiv.ui.debug.DebugInvalidWorks.enabled]，也就是试验性页里那行 debug 开关。
@@ -195,6 +238,8 @@ abstract class IllustFeedFragment(
             .bind(viewLifecycleOwner, feedViewModel.uiState)
         observeMuteRevision()
         observeSnapshotRevision()
+        observeFollowedAuthorMarkerRevision()
+        observeDownloadMarkerRevision()
         feedBinding.feedListView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -214,6 +259,13 @@ abstract class IllustFeedFragment(
         val bound = boundHideLikeButton
         if (bound != null && bound != hideLikeButton) {
             rebindAllIllustCards(PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED)
+        }
+        if (shouldShowFollowedAuthorMarker) {
+            followedAuthorMarkerStore?.ensureStarted()
+        }
+        val boundFollowMarker = boundShowFollowedAuthorMarker
+        if (boundFollowMarker != null && boundFollowMarker != shouldShowFollowedAuthorMarker) {
+            rebindAllIllustCards(PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED)
         }
         val boundFake = boundFakeInvalidWorks
         if (boundFake != null && boundFake != fakeInvalidWorksEnabled) {
@@ -336,9 +388,9 @@ abstract class IllustFeedFragment(
 
     // ── 列表状态的读口（renderer / 菜单 / 子类共用）──────────────────────────────
 
-    /** 屏上可见的插画条目：不含页面临时隐藏的（[ceui.pixiv.feeds.FeedItem.hidden]），交给详情页的快照也只该是这些。 */
+    /** 屏上可见的插画条目：不含页面临时隐藏项与预览截断外的条目，交给详情页的快照与当前列表严格一致。 */
     internal fun currentIllustItems(): List<IllustFeedItem> {
-        return feedViewModel.uiState.value.visibleItems.filterIsInstance<IllustFeedItem>()
+        return displayedFeedItems().filterIsInstance<IllustFeedItem>()
     }
 
     /** VM 里当前这条作品的最新条目（真源）；已被刷新挤掉则 null。 */
@@ -354,6 +406,10 @@ abstract class IllustFeedFragment(
 
     /** 本页卡片上一次渲染时的 [SnapshotIndex.revision]，见 [observeSnapshotRevision]。 */
     private var lastSnapshotRevision = SnapshotIndex.revision
+
+    /** 本页上一次响应的 [FollowedAuthorMarkerStore.revision]。 */
+    private var lastFollowMarkerRevision = -1L
+    private var lastDownloadMarkerRevision = -1L
 
     /**
      * 开关某条作品的屏蔽：写 [IllustMuteStore]（内存当帧生效、Room 的 `tag_mute_table` 异步落地，
@@ -437,19 +493,64 @@ abstract class IllustFeedFragment(
     }
 
     /**
-     * 给 currentList 里**每一段连续的 [IllustFeedItem]** 发 [payload]（插画卡认得的局部重绑标记）。
+     * 订阅已关注标记中枢的版本号（纯 StateFlow）：当用户在详情页/画师页关注或取关作者，
+     * 或本地关注镜像预热完成时，仅对插画卡做局部 payload 重绑，不重发 Glide 图片请求。
+     */
+    private fun observeFollowedAuthorMarkerRevision() {
+        if (!showFollowedAuthorMarker) return
+        val store = followedAuthorMarkerStore ?: return
+        if (shouldShowFollowedAuthorMarker) {
+            store.ensureStarted()
+        }
+        lastFollowMarkerRevision = store.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.revision.collect { revision ->
+                    if (revision == lastFollowMarkerRevision) return@collect
+                    lastFollowMarkerRevision = revision
+                    if (shouldShowFollowedAuthorMarker) {
+                        rebindAllIllustCards(PAYLOAD_ILLUST_FOLLOW_MARKER_CHANGED)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 订阅本地已下载角标中枢的版本号：后台索引预热完成或下载表变更时，
+     * 仅对插画卡做局部 payload 重绑，不重发 Glide 图片请求。
+     */
+    private fun observeDownloadMarkerRevision() {
+        val store = downloadedMarkerStore ?: return
+        lastDownloadMarkerRevision = store.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.observeRevision().collect { revision ->
+                    if (revision == lastDownloadMarkerRevision) return@collect
+                    val changedIds = store.changedIdsBetween(lastDownloadMarkerRevision, revision)
+                    lastDownloadMarkerRevision = revision
+                    if (changedIds?.isEmpty() != true) {
+                        rebindAllIllustCards(PAYLOAD_ILLUST_DOWNLOAD_MARKER_CHANGED, changedIds)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 给 currentList 里**每一段连续的 [IllustFeedItem]** 发 [payload]，可按作品 ID 缩小范围。
      *
      * 逐段发而不是 `notifyItemRangeChanged(0, itemCount)`：混排页里通知到的非插画条目会因为
      * 「不认识这个 payload」被框架退回**全量重绑**。纯瀑布流页看不出差别，[ArtworkV3Fragment]
      * 这种就要命了——它也是 IllustFeedFragment，条目里混着大图页（重绑即重新发大图 Glide 请求）、
      * ugoira 播放器和评论，全被一条与它们无关的屏蔽通知砸一遍。纯插画列表仍然只发一次区间通知。
      */
-    private fun rebindAllIllustCards(payload: Any? = null) {
+    private fun rebindAllIllustCards(payload: Any? = null, changedIds: Set<Long>? = null) {
         val adapter = feedAdapter ?: return
         val items = adapter.currentList
         var start = -1
         items.forEachIndexed { index, item ->
-            if (item is IllustFeedItem) {
+            if (item is IllustFeedItem && (changedIds == null || item.illust.id in changedIds)) {
                 if (start < 0) start = index
             } else if (start >= 0) {
                 notifyIllustRange(adapter, start, index - start, payload)
@@ -529,6 +630,8 @@ abstract class IllustFeedFragment(
     protected open val detailContinuationCursor: String?
         get() = feedViewModel.currentCursor
 
+    protected open fun createDetailFeedPagination(): IllustDetailFeedPagination? = null
+
     internal fun openDetail(item: IllustFeedItem) {
         val illustItems = currentIllustItems()
         val position = illustItems.indexOfFirst { it.illust.id == item.illust.id }
@@ -542,6 +645,7 @@ abstract class IllustFeedFragment(
                 sessionUuid,
                 detailContinuationCursor,
                 illustItems.map { it.illust },
+                createDetailFeedPagination(),
             )
         } else {
             // 点击项已不在当前列表（刷新竞态等）：单开该作品，绝不错开成第一张。
@@ -569,8 +673,8 @@ abstract class IllustFeedFragment(
             // 所以这个守卫成立即蕴含 feedBinding 可用
             val adapter = feedAdapter ?: return@postDelayed
             if (view == null) return@postDelayed
-            // 下标要当 adapter 位置用，只能在实际渲染的那份上找：隐藏项不进 adapter
-            val items = feedViewModel.uiState.value.visibleItems
+            // 下标要当 adapter 位置用，只能在实际渲染的那份上找：隐藏项与预览截断项不进 adapter
+            val items = displayedFeedItems()
             // pager 的 index 是交接快照里纯插画列表的下标，列表带 header（推荐页排行榜头）
             // 或收藏后相关作品插到中段时不能直接当 adapter 位置用，按作品 id 锚定
             var position = if (illustId > 0) {

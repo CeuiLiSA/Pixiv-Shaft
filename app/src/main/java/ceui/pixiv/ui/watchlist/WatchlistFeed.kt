@@ -2,7 +2,12 @@ package ceui.pixiv.ui.watchlist
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.view.View
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -13,22 +18,34 @@ import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.view.LinearItemDecoration
 import ceui.pixiv.api.Client
+import ceui.pixiv.api.model.WatchlistResponse
 import ceui.pixiv.api.model.WatchlistSeries
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
+import ceui.pixiv.feeds.pixiv.replayNextUrl
 import ceui.pixiv.ui.detail.IllustSeriesFragment
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.novel.NovelSeriesFragment
 import ceui.pixiv.ui.series.SeriesCard
 import ceui.pixiv.ui.series.SeriesCardModel
 import ceui.pixiv.utils.clearGlideOnRecycle
-import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.utils.ppppx
+import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
 import com.bumptech.glide.Glide
-import ceui.pixiv.ui.navigation.TemplateRoute
+import com.google.gson.Gson
+import com.hjq.toast.Toaster
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.util.Locale
 
 /**
  * 「追更列表」的漫画 / 小说条目。持不可变的 [WatchlistSeries]。
@@ -58,6 +75,47 @@ data class WatchlistNovelFeedItem(val series: WatchlistSeries) : FeedItem {
  */
 abstract class WatchlistFeedFragment : FeedFragment() {
 
+    private val filterViewModel: WatchlistFilterViewModel by viewModels({ parentFragment ?: this })
+
+    private var fullSeries: List<WatchlistSeries> = emptyList()
+    private var capturedGeneration: Int = 0
+    private var drainedGeneration: Int = -1
+    private var drainJob: Job? = null
+    private val unfollowingIds = mutableSetOf<Long>()
+
+    protected abstract suspend fun deleteWatchlist(seriesId: Int)
+
+    protected abstract fun toFeedItem(series: WatchlistSeries): FeedItem
+
+    protected abstract fun itemSeries(item: FeedItem): WatchlistSeries?
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        capturedGeneration = feedViewModel.uiState.value.refreshGeneration
+        if (savedInstanceState != null && filterViewModel.state.value.isActive) {
+            feedViewModel.refresh()
+        } else {
+            fullSeries = feedViewModel.uiState.value.items.mapNotNull(::itemSeries)
+        }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                feedViewModel.uiState.collect { onFeedState(it) }
+            }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                filterViewModel.state.collect { onFilterState(it) }
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        drainJob?.cancel()
+        drainJob = null
+        super.onDestroyView()
+    }
+
     /**
      * 卡片间距：cell_series_v3 不自带 margin，全靠 decoration 撑开
      *（legacy 是 ListFragment.verticalRecyclerView() 默认挂的 12dp，feeds 的 onListReady 默认
@@ -67,9 +125,121 @@ abstract class WatchlistFeedFragment : FeedFragment() {
         listView.addItemDecoration(LinearItemDecoration(12.ppppx))
     }
 
-    /** 空态文案：追更列表为空是常态（没追过任何系列），别退化成通用的「居然啥也没有」。 */
+    /** 空态文案：过滤态与空列表分开提示，避免误以为追更列表全空。 */
     override val emptyStateText: CharSequence
-        get() = getString(R.string.watchlist_empty)
+        get() = getString(
+            if (filterViewModel.state.value.isActive) {
+                R.string.watchlist_filter_empty
+            } else {
+                R.string.watchlist_empty
+            }
+        )
+
+    private fun onFeedState(state: FeedUiState) {
+        if (state.refreshGeneration != capturedGeneration) {
+            capturedGeneration = state.refreshGeneration
+            drainedGeneration = -1
+            drainJob?.cancel()
+            fullSeries = state.items.mapNotNull(::itemSeries)
+            val filter = filterViewModel.state.value
+            if (filter.isActive) {
+                applyLocalFilter(filter)
+                startDrainIfNeeded()
+            }
+        } else if (!filterViewModel.state.value.isActive) {
+            fullSeries = state.items.mapNotNull(::itemSeries)
+        }
+    }
+
+    private fun onFilterState(filter: WatchlistFilterState) {
+        if (filter.isActive) {
+            setRefreshEnabled(false)
+            applyLocalFilter(filter)
+            startDrainIfNeeded()
+        } else {
+            drainJob?.cancel()
+            setRefreshEnabled(true)
+            feedViewModel.mutateItems { fullSeries.map(::toFeedItem) }
+        }
+    }
+
+    private fun applyLocalFilter(filter: WatchlistFilterState) {
+        val filtered = fullSeries
+            .filter { it.matchesWatchlistFilter(filter) }
+            .map(::toFeedItem)
+        feedViewModel.mutateItems { filtered }
+    }
+
+    private fun startDrainIfNeeded() {
+        val generation = capturedGeneration
+        if (drainedGeneration == generation || drainJob?.isActive == true) return
+        val startCursor = feedViewModel.currentCursor as? String ?: run {
+            drainedGeneration = generation
+            return
+        }
+        drainJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                var next: String? = startCursor
+                var pageCount = 0
+                while (next != null && pageCount < MAX_DRAIN_PAGES) {
+                    val resp = replayNextUrl(drainGson, next, WatchlistResponse::class.java)
+                    if (generation != capturedGeneration) return@launch
+                    fullSeries = mergeUniqueSeries(fullSeries, resp.series)
+                    next = resp.next_url?.takeIf { it.isNotEmpty() }
+                    pageCount++
+                    val currentFilter = filterViewModel.state.value
+                    if (currentFilter.isActive) {
+                        applyLocalFilter(currentFilter)
+                    }
+                }
+                if (next == null) {
+                    drainedGeneration = generation
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                Timber.w(ex, "watchlist: 本地筛选拉取剩余分页失败")
+            }
+        }
+    }
+
+    internal fun unfollowSeries(series: WatchlistSeries) {
+        if (series.id <= 0L || !unfollowingIds.add(series.id)) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                deleteWatchlist(series.id.toInt())
+                fullSeries = fullSeries.filterNot { it.id == series.id }
+                feedViewModel.mutateItems { items -> items.filterNot { it.feedKey == series.id } }
+                Toaster.showShort(R.string.reader_watchlist_removed_toast)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                Timber.w(ex, "watchlist: 取消追更失败 seriesId=%d", series.id)
+                Toaster.showShort(R.string.reader_watchlist_toggle_failed)
+            } finally {
+                unfollowingIds.remove(series.id)
+            }
+        }
+    }
+
+    internal fun confirmUnfollowSeries(series: WatchlistSeries) {
+        if (series.id <= 0L) return
+        val label = if (series.isMasked) series.mask_text.orEmpty() else series.title
+        WitDialog.MessageDialogBuilder(requireContext())
+            .setTitle(R.string.reader_menu_watchlist_remove)
+            .setMessage(getString(R.string.watchlist_unfollow_confirm_message, label))
+            .addAction(R.string.cancel) { d, _ -> d.dismiss() }
+            .addAction(0, R.string.reader_menu_watchlist_remove, WitDialogAction.ACTION_PROP_NEGATIVE) { d, _ ->
+                d.dismiss()
+                unfollowSeries(series)
+            }
+            .show()
+    }
+
+    companion object {
+        private const val MAX_DRAIN_PAGES = 50
+        private val drainGson = Gson()
+    }
 }
 
 /**
@@ -86,6 +256,15 @@ class WatchlistMangaFeedFragment : WatchlistFeedFragment() {
         }
     }
 
+    override suspend fun deleteWatchlist(seriesId: Int) {
+        Client.appApi.postWatchlistMangaDelete(seriesId)
+    }
+
+    override fun toFeedItem(series: WatchlistSeries): FeedItem = WatchlistMangaFeedItem(series)
+
+    override fun itemSeries(item: FeedItem): WatchlistSeries? =
+        (item as? WatchlistMangaFeedItem)?.series
+
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         return listOf(watchlistMangaRenderer())
     }
@@ -101,6 +280,15 @@ class WatchlistNovelFeedFragment : WatchlistFeedFragment() {
             resp.series.map { WatchlistNovelFeedItem(it) }
         }
     }
+
+    override suspend fun deleteWatchlist(seriesId: Int) {
+        Client.appApi.postWatchlistNovelDelete(seriesId)
+    }
+
+    override fun toFeedItem(series: WatchlistSeries): FeedItem = WatchlistNovelFeedItem(series)
+
+    override fun itemSeries(item: FeedItem): WatchlistSeries? =
+        (item as? WatchlistNovelFeedItem)?.series
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         return listOf(watchlistNovelRenderer())
@@ -120,7 +308,18 @@ internal fun WatchlistFeedFragment.watchlistMangaRenderer():
         create = { cell ->
             SeriesCard.setup(cell.binding)
             cell.binding.root.setOnClick { openMangaSeries(cell.item.series) }
-            cell.binding.action.setOnClick { openMangaSeries(cell.item.series) }
+            cell.binding.root.setOnLongClickListener {
+                if (cell.item.series.id > 0L) {
+                    confirmUnfollowSeries(cell.item.series)
+                    true
+                } else {
+                    false
+                }
+            }
+            cell.binding.action.setOnClick {
+                val series = cell.item.series
+                if (series.isMasked) unfollowSeries(series) else openMangaSeries(series)
+            }
             cell.binding.author.setOnClick { openSeriesAuthor(cell.item.series) }
             cell.binding.userHead.setOnClick { openSeriesAuthor(cell.item.series) }
         },
@@ -149,11 +348,23 @@ internal fun WatchlistFeedFragment.watchlistNovelRenderer():
         create = { cell ->
             SeriesCard.setup(cell.binding)
             cell.binding.root.setOnClick { openNovelSeries(cell.item.series) }
+            cell.binding.root.setOnLongClickListener {
+                if (cell.item.series.id > 0L) {
+                    confirmUnfollowSeries(cell.item.series)
+                    true
+                } else {
+                    false
+                }
+            }
             cell.binding.action.setOnClick {
+                val series = cell.item.series
+                if (series.isMasked) {
+                    unfollowSeries(series)
+                    return@setOnClick
+                }
                 // legacy 在 latest_content_id 为 null 时会 NPE(`target.latest_content_id!!`);
-                // 这里静默忽略——屏蔽态本就不该走到(按钮已 GONE),非屏蔽态缺这个字段
-                // 是服务端的边角,没有「最新一话」可开,不值得崩。
-                val latest = cell.item.series.latest_content_id ?: return@setOnClick
+                // 这里静默忽略——非屏蔽态缺这个字段是服务端的边角,没有「最新一话」可开,不值得崩。
+                val latest = series.latest_content_id ?: return@setOnClick
                 PixivOperate.getNovelByID(latest, requireContext(), null)
             }
             cell.binding.author.setOnClick { openSeriesAuthor(cell.item.series) }
@@ -180,7 +391,9 @@ private fun WatchlistSeries.toCardModel(context: Context, actionRes: Int): Serie
     if (isMasked) {
         return SeriesCardModel(
             title = "", coverUrl = null, countText = "", subtitle = "", subtitleAccent = false,
-            authorName = "", authorHeadUrl = null, maskText = mask_text,
+            authorName = "", authorHeadUrl = null,
+            actionText = if (id > 0L) context.getString(R.string.reader_menu_watchlist_remove) else null,
+            maskText = mask_text,
         )
     }
     val date = last_published_content_datetime?.take(10)
@@ -218,4 +431,31 @@ private fun WatchlistFeedFragment.openSeriesAuthor(series: WatchlistSeries) {
     startActivity(Intent(requireContext(), UActivity::class.java).apply {
         putExtra(Params.USER_ID, userId)
     })
+}
+
+internal fun WatchlistSeries.matchesWatchlistFilter(filter: WatchlistFilterState): Boolean {
+    if (filter.onlyInvalid && !isMasked) return false
+    val q = filter.query.trim()
+    if (q.isEmpty()) return true
+    val lower = q.lowercase(Locale.getDefault())
+    if (title.lowercase(Locale.getDefault()).contains(lower)) return true
+    if (user?.name?.lowercase(Locale.getDefault())?.contains(lower) == true) return true
+    if (mask_text?.lowercase(Locale.getDefault())?.contains(lower) == true) return true
+    return false
+}
+
+internal fun mergeUniqueSeries(
+    existing: List<WatchlistSeries>,
+    incoming: List<WatchlistSeries>,
+): List<WatchlistSeries> {
+    if (incoming.isEmpty()) return existing
+    val seen = HashSet<Long>(existing.size + incoming.size)
+    val merged = ArrayList<WatchlistSeries>(existing.size + incoming.size)
+    for (item in existing) {
+        if (seen.add(item.id)) merged.add(item)
+    }
+    for (item in incoming) {
+        if (seen.add(item.id)) merged.add(item)
+    }
+    return merged
 }

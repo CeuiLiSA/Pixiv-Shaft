@@ -2,6 +2,7 @@ package ceui.pixiv.ui.recommend
 
 import android.os.Bundle
 import android.view.View
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
@@ -11,13 +12,20 @@ import ceui.lisa.utils.Params
 import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -34,10 +42,13 @@ private const val SORT_AVG = "avg"
  * 自带 toolbar（fragment_toolbar_feed），复用 [UserFeedFragment] 的用户卡渲染（画师 + 3 张代表作
  * 缩略图）/ 关注切换 / LIKED_USER 广播同步 / 点击进画师页。
  */
+@AndroidEntryPoint
 class ArtistRankFeedFragment : UserFeedFragment(
     R.layout.fragment_toolbar_feed,
     fadePreviewImagesOnLoad = true,
 ) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -46,11 +57,26 @@ class ArtistRankFeedFragment : UserFeedFragment(
         if (requireArguments().getString(Params.DATA_TYPE) == SORT_AVG) SORT_AVG else SORT_TOTAL
     }
 
+    /** 画师总榜免费开放；仅画师均分榜归 MAX 档（首屏预览前 20 项 + 翻页升级卡）。 */
+    private val gateRoute: TemplateRoute?
+        get() = if (sort == SORT_AVG) TemplateRoute.ARTIST_AVG_RANK else null
+
     override val feedViewModel by feedViewModels {
         // 零捕获：先把 Fragment 属性取成局部 val 再进 source
         val sort = sort
         ArtistRankFeedSource(sort)
     }
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(gateRoute, entitlements, visibleItems, state)
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -58,6 +84,9 @@ class ArtistRankFeedFragment : UserFeedFragment(
         binding.toolbarTitle.text = getString(
             if (sort == SORT_AVG) R.string.artist_avg_rank_title else R.string.artist_rank_title
         )
+        if (gateRoute != null) {
+            observeRankEntitlement(entitlements) { rerenderFeedState() }
+        }
     }
 
     companion object {

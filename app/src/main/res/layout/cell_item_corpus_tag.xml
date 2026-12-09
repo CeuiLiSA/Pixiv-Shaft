@@ -33,7 +33,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp">
 
-        <net.csdn.roundview.RoundImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/illust_1"
             android:background="@drawable/bg_tag_preview_placeholder"
             android:layout_width="0dp"
@@ -41,9 +41,10 @@
             app:layout_constraintDimensionRatio="1:1"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:rRadius="2dp" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Rounded.2dp"
+            app:strokeColor="@android:color/transparent" />
 
-        <net.csdn.roundview.RoundImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/illust_2"
             android:background="@drawable/bg_tag_preview_placeholder"
             android:layout_width="0dp"
@@ -53,9 +54,10 @@
             app:layout_constraintEnd_toStartOf="@+id/illust_3"
             app:layout_constraintStart_toEndOf="@+id/illust_1"
             app:layout_constraintTop_toTopOf="parent"
-            app:rRadius="2dp" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Rounded.2dp"
+            app:strokeColor="@android:color/transparent" />
 
-        <net.csdn.roundview.RoundImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/illust_3"
             android:background="@drawable/bg_tag_preview_placeholder"
             android:layout_width="0dp"
@@ -64,7 +66,8 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toEndOf="@+id/illust_2"
             app:layout_constraintTop_toTopOf="parent"
-            app:rRadius="2dp" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Rounded.2dp"
+            app:strokeColor="@android:color/transparent" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

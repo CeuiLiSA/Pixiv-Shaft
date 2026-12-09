@@ -34,7 +34,7 @@ public final class DrawerIconCatalog {
             return R.drawable.ic_baseline_bookmark_24;
         } else if (actionId == R.id.follow_user) {
             return R.drawable.ic_baseline_how_to_reg_24;
-        } else if (actionId == R.id.nav_fans) {
+        } else if (actionId == R.id.nav_fans || actionId == R.id.nav_community_follows) {
             return R.drawable.ic_supervisor_account_black_24dp;
         } else if (actionId == R.id.nav_slideshow) {
             return R.drawable.ic_history_black_24dp;
@@ -52,6 +52,8 @@ public final class DrawerIconCatalog {
             return R.drawable.ic_baseline_settings_24;
         } else if (actionId == R.id.nav_ai_upscale) {
             return R.drawable.baseline_auto_awesome_24;
+        } else if (actionId == R.id.nav_local_manga_translate) {
+            return R.drawable.ic_baseline_translate_24;
         } else if (actionId == R.id.nav_reverse) {
             return R.drawable.ic_collections_black_24dp;
         } else if (actionId == R.id.nav_share) {
@@ -70,6 +72,8 @@ public final class DrawerIconCatalog {
             return R.drawable.baseline_auto_awesome_24;
         } else if (actionId == R.id.nav_referral_plan) {
             return R.drawable.ic_share_black_24dp;
+        } else if (actionId == R.id.nav_login_invite) {
+            return R.drawable.ic_v3_person_add_24;
         } else if (actionId == R.id.nav_nana7mi_usage) {
             return R.drawable.ic_baseline_data_usage_24;
         } else if (actionId == R.id.nav_web_home) {

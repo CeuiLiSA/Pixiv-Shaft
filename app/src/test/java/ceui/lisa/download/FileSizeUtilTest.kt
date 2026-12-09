@@ -2,7 +2,6 @@ package ceui.lisa.download
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -20,8 +19,7 @@ class FileSizeUtilTest {
             val missing = File(dir, "does-not-exist.bin")
             assertFalse(missing.exists())
             assertEquals(0.0, FileSizeUtil.getFileOrFilesSize(missing, FileSizeUtil.SIZETYPE_B), 0.0)
-            assertEquals(0.0, FileSizeUtil.getFileOrFilesSize(missing.path, FileSizeUtil.SIZETYPE_B), 0.0)
-            assertEquals("0B", FileSizeUtil.getAutoFileOrFilesSize(missing.path))
+            assertEquals("0B", FileSizeUtil.formatFileSize(0L))
             assertFalse("querying size must not create the file", missing.exists())
             assertEquals(0, dir.list()?.size)
         } finally {
@@ -41,11 +39,10 @@ class FileSizeUtilTest {
                 0.0,
             )
             assertEquals(
-                payload.size.toDouble(),
-                FileSizeUtil.getFileOrFilesSize(file.path, FileSizeUtil.SIZETYPE_B),
+                4.0,
+                FileSizeUtil.getFileOrFilesSize(file, FileSizeUtil.SIZETYPE_KB),
                 0.0,
             )
-            assertEquals(FileSizeUtil.formatFileSize(payload.size.toLong()), FileSizeUtil.getAutoFileOrFilesSize(file.path))
         } finally {
             file.delete()
         }

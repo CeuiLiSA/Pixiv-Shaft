@@ -21,6 +21,9 @@ import ceui.pixiv.db.mirror.BookmarkFilter
 import ceui.pixiv.db.mirror.BookmarkMirrorMapper
 import ceui.pixiv.db.mirror.BookmarkSort
 import ceui.pixiv.db.mirror.BookmarkYearFacet
+import ceui.pixiv.db.mirror.DownloadFilter
+import ceui.pixiv.db.mirror.FollowingArtistAttribute
+import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
 import ceui.pixiv.db.mirror.PageFilter
 import ceui.pixiv.db.mirror.ValidityFilter
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
@@ -48,7 +51,7 @@ import kotlin.math.roundToInt
  * 「只能选一个 / 可以选几个 / 开或关」，不用再靠文字解释。
  *
  * 哪几节出现由书架的 [LibraryProfile] 决定：关注书架里一行是一个人，没有分级、人气、作者
- * 这些作品维度，只留排序、最近投稿年份和（取自最近作品的）标签。
+ * 这些作品维度，只留排序、关注状态、最近投稿年份和（取自最近作品的）标签。
  *
  * ## 交互取舍
  *
@@ -92,6 +95,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
 
     private var tagFlow: FlexboxLayout? = null
     private var authorFlow: FlexboxLayout? = null
+    private var followingCoverageHint: android.widget.TextView? = null
 
     /** 标签搜索框。「清空」要连它一起清 —— 见 [onViewCreated] 里 reset 的注释。 */
     private var tagSearchInput: EditText? = null
@@ -143,8 +147,9 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         }
         binding.applyButton.setOnClickListener { dismissAllowingStateLoss() }
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        val owner = viewLifecycleOwner
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.mirrorState.collectLatest {
                         if (it?.isFirstSyncDone != true) dismissAllowingStateLoss()
@@ -155,6 +160,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
                 // facet 是异步算出来的：标签/作者两节先出骨架、算完再填，不阻塞面板打开
                 launch { viewModel.tagFacets.collectLatest { rebuildTagChips() } }
                 launch { viewModel.authorFacets.collectLatest { rebuildAuthorChips() } }
+                launch { viewModel.followingCoverage.collectLatest { renderFollowingCoverageHint(it) } }
                 // 年份分区要等 facet 算完才建得出来。**只在年份集合真的变了时才重建**：
                 // StateFlow 订阅时会立刻重放当前值，无条件重建等于一开面板就把刚建好的
                 // 各节全部推倒重来；后台补进新数据时同理，会把用户正在调的面板
@@ -190,6 +196,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         refreshers.clear()
         tagFlow = null
         authorFlow = null
+        followingCoverageHint = null
         tagSearchInput = null
         yearGroup = null
         views = null
@@ -205,6 +212,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         refreshers.clear()
         tagFlow = null
         authorFlow = null
+        followingCoverageHint = null
         tagSearchInput = null
         yearGroup = null
         builtYears = viewModel.yearFacets.value
@@ -214,6 +222,13 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
 
         if (profile.hasWorkFilters) {
             group(getString(R.string.bookmark_filter_group_works)) { section -> buildWorkRows(section, profile) }
+        } else {
+            group(getString(R.string.following_filter_group_artist_works)) { section ->
+                buildFollowingAttributeRows(section)
+            }
+            group(getString(profile.stateSection)) { section ->
+                buildValidityRow(section, profile, showTitle = false)
+            }
         }
 
         val timeGroup = if (profile.hasWorkFilters) {
@@ -316,6 +331,60 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         }
     }
 
+    /** 关注库专属：画师作品多维属性（多选且同时满足，纯本地镜像+被动缓存，零额外批量请求）。 */
+    private fun buildFollowingAttributeRows(section: LinearLayout) {
+        val parts = views ?: return
+        multiChoice(
+            section,
+            title = getString(R.string.bookmark_filter_section_type),
+            options = listOf(
+                FollowingArtistAttribute.HAS_ILLUST to getString(R.string.bookmark_filter_type_illust),
+                FollowingArtistAttribute.HAS_MANGA to getString(R.string.bookmark_filter_type_manga),
+                FollowingArtistAttribute.HAS_UGOIRA to getString(R.string.bookmark_filter_type_ugoira),
+                FollowingArtistAttribute.HAS_NOVEL to getString(R.string.following_filter_type_novel),
+            ),
+            selected = { it.followingAttributes },
+        ) { filter, values -> filter.copy(followingAttributes = values) }
+
+        multiChoice(
+            section,
+            title = getString(R.string.following_filter_section_creation),
+            options = listOf(
+                FollowingArtistAttribute.HAS_HAND_DRAWN to getString(R.string.following_filter_hand_drawn),
+                FollowingArtistAttribute.HAS_AI to getString(R.string.bookmark_filter_ai_only),
+            ),
+            selected = { it.followingAttributes },
+        ) { filter, values -> filter.copy(followingAttributes = values) }
+
+        multiChoice(
+            section,
+            title = getString(R.string.bookmark_filter_section_age),
+            options = listOf(
+                FollowingArtistAttribute.HAS_SFW to getString(R.string.bookmark_filter_age_all),
+                FollowingArtistAttribute.HAS_R18 to getString(R.string.bookmark_filter_age_r18),
+                FollowingArtistAttribute.HAS_R18G to getString(R.string.bookmark_filter_age_r18g),
+            ),
+            selected = { it.followingAttributes },
+        ) { filter, values -> filter.copy(followingAttributes = values) }
+
+        val hintView = parts.hint("").also { followingCoverageHint = it }
+        parts.row(section, title = null, control = hintView)
+        renderFollowingCoverageHint(viewModel.followingCoverage.value)
+    }
+
+    private fun renderFollowingCoverageHint(coverage: FollowingArtistCacheCoverage?) {
+        val hintView = followingCoverageHint ?: return
+        hintView.text = if (coverage != null && (coverage.withBioCount > 0 || coverage.withFullTagsCount > 0)) {
+            getString(
+                R.string.following_filter_local_cache_hint_stats,
+                formatCount(coverage.withBioCount),
+                formatCount(coverage.withFullTagsCount),
+            )
+        } else {
+            getString(R.string.following_filter_local_cache_hint)
+        }
+    }
+
     /** 作品维度：类型 / 画幅 / 页数（插画）或字数（小说），以及分级 / AI / 作品状态。 */
     private fun buildWorkRows(section: LinearLayout, profile: LibraryProfile) {
         if (profile.isIllust) {
@@ -392,14 +461,34 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
             selected = { it.ai },
         ) { filter, value -> filter.copy(ai = value) }
 
+        buildValidityRow(section, profile, showTitle = true)
+
+        if (profile.isIllust) {
+            singleChoice(
+                section,
+                title = getString(R.string.bookmark_filter_section_download),
+                options = listOf(
+                    DownloadFilter.ANY to getString(R.string.bookmark_filter_any),
+                    DownloadFilter.DOWNLOADED to getString(R.string.bookmark_download_filter_downloaded),
+                    DownloadFilter.PARTIAL to getString(R.string.illust_badge_partially_downloaded),
+                    DownloadFilter.NOT_DOWNLOADED to getString(R.string.bookmark_download_filter_not_downloaded),
+                ),
+                selected = { it.download },
+                scroll = true,
+            ) { filter, value -> filter.copy(download = value) }
+        }
+    }
+
+    private fun buildValidityRow(section: LinearLayout, profile: LibraryProfile, showTitle: Boolean) {
         singleChoice(
             section,
-            title = getString(R.string.bookmark_filter_section_state),
+            title = if (showTitle) getString(profile.stateSection) else null,
+            hint = profile.stateHint?.let(::getString),
             options = listOf(
                 ValidityFilter.ANY to getString(R.string.bookmark_filter_any),
                 ValidityFilter.VALID_ONLY to getString(R.string.bookmark_filter_state_valid),
                 // 「只看失效」是这张表白拿的能力：失效收藏平时混在几千件里根本找不出来，
-                // 单独筛出来才谈得上清理。
+                // 单独筛出来才谈得上清理；关注库同样用它快速挑出无预览作品的空号/删稿账号。
                 ValidityFilter.INVALID_ONLY to getString(R.string.bookmark_filter_state_invalid),
             ),
             selected = { it.validity },
@@ -598,6 +687,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         title: String?,
         options: List<Pair<T, CharSequence>>,
         selected: (BookmarkFilter) -> T,
+        hint: CharSequence? = null,
         scroll: Boolean = false,
         apply: (BookmarkFilter, T) -> BookmarkFilter,
     ): LibraryFilterViews.ChoiceGroup? {
@@ -608,11 +698,11 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         }
         val labels = options.map { it.second }
         val group = if (!scroll && options.size <= CONNECTED_LIMIT) {
-            parts.connectedGroup(labels, onSelect)
+            parts.connectedGroup(labels, onSelect = onSelect)
         } else {
             parts.choiceChips(labels, scroll, onSelect)
         }
-        parts.row(section, title, control = group.view)
+        parts.row(section, title, hint = hint, control = group.view)
         refreshers += {
             val current = selected(viewModel.filter.value)
             group.select(options.indexOfFirst { it.first == current })

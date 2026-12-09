@@ -2,6 +2,7 @@ package ceui.lisa.database
 
 import android.content.Context
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.utils.Params
 import ceui.pixiv.download.importer.NameParser
 import ceui.pixiv.download.importer.PageBaseInference
@@ -47,7 +48,9 @@ object DownloadPageBackfill {
     /** 最多等多久 —— 超时就不置标志，下次启动重来，别让协程挂着不走。 */
     private const val MAX_WAIT_FOR_ID_BACKFILL_MS = 5 * 60 * 1000L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + DbCallTracker.backgroundContextElement(),
+    )
 
     @JvmStatic
     fun isComplete(): Boolean =

@@ -28,8 +28,7 @@ class BackgroundBitmapReleaserTest {
 
     @Before
     fun setUp() {
-        // 不走 install：那一步还会给全局 SingletonSketch 挂工厂，这里只测页面上的 Glide 请求。
-        app.registerActivityLifecycleCallbacks(releaser)
+        releaser.install(app)
     }
 
     @After

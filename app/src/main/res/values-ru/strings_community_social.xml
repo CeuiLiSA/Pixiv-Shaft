@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">События</string>
+    <string name="community_notif_unread_cd">События сообщества, непрочитано: %1$d</string>
+    <string name="community_notif_mark_all_read">Прочитать все</string>
+    <string name="community_notif_marked_all_read">Все отмечены как прочитанные</string>
+    <string name="community_notif_mark_read_failed">Не удалось отметить как прочитанные</string>
+    <string name="community_notif_partial_warning">Площадь временно недоступна; показаны только события подборок</string>
+
+    <string name="community_notif_filter_all">Все</string>
+    <string name="community_notif_filter_reply">Ответы</string>
+    <string name="community_notif_filter_like">Лайки и реакции</string>
+    <string name="community_notif_filter_artlist">Подборки</string>
+    <string name="community_notif_filter_follow">Подписчики</string>
+
+    <string name="community_notif_action_reply_post">прокомментировал(а) вашу запись</string>
+    <string name="community_notif_action_reply_comment">ответил(а) на ваш комментарий</string>
+    <string name="community_notif_action_like_post">оценил(а) вашу запись</string>
+    <string name="community_notif_action_react_post">отреагировал(а) на вашу запись</string>
+    <string name="community_notif_action_save_artlist">сохранил(а) вашу подборку</string>
+    <string name="community_notif_action_follow">подписался(лась) на ваши записи</string>
+    <string name="community_notif_action_generic">взаимодействовал(а) с вами</string>
+    <string name="community_notif_target_artlist">Подборка · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s и %2$s</string>
+    <string name="community_notif_actors_many">%1$s, %2$s и всего %3$d</string>
+    <string name="community_notif_actors_count">%1$s и всего %2$d</string>
+
+    <string name="community_notif_empty_all">Пока нет событий\nЗдесь появятся лайки, ответы и сохранения подборок</string>
+    <string name="community_notif_empty_reply">Пока нет комментариев и ответов</string>
+    <string name="community_notif_empty_like">Пока нет лайков и реакций</string>
+    <string name="community_notif_empty_artlist">Пока нет сохранений подборок</string>
+    <string name="community_notif_empty_follow">Пока нет новых подписчиков</string>
+    <string name="community_notif_empty_action_plaza">Открыть площадь</string>
+    <string name="community_notif_empty_action_artlists">К подборкам</string>
+
+    <string name="community_follow_short">+ Подписка</string>
+    <string name="community_followed_short">Вы подписаны</string>
+    <string name="community_follow_curator">Подписаться</string>
+    <string name="community_follow_back">В ответ</string>
+    <string name="community_mutual_followed">Взаимно</string>
+    <string name="community_follows_you_badge">Подписан(а) в сообществе</string>
+    <string name="community_follow_failed">Не удалось выполнить действие</string>
+
+    <string name="plaza_filter_following">Подписки</string>
+    <string name="plaza_following_empty_title">Нет подписок в сообществе</string>
+    <string name="plaza_following_empty_desc">Подпишитесь на участников на площади или в подборках, чтобы видеть их записи здесь</string>
+    <string name="plaza_following_empty_action">Все записи</string>
+    <string name="plaza_following_manage_entry">Мои подписки сообщества</string>
+    <string name="plaza_following_manage_action">Список</string>
+
+    <string name="community_follows_title">Подписки сообщества</string>
+    <string name="community_follows_entry">Подписки сообщества</string>
+    <string name="community_follows_tab_following">Подписки</string>
+    <string name="community_follows_tab_followers">Подписчики</string>
+    <string name="community_follows_empty_following">Вы ещё ни на кого не подписаны в сообществе\nПодпишитесь на участников на площади или в подборках, и они появятся здесь</string>
+    <string name="community_follows_empty_followers">Пока нет подписчиков в сообществе\nПубликуйте записи на площади или подборки, чтобы на вас подписывались</string>
+
+    <string name="user_community_following_label">Подписки сообщества</string>
+    <string name="user_community_followers_label">Подписчики сообщества</string>
+    <string name="user_tab_artlist_self_title">Публичные подборки</string>
+    <string name="user_tab_artlist_self_desc">Собирайте иллюстрации по темам и делитесь ими</string>
+    <string name="user_tab_plaza_self_title">Мои записи на площади</string>
+    <string name="user_tab_plaza_self_desc">Делитесь рекомендациями и обсуждениями работ</string>
+    <string name="user_tab_community_follow_title">Подписаться на записи</string>
+    <string name="user_tab_community_follow_desc">Новые записи появятся во вкладке «Подписки» на площади</string>
+    <string name="user_tab_community_followed_title">Вы подписаны на записи</string>
+    <string name="user_tab_community_followed_desc">Новые записи отображаются во вкладке «Подписки»</string>
+    <string name="user_tab_artlists_empty_other">Публичных подборок пока нет</string>
+    <string name="user_tab_plaza_empty_other">Записей на площади пока нет</string>
+</resources>

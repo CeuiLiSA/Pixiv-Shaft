@@ -31,15 +31,18 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/user_head"
             android:layout_width="52dp"
             android:layout_height="52dp"
             android:layout_centerVertical="true"
             android:layout_marginStart="@dimen/four_dp"
             android:layout_toEndOf="@id/rank_index"
-            app:civ_border_color="#DDDDDD"
-            app:civ_border_width="1dp" />
+            app:strokeColor="#DDDDDD"
+            app:strokeWidth="1dp"
+            android:scaleType="centerCrop"
+            android:padding="0.5dp"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
         <ceui.pixiv.witstudio.widget.WitRoundButton
             android:id="@+id/post_like_user"

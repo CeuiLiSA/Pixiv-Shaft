@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">Etkileşim</string>
+    <string name="community_notif_unread_cd">Topluluk etkileşimi, %1$d okunmamış</string>
+    <string name="community_notif_mark_all_read">Tümünü oku</string>
+    <string name="community_notif_marked_all_read">Tümü okundu olarak işaretlendi</string>
+    <string name="community_notif_mark_read_failed">Okundu olarak işaretlenemedi</string>
+    <string name="community_notif_partial_warning">Meydan geçici olarak kullanılamıyor; yalnızca liste etkileşimleri gösteriliyor</string>
+
+    <string name="community_notif_filter_all">Tümü</string>
+    <string name="community_notif_filter_reply">Yanıtlar</string>
+    <string name="community_notif_filter_like">Beğeni ve tepki</string>
+    <string name="community_notif_filter_artlist">Liste kayıtları</string>
+    <string name="community_notif_filter_follow">Takipçiler</string>
+
+    <string name="community_notif_action_reply_post">gönderine yorum yaptı</string>
+    <string name="community_notif_action_reply_comment">yorumuna yanıt verdi</string>
+    <string name="community_notif_action_like_post">gönderini beğendi</string>
+    <string name="community_notif_action_react_post">gönderine tepki verdi</string>
+    <string name="community_notif_action_save_artlist">çizim listeni kaydetti</string>
+    <string name="community_notif_action_follow">topluluk paylaşımlarını takip etti</string>
+    <string name="community_notif_action_generic">seninle etkileşime geçti</string>
+    <string name="community_notif_target_artlist">Liste · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s ve %2$s</string>
+    <string name="community_notif_actors_many">%1$s, %2$s ve toplam %3$d kişi</string>
+    <string name="community_notif_actors_count">%1$s ve toplam %2$d kişi</string>
+
+    <string name="community_notif_empty_all">Henüz topluluk etkileşimi yok\nBeğeniler, yanıtlar ve liste kayıtları burada görünür</string>
+    <string name="community_notif_empty_reply">Henüz yorum veya yanıt yok</string>
+    <string name="community_notif_empty_like">Henüz beğeni veya tepki yok</string>
+    <string name="community_notif_empty_artlist">Henüz liste kaydı yok</string>
+    <string name="community_notif_empty_follow">Henüz yeni takipçi yok</string>
+    <string name="community_notif_empty_action_plaza">Meydana git</string>
+    <string name="community_notif_empty_action_artlists">Listelere göz at</string>
+
+    <string name="community_follow_short">+ Takip</string>
+    <string name="community_followed_short">Takipte</string>
+    <string name="community_follow_curator">Takip et</string>
+    <string name="community_follow_back">Geri takip</string>
+    <string name="community_mutual_followed">Karşılıklı</string>
+    <string name="community_follows_you_badge">Toplulukta seni takip ediyor</string>
+    <string name="community_follow_failed">İşlem başarısız oldu</string>
+
+    <string name="plaza_filter_following">Takip</string>
+    <string name="plaza_following_empty_title">Henüz takip edilen kimse yok</string>
+    <string name="plaza_following_empty_desc">Meydandan veya listelerden kişileri takip ederek son gönderilerini burada gör</string>
+    <string name="plaza_following_empty_action">Tüm gönderiler</string>
+    <string name="plaza_following_manage_entry">Takip edilen topluluk üyeleri</string>
+    <string name="plaza_following_manage_action">Listeyi gör</string>
+
+    <string name="community_follows_title">Topluluk Takibi</string>
+    <string name="community_follows_entry">Topluluk Takibi</string>
+    <string name="community_follows_tab_following">Takip edilenler</string>
+    <string name="community_follows_tab_followers">Takipçiler</string>
+    <string name="community_follows_empty_following">Toplulukta henüz kimseyi takip etmiyorsun\nMeydandan veya listelerden takip ettiğin üyeler burada listelenir</string>
+    <string name="community_follows_empty_followers">Henüz topluluk takipçin yok\nMeydanda gönderi veya herkese açık liste paylaştığında takipçilerin burada görünür</string>
+
+    <string name="user_community_following_label">Topluluk takibi</string>
+    <string name="user_community_followers_label">Topluluk takipçisi</string>
+    <string name="user_tab_artlist_self_title">Herkese açık listeler</string>
+    <string name="user_tab_artlist_self_desc">Aynı temadaki çizimleri derleyip paylaş</string>
+    <string name="user_tab_plaza_self_title">Meydan gönderilerim</string>
+    <string name="user_tab_plaza_self_desc">Eser önerileri ve sohbet paylaşımları yap</string>
+    <string name="user_tab_community_follow_title">Topluluk paylaşımlarını takip et</string>
+    <string name="user_tab_community_follow_desc">Yeni gönderiler Meydan Takip sekmesinde görünür</string>
+    <string name="user_tab_community_followed_title">Topluluk paylaşımları takipte</string>
+    <string name="user_tab_community_followed_desc">Yeni gönderiler Meydan Takip akışına düşer</string>
+    <string name="user_tab_artlists_empty_other">Henüz herkese açık liste yok</string>
+    <string name="user_tab_plaza_empty_other">Henüz Meydan gönderisi yok</string>
+</resources>

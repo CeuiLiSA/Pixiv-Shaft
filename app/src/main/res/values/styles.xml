@@ -16,6 +16,16 @@
         <item name="colorPrimaryDark">#4749a0</item>
         <item name="colorControlActivated">?attr/colorPrimary</item>
         <item name="colorSwitchThumbNormal">#F1F1F1</item>
+        <!-- 顶栏语义色默认值：沿用十档彩色主题（主题色底 + 白字/白图标）。初雪白与浅色自定义色在子主题里覆写。 -->
+        <item name="shaftToolbarBackground">?attr/colorPrimary</item>
+        <item name="shaftOnToolbar">@android:color/white</item>
+        <item name="shaftOnToolbarMuted">@color/light_new_primary_color</item>
+        <item name="shaftAppBarOverlay">@style/AppTheme.AppBarOverlay</item>
+        <item name="shaftToolbarSegmentTrack">#33FFFFFF</item>
+        <item name="shaftToolbarSegmentPillStroke">@android:color/transparent</item>
+        <item name="shaftToolbarSegmentUnselectedText">@android:color/white</item>
+        <item name="shaftToolbarSearchBg">@color/white</item>
+        <item name="shaftToolbarSearchStroke">@android:color/transparent</item>
         <!-- 布局里的 RecyclerView 统一带「滑到边缘轻震」（#1193），见 ShaftViewInflater -->
         <item name="viewInflaterClass">ceui.pixiv.widgets.ShaftViewInflater</item>
 
@@ -116,16 +126,6 @@
 
     <style name="Widget.Shaft.ImageButton" parent="Widget.AppCompat.ImageButton">
         <item name="android:background">@android:color/transparent</item>
-    </style>
-
-    <style name="ComicSheetSection">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">12dp</item>
-        <item name="android:layout_marginBottom">4dp</item>
-        <item name="android:textColor">@color/rank_text_color</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="PixivBottomSheetStyle" parent="Widget.Design.BottomSheet.Modal">
@@ -237,22 +237,54 @@
     </style>
 
     <!--
-      自定义主题色档（issue #1014）。和上面十个预设的唯一区别：colorPrimary 不写字面量，
-      指向两个可被运行时覆盖的 color 资源。覆盖动作在 setTheme 之前由
+      内置白色主题「初雪白」（issue #1413）：日间纯瓷白顶栏 + 深墨前景 + 瓷墨灰交互强调色，
+      夜间黑曜石顶栏 + 雪白前景 + 铂银灰交互强调色；顶栏与交互色解耦，确保全仓日夜双模高对比度可读。
+    -->
+    <style name="AppTheme.Index10" parent="AppTheme">
+        <item name="colorPrimary">@color/white_theme_accent</item>
+        <item name="colorPrimaryDark">@color/white_theme_accent_dark</item>
+        <item name="shaftToolbarBackground">@color/white_theme_toolbar_bg</item>
+        <item name="shaftOnToolbar">@color/white_theme_on_toolbar</item>
+        <item name="shaftOnToolbarMuted">@color/white_theme_on_toolbar_muted</item>
+        <item name="shaftAppBarOverlay">@style/AppTheme.AppBarOverlay.White</item>
+        <item name="shaftToolbarSegmentTrack">@color/white_theme_toolbar_segment_track</item>
+        <item name="shaftToolbarSegmentPillStroke">@color/white_theme_toolbar_segment_pill_stroke</item>
+        <item name="shaftToolbarSegmentUnselectedText">@color/white_theme_on_toolbar_muted</item>
+        <item name="shaftToolbarSearchBg">@color/white_theme_toolbar_search_bg</item>
+        <item name="shaftToolbarSearchStroke">@color/white_theme_toolbar_search_stroke</item>
+    </style>
+
+    <!--
+      自定义主题色档（issue #1014）。和上面预设的唯一区别：colorPrimary 不写字面量，
+      指向可被运行时覆盖的 color 资源。覆盖动作在 setTheme 之前由
       [ceui.pixiv.ui.settings.CustomThemeColor.applyResourceOverride] 做（API 30+）。
     -->
     <style name="AppTheme.Custom" parent="AppTheme">
         <item name="colorPrimary">@color/custom_theme_primary</item>
         <item name="colorPrimaryDark">@color/custom_theme_primary_dark</item>
-    </style>
-
-    <style name="AppTheme.NoActionBar">
-        <item name="windowActionBar">false</item>
-        <item name="windowNoTitle">true</item>
+        <item name="shaftOnToolbar">@color/custom_theme_on_toolbar</item>
+        <item name="shaftOnToolbarMuted">@color/custom_theme_on_toolbar_muted</item>
+        <item name="shaftAppBarOverlay">@style/AppTheme.AppBarOverlay.Custom</item>
+        <item name="shaftToolbarSegmentTrack">@color/custom_theme_toolbar_segment_track</item>
+        <item name="shaftToolbarSegmentPillStroke">@color/custom_theme_toolbar_segment_pill_stroke</item>
+        <item name="shaftToolbarSegmentUnselectedText">@color/custom_theme_on_toolbar_muted</item>
+        <item name="shaftToolbarSearchStroke">@color/custom_theme_toolbar_search_stroke</item>
     </style>
 
     <style name="AppTheme.AppBarOverlay" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
         <item name="actionOverflowButtonStyle">@style/AppTheme.OverflowButtonStyle</item>
+    </style>
+
+    <style name="AppTheme.AppBarOverlay.White" parent="ThemeOverlay.AppCompat.ActionBar">
+        <item name="colorControlNormal">@color/white_theme_on_toolbar</item>
+        <item name="android:textColorPrimary">@color/white_theme_on_toolbar</item>
+        <item name="actionOverflowButtonStyle">@style/AppTheme.OverflowButtonStyle.Themed</item>
+    </style>
+
+    <style name="AppTheme.AppBarOverlay.Custom" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
+        <item name="colorControlNormal">@color/custom_theme_on_toolbar</item>
+        <item name="android:textColorPrimary">@color/custom_theme_on_toolbar</item>
+        <item name="actionOverflowButtonStyle">@style/AppTheme.OverflowButtonStyle.Themed</item>
     </style>
 
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.AppCompat.DayNight">
@@ -263,79 +295,13 @@
         <item name="android:src">@drawable/ic_more</item>
     </style>
 
-    <style name="shadowText">
-        <item name="android:shadowColor">#FF666666</item>
-        <item name="android:shadowDx">3.5</item>
-        <item name="android:shadowDy">3.5</item>
-        <item name="android:shadowRadius">3.5</item>
-    </style>
-
-    <style name="FullscreenTheme" parent="AppTheme">
-        <item name="android:actionBarStyle">@style/FullscreenActionBarStyle</item>
-        <item name="android:windowActionBarOverlay">true</item>
-        <item name="android:windowBackground">@null</item>
-        <item name="metaButtonBarStyle">?android:attr/buttonBarStyle</item>
-        <item name="metaButtonBarButtonStyle">?android:attr/buttonBarButtonStyle</item>
-    </style>
-
-    <style name="FullscreenActionBarStyle" parent="Widget.AppCompat.ActionBar">
-        <item name="android:background">@color/black_overlay</item>
-    </style>
-
-
-    <style name="My_CheckBox" parent="@android:style/Widget.Material.CompoundButton.CheckBox">
-        <item name="android:colorControlActivated">?attr/colorPrimary</item>
-        <item name="android:colorControlNormal">?attr/colorPrimaryDark</item>
+    <style name="AppTheme.OverflowButtonStyle.Themed" parent="Widget.AppCompat.ActionButton.Overflow">
+        <item name="android:src">@drawable/ic_toolbar_more_24</item>
     </style>
 
     <style name="dialog_animation_scale" parent="@android:style/Animation.Dialog">
         <item name="android:windowEnterAnimation">@anim/zoom_enter</item>
         <item name="android:windowExitAnimation">@anim/zoom_exit</item>
-    </style>
-
-
-
-    <style name="dialog_animation" parent="@android:style/Animation.Dialog">
-        <item name="android:windowEnterAnimation">@anim/dialog_enter_anim</item>
-        <item name="android:windowExitAnimation">@anim/dialog_exit_anim</item>
-    </style>
-
-
-    <style name="setting_text_left_and_center" parent="setting_text_left">
-        <item name="android:layout_centerVertical">true</item>
-    </style>
-
-    <style name="setting_text_left">
-        <item name="android:textColor">@color/black_to_grey</item>
-        <item name="android:layout_marginStart">@dimen/sixteen_dp</item>
-        <item name="android:layout_marginTop">@dimen/twelve_dp</item>
-        <item name="android:layout_marginBottom">@dimen/twelve_dp</item>
-        <item name="android:layout_marginEnd">@dimen/eighty_dp</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-    </style>
-
-    <style name="setting_text_head">
-        <item name="android:textColor">?attr/colorPrimary</item>
-        <item name="android:layout_marginStart">@dimen/sixteen_dp</item>
-        <item name="android:layout_marginTop">30dp</item>
-        <item name="android:layout_marginBottom">@dimen/eight_dp</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-    </style>
-
-    <style name="setting_right_arrow">
-        <item name="android:layout_marginEnd">@dimen/sixteen_dp</item>
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_centerVertical">true</item>
-        <item name="android:layout_alignParentEnd">true</item>
-        <item name="android:drawableEnd">@drawable/ic_arrow_right</item>
-        <item name="android:drawablePadding">@dimen/six_dp</item>
-        <item name="android:textColor">?attr/colorPrimary</item>
-        <item name="android:textSize">13sp</item>
     </style>
 
     <style name="setting_right_switch">
@@ -348,32 +314,12 @@
         <item name="android:colorForeground">#434343</item>
     </style>
 
-    <style name="full_divider">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">0.5dp</item>
-        <item name="android:background">@color/settings_divider</item>
-    </style>
-
     <style name="half_divider">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_marginStart">@dimen/sixteen_dp</item>
         <item name="android:layout_height">0.5dp</item>
         <item name="android:background">@color/settings_divider</item>
     </style>
-
-    <style name="ripple_rela">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">70dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:background">?android:attr/selectableItemBackground</item>
-    </style>
-
-    <style name="BarTheme">
-        <item name="android:textSize">16sp</item>
-        <item name="android:textColor">@color/white</item>
-    </style>
-
 
     <style name="AboutUserLeft">
         <item name="android:layout_width">80dp</item>
@@ -598,14 +544,6 @@
         <item name="windowNoTitle">true</item>
     </style>
 
-
-
-    <declare-styleable name="SlidingCursorView">
-        <attr name="scv_cursor_height" format="dimension" />
-        <attr name="scv_cursor_width" format="dimension" />
-        <attr name="scv_cursor_color" format="color" />
-    </declare-styleable>
-
     <style name="TransparentDialogTheme" parent="Theme.AppCompat.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
@@ -623,6 +561,43 @@
          AppCompat 系、没有这个 Material 属性，于是每次 inflate 都会在 ResourcesCompat 里抛
          UnsupportedOperationException 并打一条 "Failed to inflate ColorStateList" WARN。
          显式透明色不改观感（strokeWidth 恒为 0，drawStroke 本来就不画），只是不再解析那个属性。 -->
+
+    <!-- 通用圆形头像 / 圆形图 —— 替代停更的 CircleImageView。 -->
+    <style name="ShapeAppearance.Circle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- 通用圆角图 —— 替代 RoundImageView。 -->
+    <style name="ShapeAppearance.Rounded.2dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">2dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.8dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.10dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.12dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.14dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Rounded.18dp" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">18dp</item>
+    </style>
 
     <!-- "下载管理" 三 tab 缩略图圆角 —— ShapeableImageView 的 shapeAppearanceOverlay：
          空 parent 让所有四角都用同一个 cornerSize；不影响外层 CardView 的圆角。 -->
@@ -793,22 +768,6 @@
         <item name="cornerSize">50%</item>
     </style>
 
-    <style name="ShapeAppearance.Chat.Bubble.Sent" parent="ShapeAppearance.Material3.SmallComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSizeTopLeft">20dp</item>
-        <item name="cornerSizeTopRight">20dp</item>
-        <item name="cornerSizeBottomLeft">20dp</item>
-        <item name="cornerSizeBottomRight">4dp</item>
-    </style>
-
-    <style name="ShapeAppearance.Chat.Bubble.Received" parent="ShapeAppearance.Material3.SmallComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSizeTopLeft">20dp</item>
-        <item name="cornerSizeTopRight">20dp</item>
-        <item name="cornerSizeBottomLeft">4dp</item>
-        <item name="cornerSizeBottomRight">20dp</item>
-    </style>
-
     <!--
       站长推荐 score pill。封面左上叠层,金渐变背景 + 琥珀金字 + 黑 shadow。
       默认 visibility=gone,只有 trending repo 把 score 注入到 bean 时才显示。
@@ -889,6 +848,7 @@
 
     <!-- 右侧箭头（导航行），可带状态文字 -->
     <style name="M3SetArrow" parent="M3SetValue">
+        <item name="android:gravity">center_vertical</item>
         <item name="android:drawableEnd">@drawable/ic_arrow_right</item>
         <item name="android:drawablePadding">@dimen/six_dp</item>
     </style>

@@ -47,8 +47,10 @@ import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.CameraPreview
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
+@AndroidEntryPoint
 class DeviceTransferFragment : Fragment(R.layout.fragment_device_transfer) {
     private val binding by viewBinding(FragmentDeviceTransferBinding::bind)
     private val model by viewModels<DeviceTransferViewModel>()

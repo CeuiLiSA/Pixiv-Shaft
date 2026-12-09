@@ -1,11 +1,15 @@
 package ceui.pixiv.download
 
 import android.content.Context
-import androidx.annotation.WorkerThread
 import android.net.Uri
+import androidx.annotation.WorkerThread
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadEntity
+import ceui.lisa.database.DownloadIdExtractor
 import ceui.lisa.download.FileCreator
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.config.DownloadItems
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -31,10 +35,8 @@ import timber.log.Timber
  * 交出 mp4 会让超分 / 抠图 / 设壁纸拿视频当图片解码。一级详情页的批量扫描原本就对动图早退，
  * 规则收拢到这里时这条守卫必须跟着一起收进来。
  *
- * ⚠️ 与 `Common.isIllustDownloaded` / `FileCreator.isExist` / `Downloads.existsAt` 是**两套不同
- * 语义**，不要合并：那套按**当前命名模板**算出的路径探文件系统、不查下载记录，服务的是
- * 「下载按钮状态 / 已下载探针」，输出 boolean 而非可渲染来源，也正是 issue #953 那个坑的来源。
- * 本对象走**记录两段式**。
+ * 详情页可在记录落空时用 [currentDestination] 查当前下载位置。批量扫描仍只查记录，
+ * 以免折叠的多 P 作品也逐页访问系统下载目录。
  */
 object DownloadedPageIndex {
 
@@ -105,12 +107,14 @@ object DownloadedPageIndex {
                 // 单次 IN 查询取代 N 次 Room 调用。Pixiv 多 P 上限远低于 SQLite 变量上限。
                 for (row in dao.getDownloadsByFileNames(fileNames)) {
                     val page = pageByFileName[row.fileName] ?: continue
-                    if (page in skip || found.containsKey(page)) continue
+                    if (page in skip || found.containsKey(page) || !matchesPage(row, illust.id, page)) continue
                     val path = row.filePath
                     if (path.isNullOrEmpty()) continue
                     RecordedPageProbe.usableUri(appContext, path)?.let { found[page] = it }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             Timber.tag(TAG).w(error, "批量下载页索引失败 illust=%d", illust.id)
         }
@@ -123,20 +127,52 @@ object DownloadedPageIndex {
      * 返回 null 表示这页没下过 / 记录损坏 / 文件已被删，调用方回退网络。主线程安全（内部切 IO）。
      */
     suspend fun page(context: Context, illust: Illust, page: Int): Uri? =
-        if (illust.isGif()) null else withContext(Dispatchers.IO) {
-            val appContext = context.applicationContext
-            try {
-                RecordedPageProbe.findUsableUri(appContext, illust.id, page)
-                    ?: AppDatabase.getAppDatabase(appContext)
-                        .downloadDao()
-                        .getDownloadByFileName(FileCreator.customFileName(illust, page))
-                        ?.filePath
-                        ?.let { RecordedPageProbe.usableUri(appContext, it) }
-            } catch (error: Exception) {
-                Timber.tag(TAG).w(error, "单页下载记录查询失败 illust=%d page=%d", illust.id, page)
-                null
-            }
+        withContext(Dispatchers.IO) { recordedPage(context.applicationContext, illust, page) }
+
+    /** 单页详情和大图入口：优先查下载记录，落空时才探当前下载位置。 */
+    suspend fun pageForDisplay(context: Context, illust: Illust, page: Int): Uri? = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        recordedPage(appContext, illust, page) ?: currentDestination(appContext, illust, page)
+    }
+
+    /** 手机详情扫过记录后，只为正在绑定的缺失页探当前下载位置。 */
+    @JvmStatic
+    @WorkerThread
+    fun currentDestination(context: Context, illust: Illust, page: Int): Uri? {
+        if (illust.isGif()) return null
+        return try {
+            DownloadsRegistry.downloads.findUnrecordedIllustPage(DownloadItems.illustPage(illust, page))
+                ?.let { RecordedPageProbe.usableUri(context, it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.tag(TAG).w(error, "当前下载位置查询失败 illust=%d page=%d", illust.id, page)
+            null
         }
+    }
+
+    private fun recordedPage(context: Context, illust: Illust, page: Int): Uri? {
+        if (illust.isGif()) return null
+        return try {
+            RecordedPageProbe.findUsableUri(context, illust.id, page)
+                ?: AppDatabase.getAppDatabase(context)
+                    .downloadDao()
+                    .getDownloadByFileName(FileCreator.customFileName(illust, page))
+                    ?.takeIf { matchesPage(it, illust.id, page) }
+                    ?.filePath
+                    ?.let { RecordedPageProbe.usableUri(context, it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.tag(TAG).w(error, "单页下载记录查询失败 illust=%d page=%d", illust.id, page)
+            null
+        }
+    }
+
+    private fun matchesPage(row: DownloadEntity, illustId: Long, page: Int): Boolean {
+        val owner = if (row.illustId == 0L) DownloadIdExtractor.extractIllustId(row.illustGson) else row.illustId
+        return owner == illustId && (row.page < 0 || row.page == page)
+    }
 
     private const val TAG = "DownloadedPageIndex"
 }

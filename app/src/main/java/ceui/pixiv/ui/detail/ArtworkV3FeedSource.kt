@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.detail
 
 import android.text.TextUtils
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.Mapper
@@ -12,9 +13,13 @@ import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.artlist.ArtlistRepository
+import ceui.pixiv.ui.artlist.WorkCommunityResponse
 import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
 import ceui.pixiv.utils.isFullDetail
+import ceui.pixiv.utils.isRestrictedCaptionMissing
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -59,7 +64,8 @@ class ArtworkV3FeedSource(
             "进页只出「大图 + header」,不拉 related/comments/authorWorks illustId=%d", illustId,
         )
         val pages = if (includePages) buildArtworkPageItems(illust) else emptyList()
-        return FeedPage(pages + buildArtworkHeaderItems(illust), null)
+        val captionSource = ObjectPool.current<Illust>(illust.id) ?: illust
+        return FeedPage(pages + buildArtworkHeaderItems(illust, captionSource), null)
     }
 
     /**
@@ -135,19 +141,14 @@ class ArtworkV3FeedSource(
         }
 
         /** header 区块条目,顺序对齐 legacy ArtworkV3ViewModel.doBuildHeaderItems。 */
-        fun buildArtworkHeaderItems(illust: Illust): List<FeedItem> {
+        private fun buildArtworkHeaderItems(illust: Illust, captionSource: Illust): List<FeedItem> {
             val list = mutableListOf<FeedItem>()
-            list.add(ArtworkHeroItem(illust))
+            list.add(ArtworkHeroItem(illust, showTranslate = captionSource.caption.isNullOrEmpty()))
             if (illust.series != null && !TextUtils.isEmpty(illust.series.title)) {
                 list.add(ArtworkSeriesItem(illust))
             }
             list.add(ArtworkArtistItem(illust))
-            // 产出条件仍然只看 caption:没有简介的作品(pixiv 上是多数)一旦也产出这块,
-            // 详情页就会多出「简介表头 + 翻译按钮 + 一个空正文」约 120dp 的空区块。
-            // 标题跟着一起带下去,只是为了让简介块的翻译按钮能连标题一起翻。
-            if (!TextUtils.isEmpty(illust.caption)) {
-                list.add(ArtworkDescItem(illust.caption.orEmpty(), illust.title.orEmpty()))
-            }
+            captionSource.toArtworkDescItem()?.let(list::add)
             list.add(ArtworkTagsItem(illust))
             list.add(ArtworkStatsItem(illust))
             list.add(ArtworkDetailPanelItem(illust))
@@ -156,11 +157,28 @@ class ArtworkV3FeedSource(
                 list.add(ArtworkCommentsItem(illust.id, illust.title ?: "", illust.user?.id ?: 0L))
             }
             list.add(ArtworkAuthorWorksItem(illust.user?.name ?: "", illust.user?.id ?: 0L))
+            if (!BuildConfig.IS_LITE) {
+                list.add(ArtworkArtlistsItem(illust.id))
+                if (SessionManager.loggedInUid > 0L) {
+                    val objectType = if (illust.type == "manga") "manga" else "illust"
+                    list.add(ArtworkPlazaItem(illust.id, objectType))
+                }
+            }
             // 相关作品头初始 state=null(加载中);等区块滚到可见才拉,见 ArtworkSection.RELATED
             list.add(ArtworkRelatedHeaderItem(illust.id, illust.title ?: ""))
             return list
         }
     }
+}
+
+internal fun Illust.toArtworkDescItem(fetching: Boolean = false): ArtworkDescItem? {
+    val mode = when {
+        !caption.isNullOrEmpty() -> ArtworkDescMode.NORMAL
+        !BuildConfig.IS_LITE && isWebCaptionEmpty -> ArtworkDescMode.EMPTY_CONFIRMED
+        isRestrictedCaptionMissing() -> ArtworkDescMode.RESTRICTED_EMPTY
+        else -> return null
+    }
+    return ArtworkDescItem(caption.orEmpty(), title.orEmpty(), mode, fetching && mode == ArtworkDescMode.RESTRICTED_EMPTY)
 }
 
 /** 详情页懒加载诊断日志统一 tag:`adb logcat -s ArtworkV3Lazy` 即可验证「按需加载」。 */
@@ -213,4 +231,21 @@ internal suspend fun fetchAuthorWorks(
     val resp = Client.appApi.getUserSubmitIllust(userId, "illust")
     if (resp.illusts != null) Mapper<ListIllust>().apply(resp)
     resp.list?.filter { it.id != excludeIllustId }?.take(10) ?: emptyList()
+}
+
+/** 单次聚合拉取收录了当前作品的热门画单与广场讨论。main-safe。 */
+internal suspend fun fetchArtworkCommunity(
+    illustId: Long,
+    objectType: String,
+): WorkCommunityResponse = withContext(Dispatchers.IO) {
+    Timber.tag(ARTWORK_LAZY_TAG).d(
+        "API 发出: 作品社区聚合(画单+广场) illustId=%d type=%s", illustId, objectType,
+    )
+    ArtlistRepository.workCommunity(
+        SessionManager.loggedInUid,
+        illustId,
+        objectType = objectType,
+        artlistLimit = 6,
+        plazaLimit = 3,
+    )
 }

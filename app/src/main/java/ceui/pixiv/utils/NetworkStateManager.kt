@@ -8,6 +8,7 @@ import android.net.NetworkRequest
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import android.os.Build
+import ceui.lisa.http.CronetInterceptor
 import ceui.pixiv.utils.NetworkStateManager.NetworkType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -35,6 +36,8 @@ class NetworkStateManager @Inject constructor(@ApplicationContext context: Conte
 
     private val _networkState = MutableLiveData(NetworkType.NONE)
     override val networkState: LiveData<NetworkType> get() = _networkState
+    @Volatile
+    private var lastNetworkType: NetworkType = NetworkType.NONE
 
     private val connectivityManager: ConnectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -89,6 +92,12 @@ class NetworkStateManager @Inject constructor(@ApplicationContext context: Conte
             networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> NetworkType.CELLULAR
             else -> NetworkType.NONE
         }
+        val previous = lastNetworkType
+        lastNetworkType = networkType
         _networkState.postValue(networkType)
+        // 切网（Wi-Fi ↔ 蜂窝 / 断网重连）后清空直连边缘节点冷却期，便于新网络下立即容灾切换。
+        if (networkType.isOnline && previous != networkType) {
+            CronetInterceptor.onNetworkChanged()
+        }
     }
 }

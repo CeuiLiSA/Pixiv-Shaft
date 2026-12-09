@@ -3,11 +3,14 @@ package ceui.pixiv.ui.search
 import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.ViewModelProvider
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.viewmodel.SearchModel
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.UserPreviewResponse
+import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.pixiv.PixivFeedSource
@@ -15,7 +18,12 @@ import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.toUserFeedItems
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.TopicAuthorsStripItem
+import ceui.pixiv.ui.prime.topicAuthorsStripRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -40,6 +48,9 @@ class SearchUserFeedFragment : UserFeedFragment() {
         get() = SearchRiskPolicy.withheldQuery(searchModel.keyword.value)?.let { query ->
             getString(R.string.search_results_withheld_notice, query)
         } ?: super.emptyStateText
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + topicAuthorsStripRenderer(userGlide)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -79,6 +90,7 @@ class SearchUserFeedSource(private val searchModel: SearchModel) : FeedSource<St
             generationSource = null
             return FeedPage(emptyList(), null)
         }
+        val singleTag = CorpusTopicSupport.extractSingleSearchTag(keywordSnapshot)
         val source = pixivFeedSource<UserPreviewResponse>(
             initialFetch = {
                 if (keywordSnapshot.isEmpty()) {
@@ -89,6 +101,21 @@ class SearchUserFeedSource(private val searchModel: SearchModel) : FeedSource<St
             },
         ) { resp, _ -> resp.user_previews.toUserFeedItems() }
         generationSource = source
-        return source.load(null)
+        val (page, stripAuthors) = coroutineScope {
+            val authorsDeferred = if (singleTag != null) {
+                async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag) }
+            } else {
+                null
+            }
+            source.load(null) to authorsDeferred?.await().orEmpty()
+        }
+        if (singleTag == null || stripAuthors.isEmpty()) return page
+        val strip = TopicAuthorsStripItem(
+            tag = singleTag,
+            authors = stripAuthors,
+            showTagInHeader = true,
+            wrapInCard = true,
+        )
+        return page.copy(items = listOf(strip) + page.items)
     }
 }

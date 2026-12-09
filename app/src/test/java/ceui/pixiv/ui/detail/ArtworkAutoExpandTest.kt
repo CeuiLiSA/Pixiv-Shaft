@@ -3,7 +3,6 @@ package ceui.pixiv.ui.detail
 import android.os.Looper
 import android.view.View
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -20,8 +19,8 @@ import ceui.pixiv.feeds.FeedAdapter
 import ceui.pixiv.snapshot.SnapshotManifest
 import ceui.pixiv.snapshot.SnapshotRuntimeCache
 import ceui.pixiv.snapshot.SnapshotViewerData
+import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.utils.NetworkStateManager
-import com.blankj.utilcode.util.Utils
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.google.gson.Gson
@@ -52,7 +51,7 @@ class ArtworkAutoExpandTest {
         override fun onCreate() = Unit
     }
 
-    private lateinit var host: ActivityController<FragmentActivity>
+    private lateinit var host: ActivityController<HiltTestHostActivity>
     private lateinit var fragment: ArtworkV3Fragment
     private var database: AppDatabase? = null
     private var network: NetworkStateManager? = null
@@ -61,9 +60,8 @@ class ArtworkAutoExpandTest {
 
     @Before
     fun setUp() {
-        host = Robolectric.buildActivity(FragmentActivity::class.java)
+        host = Robolectric.buildActivity(HiltTestHostActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
-        Utils.init(host.get().application)
         Shaft.sSettings = Settings()
         host.setup()
     }

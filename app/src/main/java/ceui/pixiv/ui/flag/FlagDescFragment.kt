@@ -13,7 +13,7 @@ import ceui.pixiv.ui.common.launchSuspend
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.hideKeyboard
 import ceui.pixiv.utils.setOnClick
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import kotlinx.coroutines.delay
 
 /**
@@ -36,7 +36,7 @@ class FlagDescFragment : Fragment(R.layout.fragment_flag_desc) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        binding.toolbar.updatePadding(top = BarUtils.getStatusBarHeight())
+        binding.toolbar.updatePadding(top = SystemBars.statusBarHeight())
         binding.toolbar.setNavigationOnClickListener { requireActivity().finish() }
         binding.toolbarTitle.text = getString(R.string.flag_desc)
 

@@ -10,6 +10,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.ViewModelProvider;
@@ -21,6 +22,7 @@ import java.util.List;
 import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.MainActivity;
+import ceui.lisa.activities.Shaft;
 import ceui.lisa.utils.SystemBarMetrics;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.activities.VActivity;
@@ -35,13 +37,24 @@ import ceui.lisa.utils.DensityUtil;
 import ceui.lisa.utils.Dev;
 import ceui.lisa.utils.Params;
 import ceui.pixiv.witstudio.theme.V3Palette;
+import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
 import ceui.lisa.view.HorizontalSpaceDecoration;
 import ceui.pixiv.ui.discovery.DiscoverViewModel;
+import ceui.pixiv.ui.prime.CorpusTopicNavigation;
+import ceui.pixiv.ui.prime.CorpusTopicSupport;
+import ceui.pixiv.ui.prime.PrimeTagDetailFragment;
 import ceui.pixiv.ui.prime.PrimeTagIndexItem;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.recommend.DiscoverRankPolicy;
+import ceui.pixiv.ui.recommend.RankChipBadges;
+import ceui.pixiv.ui.usage.EntitlementSnapshot;
+import ceui.pixiv.ui.usage.PlanEntitlements;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
+import kotlin.Unit;
 
 /**
  * 「发现」tab —— V3 内容货架版。侧边栏「发现」分组的内容直接铺进这里:
@@ -55,7 +68,10 @@ import ceui.pixiv.ui.navigation.TemplateRoute;
  * 这份来自 pixshaft-api 的作品库 —— 搜索缓存每回填一页就往里沉淀 30 个作品,所以它**每天都在
  * 自己变厚**。同属自建后端,Lite 不展示。
  */
+@AndroidEntryPoint
 public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
+
+    @Inject PlanEntitlements planEntitlements;
 
     private ceui.pixiv.ui.pivision.PivisionRailFeedFragment pivisionFragment = null;
     private DiscoverViewModel discoverVM = null;
@@ -78,11 +94,22 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
 
     @Override
     protected void initView() {
+        int statusBarHeight = 0;
         if (Dev.hideMainActivityStatus) {
+            statusBarHeight = SystemBarMetrics.statusBarHeight(mContext);
             ViewGroup.LayoutParams headParams = baseBind.head.getLayoutParams();
-            headParams.height = SystemBarMetrics.statusBarHeight(mContext);
+            headParams.height = statusBarHeight;
             baseBind.head.setLayoutParams(headParams);
         }
+        syncGlassQuality();
+        applyTopOverlayHeight(statusBarHeight + DensityUtil.dp2px(56f));
+        baseBind.headerContainer.addOnLayoutChangeListener(
+                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                    int h = bottom - top;
+                    if (h > 0 && h != (oldBottom - oldTop)) {
+                        applyTopOverlayHeight(h);
+                    }
+                });
 
         baseBind.drawerButton.setOnClickListener(v -> {
             if (mActivity instanceof MainActivity) {
@@ -90,6 +117,8 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             }
         });
         baseBind.searchBar.setOnClickListener(v -> openFragment(TemplateRoute.SEARCH));
+        ViewCompat.setScreenReaderFocusable(baseBind.yearInReviewBanner, true);
+        baseBind.yearInReviewBanner.setOnClickListener(v -> openFragment(TemplateRoute.YEAR_IN_REVIEW));
         DrawerAvatarHelper.bindImageView(baseBind.drawerButton, getViewLifecycleOwner());
         // 宽窗口下侧边导航栏自带菜单入口，标题行不再放抽屉按钮（#1087）
         HomeShellHost.observe(
@@ -106,6 +135,12 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
 
         // ── 货架 RecyclerView 初始化(横向,固定高)。先挂骨架图占位,数据到达后 bindXxxRail 换真实
         //    adapter —— rail 高度全程不变,页面没有任何高度跳动。骨架卡宽与真实卡一致(标签 120 / 插画 180)。──
+        // 个人标签精选默认 GONE（无标签或 Lite 不占骨架位），只配横向布局与间距，不挂灰骨架避免数据到达后闪现骨架。
+        baseBind.topicUpdatesRail.addItemDecoration(new HorizontalSpaceDecoration(DensityUtil.dp2px(12.0f)));
+        baseBind.topicUpdatesRail.setLayoutManager(
+                new LinearLayoutManager(mContext, LinearLayoutManager.HORIZONTAL, false));
+        baseBind.topicUpdatesRail.setHasFixedSize(true);
+        baseBind.topicUpdatesRail.setNestedScrollingEnabled(false);
         setupRail(baseBind.tagRail, 6, 120);
         setupRail(baseBind.latestRail, 4, 180);
         setupRail(baseBind.siteRail, 4, 180);
@@ -116,6 +151,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         // pixiv 漫画(comic.pixiv.net)虽然不依赖自建后端,但同样是 app-api 之外的站外内容源,
         // 和 Web 首页 / FANBOX 一个口径:Lite 不出现。
         if (BuildConfig.IS_LITE) {
+            baseBind.topicUpdatesSection.setVisibility(View.GONE);
             baseBind.siteSection.setVisibility(View.GONE);
             baseBind.recentSection.setVisibility(View.GONE);
             baseBind.shaftRankSection.setVisibility(View.GONE);
@@ -176,6 +212,14 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         // 更多分类 / Shaft 榜单 chip 提升存在感:主题色 tint 胶囊 + accent 文字 + 前导图标,跟随主题色、日夜双模,
         // 从原来"淡灰几乎隐形"变成清晰可点(pillSecondary=20% 主题色底 + 30% 描边,不刺眼)。
         V3Palette palette = V3Palette.from(mContext);
+        baseBind.yearInReviewBanner.setBackground(palette.seriesStripBg(DensityUtil.dp2px(22f)));
+        baseBind.yearInReviewIconWrap.setBackground(palette.pillPrimary(DensityUtil.dp2px(15f)));
+        baseBind.yearInReviewIcon.setImageTintList(ColorStateList.valueOf(palette.getOnPrimary()));
+        baseBind.yearInReviewChevron.setImageTintList(ColorStateList.valueOf(palette.getTextAccent()));
+        baseBind.topicUpdatesMore.setTextColor(palette.getTextAccent());
+        TextViewCompat.setCompoundDrawableTintList(
+                baseBind.topicUpdatesMore,
+                ColorStateList.valueOf(palette.getTextAccent()));
         // 漫画 / 小说 大卡:主题色 tint 卡底(seriesStripBg,~35% 主题色)+ 实心图标底(seriesIconBg),
         // 比 chip 的 pillSecondary(20%)明显更抢眼,跟随主题色、日夜双模。
         styleBigModule(baseBind.bigManga, baseBind.bigMangaIconWrap, palette);
@@ -206,14 +250,38 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleCatChip(baseBind.catNiceFriend, palette, R.drawable.ic_baseline_how_to_reg_24);
         styleCatChip(baseBind.catCorpusLibrary, palette, R.drawable.ic_setcat_search);
 
+        // 发现页 Shaft 榜单 PRO / MAX 角标：首帧同步套用缓存档位，随后随权益变化实时刷新。
+        applyRankTierBadges(planEntitlements.currentSnapshot());
+        planEntitlements.observeSnapshot(
+                getViewLifecycleOwner(),
+                snapshot -> {
+                    applyRankTierBadges(snapshot);
+                    return Unit.INSTANCE;
+                });
+
         discoverVM = new ViewModelProvider(this).get(DiscoverViewModel.class);
-        discoverVM.getPrimeTags().observe(getViewLifecycleOwner(), this::bindTagRail);
-        discoverVM.getLatest().observe(getViewLifecycleOwner(),
-                list -> bindIllustRail(baseBind.latestSection, baseBind.latestRail, list));
-        discoverVM.getSiteRecommend().observe(getViewLifecycleOwner(),
-                list -> bindIllustRail(baseBind.siteSection, baseBind.siteRail, list));
-        discoverVM.getRecentHot().observe(getViewLifecycleOwner(),
-                list -> bindIllustRail(baseBind.recentSection, baseBind.recentRail, list));
+        discoverVM.observeShelves(
+                getViewLifecycleOwner(),
+                shelf -> {
+                    bindTopicUpdatesRail(shelf);
+                    return Unit.INSTANCE;
+                },
+                tags -> {
+                    bindTagRail(tags);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.latestSection, baseBind.latestRail, list);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.siteSection, baseBind.siteRail, list);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.recentSection, baseBind.recentRail, list);
+                    return Unit.INSTANCE;
+                });
     }
 
     private void setupRail(RecyclerView rv, int skeletonCount, int itemWidthDp) {
@@ -258,6 +326,44 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         }).start();
     }
 
+    /** 我的标签精选货架：来自置顶 / 常搜 / 偏好标签的本地快照精选；无标签或 Lite 时整段收起。 */
+    private void bindTopicUpdatesRail(DiscoverViewModel.TopicUpdatesShelf shelf) {
+        if (shelf == null || shelf.getIllusts().isEmpty()) {
+            baseBind.topicUpdatesSection.setVisibility(View.GONE);
+            return;
+        }
+        String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, shelf.getSource().getKind());
+        String summary = CorpusTopicSupport.formatTagSummary(mContext, shelf.getSource().getTags());
+        baseBind.topicUpdatesTitle.setText(title);
+        baseBind.topicUpdatesSubtitle.setText(summary);
+        baseBind.topicUpdatesSubtitle.setVisibility(summary.isEmpty() ? View.GONE : View.VISIBLE);
+        baseBind.topicUpdatesMore.setOnClickListener(v ->
+                CorpusTopicNavigation.INSTANCE.openUpdates(
+                        mContext,
+                        shelf.getSource().getTags(),
+                        title,
+                        summary));
+        boolean wasVisible = baseBind.topicUpdatesSection.getVisibility() == View.VISIBLE;
+        if (wasVisible) {
+            bindIllustRail(baseBind.topicUpdatesSection, baseBind.topicUpdatesRail, shelf.getIllusts());
+        } else {
+            List<Illust> data = shelf.getIllusts();
+            baseBind.topicUpdatesSection.setVisibility(View.VISIBLE);
+            RAdapter adapter = new RAdapter(data, mContext);
+            adapter.setOnItemClickListener((v, position, viewType) -> {
+                PageData pageData = new PageData(data);
+                Container.get().addPageToMap(pageData);
+                Intent intent = new Intent(mContext, VActivity.class);
+                intent.putExtra(Params.POSITION, position);
+                intent.putExtra(Params.PAGE_UUID, pageData.getUUID());
+                startActivity(intent);
+            });
+            baseBind.topicUpdatesRail.animate().cancel();
+            baseBind.topicUpdatesRail.setAdapter(adapter);
+            baseBind.topicUpdatesRail.setAlpha(1f);
+        }
+    }
+
     /** 热度标签货架:点卡开 PrimeTagDetail(和 PrimeTagsFragment 一致)。 */
     private void bindTagRail(List<PrimeTagIndexItem> data) {
         if (data == null || data.isEmpty()) {
@@ -278,6 +384,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PRIME_TAG_DETAIL.key);
             intent.putExtra("name", name);
             intent.putExtra("key", item.getTagKey());
+            intent.putExtra(PrimeTagDetailFragment.ARG_ORIG_TAG, item.getTag().getName());
             startActivity(intent);
         });
         crossfadeSwap(baseBind.tagRail, adapter);
@@ -313,6 +420,32 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         iconWrap.setBackground(palette.seriesIconBg(DensityUtil.dp2px(12.0f)));
     }
 
+    private void applyRankTierBadges(EntitlementSnapshot snapshot) {
+        if (baseBind == null || BuildConfig.IS_LITE) {
+            return;
+        }
+        applyRankBadge(baseBind.catMonthRank, R.string.month_rank, TemplateRoute.MONTH_RANK, snapshot);
+        applyRankBadge(baseBind.catSeriesRank, R.string.series_rank, TemplateRoute.SERIES_RANK, snapshot);
+        applyRankBadge(baseBind.catWallpaperRank, R.string.wallpaper_rank, TemplateRoute.WALLPAPER_RANK, snapshot);
+        applyRankBadge(baseBind.catUgoiraRank, R.string.ugoira_rank, TemplateRoute.UGOIRA_RANK, snapshot);
+        applyRankBadge(baseBind.catNovelLengthRank, R.string.novel_length_rank, TemplateRoute.NOVEL_LENGTH_RANK, snapshot);
+        applyRankBadge(baseBind.catTrendingArtists, R.string.trending_artists, TemplateRoute.TRENDING_ARTISTS, snapshot);
+        applyRankBadge(baseBind.catTagRank, R.string.tag_rank, TemplateRoute.TAG_RANK, snapshot);
+        applyRankBadge(baseBind.catCorpusLibrary, R.string.corpus_library, TemplateRoute.CORPUS_LIBRARY, snapshot);
+        applyRankBadge(baseBind.catDailyRecommendations, R.string.daily_recommendations, TemplateRoute.DAILY_RECOMMENDATIONS, snapshot);
+        applyRankBadge(baseBind.catArtistAvgRank, R.string.artist_avg_rank, TemplateRoute.ARTIST_AVG_RANK, snapshot);
+        applyRankBadge(baseBind.catYearRank, R.string.year_rank, TemplateRoute.YEAR_RANK, snapshot);
+    }
+
+    private void applyRankBadge(
+            TextView chip, int labelRes, TemplateRoute route, EntitlementSnapshot snapshot) {
+        RankChipBadges.apply(
+                chip,
+                getString(labelRes),
+                DiscoverRankPolicy.requiredTierOf(route),
+                snapshot);
+    }
+
     private void openFragment(TemplateRoute route) {
         Intent intent = new Intent(mContext, TemplateActivity.class);
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, route.key);
@@ -336,7 +469,36 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
     @Override
     public void onResume() {
         super.onResume();
+        syncGlassQuality();
         DrawerAvatarHelper.applyToImageView(baseBind.drawerButton);
+        if (discoverVM != null) {
+            discoverVM.refreshTopicUpdatesIfNeeded(includeServerShelves());
+        }
+    }
+
+    private void syncGlassQuality() {
+        if (baseBind == null) {
+            return;
+        }
+        WitLiquidGlassQuality quality =
+                WitLiquidGlassQuality.fromOrdinal(Shaft.sSettings.getLiquidGlassQuality());
+        baseBind.glassHost.setQuality(quality);
+        baseBind.topScrollEdge.setScrimColor(ContextCompat.getColor(mContext, R.color.v3_bg));
+    }
+
+    private void applyTopOverlayHeight(int heightPx) {
+        if (baseBind == null || heightPx <= 0) {
+            return;
+        }
+        baseBind.topScrollEdge.setAnchorHeightPx(heightPx);
+        View scroller = baseBind.discoverScroll;
+        if (scroller.getPaddingTop() != heightPx) {
+            scroller.setPaddingRelative(
+                    scroller.getPaddingStart(),
+                    heightPx,
+                    scroller.getPaddingEnd(),
+                    scroller.getPaddingBottom());
+        }
     }
 
     @Override

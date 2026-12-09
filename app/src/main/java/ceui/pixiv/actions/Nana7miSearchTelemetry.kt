@@ -13,6 +13,8 @@ import ceui.pixiv.actionqueue.PendingAction
 import ceui.pixiv.actionqueue.QueuePolicy
 import ceui.pixiv.actionqueue.RetryScope
 import ceui.pixiv.api.Client
+import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.nana7mi.host.ShaftBorrowSource
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryAck
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryBatchAck
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryBatchReq
@@ -57,9 +59,16 @@ class Nana7miSearchTelemetry internal constructor(
      * (a stub Context throws on construction); production passes the Application.
      */
     private val appContext: Lazy<Context>,
+    private val includeSourceInBody: () -> Boolean = { false },
 ) {
 
-    @Inject constructor(@ApplicationContext app: Context) : this(lazy { app.applicationContext })
+    @Inject constructor(
+        @ApplicationContext app: Context,
+        remoteAppConfig: RemoteAppConfig,
+    ) : this(
+        appContext = lazy { app.applicationContext },
+        includeSourceInBody = { remoteAppConfig.nana7miSourceEnabled },
+    )
 
     private val started = AtomicBoolean(false)
     private val scope = CoroutineScope(
@@ -81,17 +90,17 @@ class Nana7miSearchTelemetry internal constructor(
      * offline/retry guarantees and collapses a whole search session into a request or two.
      *
      * The window costs durability: events still sitting here when the process dies are lost.
-     * That is the same trade `HistoryReporter` makes, and it only ever loses the tail — anything
-     * already flushed into the queue is persisted and retried as before.
+     * This only loses the tail: anything already flushed into the queue is persisted and retried.
      */
     private val buffer = ArrayDeque<Payload>()
 
     /**
-     * Idempotent. Called by Shaft's deferred init (non-Lite only); builds the durable queue and
-     * launches the flush/recovery workers. Flows created before this point buffer their events.
+     * Idempotent. Called by Shaft's deferred init (including Lite for owner own-search load
+     * reporting); builds the durable queue and launches the flush/recovery workers. Flows created
+     * before this point buffer their events.
      */
     fun start() {
-        if (!enabledForConfiguration(ShaftHmac.isConfigured)) {
+        if (!enabledForConfiguration(ShaftHmac.isConfigured || ceui.lisa.BuildConfig.DEBUG)) {
             Timber.tag(TAG).i("telemetry disabled: native HMAC signer is not configured")
             return
         }
@@ -105,11 +114,13 @@ class Nana7miSearchTelemetry internal constructor(
                 handlers = mapOf(
                     BATCH_ACTION_TYPE to Nana7miSearchTelemetryBatchHandler(
                         isOnline = { monitor.isConnected },
+                        includeSourceInBody = includeSourceInBody,
                     ),
                     // Compatibility only: drains the one-event-per-row telemetry that builds
                     // before batching left in this database. Nothing enqueues this type now.
                     ACTION_TYPE to Nana7miSearchTelemetryHandler(
                         isOnline = { monitor.isConnected },
+                        includeSourceInBody = includeSourceInBody,
                     ),
                 ),
                 policy = QueuePolicy(
@@ -318,6 +329,8 @@ class Nana7miSearchTelemetry internal constructor(
         val durationMs: Long?,
         val appVersion: String?,
         val appChannel: String?,
+        val borrowSource: String? = null,
+        val borrowApp: String? = null,
     )
 
     /**
@@ -337,7 +350,8 @@ class Nana7miSearchTelemetry internal constructor(
         contentType: ContentType,
         page: Page,
         httpStatus: Int,
-        signerConfigured: Boolean = ShaftHmac.isConfigured,
+        signerConfigured: Boolean = ShaftHmac.isConfigured ||
+            ceui.pixiv.auth.DebugAppAuthorization.forUid(requesterUid) != null,
     ) {
         if (!enabledForConfiguration(signerConfigured)) return
         try {
@@ -361,7 +375,8 @@ class Nana7miSearchTelemetry internal constructor(
         query: String,
         initialRoute: Route,
         initialReason: String? = null,
-        signerConfigured: Boolean = ShaftHmac.isConfigured,
+        signerConfigured: Boolean = ShaftHmac.isConfigured ||
+            ceui.pixiv.auth.DebugAppAuthorization.forUid(requesterUid) != null,
     ): Flow? {
         if (!enabledForConfiguration(signerConfigured)) return null
         // Own-account requests are single events (reportOwnRequest), never a flow.
@@ -440,6 +455,7 @@ class Nana7miSearchTelemetry internal constructor(
             borrowedUid: Long? = currentBorrowedUid,
             reason: String? = if (route == currentRoute) currentReason else null,
             eventId: String? = null,
+            onSuccessReport: ((Payload) -> Unit)? = null,
             source: suspend () -> T,
         ): T {
             val result = try {
@@ -451,8 +467,19 @@ class Nana7miSearchTelemetry internal constructor(
                 report(EventType.REQUEST, page, route, Outcome.FAILURE, null, borrowedUid, reason, error, null, eventId)
                 throw error
             }
-            report(EventType.REQUEST, page, route, Outcome.SUCCESS, null, borrowedUid, reason, null, null, eventId)
+            val payload = report(EventType.REQUEST, page, route, Outcome.SUCCESS, null, borrowedUid, reason, null, null, eventId)
+            if (payload != null) onSuccessReport?.invoke(payload)
             return result
+        }
+
+        /** Sends the existing event early if a bypass fill arrived before the durable batch. */
+        internal suspend fun confirmCacheFill(payload: Payload): Boolean {
+            val ack = Client.pixshaft.reportNana7miSearchTelemetry(
+                body = payload.toRequest(includeSourceInBody()),
+                borrowSource = ShaftBorrowSource.current.id,
+                borrowApp = ShaftBorrowSource.current.app,
+            )
+            return ack.ok && ack.eventId == payload.eventId
         }
 
         /**
@@ -523,8 +550,8 @@ class Nana7miSearchTelemetry internal constructor(
             error: Throwable?,
             durationMs: Long?,
             requestEventId: String? = null,
-        ) {
-            try {
+        ): Payload? {
+            return try {
                 val http = error?.let { causeChain(it).filterIsInstance<HttpException>().firstOrNull() }
                 val stableErrorType = error?.let(::nana7miTelemetryFailureType)
                 val effectiveReason = reason ?: when {
@@ -554,14 +581,18 @@ class Nana7miSearchTelemetry internal constructor(
                     durationMs = durationMs,
                     appVersion = APP_VERSION,
                     appChannel = BuildConfig.UPDATE_CHANNEL,
+                    borrowSource = ShaftBorrowSource.current.id,
+                    borrowApp = ShaftBorrowSource.current.app,
                 )
-                if (!valid(payload, requesterUid.toString())) return
+                if (!valid(payload, requesterUid.toString())) return null
                 // Buffering (instead of enqueueing here) also means events reported before the
                 // queue finished initializing are kept rather than dropped.
                 bufferEvent(payload)
+                payload
             } catch (reportError: Exception) {
                 // Observability must never change search success/failure behavior.
                 Timber.tag(TAG).e(reportError, "nana7mi telemetry enqueue failed")
+                null
             }
         }
     }
@@ -608,6 +639,8 @@ class Nana7miSearchTelemetry internal constructor(
                 durationMs = null,
                 appVersion = APP_VERSION,
                 appChannel = BuildConfig.UPDATE_CHANNEL,
+                borrowSource = ShaftBorrowSource.current.id,
+                borrowApp = ShaftBorrowSource.current.app,
             )
             return payload.takeIf { valid(it, requesterUid.toString()) }
         }
@@ -631,6 +664,8 @@ class Nana7miSearchTelemetry internal constructor(
                     (payload.durationMs == null || payload.durationMs in 0..MAX_DURATION_MS) &&
                     payload.appVersion?.isNotBlank() == true && payload.appVersion.length <= VERSION_MAX_CHARS &&
                     payload.appChannel?.isNotBlank() == true && payload.appChannel.length <= VERSION_MAX_CHARS &&
+                    (payload.borrowSource == null || (payload.borrowSource.isNotBlank() && payload.borrowSource.length <= BORROW_SOURCE_MAX_CHARS)) &&
+                    (payload.borrowApp == null || (payload.borrowApp.isNotBlank() && payload.borrowApp.length <= BORROW_SOURCE_MAX_CHARS)) &&
                     validCombination(payload) &&
                     (owner.isBlank() || owner == payload.requesterUid.toString())
 
@@ -673,6 +708,7 @@ class Nana7miSearchTelemetry internal constructor(
         internal const val QUERY_MAX_CHARS = 1_000
         private const val LABEL_MAX_CHARS = 100
         private const val VERSION_MAX_CHARS = 50
+        private const val BORROW_SOURCE_MAX_CHARS = 64
         private const val MAX_DURATION_MS = 24L * 60L * 60L * 1_000L
         internal const val TAG = "Nana7miTelemetry"
         private const val ACTION_TYPE = "nana7mi_search_telemetry"
@@ -719,8 +755,13 @@ class Nana7miSearchTelemetry internal constructor(
  */
 internal class Nana7miSearchTelemetryBatchHandler(
     private val isOnline: () -> Boolean,
+    private val includeSourceInBody: () -> Boolean = { false },
     private val report: suspend (Nana7miSearchTelemetryBatchReq) -> Nana7miSearchTelemetryBatchAck = {
-        Client.pixshaft.reportNana7miSearchTelemetryBatch(it)
+        Client.pixshaft.reportNana7miSearchTelemetryBatch(
+            body = it,
+            borrowSource = ShaftBorrowSource.current.id,
+            borrowApp = ShaftBorrowSource.current.app,
+        )
     },
 ) : ActionHandler {
     override suspend fun execute(action: PendingAction): ActionOutcome {
@@ -737,8 +778,9 @@ internal class Nana7miSearchTelemetryBatchHandler(
         if (events.isEmpty()) {
             return Nana7miSearchTelemetry.permanentFailure("no valid events in batch")
         }
+        val includeSource = includeSourceInBody()
         val outcome = try {
-            val ack = report(Nana7miSearchTelemetryBatchReq(events.map { it.toRequest() }))
+            val ack = report(Nana7miSearchTelemetryBatchReq(events.map { it.toRequest(includeSource) }))
             if (ack.rejected > 0) {
                 // Our validator and the server's disagree — retrying cannot fix that, so leave
                 // a trace instead of parking the row forever.
@@ -778,7 +820,9 @@ private fun Nana7miSearchTelemetry.Payload.upgraded(): Nana7miSearchTelemetry.Pa
 )
 
 /** Only call on a payload that passed [Nana7miSearchTelemetry.valid]. */
-private fun Nana7miSearchTelemetry.Payload.toRequest(): Nana7miSearchTelemetryReq =
+private fun Nana7miSearchTelemetry.Payload.toRequest(
+    includeSourceInBody: Boolean = false,
+): Nana7miSearchTelemetryReq =
     Nana7miSearchTelemetryReq(
         eventId = eventId,
         flowId = flowId,
@@ -798,6 +842,8 @@ private fun Nana7miSearchTelemetry.Payload.toRequest(): Nana7miSearchTelemetryRe
         durationMs = durationMs,
         appVersion = requireNotNull(appVersion),
         appChannel = requireNotNull(appChannel),
+        borrowSource = if (includeSourceInBody) borrowSource else null,
+        borrowApp = if (includeSourceInBody && borrowSource != null) borrowApp else null,
     )
 
 /**
@@ -806,8 +852,13 @@ private fun Nana7miSearchTelemetry.Payload.toRequest(): Nana7miSearchTelemetryRe
  */
 internal class Nana7miSearchTelemetryHandler(
     private val isOnline: () -> Boolean,
+    private val includeSourceInBody: () -> Boolean = { false },
     private val report: suspend (Nana7miSearchTelemetryReq) -> Nana7miSearchTelemetryAck = {
-        Client.pixshaft.reportNana7miSearchTelemetry(it)
+        Client.pixshaft.reportNana7miSearchTelemetry(
+            body = it,
+            borrowSource = ShaftBorrowSource.current.id,
+            borrowApp = ShaftBorrowSource.current.app,
+        )
     },
 ) : ActionHandler {
     override suspend fun execute(action: PendingAction): ActionOutcome {
@@ -818,7 +869,7 @@ internal class Nana7miSearchTelemetryHandler(
             return Nana7miSearchTelemetry.permanentFailure("invalid payload")
         }
         val outcome = try {
-            val ack = report(payload.toRequest())
+            val ack = report(payload.toRequest(includeSourceInBody()))
             if (ack.ok && ack.eventId == payload.eventId) {
                 ActionOutcome.Success
             } else {

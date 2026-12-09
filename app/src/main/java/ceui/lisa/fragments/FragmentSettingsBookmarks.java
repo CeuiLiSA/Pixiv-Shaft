@@ -9,9 +9,15 @@ import ceui.lisa.activities.Shaft;
 import ceui.lisa.databinding.FragmentSettingsBookmarksBinding;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Local;
+import ceui.pixiv.db.mirror.BookmarkMirrorService;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · 收藏与互动 */
+@AndroidEntryPoint
 public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSettingsBookmarksBinding> {
+
+    @Inject BookmarkMirrorService bookmarkMirror;
 
     @Override
     public void initLayout() {
@@ -93,8 +99,7 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
                 if (isChecked) {
                     // 开回来时主动踢一脚，用户不用等下一个空闲心跳
-                    ceui.pixiv.services.ServiceProviderKt.appServices(requireContext())
-                            .getBookmarkMirror().kick("settings toggled on");
+                    bookmarkMirror.kick("settings toggled on");
                 }
             }
         });

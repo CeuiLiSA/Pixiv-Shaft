@@ -15,7 +15,9 @@ import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.MainActivity
@@ -23,20 +25,29 @@ import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.api.Client
+import ceui.pixiv.community.CommunityCenter
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.BottomSafeInsets
 import ceui.pixiv.ui.navigation.DrawerIconCatalog
+import ceui.pixiv.witstudio.theme.v3Font
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade
 import com.bumptech.glide.request.RequestOptions.bitmapTransform
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 「我」 tab 设计参考自一张外部截图(hero 图 + 3 列亮点卡 + 分组网格),业务全部
  * 复用 [MainActivity.handleDrawerAction] —— 所有点击都是侧边栏入口的别名,不
  * 重复跳转逻辑。Debug 入口仍按 BuildConfig.DEBUG 隐藏,与侧边栏可见性保持一致。
  */
+@AndroidEntryPoint
 class MeFragment : Fragment(R.layout.fragment_me) {
+
+    @Inject lateinit var communityCenter: CommunityCenter
+
+    private var notificationBadgeView: TextView? = null
 
     private data class Entry(
         @StringRes val title: Int,
@@ -63,6 +74,34 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         bindHeroBackground(view)
         bindStatsRow(view)
         bindSections(view)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                communityCenter.unread.collect { summary ->
+                    updateNotificationBadge(summary.unreadCount)
+                }
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        notificationBadgeView = null
+        super.onDestroyView()
+    }
+
+    private fun updateNotificationBadge(count: Int) {
+        val badge = notificationBadgeView ?: return
+        if (count <= 0) {
+            badge.visibility = View.GONE
+            return
+        }
+        badge.text = if (count > 99) "99+" else count.toString()
+        badge.typeface = requireContext().v3Font(700)
+        badge.fontFeatureSettings = "tnum"
+        badge.background = GradientDrawable().apply {
+            cornerRadius = dp(99).toFloat()
+            setColor(ceui.pixiv.community.CommunityUnreadObserver.BADGE_RED_COLOR)
+        }
+        badge.visibility = View.VISIBLE
     }
 
     /**
@@ -187,6 +226,10 @@ class MeFragment : Fragment(R.layout.fragment_me) {
             cell.findViewById<ImageView>(R.id.cellIcon)
                 .setImageResource(DrawerIconCatalog.iconFor(entry.drawerActionId))
             cell.findViewById<TextView>(R.id.cellLabel).setText(entry.title)
+            if (entry.drawerActionId == R.id.nav_notifications) {
+                notificationBadgeView = cell.findViewById(R.id.cellBadge)
+                updateNotificationBadge(communityCenter.unread.value.unreadCount)
+            }
             cell.setOnClickListener { dispatch(entry.drawerActionId) }
             val params = GridLayout.LayoutParams().apply {
                 width = 0
@@ -215,36 +258,50 @@ class MeFragment : Fragment(R.layout.fragment_me) {
      * 其它(the_others)+ 试验性(experimental_section,debug only 项目同 MainActivity)。
      */
     private fun sections(): List<Section> {
+        val mineEntries = mutableListOf(
+            Entry(R.string.string_319, R.id.illust_star),
+            Entry(R.string.string_320, R.id.novel_star),
+            Entry(R.string.watchlist, R.id.watchlist),
+            Entry(R.string.core_string_novel_marker, R.id.novel_markers),
+            Entry(R.string.string_321, R.id.follow_user),
+        )
+        if (!BuildConfig.IS_LITE) {
+            mineEntries += Entry(R.string.community_follows_entry, R.id.nav_community_follows)
+        }
         val mine = Section(
             title = R.string.string_318,
-            entries = listOf(
-                Entry(R.string.string_319, R.id.illust_star),
-                Entry(R.string.string_320, R.id.novel_star),
-                Entry(R.string.watchlist, R.id.watchlist),
-                Entry(R.string.core_string_novel_marker, R.id.novel_markers),
-                Entry(R.string.string_321, R.id.follow_user),
-            ),
+            entries = mineEntries,
         )
+        val quickAccessEntries = mutableListOf(
+            Entry(R.string.view_history, R.id.nav_slideshow),
+            Entry(R.string.watch_later, R.id.watch_later),
+            Entry(R.string.artlist_mine_title, R.id.nav_artlists),
+            Entry(R.string.snapshot_manager_title, R.id.nav_snapshot),
+            Entry(R.string.prime_tags, R.id.nav_prime_tags),
+            Entry(R.string.muted_history, R.id.muted_list),
+        )
+        if (!BuildConfig.IS_LITE) {
+            quickAccessEntries.add(0, Entry(R.string.notifications_and_info, R.id.nav_notifications))
+        }
         val quickAccess = Section(
             title = R.string.me_section_quick,
-            entries = listOf(
-                Entry(R.string.view_history, R.id.nav_slideshow),
-                Entry(R.string.watch_later, R.id.watch_later),
-                Entry(R.string.artlist_mine_title, R.id.nav_artlists),
-                Entry(R.string.snapshot_manager_title, R.id.nav_snapshot),
-                Entry(R.string.prime_tags, R.id.nav_prime_tags),
-                Entry(R.string.muted_history, R.id.muted_list),
-            ),
+            entries = quickAccessEntries,
         )
+        val isLite = BuildConfig.IS_LITE
+        val othersEntries = mutableListOf(
+            Entry(R.string.string_ai_upscale_standalone, R.id.nav_ai_upscale),
+            Entry(R.string.local_manga_translate_entry, R.id.nav_local_manga_translate),
+            Entry(R.string.search_image_origin, R.id.nav_reverse),
+            Entry(R.string.latest_work, R.id.nav_new_work),
+        )
+        if (!isLite) {
+            othersEntries += Entry(R.string.my_invite_title, R.id.nav_login_invite)
+        }
+        othersEntries += Entry(R.string.referral_entry, R.id.nav_referral_plan)
+        othersEntries += Entry(R.string.about_app, R.id.nav_share)
         val others = Section(
             title = R.string.the_others,
-            entries = listOf(
-                Entry(R.string.string_ai_upscale_standalone, R.id.nav_ai_upscale),
-                Entry(R.string.search_image_origin, R.id.nav_reverse),
-                Entry(R.string.latest_work, R.id.nav_new_work),
-                Entry(R.string.referral_entry, R.id.nav_referral_plan),
-                Entry(R.string.about_app, R.id.nav_share),
-            ),
+            entries = othersEntries,
         )
 
         val out = mutableListOf(mine, quickAccess, others)
@@ -252,7 +309,6 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         // 试验性分区:
         //   github 渠道 release 保留 操作记录 + 站长推荐(对齐 MainActivity drawer 可见性);其它仅 debug。
         //   google play 渠道为合规起见整段不出现,且服务端依赖入口(站长推荐 / 操作记录)在任何 google build 都不展示。
-        val isLite = BuildConfig.IS_LITE
         if (!(isLite && !BuildConfig.DEBUG)) {
             val experimentalEntries = mutableListOf(
                 Entry(R.string.local_novel_entry, R.id.nav_local_novel),

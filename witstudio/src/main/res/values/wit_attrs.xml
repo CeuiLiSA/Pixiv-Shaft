@@ -43,6 +43,34 @@
         <attr name="wit_glassTint" format="color" />
         <attr name="wit_glassClearDimming" format="float" />
         <attr name="wit_glassInteractive" format="boolean" />
+        <attr name="wit_glassQuality">
+            <enum name="none" value="0" />
+            <enum name="standard" value="1" />
+            <enum name="ultra" value="2" />
+        </attr>
+    </declare-styleable>
+
+    <declare-styleable name="WitLiquidGlassLayout">
+        <attr name="wit_glassQuality" />
+    </declare-styleable>
+
+    <declare-styleable name="WitScrollEdgeBlurView">
+        <attr name="wit_scrollEdge">
+            <enum name="top" value="0" />
+            <enum name="bottom" value="1" />
+        </attr>
+        <attr name="wit_scrollEdgeStyle">
+            <enum name="soft" value="0" />
+            <enum name="hard" value="1" />
+        </attr>
+        <attr name="wit_edgeAnchorHeight" format="dimension" />
+        <attr name="wit_edgeFeatherHeight" format="dimension" />
+        <attr name="wit_edgeMaxBlurRadius" format="dimension" />
+        <attr name="wit_edgeScrimColor" format="color" />
+        <attr name="wit_edgeScrimStrength" format="float" />
+        <attr name="wit_edgeOpaqueHeaderFallback" format="boolean" />
+        <attr name="wit_glassTone" />
+        <attr name="wit_glassQuality" />
     </declare-styleable>
 
 </resources>

@@ -3,6 +3,7 @@ package ceui.pixiv.ui.artlist
 import androidx.annotation.Keep
 import ceui.lisa.model.ListIllust
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.plaza.PlazaPost
 import retrofit2.Response
 import retrofit2.http.*
 
@@ -18,18 +19,41 @@ data class Artlist(
     val saved: Boolean,
     val cover: Illust?,
     val containsWork: Boolean = false,
+    val overlapCount: Int = 0,
 )
 
 @Keep data class ArtlistPage(val items: List<Artlist>, val nextBefore: Long?)
+@Keep data class ArtlistByWorkPage(val totalCount: Int, val items: List<Artlist>)
+@Keep data class ArtlistRelatedPage(val items: List<Artlist>)
+@Keep data class WorkCommunityResponse(val artlists: ArtlistByWorkPage, val plazaPosts: List<PlazaPost> = emptyList())
 @Keep data class ArtlistCreate(val name: String, val description: String, val ownerName: String, val requestId: String)
 @Keep data class ArtlistEdit(val name: String? = null, val description: String? = null, val coverId: Long? = null)
 @Keep data class ArtlistAdd(val illust: Illust)
+@Keep data class ArtlistSaveActor(val actorName: String? = null, val actorAvatarUrl: String? = null)
 
 /** Artwork pages deliberately use the same ListIllust/next_url contract as existing feeds. */
 interface ArtlistApi {
     @GET("v1/artlists")
     suspend fun lists(@Query("scope") scope: String, @Query("before") before: Long?,
-        @Query("r18") r18: Int, @Query("contains") contains: Long?): Response<ArtlistPage>
+        @Query("r18") r18: Int, @Query("contains") contains: Long?,
+        @Query("author") author: Long? = null): Response<ArtlistPage>
+
+    @GET("v1/artlists/by-work/{workId}")
+    suspend fun byWork(@Path("workId") workId: Long, @Query("limit") limit: Int = 6,
+        @Query("r18") r18: Int): Response<ArtlistByWorkPage>
+
+    @GET("v1/works/{workId}/community")
+    suspend fun workCommunity(
+        @Path("workId") workId: Long,
+        @Query("objectType") objectType: String = "illust",
+        @Query("artlistLimit") artlistLimit: Int = 6,
+        @Query("plazaLimit") plazaLimit: Int = 3,
+        @Query("r18") r18: Int,
+    ): Response<WorkCommunityResponse>
+
+    @GET("v1/artlists/{id}/related")
+    suspend fun related(@Path("id") id: Long, @Query("limit") limit: Int = 6,
+        @Query("r18") r18: Int): Response<ArtlistRelatedPage>
 
     @GET("v1/artlists/{id}")
     suspend fun detail(@Path("id") id: Long, @Query("r18") r18: Int): Response<Artlist>
@@ -59,7 +83,8 @@ interface ArtlistApi {
         @Query("uid") uid: Long, @Query("r18") r18: Int): Response<Artlist>
 
     @PUT("v1/artlists/{id}/save")
-    suspend fun save(@Path("id") id: Long, @Query("uid") uid: Long, @Query("r18") r18: Int): Response<Artlist>
+    suspend fun save(@Path("id") id: Long, @Query("uid") uid: Long, @Query("r18") r18: Int,
+        @Body body: ArtlistSaveActor = ArtlistSaveActor()): Response<Artlist>
 
     @DELETE("v1/artlists/{id}/save")
     suspend fun unsave(@Path("id") id: Long, @Query("uid") uid: Long, @Query("r18") r18: Int): Response<Artlist>

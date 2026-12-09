@@ -6,11 +6,21 @@ import ceui.pixiv.feeds.FeedPagingPolicy
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.db.mirror.AgeFilter
 import ceui.pixiv.db.mirror.AiFilter
+import ceui.pixiv.db.mirror.BookmarkFilter
 import ceui.pixiv.db.mirror.BookmarkSort
+import ceui.pixiv.db.mirror.BooleanQueryParser
+import ceui.pixiv.db.mirror.BooleanQueryResult
+import ceui.pixiv.db.mirror.FollowingArtistProfileEntity
+import ceui.pixiv.db.mirror.FollowingArtistTagCategory
+import ceui.pixiv.db.mirror.FollowingArtistTagEntity
+import ceui.pixiv.db.mirror.FollowingSearchScope
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.ui.common.FollowingArtistSearchMeta
+import ceui.pixiv.ui.common.FollowingMatchedTag
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.NovelFeedItem
 import ceui.pixiv.ui.common.UserFeedItem
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -79,19 +89,34 @@ class BookmarkLibraryFeedSource(
         val offset = position.consumed
         val filter = viewModel.filter.value
         val knownStats = viewModel.shelfStats.value
-        val stableOrder = filter.sort == BookmarkSort.BOOKMARK_NEWEST && !filter.hasAnyCondition
+        val stableOrder = !filter.isMultiShelf && filter.sort == BookmarkSort.BOOKMARK_NEWEST && !filter.hasAnyCondition
         if (filter.shelfKey.isEmpty()) {
-            // VM 还没 bind（理论上不会：Fragment 在 onViewCreated 里先 bind）。
-            // 与其抛，不如给一页空的：页面会显示空态而不是错误态。
             Timber.tag(TAG).w("VM 尚未绑定书架，返回空页")
             return FeedPage(emptyList(), null)
         }
         val rows = BookmarkLibraryRepo.page(filter, PAGE_SIZE, offset, position.afterSeq.takeIf { stableOrder })
-        // ⚠️ 必须切线程：[FeedViewModel] 是在 viewModelScope（**主线程**）里直接 await
-        // `source.load()` 的，`load` 里没有 withContext 的那部分就是主线程代码。一页 60 条
-        // 完整 Illust JSON 的 gson 反序列化在中端机上是几十到上百毫秒，落在滚动路径上就是
-        // 肉眼可见的掉帧。同仓 PixivFeedSource 的 mapper 也是为这条契约才 withContext(Default)。
+        val ownerUid = if (contentType == MirrorContentType.USER && viewModel.bound) viewModel.shelf.ownerUid else 0L
+        val artistIds = if (contentType == MirrorContentType.USER && ownerUid > 0L) {
+            rows.map { it.targetId }.distinct()
+        } else {
+            emptyList()
+        }
+        // 关注库每页批量一次查询本地档案与标签，避免逐卡 N+1；零网络请求。
+        val artistProfiles = if (artistIds.isNotEmpty()) {
+            BookmarkLibraryRepo.followingProfilesByIds(ownerUid, artistIds)
+        } else {
+            emptyMap()
+        }
+        val artistTags = if (artistIds.isNotEmpty()) {
+            BookmarkLibraryRepo.followingTagsForArtists(ownerUid, artistIds)
+        } else {
+            emptyMap()
+        }
         val items: List<FeedItem> = withContext(Dispatchers.Default) {
+            val positiveTerms = when (val parsed = BooleanQueryParser.parse(filter.keyword)) {
+                is BooleanQueryResult.Parsed -> parsed.positiveTerms
+                else -> emptyList()
+            }
             rows.mapNotNull { row ->
                 when (contentType) {
                     MirrorContentType.ILLUST ->
@@ -107,17 +132,22 @@ class BookmarkLibraryFeedSource(
                                 novel,
                                 skipR18Filter = filter.age != AgeFilter.ANY,
                                 skipAiFilter = filter.ai != AiFilter.ANY,
-                                // 对齐 LikeNovelFeedFragment：字数/超长 tag 那套反刷屏阈值
-                                // （issue #743）是冲着发现面上的广告去的，不该把用户自己
-                                // 收藏过的短文从藏书里抹掉。
                                 skipSpamFilter = true,
                             )
                         }
-                    // 对齐原关注列表（toUserFeedItems）：不套作品屏蔽规则，只丢没有身份的坏行
                     MirrorContentType.USER ->
                         BookmarkLibraryRepo.toUserPreview(row)
                             ?.takeIf { it.user != null }
-                            ?.let(::UserFeedItem)
+                            ?.let { preview ->
+                                val meta = buildFollowingMeta(
+                                    filter = filter,
+                                    positiveTerms = positiveTerms,
+                                    preview = preview,
+                                    profile = artistProfiles[row.targetId],
+                                    cachedTags = artistTags[row.targetId].orEmpty(),
+                                )
+                                UserFeedItem(preview, meta)
+                            }
                 }
             }
         }
@@ -148,10 +178,111 @@ class BookmarkLibraryFeedSource(
      * [BURST_PAGE_BUDGET] 页（约 1800 件）就停下来等用户点 footer，而只要停手超过
      * `burstIdleResetMs` 预算就归零 —— 正常人怎么翻都碰不到，跑飞的那种翻法会被截住。
      */
+    private fun buildFollowingMeta(
+        filter: BookmarkFilter,
+        positiveTerms: List<String>,
+        preview: ceui.pixiv.api.model.UserPreview,
+        profile: FollowingArtistProfileEntity?,
+        cachedTags: List<FollowingArtistTagEntity>,
+    ): FollowingArtistSearchMeta? {
+        val wantsBio = filter.followingSearchScope == FollowingSearchScope.BIO ||
+            (filter.followingSearchScope == FollowingSearchScope.ALL && filter.keyword.isNotBlank())
+        val bio = if (wantsBio) {
+            profile?.comment?.trim()?.takeIf { it.isNotEmpty() }
+                ?: preview.user?.comment?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+
+        val tagMatchers = buildList {
+            if (filter.followingSearchScope != FollowingSearchScope.BIO) {
+                addAll(positiveTerms)
+            }
+            addAll(filter.tagNames)
+        }.filter { it.isNotBlank() }.distinct()
+
+        val matchedTags = if (tagMatchers.isNotEmpty()) {
+            val candidates = LinkedHashMap<String, FollowingMatchedTag>()
+            cachedTags.forEach { t ->
+                candidates[t.tagName] = FollowingMatchedTag(
+                    displayName = t.displayName,
+                    translatedName = t.translatedName,
+                    workCount = t.workCount,
+                    categoryMask = t.categoryMask,
+                )
+            }
+            // 兜底预览作品里的标签（尚未进入本地标签表时同样可点）
+            preview.illusts.asSequence().filter { it.visible != false }.forEach { work ->
+                val workMask = if (work.type == "manga") {
+                    FollowingArtistTagCategory.MANGA
+                } else {
+                    FollowingArtistTagCategory.ILLUST
+                }
+                work.tags.orEmpty().forEach { tag ->
+                    val name = tag.name?.takeIf { it.isNotBlank() } ?: return@forEach
+                    val key = name.lowercase(Locale.ROOT)
+                    if (key !in candidates) {
+                        candidates[key] = FollowingMatchedTag(
+                            displayName = name,
+                            translatedName = tag.translated_name.orEmpty(),
+                            workCount = 0,
+                            categoryMask = workMask,
+                        )
+                    }
+                }
+            }
+            preview.novels.orEmpty().asSequence().filter { it.visible != false }.flatMap { it.tags.orEmpty().asSequence() }
+                .forEach { tag ->
+                    val name = tag.name?.takeIf { it.isNotBlank() } ?: return@forEach
+                    val key = name.lowercase(Locale.ROOT)
+                    if (key !in candidates) {
+                        candidates[key] = FollowingMatchedTag(
+                            displayName = name,
+                            translatedName = tag.translated_name.orEmpty(),
+                            workCount = 0,
+                            categoryMask = FollowingArtistTagCategory.NOVEL,
+                        )
+                    }
+                }
+            candidates.values
+                .filter { candidate ->
+                    val nameLower = candidate.displayName.lowercase(Locale.ROOT)
+                    val transLower = candidate.translatedName.lowercase(Locale.ROOT)
+                    tagMatchers.any { term ->
+                        nameLower.contains(term) || transLower.contains(term)
+                    }
+                }
+                .sortedWith(compareByDescending<FollowingMatchedTag> { it.workCount }.thenBy { it.displayName })
+                .take(MAX_MATCHED_TAGS_PER_CARD)
+        } else {
+            emptyList()
+        }
+
+        val showMeta = filter.hasAnyCondition || filter.isMultiShelf || matchedTags.isNotEmpty() || bio != null
+        if (!showMeta && profile == null) return null
+
+        val meta = FollowingArtistSearchMeta(
+            illustCount = profile?.illustCount ?: -1,
+            mangaCount = profile?.mangaCount ?: -1,
+            novelCount = profile?.novelCount ?: -1,
+            hasIllust = profile?.hasIllust == true,
+            hasManga = profile?.hasManga == true,
+            hasUgoira = profile?.hasUgoira == true,
+            hasNovel = profile?.hasNovel == true,
+            hasAi = profile?.hasAi == true,
+            hasR18 = profile?.hasR18 == true,
+            hasR18G = profile?.hasR18G == true,
+            bioSnippet = bio,
+            matchedTags = matchedTags,
+        )
+        return meta.takeIf { it.hasContent }
+    }
+
     override fun pagingPolicy(): FeedPagingPolicy = LOCAL_POLICY
 
     private companion object {
         const val TAG = "BookmarkLibrary"
+        const val MAX_MATCHED_TAGS_PER_CARD = 6
 
         /** 本地一页 60 条：查询是索引扫描，反序列化才是大头，60 条约几毫秒。 */
         const val PAGE_SIZE = 60

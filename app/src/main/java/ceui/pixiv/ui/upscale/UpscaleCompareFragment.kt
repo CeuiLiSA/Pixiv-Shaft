@@ -12,8 +12,9 @@ import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.pixiv.ui.common.saveImageToGallery
 import ceui.pixiv.ui.common.setupZoomSync
-import com.github.panpf.sketch.loadImage
-import com.github.panpf.zoomimage.SketchZoomImageView
+import ceui.pixiv.utils.loadZoomImage
+import com.bumptech.glide.Glide
+import com.github.panpf.zoomimage.GlideZoomImageView
 import java.io.File
 
 class UpscaleCompareFragment : Fragment() {
@@ -37,11 +38,12 @@ class UpscaleCompareFragment : Fragment() {
         val upscaledPath = arguments?.getString(KEY_UPSCALED) ?: return
         val originalPath = arguments?.getString(KEY_ORIGINAL) ?: return
 
-        val imageOriginal = view.findViewById<SketchZoomImageView>(R.id.image_original)
-        val imageEnhanced = view.findViewById<SketchZoomImageView>(R.id.image_enhanced)
+        val imageOriginal = view.findViewById<GlideZoomImageView>(R.id.image_original)
+        val imageEnhanced = view.findViewById<GlideZoomImageView>(R.id.image_enhanced)
 
-        imageOriginal.loadImage(File(originalPath))
-        imageEnhanced.loadImage(File(upscaledPath))
+        val glide = Glide.with(this)
+        imageOriginal.loadZoomImage(File(originalPath), requestManager = glide)
+        imageEnhanced.loadZoomImage(File(upscaledPath), requestManager = glide)
 
         view.findViewById<TextView>(R.id.save_original).setOnClickListener {
             val file = File(originalPath)

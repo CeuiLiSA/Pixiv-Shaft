@@ -74,6 +74,7 @@ data class FeedUiState(
      * 去猜。
      */
     val refreshGeneration: Int = 0,
+    val cacheBypass: FeedCacheBypass = FeedCacheBypass.Unavailable,
 ) {
 
     /**

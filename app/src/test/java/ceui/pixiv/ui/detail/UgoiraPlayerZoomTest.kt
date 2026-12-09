@@ -19,8 +19,9 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import ceui.loxia.ImageUrls
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.communication.CommunicationScope
+import ceui.pixiv.ui.bulk.ugoiraVariantChangeTopic
 import ceui.pixiv.utils.ppppx
-import com.blankj.utilcode.util.Utils
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.bumptech.glide.request.target.DrawableImageViewTarget
@@ -50,8 +51,13 @@ import java.util.concurrent.TimeUnit
 class UgoiraPlayerZoomTest {
     class TestApplication : Shaft() {
         private val client by lazy { OkHttpClient() }
+        private val testScope by lazy { CommunicationScope() }
+        private val ugoiraVariantTopic by lazy { testScope.ugoiraVariantChangeTopic() }
         override fun onCreate() = Unit
         override fun getOkHttpClient() = client
+        override val communicationScope get() = testScope
+        override val ugoiraVariantChangePublisher get() = ugoiraVariantTopic.publisher
+        override val ugoiraVariantChanges get() = ugoiraVariantTopic.source
     }
 
     private lateinit var host: Activity
@@ -64,7 +70,6 @@ class UgoiraPlayerZoomTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         Glide.init(RuntimeEnvironment.getApplication(), GlideBuilder())
         Shaft.sSettings = Settings().apply { isAutoPlayUgoira = false }
         host = Robolectric.buildActivity(Activity::class.java).setup().get()

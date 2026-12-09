@@ -28,24 +28,6 @@ interface ShaftApiV2 {
         val next_cursor: String?,
     )
 
-    data class HealthResponse(
-        val ok: Boolean,
-        val service: String,
-        val ts: Long,
-        val uptimeSec: Long,
-    )
-
-    @GET("health") suspend fun health(): HealthResponse
-
-    /** Demo: 路径不存在,服务端返回 404 → Retrofit 抛 [retrofit2.HttpException]。 */
-    @GET("does-not-exist") suspend fun probe404(): HealthResponse
-
-    /**
-     * Demo: /ping 实际返回 200 plain text "pong",硬塞给 Gson 当 HealthResponse 解析必失败 →
-     * [com.google.gson.JsonSyntaxException]。
-     */
-    @GET("ping") suspend fun pingAsHealth(): HealthResponse
-
     /**
      * 站长推荐数据源。每个 item 的 `bean` 字段直接就是 Pixiv 端的 Illust（illust / manga）或 Novel（novel）JSON，可以丢给 Gson
      * 反序列化复用现成渲染管线。

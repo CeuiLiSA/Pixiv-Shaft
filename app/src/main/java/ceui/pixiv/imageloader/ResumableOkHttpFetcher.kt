@@ -6,9 +6,12 @@ import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.PixivHeaders
 import ceui.lisa.utils.Params
 import ceui.pixiv.cache.OriginalImageCacheManager
+import ceui.pixiv.download.ImageIntegrityValidator
 import ceui.pixiv.download.StageStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -58,11 +61,21 @@ class ResumableOkHttpFetcher(
             stagingDir.mkdirs()
         }
 
+        fetchToCache(url, cacheDir, stagingDir, onProgress, allowResume = true)
+    }
+
+    private suspend fun fetchToCache(
+        url: String,
+        cacheDir: File,
+        stagingDir: File,
+        onProgress: (ImageFetcher.Progress) -> Unit,
+        allowResume: Boolean,
+    ): File {
         val key = StageStore.keyForUrl(url)
         val partFile = StageStore.partFile(stagingDir, key)
         val metaFile = StageStore.metaFile(stagingDir, key)
 
-        var existingLen = if (partFile.isFile) partFile.length() else 0L
+        var existingLen = if (allowResume && partFile.isFile) partFile.length() else 0L
         var manifest = if (existingLen > 0) StageStore.readManifest(metaFile) else null
 
         if (manifest != null && manifest.total > 0 && existingLen > manifest.total) {
@@ -97,7 +110,7 @@ class ResumableOkHttpFetcher(
 
         val call = client.newCall(request)
         var response: Response? = null
-        try {
+        return try {
             response = runInterruptible { call.execute() }
             val code = response.code
             if (!response.isSuccessful && code != 416) {
@@ -113,6 +126,7 @@ class ResumableOkHttpFetcher(
                 "[ResumableFetcher] url=${url.substringAfterLast('/')} code=$code mode=${decision.mode} start=${decision.startOffset} total=${decision.total}"
             )
 
+            var fullResponseBytes = -1L
             when (decision.mode) {
                 StageStore.WriteMode.ABORT -> {
                     StageStore.clear(stagingDir, key)
@@ -121,18 +135,7 @@ class ResumableOkHttpFetcher(
 
                 StageStore.WriteMode.ALREADY_COMPLETE -> {
                     onProgress(ImageFetcher.Progress(99, existingLen, decision.total))
-                    response.close()
 
-                    val integrity = ceui.pixiv.download.ImageIntegrityValidator.validateAndRepair(partFile)
-                    if (!integrity.isValid) {
-                        StageStore.clear(stagingDir, key)
-                        throw IOException("Image integrity check failed: ${integrity.reason}")
-                    }
-                    if (integrity.repaired) {
-                        Timber.tag("ImageIntegrity").i("[ResumableFetcher] ${integrity.reason}")
-                    }
-
-                    OriginalImageCacheManager.commit(cacheDir, stagingDir, url, partFile)
                 }
 
                 StageStore.WriteMode.FRESH, StageStore.WriteMode.APPEND -> {
@@ -156,31 +159,27 @@ class ResumableOkHttpFetcher(
                     lastReportedPercent = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 99) else 0
                     onProgress(ImageFetcher.Progress(lastReportedPercent, written, total))
 
-                    val inputStream = responseBody.byteStream()
-                    val outputStream = FileOutputStream(partFile, append)
-
-                    try {
-                        runInterruptible {
-                            val buffer = ByteArray(16384)
-                            var bytesRead: Int
-                            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                                outputStream.write(buffer, 0, bytesRead)
-                                written += bytesRead
-                                val percent = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 99) else 0
-                                if (percent != lastReportedPercent || written - lastReportedBytes >= 64 * 1024) {
-                                    lastReportedPercent = percent
-                                    lastReportedBytes = written
-                                    onProgress(ImageFetcher.Progress(percent, written, total))
+                    runInterruptible {
+                        responseBody.byteStream().use { inputStream ->
+                            FileOutputStream(partFile, append).use { outputStream ->
+                                val buffer = ByteArray(16384)
+                                var bytesRead: Int
+                                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                                    outputStream.write(buffer, 0, bytesRead)
+                                    written += bytesRead
+                                    val percent = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 99) else 0
+                                    if (percent != lastReportedPercent || written - lastReportedBytes >= 64 * 1024) {
+                                        lastReportedPercent = percent
+                                        lastReportedBytes = written
+                                        onProgress(ImageFetcher.Progress(percent, written, total))
+                                    }
                                 }
+                                outputStream.flush()
                             }
-                            outputStream.flush()
                         }
-                        if (written != lastReportedBytes) {
-                            onProgress(ImageFetcher.Progress(lastReportedPercent, written, total))
-                        }
-                    } finally {
-                        runCatching { outputStream.close() }
-                        runCatching { inputStream.close() }
+                    }
+                    if (written != lastReportedBytes) {
+                        onProgress(ImageFetcher.Progress(lastReportedPercent, written, total))
                     }
 
                     if (decision.total >= 0) {
@@ -191,18 +190,24 @@ class ResumableOkHttpFetcher(
                         }
                     }
 
-                    val integrity = ceui.pixiv.download.ImageIntegrityValidator.validateAndRepair(partFile)
-                    if (!integrity.isValid) {
-                        StageStore.clear(stagingDir, key)
-                        throw IOException("Image integrity check failed: ${integrity.reason}")
-                    }
-                    if (integrity.repaired) {
-                        Timber.tag("ImageIntegrity").i("[ResumableFetcher] ${integrity.reason}")
-                    }
-
-                    OriginalImageCacheManager.commit(cacheDir, stagingDir, url, partFile)
+                    if (!append) fullResponseBytes = written
                 }
             }
+
+            response.close()
+            val integrity = ImageIntegrityValidator.validateAndRepair(partFile, fullResponseBytes)
+            currentCoroutineContext().ensureActive()
+            if (!integrity.isValid) {
+                StageStore.clear(stagingDir, key)
+                if (integrity.needsFreshDownload && allowResume) {
+                    return fetchToCache(url, cacheDir, stagingDir, onProgress, allowResume = false)
+                }
+                throw IOException("Image integrity check failed: ${integrity.reason}")
+            }
+            if (integrity.repaired) {
+                Timber.tag("ImageIntegrity").i("[ResumableFetcher] ${integrity.reason}")
+            }
+            OriginalImageCacheManager.commit(cacheDir, stagingDir, url, partFile)
         } catch (ce: CancellationException) {
             call.cancel()
             throw ce

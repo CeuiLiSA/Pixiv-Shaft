@@ -1,16 +1,11 @@
 package ceui.pixiv.ui.detail
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.view.View
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.Shaft
@@ -24,6 +19,7 @@ import ceui.lisa.utils.ShareIllust
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.download.DownloadRecordStateSource
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.snapshot.showSnapshotCreateDialog
 import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
 import ceui.pixiv.ui.bulk.UgoiraEngine
@@ -161,35 +157,22 @@ internal class ArtworkV3Actions(
         }
     }
 
-    /** Manager 下载完成广播 → 刷新 FAB(轮询期间不干扰)。注册随视图生命周期。 */
+    /** Manager / Ugoira 下载完成事件 → 刷新 FAB(轮询期间不干扰)。订阅随视图生命周期自动取消。 */
     private fun bindDownloadFinishReceiver() {
         val owner = fragment.viewLifecycleOwner
-        val downloadFinishReceiver =
-            object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    // ViewPager 的前后缓存页也注册了 receiver，但它们仅 STARTED；只让当前 RESUMED
-                    // 页面查下载状态，避免一次完成广播唤醒三页 DB 探测。
-                    if (
-                        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                            !viewModel.isPollingProgress
-                    ) {
-                        viewModel.refreshDownloadFab()
-                    }
+        val source = context.appEventBusOrNull()?.downloadFinished ?: return
+        owner.lifecycleScope.launch {
+            source.events.collect {
+                // ViewPager 的前后缓存页也订阅了事件，但它们仅 STARTED；只让当前 RESUMED
+                // 页面查下载状态，避免一次完成事件唤醒三页 DB 探测。
+                if (
+                    owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        !viewModel.isPollingProgress
+                ) {
+                    viewModel.refreshDownloadFab()
                 }
             }
-        LocalBroadcastManager.getInstance(context)
-            .registerReceiver(
-                downloadFinishReceiver,
-                IntentFilter(Params.DOWNLOAD_FINISH),
-            )
-        owner.lifecycle.addObserver(
-            object : DefaultLifecycleObserver {
-                override fun onDestroy(owner: LifecycleOwner) {
-                    LocalBroadcastManager.getInstance(context)
-                        .unregisterReceiver(downloadFinishReceiver)
-                }
-            }
-        )
+        }
     }
 
     private fun bindBookmark() {
@@ -236,8 +219,9 @@ internal class ArtworkV3Actions(
         val itemsBlock: (
             addItem: (String, Int, () -> Unit) -> Unit,
             addSwitch: (String, Int, () -> Boolean, (Boolean) -> Unit) -> Unit,
+            addSubmenu: (String, Int, ((String, Int, () -> Unit) -> Unit) -> Unit) -> Unit,
             addDivider: () -> Unit,
-        ) -> Unit = { item, switchItem, divider ->
+        ) -> Unit = { item, switchItem, submenu, divider ->
             if (illust.isGif()) {
                 item(context.getString(R.string.ugoira_frames_menu), R.drawable.ic_ugoira_frames_24) {
                     openUgoiraFrames(context, illust)
@@ -264,27 +248,37 @@ internal class ArtworkV3Actions(
                 }
                 divider()
             }
-            item(context.getString(R.string.share), R.drawable.ic_share_black_24dp) {
-                object : ShareIllust(context, illust) {
+            submenu("${context.getString(R.string.share)}…", R.drawable.ic_share_black_24dp) { subItem ->
+                subItem(context.getString(R.string.webview_handler_share), R.drawable.ic_share_black_24dp) {
+                    object : ShareIllust(context, illust) {
                         override fun onPrepare() {}
-                    }
-                    .execute()
-            }
-            item(context.getString(R.string.string_454), R.drawable.ic_share_black_24dp) {
-                fragment.shareFirstImage(illust)
+                    }.execute()
+                }
+                subItem(context.getString(R.string.menu_copy_link), R.drawable.ic_baseline_launch_24) {
+                    Common.copy(context, ShareIllust.URL_Head + illust.id)
+                }
+                subItem(context.getString(R.string.string_454), R.drawable.ic_share_black_24dp) {
+                    fragment.shareFirstImage(illust)
+                }
             }
             item(context.getString(R.string.artwork_poster_save), R.drawable.ic_setcat_photo) {
                 // 多图作品按右上角页码浮标当前指向的那一页生成；已经滑进简介区时回退首图。
                 fragment.saveArtworkPoster(illust, currentPageIndex().coerceAtLeast(0))
-            }
-            item(context.getString(R.string.string_355_2), R.drawable.ic_baseline_launch_24) {
-                Common.copy(context, ShareIllust.URL_Head + illust.id)
             }
             item(context.getString(R.string.snapshot_create), R.drawable.ic_snapshot_24) {
                 fragment.showSnapshotCreateDialog(illust)
             }
             item(context.getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
                 ceui.pixiv.ui.artlist.ArtlistNavigation.add(context, illust)
+            }
+            // ugoira 的 original 是 zip，逐页图片不存在，PDF 导出只对静态作品开放。
+            if (!illust.isGif()) {
+                item(context.getString(R.string.export_pdf), R.drawable.ic_baseline_picture_as_pdf_24) {
+                    (fragment as? ArtworkV3Fragment)?.startPdfExport(illust, originalQuality = false)
+                }
+                item(context.getString(R.string.export_pdf_original), R.drawable.ic_baseline_picture_as_pdf_24) {
+                    (fragment as? ArtworkV3Fragment)?.startPdfExport(illust, originalQuality = true)
+                }
             }
             if (Dev.showPlazaShareInArtwork) {
                 item(
@@ -379,12 +373,22 @@ internal class ArtworkV3Actions(
             var created: WitLiquidGlassMenu? = null
             created = WitLiquidGlassMenu.show(glassHost, anchor) {
                 this.tone = tone
+                this.borderless = true
+                this.transparentBackground = true
+                this.anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
                 onDismiss = {
                     if (activeMoreMenu === created) activeMoreMenu = null
                 }
                 itemsBlock(
                     { label, icon, onClick -> item(label, icon, onClick = onClick) },
                     { label, icon, isChecked, onToggle -> switchItem(label, icon, isChecked, onToggle) },
+                    { label, icon, subBlock ->
+                        submenu(label, icon) {
+                            subBlock { subLabel, _, subOnClick ->
+                                item(subLabel, 0, onClick = subOnClick)
+                            }
+                        }
+                    },
                     { divider() },
                 )
             }
@@ -396,6 +400,11 @@ internal class ArtworkV3Actions(
             itemsBlock(
                 { label, icon, onClick -> item(label, icon, onClick) },
                 { label, icon, isChecked, onToggle -> switchItem(label, icon, isChecked, onToggle) },
+                { _, _, subBlock ->
+                    subBlock { subLabel, subIcon, subOnClick ->
+                        item(subLabel, subIcon, subOnClick)
+                    }
+                },
                 {},
             )
         }

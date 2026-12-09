@@ -1,5 +1,6 @@
 package ceui.pixiv.witstudio.widget
 
+import android.app.Activity
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -12,18 +13,24 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewParent
 import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityEvent
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
@@ -35,6 +42,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.ColorInt
+import androidx.annotation.RequiresApi
+import androidx.appcompat.widget.Toolbar
+import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.shape.MaterialShapeDrawable
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.graphics.ColorUtils
@@ -52,12 +63,16 @@ import ceui.pixiv.witstudio.theme.label
 import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Liquid Glass expanding menu anchored inside a [WitLiquidGlassLayout].
@@ -92,6 +107,12 @@ public class WitLiquidGlassMenu private constructor(
             public val onToggle: (Boolean) -> Unit,
         ) : Entry
 
+        public data class Submenu(
+            public val label: CharSequence,
+            @get:DrawableRes public val icon: Int = 0,
+            public val entries: List<Entry>,
+        ) : Entry
+
         public data object Divider : Entry
     }
 
@@ -103,11 +124,25 @@ public class WitLiquidGlassMenu private constructor(
         @setparam:ColorInt
         public var tintColor: Int? = null
 
+        public var quality: WitLiquidGlassQuality? = null
         public var clearDimming: Float? = null
         public var cornerRadiusDp: Float = DEFAULT_CORNER_RADIUS_DP
 
         @DrawableRes
         public var anchorIconRes: Int = 0
+        @get:ColorInt
+        @setparam:ColorInt
+        public var anchorIconTint: Int? = null
+        public var borderless: Boolean = false
+        public var transparentBackground: Boolean = false
+        public var dimBackground: Boolean = false
+        public var scrim: Boolean
+            get() = dimBackground
+            set(value) { dimBackground = value }
+        @get:ColorInt
+        @setparam:ColorInt
+        public var startPlatterColor: Int? = null
+        public var palette: V3Palette? = null
         public var onDismiss: (() -> Unit)? = null
 
         private val entries = mutableListOf<Entry>()
@@ -131,6 +166,18 @@ public class WitLiquidGlassMenu private constructor(
             entries += Entry.Toggle(label, icon, isChecked, onToggle)
         }
 
+        public fun submenu(
+            label: CharSequence,
+            @DrawableRes icon: Int = 0,
+            block: Builder.() -> Unit,
+        ) {
+            val subBuilder = Builder().apply(block)
+            val subEntries = subBuilder.buildEntries()
+            if (subEntries.isNotEmpty()) {
+                entries += Entry.Submenu(label, icon, subEntries)
+            }
+        }
+
         public fun divider() {
             if (entries.isNotEmpty() && entries.last() !is Entry.Divider) {
                 entries += Entry.Divider
@@ -147,22 +194,36 @@ public class WitLiquidGlassMenu private constructor(
         internal fun buildConfig(): Config = Config(
             material = material,
             tone = tone,
+            quality = quality,
             tintColor = tintColor,
             clearDimming = clearDimming,
             cornerRadiusDp = cornerRadiusDp,
             anchorIconRes = anchorIconRes,
+            anchorIconTint = anchorIconTint,
+            borderless = borderless,
+            transparentBackground = transparentBackground,
+            startPlatterColor = startPlatterColor,
+            palette = palette,
             onDismiss = onDismiss,
+            dimBackground = dimBackground,
         )
     }
 
     internal data class Config(
         val material: WitLiquidGlassView.Material?,
         val tone: WitLiquidGlassView.Tone?,
+        val quality: WitLiquidGlassQuality?,
         @get:ColorInt val tintColor: Int?,
         val clearDimming: Float?,
         val cornerRadiusDp: Float,
         @get:DrawableRes val anchorIconRes: Int,
+        @get:ColorInt val anchorIconTint: Int?,
+        val borderless: Boolean,
+        val transparentBackground: Boolean,
+        @get:ColorInt val startPlatterColor: Int?,
+        val palette: V3Palette?,
         val onDismiss: (() -> Unit)?,
+        val dimBackground: Boolean = false,
     )
 
     private data class RowBinding(
@@ -180,7 +241,9 @@ public class WitLiquidGlassMenu private constructor(
     }
 
     private val context: Context = host.context
-    private val palette: V3Palette = V3Palette.from(context)
+    private val layoutMetrics: MenuLayoutMetrics = resolveLayoutMetrics(entries)
+    private val palette: V3Palette = config.palette
+        ?: V3Palette.from(findActivity(anchor.context) ?: findActivity(host.context) ?: host.context)
     private val toggles = mutableListOf<Pair<SwitchCompat, Entry.Toggle>>()
     private val interactiveRows = mutableListOf<RowBinding>()
     private var syncingToggles = false
@@ -193,6 +256,17 @@ public class WitLiquidGlassMenu private constructor(
     private var highlightPill: HighlightPillView? = null
     private var echoIconView: ImageView? = null
     private var firstFocusableRow: View? = null
+    private var activeSubmenuGlass: WitLiquidGlassView? = null
+    private var activeSubmenuSourceChevron: View? = null
+    private var activeSubmenuSourceRow: View? = null
+    private var parentRecedeOverlay: View? = null
+    private val activeSubmenuToggles = mutableListOf<Pair<SwitchCompat, Entry.Toggle>>()
+    private val closingSubmenuViews = mutableListOf<View>()
+    private var backGestureOnSubmenu = false
+    private var safeLeftPx: Int = 0
+    private var safeRightPx: Int = 0
+    private var safeTopPx: Int = 0
+    private var safeBottomPx: Int = 0
 
     private enum class State {
         PENDING_LAYOUT,
@@ -223,7 +297,21 @@ public class WitLiquidGlassMenu private constructor(
 
     private var progress = 0f
     private var backStartProgress = 1f
+    private var lastEvaluatedClosing = false
+    private var lastMorphFrame: MorphFrame? = null
+    private var closeInterruptStart: MorphFrame? = null
+    private var closeStartProgress = 0f
+    private var contentLensShader: RuntimeShader? = null
+    private var lastContentEffectKey = Long.MIN_VALUE
     private var anchorHidden = false
+    private var isBorderlessAnchor = false
+    private var isTransparentBackground = false
+    private var isDark = false
+    private var lastContentBlurPx = -1f
+    private var lastEchoBlurPx = -1f
+    private var resolvedQuality: WitLiquidGlassQuality = WitLiquidGlassQuality.NONE
+    private val isNoneQuality: Boolean
+        get() = resolvedQuality == WitLiquidGlassQuality.NONE
     private var menuWidth = 0
     private var menuHeight = 0
     private var anchorLocalL = 0f
@@ -239,15 +327,20 @@ public class WitLiquidGlassMenu private constructor(
     private var anchorOnRight = true
     private var expandingDown = true
 
-    private var lastContentBlurPx = -1f
-    private var lastEchoBlurPx = -1f
-
     @ColorInt
     private var startTint = Color.TRANSPARENT
 
     @ColorInt
     private var targetTint = Color.TRANSPARENT
-    private var maxScrimAlpha = 0
+
+    @ColorInt
+    private var startPlatterColor = Color.TRANSPARENT
+
+    @ColorInt
+    private var derivedPlatterColor = Color.TRANSPARENT
+
+    @ColorInt
+    private var targetPlatterColor = Color.TRANSPARENT
 
     private var state = State.PENDING_LAYOUT
 
@@ -279,6 +372,8 @@ public class WitLiquidGlassMenu private constructor(
         state = State.DISMISSING
         openSettled = false
         dragFingerDown = false
+        closeSubmenu(animated = false)
+        flushClosingSubmenuViews()
         cancelDragSprings()
         clearHighlight(animated = false)
         backCallback?.isEnabled = false
@@ -289,9 +384,30 @@ public class WitLiquidGlassMenu private constructor(
             finishAndCleanup()
             return
         }
-        scrollView?.clipToOutline = false
-        applyProgress(progress, closing = true)
-        val duration = (CLOSE_DURATION_MS * progress.coerceIn(0.25f, 1f)).toLong()
+        val wasOpenSettled = openSettled || progress >= 0.99f
+        val startCloseP = when {
+            wasOpenSettled -> {
+                closeInterruptStart = null
+                0f
+            }
+            lastEvaluatedClosing -> {
+                // Continuing seamlessly from a predictive-back preview along the close curve.
+                closeInterruptStart = null
+                (1f - progress).coerceIn(0f, 0.95f)
+            }
+            else -> {
+                closeInterruptStart = lastMorphFrame
+                // Map current mid-open progress smoothly onto the matching close phase so
+                // interrupting early never jumps back to 100% size before retracting.
+                val sizeRatio = (progress / 0.42f).coerceIn(0f, 1f)
+                ((1f - sizeRatio) * 0.56f).coerceIn(0f, 0.56f)
+            }
+        }
+        closeStartProgress = startCloseP
+        val startP = (1f - startCloseP).coerceIn(0.01f, 1f)
+        progress = startP
+        applyProgress(startP, closing = true)
+        val duration = (CLOSE_DURATION_MS * (1f - startCloseP).coerceIn(0.32f, 1f)).toLong()
         animateProgress(target = 0f, durationMs = duration, closing = true)
     }
 
@@ -319,16 +435,30 @@ public class WitLiquidGlassMenu private constructor(
         }
 
         val anchorGlass = anchor as? WitLiquidGlassView
-        val resolvedMaterial = config.material ?: anchorGlass?.material ?: WitLiquidGlassView.Material.REGULAR
+        // 实心顶栏底色替换/透明底模式均由调用方显式声明；未声明时默认为 false，走标准毛玻璃浮动菜单
+        isTransparentBackground = config.transparentBackground || (config.startPlatterColor == Color.TRANSPARENT)
+        isBorderlessAnchor = config.borderless || isTransparentBackground
         val resolvedTone = config.tone ?: anchorGlass?.tone ?: WitLiquidGlassView.Tone.THEME
-        val resolvedClearDimming = (config.clearDimming ?: anchorGlass?.clearDimming ?: 0f).coerceIn(0f, 1f)
-        val isDark = when (resolvedTone) {
+        val resolvedQuality = config.quality ?: anchorGlass?.quality ?: host.quality
+        this.resolvedQuality = resolvedQuality
+        val resolvedMaterial = resolveMenuMaterial(config.material, anchorGlass?.material)
+        isDark = when (resolvedTone) {
             WitLiquidGlassView.Tone.THEME -> palette.isDark
             WitLiquidGlassView.Tone.LIGHT -> false
             WitLiquidGlassView.Tone.DARK -> true
         }
+        val resolvedClearDimming = resolveMenuClearDimming(
+            explicitDimming = config.clearDimming,
+            anchorDimming = anchorGlass?.clearDimming,
+            resolvedMaterial = resolvedMaterial,
+            isDark = isDark,
+        )
 
-        startTint = anchorGlass?.tintColor ?: Color.TRANSPARENT
+        startTint = when {
+            isTransparentBackground -> Color.TRANSPARENT
+            anchorGlass?.tintColor != null -> anchorGlass.tintColor
+            else -> Color.TRANSPARENT
+        }
         targetTint = when {
             config.tintColor != null -> config.tintColor
             startTint != Color.TRANSPARENT -> startTint
@@ -336,7 +466,6 @@ public class WitLiquidGlassMenu private constructor(
             isDark -> DEFAULT_DARK_PANEL_TINT
             else -> DEFAULT_LIGHT_PANEL_TINT
         }
-        maxScrimAlpha = if (isDark) DARK_SCRIM_ALPHA else LIGHT_SCRIM_ALPHA
 
         // 1) Compute safe inset bounds inside host (handles split-screen & tablet panes accurately).
         val hostLoc = IntArray(2)
@@ -355,17 +484,34 @@ public class WitLiquidGlassMenu private constructor(
         val safeRight = host.width - maxOf(host.paddingRight, insetRight) - context.dp(EDGE_MARGIN_DP)
         val safeTop = maxOf(host.paddingTop, insetTop) + context.dp(TOP_MARGIN_DP)
         val safeBottom = host.height - maxOf(host.paddingBottom, insetBottom) - context.dp(BOTTOM_MARGIN_DP)
+        safeLeftPx = safeLeft
+        safeRightPx = safeRight
+        safeTopPx = safeTop
+        safeBottomPx = safeBottom
         val availableW = (safeRight - safeLeft).coerceAtLeast(context.dp(160))
         val availableH = (safeBottom - safeTop).coerceAtLeast(context.dp(120))
 
         // 2) Build menu glass surface and rows.
+        val normalCardFill = if (isDark == palette.isDark) palette.cardFill else V3Palette(palette.primary, isDark).cardFill
+        targetPlatterColor = normalCardFill
+        startPlatterColor = when {
+            isTransparentBackground -> Color.TRANSPARENT
+            config.startPlatterColor != null -> config.startPlatterColor
+            isBorderlessAnchor -> palette.primary
+            else -> normalCardFill
+        }
+        // 迅速形成主题派生色在当前模式下的加权微调视觉差
+        derivedPlatterColor = computeWeightedDerivedStartColor(palette, isDark)
+
         val glass = WitLiquidGlassView(context).apply {
             isLargeSurface = true
             material = resolvedMaterial
             tone = resolvedTone
+            quality = resolvedQuality
             clearDimming = resolvedClearDimming
             cornerRadiusDp = config.cornerRadiusDp
-            tintColor = startTint
+            tintColor = if (isBorderlessAnchor && (isTransparentBackground || !isNoneQuality)) targetTint else Color.TRANSPARENT
+            surfaceFillColor = if (isBorderlessAnchor && !isTransparentBackground && isNoneQuality) startPlatterColor else null
             isGlassInteractive = false
             isClickable = true
             isFocusable = false
@@ -373,21 +519,40 @@ public class WitLiquidGlassMenu private constructor(
             // WitLiquidGlassView.dispatchDraw clips children to the exact live teardrop silhouette.
             clipChildren = false
             clipToPadding = false
-            elevation = context.dpF(MENU_ELEVATION_DP)
+            elevation = if (isBorderlessAnchor) 0f else context.dpF(MENU_ELEVATION_DP)
+            platterAlpha = if (isBorderlessAnchor) 0f else 1f
+            rimAlpha = if (isBorderlessAnchor) 0f else 1f
         }
         val contentColor = glass.contentColor
+        val fallbackIconTint = when {
+            isTransparentBackground -> contentColor
+            isBorderlessAnchor && ColorUtils.calculateLuminance(startPlatterColor) < 0.5 -> Color.WHITE
+            else -> contentColor
+        }
         val dangerColor = if (isDark) DARK_DANGER_COLOR else LIGHT_DANGER_COLOR
 
         val rowsContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val padV = context.dp(CONTAINER_PAD_V_DP)
+            val padV = context.dp(layoutMetrics.containerPadVDp)
             setPadding(0, padV, 0, padV)
         }
         rowsListView = rowsContainer
+        val rowMarginH = context.dp(layoutMetrics.rowHorizontalMarginDp)
+        val initialRowHighlightRadiusPx = computeHighlightRadiusPx(
+            context.dpF(config.cornerRadiusDp),
+            rowMarginH.toFloat(),
+        )
         entries.forEach { entry ->
             when (entry) {
                 is Entry.Action -> {
-                    val row = buildActionRow(entry, contentColor, dangerColor, isDark)
+                    val row = buildActionRow(
+                        entry = entry,
+                        contentColor = contentColor,
+                        dangerColor = dangerColor,
+                        isDark = isDark,
+                        metrics = layoutMetrics,
+                        focusRadiusPx = initialRowHighlightRadiusPx,
+                    )
                     if (firstFocusableRow == null) firstFocusableRow = row
                     interactiveRows += RowBinding(row, entry)
                     rowsContainer.addView(
@@ -396,14 +561,19 @@ public class WitLiquidGlassMenu private constructor(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         ).apply {
-                            val hMargin = context.dp(ROW_HORIZONTAL_MARGIN_DP)
-                            marginStart = hMargin
-                            marginEnd = hMargin
+                            marginStart = rowMarginH
+                            marginEnd = rowMarginH
                         },
                     )
                 }
                 is Entry.Toggle -> {
-                    val (row, toggle) = buildToggleRow(entry, contentColor, isDark)
+                    val (row, toggle) = buildToggleRow(
+                        entry = entry,
+                        contentColor = contentColor,
+                        isDark = isDark,
+                        metrics = layoutMetrics,
+                        focusRadiusPx = initialRowHighlightRadiusPx,
+                    )
                     if (firstFocusableRow == null) firstFocusableRow = row
                     interactiveRows += RowBinding(row, entry, toggle)
                     rowsContainer.addView(
@@ -412,17 +582,34 @@ public class WitLiquidGlassMenu private constructor(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         ).apply {
-                            val hMargin = context.dp(ROW_HORIZONTAL_MARGIN_DP)
-                            marginStart = hMargin
-                            marginEnd = hMargin
+                            marginStart = rowMarginH
+                            marginEnd = rowMarginH
+                        },
+                    )
+                }
+                is Entry.Submenu -> {
+                    val row = buildSubmenuRow(
+                        entry = entry,
+                        contentColor = contentColor,
+                        isDark = isDark,
+                        metrics = layoutMetrics,
+                        focusRadiusPx = initialRowHighlightRadiusPx,
+                    )
+                    if (firstFocusableRow == null) firstFocusableRow = row
+                    interactiveRows += RowBinding(row, entry)
+                    rowsContainer.addView(
+                        row,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            marginStart = rowMarginH
+                            marginEnd = rowMarginH
                         },
                     )
                 }
                 Entry.Divider -> {
-                    val divider = View(context).apply {
-                        setBackgroundColor(V3Palette.withAlpha(contentColor, 0.14f))
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    }
+                    val divider = createDividerView(contentColor)
                     rowsContainer.addView(
                         divider,
                         LinearLayout.LayoutParams(
@@ -442,8 +629,8 @@ public class WitLiquidGlassMenu private constructor(
         }
 
         // 3) Measure natural width & height cleanly (handles 200% font scale and long translations).
-        val maxMenuW = minOf(context.dp(MAX_MENU_WIDTH_DP), availableW)
-        val minMenuW = minOf(context.dp(MIN_MENU_WIDTH_DP), maxMenuW)
+        val maxMenuW = minOf(context.dp(layoutMetrics.maxWidthDp), availableW)
+        val minMenuW = minOf(context.dp(layoutMetrics.minWidthDp), maxMenuW)
         rowsContainer.measure(
             View.MeasureSpec.makeMeasureSpec(maxMenuW, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -456,7 +643,9 @@ public class WitLiquidGlassMenu private constructor(
         val maxMenuH = minOf((availableH * MAX_HEIGHT_FRACTION).toInt(), context.dp(MAX_MENU_HEIGHT_DP))
             .coerceAtMost(availableH)
             .coerceAtLeast(context.dp(96))
-        menuHeight = rowsContainer.measuredHeight.coerceAtMost(maxMenuH).coerceAtLeast(context.dp(56))
+        menuHeight = rowsContainer.measuredHeight
+            .coerceAtMost(maxMenuH)
+            .coerceAtLeast(context.dp(layoutMetrics.minMenuHeightDp))
 
         // 4) Position relative to anchor (pinned to anchor edge; automatically flips if near bottom).
         val anchorLoc = IntArray(2)
@@ -482,7 +671,7 @@ public class WitLiquidGlassMenu private constructor(
             (effectiveSafeRight - menuWidth).coerceAtLeast(effectiveSafeLeft),
         )
 
-        val topRise = context.dp(TOP_RISE_OVER_ANCHOR_DP)
+        val topRise = context.dp(layoutMetrics.topRiseOverAnchorDp)
         val canExpandDown = anchorT - topRise + menuHeight <= safeBottom
         val canExpandUp = anchorB + topRise - menuHeight >= effectiveSafeTop
         expandingDown = canExpandDown || !canExpandUp
@@ -495,8 +684,8 @@ public class WitLiquidGlassMenu private constructor(
         anchorWidthPx = anchorW.toFloat()
         anchorHeightPx = anchorH.toFloat()
         anchorLocalL = (anchorL - menuLeft).toFloat()
-        anchorLocalT = (anchorT - menuTop).toFloat()
         anchorLocalR = anchorLocalL + anchorWidthPx
+        anchorLocalT = (anchorT - menuTop).toFloat()
         anchorLocalB = anchorLocalT + anchorHeightPx
         anchorCenterX = (anchorLocalL + anchorLocalR) * 0.5f
         anchorCenterY = (anchorLocalT + anchorLocalB) * 0.5f
@@ -504,12 +693,17 @@ public class WitLiquidGlassMenu private constructor(
         endRadiusPx = minOf(context.dpF(config.cornerRadiusDp), minOf(menuWidth, menuHeight) * 0.5f)
 
         // 5) Wrap rows in ScrollView with zero-relayout concentric highlight pill + iOS drag physics.
-        val highlightRadiusPx = context.dpF((config.cornerRadiusDp - ROW_HORIZONTAL_MARGIN_DP).coerceAtLeast(14f))
+        val highlightRadiusPx = computeHighlightRadiusPx(endRadiusPx, rowMarginH.toFloat())
+        if (highlightRadiusPx != initialRowHighlightRadiusPx) {
+            interactiveRows.forEach { binding ->
+                binding.view.background = buildRowRipple(isDark, highlightRadiusPx)
+            }
+        }
         val pill = HighlightPillView(
             context = context,
             fillColor = if (isDark) DARK_HIGHLIGHT_FILL else LIGHT_HIGHLIGHT_FILL,
             cornerRadiusPx = highlightRadiusPx,
-            horizontalInsetPx = context.dpF(ROW_HORIZONTAL_MARGIN_DP.toFloat()),
+            horizontalInsetPx = rowMarginH.toFloat(),
         ).apply {
             alpha = 0f
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -538,8 +732,8 @@ public class WitLiquidGlassMenu private constructor(
         )
         scrollView = scroller
 
-        // 6) Mirror anchor icon inside the anchor orb for a seamless blur-out handoff.
-        val echo = createAnchorEchoView(anchor, config.anchorIconRes, contentColor)
+        // 6) Mirror anchor icon inside the anchor orb for a seamless handoff (directly morphs icon <-> droplet).
+        val echo = createAnchorEchoView(anchor, config.anchorIconRes, fallbackIconTint)
         if (echo != null) {
             glass.addView(
                 echo,
@@ -573,6 +767,9 @@ public class WitLiquidGlassMenu private constructor(
         menuGlass = glass
 
         state = State.ATTACHED
+
+        // Pre-evaluate frame 0 so the glass surface and echo icon are 1:1 identical to the anchor before being drawn.
+        applyProgress(0f, closing = false)
 
         val initialHostW = host.width
         val initialHostH = host.height
@@ -631,6 +828,9 @@ public class WitLiquidGlassMenu private constructor(
         anchorHidden = true
         (anchor as? WitLiquidGlassView)?.resetInteraction()
         anchor.visibility = View.INVISIBLE
+        if (host.backdropSiblingParent != null) {
+            host.invalidateBackdrop()
+        }
     }
 
     private fun restoreAnchor() {
@@ -646,15 +846,22 @@ public class WitLiquidGlassMenu private constructor(
         @ColorInt contentColor: Int,
         @ColorInt dangerColor: Int,
         isDark: Boolean,
+        metrics: MenuLayoutMetrics,
+        focusRadiusPx: Float,
     ): LinearLayout {
         val fgColor = if (entry.destructive) dangerColor else contentColor
         val iconColor = if (entry.destructive) dangerColor else ColorUtils.setAlphaComponent(contentColor, 232)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = context.dp(ROW_MIN_HEIGHT_DP)
-            setPadding(context.dp(ROW_PAD_H_DP), context.dp(ROW_PAD_V_DP), context.dp(ROW_PAD_H_DP), context.dp(ROW_PAD_V_DP))
-            background = buildRowRipple(isDark)
+            minimumHeight = context.dp(metrics.rowMinHeightDp)
+            setPadding(
+                context.dp(metrics.rowPadHDp),
+                context.dp(metrics.rowPadVDp),
+                context.dp(metrics.rowPadHDp),
+                context.dp(metrics.rowPadVDp),
+            )
+            background = buildRowRipple(isDark, focusRadiusPx)
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -708,6 +915,8 @@ public class WitLiquidGlassMenu private constructor(
         entry: Entry.Toggle,
         @ColorInt contentColor: Int,
         isDark: Boolean,
+        metrics: MenuLayoutMetrics,
+        focusRadiusPx: Float,
     ): Pair<LinearLayout, SwitchCompat> {
         val iconColor = ColorUtils.setAlphaComponent(contentColor, 232)
         val toggle = SwitchCompat(context).apply {
@@ -743,9 +952,14 @@ public class WitLiquidGlassMenu private constructor(
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = context.dp(ROW_MIN_HEIGHT_DP)
-            setPadding(context.dp(ROW_PAD_H_DP), context.dp(ROW_PAD_V_DP), context.dp(ROW_PAD_H_DP), context.dp(ROW_PAD_V_DP))
-            background = buildRowRipple(isDark)
+            minimumHeight = context.dp(metrics.rowMinHeightDp)
+            setPadding(
+                context.dp(metrics.rowPadHDp),
+                context.dp(metrics.rowPadVDp),
+                context.dp(metrics.rowPadHDp),
+                context.dp(metrics.rowPadVDp),
+            )
+            background = buildRowRipple(isDark, focusRadiusPx)
             isClickable = true
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -790,11 +1004,539 @@ public class WitLiquidGlassMenu private constructor(
         return row to toggle
     }
 
-    private fun buildRowRipple(isDark: Boolean): StateListDrawable {
+    private fun buildSubmenuRow(
+        entry: Entry.Submenu,
+        @ColorInt contentColor: Int,
+        isDark: Boolean,
+        metrics: MenuLayoutMetrics,
+        focusRadiusPx: Float,
+    ): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(metrics.rowMinHeightDp)
+            setPadding(
+                context.dp(metrics.rowPadHDp),
+                context.dp(metrics.rowPadVDp),
+                context.dp(metrics.rowPadHDp),
+                context.dp(metrics.rowPadVDp),
+            )
+            background = buildRowRipple(isDark, focusRadiusPx)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                if (state == State.DISMISSING || state == State.FINISHED || activeSubmenuGlass != null) return@setOnClickListener
+                openSubmenu(entry, this)
+            }
+        }
+        if (entry.icon != 0) {
+            val iconView = ImageView(context).apply {
+                setImageResource(entry.icon)
+                imageTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(contentColor, 232))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            row.addView(
+                iconView,
+                LinearLayout.LayoutParams(context.dp(ICON_SIZE_DP), context.dp(ICON_SIZE_DP)).apply {
+                    marginEnd = context.dp(ICON_GAP_DP)
+                },
+            )
+        }
+        val titleView = context.label(entry.label, size = 15.5f, weight = 500, color = contentColor).apply {
+            lineHeightRatio(1.3f)
+        }
+        row.addView(
+            titleView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f,
+            ),
+        )
+        val chevronView = ImageView(context).apply {
+            setImageResource(R.drawable.wit_ic_chevron_right)
+            imageTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(contentColor, 150))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        row.addView(
+            chevronView,
+            LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply {
+                marginStart = context.dp(8)
+            },
+        )
+        return row
+    }
+
+    private fun createDividerView(@ColorInt contentColor: Int): View {
+        return object : View(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+                    MeasureSpec.getSize(widthMeasureSpec)
+                } else {
+                    0
+                }
+                setMeasuredDimension(width, context.hairlinePx())
+            }
+        }.apply {
+            setBackgroundColor(V3Palette.withAlpha(contentColor, 0.14f))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+    }
+
+    private fun openSubmenu(entry: Entry.Submenu, sourceRow: View) {
+        if (state != State.OPENING_OR_OPEN) return
+        val parentGlass = menuGlass ?: return
+        if (activeSubmenuGlass != null) return
+
+        flushClosingSubmenuViews()
+        settleParentForSubmenu()
+        parentGlass.animate().cancel()
+        sourceRow.animate().cancel()
+        clearHighlight(animated = true)
+        sourceRow.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+
+        val rowLoc = IntArray(2)
+        val hostLoc = IntArray(2)
+        sourceRow.getLocationInWindow(rowLoc)
+        host.getLocationInWindow(hostLoc)
+        val rowLeftInHost = rowLoc[0] - hostLoc[0]
+        val rowTopInHost = rowLoc[1] - hostLoc[1]
+        val rowW = sourceRow.width
+        val rowH = sourceRow.height
+
+        val sourceChevron = (sourceRow as? ViewGroup)?.let { vg ->
+            (0 until vg.childCount).map { vg.getChildAt(it) }.filterIsInstance<ImageView>().lastOrNull()
+        }
+        activeSubmenuSourceRow = sourceRow
+        activeSubmenuSourceChevron = sourceChevron
+        sourceChevron?.animate()?.cancel()
+        sourceChevron?.animate()?.rotation(90f)?.setDuration(220L)?.start()
+
+        val subRowsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padV = context.dp(CONTAINER_PAD_V_DP)
+            setPadding(0, padV, 0, padV)
+        }
+
+        val contentColor = parentGlass.contentColor
+        val dangerColor = if (isDark) DARK_DANGER_COLOR else LIGHT_DANGER_COLOR
+        val subRowFocusRadiusPx = computeHighlightRadiusPx(
+            context.dpF(config.cornerRadiusDp),
+            context.dpF(ROW_HORIZONTAL_MARGIN_DP.toFloat()),
+        )
+
+        // Header / Collapse bar: 文字稳定左对齐，右侧向下折叠箭头指示展开态
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(ROW_MIN_HEIGHT_DP)
+            setPadding(context.dp(ROW_PAD_H_DP), context.dp(ROW_PAD_V_DP), context.dp(ROW_PAD_H_DP), context.dp(ROW_PAD_V_DP))
+            background = buildRowRipple(isDark, subRowFocusRadiusPx)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                closeSubmenu(animated = true)
+            }
+        }
+        if (entry.icon != 0) {
+            val iconView = ImageView(context).apply {
+                setImageResource(entry.icon)
+                imageTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(contentColor, 232))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            headerRow.addView(
+                iconView,
+                LinearLayout.LayoutParams(context.dp(ICON_SIZE_DP), context.dp(ICON_SIZE_DP)).apply {
+                    marginEnd = context.dp(ICON_GAP_DP)
+                },
+            )
+        }
+        val headerTitle = context.label(entry.label, size = 15.5f, weight = 500, color = contentColor).apply {
+            lineHeightRatio(1.3f)
+        }
+        headerRow.addView(
+            headerTitle,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f,
+            ),
+        )
+        val chevronView = ImageView(context).apply {
+            setImageResource(R.drawable.wit_ic_chevron_right)
+            imageTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(contentColor, 180))
+            rotation = 90f // 顺时针旋转 90 度为向下展开状态
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        headerRow.addView(
+            chevronView,
+            LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply {
+                marginStart = context.dp(8)
+            },
+        )
+        subRowsContainer.addView(
+            headerRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                val hMargin = context.dp(ROW_HORIZONTAL_MARGIN_DP)
+                marginStart = hMargin
+                marginEnd = hMargin
+            },
+        )
+
+        // Divider below header
+        val headerDivider = createDividerView(contentColor)
+        subRowsContainer.addView(
+            headerDivider,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                context.hairlinePx(),
+            ).apply {
+                val hMargin = context.dp(DIVIDER_INSET_DP)
+                val vMargin = context.dp(5)
+                marginStart = hMargin
+                marginEnd = hMargin
+                topMargin = vMargin
+                bottomMargin = vMargin
+            },
+        )
+
+        // Sub items
+        entry.entries.forEach { subEntry ->
+            when (subEntry) {
+                is Entry.Action -> {
+                    val row = buildActionRow(
+                        entry = subEntry,
+                        contentColor = contentColor,
+                        dangerColor = dangerColor,
+                        isDark = isDark,
+                        metrics = MULTI_ROW_LAYOUT_METRICS,
+                        focusRadiusPx = subRowFocusRadiusPx,
+                    )
+                    subRowsContainer.addView(
+                        row,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            val hMargin = context.dp(ROW_HORIZONTAL_MARGIN_DP)
+                            marginStart = hMargin
+                            marginEnd = hMargin
+                        },
+                    )
+                }
+                is Entry.Toggle -> {
+                    val (row, toggle) = buildToggleRow(
+                        entry = subEntry,
+                        contentColor = contentColor,
+                        isDark = isDark,
+                        metrics = MULTI_ROW_LAYOUT_METRICS,
+                        focusRadiusPx = subRowFocusRadiusPx,
+                    )
+                    activeSubmenuToggles += toggle to subEntry
+                    subRowsContainer.addView(
+                        row,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            val hMargin = context.dp(ROW_HORIZONTAL_MARGIN_DP)
+                            marginStart = hMargin
+                            marginEnd = hMargin
+                        },
+                    )
+                }
+                is Entry.Submenu -> {
+                    val row = buildSubmenuRow(
+                        entry = subEntry,
+                        contentColor = contentColor,
+                        isDark = isDark,
+                        metrics = MULTI_ROW_LAYOUT_METRICS,
+                        focusRadiusPx = subRowFocusRadiusPx,
+                    )
+                    subRowsContainer.addView(
+                        row,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            val hMargin = context.dp(ROW_HORIZONTAL_MARGIN_DP)
+                            marginStart = hMargin
+                            marginEnd = hMargin
+                        },
+                    )
+                }
+                Entry.Divider -> {
+                    val divider = createDividerView(contentColor)
+                    subRowsContainer.addView(
+                        divider,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            context.hairlinePx(),
+                        ).apply {
+                            val hMargin = context.dp(DIVIDER_INSET_DP)
+                            val vMargin = context.dp(5)
+                            marginStart = hMargin
+                            marginEnd = hMargin
+                            topMargin = vMargin
+                            bottomMargin = vMargin
+                        },
+                    )
+                }
+            }
+        }
+
+        // 对齐 chen08209/prism_ui 的 _levelWidthScale = 1.15：子菜单宽度扩展 16%，向左探出形成立体阶梯层次
+        val maxAvailableW = (safeRightPx - safeLeftPx).coerceAtLeast(context.dp(160))
+        val subW = minOf((menuWidth * 1.16f).roundToInt(), maxAvailableW)
+        subRowsContainer.measure(
+            View.MeasureSpec.makeMeasureSpec(subW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val availableH = (safeBottomPx - safeTopPx).coerceAtLeast(context.dp(120))
+        val maxSubH = minOf((availableH * MAX_HEIGHT_FRACTION).toInt(), context.dp(MAX_MENU_HEIGHT_DP))
+            .coerceAtMost(availableH)
+            .coerceAtLeast(context.dp(96))
+        val subH = subRowsContainer.measuredHeight.coerceAtMost(maxSubH).coerceAtLeast(context.dp(56))
+
+        // 右边缘对齐（Alignment.topRight）：以父菜单原始右边界对齐，向左侧舒展探出 16%，形成卡片堆叠的纵深阶梯感
+        val parentLeft = (parentGlass.layoutParams as? FrameLayout.LayoutParams)?.leftMargin ?: parentGlass.left
+        val parentRight = parentLeft + menuWidth
+        val rawSubLeft = parentRight - subW
+        val subLeft = rawSubLeft.coerceIn(safeLeftPx, (safeRightPx - subW).coerceAtLeast(safeLeftPx))
+        val idealTop = rowTopInHost
+        val subTop = idealTop.coerceIn(safeTopPx, (safeBottomPx - subH).coerceAtLeast(safeTopPx))
+
+        // 子菜单完全继承父菜单的原生毛玻璃底（对齐 prism_ui 的 LiquidGlassStyle.menu 统一样式）：
+        // 开启 isLargeSurface 支持面板级动态降采样与柔和光晕，保持与主菜单同质、通透、晶莹的 LiquidGlass 玻璃底
+        val subGlass = WitLiquidGlassView(context).apply {
+            isLargeSurface = true
+            material = parentGlass.material
+            tone = parentGlass.tone
+            quality = parentGlass.quality
+            clearDimming = parentGlass.clearDimming
+            cornerRadiusDp = parentGlass.cornerRadiusDp
+            tintColor = parentGlass.tintColor
+            surfaceFillColor = parentGlass.surfaceFillColor
+            isGlassInteractive = false
+            isClickable = true
+            isFocusable = false
+            clipChildren = false
+            clipToPadding = false
+            elevation = context.dpF(MENU_ELEVATION_DP + 16f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                outlineAmbientShadowColor = if (isDark) 0x66000000.toInt() else 0x24000000
+                outlineSpotShadowColor = if (isDark) 0x88000000.toInt() else 0x3D000000
+            }
+            platterAlpha = 1f
+            rimAlpha = 1f
+        }
+
+        val scrollContent = FrameLayout(context).apply {
+            addView(
+                subRowsContainer,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        val scroller = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            val subCornerRadiusPx = minOf(context.dpF(config.cornerRadiusDp), minOf(subW, subH) * 0.5f)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, subCornerRadiusPx)
+                }
+            }
+            clipToOutline = true
+            addView(
+                scrollContent,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        }
+        subGlass.addView(
+            scroller,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+
+        // 父菜单拦截与退避弱化层（对齐 chen08209/prism_ui 的 dim: colorScheme.surface.withValues(alpha: 0.28)）：
+        // 父菜单卡片整体不透明度保持 1.0f，露出的上下选项正常可见，仅覆盖微弱蒙层弱化焦点；
+        // 同时拦截退避父菜单的任意点击，用于收回子菜单。
+        val surfaceColor = if (isDark) Color.BLACK else Color.WHITE
+        val dimColor = ColorUtils.setAlphaComponent(
+            surfaceColor,
+            (255 * 0.28f).roundToInt(),
+        )
+        val recedeOverlay = View(context).apply {
+            isClickable = true
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setBackgroundColor(dimColor)
+            alpha = 0f
+            setOnClickListener {
+                closeSubmenu(animated = true)
+            }
+        }
+        parentGlass.addView(
+            recedeOverlay,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        parentRecedeOverlay = recedeOverlay
+
+        // 仅隐藏父菜单中被展开的那一行（对齐 prism_ui 的 covered 机制：opacity: index == covered ? 0 : 1），避免重影
+        sourceRow.alpha = 0f
+
+        subGlass.pivotX = ((rowLeftInHost + rowW * 0.5f) - subLeft).coerceIn(0f, subW.toFloat())
+        subGlass.pivotY = ((rowTopInHost + rowH * 0.5f) - subTop).coerceIn(0f, subH.toFloat())
+        subGlass.scaleX = 0.88f
+        subGlass.scaleY = 0.88f
+        subGlass.alpha = 0f
+
+        host.addView(
+            subGlass,
+            FrameLayout.LayoutParams(subW, subH, Gravity.TOP or Gravity.LEFT).apply {
+                leftMargin = subLeft
+                topMargin = subTop
+            },
+        )
+        activeSubmenuGlass = subGlass
+
+        val rowCenterYInParent = (rowTopInHost - parentGlass.top + rowH * 0.5f).coerceIn(0f, parentGlass.height.toFloat())
+        val targetPivotX = if (anchorOnRight) parentGlass.width.toFloat() else 0f
+
+        if (motionEnabled()) {
+            subGlass.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(220L)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+
+            parentGlass.pivotX = targetPivotX
+            parentGlass.pivotY = rowCenterYInParent
+            parentGlass.animate()
+                .scaleX(0.95f)
+                .scaleY(0.95f)
+                .setDuration(220L)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+
+            recedeOverlay.animate()
+                .alpha(1f)
+                .setDuration(220L)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+        } else {
+            subGlass.scaleX = 1f
+            subGlass.scaleY = 1f
+            subGlass.alpha = 1f
+            parentGlass.pivotX = targetPivotX
+            parentGlass.pivotY = rowCenterYInParent
+            parentGlass.scaleX = 0.95f
+            parentGlass.scaleY = 0.95f
+            recedeOverlay.alpha = 1f
+        }
+    }
+
+    private fun closeSubmenu(animated: Boolean = true) {
+        backGestureOnSubmenu = false
+        if (activeSubmenuToggles.isNotEmpty()) {
+            toggles.removeAll(activeSubmenuToggles)
+            activeSubmenuToggles.clear()
+        }
+        val subGlass = activeSubmenuGlass ?: return
+        val parentGlass = menuGlass
+        val recedeOverlay = parentRecedeOverlay
+        val sourceChevron = activeSubmenuSourceChevron
+        val sourceRow = activeSubmenuSourceRow
+        activeSubmenuGlass = null
+        parentRecedeOverlay = null
+        activeSubmenuSourceChevron = null
+        activeSubmenuSourceRow = null
+
+        if (animated && motionEnabled()) {
+            sourceChevron?.animate()?.cancel()
+            sourceChevron?.animate()?.rotation(0f)?.setDuration(200L)?.start()
+            sourceRow?.let {
+                it.animate().cancel()
+                it.animate().alpha(1f).setDuration(180L).start()
+            }
+
+            closingSubmenuViews += subGlass
+            subGlass.animate().cancel()
+            subGlass.animate()
+                .scaleX(0.88f)
+                .scaleY(0.88f)
+                .alpha(0f)
+                .setDuration(180L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    closingSubmenuViews.remove(subGlass)
+                    (subGlass.parent as? ViewGroup)?.removeView(subGlass)
+                }
+                .start()
+
+            recedeOverlay?.let { overlay ->
+                closingSubmenuViews += overlay
+                overlay.animate().cancel()
+                overlay.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .setInterpolator(AccelerateDecelerateInterpolator())
+                    .withEndAction {
+                        closingSubmenuViews.remove(overlay)
+                        (overlay.parent as? ViewGroup)?.removeView(overlay)
+                    }
+                    .start()
+            }
+
+            parentGlass?.animate()?.cancel()
+            parentGlass?.animate()
+                ?.scaleX(1f)
+                ?.scaleY(1f)
+                ?.setDuration(200L)
+                ?.setInterpolator(DecelerateInterpolator(1.8f))
+                ?.start()
+        } else {
+            sourceChevron?.animate()?.cancel()
+            sourceChevron?.rotation = 0f
+            sourceRow?.animate()?.cancel()
+            sourceRow?.alpha = 1f
+            subGlass.animate().cancel()
+            closingSubmenuViews.remove(subGlass)
+            (subGlass.parent as? ViewGroup)?.removeView(subGlass)
+            recedeOverlay?.let {
+                it.animate().cancel()
+                closingSubmenuViews.remove(it)
+                (it.parent as? ViewGroup)?.removeView(it)
+            }
+            parentGlass?.let {
+                it.animate().cancel()
+                it.scaleX = 1f
+                it.scaleY = 1f
+            }
+        }
+    }
+
+    private fun flushClosingSubmenuViews() {
+        if (closingSubmenuViews.isEmpty()) return
+        val pending = closingSubmenuViews.toList()
+        closingSubmenuViews.clear()
+        pending.forEach { view ->
+            view.animate().cancel()
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+    }
+
+    private fun buildRowRipple(isDark: Boolean, cornerRadiusPx: Float): StateListDrawable {
         val focusColor = if (isDark) DARK_HIGHLIGHT_FILL else LIGHT_HIGHLIGHT_FILL
-        val radiusPx = context.dpF((config.cornerRadiusDp - ROW_HORIZONTAL_MARGIN_DP).coerceAtLeast(14f))
         return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), shape(radiusPx, focusColor))
+            addState(intArrayOf(android.R.attr.state_focused), shape(cornerRadiusPx, focusColor))
         }
     }
 
@@ -803,25 +1545,80 @@ public class WitLiquidGlassMenu private constructor(
         @DrawableRes overrideIconRes: Int,
         @ColorInt fallbackTint: Int,
     ): ImageView? {
-        if (overrideIconRes != 0) {
-            val pad = context.dp(10)
-            return ImageView(context).apply {
-                setImageResource(overrideIconRes)
-                imageTintList = ColorStateList.valueOf(fallbackTint)
-                setPadding(pad, pad, pad, pad)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-        }
-        val source = findAnchorImageView(anchor) ?: return null
-        val drawable = source.drawable?.constantState?.newDrawable(context.resources)?.mutate() ?: return null
+        val anchorIv = findAnchorImageView(anchor)
+        val extracted = if (overrideIconRes != 0) null else extractAnchorDrawable(anchor)
+        val drawable = if (overrideIconRes != 0) {
+            androidx.core.content.ContextCompat.getDrawable(context, overrideIconRes)
+        } else {
+            extracted?.first ?: androidx.core.content.ContextCompat.getDrawable(context, R.drawable.wit_ic_more_vert)
+        } ?: return null
+
+        val tintList = config.anchorIconTint?.let { ColorStateList.valueOf(it) }
+            ?: extracted?.second
+            ?: anchorIv?.imageTintList
+            ?: (anchor as? ImageView)?.imageTintList
+            ?: ColorStateList.valueOf(fallbackTint)
+
         return ImageView(context).apply {
             setImageDrawable(drawable)
-            imageTintList = source.imageTintList
-            scaleType = source.scaleType
-            setPadding(source.paddingLeft, source.paddingTop, source.paddingRight, source.paddingBottom)
+            imageTintList = tintList
+            // 严格以 1:1 原寸（24dp）居中呈现，绝不在 48~56dp 等大尺寸顶栏按钮中缩放放大
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+    }
+
+    private fun extractAnchorDrawable(view: View): Pair<Drawable, ColorStateList?>? {
+        // 1. 若为 ActionMenuItemView，直接获取内部关联的 MenuItemImpl 图标
+        try {
+            val method = view.javaClass.getMethod("getItemData")
+            val itemData = method.invoke(view)
+            if (itemData != null) {
+                val iconMethod = itemData.javaClass.getMethod("getIcon")
+                val icon = iconMethod.invoke(itemData) as? Drawable
+                if (icon != null) {
+                    val cloned = icon.constantState?.newDrawable(view.resources)?.mutate() ?: icon
+                    return cloned to (view as? ImageView)?.imageTintList
+                }
+            }
+        } catch (_: Throwable) {}
+
+        if (view is ImageView) {
+            val d = view.drawable
+            if (d != null) {
+                val cloned = d.constantState?.newDrawable(view.resources)?.mutate() ?: d
+                return cloned to view.imageTintList
+            }
+        }
+        if (view is android.widget.TextView) {
+            val drawables = if (Build.VERSION.SDK_INT >= 17) {
+                view.compoundDrawablesRelative
+            } else {
+                view.compoundDrawables
+            }
+            for (d in drawables) {
+                if (d != null) {
+                    val cloned = d.constantState?.newDrawable(view.resources)?.mutate() ?: d
+                    val tint = if (Build.VERSION.SDK_INT >= 23) view.compoundDrawableTintList else null
+                    return cloned to (tint ?: ColorStateList.valueOf(Color.WHITE))
+                }
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = extractAnchorDrawable(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        val entryName = try { view.resources.getResourceEntryName(view.id) } catch (_: Throwable) { null }
+        if (entryName == "action_more" || entryName == "more") {
+            val d = androidx.core.content.ContextCompat.getDrawable(view.context, R.drawable.wit_ic_more_vert)
+            if (d != null) {
+                return d.mutate() to ColorStateList.valueOf(Color.WHITE)
+            }
+        }
+        return null
     }
 
     private fun findAnchorImageView(view: View): ImageView? {
@@ -841,6 +1638,7 @@ public class WitLiquidGlassMenu private constructor(
         closing: Boolean,
     ) {
         morphAnimator?.cancel()
+        if (state == State.FINISHED) return
         val start = progress
         var canceled = false
         morphAnimator = ValueAnimator.ofFloat(start, target).apply {
@@ -852,11 +1650,20 @@ public class WitLiquidGlassMenu private constructor(
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationCancel(animation: Animator) {
                     canceled = true
+                    if (target <= 0f) {
+                        finishAndCleanup()
+                    }
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
-                    if (canceled || state == State.FINISHED) return
+                    if (canceled || state == State.FINISHED) {
+                        if (target <= 0f) {
+                            finishAndCleanup()
+                        }
+                        return
+                    }
                     if (target <= 0f) {
+                        applyProgress(0f, closing = true)
                         finishAndCleanup()
                     } else {
                         applyProgress(1f, closing = false)
@@ -868,15 +1675,67 @@ public class WitLiquidGlassMenu private constructor(
         }
     }
 
-    private fun settleOpen() {
+    private fun settleParentForSubmenu() {
+        morphAnimator?.cancel()
+        morphAnimator = null
+        cancelDragSprings()
+        dragFingerDown = false
+        val needsSettle = !openSettled ||
+            abs(dragPullX) > 0.5f ||
+            abs(dragPullY) > 0.5f ||
+            abs(dragPress) > 0.01f
+        if (!needsSettle) return
+        applyProgress(1f, closing = false)
+        settleOpen(focus = false)
+    }
+
+    private fun settleOpen(focus: Boolean = true) {
         openSettled = true
+        lastEvaluatedClosing = false
+        closeInterruptStart = null
+        closeStartProgress = 0f
         dragPullX = 0f
         dragPullY = 0f
         dragPress = 0f
+        val w = menuWidth.toFloat()
+        val h = menuHeight.toFloat()
+        lastMorphFrame = MorphFrame(
+            bodyLeft = 0f,
+            bodyTop = 0f,
+            bodyRight = w,
+            bodyBottom = h,
+            bodyRadius = endRadiusPx,
+            orbX = 0f,
+            orbY = 0f,
+            orbRadius = 0f,
+            orbBlendPx = 0f,
+            contentAlpha = 1f,
+            contentBlurDp = 0f,
+            contentRefract = 0f,
+            echoAlpha = 0f,
+            echoBlurDp = 0f,
+            echoScale = 1f,
+            echoCenterX = anchorCenterX,
+            echoCenterY = anchorCenterY,
+        )
         menuGlass?.let { glass ->
             glass.translationX = 0f
             glass.translationY = 0f
-            glass.clearMorphFrame()
+            glass.scaleX = 1f
+            glass.scaleY = 1f
+            glass.alpha = 1f
+            if (isBorderlessAnchor && !isTransparentBackground && isNoneQuality) {
+                glass.tintColor = Color.TRANSPARENT
+                glass.surfaceFillColor = targetPlatterColor
+            } else {
+                glass.tintColor = targetTint
+                glass.surfaceFillColor = null
+            }
+            glass.platterAlpha = 1f
+            glass.rimAlpha = 1f
+            glass.elevation = context.dpF(MENU_ELEVATION_DP)
+            glass.setMorphFrame(0f, 0f, w, h, endRadiusPx)
+            glass.setMorphTouch(0f, 0f, 0f)
         }
         scrollView?.let { content ->
             content.alpha = 1f
@@ -884,14 +1743,17 @@ public class WitLiquidGlassMenu private constructor(
             content.scaleY = 1f
             content.translationX = 0f
             content.translationY = 0f
-            content.clipToOutline = true
-            setViewBlur(content, 0f, isContent = true)
+            clearContentEffect(content)
         }
         echoIconView?.let { echo ->
             echo.alpha = 0f
+            echo.scaleX = 1f
+            echo.scaleY = 1f
+            echo.translationX = 0f
+            echo.translationY = 0f
             setViewBlur(echo, 0f, isContent = false)
         }
-        focusFirstRow()
+        if (focus) focusFirstRow()
     }
 
     /**
@@ -916,6 +1778,14 @@ public class WitLiquidGlassMenu private constructor(
             private var lastLocalX = 0f
             private var lastLocalY = 0f
             private var overscrollY = 0f
+            private var lastDownEvent: MotionEvent? = null
+            private val scrubActivateRunnable = Runnable {
+                if (dragMode == DragMode.UNDECIDED && highlightedRow != null) {
+                    dragMode = DragMode.SCRUB
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    lastDownEvent?.let { sendCancelToSuper(it) }
+                }
+            }
 
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
                 val intercepted = super.onInterceptTouchEvent(ev)
@@ -966,6 +1836,12 @@ public class WitLiquidGlassMenu private constructor(
                             onMenuFingerDown(downX, downY, ev.x, ev.y, highlightRow = false)
                         } else {
                             onMenuFingerDown(downX, downY, ev.x, ev.y, highlightRow = true)
+                            if (canScroll) {
+                                lastDownEvent?.recycle()
+                                lastDownEvent = MotionEvent.obtain(ev)
+                                removeCallbacks(scrubActivateRunnable)
+                                postDelayed(scrubActivateRunnable, 200L)
+                            }
                         }
                         return true
                     }
@@ -1002,6 +1878,7 @@ public class WitLiquidGlassMenu private constructor(
                         val canScroll = maxScroll > 0
 
                         if (dragMode == DragMode.UNDECIDED && hypot(dx, dy) > touchSlop) {
+                            removeCallbacks(scrubActivateRunnable)
                             if (!canScroll) {
                                 dragMode = DragMode.SCRUB
                             } else if (abs(dx) > abs(dy) * 1.15f) {
@@ -1022,6 +1899,18 @@ public class WitLiquidGlassMenu private constructor(
                             }
                             DragMode.SCRUB -> {
                                 updateTouchHighlight(lx, ly, playHaptic = true)
+                                if (canScroll) {
+                                    val edgePad = context.dpF(36f)
+                                    if (ly < edgePad && scrollY > 0) {
+                                        val speed = ((edgePad - ly) / edgePad).coerceIn(0.2f, 1f)
+                                        val step = (context.dpF(6f) * speed).toInt().coerceAtLeast(1)
+                                        scrollBy(0, -step)
+                                    } else if (ly > height - edgePad && scrollY < maxScroll) {
+                                        val speed = ((ly - (height - edgePad)) / edgePad).coerceIn(0.2f, 1f)
+                                        val step = (context.dpF(6f) * speed).toInt().coerceAtLeast(1)
+                                        scrollBy(0, step)
+                                    }
+                                }
                                 val effX = dx * 0.95f + overX * 0.65f
                                 val effY = dy * 0.42f + overY * 1.15f
                                 updateDragTargets(gx, gy, effX, effY)
@@ -1090,6 +1979,9 @@ public class WitLiquidGlassMenu private constructor(
                     }
 
                     MotionEvent.ACTION_UP -> {
+                        removeCallbacks(scrubActivateRunnable)
+                        lastDownEvent?.recycle()
+                        lastDownEvent = null
                         if (passThroughToSwitch) {
                             passThroughToSwitch = false
                             activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -1123,6 +2015,9 @@ public class WitLiquidGlassMenu private constructor(
                     }
 
                     MotionEvent.ACTION_CANCEL -> {
+                        removeCallbacks(scrubActivateRunnable)
+                        lastDownEvent?.recycle()
+                        lastDownEvent = null
                         val wasSwitch = passThroughToSwitch
                         passThroughToSwitch = false
                         activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -1201,15 +2096,13 @@ public class WitLiquidGlassMenu private constructor(
             clearHighlight(animated = false)
         }
         if (!openSettled || !motionEnabled()) return
-        scrollView?.clipToOutline = false
         animateDragSpring(targetX = 0f, targetY = 0f, targetPress = 1f, releasing = false)
     }
 
     private fun updateDragTargets(x: Float, y: Float, pullX: Float, pullY: Float) {
         dragTouchX = x
         dragTouchY = y
-        if (!openSettled || !motionEnabled()) return
-        scrollView?.clipToOutline = false
+        if (!openSettled || !motionEnabled() || isNoneQuality) return
         animateDragSpring(targetX = pullX, targetY = pullY, targetPress = 1f, releasing = false)
         applyDragDeform()
     }
@@ -1226,6 +2119,11 @@ public class WitLiquidGlassMenu private constructor(
                 }
                 is Entry.Toggle -> {
                     commitRow.toggle?.performClick()
+                }
+                is Entry.Submenu -> {
+                    clearHighlight(animated = false)
+                    openSubmenu(entry, commitRow.view)
+                    return
                 }
                 Entry.Divider -> Unit
             }
@@ -1327,17 +2225,19 @@ public class WitLiquidGlassMenu private constructor(
         dragPullX = 0f
         dragPullY = 0f
         dragPress = 0f
+        val w = menuWidth.toFloat()
+        val h = menuHeight.toFloat()
         menuGlass?.let { glass ->
             glass.translationX = 0f
             glass.translationY = 0f
-            glass.clearMorphFrame()
+            glass.setMorphFrame(0f, 0f, w, h, endRadiusPx)
+            glass.setMorphTouch(0f, 0f, 0f)
         }
         scrollView?.let { content ->
             content.scaleX = 1f
             content.scaleY = 1f
             content.translationX = 0f
             content.translationY = 0f
-            content.clipToOutline = true
         }
     }
 
@@ -1355,9 +2255,16 @@ public class WitLiquidGlassMenu private constructor(
             y >= -corridorPadY && y <= menuHeight + corridorPadY
         val found = if (inCorridor) {
             val contentY = y + scroller.scrollY
-            interactiveRows.firstOrNull { binding ->
+            val hit = interactiveRows.firstOrNull { binding ->
                 val row = binding.view
                 contentY >= row.top && contentY <= row.bottom
+            }
+            if (hit != null) {
+                hit
+            } else if (layoutMetrics.isSingleRow && interactiveRows.size == 1 && y >= 0f && y <= menuHeight) {
+                interactiveRows[0]
+            } else {
+                null
             }
         } else {
             null
@@ -1378,7 +2285,7 @@ public class WitLiquidGlassMenu private constructor(
     private fun moveHighlightPillTo(row: View, instantPosition: Boolean) {
         val pill = highlightPill ?: return
         val targetTop = row.top.toFloat()
-        val targetHeight = row.height.coerceAtLeast(context.dp(ROW_MIN_HEIGHT_DP)).toFloat()
+        val targetHeight = row.height.coerceAtLeast(context.dp(layoutMetrics.rowMinHeightDp)).toFloat()
         pill.animate().cancel()
         highlightBoundsAnimator?.cancel()
 
@@ -1459,63 +2366,84 @@ public class WitLiquidGlassMenu private constructor(
     }
 
     /**
-     * Evaluates the liquid teardrop morph at normalized progress [rawP] in `0..1` (calibrated 1:1
-     * against frame-by-frame reference telemetry):
-     * - `0.00..0.44`: anchor orb pours down-left into a diagonal teardrop (S-curve width/height
-     *   expansion + height-invariant `~34dp` top sag + AGSL uneven-capsule smooth-union `smin`);
-     *   menu content emerges Gaussian-blurred inside the growing droplet.
-     * - `0.44..0.78`: plump full-capsule stadium holds roundness through `p=0.55` before smoothly
-     *   relaxing its corners to `30dp`, rising cleanly into place with a `~3%` elastic overshoot
-     *   while Gaussian blur melts to `0dp` (razor sharp).
-     * - `0.78..1.00`: crisp elastic settle into final resting bounds.
+     * Evaluates the 1:1 iOS 26 calibrated Liquid Glass morph at normalized progress [rawP] in `0..1`:
+     *
+     * Open (`closing = false`, `520ms`):
+     * - `0..75ms`: anchor orb launches diagonally down-left as a liquid teardrop (`smin` trailing
+     *   shoulder + right-edge inward pull `-13dp`); anchor dots drift with the droplet and dissolve
+     *   in `~45ms`.
+     * - `75..250ms`: spring-driven inflation (`omega ≈ 18.2, zeta ≈ 0.71`) with height-invariant
+     *   downward gravity momentum (`+46dp` peak top sag at `100ms`, `+17dp` peak bottom overshoot
+     *   at `184ms`); menu content fades in (`70..215ms`), clears Gaussian blur (`16dp -> 0dp`), and
+     *   subtly refracts around the curved bubble bevel (API 33+).
+     * - `250..520ms`: width/height overshoot (`~+2.9%`) and corner relaxation (`capsule -> 32dp`
+     *   by `330ms`) settle smoothly with a delicate `-2dp` top recoil.
+     *
+     * Close (`closing = true`, `500ms`, `closeP = 1 - p`):
+     * - `0..67ms`: downward release dip (`+48dp` top drop, `+18dp` bottom dip) while menu content
+     *   blurs and dissolves completely to `0%`, leaving pure empty liquid glass.
+     * - `118..305ms`: anchor orb buds at the upper-right shoulder and fuses with the shrinking
+     *   droplet belly via an `smin` concave metaball bridge (spout -> gourd -> peanut), while the
+     *   anchor dots emerge inside the orb and ride it past rest (`-7dp` upward recoil).
+     * - `305..500ms`: belly is fully absorbed into the circular orb, which elastically bounces back
+     *   to exact anchor rest with zero handoff pop.
      */
     private fun applyProgress(rawP: Float, closing: Boolean) {
         val glass = menuGlass ?: return
         val p = rawP.coerceIn(0f, 1f)
         progress = p
+        lastEvaluatedClosing = closing
 
         val w = menuWidth.toFloat()
         val h = menuHeight.toFloat()
-        val maxOverW = minOf(w * 0.030f, context.dpF(MAX_WIDTH_OVERSHOOT_DP))
-        val maxOverH = minOf(h * 0.030f, context.dpF(MAX_HEIGHT_OVERSHOOT_DP))
-        val maxTopSag = minOf(anchorHeightPx * 0.78f, context.dpF(MAX_TOP_SAG_DP))
-
-        // Reference S-curve growth (width leads slightly so tall menus stay plump and teardrop-shaped).
-        val wProg = smoothstep(0f, 0.56f, p)
-        val hProg = smoothstep(0f, 0.62f, p)
-        val wOver = if (closing) 0f else maxOverW * sin(PI * ((p - 0.54f) / 0.46f).coerceIn(0f, 1f)).toFloat().pow(1.5f)
-        val hOver = if (closing) 0f else maxOverH * sin(PI * ((p - 0.52f) / 0.48f).coerceIn(0f, 1f)).toFloat().pow(1.5f)
-        val curW = lerp(anchorWidthPx, w, wProg) + wOver
-        val curH = lerp(anchorHeightPx, h, hProg) + hOver
-
-        // Horizontal: anchor edge stays pinned (tiny 1.5dp inward tuck during teardrop pull).
-        // Clamped within patch inset margin so mid-screen/constrained anchors never clip.
+        val density = context.resources.displayMetrics.density
         val patchMargin = context.dpF(MAX_MORPH_PATCH_OVERSHOOT_DP)
-        val edgeTuck = if (closing) 0f else context.dpF(1.5f) * sin(PI * (p / 0.65f).coerceIn(0f, 1f)).toFloat()
-        val rawL = if (anchorOnRight) {
-            lerp(anchorLocalR, w, smoothstep(0f, 0.45f, p)) - edgeTuck - curW
-        } else {
-            lerp(anchorLocalL, 0f, smoothstep(0f, 0.45f, p)) + edgeTuck
-        }
-        val curL = clampMorphStart(rawL, curW, w, patchMargin)
-        val curR = curL + curW
 
-        // Vertical: height-invariant sag (~34dp max, 0.78x anchor height) creates the exact 35-deg
-        // diagonal teardrop without stretching down the screen on tall 14-item menus.
-        val sagScale = if (closing) 0.72f else 1f
-        val topSag = maxTopSag * sagScale * sin(PI * (p / 0.78f).coerceIn(0f, 1f)).toFloat().pow(1.25f)
-        val rawT = if (expandingDown) {
-            lerp(anchorLocalT, 0f, smoothstep(0.36f, 0.84f, p)) + topSag
+        val baseFrame = if (!closing) {
+            evaluateOpenMorph(
+                progress = p,
+                menuW = w,
+                menuH = h,
+                anchorL = anchorLocalL,
+                anchorT = anchorLocalT,
+                anchorW = anchorWidthPx,
+                anchorH = anchorHeightPx,
+                endRadiusPx = endRadiusPx,
+                density = density,
+                anchorOnRight = anchorOnRight,
+                expandingDown = expandingDown,
+                patchMargin = patchMargin,
+            )
         } else {
-            lerp(anchorLocalB, h, smoothstep(0.36f, 0.84f, p)) - topSag - curH
+            val closeP = (1f - p).coerceIn(0f, 1f)
+            val targetFrame = evaluateCloseMorph(
+                closeProgress = closeP,
+                menuW = w,
+                menuH = h,
+                anchorL = anchorLocalL,
+                anchorT = anchorLocalT,
+                anchorW = anchorWidthPx,
+                anchorH = anchorHeightPx,
+                endRadiusPx = endRadiusPx,
+                density = density,
+                anchorOnRight = anchorOnRight,
+                expandingDown = expandingDown,
+                patchMargin = patchMargin,
+            )
+            val startSnap = closeInterruptStart
+            if (startSnap != null) {
+                val blendSpan = (0.18f * (1f - closeStartProgress)).coerceAtLeast(0.06f)
+                val blend = smoothstep(closeStartProgress, (closeStartProgress + blendSpan).coerceAtMost(1f), closeP)
+                if (blend < 0.999f) lerpMorphFrame(startSnap, targetFrame, blend) else targetFrame
+            } else {
+                targetFrame
+            }
         }
-        val curT = clampMorphStart(rawT, curH, h, patchMargin)
-        val curB = curT + curH
 
         // When dismissing straight from an active drag/press, blend the residual elastic offset
         // smoothly to zero over the opening phase of the close morph so there is zero frame snap.
         val dragCarry = if (closing && (abs(dragPullX) > 0.5f || abs(dragPullY) > 0.5f || dragPress > 0.01f)) {
-            smoothstep(0.65f, 1f, p)
+            smoothstep(0.82f, 1f, p)
         } else {
             0f
         }
@@ -1528,7 +2456,7 @@ public class WitLiquidGlassMenu private constructor(
                 width = w,
                 height = h,
                 endRadius = endRadiusPx,
-                density = context.resources.displayMetrics.density,
+                density = density,
                 pullX = dragPullX * dragCarry,
                 pullY = dragPullY * dragCarry,
                 pressPresence = dragPress * dragCarry,
@@ -1540,53 +2468,44 @@ public class WitLiquidGlassMenu private constructor(
             val dT = dragDeform.top
             val dR = dragDeform.right - w
             val dB = dragDeform.bottom - h
-            val mergedW = (curR - curL + dR - dL).coerceAtLeast(anchorWidthPx)
-            val mergedH = (curB - curT + dB - dT).coerceAtLeast(anchorHeightPx)
-            finalL = clampMorphStart(curL + dL, mergedW, w, patchMargin)
+            val mergedW = (baseFrame.bodyRight - baseFrame.bodyLeft + dR - dL).coerceAtLeast(0f)
+            val mergedH = (baseFrame.bodyBottom - baseFrame.bodyTop + dB - dT).coerceAtLeast(0f)
+            finalL = clampMorphStart(baseFrame.bodyLeft + dL, mergedW, w, patchMargin)
             finalR = finalL + mergedW
-            finalT = clampMorphStart(curT + dT, mergedH, h, patchMargin)
+            finalT = clampMorphStart(baseFrame.bodyTop + dT, mergedH, h, patchMargin)
             finalB = finalT + mergedH
         } else {
             glass.translationX = 0f
             glass.translationY = 0f
-            finalL = curL
-            finalT = curT
-            finalR = curR
-            finalB = curB
+            finalL = baseFrame.bodyLeft
+            finalT = baseFrame.bodyTop
+            finalR = baseFrame.bodyRight
+            finalB = baseFrame.bodyBottom
         }
 
-        // Corner radius: stays plump full-capsule/stadium through p=0.50, then crisp-relaxes to endRadiusPx.
-        val finalW = finalR - finalL
-        val finalH = finalB - finalT
-        val capsuleR = minOf(finalW, finalH) * 0.5f
-        val relax = smoothstep(0.50f, 0.78f, p)
-        val bodyR = lerp(capsuleR, minOf(endRadiusPx, capsuleR), relax)
-
-        // Teardrop shoulder (uneven capsule pinned to upper belly so tail proportions stay height-invariant).
-        val tailWeight = 1f - smoothstep(0.26f, 0.54f, p)
+        val finalW = (finalR - finalL).coerceAtLeast(0f)
+        val finalH = (finalB - finalT).coerceAtLeast(0f)
+        val bodyR = baseFrame.bodyRadius.coerceIn(0f, minOf(finalW, finalH) * 0.5f)
         val bodyCx = (finalL + finalR) * 0.5f
         val bodyCy = (finalT + finalB) * 0.5f
-        if (tailWeight > 0.001f && p > 0.001f) {
-            val bellyR = minOf(finalW, finalH) * 0.48f
-            val bellyCx = bodyCx
-            val bellyCy = if (expandingDown) finalT + bellyR * 1.04f else finalB - bellyR * 1.04f
-            val pull = smoothstep(0.22f, 0.54f, p)
-            val targetTipX = if (anchorOnRight) finalR - bodyR else finalL + bodyR
-            val targetTipY = if (expandingDown) finalT + bodyR else finalB - bodyR
-            val tipX = lerp(anchorCenterX, targetTipX, pull)
-            val tipY = lerp(anchorCenterY, targetTipY, pull)
-            val taper = lerp(1f, 0.72f, sin(PI * (p / 0.52f).coerceIn(0f, 1f)).toFloat())
-            val tipR = lerp(anchorRadiusPx * 0.90f, bodyR * 0.82f, pull) * taper
-            val blendK = context.dpF(TEARDROP_BLEND_DP) * smoothstep(0f, 0.12f, p) * tailWeight
+
+        lastMorphFrame = if (dragCarry > 0.001f) {
+            baseFrame.copy(bodyLeft = finalL, bodyTop = finalT, bodyRight = finalR, bodyBottom = finalB, bodyRadius = bodyR)
+        } else {
+            baseFrame
+        }
+
+        if (baseFrame.orbRadius > 0.5f && baseFrame.orbBlendPx > 0.01f) {
             glass.setMorphFrame(
-                finalL, finalT, finalR, finalB, bodyR,
-                tailTipX = tipX,
-                tailTipY = tipY,
-                tailTipRadius = tipR,
-                tailBellyX = bellyCx,
-                tailBellyY = bellyCy,
-                tailBellyRadius = bellyR,
-                tailBlendPx = blendK,
+                left = finalL,
+                top = finalT,
+                right = finalR,
+                bottom = finalB,
+                cornerRadiusPx = bodyR,
+                orbX = baseFrame.orbX,
+                orbY = baseFrame.orbY,
+                orbRadius = baseFrame.orbRadius,
+                orbBlendPx = baseFrame.orbBlendPx,
             )
         } else {
             glass.setMorphFrame(finalL, finalT, finalR, finalB, bodyR)
@@ -1597,36 +2516,170 @@ public class WitLiquidGlassMenu private constructor(
             illumination = dragPress.coerceIn(0f, 1f) * dragCarry * DRAG_TOUCH_GLOW_STRENGTH,
         )
 
-        // Ramp readability tint swiftly so the droplet keeps rich glass contrast over bright artwork.
-        glass.tintColor = ColorUtils.blendARGB(startTint, targetTint, smoothstep(0f, 0.25f, p))
+        glass.alpha = 1f
 
-        // Menu content tracks Body B's live center/size and pulls from Gaussian blur into crisp focus.
+        if (isBorderlessAnchor) {
+            if (isTransparentBackground || !isNoneQuality) {
+                // 液态玻璃模式（及透明底无边框锚点）：全程保持稳定玻璃底染，仅做形态与透明度凝聚，不闪主题色
+                glass.surfaceFillColor = null
+                glass.tintColor = targetTint
+                glass.platterAlpha = computeAnimAlpha(p, closing = closing, isBorderless = true)
+                glass.rimAlpha = computeRimAlpha(p, true)
+                glass.elevation = context.dpF(MENU_ELEVATION_DP) * computeElevationFraction(p, true)
+            } else {
+                glass.tintColor = Color.TRANSPARENT
+                glass.surfaceFillColor = computeSurfaceFill(
+                    progress = p,
+                    startColor = startPlatterColor,
+                    derivedColor = derivedPlatterColor,
+                    targetColor = targetPlatterColor,
+                    isBorderless = true,
+                    closing = closing,
+                )
+                glass.platterAlpha = 1f
+                glass.rimAlpha = computeRimAlpha(p, true)
+                glass.elevation = context.dpF(MENU_ELEVATION_DP) * computeElevationFraction(p, true)
+            }
+        } else {
+            // 标准/已有玻璃锚点浮动菜单模式
+            glass.surfaceFillColor = null
+            val effectiveStartTint = if (startTint == Color.TRANSPARENT) {
+                ColorUtils.setAlphaComponent(targetTint, 0)
+            } else {
+                startTint
+            }
+            glass.tintColor = ColorUtils.blendARGB(effectiveStartTint, targetTint, smoothstep(0f, 0.25f, p))
+            glass.platterAlpha = 1f
+            glass.rimAlpha = 1f
+            glass.elevation = context.dpF(MENU_ELEVATION_DP)
+        }
+
+        // Menu content tracks Body B's live center/size, clears Gaussian blur, and gently refracts
+        // near the curved liquid bubble bevel during inflation/release (API 33+).
         scrollView?.let { content ->
-            val sx = (finalW / w).coerceIn(0.32f, 1.12f)
-            val sy = (finalH / h).coerceIn(0.32f, 1.12f)
+            val minScale = if (closing) 0.42f else 0.48f
+            val sx = (finalW / w).coerceIn(minScale, 1.08f)
+            val sy = (finalH / h).coerceIn(minScale, 1.08f)
             val uni = minOf(sx, sy)
-            content.scaleX = lerp(uni, sx, 0.25f)
-            content.scaleY = lerp(uni, sy, 0.25f)
+            val appliedSx = lerp(uni, sx, 0.38f)
+            val appliedSy = lerp(uni, sy, 0.38f)
+            content.scaleX = appliedSx
+            content.scaleY = appliedSy
             content.translationX = bodyCx - w * 0.5f
             content.translationY = bodyCy - h * 0.5f
-            content.alpha = smoothstep(0.05f, 0.36f, p)
+            content.alpha = baseFrame.contentAlpha
 
-            val blurFactor = (1f - smoothstep(0.08f, 0.64f, p)).pow(1.6f)
-            setViewBlur(content, context.dpF(CONTENT_MAX_BLUR_DP) * blurFactor, isContent = true)
+            val useOptics = (isTransparentBackground || !isBorderlessAnchor) && !isNoneQuality &&
+                baseFrame.contentAlpha > 0.005f
+            if (useOptics && Build.VERSION.SDK_INT >= 31) {
+                val blurPx = baseFrame.contentBlurDp * density
+                val localR = (bodyR / minOf(appliedSx, appliedSy).coerceAtLeast(0.4f))
+                    .coerceIn(0f, minOf(w, h) * 0.5f)
+                val refract = if (resolvedQuality == WitLiquidGlassQuality.ULTRA) baseFrame.contentRefract else 0f
+                applyContentEffect(content, blurPx, refract, w, h, localR, density)
+            } else {
+                clearContentEffect(content)
+            }
         }
 
-        // Anchor icon dissolves with scale + Gaussian blur inside the top-right orb.
         echoIconView?.let { echo ->
-            val echoPhase = smoothstep(0f, 0.15f, p)
-            echo.alpha = 1f - echoPhase
-            val echoScale = lerp(1f, 0.62f, echoPhase)
-            echo.scaleX = echoScale
-            echo.scaleY = echoScale
-            val echoBlur = if (echoPhase in 0.01f..0.99f) context.dpF(ECHO_MAX_BLUR_DP) * echoPhase else 0f
-            setViewBlur(echo, echoBlur, isContent = false)
+            echo.translationX = baseFrame.echoCenterX - anchorCenterX
+            echo.translationY = baseFrame.echoCenterY - anchorCenterY
+            if (isBorderlessAnchor && !isTransparentBackground) {
+                // 实心顶栏按钮：保持 1:1 原寸不缩放畸变，变色期清晰停留拉开视觉差，拉伸时自然淡出
+                echo.scaleX = 1f
+                echo.scaleY = 1f
+                echo.alpha = if (!closing) {
+                    1f - smoothstep(0.08f, 0.24f, p)
+                } else {
+                    baseFrame.echoAlpha
+                }
+                setViewBlur(echo, 0f, isContent = false)
+            } else {
+                echo.alpha = baseFrame.echoAlpha
+                echo.scaleX = baseFrame.echoScale
+                echo.scaleY = baseFrame.echoScale
+                if (!isNoneQuality && Build.VERSION.SDK_INT >= 31 && baseFrame.echoAlpha > 0.005f) {
+                    setViewBlur(echo, baseFrame.echoBlurDp * density, isContent = false)
+                } else {
+                    setViewBlur(echo, 0f, isContent = false)
+                }
+            }
         }
 
-        scrimDrawable?.alpha = (maxScrimAlpha * smoothstep(0f, 0.55f, p)).roundToInt().coerceIn(0, 255)
+        scrimDrawable?.alpha = computeScrimAlpha(p, isDark, config.dimBackground)
+    }
+
+    private fun clearContentEffect(view: View) {
+        if (Build.VERSION.SDK_INT < 31) return
+        if (lastContentBlurPx == 0f && lastContentEffectKey == 0L) return
+        lastContentBlurPx = 0f
+        lastContentEffectKey = 0L
+        view.setRenderEffect(null)
+    }
+
+    private fun applyContentEffect(
+        view: View,
+        blurPx: Float,
+        refractStrength: Float,
+        localW: Float,
+        localH: Float,
+        localCornerRadiusPx: Float,
+        density: Float,
+    ) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val qBlur = if (blurPx < 0.5f) 0f else (blurPx * 2f).roundToInt() * 0.5f
+        val qRefract = if (Build.VERSION.SDK_INT >= 33 && refractStrength >= 0.015f) {
+            (refractStrength * 50f).roundToInt() / 50f
+        } else {
+            0f
+        }
+        val qRad = (localCornerRadiusPx * 0.5f).roundToInt() * 2f
+        val key = (qBlur.roundToInt().toLong() shl 32) xor
+            (((qRefract * 100f).roundToInt().toLong() and 0xFFFFL) shl 16) xor
+            (qRad.roundToInt().toLong() and 0xFFFFL)
+        if (key == lastContentEffectKey) return
+        lastContentEffectKey = key
+        lastContentBlurPx = qBlur
+
+        if (qBlur <= 0f && qRefract <= 0f) {
+            view.setRenderEffect(null)
+            return
+        }
+        val blurEffect = if (qBlur > 0f) {
+            RenderEffect.createBlurEffect(qBlur, qBlur, Shader.TileMode.CLAMP)
+        } else {
+            null
+        }
+        if (qRefract > 0f && Build.VERSION.SDK_INT >= 33 && WitLiquidGlassBackend.REFRACTION.available) {
+            val lensEffect = createContentLensEffect(localW, localH, qRad, qRefract, density)
+            if (lensEffect != null) {
+                view.setRenderEffect(
+                    if (blurEffect != null) RenderEffect.createChainEffect(lensEffect, blurEffect) else lensEffect,
+                )
+                return
+            }
+        }
+        view.setRenderEffect(blurEffect)
+    }
+
+    @RequiresApi(33)
+    private fun createContentLensEffect(
+        localW: Float,
+        localH: Float,
+        cornerRadiusPx: Float,
+        strength: Float,
+        density: Float,
+    ): RenderEffect? = WitLiquidGlassBackend.REFRACTION.attempt {
+        val shader = contentLensShader ?: RuntimeShader(CONTENT_LENS_SHADER_SOURCE).also {
+            contentLensShader = it
+        }
+        val hw = (localW * 0.5f).coerceAtLeast(1f)
+        val hh = (localH * 0.5f).coerceAtLeast(1f)
+        val bevelPx = (24f * density).coerceAtMost(minOf(hw, hh) * 0.45f)
+        shader.setFloatUniform("bounds", hw, hh, hw, hh)
+        shader.setFloatUniform("lens", cornerRadiusPx.coerceIn(0f, minOf(hw, hh)), bevelPx, strength)
+        RenderEffect.createRuntimeShaderEffect(shader, "content")
     }
 
     private fun setViewBlur(view: View, blurPx: Float, isContent: Boolean) {
@@ -1661,24 +2714,59 @@ public class WitLiquidGlassMenu private constructor(
         val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackStarted(backEvent: BackEventCompat) {
                 if (state != State.OPENING_OR_OPEN) return
+                if (activeSubmenuGlass != null) {
+                    backGestureOnSubmenu = true
+                    activeSubmenuGlass?.animate()?.cancel()
+                    return
+                }
+                backGestureOnSubmenu = false
                 openSettled = false
+                closeInterruptStart = null
+                closeStartProgress = 0f
                 dragFingerDown = false
                 cancelDragSprings()
                 clearHighlight(animated = false)
                 morphAnimator?.cancel()
                 backStartProgress = progress.coerceAtLeast(0.05f)
-                scrollView?.clipToOutline = false
             }
 
             override fun handleOnBackProgressed(backEvent: BackEventCompat) {
                 if (state != State.OPENING_OR_OPEN) return
                 val raw = backEvent.progress.coerceIn(0f, 1f)
                 val eased = 1f - (1f - raw) * (1f - raw)
-                applyProgress((backStartProgress * (1f - eased * 0.42f)).coerceAtLeast(0f), closing = true)
+                if (backGestureOnSubmenu) {
+                    activeSubmenuGlass?.let { sub ->
+                        val s = 1f - eased * 0.08f
+                        sub.scaleX = s
+                        sub.scaleY = s
+                        sub.alpha = (1f - eased * 0.18f).coerceIn(0f, 1f)
+                    }
+                    return
+                }
+                applyProgress((backStartProgress * (1f - eased * 0.24f)).coerceAtLeast(0f), closing = true)
             }
 
             override fun handleOnBackCancelled() {
                 if (state != State.OPENING_OR_OPEN) return
+                if (backGestureOnSubmenu) {
+                    backGestureOnSubmenu = false
+                    activeSubmenuGlass?.let { sub ->
+                        if (motionEnabled()) {
+                            sub.animate()
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .alpha(1f)
+                                .setDuration(160L)
+                                .setInterpolator(DecelerateInterpolator(1.6f))
+                                .start()
+                        } else {
+                            sub.scaleX = 1f
+                            sub.scaleY = 1f
+                            sub.alpha = 1f
+                        }
+                    }
+                    return
+                }
                 dragPullX = 0f
                 dragPullY = 0f
                 dragPress = 0f
@@ -1691,7 +2779,12 @@ public class WitLiquidGlassMenu private constructor(
             }
 
             override fun handleOnBackPressed() {
-                dismiss(animated = true)
+                backGestureOnSubmenu = false
+                if (activeSubmenuGlass != null) {
+                    closeSubmenu(animated = true)
+                } else {
+                    dismiss(animated = true)
+                }
             }
         }
         owner.onBackPressedDispatcher.addCallback(callback)
@@ -1712,6 +2805,8 @@ public class WitLiquidGlassMenu private constructor(
         state = State.FINISHED
         openSettled = false
         dragFingerDown = false
+        closeSubmenu(animated = false)
+        flushClosingSubmenuViews()
         pendingShowRunnable?.let { host.removeCallbacks(it) }
         pendingShowRunnable = null
         cancelDragSprings()
@@ -1730,12 +2825,10 @@ public class WitLiquidGlassMenu private constructor(
         hostLayoutListener?.let { host.removeOnLayoutChangeListener(it) }
         hostLayoutListener = null
 
-        scrollView?.let { setViewBlur(it, 0f, isContent = true) }
-        echoIconView?.let { setViewBlur(it, 0f, isContent = false) }
-
         val glass = menuGlass
         if (glass != null) {
             detachListener?.let { glass.removeOnAttachStateChangeListener(it) }
+            glass.visibility = View.GONE
             glass.translationX = 0f
             glass.translationY = 0f
             glass.clearMorphFrame()
@@ -1748,12 +2841,22 @@ public class WitLiquidGlassMenu private constructor(
         if (scrim != null && scrim.parent === host) {
             host.removeView(scrim)
         }
+        if (host.tag == OVERLAY_HOST_TAG && host.childCount == 0) {
+            host.backdropSiblingParent = null
+            (host.parent as? ViewGroup)?.removeView(host)
+        }
         scrimView = null
         scrimDrawable = null
+        scrollView?.let { clearContentEffect(it) }
         scrollView = null
+        contentLensShader = null
+        lastMorphFrame = null
+        closeInterruptStart = null
+        closeStartProgress = 0f
         rowsListView = null
         highlightPill = null
         highlightedRow = null
+        echoIconView?.let { setViewBlur(it, 0f, isContent = false) }
         echoIconView = null
         firstFocusableRow = null
         toggles.clear()
@@ -1770,45 +2873,163 @@ public class WitLiquidGlassMenu private constructor(
     }
 
     public companion object {
-        private const val DEFAULT_CORNER_RADIUS_DP = 30f
+        private const val DEFAULT_CORNER_RADIUS_DP = 32f
         private const val MIN_MENU_WIDTH_DP = 212
         private const val MAX_MENU_WIDTH_DP = 272
+        private const val MIN_MENU_HEIGHT_DP = 56
         private const val MAX_MENU_HEIGHT_DP = 480
         private const val MAX_HEIGHT_FRACTION = 0.72f
         private const val EDGE_MARGIN_DP = 12
         private const val TOP_MARGIN_DP = 6
         private const val BOTTOM_MARGIN_DP = 16
-        private const val TOP_RISE_OVER_ANCHOR_DP = 6
+        private const val TOP_RISE_OVER_ANCHOR_DP = 2
         private const val CONTAINER_PAD_V_DP = 10
         private const val ROW_HORIZONTAL_MARGIN_DP = 8
         private const val ROW_PAD_H_DP = 14
         private const val ROW_PAD_V_DP = 12
         private const val ROW_MIN_HEIGHT_DP = 50
+        private const val SINGLE_ROW_MIN_WIDTH_DP = 224
+        private const val SINGLE_ROW_TOP_RISE_OVER_ANCHOR_DP = 0
+        private const val SINGLE_ROW_CONTAINER_PAD_V_DP = 4
+        private const val SINGLE_ROW_HORIZONTAL_MARGIN_DP = 4
+        private const val SINGLE_ROW_PAD_H_DP = 22
+        private const val SINGLE_ROW_PAD_V_DP = 10
+        private const val SINGLE_ROW_MIN_HEIGHT_DP = 48
         private const val ICON_SIZE_DP = 22
         private const val ICON_GAP_DP = 14
         private const val DIVIDER_INSET_DP = 18
         private const val SCRIM_ELEVATION_DP = 16f
         private const val MENU_ELEVATION_DP = 18f
 
-        private const val OPEN_DURATION_MS = 400L
-        private const val CLOSE_DURATION_MS = 300L
-        private const val MAX_TOP_SAG_DP = 34f
-        private const val MAX_WIDTH_OVERSHOOT_DP = 8f
-        private const val MAX_HEIGHT_OVERSHOOT_DP = 10f
+        internal data class MenuLayoutMetrics(
+            val isSingleRow: Boolean,
+            val minWidthDp: Int,
+            val maxWidthDp: Int,
+            val minMenuHeightDp: Int,
+            val topRiseOverAnchorDp: Int,
+            val containerPadVDp: Int,
+            val rowHorizontalMarginDp: Int,
+            val rowPadHDp: Int,
+            val rowPadVDp: Int,
+            val rowMinHeightDp: Int,
+        )
+
+        private val MULTI_ROW_LAYOUT_METRICS = MenuLayoutMetrics(
+            isSingleRow = false,
+            minWidthDp = MIN_MENU_WIDTH_DP,
+            maxWidthDp = MAX_MENU_WIDTH_DP,
+            minMenuHeightDp = MIN_MENU_HEIGHT_DP,
+            topRiseOverAnchorDp = TOP_RISE_OVER_ANCHOR_DP,
+            containerPadVDp = CONTAINER_PAD_V_DP,
+            rowHorizontalMarginDp = ROW_HORIZONTAL_MARGIN_DP,
+            rowPadHDp = ROW_PAD_H_DP,
+            rowPadVDp = ROW_PAD_V_DP,
+            rowMinHeightDp = ROW_MIN_HEIGHT_DP,
+        )
+
+        private val SINGLE_ROW_LAYOUT_METRICS = MenuLayoutMetrics(
+            isSingleRow = true,
+            minWidthDp = SINGLE_ROW_MIN_WIDTH_DP,
+            maxWidthDp = MAX_MENU_WIDTH_DP,
+            minMenuHeightDp = MIN_MENU_HEIGHT_DP,
+            topRiseOverAnchorDp = SINGLE_ROW_TOP_RISE_OVER_ANCHOR_DP,
+            containerPadVDp = SINGLE_ROW_CONTAINER_PAD_V_DP,
+            rowHorizontalMarginDp = SINGLE_ROW_HORIZONTAL_MARGIN_DP,
+            rowPadHDp = SINGLE_ROW_PAD_H_DP,
+            rowPadVDp = SINGLE_ROW_PAD_V_DP,
+            rowMinHeightDp = SINGLE_ROW_MIN_HEIGHT_DP,
+        )
+
+        internal fun resolveLayoutMetrics(entries: List<Entry>): MenuLayoutMetrics =
+            if (entries.count { it !is Entry.Divider } == 1) {
+                SINGLE_ROW_LAYOUT_METRICS
+            } else {
+                MULTI_ROW_LAYOUT_METRICS
+            }
+
+        internal fun computeHighlightRadiusPx(endRadiusPx: Float, horizontalInsetPx: Float): Float =
+            (endRadiusPx - horizontalInsetPx).coerceAtLeast(0f)
+
+        internal const val OPEN_DURATION_MS = 520L
+        internal const val CLOSE_DURATION_MS = 500L
+        private const val OPEN_DURATION_SEC = OPEN_DURATION_MS / 1000f
+        private const val CLOSE_DURATION_SEC = CLOSE_DURATION_MS / 1000f
         /** Strictly inside [WitLiquidGlassBudget.inset] (30dp) minus the 3dp large-surface scatter blur. */
         private const val MAX_MORPH_PATCH_OVERSHOOT_DP = 26f
-        private const val TEARDROP_BLEND_DP = 10f
-        private const val CONTENT_MAX_BLUR_DP = 18f
-        private const val ECHO_MAX_BLUR_DP = 10f
+        private const val CONTENT_OPEN_MAX_BLUR_DP = 16f
+        private const val CONTENT_CLOSE_MAX_BLUR_DP = 14f
+        private const val ECHO_OPEN_MAX_BLUR_DP = 11f
+        private const val ECHO_CLOSE_MAX_BLUR_DP = 8.5f
+
+        private const val CONTENT_LENS_SHADER_SOURCE = """
+            uniform shader content;
+            uniform float4 bounds; // cx, cy, halfW, halfH in scrollView-local px
+            uniform float3 lens;   // cornerRadiusPx, bevelPx, strength (0..1)
+
+            half4 main(float2 coord) {
+                float2 centered = coord - bounds.xy;
+                float2 halfSize = bounds.zw;
+                float radius = min(lens.x, min(halfSize.x, halfSize.y));
+                float2 q = abs(centered) - halfSize + radius;
+                float2 corner = max(q, 0.0);
+                float dist = length(corner) + min(max(q.x, q.y), 0.0) - radius;
+                float depth = max(-dist, 0.0);
+                float bevel = max(lens.y, 1.0);
+                float t = clamp(depth / bevel, 0.0, 1.0);
+                float slope = (pow(1.0 + 3.5 * t, -1.35) - 0.1312) / 0.8688;
+                float2 axis = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+                float2 normal = (length(corner) > 0.001 ? normalize(corner) : axis) * sign(centered);
+                normal /= max(length(normal), 0.001);
+                float2 sampleCoord = coord - normal * (lens.z * bevel * 0.46 * slope);
+                return content.eval(sampleCoord);
+            }
+        """
+
+        internal data class MorphFrame(
+            val bodyLeft: Float,
+            val bodyTop: Float,
+            val bodyRight: Float,
+            val bodyBottom: Float,
+            val bodyRadius: Float,
+            val orbX: Float,
+            val orbY: Float,
+            val orbRadius: Float,
+            val orbBlendPx: Float,
+            val contentAlpha: Float,
+            val contentBlurDp: Float,
+            val contentRefract: Float,
+            val echoAlpha: Float,
+            val echoBlurDp: Float,
+            val echoScale: Float,
+            val echoCenterX: Float,
+            val echoCenterY: Float,
+        )
 
         private const val DARK_SCRIM_ALPHA = 38
         private const val LIGHT_SCRIM_ALPHA = 22
         private const val DARK_HIGHLIGHT_FILL = 0x24FFFFFF
         private const val LIGHT_HIGHLIGHT_FILL = 0x181A1A2E
-        private const val DEFAULT_DARK_PANEL_TINT = 0x4212131A
-        private const val DEFAULT_LIGHT_PANEL_TINT = 0x58F6F4FB
+        internal const val DEFAULT_DARK_PANEL_TINT: Int = 0x5C12131A
+        internal const val DEFAULT_LIGHT_PANEL_TINT: Int = 0x94F8F7FC.toInt()
         private const val DARK_DANGER_COLOR = 0xFFFF6B70.toInt()
         private const val LIGHT_DANGER_COLOR = 0xFFD9383E.toInt()
+
+        internal fun resolveMenuMaterial(
+            explicitMaterial: WitLiquidGlassView.Material?,
+            anchorMaterial: WitLiquidGlassView.Material?,
+        ): WitLiquidGlassView.Material =
+            explicitMaterial ?: anchorMaterial ?: WitLiquidGlassView.Material.REGULAR
+
+        internal fun resolveMenuClearDimming(
+            explicitDimming: Float?,
+            anchorDimming: Float?,
+            resolvedMaterial: WitLiquidGlassView.Material,
+            isDark: Boolean,
+        ): Float = (
+            explicitDimming
+                ?: anchorDimming
+                ?: if (resolvedMaterial == WitLiquidGlassView.Material.CLEAR && isDark) 0.18f else 0f
+            ).coerceIn(0f, 1f)
 
         private const val SCRUB_CORRIDOR_X_DP = 24f
         private const val SCRUB_CORRIDOR_Y_DP = 20f
@@ -1827,6 +3048,90 @@ public class WitLiquidGlassMenu private constructor(
             val bottom: Float,
             val cornerRadius: Float,
         )
+
+        private const val OVERLAY_HOST_TAG = "WitLiquidGlassOverlayHost"
+
+        /**
+         * Opens a Liquid Glass morphing menu anchored to [anchor].
+         * Automatically locates an existing [WitLiquidGlassLayout] in ancestry or attaches a lightweight
+         * full-screen overlay host to the parent Activity's window content.
+         */
+        public fun show(
+            anchor: View,
+            block: Builder.() -> Unit,
+        ): WitLiquidGlassMenu? {
+            findAncestorHost(anchor)?.let { return show(it, anchor, block) }
+
+            val activity = findActivity(anchor.context) ?: return null
+            val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return null
+            val existingHost = content.findViewWithTag<WitLiquidGlassLayout>(OVERLAY_HOST_TAG)
+            if (existingHost != null) {
+                val existing = existingHost.getTag(R.id.wit_liquid_glass_menu_active) as? WitLiquidGlassMenu
+                if (existing != null && existing.state != State.FINISHED) {
+                    val sameAnchor = existing.anchor === anchor
+                    if (sameAnchor && (existing.state == State.ATTACHED || existing.state == State.OPENING_OR_OPEN)) {
+                        existing.dismiss(animated = true)
+                        return null
+                    }
+                    existing.dismiss(animated = false)
+                } else if (existingHost.childCount == 0) {
+                    existingHost.backdropSiblingParent = null
+                    content.removeView(existingHost)
+                }
+            }
+
+            val builder = Builder().apply(block)
+            val entries = builder.buildEntries()
+            if (entries.none { it is Entry.Action || it is Entry.Toggle || it is Entry.Submenu }) return null
+
+            val host = acquireOverlayHost(activity, content)
+            val created = WitLiquidGlassMenu(host, anchor, entries, builder.buildConfig())
+                .apply { showInternal() }
+                .takeUnless { it.state == State.FINISHED }
+            if (created == null && host.childCount == 0) {
+                host.backdropSiblingParent = null
+                (host.parent as? ViewGroup)?.removeView(host)
+            }
+            return created
+        }
+
+        private fun findAncestorHost(anchor: View): WitLiquidGlassLayout? {
+            var cur: ViewParent? = anchor.parent
+            while (cur != null) {
+                if (cur is WitLiquidGlassLayout) return cur
+                cur = cur.parent
+            }
+            return null
+        }
+
+        private fun acquireOverlayHost(activity: Activity, content: ViewGroup): WitLiquidGlassLayout {
+            var host = content.findViewWithTag<WitLiquidGlassLayout>(OVERLAY_HOST_TAG)
+            if (host == null) {
+                host = WitLiquidGlassLayout(activity).apply {
+                    tag = OVERLAY_HOST_TAG
+                    backdropSiblingParent = content
+                }
+                content.addView(
+                    host,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+                if (content.width > 0 && content.height > 0 && host.width <= 0) {
+                    host.measure(
+                        View.MeasureSpec.makeMeasureSpec(content.width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(content.height, View.MeasureSpec.EXACTLY),
+                    )
+                    host.layout(0, 0, content.width, content.height)
+                }
+            } else {
+                host.quality = WitLiquidGlassQuality.defaultQuality
+                host.backdropSiblingParent = content
+                host.invalidateBackdrop()
+            }
+            return host
+        }
 
         /**
          * Opens a Liquid Glass morphing menu from [anchor] inside [host].
@@ -1849,11 +3154,21 @@ public class WitLiquidGlassMenu private constructor(
 
             val builder = Builder().apply(block)
             val entries = builder.buildEntries()
-            if (entries.none { it is Entry.Action || it is Entry.Toggle }) return null
+            if (entries.none { it is Entry.Action || it is Entry.Toggle || it is Entry.Submenu }) return null
 
             return WitLiquidGlassMenu(host, anchor, entries, builder.buildConfig())
                 .apply { showInternal() }
                 .takeUnless { it.state == State.FINISHED }
+        }
+
+        internal fun computeScrimAlpha(
+            progress: Float,
+            isDark: Boolean,
+            dimBackground: Boolean,
+        ): Int {
+            if (!dimBackground) return 0
+            val maxAlpha = if (isDark) DARK_SCRIM_ALPHA else LIGHT_SCRIM_ALPHA
+            return (maxAlpha * smoothstep(0f, 0.55f, progress)).roundToInt().coerceIn(0, 255)
         }
 
         internal fun clampMorphStart(start: Float, span: Float, limit: Float, margin: Float): Float {
@@ -1913,12 +3228,467 @@ public class WitLiquidGlassMenu private constructor(
             return DragDeform(translateX, translateY, left, top, left + curW, top + curH, radius)
         }
 
+        private fun springStep(t: Float, omega: Float, zeta: Float, v0: Float = 0f): Float {
+            if (t <= 0f) return 0f
+            val td = t.toDouble()
+            val om = omega.toDouble()
+            val z = zeta.toDouble()
+            val v = v0.toDouble()
+            val value = when {
+                z < 0.999 -> {
+                    val wd = om * sqrt(1.0 - z * z)
+                    val e = exp(-z * om * td)
+                    1.0 + e * (-cos(wd * td) + ((v - z * om) / wd) * sin(wd * td))
+                }
+                z > 1.001 -> {
+                    val sq = sqrt(z * z - 1.0)
+                    val r1 = -om * (z - sq)
+                    val r2 = -om * (z + sq)
+                    val c1 = (v + r2) / (r1 - r2)
+                    val c2 = -1.0 - c1
+                    1.0 + c1 * exp(r1 * td) + c2 * exp(r2 * td)
+                }
+                else -> {
+                    val e = exp(-om * td)
+                    1.0 - e * (1.0 + (om - v) * td)
+                }
+            }
+            return value.toFloat()
+        }
+
+        internal fun evaluateOpenMorph(
+            progress: Float,
+            menuW: Float,
+            menuH: Float,
+            anchorL: Float,
+            anchorT: Float,
+            anchorW: Float,
+            anchorH: Float,
+            endRadiusPx: Float,
+            density: Float,
+            anchorOnRight: Boolean,
+            expandingDown: Boolean,
+            patchMargin: Float,
+        ): MorphFrame {
+            val p = progress.coerceIn(0f, 1f)
+            val t = p * OPEN_DURATION_SEC
+            val acx = anchorL + anchorW * 0.5f
+            val acy = anchorT + anchorH * 0.5f
+            val mcx = menuW * 0.5f
+            val mcy = menuH * 0.5f
+            val anchorR = minOf(anchorW, anchorH) * 0.5f
+            val dirX = if (anchorOnRight) -1f else 1f
+            val dirY = if (expandingDown) 1f else -1f
+
+            val endSnap = smootherstep(0.46f, OPEN_DURATION_SEC, t)
+
+            // Size growth: Apple iOS 26 spring (response ~0.34s, damping ~0.70-0.71) with gentle
+            // launch inertia -> peaks ~+2.9% width / +2.4% height overshoot around 250ms.
+            val wProg = lerp(springStep(t, 18.4f, 0.70f, -2.6f), 1f, endSnap)
+            val hProg = lerp(springStep(t, 18.2f, 0.71f, -1.2f), 1f, endSnap)
+            val maxOverW = minOf(menuW * 0.036f, 10f * density)
+            val maxOverH = minOf(menuH * 0.032f, 10f * density)
+            val curW = lerp(anchorW, menuW, wProg).coerceIn(anchorW * 0.90f, menuW + maxOverW)
+            val curH = lerp(anchorH, menuH, hProg).coerceIn(anchorH * 0.90f, menuH + maxOverH)
+
+            // Center X: launches ahead of width growth -> pulls anchor edge inward ~13dp at 50ms
+            // and delivers the crisp -6.7dp far-edge overshoot at 250ms.
+            val cxProg = lerp(springStep(t, 17.5f, 0.71f, 3.2f), 1f, endSnap)
+            val rawCx = lerp(acx, mcx, cxProg)
+
+            // Center Y: fast gravity momentum pour peaking ~+37dp around 112ms (+46dp top sag at
+            // 100ms, +17dp bottom overshoot at 184ms), then gently overshooting -2dp top at 335ms.
+            // Height-invariant cap keeps short (1-item) and tall (12-item) menus safely inside patchMargin.
+            val cyBaseProg = lerp(springStep(t, 18.8f, 0.78f, 4.5f), 1f, endSnap)
+            val uSag = t / 0.112f
+            val sagEnv = if (uSag > 0f) {
+                (uSag.pow(1.55f) * exp(1.55f * (1f - uSag)) * cos(minOf(PI.toFloat() * 0.56f, t * 5.2f)))
+            } else {
+                0f
+            }
+            val heightHeadroom = (menuH - anchorH * 0.35f).coerceAtLeast(16f * density)
+            val sagAmp = minOf(anchorH * 0.86f, 38f * density, heightHeadroom * 0.35f)
+            val rawCy = lerp(acy, mcy, cyBaseProg) + dirY * sagAmp * sagEnv * (1f - endSnap)
+
+            val curL = clampMorphStart(rawCx - curW * 0.5f, curW, menuW, patchMargin)
+            val curR = curL + curW
+            val curT = clampMorphStart(rawCy - curH * 0.5f, curH, menuH, patchMargin)
+            val curB = curT + curH
+            val clampedCx = (curL + curR) * 0.5f
+            val clampedCy = (curT + curB) * 0.5f
+
+            // Corner radius holds full plump capsule through ~105ms, then relaxes smoothly to 32dp by 330ms.
+            val capR = minOf(curW, curH) * 0.5f
+            val relax = smootherstep(0.095f, 0.330f, t)
+            val bodyR = lerp(capR, minOf(endRadiusPx, capR), relax).coerceAtLeast(0f)
+
+            // Initial diagonal teardrop shoulder (active during 5..75ms launch).
+            val tailIn = smoothstep(0.003f, 0.016f, t)
+            val tailOut = 1f - smootherstep(0.038f, 0.075f, t)
+            val tailW = tailIn * tailOut
+            val orbX: Float
+            val orbY: Float
+            val orbR: Float
+            val orbBlendPx: Float
+            if (tailW > 0.001f) {
+                val lag = smoothstep(0f, 0.070f, t)
+                orbX = lerp(acx + dirX * (3.5f * density), clampedCx - dirX * (curW * 0.16f), lag)
+                orbY = lerp(acy + dirY * (0.5f * density), clampedCy - dirY * (curH * 0.18f), lag)
+                orbR = lerp(anchorR * 0.68f, minOf(curW, curH) * 0.22f, lag) * (0.70f + 0.30f * tailOut)
+                orbBlendPx = 16f * density * tailW
+            } else {
+                orbX = 0f
+                orbY = 0f
+                orbR = 0f
+                orbBlendPx = 0f
+            }
+
+            // Menu content stays hidden inside empty liquid droplet through 70ms, emerges blurred
+            // through 70..215ms, sharpens to 0dp blur by 245ms, and refracts around curved bubble bevel.
+            val contentAlpha = smoothstep(0.070f, 0.215f, t)
+            val contentBlurDp = CONTENT_OPEN_MAX_BLUR_DP * (1f - smoothstep(0.080f, 0.245f, t)).pow(1.45f)
+            val refractIn = smoothstep(0.085f, 0.155f, t)
+            val refractOut = 1f - smootherstep(0.185f, 0.255f, t)
+            val contentRefract = (refractIn * refractOut * 0.85f).coerceIn(0f, 1f)
+
+            // Anchor dots travel with the launching droplet and blur/dissolve rapidly in ~48ms.
+            val echoFade = smoothstep(0.004f, 0.048f, t)
+            val echoAlpha = 1f - echoFade
+            val echoScale = lerp(1f, 0.72f, echoFade)
+            val echoBlurDp = if (echoFade in 0.01f..0.99f) ECHO_OPEN_MAX_BLUR_DP * echoFade else 0f
+            val echoDrift = smoothstep(0f, 0.048f, t)
+            val echoCx = lerp(acx, acx + dirX * (15f * density), echoDrift)
+            val echoCy = lerp(acy, acy + dirY * (7f * density), echoDrift)
+
+            return MorphFrame(
+                bodyLeft = curL,
+                bodyTop = curT,
+                bodyRight = curR,
+                bodyBottom = curB,
+                bodyRadius = bodyR,
+                orbX = orbX,
+                orbY = orbY,
+                orbRadius = orbR,
+                orbBlendPx = orbBlendPx,
+                contentAlpha = contentAlpha,
+                contentBlurDp = contentBlurDp,
+                contentRefract = contentRefract,
+                echoAlpha = echoAlpha,
+                echoBlurDp = echoBlurDp,
+                echoScale = echoScale,
+                echoCenterX = echoCx,
+                echoCenterY = echoCy,
+            )
+        }
+
+        internal fun evaluateCloseMorph(
+            closeProgress: Float,
+            menuW: Float,
+            menuH: Float,
+            anchorL: Float,
+            anchorT: Float,
+            anchorW: Float,
+            anchorH: Float,
+            endRadiusPx: Float,
+            density: Float,
+            anchorOnRight: Boolean,
+            expandingDown: Boolean,
+            patchMargin: Float,
+        ): MorphFrame {
+            val cp = closeProgress.coerceIn(0f, 1f)
+            val t = cp * CLOSE_DURATION_SEC
+            val acx = anchorL + anchorW * 0.5f
+            val acy = anchorT + anchorH * 0.5f
+            val mcx = menuW * 0.5f
+            val mcy = menuH * 0.5f
+            val anchorR = minOf(anchorW, anchorH) * 0.5f
+            val dirX = if (anchorOnRight) -1f else 1f
+            val dirY = if (expandingDown) 1f else -1f
+
+            // Menu content blurs and dissolves rapidly within the first ~62ms, leaving pure glass.
+            val contentAlpha = 1f - smoothstep(0.005f, 0.062f, t)
+            val contentBlurDp = if (contentAlpha > 0.005f) {
+                CONTENT_CLOSE_MAX_BLUR_DP * smoothstep(0f, 0.055f, t)
+            } else {
+                0f
+            }
+            val contentRefract = if (contentAlpha > 0.005f) {
+                smoothstep(0.004f, 0.045f, t) * 0.70f
+            } else {
+                0f
+            }
+
+            // Phase B: Anchor orb emerges from body's upper-anchor shoulder at t=118ms, pulls into
+            // the concave gourd/peanut metaball bridge, overshoots -7.4dp past anchor rest at 230ms,
+            // and elastically springs back to exact rest at 500ms.
+            val hasOrbPhase = t >= 0.118f
+            val orbX: Float
+            val orbY: Float
+            val orbR: Float
+            val orbBlendPx: Float
+            if (hasOrbPhase) {
+                val ot = t - 0.118f
+                val orbGrow = lerp(
+                    1f - exp(-(ot / 0.052f)),
+                    1f,
+                    smootherstep(0.22f, 0.34f, ot),
+                )
+                val orbSwell = 1f + 0.015f * sin(PI.toFloat() * ((t - 0.33f) / 0.17f).coerceIn(0f, 1f))
+                orbR = anchorR * orbGrow * orbSwell
+
+                val oxOffset = 18f * density * exp(-(ot / 0.082f)) * (1f - smoothstep(0.22f, 0.30f, ot))
+                orbX = acx + dirX * oxOffset
+
+                val uRec = ot / 0.115f
+                val overshootBump = if (uRec > 0f) {
+                    7.6f * density * (uRec.pow(1.28f) * exp(1.28f * (1f - uRec))) *
+                        (1f - smootherstep(0.32f, CLOSE_DURATION_SEC - 0.118f, ot))
+                } else {
+                    0f
+                }
+                val startDrop = 26f * density * exp(-(ot / 0.023f))
+                val recoilOffset = (startDrop - overshootBump).coerceIn(-patchMargin * 0.5f, patchMargin * 1.4f)
+                orbY = acy + dirY * recoilOffset
+
+                val kIn = smoothstep(0.118f, 0.145f, t)
+                val kMid = lerp(38f * density, 20f * density, smoothstep(0.155f, 0.235f, t))
+                val kOut = 1f - smootherstep(0.260f, 0.305f, t)
+                orbBlendPx = kMid * kIn * kOut
+            } else {
+                orbX = acx
+                orbY = acy
+                orbR = 0f
+                orbBlendPx = 0f
+            }
+
+            // Anchor dots emerge right inside the moving top-right orb during 140..285ms and ride
+            // the orb's elastic recoil back to exact resting anchor center at 500ms.
+            val echoIn = smoothstep(0.140f, 0.285f, t)
+            val echoAlpha = echoIn
+            val echoScale = if (hasOrbPhase) (orbR / anchorR.coerceAtLeast(1f)).coerceIn(0.65f, 1.02f) else 0.65f
+            val echoBlurDp = if (t in 0.140f..0.255f) {
+                ECHO_CLOSE_MAX_BLUR_DP * (1f - smoothstep(0.140f, 0.255f, t))
+            } else {
+                0f
+            }
+            val echoCx = if (hasOrbPhase) orbX else acx
+            val echoCy = if (hasOrbPhase) orbY else acy
+
+            // After t >= 0.305s, the shrinking body is 100% absorbed into the anchor orb: promote
+            // orb to the primary morph circle (zero metaball tail) for the final recoil settle.
+            if (t >= 0.305f) {
+                val orbDia = orbR * 2f
+                val oL = clampMorphStart(orbX - orbR, orbDia, menuW, patchMargin)
+                val oT = clampMorphStart(orbY - orbR, orbDia, menuH, patchMargin)
+                return MorphFrame(
+                    bodyLeft = oL,
+                    bodyTop = oT,
+                    bodyRight = oL + orbDia,
+                    bodyBottom = oT + orbDia,
+                    bodyRadius = orbR,
+                    orbX = 0f,
+                    orbY = 0f,
+                    orbRadius = 0f,
+                    orbBlendPx = 0f,
+                    contentAlpha = 0f,
+                    contentBlurDp = 0f,
+                    contentRefract = 0f,
+                    echoAlpha = echoAlpha,
+                    echoBlurDp = echoBlurDp,
+                    echoScale = echoScale,
+                    echoCenterX = oL + orbR,
+                    echoCenterY = oT + orbR,
+                )
+            }
+
+            // Phase A: Body shrinks smoothly into the orb over 0..305ms with initial gravity dip.
+            val absorbOut = 1f - smootherstep(0.255f, 0.305f, t)
+            val shrinkW = exp(-(t / 0.170f).pow(1.66f)) * absorbOut
+            val shrinkH = exp(-(t / 0.178f).pow(1.72f)) * absorbOut
+            val bodyW = (menuW * shrinkW).coerceAtLeast(0f)
+            val bodyH = (menuH * shrinkH).coerceAtLeast(0f)
+
+            val cxT = lerp(1f - exp(-(t / 0.158f).pow(1.70f)), 1f, smoothstep(0.25f, 0.31f, t))
+            val bodyCx = lerp(mcx, acx + dirX * (3.5f * density), cxT)
+
+            val cyUp = lerp(1f - exp(-(t / 0.185f).pow(2.10f)), 1f, smoothstep(0.26f, 0.31f, t))
+            val uDip = t / 0.060f
+            val dipEnv = if (uDip > 0f) uDip.pow(1.15f) * exp(1.15f * (1f - uDip)) else 0f
+            val dipHeadroom = (menuH - anchorH * 0.35f).coerceAtLeast(16f * density)
+            val dipAmp = minOf(anchorH * 0.80f, 35.5f * density, dipHeadroom * 0.32f)
+            val bodyCy = lerp(mcy, acy + dirY * (5f * density), cyUp) + dirY * dipAmp * dipEnv
+
+            val curL = clampMorphStart(bodyCx - bodyW * 0.5f, bodyW, menuW, patchMargin)
+            val curR = curL + bodyW
+            val curT = clampMorphStart(bodyCy - bodyH * 0.5f, bodyH, menuH, patchMargin)
+            val curB = curT + bodyH
+
+            val capR = minOf(bodyW, bodyH) * 0.5f
+            val inflate = smoothstep(0f, 0.145f, t)
+            val bodyR = lerp(minOf(endRadiusPx, capR), capR, inflate).coerceAtLeast(0f)
+
+            return MorphFrame(
+                bodyLeft = curL,
+                bodyTop = curT,
+                bodyRight = curR,
+                bodyBottom = curB,
+                bodyRadius = bodyR,
+                orbX = orbX,
+                orbY = orbY,
+                orbRadius = orbR,
+                orbBlendPx = orbBlendPx,
+                contentAlpha = contentAlpha,
+                contentBlurDp = contentBlurDp,
+                contentRefract = contentRefract,
+                echoAlpha = echoAlpha,
+                echoBlurDp = echoBlurDp,
+                echoScale = echoScale,
+                echoCenterX = echoCx,
+                echoCenterY = echoCy,
+            )
+        }
+
+        private fun lerpMorphFrame(a: MorphFrame, b: MorphFrame, f: Float): MorphFrame = MorphFrame(
+            bodyLeft = lerp(a.bodyLeft, b.bodyLeft, f),
+            bodyTop = lerp(a.bodyTop, b.bodyTop, f),
+            bodyRight = lerp(a.bodyRight, b.bodyRight, f),
+            bodyBottom = lerp(a.bodyBottom, b.bodyBottom, f),
+            bodyRadius = lerp(a.bodyRadius, b.bodyRadius, f),
+            orbX = if (a.orbRadius <= 0.5f) b.orbX else if (b.orbRadius <= 0.5f) a.orbX else lerp(a.orbX, b.orbX, f),
+            orbY = if (a.orbRadius <= 0.5f) b.orbY else if (b.orbRadius <= 0.5f) a.orbY else lerp(a.orbY, b.orbY, f),
+            orbRadius = lerp(a.orbRadius, b.orbRadius, f),
+            orbBlendPx = lerp(a.orbBlendPx, b.orbBlendPx, f),
+            contentAlpha = lerp(a.contentAlpha, b.contentAlpha, f),
+            contentBlurDp = lerp(a.contentBlurDp, b.contentBlurDp, f),
+            contentRefract = lerp(a.contentRefract, b.contentRefract, f),
+            echoAlpha = lerp(a.echoAlpha, b.echoAlpha, f),
+            echoBlurDp = lerp(a.echoBlurDp, b.echoBlurDp, f),
+            echoScale = lerp(a.echoScale, b.echoScale, f),
+            echoCenterX = lerp(a.echoCenterX, b.echoCenterX, f),
+            echoCenterY = lerp(a.echoCenterY, b.echoCenterY, f),
+        )
+
         private fun lerp(start: Float, end: Float, fraction: Float): Float =
             start + (end - start) * fraction
 
-        private fun smoothstep(edge0: Float, edge1: Float, value: Float): Float {
+        internal fun findActivity(context: Context): Activity? {
+            var ctx: Context? = context
+            while (ctx is ContextWrapper) {
+                if (ctx is Activity) return ctx
+                ctx = ctx.baseContext
+            }
+            return null
+        }
+
+        internal fun computeWeightedDerivedStartColor(
+            palette: V3Palette,
+            isDark: Boolean,
+        ): Int {
+            val derivedBase = if (isDark == palette.isDark) palette.cardFill else V3Palette(palette.primary, isDark).cardFill
+            val primary = palette.primary
+            // 主题派生色在当前日/夜模式下的加权微调：
+            // 夜间微调：融入 70% 主题色光感，形成深邃晶莹的夜色水滴质感，与顶栏拉开反差；
+            // 日间微调：融入 80% 主题色光感，形成清透水润的日间液滴质感。
+            val weight = if (isDark) 0.70f else 0.80f
+            return blendColors(derivedBase, primary, weight)
+        }
+
+        internal fun computeSurfaceFill(
+            progress: Float,
+            startColor: Int,
+            derivedColor: Int,
+            targetColor: Int,
+            isBorderless: Boolean,
+            closing: Boolean = false,
+        ): Int {
+            if (!isBorderless) return targetColor
+            val p = progress.coerceIn(0f, 1f)
+            return if (!closing) {
+                // 展开：前 12% 迅速变化为主题派生色在当前模式下的加权微调色（快速与底色拉开视觉差），随后 C² 连续过渡到目标卡片色
+                if (p <= 0.12f) {
+                    val f1 = smoothstep(0f, 0.12f, p)
+                    blendColors(startColor, derivedColor, f1)
+                } else {
+                    val f2 = smootherstep(0.12f, 0.85f, p)
+                    blendColors(derivedColor, targetColor, f2)
+                }
+            } else {
+                // 收回：从目标卡片色平滑回到主题派生色在当前模式下的加权微调色；最后一点点（0..0.22f）平缓减速缓慢消融回 Toolbar 原色
+                if (p > 0.22f) {
+                    val f2 = smootherstep(0.22f, 0.88f, p)
+                    blendColors(derivedColor, targetColor, f2)
+                } else {
+                    val u = (p / 0.22f).coerceIn(0f, 1f)
+                    val slowFactor = u * u // 缓入零点，最后一段极尽缓慢柔和
+                    blendColors(startColor, derivedColor, slowFactor)
+                }
+            }
+        }
+
+        internal fun computeSurfaceFill(
+            progress: Float,
+            startColor: Int,
+            targetColor: Int,
+            isBorderless: Boolean,
+        ): Int =
+            if (isBorderless) {
+                val factor = smootherstep(0.06f, 0.88f, progress.coerceIn(0f, 1f))
+                blendColors(startColor, targetColor, factor)
+            } else {
+                targetColor
+            }
+
+        internal fun blendColors(color1: Int, color2: Int, ratio: Float): Int {
+            val f = ratio.coerceIn(0f, 1f)
+            val inv = 1f - f
+            val a = (((color1 ushr 24) and 0xFF) * inv + ((color2 ushr 24) and 0xFF) * f).roundToInt().coerceIn(0, 255)
+            val r1 = (color1 ushr 16) and 0xFF
+            val g1 = (color1 ushr 8) and 0xFF
+            val b1 = color1 and 0xFF
+            val r2 = (color2 ushr 16) and 0xFF
+            val g2 = (color2 ushr 8) and 0xFF
+            val b2 = color2 and 0xFF
+            val r = kotlin.math.sqrt(inv * r1 * r1 + f * r2 * r2).roundToInt().coerceIn(0, 255)
+            val g = kotlin.math.sqrt(inv * g1 * g1 + f * g2 * g2).roundToInt().coerceIn(0, 255)
+            val b = kotlin.math.sqrt(inv * b1 * b1 + f * b2 * b2).roundToInt().coerceIn(0, 255)
+            return (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+
+        internal fun computeRimAlpha(progress: Float, isBorderless: Boolean): Float =
+            if (isBorderless) smootherstep(0.08f, 0.84f, progress.coerceIn(0f, 1f)) else 1f
+
+        internal fun computePlatterAlpha(progress: Float, isBorderless: Boolean): Float =
+            1f
+
+        internal fun computeElevationFraction(progress: Float, isBorderless: Boolean): Float =
+            if (isBorderless) smootherstep(0.12f, 0.82f, progress.coerceIn(0f, 1f)) else 1f
+
+        internal fun computeCloseShrink(progress: Float, closing: Boolean, isBorderless: Boolean): Float =
+            if (closing && isBorderless) smootherstep(0f, 0.16f, progress.coerceIn(0f, 1f)) else 1f
+
+        internal fun computeAnimAlpha(progress: Float, closing: Boolean, isBorderless: Boolean): Float =
+            when {
+                closing && isBorderless -> smootherstep(0f, 0.12f, progress.coerceIn(0f, 1f))
+                !closing && isBorderless -> smootherstep(0f, 0.06f, progress.coerceIn(0f, 1f))
+                else -> 1f
+            }
+
+        internal fun computeCenterProgress(progress: Float, closing: Boolean = false): Float =
+            if (closing) {
+                // 收回时保持同展开对称的斜向流体收敛轨迹，避免过早锁死在按钮下方聚成一坨
+                smootherstep(0.04f, 0.70f, progress.coerceIn(0f, 1f))
+            } else {
+                smoothstep(0f, 0.45f, progress.coerceIn(0f, 1f))
+            }
+
+        internal fun smoothstep(edge0: Float, edge1: Float, value: Float): Float {
             val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
+        }
+
+        internal fun smootherstep(edge0: Float, edge1: Float, value: Float): Float {
+            val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+            return t * t * t * (t * (t * 6f - 15f) + 10f)
         }
     }
 }

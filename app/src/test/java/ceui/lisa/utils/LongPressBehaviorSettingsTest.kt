@@ -1,7 +1,6 @@
 package ceui.lisa.utils
 
 import ceui.lisa.activities.Shaft
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,13 +9,12 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
  * 「插画大图长按行为」三态的存取与旧版开关兼容。
  *
- * 走 Robolectric 是硬要求：[Settings] 的静态字段靠 blankj `PathUtils` 取外部路径，纯 JVM 下类初始化直接抛
+ * 走 Robolectric 是硬要求：[Settings] 的静态字段靠 `AppPaths` 取外部路径，纯 JVM 下类初始化直接抛
  * `ExceptionInInitializerError`（同 `ViewerDismissSettingsTest` 的坑）。
  *
  * 迁移那几条的复现路径刻意用裸 `Gson().fromJson`：Gson 走 Unsafe 建对象、**不跑字段初始化器**，所以旧版
@@ -33,7 +31,6 @@ class LongPressBehaviorSettingsTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         Shaft.sSettings = Settings()
     }
 

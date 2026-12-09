@@ -16,13 +16,13 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:elevation="@dimen/six_dp"
-        android:theme="@style/AppTheme.AppBarOverlay"
-        app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+        android:theme="?attr/shaftAppBarOverlay"
+        app:navigationIcon="@drawable/ic_toolbar_back_24"
         app:popupTheme="@style/AppTheme.PopupOverlay"
         app:title=" "
-        app:titleTextColor="@android:color/white">
+        app:titleTextColor="?attr/shaftOnToolbar">
 
         <!--
           标题 + 可选副标题(计数等)。副标题默认 GONE:本布局被所有 feeds 独立页共用,
@@ -41,7 +41,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:textColor="@color/white"
+                android:textColor="?attr/shaftOnToolbar"
                 android:textSize="18sp" />
 
             <TextView
@@ -51,7 +51,7 @@
                 android:alpha="0.75"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:textColor="@color/white"
+                android:textColor="?attr/shaftOnToolbar"
                 android:textSize="11sp"
                 android:visibility="gone"
                 tools:text="1–26 of 2000"

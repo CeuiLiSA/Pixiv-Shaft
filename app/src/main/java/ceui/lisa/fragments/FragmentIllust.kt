@@ -1,12 +1,13 @@
 package ceui.lisa.fragments
 
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
-import androidx.lifecycle.lifecycleScope
 import ceui.pixiv.utils.playToggleHaptic
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.utils.WebCaptionBackfillResult
+import ceui.pixiv.utils.fetchWebCaptionBackfill
+import ceui.pixiv.utils.isRestrictedCaptionMissing
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
-import kotlinx.coroutines.launch
 import android.os.Bundle
 import android.os.Handler
 import android.text.SpannableString
@@ -21,19 +22,23 @@ import android.view.View.OnLongClickListener
 import android.view.ViewStub
 import android.view.ViewTreeObserver.OnGlobalLayoutListener
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import ceui.pixiv.events.ContentReactionChanged
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.lisa.helper.replaceWithCustomTabSpans
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.SearchActivity
@@ -51,6 +56,7 @@ import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.common.MutedUserStore
 import ceui.pixiv.ui.detail.ArtworkThumbsSheet
+import ceui.pixiv.ui.detail.DownloadFab
 import ceui.pixiv.ui.detail.TagEditSheet
 import ceui.pixiv.ui.detail.UgoiraPlayerAdapter
 import ceui.pixiv.ui.detail.ViewerPageLink
@@ -60,7 +66,6 @@ import ceui.pixiv.ui.muted.MuteTagSheet
 import ceui.lisa.download.IllustDownload
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.models.ObjectSpec
-import ceui.lisa.notification.CallBackReceiver
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.SystemBarMetrics
 import ceui.lisa.utils.DensityUtil
@@ -81,8 +86,12 @@ import ceui.pixiv.utils.combineLatest
 import ceui.pixiv.utils.toTagsBeans
 import ceui.loxia.User
 import ceui.pixiv.ui.flag.FlagDescFragment
-import ceui.pixiv.snapshot.AutoSnapshotEngine
+import ceui.pixiv.ui.detail.ArtworkAutoSnapshotTracker
+import ceui.pixiv.ui.detail.observeSnapshotFrames
+import ceui.pixiv.ui.detail.visibleIllustPageWeight
+import ceui.pixiv.pdf.PdfExportLauncher
 import ceui.pixiv.snapshot.AutoSnapshotRepository
+import ceui.pixiv.snapshot.SnapshotImageSaver
 import ceui.pixiv.snapshot.SnapshotManagerFragment
 import ceui.pixiv.snapshot.SnapshotRepository
 import ceui.pixiv.snapshot.SnapshotRuntimeCache
@@ -97,6 +106,16 @@ import ceui.pixiv.utils.buildPinnedTagPreviewJson
 import ceui.pixiv.utils.isHostStillResumed
 import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.utils.singleLineTitle
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import ceui.pixiv.ui.bulk.UgoiraEngine
+import ceui.pixiv.ui.detail.frames.openUgoiraFrames
+import ceui.pixiv.ui.interpolate.RifeInterpolator
+import ceui.pixiv.ui.interpolate.RifePrefs
+import ceui.pixiv.ui.interpolate.RifeModel
+import ceui.pixiv.ui.upscale.UpscaleStatus
+import ceui.pixiv.ui.filter.openImageFilter
+import ceui.pixiv.wallpaper.WallpaperSetter
+import ceui.lisa.utils.Dev
 
 import com.bumptech.glide.Glide
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -110,21 +129,11 @@ import timber.log.Timber
 import ceui.pixiv.ui.navigation.TemplateRoute
 
 class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
-    private var autoSnapshotVisit: AutoSnapshotEngine.ArtworkVisit? = null
-
-    /**
-     * 本页实例是否已经计过一次「进入」：切后台回来、横滑滑回都不重复计。
-     * 过 onSaveInstanceState 带过旋屏重建 —— 否则旋几次就能凭空凑满「反复进入」阈值。
-     */
-    private var autoSnapshotEntered = false
-
-    /**
-     * 本页被横滑降级（onPause 时宿主仍 RESUMED）、还没被滑回来。这样的页视觉上已经离开，
-     * 旋屏时也要评估 —— 否则它挂起着的那段停留只结算不评估，触发就丢了。
-     */
-    private var autoSnapshotDemoted = false
+    private val autoSnapshot = ArtworkAutoSnapshotTracker()
 
     private val safeArgs by lazy { IllustArgs(requireArguments()) }
+
+    private val pdfExport = PdfExportLauncher(this)
 
     private val snapshotId: String? get() = arguments?.getString(SnapshotManagerFragment.ARG_SNAPSHOT_ID)
     private val snapshotIsAuto: Boolean
@@ -141,7 +150,6 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     private val vm by viewModels<FragmentIllustViewModel> {
         FragmentIllustViewModel.Factory(safeArgs.illustId, requireContext())
     }
-    private var mReceiver: CallBackReceiver? = null
     private var recyHeight = 0
     private var aiHelper: IllustAiHelper? = null
 
@@ -183,6 +191,17 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     // 信息区（ViewStub）里的 view：只在 setupInfoSection() 跑过之后才存在。
     private val descriptionView: TextView
         get() = ViewCompat.requireViewById(baseBind.root, R.id.description)
+    private val descRestrictedActionsView: View
+        get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_actions)
+    private val descRestrictedFetchView: TextView
+        get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_fetch)
+    private val descRestrictedProgressView: View
+        get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_progress)
+
+    private var isFetchingWebCaption = false
+    private val webCaptionLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (view != null && SessionManager.hasWebCookie) startWebCaptionBackfill()
+    }
     private val illustIdView: TextView
         get() = ViewCompat.requireViewById(baseBind.root, R.id.illust_id)
     private val userIdView: TextView
@@ -212,6 +231,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
      * 每次 `updateIllust` 都会刷新它，所以菜单不必为了「换 bean」而重建。
      */
     private var menuIllust: Illust? = null
+    private var activeMoreMenu: WitLiquidGlassMenu? = null
 
     /** 菜单「形状」（快照 / 动图 / 页数）。没变就不重建 —— 11 项菜单的 inflate 不便宜。 */
     private var renderedMenuShape: String? = null
@@ -369,8 +389,20 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
 
     private fun applySnapshotReadOnlyOverrides() {
         val data = snapshotViewerData ?: return
-        baseBind.download.text = getString(R.string.snapshot_downloaded_label)
-        baseBind.download.setOnClickListener(null)
+        val id = snapshotId
+        if (id != null) {
+            renderSnapshotDownloadButton(SnapshotImageSaver.allFabState(id))
+            baseBind.download.setOnClick {
+                val isAuto = snapshotIsAuto
+                val appContext = requireContext().applicationContext
+                val trigger = { SnapshotImageSaver.saveAll(appContext, id, isAuto) }
+                val baseAct = activity as? BaseActivity<*>
+                if (baseAct != null) IllustDownload.check(baseAct) { trigger() } else trigger()
+            }
+        } else {
+            baseBind.download.text = getString(R.string.snapshot_downloaded_label)
+            baseBind.download.setOnClickListener(null)
+        }
         baseBind.download.setOnLongClickListener(null)
 
         baseBind.postLike.setOnClickListener { snapshotUnsupportedToast() }
@@ -392,6 +424,23 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 openSnapshotComments()
             } else {
                 Common.showToast(getString(R.string.snapshot_no_comments_toast))
+            }
+        }
+    }
+
+    private fun renderSnapshotDownloadButton(state: DownloadFab) {
+        when (state) {
+            is DownloadFab.Downloading -> {
+                baseBind.download.isEnabled = false
+                baseBind.download.setText(R.string.ugoira_frames_saving)
+            }
+            DownloadFab.Done -> {
+                baseBind.download.isEnabled = true
+                baseBind.download.setText(R.string.ugoira_frames_saved)
+            }
+            else -> {
+                baseBind.download.isEnabled = true
+                baseBind.download.setText(R.string.action_save_to_album)
             }
         }
     }
@@ -685,120 +734,208 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     }
 
     private fun setupToolbarMenu(illust: Illust) {
-        // 菜单回调读这个字段，而不是让闭包捕获 illust —— 见 [handleMenuItem]。
         menuIllust = illust
         baseBind.toolbar.setNavigationOnClickListener { mActivity.finish() }
 
-        // 菜单「形状」（快照 / 动图 / 页数）没变就不重建。
-        // 菜单有 11 项，而 updateIllust 每次 ObjectPool 发射都会重跑（收藏回流最常见）。
-        val shape = "${isSnapshotMode}|${illust.isGif()}|${illust.page_count}"
+        val shape = "${isSnapshotMode}"
         if (shape == renderedMenuShape) return
         renderedMenuShape = shape
 
         baseBind.toolbar.menu?.clear()
         baseBind.toolbar.inflateMenu(R.menu.share)
-        if (!isSnapshotMode && !illust.isGif() && illust.page_count == 1) {
-            baseBind.toolbar.menu.add(R.string.comic_reader_enter_illust).setOnMenuItemClickListener {
-                startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
-                    putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMIC_READER.key)
-                    putExtra(Params.ILLUST_ID, illust.id)
-                })
-                true
-            }
+        // 只给 action_more 染白，避免对带黑色阴影的 PNG 分享图标 ic_share_white_with_shadow 施加纯白 SRC_IN 破坏投影
+        baseBind.toolbar.menu?.findItem(R.id.action_more)?.let { moreItem ->
+            androidx.core.view.MenuItemCompat.setIconTintList(
+                moreItem,
+                android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE),
+            )
         }
         if (isSnapshotMode) {
-            // 快照只读：溢出菜单只保留复制链接 / 分享首图 / 画质增强 / 智能抠图。
-            intArrayOf(
-                R.id.action_share,
-                R.id.action_dislike,
-                R.id.action_mute_illust,
-                R.id.action_flag_illust,
-                R.id.action_show_original,
-                R.id.action_snapshot,
-            ).forEach { id -> baseBind.toolbar.menu?.findItem(id)?.isVisible = false }
-        }
-        // 动图(ugoira)的 original 是 zip,加载原图/画质增强/抠图都没法处理,隐藏这几项(对齐 V3 详情页)。
-        if (illust.isGif()) {
-            baseBind.toolbar.menu?.findItem(R.id.action_ai_upscale)?.isVisible = false
-            baseBind.toolbar.menu?.findItem(R.id.action_ai_rembg)?.isVisible = false
-            baseBind.toolbar.menu?.findItem(R.id.action_show_original)?.isVisible = false
+            baseBind.toolbar.menu?.findItem(R.id.action_share)?.isVisible = false
         }
         baseBind.toolbar.setOnMenuItemClickListener { menuItem ->
-            // 读字段而不是闭包捕获的 illust —— 菜单只按「形状」建一次，回调永远拿最新 bean。
-            menuIllust?.let { handleMenuItem(menuItem.itemId, it) } ?: false
+            when (menuItem.itemId) {
+                R.id.action_share -> {
+                    menuIllust?.let {
+                        object : ShareIllust(mContext, it) {
+                            override fun onPrepare() {}
+                        }.execute()
+                    }
+                    true
+                }
+                R.id.action_more -> {
+                    val anchor = baseBind.toolbar.findViewById<View>(R.id.action_more) ?: baseBind.toolbar
+                    showMoreMenu(anchor)
+                    true
+                }
+                else -> false
+            }
         }
     }
 
-    /**
-     * 溢出菜单的点击处理。
-     *
-     * 单独拆出来，是为了让 [setupToolbarMenu] 不必为了「换 bean」而重建整个菜单 —— 菜单有
-     * 11 项，`inflateMenu` 不便宜，而 `updateIllust` 在**每次 ObjectPool 发射**时都会重跑
-     * （收藏回流最常见）。这也正是 [setupTags] 里那句「收藏回流只更新菜单闭包」想要的形态。
-     */
-    private fun handleMenuItem(itemId: Int, illust: Illust): Boolean = when (itemId) {
-        R.id.action_share -> {
-            object : ShareIllust(mContext, illust) {
-                override fun onPrepare() {}
-            }.execute()
-            true
+    private fun showMoreMenu(anchor: View) {
+        val illust = menuIllust ?: return
+        if (illust.isGif() && RifePrefs.isEnabled() && !RifeInterpolator.isAvailable(requireContext())) {
+            RifePrefs.setEnabled(false)
+            UgoiraEngine.invalidateAll()
         }
-        R.id.action_share_image -> {
-            shareFirstImage(illust)
-            false
-        }
-        R.id.action_save_poster -> {
-            // 与页码浮标同源：多图作品保存当前看到的页；图片区不在视口时回退首图。
-            saveArtworkPoster(illust, pageProgressIndex.coerceAtLeast(0))
-            true
-        }
-        R.id.action_snapshot -> {
-            showSnapshotCreateDialog(illust)
-            true
-        }
-        R.id.action_dislike -> {
-            MuteTagSheet.show(childFragmentManager, illust.tags?.toTagsBeans(), illust.user)
-            true
-        }
-        R.id.action_copy_link -> {
-            Common.copy(mContext, ShareIllust.URL_Head + illust.id)
-            true
-        }
-        R.id.action_show_original -> {
-            val adapter = IllustAdapter(
-                mActivity, this@FragmentIllust, illust, recyHeight, true
-            )
-            baseBind.recyclerView.adapter = adapter
-            vm.pageDimensions.value?.let { adapter.seedPageDimensions(it) }
-            true
-        }
-        R.id.action_mute_illust -> {
-            PixivOperate.muteIllust(illust)
-            true
-        }
-        R.id.action_flag_illust -> {
-            val intent = Intent(mContext, TemplateActivity::class.java)
-            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.FLAG_REASON.key)
-            // TemplateActivity 读这个 extra 走 getLongExtra,Illust.id 本身就是 Long,
-            // 别收窄成 Int,否则 Int/Long extra 类型不匹配,读回来静默变 0。
-            intent.putExtra(FlagDescFragment.FlagObjectIdKey, illust.id)
-            intent.putExtra(FlagDescFragment.FlagObjectTypeKey, ObjectSpec.POST)
-            startActivity(intent)
-            true
-        }
-        R.id.action_ai_upscale -> {
-            ceui.pixiv.ui.upscale.ModelPickerDialog.pickOrUseDefault(childFragmentManager) { model ->
-                aiHelper?.performUpscale(illust, model)
+        var created: WitLiquidGlassMenu? = null
+        created = WitLiquidGlassMenu.show(anchor) {
+            borderless = true
+            transparentBackground = true
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            anchorIconTint = android.graphics.Color.WHITE
+            onDismiss = {
+                if (activeMoreMenu === created) activeMoreMenu = null
             }
-            true
-        }
-        R.id.action_ai_rembg -> {
-            ceui.pixiv.ui.upscale.RembgModelPickerDialog.pickOrUseDefault(childFragmentManager) { model ->
-                aiHelper?.performRembg(illust, model)
+            if (illust.isGif()) {
+                val offlineUgoiraDir = if (isSnapshotMode) snapshotViewerData?.offlineUgoira(snapshotIsAuto)?.frames?.dir else null
+                if (!isSnapshotMode || offlineUgoiraDir != null) {
+                    item(getString(R.string.ugoira_frames_menu), R.drawable.ic_ugoira_frames_24) {
+                        openUgoiraFrames(requireContext(), illust, offlineUgoiraDir)
+                    }
+                }
+                if (!isSnapshotMode) {
+                    switchItem(
+                        getString(R.string.ugoira_rife_enable),
+                        R.drawable.baseline_auto_awesome_24,
+                        { RifePrefs.isEnabled() },
+                        { enabled ->
+                            if (enabled && !RifeInterpolator.isAvailable(requireContext())) {
+                                startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
+                                    putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.RIFE_MODEL_DOWNLOAD.key)
+                                    putExtra("rife_model_name", RifeModel.RIFE_V4_6.name)
+                                })
+                            } else {
+                                RifePrefs.setEnabled(enabled)
+                                UgoiraEngine.invalidateAll()
+                                Common.showToast(getString(R.string.string_428))
+                            }
+                        },
+                    )
+                }
+                divider()
             }
-            true
+            if (!isSnapshotMode && !illust.isGif() && illust.page_count == 1) {
+                item(getString(R.string.comic_reader_enter_illust), R.drawable.ic_baseline_menu_book_24) {
+                    startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
+                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMIC_READER.key)
+                        putExtra(Params.ILLUST_ID, illust.id)
+                    })
+                }
+                divider()
+            }
+            submenu("${getString(R.string.share)}…", R.drawable.ic_share_black_24dp) {
+                item(getString(R.string.menu_copy_link)) {
+                    Common.copy(mContext, ShareIllust.URL_Head + illust.id)
+                }
+                item(getString(R.string.string_454)) {
+                    shareFirstImage(illust)
+                }
+            }
+            item(getString(R.string.artwork_poster_save), R.drawable.ic_setcat_photo) {
+                saveArtworkPoster(illust, pageProgressIndex.coerceAtLeast(0))
+            }
+            if (!isSnapshotMode) {
+                item(getString(R.string.snapshot_create), R.drawable.ic_snapshot_24) {
+                    showSnapshotCreateDialog(illust)
+                }
+                item(getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
+                    ceui.pixiv.ui.artlist.ArtlistNavigation.add(requireContext(), illust)
+                }
+                // ugoira 的 original 是 zip，逐页图片不存在，PDF 导出只对静态作品开放。
+                if (!illust.isGif()) {
+                    item(getString(R.string.export_pdf), R.drawable.ic_baseline_picture_as_pdf_24) {
+                        pdfExport.start(illust, originalQuality = false)
+                    }
+                    item(getString(R.string.export_pdf_original), R.drawable.ic_baseline_picture_as_pdf_24) {
+                        pdfExport.start(illust, originalQuality = true)
+                    }
+                }
+                if (Dev.showPlazaShareInArtwork) {
+                    item(getString(R.string.plaza_share_illust_to_plaza), R.drawable.ic_plaza_feed_24) {
+                        val intent = Intent(requireContext(), TemplateActivity::class.java).apply {
+                            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA_COMPOSE.key)
+                            putExtra(ceui.pixiv.plaza.ui.PlazaComposeFragment.ARG_PREFILL_ILLUST_ID, illust.id)
+                            putExtra(
+                                ceui.pixiv.plaza.ui.PlazaComposeFragment.ARG_OBJECT_TYPE,
+                                if (illust.type == "manga") "manga" else "illust",
+                            )
+                        }
+                        startActivity(intent)
+                    }
+                }
+            }
+            if (!illust.isGif()) {
+                divider()
+                if (!isSnapshotMode) {
+                    item(getString(R.string.string_set_wallpaper), R.drawable.ic_baseline_wallpaper_24) {
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            WallpaperSetter.setFromIllust(requireActivity(), illust, pageProgressIndex.coerceAtLeast(0))
+                        }
+                    }
+                    item(getString(R.string.string_0), R.drawable.ic_remove_red_eye_black_24dp) {
+                        val adapter = IllustAdapter(mActivity, this@FragmentIllust, illust, recyHeight, true)
+                        adapter.setViewerIntentListener(autoSnapshot::attachViewerVisit)
+                        baseBind.recyclerView.adapter = adapter
+                        vm.pageDimensions.value?.let { adapter.seedPageDimensions(it) }
+                    }
+                }
+                item(getString(R.string.string_ai_upscale), R.drawable.ic_upscale_add_photo) {
+                    val pageIndex = pageProgressIndex.coerceAtLeast(0)
+                    val state = ceui.pixiv.ui.upscale.IllustAiStore.get(illust.id, pageIndex)
+                    if (state?.hasUpscaleResult == true) {
+                        Common.showToast(R.string.string_ai_upscale_already_completed)
+                        return@item
+                    }
+                    if (state?.upscaleRunning == true || state?.upscaleStatus == UpscaleStatus.Queued) {
+                        Common.showToast(R.string.string_ai_task_already_running)
+                        return@item
+                    }
+                    ceui.pixiv.ui.upscale.ModelPickerDialog.pickOrUseDefault(childFragmentManager) { model ->
+                        aiHelper?.performUpscale(illust, model, pageIndex)
+                    }
+                }
+                item(getString(R.string.string_ai_rembg), R.drawable.ic_baseline_filter_24) {
+                    val pageIndex = pageProgressIndex.coerceAtLeast(0)
+                    val state = ceui.pixiv.ui.upscale.IllustAiStore.get(illust.id, pageIndex)
+                    if (state?.hasRembgResult == true) {
+                        Common.showToast(R.string.string_ai_rembg_already_completed)
+                        return@item
+                    }
+                    if (state?.rembgRunning == true || state?.rembgStatus == UpscaleStatus.Queued) {
+                        Common.showToast(R.string.string_ai_task_already_running)
+                        return@item
+                    }
+                    ceui.pixiv.ui.upscale.RembgModelPickerDialog.pickOrUseDefault(childFragmentManager) { model ->
+                        aiHelper?.performRembg(illust, model, pageIndex)
+                    }
+                }
+                if (!isSnapshotMode) {
+                    item(getString(R.string.image_filter), R.drawable.ic_photo_filter_24) {
+                        openImageFilter(requireContext(), illust, pageProgressIndex.coerceAtLeast(0))
+                    }
+                }
+            }
+            if (!isSnapshotMode) {
+                divider()
+                item(getString(R.string.string_1), R.drawable.ic_baseline_settings_24) {
+                    MuteTagSheet.show(childFragmentManager, illust.tags?.toTagsBeans(), illust.user)
+                }
+                item(getString(R.string.string_355), R.drawable.ic_visibility_off_black_24dp) {
+                    PixivOperate.muteIllust(illust)
+                }
+                item(getString(R.string.flag_post), R.drawable.ic_baseline_flag_24) {
+                    val intent = Intent(mContext, TemplateActivity::class.java).apply {
+                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.FLAG_REASON.key)
+                        putExtra(FlagDescFragment.FlagObjectIdKey, illust.id)
+                        putExtra(FlagDescFragment.FlagObjectTypeKey, ObjectSpec.POST)
+                    }
+                    startActivity(intent)
+                }
+            }
         }
-        else -> false
+        if (created != null) activeMoreMenu = created
     }
 
     private fun setupLikeButton(illust: Illust) {
@@ -1255,6 +1392,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 )
             } else {
                 val adapter = IllustAdapter(mActivity, this@FragmentIllust, illust, recyHeight, false)
+                if (!isSnapshotMode) adapter.setViewerIntentListener(autoSnapshot::attachViewerVisit)
                 baseBind.recyclerView.adapter = adapter
                 if (isSnapshotMode) {
                     adapter.setSnapshotId(snapshotId)
@@ -1291,18 +1429,91 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         // 「收藏数」入口（illust_like）现在住在信息区 ViewStub 里，接线已移到 setupInfoSection()。
     }
 
-    private fun setupDescription(illust: Illust) {
+    private fun setupDescription(renderedIllust: Illust) {
+        // 延后的信息区渲染和 LiveData 桥都可能携带旧快照。
+        val illust = if (isSnapshotMode) {
+            renderedIllust
+        } else {
+            ObjectPool.current<Illust>(renderedIllust.id) ?: renderedIllust
+        }
         val caption = illust.caption
-        if (caption.isNullOrEmpty()) {
-            descriptionView.visibility = View.GONE
+        if (!caption.isNullOrEmpty()) {
+            descriptionView.visibility = View.VISIBLE
+            descRestrictedActionsView.visibility = View.GONE
+            // 使用 HtmlCompat 配合 LinkMovementMethod，使文本与链接均可正常渲染并点击。
+            descriptionView.text = androidx.core.text.HtmlCompat.fromHtml(
+                caption,
+                androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT,
+            ).replaceWithCustomTabSpans()
+            descriptionView.movementMethod = LinkMovementMethod.getInstance()
             return
         }
-        descriptionView.visibility = View.VISIBLE
-        // 使用 HtmlCompat 配合 LinkMovementMethod，使文本与链接均可正常渲染并点击。
-        descriptionView.text = androidx.core.text.HtmlCompat.fromHtml(
-            caption, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT
-        ).replaceWithCustomTabSpans()
-        descriptionView.movementMethod = LinkMovementMethod.getInstance()
+        if (!BuildConfig.IS_LITE && !isSnapshotMode && illust.isWebCaptionEmpty) {
+            descriptionView.visibility = View.VISIBLE
+            descriptionView.movementMethod = null
+            descriptionView.setText(R.string.v3_desc_restricted_empty)
+            descRestrictedActionsView.visibility = View.GONE
+            return
+        }
+        if (!isSnapshotMode && illust.isRestrictedCaptionMissing()) {
+            descriptionView.visibility = View.VISIBLE
+            descriptionView.movementMethod = null
+            descriptionView.setText(R.string.v3_desc_restricted_notice)
+            descRestrictedActionsView.visibility = View.VISIBLE
+            bindRestrictedFetchState()
+            descRestrictedFetchView.setOnClickListener {
+                onRestrictedFetchWebCaptionClicked()
+            }
+            return
+        }
+        descriptionView.visibility = View.GONE
+        descRestrictedActionsView.visibility = View.GONE
+    }
+
+    private fun bindRestrictedFetchState() {
+        if (!infoSectionReady || view == null) return
+        descRestrictedFetchView.isEnabled = !isFetchingWebCaption
+        descRestrictedFetchView.alpha = if (isFetchingWebCaption) 0.5f else 1f
+        descRestrictedProgressView.isVisible = isFetchingWebCaption
+    }
+
+    private fun onRestrictedFetchWebCaptionClicked() {
+        if (isFetchingWebCaption) return
+        if (!SessionManager.hasWebCookie) {
+            showWebCaptionLogin()
+            return
+        }
+        startWebCaptionBackfill()
+    }
+
+    private fun showWebCaptionLogin() {
+        val host = activity ?: return
+        if (!isResumed || host.isFinishing) return
+        SessionManager.showWebLoginDialog(host, getString(R.string.v3_desc_restricted_fetch_web)) {
+            webCaptionLogin.launch(SessionManager.createWebLoginIntent(host))
+        }
+    }
+
+    private fun startWebCaptionBackfill() {
+        if (isFetchingWebCaption) return
+        val id = safeArgs.illustId
+        if (ObjectPool.current<Illust>(id)?.isRestrictedCaptionMissing() != true) return
+        isFetchingWebCaption = true
+        bindRestrictedFetchState()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = fetchWebCaptionBackfill(id)
+                if (!isResumed || ObjectPool.current<Illust>(id)?.isRestrictedCaptionMissing() != true) return@launch
+                when (result) {
+                    WebCaptionBackfillResult.Unauthenticated -> showWebCaptionLogin()
+                    WebCaptionBackfillResult.Failed -> Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                    else -> Unit
+                }
+            } finally {
+                isFetchingWebCaption = false
+                bindRestrictedFetchState()
+            }
+        }
     }
 
     /**
@@ -1394,71 +1605,54 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        autoSnapshotEntered = savedInstanceState?.getBoolean(KEY_AUTO_SNAPSHOT_ENTERED, false) ?: false
+        autoSnapshot.restore(savedInstanceState)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_AUTO_SNAPSHOT_ENTERED, autoSnapshotEntered)
+        autoSnapshot.save(outState)
     }
 
     override fun onResume() {
         super.onResume()
-        autoSnapshotDemoted = false
+        activeMoreMenu?.refreshToggles()
         // 大图会话已结束（退出动画播完才 finish、这里才 resume）：联动状态归零。否则
         // viewerSyncedPage 会一直 ≥ 0，让 publishViewportRect 在之后每一次排版空跑。
         viewerViewportSynced = false
         viewerSyncedPage = -1
         if (!isSnapshotMode) {
-            // 凭证还在手里说明上一次「可见」还没结算（进二级大图页 / 横滑离开再回来）：表不重开、
-            // 不重复计进入，只把停过的那一段接着算。
-            if (autoSnapshotVisit == null) {
-                val autoSnapshotIllust = ObjectPool.get<Illust>(safeArgs.illustId).value
-                autoSnapshotVisit = AutoSnapshotEngine.onArtworkPageVisible(
-                    illustId = safeArgs.illustId,
-                    type = autoSnapshotIllust?.type,
-                    pageCount = autoSnapshotIllust?.page_count ?: 0,
-                    countAsEntry = !autoSnapshotEntered,
-                )
-                autoSnapshotEntered = true
-            } else {
-                // 横滑回来：表被挂起过，从这里接着走（被半透明层盖住时它从没停过，这里是空操作）。
-                AutoSnapshotEngine.onArtworkPageResumed(autoSnapshotVisit)
-            }
+            autoSnapshot.onResume(safeArgs.illustId, ObjectPool.get<Illust>(safeArgs.illustId).value)
+            syncAutoSnapshotViewport()
             // 从二级大图页返回后，把进程内已缓存 ORIGINAL 的页直接回填，不重绑列表。
             (baseBind.recyclerView.adapter as? IllustAdapter)?.showCachedOriginalOverlays()
         }
     }
 
     override fun onPause() {
-        if (!isSnapshotMode) {
-            // 宿主还 RESUMED ⇒ 是「本页被降级」（横滑到相邻作品），宿主还在、随时会滑回来：
-            // 挂起表，不结算也不评估。被自家半透明层（二级大图页及更上层）盖住、或切后台时
-            // 宿主自己先 paused，这里什么都不做：计时继续走，不结算也不评估。
-            if (autoSnapshotVisit != null && isHostStillResumed()) {
-                AutoSnapshotEngine.onArtworkPageSuspended(autoSnapshotVisit)
-                autoSnapshotDemoted = true
-            }
+        val hostStillResumed = isHostStillResumed()
+        // 仅在 ViewPager 横滑降级时收起菜单；跳模型下载页等宿主 paused 场景保留菜单，回来由 onResume 同步开关态。
+        if (hostStillResumed) {
+            activeMoreMenu?.dismiss(animated = false)
         }
+        if (!isSnapshotMode) autoSnapshot.onPause(hostStillResumed)
         super.onPause()
     }
 
-    /**
-     * 结算并停表。凭证只消费一次，所以 onStop 之后接着来的 onDestroyView 是空操作。
-     *
-     * [evaluate] 为假用于旋屏：视觉没离开，不该触发生成，但停留确实发生了，记下来不丢。
-     */
-    private fun settleAutoSnapshot(evaluate: Boolean) {
-        val visit = autoSnapshotVisit ?: return
-        autoSnapshotVisit = null
-        AutoSnapshotEngine.onArtworkPageLeft(visit, evaluate)
+    override fun onStop() {
+        autoSnapshot.onStop(changingConfigurations = activity?.isChangingConfigurations == true)
+        super.onStop()
     }
 
-    override fun onStop() {
-        // 宿主停止 = 切后台 / 页面结束；旋屏也走这里，但不算离开，只结算不评估。
-        // 横滑走的页例外：旋屏前它就已经不在视线里了。
-        settleAutoSnapshot(evaluate = autoSnapshotDemoted || activity?.isChangingConfigurations != true)
-        super.onStop()
+    private fun syncAutoSnapshotViewport() {
+        autoSnapshot.syncViewport(isResumed, imageWeight = {
+            val list = baseBind.recyclerView
+            val adapter = list.adapter as? IllustAdapter
+            if (adapter == null || list.isEmpty()) {
+                0f
+            } else {
+                list.visibleIllustPageWeight(adapter, pageIndex = list::getChildAdapterPosition)
+            }
+        }) { true }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -1466,48 +1660,42 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         aiHelper = IllustAiHelper(this, baseBind.root, ensureOverlay = ::ensureAiOverlay)
         // 必须在快照的 early-return 之前：快照详情页同样走这条联动。
         wireViewerPageLink()
-        if (isSnapshotMode) return
-        val intentFilter = IntentFilter()
-        val illust = ObjectPool.get<Illust>(safeArgs.illustId).value ?: return
-        mReceiver = CallBackReceiver { context, intent ->
-            val bundle = intent.extras
-            if (bundle != null) {
-                val id = bundle.getInt(Params.ID)
-                if (illust.id == id.toLong()) {
-                    val isLiked = bundle.getBoolean(Params.IS_LIKED)
-                    // Illust 不可变:收藏态 / 计数已由 PixivActions.writeIllustBookmarkLocally 写进
-                    // ObjectPool(本页 observer 会重跑 updateIllust),这里只按广播即时刷一下 UI。
-                    val latest = ObjectPool.get<Illust>(illust.id).value ?: illust
-                    if (isLiked) {
-                        baseBind.postLike.setImageResource(R.drawable.ic_favorite_red_24dp)
-                    } else {
-                        baseBind.postLike.setImageResource(R.drawable.ic_favorite_grey_24dp)
+        if (isSnapshotMode) {
+            snapshotId?.let { id ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        SnapshotImageSaver.states.collect {
+                            renderSnapshotDownloadButton(SnapshotImageSaver.allFabState(id))
+                        }
                     }
-                    // 信息区是 ViewStub，非当前页会晚一个消息才建出来 —— 广播有可能先到。
-                    // 建好之后 updateIllust → setupStats 会补上正确值，这里漏一次不影响终态。
-                    if (secondLinearView != null) {
-                        totalLikeText.text = (latest.total_bookmarks ?: 0).toString()
+                }
+            }
+            return
+        }
+        view.observeSnapshotFrames(viewLifecycleOwner.lifecycle, ::syncAutoSnapshotViewport)
+        val illust = ObjectPool.current<Illust>(safeArgs.illustId) ?: return
+        mContext.appEventBusOrNull()?.contentReactions?.let { reactions ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                reactions.events.collect { event ->
+                    if (event is ContentReactionChanged.IllustBookmark && event.id == illust.id) {
+                        val latest = ObjectPool.current<Illust>(illust.id) ?: illust
+                        if (event.active) {
+                            baseBind.postLike.setImageResource(R.drawable.ic_favorite_red_24dp)
+                        } else {
+                            baseBind.postLike.setImageResource(R.drawable.ic_favorite_grey_24dp)
+                        }
+                        if (secondLinearView != null) {
+                            totalLikeText.text = (latest.total_bookmarks ?: 0).toString()
+                        }
                     }
                 }
             }
         }
-        intentFilter.addAction(Params.LIKED_ILLUST)
-        mReceiver?.let {
-            LocalBroadcastManager.getInstance(mContext).registerReceiver(it, intentFilter)
-        }
         aiHelper?.restoreUpscaleIfRunning(safeArgs.illustId)
     }
 
-    override fun onDestroy() {
-        mReceiver?.let {
-            LocalBroadcastManager.getInstance(mContext).unregisterReceiver(it)
-        }
-        super.onDestroy()
-    }
-
     override fun onDestroyView() {
-        // 兜底：页面被销毁（pager 页回收 / 进程内导航销毁）时把还没结算的那一段交出去。
-        settleAutoSnapshot(evaluate = true)
+        autoSnapshot.onDestroyView()
         try {
             baseBind.recyclerView.adapter = null
         } catch (e: Exception) {
@@ -1521,6 +1709,8 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         renderedSynonymTags = null
         bottomSheetCallbackAttached = false
         bottomSheetPeekApplied = false
+        activeMoreMenu?.dismiss(animated = false)
+        activeMoreMenu = null
         menuIllust = null
         renderedMenuShape = null
         sheetDeltaY = 0
@@ -1539,9 +1729,6 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     }
 
     companion object {
-        /** 旋屏重建时把「已计过进入」带过去，见 autoSnapshotEntered。 */
-        private const val KEY_AUTO_SNAPSHOT_ENTERED = "auto_snapshot_entered"
-
         @JvmStatic
         fun newInstance(illustId: Long): FragmentIllust {
             return FragmentIllust().apply {

@@ -2,6 +2,7 @@ package ceui.lisa.activities
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.ResultReceiver
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -13,9 +14,11 @@ import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentPagerAdapter
 import androidx.lifecycle.Lifecycle
@@ -43,6 +46,7 @@ import ceui.pixiv.ui.filter.openImageFilter
 import ceui.pixiv.snapshot.AutoSnapshotEngine
 import ceui.pixiv.ui.translate.MangaBatchTranslateCenter
 import ceui.pixiv.snapshot.AutoSnapshotRepository
+import ceui.pixiv.snapshot.SnapshotImageSaver
 import ceui.pixiv.snapshot.SnapshotManagerFragment
 import ceui.pixiv.snapshot.SnapshotRepository
 import ceui.pixiv.snapshot.SnapshotRuntimeCache
@@ -53,10 +57,12 @@ import ceui.pixiv.download.ImagePageSaver
 import ceui.pixiv.ui.detail.DownloadFab
 import ceui.pixiv.ui.detail.V3FabBarController
 import ceui.pixiv.ui.detail.ViewerPageLink
+import ceui.pixiv.ui.detail.observeSnapshotFrames
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.share.saveArtworkPoster
 import ceui.pixiv.ui.translate.ComicTextDetectorModel
 import ceui.pixiv.ui.translate.ComicTextDetectorModelManager
+import ceui.pixiv.ui.translate.LocalMangaViewer
 import ceui.pixiv.ui.translate.MangaOcrModel
 import ceui.pixiv.ui.translate.MangaOcrModelManager
 import ceui.pixiv.ui.translate.MangaTranslatePrepSheet
@@ -85,7 +91,7 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import ceui.pixiv.ui.detail.OfflineUgoira
 import ceui.pixiv.ui.detail.frames.openUgoiraFrames
-import com.blankj.utilcode.util.BarUtils
+import ceui.pixiv.utils.SystemBars
 import java.io.File
 import java.io.UnsupportedEncodingException
 import java.net.URLDecoder
@@ -108,6 +114,9 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
 
     val isSnapshotMode: Boolean
         get() = "快照大图" == intent.getStringExtra("dataType")
+
+    val isLocalMangaMode: Boolean
+        get() = LocalMangaViewer.DATA_TYPE == intent.getStringExtra("dataType")
 
     /** 快照动图的离线帧源：大图页的播放器与逐帧入口都从这里取，不经引擎联网。 */
     var snapshotUgoira: OfflineUgoira? = null
@@ -134,9 +143,13 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
 
     /**
      * 二级大图会话的浏览观测（每页驻留 + 是否缩放过 + 覆盖率）；只在「二级详情」且自动快照
-     * 开启时装配，会话结束时只写不消费。见 [setupViewerBrowsingTracker] / [settleViewerBrowsing]。
+     * 开启时装配，会话结束时提交样本供自动快照评分。见 [setupViewerBrowsingTracker] / [settleViewerBrowsing]。
      */
     private var viewerTracker: ViewerBrowsingTracker? = null
+    private var viewerPage: FragmentImageDetail? = null
+    private var viewerPageIndex = -1
+    private var viewerVisibilityReceiver: ResultReceiver? = null
+    private var reportedViewerImage: Boolean? = null
     private val viewModel by viewModels<ToggleToolnarViewModel>()
 
     /** 小红书式全屏弹窗转场(进场展开/竖向拖拽跟手/收场缩回),见 [ImageViewerTransition]。 */
@@ -162,6 +175,9 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
     /** 「二级详情」的下载 + 收藏胶囊(与一级 V3 详情页共用),仅该模式下装配。 */
     private var fabBar: V3FabBarController? = null
 
+    /** 本地漫画模式下底部保存胶囊的显隐动画句柄。 */
+    private var localFabFadeAnim: SpringAnimation? = null
+
     /** 当前展开中的右上角液态玻璃菜单，用于沉浸态切换 / 退出收场与拦截下拉退出。 */
     private var activeGlassMenu: WitLiquidGlassMenu? = null
 
@@ -184,7 +200,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         // 让图片渲染在刘海/挖孔下方而不是铺满顶部被遮挡。用固定状态栏高度（而非 statusBars inset）
         // 是为了在双击进入沉浸/隐藏系统栏后顶部留白依旧保持。默认关闭，体验与原来完全一致。
         if (Shaft.sSettings.isKeepStatusBarWhenViewImage) {
-            baseBind!!.viewPager.setPadding(0, BarUtils.getStatusBarHeight(), 0, 0)
+            baseBind!!.viewPager.setPadding(0, SystemBars.statusBarHeight(), 0, 0)
         }
         val windowInsetsController =
             WindowInsetsControllerCompat(
@@ -207,6 +223,9 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         baseBind?.bottomRela?.let { infoItems.add(it) }
         if ("二级详情" == dataType || isSnapshotMode) {
             infoItems.add(fabBarView)
+            infoItems.add(btnAi)
+        } else if (isLocalMangaMode) {
+            // 本地漫画模式只在当前页显示译图时露出保存胶囊，不放进 infoItems 避免退出沉浸时误显示。
             infoItems.add(btnAi)
         }
         windowInsetsController.systemBarsBehavior =
@@ -233,6 +252,9 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
             } else {
                 windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
                 infoItems.forEach { it.animateFadeInQuickly() }
+            }
+            if (isLocalMangaMode) {
+                syncLocalMangaFabBar(animate = !hideChromeInstantly)
             }
             hideChromeInstantly = false
         }
@@ -266,6 +288,18 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
                     override fun getCount(): Int {
                         return mIllust!!.page_count
                     }
+
+                    override fun setPrimaryItem(container: ViewGroup, position: Int, item: Any) {
+                        super.setPrimaryItem(container, position, item)
+                        val fragment = item as? FragmentImageDetail
+                        if (viewerPage !== fragment || viewerPageIndex != position) {
+                            viewerPage = fragment
+                            viewerPageIndex = position
+                            if (position == baseBind?.viewPager?.currentItem) {
+                                syncViewerSnapshotFrame(position)
+                            }
+                        }
+                    }
                 }
             baseBind!!.viewPager.currentItem = index
             setupFabBar()
@@ -294,8 +328,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
 
                         override fun onPageSelected(i: Int) {
                             publishViewerPage(i)
-                            // 二级大图浏览观测：翻页把上一页的驻留结掉、从这一页接着走。
-                            viewerTracker?.onPageVisible(i, SystemClock.elapsedRealtime())
+                            syncViewerSnapshotFrame(i)
                             checkDownload(i)
                             currentPage?.setText(
                                 String.format(
@@ -327,13 +360,27 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
             }
             setupViewerBrowsingTracker(mIllust!!)
         } else if (ceui.pixiv.plaza.ui.PlazaImageViewer.DATA_TYPE == dataType) {
-            setupPlazaViewer()
+            setupUploadedImageViewer(
+                ceui.pixiv.plaza.ui.PlazaImageSource(
+                    intent.getLongExtra(ceui.pixiv.plaza.ui.PlazaImageViewer.EXTRA_POST, 0),
+                    ceui.pixiv.plaza.ui.PlazaImageViewer.images(intent),
+                    intent.getLongExtra(ceui.pixiv.plaza.ui.PlazaImageViewer.EXTRA_VIEWER, 0),
+                ),
+            )
+        } else if (ceui.pixiv.chat.ui.ChatImageViewer.DATA_TYPE == dataType) {
+            setupUploadedImageViewer(ceui.pixiv.chat.ui.ChatImageViewer.source(intent))
         } else if (isSnapshotMode) {
-            // 快照大图：复用现有查看器，只读本地快照文件，仅隐藏下载按钮。
+            // 快照大图：复用现有查看器，只读本地快照文件，支持将快照图片保存到相册。
             findViewById<View>(R.id.download_this_one).visibility = View.GONE
             currentPage = findViewById(R.id.current_page)
             index = intent.getIntExtra("index", 0)
             setupSnapshotViewer()
+        } else if (isLocalMangaMode) {
+            // 本地漫画 OCR 翻译：复用现有看图器与 OCR 管线，仅保存当前页译图到用户图片目录/相册。
+            findViewById<View>(R.id.download_this_one).visibility = View.GONE
+            currentPage = findViewById(R.id.current_page)
+            index = intent.getIntExtra("index", 0)
+            setupLocalMangaViewer(infoItems, btnAi)
         } else if (ceui.pixiv.ui.common.ImageUrlViewer.DATA_TYPE_URL_SINGLE == dataType) {
             findViewById<View>(R.id.btn_ai_menu).visibility = View.GONE
             findViewById<View>(R.id.fab_bar_row).visibility = View.GONE
@@ -416,19 +463,14 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
      * 缩略图矩形展开,没带则居中放大淡入。
      */
 
-    /** Posts reuse the same pager and gestures with an account-scoped media source. */
-    private fun setupPlazaViewer() {
-        val images = ceui.pixiv.plaza.ui.PlazaImageViewer.images(intent)
-        if (images.isEmpty()) {
+    /** Uploaded images use the same pager and gestures as illustrations. */
+    private fun setupUploadedImageViewer(source: ceui.pixiv.plaza.ui.PlazaImageSource?) {
+        val size = source?.size ?: 0
+        if (size == 0) {
             finish()
             return
         }
-        plazaImageSource =
-            ceui.pixiv.plaza.ui.PlazaImageSource(
-                intent.getLongExtra(ceui.pixiv.plaza.ui.PlazaImageViewer.EXTRA_POST, 0),
-                images,
-                intent.getLongExtra(ceui.pixiv.plaza.ui.PlazaImageViewer.EXTRA_VIEWER, 0),
-            )
+        plazaImageSource = source
         findViewById<View>(R.id.btn_ai_menu).visibility = View.GONE
         findViewById<View>(R.id.fab_bar).visibility = View.GONE
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.bottom_rela)) { view, insets ->
@@ -442,7 +484,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         }
         findViewById<View>(R.id.download_this_one).visibility = View.GONE
         currentPage = findViewById(R.id.current_page)
-        index = intent.getIntExtra("index", 0).coerceIn(images.indices)
+        index = intent.getIntExtra("index", 0).coerceIn(0, size - 1)
         baseBind!!.viewPager.adapter =
             object :
                 FragmentPagerAdapter(
@@ -452,11 +494,11 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
                 override fun getItem(position: Int): Fragment =
                     FragmentImageDetail.newInstance(position)
 
-                override fun getCount(): Int = images.size
+                override fun getCount(): Int = size
             }
         baseBind!!.viewPager.currentItem = index
         fun showPosition(position: Int) {
-            currentPage?.text = getString(R.string.plaza_image_position, position + 1, images.size)
+            currentPage?.text = getString(R.string.plaza_image_position, position + 1, size)
         }
         showPosition(index)
         baseBind!!
@@ -513,10 +555,10 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         if (isFinishing || isDestroyed) return
         mIllust = data.localizeIllust()
         val bean = mIllust ?: return
+        val snapshotId = data.manifest.snapshotId
+        val snapshotIsAuto = intent.getBooleanExtra(SnapshotManagerFragment.ARG_SNAPSHOT_IS_AUTO, false)
         // 先于 ViewPager 建页赋值：FragmentImageDetail 绑播放器时来取。
-        snapshotUgoira = data.offlineUgoira(
-            intent.getBooleanExtra(SnapshotManagerFragment.ARG_SNAPSHOT_IS_AUTO, false)
-        )
+        snapshotUgoira = data.offlineUgoira(snapshotIsAuto)
         // 译图仓库按作品分桶，不 bind 的话「翻译整部」跑完了本页也收不到产物(译图不回显)。
         translationViewModel.bindIllust(bean.id)
         val pageCount = bean.page_count.coerceAtLeast(1)
@@ -551,6 +593,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
 
                     override fun onPageSelected(i: Int) {
                         publishViewerPage(i)
+                        renderSnapshotDownloadState(snapshotId, i)
                         currentPage?.setText(
                             String.format(Locale.getDefault(), "第 %d/%d P", i + 1, pageCount)
                         )
@@ -559,19 +602,19 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
                     override fun onPageScrollStateChanged(i: Int) = Unit
                 }
             )
-        setupSnapshotFabBar()
+        setupSnapshotFabBar(snapshotId, snapshotIsAuto)
         setupShowTranslatedToggle()
         setupSnapshotAiMenu()
         snapshotUgoira?.let { setupUgoiraFramesEntry(bean, it.frames.dir) }
     }
 
-    /** 快照大图只隐藏下载按钮，收藏按钮保留但只读。 */
-    private fun setupSnapshotFabBar() {
+    /** 快照大图保留「保存当前图」按钮（纯本地导出到相册/下载目录），收藏按钮保留但只读。 */
+    private fun setupSnapshotFabBar(snapshotId: String, snapshotIsAuto: Boolean) {
         val fabBind = ViewV3FabBarBinding.bind(findViewById(R.id.fab_bar))
         // 异步快照缓存未命中时本方法晚于 isFullscreenMode 首次回调执行，沉浸态须保持 INVISIBLE。
         fabBind.root.visibility =
             if (viewModel.isFullscreenMode.value == true) View.INVISIBLE else View.VISIBLE
-        val fabBar = V3FabBarController(fabBind)
+        val fabBar = V3FabBarController(fabBind, saveCurrentImage = true)
         this.fabBar = fabBar
         fabBar.applyGlassStyle(
             material = WitLiquidGlassView.Material.REGULAR,
@@ -579,11 +622,54 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         )
         applyFabBarLayout(fabBar)
         attachFabBarInsets(fabBar)
-        fabBind.fabDownloadContainer.visibility = View.GONE
-        fabBind.fabDivider.visibility = View.GONE
+        fabBind.fabDownloadContainer.visibility = View.VISIBLE
+        fabBind.fabDivider.visibility = View.VISIBLE
+        fabBind.fabDownloadContainer.contentDescription = getString(R.string.action_save_to_album)
+        fabBind.fabDownloadContainer.setOnClick {
+            val illust = mIllust ?: return@setOnClick
+            val page = baseBind!!.viewPager.currentItem
+            val translated = translatedFileOf(page)
+            val appContext = applicationContext
+            IllustDownload.check(this) {
+                when {
+                    translated != null ->
+                        SnapshotImageSaver.saveTranslated(appContext, snapshotId, illust, page, translated)
+                    illust.isGif() ->
+                        SnapshotImageSaver.saveAll(appContext, snapshotId, snapshotIsAuto)
+                    else ->
+                        SnapshotImageSaver.savePage(appContext, snapshotId, snapshotIsAuto, page)
+                }
+            }
+        }
         fabBind.fabBookmark.setOnClickListener { /* 快照只读，不触发收藏 */ }
         fabBind.fabBookmark.setOnLongClickListener { true }
         fabBar.setBookmarked(mIllust?.isBookmarked ?: false)
+        translationViewModel.displayedTranslatedPaths.observe(this) {
+            baseBind?.viewPager?.currentItem?.let { page ->
+                renderSnapshotDownloadState(snapshotId, page)
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                SnapshotImageSaver.states.collect {
+                    baseBind?.viewPager?.currentItem?.let { page ->
+                        renderSnapshotDownloadState(snapshotId, page)
+                    }
+                }
+            }
+        }
+        renderSnapshotDownloadState(snapshotId, baseBind!!.viewPager.currentItem)
+    }
+
+    private fun renderSnapshotDownloadState(snapshotId: String, page: Int) {
+        val illust = mIllust ?: return
+        val translated = translatedFileOf(page)
+        val state = when {
+            translated != null -> SnapshotImageSaver.translatedFabState(snapshotId, page, translated)
+            illust.isGif() -> SnapshotImageSaver.allFabState(snapshotId)
+            else -> SnapshotImageSaver.pageFabState(snapshotId, page)
+        }
+        fabBar?.renderDownload(state)
     }
 
     /**
@@ -656,6 +742,158 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         btnAiMenu.setOnClickListener { anchor ->
             showAiGlassMenu(anchor, snapshotMode = true)
         }
+    }
+
+    /** 本地导入漫画/图片 OCR 翻译模式（#1406）：复用单页/整部/圈选翻译与译图保存。 */
+    private fun setupLocalMangaViewer(infoItems: MutableList<View>, btnAi: View) {
+        val bean = IntentCompat.getSerializableExtra(intent, "illust", Illust::class.java)
+        if (bean == null || bean.page_count <= 0) {
+            infoItems.remove(btnAi)
+            btnAi.visibility = View.GONE
+            findViewById<View>(R.id.fab_bar).visibility = View.GONE
+            findViewById<View>(R.id.fab_bar_row).visibility = View.GONE
+            finish()
+            return
+        }
+        mIllust = bean
+        translationViewModel.bindIllust(bean.id)
+        val pageCount = bean.page_count
+        val initialPage = index.coerceIn(0, pageCount - 1)
+        index = initialPage
+        btnAi.visibility =
+            if (viewModel.isFullscreenMode.value == true) View.INVISIBLE else View.VISIBLE
+        btnAi.setOnClickListener { anchor -> showLocalMangaAiMenu(anchor) }
+        baseBind!!.viewPager.adapter =
+            object : FragmentPagerAdapter(supportFragmentManager) {
+                override fun getItem(i: Int): Fragment = FragmentImageDetail.newInstance(i)
+
+                override fun getCount(): Int = pageCount
+            }
+        baseBind!!.viewPager.currentItem = initialPage
+        currentPage?.apply {
+            if (pageCount <= 1) {
+                visibility = View.INVISIBLE
+            } else {
+                visibility = View.VISIBLE
+                text =
+                    String.format(
+                        Locale.getDefault(),
+                        "第 %d/%d P",
+                        initialPage + 1,
+                        pageCount,
+                    )
+            }
+        }
+        baseBind!!
+            .viewPager
+            .addOnPageChangeListener(
+                object : ViewPager.SimpleOnPageChangeListener() {
+                    override fun onPageSelected(position: Int) {
+                        if (pageCount > 1) {
+                            currentPage?.text =
+                                String.format(Locale.getDefault(), "第 %d/%d P", position + 1, pageCount)
+                        }
+                        syncLocalMangaFabBar()
+                    }
+                }
+            )
+        setupLocalMangaFabBar()
+        setupShowTranslatedToggle()
+        syncLocalMangaFabBar()
+    }
+
+    /** 本地漫画模式底部保存胶囊：隐藏收藏段，仅在当前页显示译图时露出保存按钮。 */
+    private fun setupLocalMangaFabBar() {
+        val fabBind = ViewV3FabBarBinding.bind(findViewById(R.id.fab_bar))
+        val fabBar = V3FabBarController(fabBind, saveCurrentImage = true)
+        this.fabBar = fabBar
+        fabBar.applyGlassStyle(
+            material = WitLiquidGlassView.Material.REGULAR,
+            tone = WitLiquidGlassView.Tone.DARK,
+        )
+        applyFabBarLayout(fabBar)
+        attachFabBarInsets(fabBar)
+        fabBind.fabDivider.visibility = View.GONE
+        fabBind.fabBookmark.visibility = View.GONE
+        fabBind.fabDownloadContainer.visibility = View.VISIBLE
+        fabBind.fabDownloadContainer.contentDescription = getString(R.string.action_save_to_album)
+        fabBind.fabDownloadContainer.setOnClick { saveLocalTranslatedPage() }
+        translationViewModel.displayedTranslatedPaths.observe(this) { syncLocalMangaFabBar() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                LocalMangaViewer.saveStates.collect { syncLocalMangaFabBar() }
+            }
+        }
+    }
+
+    private fun syncLocalMangaFabBar(animate: Boolean = false) {
+        if (!isLocalMangaMode || isFinishing || isDestroyed) return
+        val fabBarView = findViewById<View>(R.id.fab_bar) ?: return
+        val page = baseBind?.viewPager?.currentItem ?: return
+        val translated = translatedFileOf(page)
+        val shouldShow = translated != null && viewModel.isFullscreenMode.value != true
+        localFabFadeAnim?.cancel()
+        localFabFadeAnim = null
+        if (shouldShow) {
+            val file = translated!!
+            if (animate && fabBarView.visibility != View.VISIBLE) {
+                localFabFadeAnim = fabBarView.animateFadeInQuickly()
+            } else {
+                fabBarView.alpha = 1f
+                fabBarView.visibility = View.VISIBLE
+            }
+            fabBar?.renderDownload(LocalMangaViewer.saveFabState(file))
+        } else {
+            if (animate && fabBarView.visibility == View.VISIBLE) {
+                localFabFadeAnim = fabBarView.animateFadeOutQuickly()
+            } else {
+                fabBarView.alpha = 0f
+                fabBarView.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun saveLocalTranslatedPage() {
+        val illust = mIllust ?: return
+        val page = baseBind?.viewPager?.currentItem ?: return
+        val translated = translatedFileOf(page) ?: return
+        val sourceUrl =
+            IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_ORIGINAL)
+                ?: IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_LARGE)
+        val appContext = applicationContext
+        IllustDownload.check(this) {
+            LocalMangaViewer.startSaveTranslatedPage(
+                context = appContext,
+                translatedFile = translated,
+                sourceUriString = sourceUrl,
+                pageIndex = page,
+                pageCount = illust.page_count,
+            )
+        }
+    }
+
+    /** 本地漫画模式的右上角玻璃菜单：仅提供单页/整部/圈选 OCR 翻译，不混入 Pixiv 在线动作。 */
+    private fun showLocalMangaAiMenu(anchor: View) {
+        val illust = mIllust ?: return
+        val glassStage = baseBind?.glassStage ?: return
+        var created: WitLiquidGlassMenu? = null
+        created = WitLiquidGlassMenu.show(glassStage, anchor) {
+            onDismiss = {
+                if (activeGlassMenu === created) activeGlassMenu = null
+            }
+            item(getString(R.string.string_ai_manga_translate_inline), R.drawable.ic_baseline_translate_24) {
+                performAiMangaTranslateInline(illust, baseBind!!.viewPager.currentItem)
+            }
+            if (illust.page_count > 1) {
+                item(getString(R.string.string_ai_manga_translate_batch), R.drawable.ic_baseline_menu_book_24) {
+                    performAiMangaTranslateBatch(illust)
+                }
+            }
+            item(getString(R.string.string_ai_manga_translate_manual), R.drawable.ic_select_all_24) {
+                performAiMangaTranslateManual(illust, baseBind!!.viewPager.currentItem)
+            }
+        }
+        if (created != null) activeGlassMenu = created
     }
 
     /** 右上角圆形液态玻璃按钮展开的 iOS 风格液态玻璃菜单（「二级详情」与快照大图共用）。 */
@@ -792,11 +1030,14 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         }
     }
 
-    /** FragmentPagerAdapter 内建 tag 规则定位当前页 fragment(三种 dataType 的页面都是它)。 */
-    private fun currentImageFragment(): FragmentImageDetail? =
+    /** FragmentPagerAdapter 内建 tag 规则定位指定页 fragment(三种 dataType 的页面都是它)。 */
+    private fun imageFragmentAt(page: Int): FragmentImageDetail? =
         supportFragmentManager.findFragmentByTag(
-            "android:switcher:" + R.id.view_pager + ":" + baseBind!!.viewPager.currentItem
+            "android:switcher:" + R.id.view_pager + ":" + page
         ) as? FragmentImageDetail
+
+    private fun currentImageFragment(): FragmentImageDetail? =
+        imageFragmentAt(baseBind!!.viewPager.currentItem)
 
     /**
      * 「二级详情」装配底部下载 + 收藏胶囊(布局/着色/顺序偏好/底距逻辑与一级 V3 详情页 共用 [V3FabBarController];点击语义归本页:下载 =
@@ -1119,6 +1360,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
     override fun onStart() {
         super.onStart()
         viewerTracker?.resume(SystemClock.elapsedRealtime())
+        syncViewerSnapshotFrame()
     }
 
     override fun onStop() {
@@ -1127,6 +1369,8 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
     }
 
     override fun onDestroy() {
+        localFabFadeAnim?.cancel()
+        localFabFadeAnim = null
         // 用户返回退出页面时立刻停掉翻译流水线并弹「翻译已取消」:
         // 不 cancel 的话 Google/AI 的阻塞 HTTP 会继续跑到超时,晚到的异常
         // 会被当成「翻译失败」误报给已经离开的用户。
@@ -1134,7 +1378,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         if (isFinishing) {
             translationViewModel.cancelActiveWorkflow()
         }
-        // 二级大图会话结束：结算逐页浏览观测（只写不消费）。旋屏重建不算结束，避免把一次会话切成两段。
+        // 二级大图会话结束：结算逐页浏览观测。旋屏重建不算结束，避免把一次会话切成两段。
         if (!isChangingConfigurations) {
             settleViewerBrowsing()
         }
@@ -1150,9 +1394,30 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
     private fun setupViewerBrowsingTracker(illust: Illust) {
         if (!Shaft.sSettings.isAutoSnapshotOnIllustManga) return
         if (illust.isGif() || illust.page_count <= 0) return
-        val tracker = ViewerBrowsingTracker(pageCount = illust.page_count)
-        viewerTracker = tracker
-        tracker.onPageVisible(baseBind!!.viewPager.currentItem, SystemClock.elapsedRealtime())
+        val pager = baseBind!!.viewPager
+        viewerTracker = ViewerBrowsingTracker(pageCount = illust.page_count)
+        viewerVisibilityReceiver = IntentCompat.getParcelableExtra(
+            intent, EXTRA_SNAPSHOT_VIEWER_VISIBILITY, ResultReceiver::class.java,
+        )
+        pager.observeSnapshotFrames(lifecycle, ::syncViewerSnapshotFrame)
+    }
+
+    private fun syncViewerSnapshotFrame() {
+        val page = baseBind?.viewPager?.currentItem ?: return
+        syncViewerSnapshotFrame(page)
+    }
+
+    private fun syncViewerSnapshotFrame(page: Int) {
+        val tracker = viewerTracker ?: return
+        // 手势翻页时 ViewPager 会把 setPrimaryItem 延后到滚动收尾，直接按页查已预加载的 Fragment，
+        // 避免缓存页在整段切页动画期间被误判为未出图。
+        val fragment = if (viewerPageIndex == page) viewerPage else imageFragmentAt(page)
+        val hasImage = fragment?.hasSnapshotImage() == true
+        tracker.onPageVisible(page, SystemClock.elapsedRealtime(), hasImage)
+        if (reportedViewerImage != hasImage) {
+            reportedViewerImage = hasImage
+            viewerVisibilityReceiver?.send(if (hasImage) RESULT_OK else RESULT_CANCELED, null)
+        }
     }
 
     /** 会话结束：把逐页浏览观测交给引擎（引擎再按开关决定是否落盘）。 */
@@ -1165,7 +1430,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         AutoSnapshotEngine.onViewerSessionEnd(illust.id, pages, illust.page_count)
     }
 
-    /** [FragmentImageDetail] 观察到当前页离开初始缩放时回调；只观测，不做消费。 */
+    /** [FragmentImageDetail] 观察到当前页离开初始缩放时回调。 */
     fun onViewerPageZoomed(page: Int) {
         viewerTracker?.onPageZoomed(page)
     }
@@ -1600,5 +1865,6 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         /** 进场缩略图矩形(屏幕坐标 [left, top, right, bottom]),发起端可选携带;没带则居中淡入。 */
         const val EXTRA_ENTER_BOUNDS = "enter_bounds"
         const val EXTRA_ENTRY_LOCAL_URI = "entry_local_uri"
+        internal const val EXTRA_SNAPSHOT_VIEWER_VISIBILITY = "snapshot_viewer_visibility"
     }
 }

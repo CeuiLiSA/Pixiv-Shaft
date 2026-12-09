@@ -1,19 +1,15 @@
 package ceui.pixiv.ui.watchlater
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.EntityType
-import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
@@ -21,6 +17,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -75,29 +72,19 @@ class WatchLaterFeedFragment : IllustFeedFragment() {
     override val emptyStateText: CharSequence
         get() = getString(R.string.watch_later_empty)
 
-    private val changeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            // 小说那半边的增删跟本页无关，重拉一次是整表 Gson 反序列化，白花。
-            // 读不到类型（老广播）就照常刷，不赌。
-            if (intent?.getIntExtra(EntityWrapper.EXTRA_ENTITY_TYPE, -1) == EntityType.NOVEL) return
-            feedViewModel.refresh()
-        }
-    }
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        LocalBroadcastManager.getInstance(requireContext())
-            .registerReceiver(changeReceiver, IntentFilter(EntityWrapper.ACTION_WATCH_LATER_CHANGED))
-    }
-
-    // 不在 onResume 里 refresh：增删清空经 EntityWrapper 发 WATCH_LATER_CHANGED 广播，
-    // changeReceiver 从 onViewCreated 到 onDestroyView 全程注册（在后台也收得到），已覆盖所有
-    // 列表变更。收藏红心不走这条路（DB 存的是加入时的旧 JSON，重拉也 stale），硬 refresh 只会
-    // 全表重解析做无用功，还会把列表内乐观点心回弹成旧值。
-
-    override fun onDestroyView() {
-        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(changeReceiver)
-        super.onDestroyView()
+        // 增删清空经 EntityWrapper 发布 WatchLaterChanged，在 viewLifecycleOwner.lifecycleScope
+        // 中持续收集（后台也收得到，DESTROYED 自动取消），避免在 onResume 全表重解析。
+        requireContext().appEventBusOrNull()?.watchLaterChanges?.let { source ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                source.events.collect { event ->
+                    // 小说那半边的增删跟本页无关，重拉一次是整表 Gson 反序列化，白花。
+                    if (event.entityType == EntityType.NOVEL) return@collect
+                    feedViewModel.refresh()
+                }
+            }
+        }
     }
 
     /** 列表当前快照：供「播放全部」「清空前判空」取用（原 WatchLaterViewModel.current）。 */

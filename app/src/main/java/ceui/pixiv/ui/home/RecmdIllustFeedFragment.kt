@@ -1,15 +1,13 @@
 package ceui.pixiv.ui.home
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
 import androidx.annotation.LayoutRes
 import androidx.lifecycle.lifecycleScope
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import ceui.pixiv.events.FeedDetailSyncEvent
+import ceui.pixiv.events.appEventBusOrNull
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -68,9 +66,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
+import dagger.hilt.android.AndroidEntryPoint
 import timber.log.Timber
+import javax.inject.Inject
 import java.util.concurrent.ConcurrentLinkedQueue
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedStaggeredSkeletonView
@@ -94,9 +93,17 @@ import ceui.pixiv.ui.common.heightRatioOf
  *   替代 legacy 不可靠的 adapter 位置语义）；
  * - 正向索引瀑布流自带头部与卡片间距；齐行和单列沿用各自的 ItemDecoration。
  */
+@AndroidEntryPoint
 open class RecmdIllustFeedFragment(
-    @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
+    @LayoutRes contentLayoutId: Int,
 ) : IllustFeedFragment(contentLayoutId) {
+
+    // 必须用显式无参次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用
+    // (IILkotlin/jvm/internal/DefaultConstructorMarker;)V 合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(ceui.pixiv.feeds.R.layout.fragment_feed)
+
+    @Inject lateinit var discoveryPool: DiscoveryPool
 
     override val keepAdapterOnLayoutChange: Boolean = true
 
@@ -193,7 +200,7 @@ open class RecmdIllustFeedFragment(
         val dataType = dataType
         val apiType = if (dataType == TYPE_MANGA) "manga" else "illust"
         // 应用级对象，捕获它不会把 Fragment 钉进 VM
-        val pool = requireContext().appServices().discoveryPool
+        val pool = discoveryPool
         // 缓冲池归 RecmdR18ViewModel 长期持有，由后台协程异步注水，首屏与后续翻页按固定步长均匀平摊混入。
         // 同为 Fragment 作用域的 VM，与 feedViewModel 同生命周期，捕获它不违反零捕获约定。
         val r18Vm = r18ViewModel
@@ -256,35 +263,32 @@ open class RecmdIllustFeedFragment(
     }
 
     /** 收藏成功回流的相关作品：按被收藏作品 id 锚定，截前 5 条打 NEW 角标插到它后面。 */
-    private val relatedReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val extras = intent?.extras ?: return
-            // 只认本列表发起的收藏；legacy 发送方不带 uuid，退回宽松的按 id 锚定兜底
-            val sourceUuid = extras.getString(Params.PAGE_UUID)
-            if (sourceUuid != null && sourceUuid != syncViewModel.listPageUuid) return
-            val listIllust = extras.getSerializable(Params.CONTENT) as? ListIllust ?: return
-            val anchorId = extras.getInt(Params.ID).toLong()
-            if (anchorId <= 0) return
-            viewLifecycleOwner.lifecycleScope.launch {
-                // 条目过滤含同步 Room 查询，不占主线程
-                val related = withContext(Dispatchers.Default) {
-                    listIllust.list.orEmpty().take(5)
-                        .map { it.withRelated(true) }
-                        .mapNotNull { feedItemFromBean(it) }
-                }
-                if (related.isEmpty()) return@launch
-                feedViewModel.mutateItems { items ->
-                    val anchor =
-                        items.indexOfFirst { it is IllustFeedItem && it.illust.id == anchorId }
-                    if (anchor < 0) return@mutateItems items
-                    val existing =
-                        items.mapNotNullTo(HashSet()) { (it as? IllustFeedItem)?.illust?.id }
-                    val fresh = related.filter { it.illust.id !in existing }
-                    if (fresh.isEmpty()) {
-                        items
-                    } else {
-                        items.subList(0, anchor + 1) + fresh + items.subList(anchor + 1, items.size)
-                    }
+    private fun handleRelatedWorksEvent(event: FeedDetailSyncEvent.AppendRelated) {
+        // 只认本列表发起的收藏；legacy 发送方不带 uuid，退回宽松的按 id 锚定兜底
+        val sourceUuid = event.pageUuid
+        if (sourceUuid != null && sourceUuid != syncViewModel.listPageUuid) return
+        val anchorId = event.anchorIllustId
+        if (anchorId <= 0) return
+        val listIllust = event.listIllust
+        viewLifecycleOwner.lifecycleScope.launch {
+            // 条目过滤含同步 Room 查询，不占主线程
+            val related = withContext(Dispatchers.Default) {
+                listIllust.list.orEmpty().take(5)
+                    .map { it.withRelated(true) }
+                    .mapNotNull { feedItemFromBean(it) }
+            }
+            if (related.isEmpty()) return@launch
+            feedViewModel.mutateItems { items ->
+                val anchor =
+                    items.indexOfFirst { it is IllustFeedItem && it.illust.id == anchorId }
+                if (anchor < 0) return@mutateItems items
+                val existing =
+                    items.mapNotNullTo(HashSet()) { (it as? IllustFeedItem)?.illust?.id }
+                val fresh = related.filter { it.illust.id !in existing }
+                if (fresh.isEmpty()) {
+                    items
+                } else {
+                    items.subList(0, anchor + 1) + fresh + items.subList(anchor + 1, items.size)
                 }
             }
         }
@@ -293,8 +297,15 @@ open class RecmdIllustFeedFragment(
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         feedBinding.feedListView.addOnScrollListener(rankHeaderSizeListener)
-        LocalBroadcastManager.getInstance(requireContext())
-            .registerReceiver(relatedReceiver, IntentFilter(Params.FRAGMENT_ADD_RELATED_DATA))
+        requireContext().appEventBusOrNull()?.feedDetailSync?.let { syncSource ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                syncSource.events.collect { event ->
+                    if (event is FeedDetailSyncEvent.AppendRelated) {
+                        handleRelatedWorksEvent(event)
+                    }
+                }
+            }
+        }
         // 本类在两处被复用：FragmentLeft（首页推荐 tab，TYPE_ILLUST）和独立的
         // RecmdMangaFeedFragment（TemplateActivity 里的「推荐漫画」页，TYPE_MANGA）——
         // 后者跟 MainActivity 冷启动无关，只有 TYPE_ILLUST 这份实例的裁决才代表
@@ -374,7 +385,6 @@ open class RecmdIllustFeedFragment(
 
     override fun onDestroyView() {
         feedBinding.feedListView.removeOnScrollListener(rankHeaderSizeListener)
-        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(relatedReceiver)
         super.onDestroyView()
     }
 

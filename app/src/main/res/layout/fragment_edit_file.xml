@@ -26,14 +26,16 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
 
-                        <de.hdodenhof.circleimageview.CircleImageView
+                        <com.google.android.material.imageview.ShapeableImageView
                             android:id="@+id/user_head"
                             android:layout_width="80dp"
                             android:layout_height="80dp"
                             android:layout_centerHorizontal="true"
                             android:layout_marginTop="40dp"
                             android:scaleType="centerCrop"
-                            android:src="@drawable/no_profile" />
+                            android:src="@drawable/no_profile"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                            app:strokeColor="@android:color/transparent" />
 
                         <Button
                             android:id="@+id/change_head"

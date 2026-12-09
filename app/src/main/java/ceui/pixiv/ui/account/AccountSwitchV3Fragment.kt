@@ -27,6 +27,7 @@ import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Local
 import ceui.lisa.utils.Params
 import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.login.PendingLoginInviteStore
 import ceui.pixiv.ui.common.getHumanReadableMessage
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.viewBinding
@@ -499,6 +500,8 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
      * 整个 app 的很多单例（token / cookie / 首页数据）都是按登录用户初始化的，不重启换不干净。
      */
     private fun switchTo(account: LocalAccount) {
+        // 切换已有本地账号不属于「通过邀请码登录/注册」，清掉未消费的邀请码避免误绑到目标账号。
+        PendingLoginInviteStore.clearPersisted()
         Local.saveUser(account.model)
         Common.showToast(
             getString(R.string.account_switch_switching, account.user.name.orEmpty())

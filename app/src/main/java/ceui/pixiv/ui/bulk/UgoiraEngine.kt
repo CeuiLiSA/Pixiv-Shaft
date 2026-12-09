@@ -17,7 +17,7 @@ import ceui.lisa.utils.AnimatedGifEncoder
 import ceui.lisa.utils.Params
 import ceui.pixiv.ui.interpolate.RifeInterpolator
 import ceui.pixiv.ui.interpolate.RifePrefs
-import com.blankj.utilcode.util.ZipUtils
+import ceui.pixiv.utils.AppFileUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -659,7 +659,7 @@ object UgoiraEngine {
                             flow.value = UgoiraProgress(UgoiraPhase.EXTRACT)
                             Timber.tag(UGOIRA_LOG_TAG).i("[pipeline] illust=%d [3/4] EXTRACT 开始 (磁盘有 %d 帧,期望 %d)", id, onDisk, expected)
                             try {
-                                ZipUtils.unzipFile(zipFile, unzipFolder)
+                                AppFileUtils.unzipFile(zipFile, unzipFolder)
                             } catch (t: Throwable) {
                                 runCatching { zipFile.delete() }
                                 throw t

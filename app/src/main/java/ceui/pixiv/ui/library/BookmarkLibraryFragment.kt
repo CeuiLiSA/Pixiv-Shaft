@@ -4,17 +4,22 @@ import android.os.Bundle
 import android.view.View
 import androidx.fragment.app.viewModels
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
 import ceui.lisa.utils.Params
+import ceui.pixiv.actions.PixivActionQueue
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustFeedFragment
+import ceui.pixiv.utils.NetworkStateManager
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * 收藏库（插画/漫画）—— 直接看本地镜像表（[ceui.pixiv.db.mirror.BookmarkMirrorEntity]）的收藏列表页。
@@ -41,9 +46,18 @@ import ceui.pixiv.ui.common.IllustFeedFragment
  * - 不给详情页续拉游标（[detailContinuationCursor] 恒 null）—— 本地 offset 流到那条路上会被当 URL 请求。
  * 两条的完整论证同「稍后再看」页（`WatchLaterFeedFragment`）。
  */
+@AndroidEntryPoint
 class BookmarkLibraryFragment :
     IllustFeedFragment(R.layout.fragment_bookmark_library),
     BookmarkFilterSheet.Host {
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+
+    @Inject lateinit var pixivActionQueue: PixivActionQueue
+
+    @Inject lateinit var networkStateManager: NetworkStateManager
+
+    @Inject lateinit var settingsProvider: SettingsProvider
 
     private val initialShelf: BookmarkShelf by lazy(LazyThreadSafetyMode.NONE) {
         BookmarkLibraryUi.shelfFromArguments(requireArguments(), SessionManager.loggedInUid)
@@ -70,8 +84,10 @@ class BookmarkLibraryFragment :
      * 在全局设置之上再尊重「收藏页隐藏收藏按钮」——同一批内容换个入口就多出一排爱心，是前后不一致。
      */
     override val hideLikeButton: Boolean
-        get() = super.hideLikeButton || (SessionManager.loggedInUid == libraryViewModel.shelf.ownerUid &&
-                Shaft.sSettings.isHideStarButtonAtMyCollection())
+        get() = super.hideLikeButton || (
+            SessionManager.loggedInUid == libraryViewModel.shelf.ownerUid &&
+                settingsProvider.current()?.isHideStarButtonAtMyCollection() == true
+            )
 
     /**
      * 【调试】失效作品模拟：收藏库默认「作品状态不限」，失效行照常成卡（`ValidityFilter.ANY`），
@@ -103,6 +119,9 @@ class BookmarkLibraryFragment :
             feedViewModel = feedViewModel,
             contentType = MirrorContentType.ILLUST,
             itemCount = { feedViewModel.uiState.value.items.size },
+            bookmarkMirror = bookmarkMirror,
+            pixivActionQueue = pixivActionQueue,
+            networkStateManager = networkStateManager,
         ).also { it.install() }
     }
 

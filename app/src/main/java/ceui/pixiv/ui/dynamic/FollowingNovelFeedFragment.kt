@@ -44,6 +44,9 @@ class FollowingNovelFeedFragment : NovelFeedFragment() {
      */
     override val applyBottomSafeInset: Boolean = true
 
+    // 动态页全部小说均来自已关注画师，不重复展示「已关注」标记
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     // 动态页主动刷新（下拉或底栏点击）期望回到顶部查看最新关注小说
     override val resetScrollOnRefresh: Boolean = true
 

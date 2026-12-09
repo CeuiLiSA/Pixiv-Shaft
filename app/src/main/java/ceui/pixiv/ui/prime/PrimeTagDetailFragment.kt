@@ -1,21 +1,33 @@
 package ceui.pixiv.ui.prime
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
 import androidx.core.os.bundleOf
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.lisa.utils.DensityUtil
+import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.pixiv.api.Client
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedItem
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.JustifiedItemDecoration
+import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
  * 单个 Prime 标签的精选插画（feeds 框架版）。
@@ -40,11 +52,32 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
      */
     override val feedViewModel by feedViewModels<String> {
         val key = requireArguments().getString(ARG_KEY).orEmpty()
+        val origTag = requireArguments().getString(ARG_ORIG_TAG)?.takeIf { it.isNotBlank() }
         FeedSource { cursor ->
-            // Retrofit suspend 自带 main-safe；解析量也只剩一页 30 条，不用再自己切线程。
-            val page = Client.pixshaft.primeTagIllusts(key, cursor?.toIntOrNull() ?: 0, PAGE_SIZE)
+            val (page, prefetchedAuthors) = coroutineScope {
+                val authorsDeferred = if (cursor == null && origTag != null) {
+                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(origTag) }
+                } else {
+                    null
+                }
+                // Retrofit suspend 自带 main-safe；解析量也只剩一页 30 条，不用再自己切线程。
+                val illustPage = Client.pixshaft.primeTagIllusts(key, cursor?.toIntOrNull() ?: 0, PAGE_SIZE)
+                illustPage to authorsDeferred?.await()
+            }
+            val resolvedTag = CorpusTopicSupport.normalizeSingleTopicTagOffMain(origTag ?: page.tag?.name)
+            val stripAuthors = if (cursor == null && resolvedTag != null) {
+                prefetchedAuthors ?: CorpusTopicSupport.fetchTopicAuthorsForStrip(resolvedTag)
+            } else {
+                emptyList()
+            }
+            val works = page.illusts.mapNotNull { illust -> IllustFeedItem.of(illust) }.withMirroredBookmarks()
+            val items: List<FeedItem> = if (cursor == null && resolvedTag != null && stripAuthors.isNotEmpty() && works.isNotEmpty()) {
+                listOf(TopicAuthorsStripItem(tag = resolvedTag, authors = stripAuthors)) + works
+            } else {
+                works
+            }
             FeedPage(
-                page.illusts.mapNotNull { illust -> IllustFeedItem.of(illust) }.withMirroredBookmarks(),
+                items,
                 page.next_offset?.toString(),
             )
         }
@@ -66,10 +99,42 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
      */
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
+    override fun onListReady(listView: RecyclerView) {
+        val manager = listView.layoutManager
+        listView.addItemDecoration(
+            if (manager is JustifiedLayoutManager) {
+                JustifiedItemDecoration(manager, edgeHeaderAtTop = true)
+            } else {
+                SpacesItemWithOptionalHeadDecoration(DensityUtil.dp2px(8.0f))
+            }
+        )
+    }
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide)
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
         binding.toolbarTitle.text = requireArguments().getString(ARG_NAME)
+        if (CorpusTopicSupport.isAvailable()) {
+            CorpusTopicSupport.withNormalizedSingleTopicTag(
+                viewLifecycleOwner.lifecycleScope,
+                requireArguments().getString(ARG_ORIG_TAG),
+            ) { origTag ->
+                if (origTag != null) {
+                    binding.toolbar.menu.add(R.string.corpus_topic_authors).apply {
+                        setIcon(R.drawable.ic_setcat_person)
+                        setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                        setOnMenuItemClickListener {
+                            CorpusTopicNavigation.openAuthors(requireContext(), origTag)
+                            true
+                        }
+                    }
+                    binding.toolbar.tintMenuIconsWhite()
+                }
+            }
+        }
     }
 
     companion object {
@@ -77,10 +142,15 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
         private const val PAGE_SIZE = 30
         private const val ARG_NAME = "name"
         private const val ARG_KEY = "key"
+        const val ARG_ORIG_TAG = "origTag"
 
-        fun newInstance(name: String, key: String): PrimeTagDetailFragment {
+        fun newInstance(name: String, key: String, origTag: String? = null): PrimeTagDetailFragment {
             return PrimeTagDetailFragment().apply {
-                arguments = bundleOf(ARG_NAME to name, ARG_KEY to key)
+                arguments = bundleOf(
+                    ARG_NAME to name,
+                    ARG_KEY to key,
+                    ARG_ORIG_TAG to origTag,
+                )
             }
         }
     }

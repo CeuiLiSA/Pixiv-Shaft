@@ -15,27 +15,26 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
+import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.adapters.IllustAdapter
 import ceui.lisa.adapters.ViewHolder
 import ceui.lisa.databinding.FragmentArtworkV3Binding
 import ceui.lisa.databinding.RecyIllustDetailBinding
+import ceui.lisa.download.IllustDownload
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.Settings
-import ceui.pixiv.actions.FollowVisibility
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
@@ -47,13 +46,22 @@ import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
-import ceui.pixiv.services.requireNetworkStateManager
+import ceui.pixiv.pdf.PdfExportLauncher
+import ceui.pixiv.services.SettingsProvider
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.utils.NetworkStateManager
+import ceui.pixiv.utils.WebCaptionBackfillResult
+import ceui.pixiv.utils.fetchWebCaptionBackfill
+import ceui.pixiv.utils.isRestrictedCaptionMissing
 import ceui.pixiv.snapshot.AutoSnapshotEngine
 import ceui.pixiv.snapshot.SnapshotArtworkFeedSource
+import ceui.pixiv.snapshot.SnapshotImageSaver
 import ceui.pixiv.snapshot.SnapshotManagerFragment
 import ceui.pixiv.snapshot.SnapshotRepository
 import ceui.pixiv.snapshot.SnapshotRuntimeCache
 import ceui.pixiv.snapshot.localizeIllust
+import ceui.pixiv.ui.artlist.ArtlistRepository
+import ceui.pixiv.plaza.ui.PlazaRepository
 import ceui.pixiv.ui.comments.CommentComposerView
 import ceui.pixiv.ui.comments.CommentTarget
 import ceui.pixiv.ui.comments.CommentsComposerViewModel
@@ -77,11 +85,15 @@ import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
+import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import javax.inject.Inject
 
 /**
  * 插画详情页(feeds 框架版)。整页 = 一张异构瀑布流:顶部大图页 + header 区块(全 fullSpan)+ 相关作品瀑布流。列表 / 分页 / 空错态 / DiffUtil
@@ -93,7 +105,19 @@ import timber.log.Timber
  *
  * 数据源见 [ArtworkV3FeedSource];下载 FAB / 收藏态归 [ArtworkV3ViewModel]。无下拉刷新 ([refreshEnabled] = false)。
  */
+@AndroidEntryPoint
 class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
+
+    @Inject lateinit var networkStateManager: NetworkStateManager
+
+    @Inject lateinit var settingsProvider: SettingsProvider
+
+    @Inject lateinit var objectPool: ObjectPool
+
+    private val currentSettings: Settings?
+        get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
+
+    private fun currentPool(): ObjectPool = if (::objectPool.isInitialized) objectPool else ObjectPool
     /** 自动快照计时凭证。跨视图重建存活（与 Fragment 实例同寿），快照模式不用。 */
     private val autoSnapshot = ArtworkAutoSnapshotTracker()
 
@@ -105,6 +129,13 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             UgoiraEngine.invalidateAll()
             Common.showToast(getString(R.string.string_428))
         }
+    }
+
+    private val pdfExport = PdfExportLauncher(this)
+
+    /** 由 [ArtworkV3Actions] 的菜单调用；校验与 URL 解析见 [PdfExportLauncher]。 */
+    fun startPdfExport(illust: Illust, originalQuality: Boolean = false) {
+        pdfExport.start(illust, originalQuality)
     }
 
     private fun requestRifeModelDownload() {
@@ -141,7 +172,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             // 竖屏且开了「多图自动展开」才跟手机一样出每一页。折叠屏开合、旋屏跨过宽高时
             // 这个 VM 活下来，差异由 reconcilePageItems 在视图重建时对齐
             val configuration = resources.configuration
-            val autoExpand = Shaft.sSettings.isArtworkV3AutoExpandMultiPage
+            val autoExpand = currentSettings?.isArtworkV3AutoExpandMultiPage == true
             ArtworkV3FeedSource(
                 Params.getLongCompat(requireArguments(), "illust_id"),
                 includePages = includeArtworkPages(configuration, autoExpand),
@@ -150,19 +181,25 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     private val artworkViewModel by
-        viewModels<ArtworkV3ViewModel> {
-            viewModelFactory { initializer { ArtworkV3ViewModel(illustId) } }
-        }
+        viewModels<ArtworkV3ViewModel>(
+            extrasProducer = {
+                val id = illustId
+                defaultViewModelCreationExtras.withCreationCallback<ArtworkV3ViewModel.Factory> { factory ->
+                    factory.create(id)
+                }
+            },
+        )
 
     /** 底部内联评论输入栏的 composer VM(独立于列表)。 */
     private val composer by
-        viewModels<CommentsComposerViewModel> {
-            viewModelFactory {
-                initializer {
-                    CommentsComposerViewModel(CommentTarget(illustId, ObjectType.ILLUST))
+        viewModels<CommentsComposerViewModel>(
+            extrasProducer = {
+                val target = CommentTarget(illustId, ObjectType.ILLUST)
+                defaultViewModelCreationExtras.withCreationCallback<CommentsComposerViewModel.Factory> { factory ->
+                    factory.create(target)
                 }
-            }
-        }
+            },
+        )
 
     internal val palette: V3Palette by
         lazy(LazyThreadSafetyMode.NONE) { V3Palette.from(requireContext()) }
@@ -219,7 +256,12 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private var artistObservedUserId: Long = 0L
 
     /** 详情面板展开态归 Fragment(而非 cell tag):滚走再滚回不会被重绑重置(对齐 legacy VH 字段)。初始值随设置(#1044)。 */
-    internal var detailPanelExpanded = !Shaft.sSettings.isDetailPanelCollapsedByDefault
+    private var detailPanelExpandedOverride: Boolean? = null
+    internal var detailPanelExpanded: Boolean
+        get() = detailPanelExpandedOverride ?: (currentSettings?.isDetailPanelCollapsedByDefault != true)
+        set(value) {
+            detailPanelExpandedOverride = value
+        }
 
     /** 超长简介展开态(#965):同上归 Fragment,默认折叠。 */
     internal var descExpanded = false
@@ -316,6 +358,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             detailPanelRenderer(),
             commentsRenderer(),
             authorWorksRenderer(),
+            artlistsSectionRenderer(),
+            plazaDiscussionsRenderer(),
             relatedHeaderRenderer(),
             staggerIllustRenderer(),
         )
@@ -390,12 +434,16 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         ) {
             ensurePageAdapter()
         }
-        if (_chromeBind != null) applyReadingAnchor(state)
+        if (_chromeBind != null) {
+            applyReadingAnchor(state)
+            syncTopScrollEdgeAlpha()
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         _chromeBind = FragmentArtworkV3Binding.bind(view)
+        if (!isSnapshotMode) view.observeSnapshotFrames(viewLifecycleOwner.lifecycle, ::syncAutoSnapshotViewport)
         _fabBarController = V3FabBarController(chromeBind.fabBar)
         // 快照模式没有舞台、也不增删页条目，列表形状不随排版变，交给 RecyclerView 自己恢复
         pendingReadingAnchor = savedInstanceState?.takeUnless { isSnapshotMode }?.let {
@@ -404,6 +452,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         setUpTabletStage()
         // 液态玻璃采样底图子树：手机与无舞台平板把 v3_bg 画在 feed_root 上，平板舞台保留透明以透出环境色。
         feedBinding.feedRoot.setBackgroundColor(feedRootBackgroundColor)
+        setupTopScrollEdge()
         if (tabletStage == null) {
             // 页码浮标 / 长按预览都是「列表里的图片页」的配件；舞台自带页码条，不挂
             attachPageProgressPill()
@@ -436,10 +485,20 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 viewerLinkIllustId.takeIf { it > 0L }?.let { aiHelper?.restoreAiTasksIfRunning(it) }
                 refreshAllAiPages()
             }
-            // 快照只读：保留收藏/关注按钮用于展示“那一刻”的状态，但点击一律无动作。
+            // 快照对 Pixiv 只读：保留下载按钮用于导出快照图片到相册/本地目录，收藏按钮仅展示“那一刻”的状态。
             chromeBind.fabBar.root.isVisible = true
-            chromeBind.fabBar.fabDownloadContainer.isVisible = false
-            chromeBind.fabBar.fabDivider.isVisible = false
+            chromeBind.fabBar.fabDownloadContainer.isVisible = true
+            chromeBind.fabBar.fabDivider.isVisible = true
+            chromeBind.fabBar.fabDownloadContainer.contentDescription =
+                getString(R.string.action_save_to_album)
+            chromeBind.fabBar.fabDownloadContainer.setOnClick {
+                val id = snapshotId ?: return@setOnClick
+                val isAuto = snapshotIsAuto
+                val appContext = requireContext().applicationContext
+                val trigger = { SnapshotImageSaver.saveAll(appContext, id, isAuto) }
+                val baseAct = activity as? BaseActivity<*>
+                if (baseAct != null) IllustDownload.check(baseAct) { trigger() } else trigger()
+            }
             chromeBind.fabBar.fabBookmark.setOnClickListener {
                 Common.showToast(getString(R.string.snapshot_unsupported_toast))
             }
@@ -449,6 +508,16 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             }
             fabBarController.applyGlassStyle()
             fabBarController.applyLayoutPreference(sideMargin = 20.ppppx)
+            snapshotId?.let { id ->
+                fabBarController.renderDownload(SnapshotImageSaver.allFabState(id))
+                viewLifecycleOwner.lifecycleScope.launch {
+                    viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        SnapshotImageSaver.states.collect {
+                            fabBarController.renderDownload(SnapshotImageSaver.allFabState(id))
+                        }
+                    }
+                }
+            }
             applySnapshotBookmarkState()
             chromeBind.composerRoot.isVisible = false
             chromeBind.navMore.isVisible = false
@@ -476,7 +545,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 旋转 / 视图重建:feedViewModel 的列表存活(可能是展开态),但 pageAdapter 会重建为
         // 折叠态。二者不一致会出「p0 顶着展开胶囊、p1/p2 却已显示」的矛盾 UI。对齐 legacy(旋转即
         // 折叠):在任何页绑定前(此刻 uiState 尚未 render)把多出的页收回,保持与新 adapter 一致。
-        ObjectPool.get<Illust>(illustId).value?.let { illust ->
+        currentPool().current<Illust>(illustId)?.let { illust ->
             // 开了「多图自动展开」(#1090)就不再收回:列表保持全 P,新 adapter 也随之取展开态。
             if (CollapsibleIllustAdapter.shouldCollapse(illust.page_count) && !autoExpandEnabled()) {
                 feedViewModel.removeItems { it is ArtworkPageItem && it.pageIndex > 0 }
@@ -486,8 +555,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         retryController =
             PageLoadRetryController(
                 lifecycleOwner = viewLifecycleOwner,
-                networkStateManager = requireNetworkStateManager(),
-                totalPages = { ObjectPool.get<Illust>(illustId).value?.page_count ?: 0 },
+                networkStateManager = networkStateManager,
+                totalPages = { currentPool().current<Illust>(illustId)?.page_count ?: 0 },
                 onSummaryChanged = { loaded, total, failed ->
                     // 状态横幅首帧必然不可见（只在有页加载失败时才亮），第一次真有失败才建它。
                     // 失败是罕见路径，所以绝大多数页从头到尾都不会付这 3 个 View 的构造成本。
@@ -526,7 +595,6 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (dy > 8) hideFabBar() else if (dy < -8) showFabBar()
                     refreshPageProgressPill()
-                    syncAutoSnapshotViewport()
                 }
 
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
@@ -537,13 +605,37 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
         // 关注态:观察作者 User,变更后重算 Artist 条目(关注切换只这条重绑)。
         // 顺带接住 caption 后台补拉的落地(见 ArtworkV3ViewModel.ensureTrustedCaption)。
-        ObjectPool.get<Illust>(illustId).observe(viewLifecycleOwner) { illust ->
-            illust ?: return@observe
-            tabletStage?.bind(illust)
-            syncDescSection(illust.caption, illust.title)
-            muteMask?.attach(illust)
-            val authorId = illust.user?.id ?: return@observe
-            attachArtistFollowObserver(authorId)
+        var seenArtlistRevision = ArtlistRepository.revision.value
+        var seenPlazaRevision = PlazaRepository.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    currentPool().observeIllust(illustId).collect { illust ->
+                        illust ?: return@collect
+                        tabletStage?.bind(illust)
+                        syncDescSection(illust)
+                        muteMask?.attach(illust)
+                        val authorId = illust.user?.id ?: return@collect
+                        attachArtistFollowObserver(authorId)
+                    }
+                }
+                launch {
+                    ArtlistRepository.revision.collect { rev ->
+                        if (rev != seenArtlistRevision) {
+                            seenArtlistRevision = rev
+                            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMUNITY)
+                        }
+                    }
+                }
+                launch {
+                    PlazaRepository.revision.collect { rev ->
+                        if (rev != seenPlazaRevision) {
+                            seenPlazaRevision = rev
+                            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMUNITY)
+                        }
+                    }
+                }
+            }
         }
 
         // issue #1023: 标签编辑 sheet 是 childFragmentManager 拉起来的(见 tagsRenderer),
@@ -667,6 +759,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     override fun onResume() {
         super.onResume()
+        syncTopScrollEdgeQuality()
         // 大图会话已结束（退出动画播完才 finish、这里才 resume）：联动状态归零。否则
         // viewerSyncedPage 会一直 ≥ 0，让 publishViewportRect 在之后每一次排版空跑。
         viewerViewportSynced = false
@@ -679,7 +772,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             applySnapshotBookmarkState()
             return
         }
-        autoSnapshot.onResume(illustId, ObjectPool.get<Illust>(illustId).value)
+        autoSnapshot.onResume(illustId, currentPool().current<Illust>(illustId))
         // 横滑回来：表被挂起过，按当前视口决定接着走还是继续挂着 —— 滑走前停在相关作品那一段的页，
         // 滑回来时不一定有排版回调，不能无条件续算（从没停过、仍在作品区时这里是空操作）。
         syncAutoSnapshotViewport()
@@ -766,7 +859,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         }
         if (isSnapshotMode) return ensureSnapshotPageAdapter()
         if (view == null || !::retryController.isInitialized) return null
-        val illust = ObjectPool.get<Illust>(illustId).value ?: return null
+        val illust = currentPool().current<Illust>(illustId) ?: return null
         if (illust.isGif()) return null // ugoira 走自己的 renderer
         val adapter: IllustAdapter =
             if (CollapsibleIllustAdapter.shouldCollapse(illust.page_count)) {
@@ -784,6 +877,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             }
         // p0 的 holder 常驻:见 IllustAdapter.setKeepPinnedPages 与 ArtworkPinnedFirstPageItem。
         adapter.setKeepPinnedPages(true)
+        adapter.setViewerIntentListener(autoSnapshot::attachViewerVisit)
         adapter.setPageStatusListener { position, status ->
             retryController.reportStatus(position, status)
         }
@@ -922,7 +1016,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun applyForceOriginal() {
         // 全局已经是原图模式时，当前 adapter 本来就按 original 加载。不要为了一个等价状态
         // 释放 / 重建 adapter、重扫本地下载并重绑全部已展开页面，避免无意义的闪动和 IO。
-        if (Shaft.sSettings.isShowOriginalPreviewImage || artworkViewModel.forceOriginalPreview)
+        if (currentSettings?.isShowOriginalPreviewImage == true || artworkViewModel.forceOriginalPreview)
             return
         // 先置位再动 adapter：若首帧大图还没懒建（pageAdapter == null），
         // 后续 ensurePageAdapter() 也会带着这个开关创建，点击不丢。
@@ -1018,7 +1112,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         return if (isSnapshotMode) {
             snapshotId?.let { SnapshotRuntimeCache.get(it) }?.illust
         } else {
-            ObjectPool.get<Illust>(illustId).value
+            currentPool().current<Illust>(illustId)
         }
     }
 
@@ -1026,7 +1120,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun currentPageCount(): Int = currentIllust()?.page_count ?: 0
 
     /** 设置「多图自动展开」(#1090)：开则数据源一次产出全 P，旋屏也不再收回。 */
-    private fun autoExpandEnabled(): Boolean = Shaft.sSettings.isArtworkV3AutoExpandMultiPage
+    private fun autoExpandEnabled(): Boolean = currentSettings?.isArtworkV3AutoExpandMultiPage == true
 
     /**
      * 列表里是否已经摆着全部页 —— adapter 的「进页即展开」以**列表实际内容**为准，不直接读设置。
@@ -1105,16 +1199,24 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         return false
     }
 
-    /**
-     * 按视口把自动快照的表挂起 / 续算。挂在滚动与排版回调上（与 [refreshPageProgressPill] 同源），
-     * 所以「滚到相关作品」「滚回作品区」「从上层页返回时列表本来就停在相关作品」三种情况都覆盖。
-     *
-     * 平板不看视口、一律按「在看」：作品钉在 [ArtworkTabletStage] 里始终可见（见其类注释），信息栏滚到哪都不代表
-     * 作品离开视线；而且 [usesTabletStage] 命中时列表里压根没有页条目（见
-     * [ArtworkV3FeedSource] 的 includePages），照手机判据会一进页就挂起、整段会话都不恢复。
-     */
+    internal fun attachSnapshotViewerVisit(intent: Intent) = autoSnapshot.attachViewerVisit(intent)
+
+    /** 每个绘制帧同步视口与出图状态，平板从独立舞台取图。 */
     private fun syncAutoSnapshotViewport() {
-        autoSnapshot.syncViewport(isResumed) { usesTabletStage() || isArtworkInViewport() }
+        autoSnapshot.syncViewport(isResumed, imageWeight = ::snapshotImageWeight) {
+            usesTabletStage() || isArtworkInViewport()
+        }
+    }
+
+    private fun snapshotImageWeight(): Float {
+        tabletStage?.let { return it.snapshotImageWeight() }
+        val list = feedBinding.feedListView
+        val items = feedAdapter?.currentList
+        if (items.isNullOrEmpty() || list.isEmpty()) return 0f
+        val layoutManager = list.layoutManager ?: return 0f
+        return list.visibleIllustPageWeight(pageAdapter) { child ->
+            (items.getOrNull(layoutManager.getPosition(child)) as? ArtworkPageItem)?.pageIndex ?: -1
+        }
     }
 
     /**
@@ -1285,7 +1387,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                     // 2P / 动图 / 快照 ≤2P 这些页面根本没有折叠态（adapter 压根不是
                     // CollapsibleIllustAdapter），不该被这一档挡住 —— `?.` 得 null 即不拦。
                     // 「自动展开并跟随」不拦，交给 jumpToPage 自己走「先展开、条目落地后补跳」那条路。
-                    if (Shaft.sSettings.getViewerViewportLinkMode() ==
+                    if (currentSettings?.getViewerViewportLinkMode() ==
                         Settings.VIEWER_VIEWPORT_LINK_EXPANDED_ONLY &&
                         (pageAdapter as? CollapsibleIllustAdapter)?.isCollapsed == true
                     ) {
@@ -1443,11 +1545,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      */
     private fun attachPageProgressPill() {
         val listView = feedBinding.feedListView
-        // 同一趟排版回调顺带对齐自动快照的视口判据：从上层页返回、回退栈重显时列表可能就停在
-        // 相关作品那一段，没有任何滚动事件，只有排版回调能发现「已经不是在看这个作品了」。
         val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
             refreshPageProgressPill()
-            syncAutoSnapshotViewport()
             publishViewportRect()
         }
         listView.addOnAttachStateChangeListener(
@@ -1484,13 +1583,19 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         sectionLoader?.retryFailed()
     }
 
+    private var isFetchingWebCaption = false
+
+    private val webCaptionLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (view != null && SessionManager.hasWebCookie) startWebCaptionBackfill()
+    }
+
     /**
      * 把池里那条 bean 的 caption 同步到简介块。首屏是拿列表 bean 直接画的(不为了简介去阻塞, 见 [ArtworkV3ViewModel] 的 caption
      * 补拉),所以简介可能**晚到**、也可能一开始压根没这条目。
      *
-     * 只做「补上 / 换内容」,不做「抹掉」:池会被各种精简来源覆盖(作者其他作品、相关作品列表都会 合池),拿一次空 caption 去删已经显示出来的简介,就成了简介闪一下又没了。
+     * 保留已显示的正文，受限占位随池里的简介状态更新。
      *
-     * 简介块一旦在页面里,信息区那个补位的翻译按钮必须同时收起,见 [hideHeroTranslate]。
+     * 正文自带翻译按钮，显示正文时同步收起信息区的补位入口，见 [hideHeroTranslate]。
      *
      * 位置锚在 [ArtworkTagsItem] 之前——对齐 [ArtworkV3FeedSource.buildArtworkHeaderItems] 的 区块顺序(Hero
      * /(Series)/ Artist / Desc / Tags / ...)。tags 块是无条件产出的,锚点稳定。 没变化时原样返回同一个
@@ -1500,40 +1605,63 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      * itemAnimator 就不跑 SGLM 的 predictive 预布局,也就绕开了 [ceui.lisa.helper.StaggeredManager]
      * 注释里那个「fling + 插入同帧」的 AOSP 越界。谁要把动画开回来,先想清楚这里。
      */
-    private fun syncDescSection(caption: String?, title: String?) {
-        // 门槛只看 caption,和 [ArtworkV3FeedSource.buildArtworkHeaderItems] 的产出条件一致:
-        // 放宽成「标题非空也补入」的话,无简介的作品会从这条后台补入的路径长出一个空简介块。
-        if (caption.isNullOrEmpty()) return
-        val descCaption = caption
-        val descTitle = title.orEmpty()
+    private fun syncDescSection(illust: Illust) {
+        val next = illust.toArtworkDescItem(isFetchingWebCaption)
         feedViewModel.mutateItems { items ->
-            val withDesc = run {
-                val at = items.indexOfFirst { it is ArtworkDescItem }
-                if (at >= 0) {
-                    if (
-                        (items[at] as ArtworkDescItem).caption == descCaption &&
-                            (items[at] as ArtworkDescItem).title == descTitle
-                    ) {
-                        items
-                    } else {
-                        items.toMutableList().apply {
-                            this[at] = ArtworkDescItem(descCaption, descTitle)
-                        }
-                    }
-                } else {
-                    val anchor = items.indexOfFirst { it is ArtworkTagsItem }
-                    if (anchor < 0) {
-                        items // header 还没建出来(首屏仍在飞),等下一次 fire
-                    } else {
-                        Timber.tag(ARTWORK_LAZY_TAG)
-                            .d("简介块后台补入 illustId=%d len=%d", illustId, descCaption.length)
-                        items.subList(0, anchor) +
-                            ArtworkDescItem(descCaption, descTitle) +
-                            items.subList(anchor, items.size)
-                    }
+            val at = items.indexOfFirst { it is ArtworkDescItem }
+            val existing = items.getOrNull(at) as? ArtworkDescItem
+            val withDesc = when {
+                existing == next -> items
+                existing?.mode == ArtworkDescMode.NORMAL && next?.mode != ArtworkDescMode.NORMAL -> items
+                existing != null -> items.toMutableList().apply {
+                    if (next == null) removeAt(at) else this[at] = next
                 }
+                next != null -> {
+                    val anchor = items.indexOfFirst { it is ArtworkTagsItem }
+                    if (anchor < 0) items else items.toMutableList().apply { add(anchor, next) }
+                }
+                else -> items
             }
-            hideHeroTranslate(withDesc)
+            if (next?.mode == ArtworkDescMode.NORMAL) hideHeroTranslate(withDesc) else withDesc
+        }
+    }
+
+    internal fun onRestrictedFetchWebCaptionClicked() {
+        if (isFetchingWebCaption) return
+        if (!SessionManager.hasWebCookie) {
+            showWebCaptionLogin()
+            return
+        }
+        startWebCaptionBackfill()
+    }
+
+    private fun showWebCaptionLogin() {
+        val host = activity ?: return
+        if (!isResumed || host.isFinishing) return
+        SessionManager.showWebLoginDialog(host, getString(R.string.v3_desc_restricted_fetch_web)) {
+            webCaptionLogin.launch(SessionManager.createWebLoginIntent(host))
+        }
+    }
+
+    private fun startWebCaptionBackfill() {
+        if (isFetchingWebCaption) return
+        val illust = currentPool().current<Illust>(illustId) ?: return
+        if (!illust.isRestrictedCaptionMissing()) return
+        isFetchingWebCaption = true
+        syncDescSection(illust)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = fetchWebCaptionBackfill(illustId)
+                if (!isResumed || currentPool().current<Illust>(illustId)?.isRestrictedCaptionMissing() != true) return@launch
+                when (result) {
+                    WebCaptionBackfillResult.Unauthenticated -> showWebCaptionLogin()
+                    WebCaptionBackfillResult.Failed -> Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                    else -> Unit
+                }
+            } finally {
+                isFetchingWebCaption = false
+                currentPool().current<Illust>(illustId)?.let(::syncDescSection)
+            }
         }
     }
 
@@ -1570,7 +1698,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 会把存的换成一个**新实例**(「作者其他作品」的响应经 Mapper 合池就会触发,而那个区块
         // 就在标签行下面、用户多半已经滚过),此后条目手里的是旧实例。PixivTagEditOperate 改的
         // 是池里的当前实例,拿旧实例重建则 tagSignature 原封不动,编辑成功了标签行却不动。
-        val illust = ObjectPool.getIllust(illustId).value ?: return
+        val illust = currentPool().current<Illust>(illustId) ?: return
         feedViewModel.updateItems<ArtworkTagsItem> { ArtworkTagsItem(illust) }
     }
 
@@ -1629,14 +1757,13 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun attachArtistFollowObserver(authorId: Long) {
         if (authorId <= 0L || authorId == artistObservedUserId) return
         artistObservedUserId = authorId
-        // 关注了没：统一观察 ObjectPool 的 User。
-        ObjectPool.get<ceui.loxia.User>(authorId).observe(viewLifecycleOwner) {
-            refreshArtistFollowItem()
-        }
-        // 怎么关的：FollowVisibility。两条渠道缺一不可 —— 画师主页拿 user/follow/detail 补上
-        // 「原来是私密关注」时 is_followed 一个字节都没变，上面那条不会响（issue #997 追加反馈）。
-        FollowVisibility.changes.observe(viewLifecycleOwner) { changed ->
-            if (changed == authorId) refreshArtistFollowItem()
+        // 单一关注真源流：合并 ObjectPool 的 User.is_followed 与 FollowVisibility 的私密标记。
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                currentPool().observeFollowState(authorId).collect {
+                    refreshArtistFollowItem()
+                }
+            }
         }
     }
 
@@ -1658,7 +1785,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         fabBarController.applyGlassStyle()
 
         // 一键跳转评论区(#970):默认关,设置「看图与详情」里手动打开;评论区本身被关掉时无处可跳,一并不放出。
-        if (Shaft.sSettings.isArtworkV3ShowComments && Shaft.sSettings.isArtworkV3ShowCommentJumpFab) {
+        if (currentSettings?.isArtworkV3ShowComments == true && currentSettings?.isArtworkV3ShowCommentJumpFab == true) {
             fabBarController.setCommentJumpVisible(true)
             chromeBind.fabBar.fabComment.setOnClick { scrollToCommentsSection() }
             // 长按直达完整评论区(#1009),与下载/收藏 FAB 的长按增强同一套习惯。
@@ -1671,17 +1798,32 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             }
         }
 
-        artworkViewModel.isBookmarked.observe(viewLifecycleOwner) { bookmarked ->
-            fabBarController.setBookmarked(bookmarked)
-        }
-        artworkViewModel.downloadFabState.observe(viewLifecycleOwner) { state ->
-            if (view == null) return@observe
-            fabBarController.renderDownload(state)
-        }
-        // 网页 ajax 的每页真实宽高到达 → 喂给顶部大图 adapter,预置各页展示 ratio(下载前就摆准高度)。
-        // adapter 懒建:值先到就由 ensurePageAdapter 补,adapter 先建就由这里补——两序都覆盖。
-        artworkViewModel.pageDimensions.observe(viewLifecycleOwner) { dims ->
-            pageAdapter?.seedPageDimensions(dims)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    artworkViewModel.isBookmarked.collect { bookmarked ->
+                        if (bookmarked != null) {
+                            fabBarController.setBookmarked(bookmarked)
+                        }
+                    }
+                }
+                launch {
+                    artworkViewModel.downloadFabState.collect { state ->
+                        if (view != null) {
+                            fabBarController.renderDownload(state)
+                        }
+                    }
+                }
+                // 网页 ajax 的每页真实宽高到达 → 喂给顶部大图 adapter,预置各页展示 ratio(下载前就摆准高度)。
+                // adapter 懒建:值先到就由 ensurePageAdapter 补,adapter 先建就由这里补——两序都覆盖。
+                launch {
+                    artworkViewModel.pageDimensions.collect { dims ->
+                        if (dims != null) {
+                            pageAdapter?.seedPageDimensions(dims)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1792,7 +1934,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             )
             // 返回 / 更多都在舞台上；信息栏不要顶栏，标题直接从栏顶开始
             chromeBind.toolbar.isVisible = false
-            ObjectPool.get<Illust>(illustId).value?.let { tabletStage?.bind(it) }
+            currentPool().current<Illust>(illustId)?.let { tabletStage?.bind(it) }
         }
         reconcilePageItems()
     }
@@ -1811,7 +1953,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 staged && hasPages ->
                     items.filterNot { it is ArtworkPageItem || it is ArtworkUgoiraItem }
                 !staged && !hasPages && items.any { it is ArtworkHeroItem } -> {
-                    val illust = ObjectPool.get<Illust>(illustId).value
+                    val illust = currentPool().current<Illust>(illustId)
                     if (illust == null) items else ArtworkV3FeedSource.buildArtworkPageItems(illust) + items
                 }
                 else -> items
@@ -1845,6 +1987,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 status + 16.ppppx
             } ?: v.paddingTop
             v.setPadding(v.paddingLeft, top, v.paddingRight, insets.bottom)
+            syncTopScrollEdgeAnchor(windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top)
             windowInsets
         }
         // 右上角胶囊行(页码浮标 + 「收起」)钉在顶栏(toolbar + 可选重试横幅)之下(见 #881)
@@ -1860,6 +2003,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             _,
             oldBottom ->
             if (bottom == oldBottom || _chromeBind == null) return@addOnLayoutChangeListener
+            syncTopScrollEdgeAnchor()
             val row = chromeBind.topEndPillRow
             val lp = row.layoutParams as FrameLayout.LayoutParams
             val target = bottom + pillGap
@@ -1868,6 +2012,83 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 row.layoutParams = lp
             }
         }
+    }
+
+    private var lastStatusBarTopPx: Int = 0
+
+    private fun setupTopScrollEdge() {
+        syncTopScrollEdgeQuality()
+        syncTopScrollEdgeAnchor()
+        feedBinding.feedListView.addOnScrollListener(
+            object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    syncTopScrollEdgeAlpha()
+                }
+            }
+        )
+        syncTopScrollEdgeAlpha()
+    }
+
+    private fun syncTopScrollEdgeQuality() {
+        if (_chromeBind == null) return
+        val quality = WitLiquidGlassQuality.fromOrdinal(currentSettings?.liquidGlassQuality ?: 0)
+        val host = (chromeBind.tabletInfoColumn as? WitLiquidGlassLayout)
+            ?: (chromeBind.root as? WitLiquidGlassLayout)
+        host?.quality = quality
+        chromeBind.topScrollEdge.quality = quality
+    }
+
+    private fun syncTopScrollEdgeAnchor(statusBarTopPx: Int = lastStatusBarTopPx) {
+        if (_chromeBind == null) return
+        if (statusBarTopPx > 0) {
+            lastStatusBarTopPx = statusBarTopPx
+        }
+        val edge = chromeBind.topScrollEdge
+        val stage = tabletStage
+        if (stage != null) {
+            if (!stage.sideBySide) {
+                edge.isVisible = false
+                return
+            }
+            edge.isVisible = true
+            edge.tone = WitLiquidGlassView.Tone.THEME
+            edge.scrimColor = requireContext().getColor(R.color.v3_bg)
+            val anchor = (lastStatusBarTopPx.takeIf { it > 0 } ?: 32.ppppx) + 16.ppppx
+            edge.anchorHeightPx = anchor
+        } else {
+            edge.isVisible = true
+            edge.tone = WitLiquidGlassView.Tone.THEME
+            edge.scrimColor = requireContext().getColor(R.color.v3_bg)
+            val overlayH = chromeBind.topOverlayColumn.height
+            val fallbackH = (lastStatusBarTopPx.takeIf { it > 0 } ?: 32.ppppx) + 56.ppppx
+            edge.anchorHeightPx = if (overlayH > 0) overlayH else fallbackH
+        }
+    }
+
+    private fun syncTopScrollEdgeAlpha() {
+        if (_chromeBind == null) return
+        val edge = chromeBind.topScrollEdge
+        if (!edge.isVisible) return
+        val fadeRangePx = 40.ppppx.coerceAtLeast(1)
+        val scrolledPx = computeScrolledFromTop(feedBinding.feedListView, fadeRangePx)
+        val targetAlpha = (scrolledPx.toFloat() / fadeRangePx.toFloat()).coerceIn(0f, 1f)
+        val wasZero = edge.alpha <= 0f
+        if (kotlin.math.abs(edge.alpha - targetAlpha) > 0.004f) {
+            edge.alpha = targetAlpha
+            if (wasZero != (targetAlpha <= 0f)) {
+                (edge.parent as? View)?.invalidate()
+            }
+        }
+    }
+
+    private fun computeScrolledFromTop(rv: RecyclerView, maxNeededPx: Int): Int {
+        if (maxNeededPx <= 0 || !rv.canScrollVertically(-1)) return 0
+        val lm = rv.layoutManager ?: return 0
+        val child0 = lm.findViewByPosition(0) ?: return maxNeededPx
+        val topMargin = (child0.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+        val firstStart = lm.getDecoratedTop(child0) - topMargin
+        val scrolled = (lm.paddingTop - firstStart).coerceAtLeast(0)
+        return scrolled.coerceAtMost(maxNeededPx)
     }
 
     // ── toolbar / 悬浮胶囊 / more 菜单(点击行为见 ArtworkV3Actions) ─────────────────

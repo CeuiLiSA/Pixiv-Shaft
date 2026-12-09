@@ -12,7 +12,6 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.room.Room
@@ -22,6 +21,8 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
 import ceui.pixiv.db.discovery.DiscoveryPool
 import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment
 import ceui.pixiv.ui.novel.reader.NovelReaderV3ViewModel
 import ceui.pixiv.ui.novel.reader.paginate.TypeStyle
@@ -29,7 +30,6 @@ import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.M
 import ceui.pixiv.ui.novel.reader.settings.ReaderSettings
 import ceui.pixiv.ui.novel.reader.settings.ReaderTheme
 import ceui.pixiv.ui.settings.CustomThemeColorSheet
-import com.blankj.utilcode.util.Utils
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -45,15 +45,19 @@ import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = Application::class, qualifiers = "ru-rRU-w320dp-h640dp",
-    shadows = [MemoryMMKV::class], instrumentedPackages = ["com.tencent.mmkv"])
+@Config(
+    sdk = [28, 35],
+    application = HiltRobolectricTestApplication::class,
+    qualifiers = "ru-rRU-w320dp-h640dp",
+    shadows = [MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"],
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReaderTextColorUiTest {
     @get:Rule val executor = InstantTaskExecutorRule()
 
     @Before fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         MemoryMMKV.values.clear()
@@ -62,7 +66,7 @@ class ReaderTextColorUiTest {
     }
 
     @Test fun `picker previews text on reader background and only confirmation saves with reset on reopen`() {
-        val host = Robolectric.buildActivity(FragmentActivity::class.java)
+        val host = Robolectric.buildActivity(HiltTestHostActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
         host.setup()
         try {
@@ -157,7 +161,7 @@ class ReaderTextColorUiTest {
         // Keep network and pagination suspended; inspect what the real Fragment sends to its paginator.
         ReflectionHelpers.getField<MutableLiveData<NovelReaderV3ViewModel.LoadState>>(model, "_loadState").value =
             NovelReaderV3ViewModel.LoadState.Loading
-        val host = Robolectric.buildActivity(FragmentActivity::class.java)
+        val host = Robolectric.buildActivity(HiltTestHostActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
         host.setup()
         try {

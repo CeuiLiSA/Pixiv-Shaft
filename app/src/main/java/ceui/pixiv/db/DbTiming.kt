@@ -9,17 +9,23 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.fragment.app.Fragment
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteStatement
 import ceui.lisa.activities.Shaft
+import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.database.AppDatabase
-import timber.log.Timber
+import java.lang.ref.WeakReference
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.asContextElement
+import timber.log.Timber
 
 /**
  * 数据库调用的「真实耗时」监测。
@@ -52,36 +58,124 @@ object DbCallTracker {
     /** 单次调用超过这个时长即判定长排队/卡死。 */
     private const val SLOW_MS = 2_000L
 
-    private class Call(val sql: String, val startMs: Long, val thread: String, @Volatile var firstRowMs: Long = -1L)
+    private class Call(
+        val recordId: String,
+        val clearGeneration: Long,
+        val sql: String,
+        val startMs: Long,
+        val wallStartMs: Long,
+        val thread: String,
+        val ownerThread: Thread,
+        val beginMainThread: Boolean,
+        val explicitBackground: Boolean,
+        val explicitPageKey: String?,
+        val beginHostRef: WeakReference<Activity>?,
+        val beginPageKey: String?,
+        val beginActivityName: String?,
+        val forceFromCurrentPage: Boolean? = null,
+        val bypassCooldown: Boolean = false,
+        @Volatile var firstRowMs: Long = -1L,
+        val recorded: AtomicBoolean = AtomicBoolean(false),
+    )
 
     private val handler = Handler(Looper.getMainLooper())
     private val seq = AtomicLong(0)
     private val active = ConcurrentHashMap<Long, Call>()
     private val checkArmed = AtomicBoolean(false)
 
+    /** 显式后台任务深度（ThreadLocal，支持协程 asContextElement 跨调度传递）。 */
+    private val backgroundScopeDepth = ThreadLocal.withInitial { 0 }
+
+    /** 显式前台页面标识（ThreadLocal，支持协程 asContextElement 跨 IO 调度传递）。 */
+    private val foregroundPageKeyLocal = ThreadLocal<String?>()
+
+    private val ignoredStackClasses: Set<String> by lazy {
+        setOf(
+            DbCallTracker::class.java.name,
+            TimingDatabase::class.java.name,
+            TimingCursor::class.java.name,
+            TimingStatement::class.java.name,
+            DbTimingHelperFactory::class.java.name,
+        )
+    }
+
     /** 我们自己知道要慢的操作计数（清理 / 迁移），大于 0 时不判、不弹。 */
     private val longOps = AtomicInteger(0)
 
-    @Volatile private var stalled = false
-    @Volatile private var stalledSql: String = ""
-    @Volatile private var stalledSince = 0L
-    @Volatile private var lastEpisodeEndAt = 0L
+    @Volatile
+    private var recordStore: DbStallRecordStore? = null
+
+    @Volatile
+    private var stallBanner: DbStallBanner? = null
+
+    @Volatile
+    private var stalled = false
+
+    @Volatile
+    private var stalledSql: String = ""
+
+    @Volatile
+    private var stalledSince = 0L
+
+    @Volatile
+    private var stalledFromCurrentPage = false
+
+    @Volatile
+    private var stalledHostRef: WeakReference<Activity>? = null
+
+    @Volatile
+    private var stalledPageKey: String? = null
+
+    @Volatile
+    private var bannerShownForEpisode = false
+
+    @Volatile
+    private var lastEpisodeEndAt = 0L
+
+    @Volatile
+    private var currentHostRef: WeakReference<Activity>? = null
+
+    @Volatile
+    private var currentPageKey: String? = null
+
+    @Volatile
+    private var currentActivityName: String? = null
 
     private var dialog: DbStallDialog? = null
 
-    /** 防重放：一次卡顿只弹一个窗，结束后 [COOLDOWN_MS] 内不再弹。 */
+    /** 防重放：一次卡顿只弹一个窗/横幅，结束后 [COOLDOWN_MS] 内不再弹。 */
     private const val COOLDOWN_MS = 30_000L
 
     // ── 对外 ────────────────────────────────────────────────────────────
 
-    /** 进程启动时调一次，只用来跟踪前台页面（弹窗宿主 + 换页跟随）。 */
+    /** 进程启动时调一次，注入 Hilt 单例并跟踪前台页面（弹窗宿主 + 换页跟随 + 页面归因）。 */
     @JvmStatic
-    fun install() {
+    fun install(
+        store: DbStallRecordStore? = null,
+        banner: DbStallBanner? = null,
+    ) {
+        if (store != null) recordStore = store
+        if (banner != null) stallBanner = banner
         val app = Shaft.getContext() as Application
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
             override fun onActivityResumed(activity: Activity) {
-                // 卡着的时候换页：把弹窗跟到新页面，别让用户以为它自己好了。
-                if (stalled && dialog == null) showDialogIfPossible(activity)
+                refreshCurrentPage(activity)
+                if (stalled) {
+                    val sameHostPage = stalledFromCurrentPage &&
+                        stalledHostRef?.get() === activity &&
+                        stalledPageKey == pageKeyOf(activity)
+                    if (sameHostPage) {
+                        if (dialog == null) showDialogIfPossible(activity)
+                    } else {
+                        // 切到其他页面或同宿主不同路由后，原页面的卡顿对当前页而言属于「非本页面」：
+                        // 不再追着弹不可取消弹窗，改用可滑走的横幅提示。
+                        dialog?.dismissQuietly()
+                        dialog = null
+                        if (!bannerShownForEpisode) showBannerIfPossible(activity)
+                    }
+                }
             }
 
             override fun onActivityDestroyed(activity: Activity) {
@@ -92,14 +186,34 @@ object DbCallTracker {
                         dialog = null
                     }
                 }
+                if (currentHostRef?.get() === activity) {
+                    currentHostRef = null
+                    currentPageKey = null
+                    currentActivityName = null
+                }
             }
 
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         })
+    }
+
+    private fun pageKeyOf(activity: Activity): String {
+        val identity = System.identityHashCode(activity)
+        return if (activity is TemplateActivity) {
+            val route = activity.intent?.getStringExtra(TemplateActivity.EXTRA_FRAGMENT).orEmpty()
+            "TemplateActivity:$identity:$route"
+        } else {
+            "${activity.javaClass.name}:$identity"
+        }
+    }
+
+    private fun refreshCurrentPage(activity: Activity) {
+        currentHostRef = WeakReference(activity)
+        currentPageKey = pageKeyOf(activity)
+        currentActivityName = activity.javaClass.simpleName
     }
 
     /** 标记一段「我们主动发起的、合法的慢操作」。 */
@@ -113,11 +227,85 @@ object DbCallTracker {
         longOps.decrementAndGet()
     }
 
+    /** 显式标记当前线程正在执行后台数据库任务（不随 release 混淆失效）。 */
+    @JvmStatic
+    fun beginBackgroundScope() {
+        backgroundScopeDepth.set((backgroundScopeDepth.get() ?: 0) + 1)
+    }
+
+    @JvmStatic
+    fun endBackgroundScope() {
+        val next = ((backgroundScopeDepth.get() ?: 0) - 1).coerceAtLeast(0)
+        backgroundScopeDepth.set(next)
+    }
+
+    /** 供后台协程附带的上下文元素，跨调度保持显式后台归因标记。 */
+    fun backgroundContextElement(): CoroutineContext =
+        backgroundScopeDepth.asContextElement((backgroundScopeDepth.get() ?: 0) + 1)
+
+    /** 供前台页面异步协程附带的上下文元素，跨 IO 调度保留页面身份（不受 R8 重命名影响）。 */
+    fun pageContextElement(activity: Activity?): CoroutineContext =
+        foregroundPageKeyLocal.asContextElement(activity?.let(::pageKeyOf))
+
+    /** 供 Fragment 发起的异步协程附带宿主页面身份。 */
+    fun pageContextElement(fragment: Fragment): CoroutineContext =
+        pageContextElement(fragment.activity)
+
+    /**
+     * 仅调试用：模拟一次真实 SQLite 慢调用，走完完整 `begin -> checkRunnable -> 落盘/弹窗或横幅 -> end -> recover` 链路。
+     *
+     * @param fromCurrentPage true = 由当前前台页面线程/调用栈触发（弹旧版不可取消弹窗）；
+     *                        false = 由独立后台线程触发（弹非本页 Banner）。
+     */
+    fun simulateSlowCallForDebug(fromCurrentPage: Boolean, durationMs: Long = 4_500L) {
+        val sql = if (fromCurrentPage) {
+            "/* [Debug] simulated foreground stall */ SELECT * FROM illust_table ORDER BY id DESC"
+        } else {
+            "/* [Debug] simulated background stall */ SELECT * FROM download_table WHERE status = 1"
+        }
+        val threadName = if (fromCurrentPage) "debug-db-stall-fg" else "debug-db-stall-bg"
+        Thread({
+            val token = beginInternal(sql, forceFromCurrentPage = fromCurrentPage, bypassCooldown = true)
+            try {
+                Thread.sleep(durationMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                end(token)
+            }
+        }, threadName).start()
+    }
+
     // ── 由装饰器调用 ────────────────────────────────────────────────────
 
-    fun begin(sql: String): Long {
+    fun begin(sql: String): Long = beginInternal(sql, forceFromCurrentPage = null, bypassCooldown = false)
+
+    private fun beginInternal(
+        sql: String,
+        forceFromCurrentPage: Boolean?,
+        bypassCooldown: Boolean,
+    ): Long {
         val token = seq.incrementAndGet()
-        active[token] = Call(sql, SystemClock.elapsedRealtime(), Thread.currentThread().name)
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val thread = Thread.currentThread()
+        active[token] = Call(
+            recordId = UUID.randomUUID().toString(),
+            clearGeneration = recordStore?.currentClearGeneration() ?: 0L,
+            sql = sql,
+            startMs = nowElapsed,
+            wallStartMs = nowWall,
+            thread = thread.name,
+            ownerThread = thread,
+            beginMainThread = Looper.myLooper() == Looper.getMainLooper(),
+            explicitBackground = (backgroundScopeDepth.get() ?: 0) > 0,
+            explicitPageKey = foregroundPageKeyLocal.get(),
+            beginHostRef = currentHostRef,
+            beginPageKey = currentPageKey,
+            beginActivityName = currentActivityName,
+            forceFromCurrentPage = forceFromCurrentPage,
+            bypassCooldown = bypassCooldown,
+        )
         armCheck()
         return token
     }
@@ -135,6 +323,25 @@ object DbCallTracker {
         val detail = if (call.firstRowMs >= 0) " (首行 ${call.firstRowMs} ms)" else ""
         if (cost >= SLOW_MS) {
             Timber.tag(TAG).w("慢调用 %d ms%s: %s", cost, detail, call.sql.take(200))
+            if (longOps.get() == 0) {
+                val stack = Thread.currentThread().stackTrace
+                val fromCurrent = isFromCurrentPage(call)
+                val record = DbStallRecord(
+                    id = call.recordId,
+                    timestampMs = call.wallStartMs,
+                    durationMs = cost,
+                    firstRowMs = call.firstRowMs,
+                    sql = call.sql,
+                    thread = call.thread,
+                    fromCurrentPage = fromCurrent,
+                    hostPageName = currentActivityName ?: call.beginActivityName,
+                    callerSummary = DbCallAttribution.extractCallerSummary(stack, ignoredStackClasses),
+                    inFlightCount = active.size + 1,
+                    clearGeneration = call.clearGeneration,
+                )
+                call.recorded.set(true)
+                recordStore?.recordOrUpdate(record)
+            }
         }
         // 试验性开关：把每一条 SQL 的耗时都打出来，而不只是超阈值的。
         // 默认关；开着时日志量很大，只适合短时间排查。读 MMKV 是 mmap + 解码，
@@ -149,10 +356,10 @@ object DbCallTracker {
         }
     }
 
-    private fun armCheck() {
+    private fun armCheck(delayMs: Long = SLOW_MS) {
         if (longOps.get() > 0) return
         if (checkArmed.compareAndSet(false, true)) {
-            handler.postDelayed(checkRunnable, SLOW_MS)
+            handler.postDelayed(checkRunnable, delayMs.coerceIn(50L, SLOW_MS))
         }
     }
 
@@ -161,17 +368,71 @@ object DbCallTracker {
         val now = SystemClock.elapsedRealtime()
         val slow = active.entries.filter { now - it.value.startMs >= SLOW_MS }
         if (slow.isNotEmpty()) {
-            if (longOps.get() == 0 && !stalled) {
-                val worst = slow.maxByOrNull { now - it.value.startMs }!!.value
-                stalled = true
-                stalledSql = worst.sql
-                stalledSince = worst.startMs
-                Timber.tag(TAG).w("判定卡顿: %d ms, sql=%s", now - worst.startMs, worst.sql.take(200))
-                showDialogIfPossible(Shaft.getCurrentActivity())
+            if (longOps.get() == 0) {
+                val inFlight = active.size
+                val pendingBatch = ArrayList<DbStallRecord>()
+                var worstCall: Call? = null
+                var worstCost = -1L
+                var worstFromCurrent = false
+                for (entry in slow) {
+                    val call = entry.value
+                    val cost = now - call.startMs
+                    val stack = runCatching { call.ownerThread.stackTrace }.getOrDefault(emptyArray())
+                    val fromCurrent = isFromCurrentPage(call)
+                    if (call.recorded.compareAndSet(false, true)) {
+                        pendingBatch.add(
+                            DbStallRecord(
+                                id = call.recordId,
+                                timestampMs = call.wallStartMs,
+                                durationMs = cost,
+                                firstRowMs = call.firstRowMs,
+                                sql = call.sql,
+                                thread = call.thread,
+                                fromCurrentPage = fromCurrent,
+                                hostPageName = currentActivityName ?: call.beginActivityName,
+                                callerSummary = DbCallAttribution.extractCallerSummary(stack, ignoredStackClasses),
+                                inFlightCount = inFlight,
+                                clearGeneration = call.clearGeneration,
+                            ),
+                        )
+                    }
+                    if (cost > worstCost) {
+                        worstCost = cost
+                        worstCall = call
+                        worstFromCurrent = fromCurrent
+                    }
+                }
+                if (pendingBatch.isNotEmpty()) {
+                    recordStore?.recordBatch(pendingBatch)
+                }
+                if (!stalled && worstCall != null) {
+                    stalled = true
+                    stalledSql = worstCall.sql
+                    stalledSince = worstCall.startMs
+                    stalledFromCurrentPage = worstFromCurrent
+                    stalledHostRef = currentHostRef
+                    stalledPageKey = currentPageKey
+                    bannerShownForEpisode = false
+                    Timber.tag(TAG).w(
+                        "判定卡顿: %d ms, fromCurrentPage=%b, sql=%s",
+                        worstCost,
+                        worstFromCurrent,
+                        worstCall.sql.take(200),
+                    )
+                    val activity = Shaft.getCurrentActivity()
+                    val bypass = worstCall.bypassCooldown
+                    if (worstFromCurrent) {
+                        showDialogIfPossible(activity, bypassCooldown = bypass)
+                    } else {
+                        showBannerIfPossible(activity, bypassCooldown = bypass)
+                    }
+                }
             }
-            armCheck()   // 继续盯着
+            armCheck() // 继续盯着
         } else if (active.isNotEmpty()) {
-            armCheck()
+            val oldestStart = active.values.minOfOrNull { it.startMs } ?: now
+            val remaining = SLOW_MS - (now - oldestStart)
+            armCheck(remaining)
         } else if (stalled) {
             recover()
         }
@@ -182,21 +443,53 @@ object DbCallTracker {
         stalled = false
         stalledSql = ""
         stalledSince = 0L
+        stalledFromCurrentPage = false
+        stalledHostRef = null
+        stalledPageKey = null
+        bannerShownForEpisode = false
         lastEpisodeEndAt = SystemClock.elapsedRealtime()
         Timber.tag(TAG).i("库已恢复，本次卡顿 %d ms", lasted)
         dialog?.dismissQuietly()
         dialog = null
+        // Banner 是非阻断提示（自带 8s 自动消失），不随库恢复立刻撤掉，
+        // 否则 2~4s 的后台卡顿会在用户看清前一闪而过。
     }
 
-    private fun showDialogIfPossible(activity: Activity?) {
+    private fun showDialogIfPossible(activity: Activity?, bypassCooldown: Boolean = false) {
         if (!stalled || dialog != null) return
         // 冷却期内不再弹：连续抖动的库不该把用户反复糊一脸。
         val now = SystemClock.elapsedRealtime()
-        if (lastEpisodeEndAt != 0L && now - lastEpisodeEndAt < COOLDOWN_MS) return
+        if (!bypassCooldown && lastEpisodeEndAt != 0L && now - lastEpisodeEndAt < COOLDOWN_MS) return
         if (activity == null || activity.isFinishing || activity.isDestroyed) return
 
         dialog = DbStallDialog.show(activity) { buildDiagnostics() }
         Timber.tag(TAG).i("卡顿提示已弹出 on %s", activity.javaClass.simpleName)
+    }
+
+    private fun showBannerIfPossible(activity: Activity?, bypassCooldown: Boolean = false) {
+        if (!stalled || bannerShownForEpisode) return
+        val now = SystemClock.elapsedRealtime()
+        if (!bypassCooldown && lastEpisodeEndAt != 0L && now - lastEpisodeEndAt < COOLDOWN_MS) return
+        if (activity == null || activity.isFinishing || activity.isDestroyed) return
+
+        bannerShownForEpisode = true
+        stallBanner?.show(activity)
+        Timber.tag(TAG).i("非本页卡顿 banner 已触发 on %s", activity.javaClass.simpleName)
+    }
+
+    private fun isFromCurrentPage(call: Call): Boolean {
+        call.forceFromCurrentPage?.let { return it }
+        if (call.explicitBackground) return false
+        val currentHost = currentHostRef?.get() ?: return false
+        val beginHost = call.beginHostRef?.get()
+        if (beginHost != null && beginHost !== currentHost) return false
+        if (call.beginPageKey != null && call.beginPageKey != currentPageKey) return false
+        return DbCallAttribution.isFromCurrentPage(
+            explicitPageKey = call.explicitPageKey,
+            currentPageKey = currentPageKey,
+            beginMainThread = call.beginMainThread,
+            explicitBackground = false,
+        )
     }
 
     /** 「复制日志」的内容。 */
@@ -238,9 +531,7 @@ class DbTimingHelperFactory(
     private val delegate: SupportSQLiteOpenHelper.Factory,
 ) : SupportSQLiteOpenHelper.Factory {
 
-    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
-        return TimingHelper(delegate.create(configuration))
-    }
+    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper = TimingHelper(delegate.create(configuration))
 
     private class TimingHelper(
         private val delegate: SupportSQLiteOpenHelper,

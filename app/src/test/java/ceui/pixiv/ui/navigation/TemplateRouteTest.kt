@@ -57,6 +57,8 @@ class TemplateRouteTest {
             "WATCH_LATER" to "稍后再看",
             "WEB_LINK" to "网页链接",
             "REFERRAL_PLAN" to "App推介计划",
+            "LOGIN_INVITE" to "我的邀请码",
+            "YEAR_IN_REVIEW" to "YearInReview",
             "NANA7MI_USAGE" to "借号用量",
             "SETTINGS" to "设置",
             "SETTINGS_CATEGORY" to "设置分类",
@@ -135,6 +137,8 @@ class TemplateRouteTest {
             "PRIME_TAG_DETAIL" to "PrimeTagDetail",
             "CORPUS_LIBRARY" to "CorpusLibrary",
             "CORPUS_TAG_DETAIL" to "CorpusTagDetail",
+            "CORPUS_TOPIC_AUTHORS" to "CorpusTopicAuthors",
+            "CORPUS_TOPIC_UPDATES" to "CorpusTopicUpdates",
             "MY_ILLUST_COLLECTION" to "我的插画收藏",
             "MY_NOVEL_COLLECTION" to "我的小说收藏",
             "BOOKMARK_LIBRARY" to "收藏库",
@@ -187,6 +191,7 @@ class TemplateRouteTest {
             "PLAZA_BLOCKS" to "广场屏蔽名单",
             "PLAZA_OPEN_ILLUST" to "Plaza打开作品",
             "PLAZA_POST_DETAIL" to "Plaza帖子详情",
+            "COMMUNITY_FOLLOWS" to "社区关注",
             "NOTIFICATION_CENTER" to "通知中心",
             "NOTIFICATION_VIEW_MORE" to "通知展开",
             "INFO_CATEGORY" to "公告分类",
@@ -195,6 +200,7 @@ class TemplateRouteTest {
             "SNAPSHOT_VIEW_CLASSIC" to "快照经典查看",
             "SNAPSHOT_COMMENTS" to "快照评论",
             "SNAPSHOT_BACKFILL" to "补齐收藏快照",
+            "DB_STALL_RECORDS" to "数据库耗时异常记录",
         )
     }
 }

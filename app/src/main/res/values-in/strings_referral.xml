@@ -13,7 +13,6 @@
     <string name="referral_hero_note">Setelah undangan pertama memenuhi syarat\nkalian berdua masing-masing mendapat PRO 7 hari</string>
     <string name="referral_tasks">Tugas rekomendasi</string>
     <string name="referral_tasks_subtitle">Lihat persyaratan dan progres tugas.</string>
-    <string name="referral_once">Setiap tugas hanya bisa diklaim sekali</string>
     <string name="referral_all">Semua tugas</string>
     <string name="referral_progress">Berjalan</string>
     <string name="referral_ready">Bisa diklaim</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%1$d hari %2$s</string>
     <string name="referral_submit">Kirim tautan konten</string>
     <string name="referral_submit_review">Kirim untuk ditinjau</string>
-    <string name="referral_resubmit">Lengkapi dan kirim ulang</string>
     <string name="referral_received">Terkirim</string>
     <string name="referral_submitted_note">Setelah disetujui, hadiah dapat diklaim di halaman tugas. Tanggapan diperkirakan dalam 2 hari kerja.</string>
     <string name="referral_status_pending">Terkirim, menunggu peninjauan</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">Aktifkan sebelum %1$s</string>
     <string name="referral_card_active">Diaktifkan pada %1$s · manfaat diperpanjang</string>
     <string name="referral_card_expired">Batas waktu aktivasi lewat</string>
-    <string name="referral_card_active_badge">Aktif</string>
     <string name="referral_activate">Aktifkan %2$s %1$d hari</string>
     <string name="referral_activate_title">Aktifkan %2$s %1$d hari</string>
     <string name="referral_activate_desc">Waktu langsung dihitung setelah dikonfirmasi; manfaat tingkat yang sama yang sudah ada akan diperpanjang otomatis.\nPerkiraan berakhir: %1$s.</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">Pengalaman memakai Pixiv-Shaft\nFitur: [perkenalkan fitur yang benar-benar dipakai]\nPengalaman: [kelebihan, kekurangan, dan situasi yang cocok]\nTangkapan layar: [tambahkan tangkapan layar fitur aplikasi]\nUnduh: [isi tautan unduhan resmi atau tautan undangan khusus Anda]\nKeterangan program: ikut serta dalam Program rekomendasi aplikasi; konten yang lolos peninjauan mendapat kartu uji coba keanggotaan.</string>
     <string name="referral_week_caption">Masa pakai 7 hari</string>
     <string name="referral_day_unit">hari</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">Uji coba</string>
     <string name="referral_invite_category">Undangan teman</string>
     <string name="referral_invite_description">Setelah teman memasang dan memenuhi syarat penggunaan, kalian berdua masing-masing mendapat PRO 7 hari.</string>
     <string name="referral_invite_caption">Teman yang memenuhi syarat penggunaan</string>
@@ -157,7 +152,6 @@
     <string name="referral_rules_title">Aturan program</string>
     <string name="referral_rules_body">Durasi uji coba\nSemua hadiah tugas berdurasi 7 × 24 jam, berupa kartu uji coba PRO atau MAX sesuai tugas. Aktifkan dalam %6$d hari setelah diklaim; jika lewat tidak diaktifkan otomatis, dan tidak diperpanjang otomatis.\n\nJumlah klaim\nUndangan valid pertama dan postingan rekomendasi aplikasi masing-masing memberi PRO 7 hari; 3 teman aktif berkelanjutan dan tutorial pemula masing-masing memberi MAX 7 hari. Periode ini maksimal 28 hari, dan pengguna baru yang diundang mendapat tambahan sekali PRO 7 hari.\n\nSyarat undangan valid\nPengguna baru memasang aplikasi, masuk, dan secara aktif mengikat satu pengundang; memakai pada %2$d hari kalender berbeda dalam %1$d hari, dan minimal sekali mem-bookmark. Aktif berkelanjutan juga mensyaratkan aktif %4$d hari dalam %3$d hari pertama, 1 di antaranya pada hari ke-%5$d–%3$d.\n\nKlaim dan aktivasi\nSetelah kartu bisa diklaim, kartu masuk ke dompet terlebih dahulu lalu diaktifkan sendiri. Aktivasi memperpanjang manfaat tingkat yang sama dan tidak menimpa hari berbayar. Selama Max aktif, kartu PRO tidak dapat diaktifkan, dan masa berlakunya diperpanjang hingga setelah Max berakhir.\n\nPeninjauan dan pelengkapan\nTanggapan diperkirakan dalam 2 hari kerja. Alasan pelengkapan ditampilkan dan dapat dikirim ulang; tidak dinilai dari jumlah pengikut atau suka, dan tidak mensyaratkan ulasan positif.\n\nPartisipasi adil\nDilarang mengundang diri sendiri, akun massal, konten duplikat, dan publikasi yang mengganggu. Kejanggalan ditinjau manual, dan tidak ditolak hanya karena berbagi jaringan.\n\nKeputusan akhir mengikuti catatan di server. Program dapat diubah atau diakhiri; hadiah yang sudah didapat tidak terpengaruh.</string>
     <string name="referral_invite_condition">Pengguna baru memakai %2$d hari dalam %1$d hari dan mem-bookmark sekali</string>
-    <string name="referral_cancel">Batal</string>
     <string name="referral_bind_entry">Saya diundang</string>
     <string name="referral_bind_title">Isi kode undangan</string>
     <string name="referral_bind_lead">Masukkan kode undangan 8 karakter dari teman Anda. Setelah diikat tidak dapat diubah; setiap orang hanya dapat mengikat satu pengundang.</string>
@@ -165,7 +159,6 @@
     <string name="referral_bind_hint">Misalnya K7M2QX4P</string>
     <string name="referral_bind_confirm">Ikat pengundang</string>
     <string name="referral_bind_paste">Tempel kode undangan dari papan klip</string>
-    <string name="referral_bind_detected">Kode undangan %1$s terdeteksi</string>
     <string name="referral_bind_success">Undangan berhasil diterima</string>
     <string name="referral_bind_success_desc">Selanjutnya, pakai aplikasi seperti biasa: gunakan pada %2$d hari kalender berbeda dalam %1$d hari dan mem-bookmark minimal sekali untuk mendapatkan PRO 7 hari. Hadiah pengundang dihitung sesuai progres tugasnya.</string>
     <string name="referral_bound_already">Anda sudah mengikat pengundang (UID %1$d).</string>

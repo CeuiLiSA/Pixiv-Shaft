@@ -80,8 +80,12 @@ object SettingsCatalog {
         // 网络
         add(Entry(NETWORK, "direct_connect_rela", R.string.open_direct_connection, R.string.see_pixiv_ez, keywords = "直连 代理 免代理 翻墙 梯子 vpn sni direct proxy"))
         add(Entry(NETWORK, "use_secure_dns_rela", R.string.use_secure_dns_title, R.string.use_secure_dns_summary, keywords = "dns doh cloudflare 域名解析 加密dns"))
+        add(Entry(NETWORK, "manage_secure_dns_rela", R.string.manage_secure_dns_title, keywords = "dns doh 管理 自定义 测速 安全dns custom secure dns"))
         add(Entry(NETWORK, "image_host_rela", R.string.image_host_title, keywords = "图片代理 加速 反代 镜像 自定义域名 pixiv.cat pixiv.re pximg image proxy mirror"))
         add(Entry(NETWORK, "github_proxy_rela", R.string.github_proxy_title, R.string.github_proxy_summary, keywords = "github 加速 加速地址 加速站 代理 镜像 更新 下载 模型 表情包 gh-proxy proxy mirror accelerator"))
+        if (!ceui.lisa.BuildConfig.IS_LITE) {
+            add(Entry(NETWORK, "cf_preferred_edge_rela", R.string.cf_preferred_edge_title, R.string.cf_preferred_edge_summary, keywords = "cloudflare cf 优选 优选ip 优选域名 cdn 节点 边缘ip dns preferred edge"))
+        }
         add(Entry(NETWORK, "show_large_thumbnail_image_rela", R.string.string_450, R.string.string_334, keywords = "缩略图 大图 画质 流量 省流 加载速度 thumbnail"))
         add(Entry(NETWORK, "show_original_preview_image_rela", R.string.string_413, R.string.string_334, keywords = "原图 高清 画质 详情大图 加载 original"))
 
@@ -99,9 +103,11 @@ object SettingsCatalog {
         add(Entry(APPEARANCE, "tag_legibility_boost_rela", R.string.tag_legibility_boost, keywords = "亮暗度 标签原文 正文 标签 辨识度 明暗 亮度 对比度 可读性 清晰 胶囊 增强 无障碍 白天 黑暗 brightness lightness contrast readability tag text"))
         add(Entry(APPEARANCE, "tag_translation_color_rela", R.string.tag_translation_color, keywords = "标签 译文 翻译 颜色 跟随主题 主题色彩 标签译文 tag translation color"))
         add(Entry(APPEARANCE, "app_language_rela", R.string.language, keywords = "语言 简体 繁体 英文 日文 韩文 中文 language english"))
+        add(Entry(APPEARANCE, "liquid_glass_quality_rela", R.string.setting_liquid_glass_quality, R.string.setting_liquid_glass_quality_desc, keywords = "液态玻璃 玻璃 折射 模糊 光效 效果等级 无 标准 极致 liquid glass quality blur refraction"))
         add(Entry(APPEARANCE, "predictive_back_rela", R.string.setting_predictive_back, R.string.setting_predictive_back_desc, keywords = "预测返回 返回手势 侧滑 边缘返回 边缘侧滑 花屏 rom 降级 传统返回 逐页 逐项 按页 按页面 predictive back gesture"))
         add(Entry(APPEARANCE, "navigation_init_position_rela", R.string.string_426, keywords = "启动页 默认页 初始页 首页 导航 start page"))
         add(Entry(APPEARANCE, "bottom_bar_order_rela", R.string.string_342, keywords = "底部导航 tab 顺序 排序 页签 bottom bar"))
+        add(Entry(APPEARANCE, "bottom_bar_style_rela", R.string.bottom_bar_style, keywords = "底栏 底栏样式 液态玻璃 悬浮 液态玻璃悬浮 固定 旧版 bottom bar style floating liquid glass"))
         add(Entry(APPEARANCE, "bottom_bar_scroll_hide_rela", R.string.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide_desc, keywords = "底栏 底部导航 导航栏 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 bottom bar navigation hide on scroll"))
         add(Entry(APPEARANCE, "top_bar_scroll_hide_rela", R.string.top_bar_scroll_hide, R.string.top_bar_scroll_hide_desc, keywords = "顶栏 标题栏 工具栏 推荐页 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 top bar toolbar hide on scroll"))
         add(Entry(APPEARANCE, "use_account_avatar_as_drawer_icon_rela", R.string.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon_desc, keywords = "头像 账号头像 侧边栏 抽屉 菜单 左上角 图标 avatar profile drawer menu icon sidebar"))
@@ -114,6 +120,7 @@ object SettingsCatalog {
         add(Entry(APPEARANCE, "illust_list_layout_rela", R.string.illust_list_layout, keywords = "布局 列表布局 图片列表 瀑布流 方格 网格 等宽等高 齐行 等高不等宽 单列 全宽 大图 layout masonry grid justified single column"))
         add(Entry(APPEARANCE, "layout_mode_rela", R.string.layout_mode, keywords = "瀑布流 线性 列表 关注动态 staggered linear"))
         add(Entry(APPEARANCE, "show_illust_card_bookmark_button_rela", R.string.show_illust_card_bookmark_button_setting, keywords = "收藏 喜欢 爱心 收藏按钮 喜欢按钮 隐藏收藏按钮 隐藏爱心 去掉爱心 卡片 瀑布流 插画 漫画 bookmark like heart button card"))
+        add(Entry(APPEARANCE, "show_followed_author_badge_rela", R.string.show_followed_author_badge_setting, R.string.show_followed_author_badge_desc, keywords = "已关注 关注 关注标记 关注用户标记 已关注用户 已关注画师 作品标记 醒目标识 标识 高亮 边框 标签 卡片 列表 瀑布流 插画 漫画 小说 followed following author artist mark badge border highlight"))
         add(Entry(APPEARANCE, "show_novel_card_tags_rela", R.string.show_novel_card_tags_setting, keywords = "小说标签 卡片 tag novel"))
         add(Entry(APPEARANCE, "show_novel_card_tag_translations_rela", R.string.show_novel_card_tag_translations_setting, keywords = "小说标签译文 小说标签翻译 小说列表标签译文 小说列表标签翻译 标签译文 标签翻译 tag translation novel"))
         add(Entry(APPEARANCE, "widget_refresh_interval_rela", R.string.v3_widget_refresh_interval_title, keywords = "小组件 桌面 插件 widget 刷新 间隔 换图 频率 refresh interval"))
@@ -138,7 +145,7 @@ object SettingsCatalog {
         add(Entry(BROWSING, "ai_block_strength_rela", R.string.ai_block_strength, keywords = "ai 屏蔽 效果 级别 强度 模糊 粒子 打码 完全不显示 blur"))
         add(Entry(BROWSING, "ai_tag_rules_rela", R.string.ai_tag_rules, keywords = "ai 标签 tag 识别 判定 生成 内置 自定义 规则 屏蔽"))
         add(Entry(BROWSING, "ai_block_exempt_rela", R.string.ai_block_exempt_authors, keywords = "ai 屏蔽 豁免 白名单 作者 画师 例外 放行 exempt whitelist author"))
-        add(Entry(BROWSING, "filter_bookmarked_rela", R.string.filter_bookmarked_title, keywords = "已收藏 过滤 去重 排行榜 首页推荐 推荐 动态 搜索 rank following search bookmark home recommend"))
+        add(Entry(BROWSING, "filter_bookmarked_rela", R.string.filter_bookmarked_title, keywords = "已收藏 过滤 去重 排行榜 首页推荐 推荐 动态 搜索 作者主页 画师主页 rank following search bookmark home recommend artist profile"))
         add(Entry(BROWSING, "novel_filter_min_text_length_rela", R.string.novel_filter_min_text_length, R.string.novel_filter_min_text_length_desc, keywords = "小说 字数 太短 过短 屏蔽 刷屏 广告 spam novel length"))
         add(Entry(BROWSING, "novel_filter_max_text_length_rela", R.string.novel_filter_max_text_length, R.string.novel_filter_max_text_length_desc, keywords = "小说 字数 太长 过长 屏蔽 spam novel length"))
         add(Entry(BROWSING, "novel_filter_max_tag_name_length_rela", R.string.novel_filter_max_tag_name_length, R.string.novel_filter_max_tag_name_length_desc, keywords = "小说 标签 tag 超长 过长 屏蔽 广告 刷屏 spam"))
@@ -213,6 +220,7 @@ object SettingsCatalog {
         add(Entry(AI, "rife_model_rela", R.string.string_rife_model, keywords = "补帧 插帧 rife 动图 帧率 ugoira interpolation"))
         add(Entry(AI, "bubble_detector_model_rela", R.string.string_bubble_detector_model, keywords = "气泡 文本框 检测 漫画翻译 detector"))
         add(Entry(AI, "ocr_model_rela", R.string.string_ocr_model, keywords = "ocr 识别 文字 日文 漫画翻译"))
+        add(Entry(AI, "translate_target_language_rela", R.string.translate_target_language_title, R.string.translate_target_language_desc, keywords = "翻译 目标语言 翻译语言 谷歌翻译 语言 google translate target language follow app language 跟随应用语言 中文 英文 日文 韩文 俄文 土耳其文 印尼文 korean english chinese japanese"))
         add(Entry(AI, "cloud_translate_rela", R.string.cloud_translate_title, R.string.cloud_translate_desc, keywords = "翻译 云翻译 云端 服务器 额度 评论翻译 漫画翻译 translate cloud"))
         add(Entry(AI, "ai_translate_rela", R.string.ai_translate_settings_title, R.string.ai_translate_settings_entry_desc, keywords = "翻译 自定义 接口 openai gpt deepseek sakura ollama llm api 评论翻译 漫画翻译 translate"))
 
@@ -232,6 +240,9 @@ object SettingsCatalog {
         add(Entry(DATA, "original_cache_quota_rela", R.string.setting_original_cache_quota, keywords = "原图缓存 原图 缓存 上限 占用 空间 自动清理 淘汰 大小 original cache limit size quota"))
 
         // 试验性
+        if (ceui.lisa.BuildConfig.DEBUG) {
+            add(Entry(EXPERIMENTAL, "app_authorization_rela", R.string.app_authorization_title, keywords = "应用授权 授权密钥 调试包 debug beta key authorization"))
+        }
         // 公开聊天室横幅开关在 google(Play) 渠道不出现——认 IS_LITE
         // 而不是 debug 口径，lite 的 debug 包同样没有（与 FragmentSettingsExperimental 一致）。
         // 不进索引 = 搜索不会跳到隐藏行，目录页那条子项预览也自动少掉这几项。
@@ -241,8 +252,10 @@ object SettingsCatalog {
         add(Entry(EXPERIMENTAL, "auto_snapshot_quota_rela", R.string.setting_auto_snapshot_quota, R.string.setting_auto_snapshot_quota_desc, keywords = "自动快照 离线快照 大小 上限 配额 存储 不限 snapshot quota limit size"))
         add(Entry(EXPERIMENTAL, "auto_snapshot_prefer_cached_original_rela", R.string.setting_auto_snapshot_prefer_cached_original, R.string.setting_auto_snapshot_prefer_cached_original_desc, keywords = "自动快照 原图缓存 优先 原画质 offline snapshot original cache"))
         add(Entry(EXPERIMENTAL, "auto_snapshot_on_bookmark_rela", R.string.setting_auto_snapshot_on_bookmark, R.string.setting_auto_snapshot_on_bookmark_desc, keywords = "自动快照 离线快照 收藏 静默 后台 snapshot bookmark auto"))
+        add(Entry(EXPERIMENTAL, "auto_snapshot_on_following_change_rela", R.string.setting_auto_snapshot_on_following_change, R.string.setting_auto_snapshot_on_following_change_desc, keywords = "自动快照 离线快照 关注 作者 名单 snapshot following author"))
         add(Entry(EXPERIMENTAL, "auto_snapshot_on_illust_manga_rela", R.string.setting_auto_snapshot_on_illust_manga, R.string.setting_auto_snapshot_on_illust_manga_desc, keywords = "自动快照 离线快照 插画 漫画 反复进入 长时间驻留 静默 后台 snapshot auto behavior dwell revisit"))
         add(Entry(EXPERIMENTAL, "log_file_enable_rela", R.string.setting_log_file_enable, R.string.setting_log_file_desc, keywords = "日志 文件 调试 落盘 log timber"))
+        add(Entry(EXPERIMENTAL, "db_stall_records_rela", R.string.db_stall_records_title, R.string.db_stall_records_entry_desc, keywords = "数据库 死锁 排队 耗时 异常 记录 卡顿 sql db stall"))
         add(Entry(EXPERIMENTAL, "is_firebase_enable_rela", R.string.string_367, keywords = "统计 分析 隐私 数据收集 遥测 firebase analytics"))
     }
 

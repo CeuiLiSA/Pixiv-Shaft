@@ -1,14 +1,24 @@
 package ceui.pixiv.db.mirror
 
 import android.content.Context
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
-import ceui.pixiv.services.appServices
+import ceui.pixiv.db.DbCallTracker
+import ceui.pixiv.services.ServicesProvider
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.utils.NetworkStateManager
+import ceui.pixiv.snapshot.FollowingSnapshotArchiveData
+import ceui.pixiv.snapshot.FollowingSnapshotException
+import ceui.pixiv.snapshot.FollowingSnapshotHistory
+import ceui.pixiv.snapshot.FollowingSnapshotImportResult
+import ceui.pixiv.snapshot.FollowingSnapshotRepository
+import ceui.pixiv.snapshot.FollowingSnapshotSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -30,10 +40,12 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import timber.log.Timber
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.random.Random
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -87,19 +99,54 @@ import javax.inject.Singleton
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
-class BookmarkMirrorService(
+class BookmarkMirrorService internal constructor(
     app: Context,
+    private val daoLazy: Lazy<BookmarkMirrorDao>,
+    private val networkStateManagerProvider: () -> NetworkStateManager?,
+    private val settingsProvider: SettingsProvider,
+    private val sessionManager: SessionManager,
     /** 书架 → 翻页实现。只为单测留的缝：生产恒为 [fetcherFor]。 */
     private val fetchers: (BookmarkShelf) -> BookmarkShelfFetcher,
+    /** 关注画师本地档案被动缓存（零额外请求）。单测兼容构造器可不传。 */
+    private val followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>? = null,
 ) {
 
-    @Inject constructor(@ApplicationContext app: Context) : this(app, ::fetcherFor)
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        daoLazy: Lazy<BookmarkMirrorDao>,
+        networkStateManager: NetworkStateManager,
+        settingsProvider: SettingsProvider,
+        sessionManager: SessionManager,
+        followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>,
+    ) : this(
+        app = app,
+        daoLazy = daoLazy,
+        networkStateManagerProvider = { networkStateManager },
+        settingsProvider = settingsProvider,
+        sessionManager = sessionManager,
+        fetchers = ::fetcherFor,
+        followingPassiveCacheLazy = followingPassiveCacheLazy,
+    )
+
+    /** 单测兼容构造器：保留旧单测 `BookmarkMirrorService(context)` / `(context) { fetcher }` 写法。 */
+    internal constructor(
+        app: Context,
+        fetchers: (BookmarkShelf) -> BookmarkShelfFetcher = ::fetcherFor,
+    ) : this(
+        app = app,
+        daoLazy = Lazy { AppDatabase.getAppDatabase(app.applicationContext).bookmarkMirrorDao() },
+        networkStateManagerProvider = {
+            (app.applicationContext as? ServicesProvider)?.networkStateManager
+        },
+        settingsProvider = SettingsProvider { Shaft.sSettings },
+        sessionManager = SessionManager,
+        fetchers = fetchers,
+    )
 
     private val appContext: Context = app.applicationContext
 
-    private val dao: BookmarkMirrorDao by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AppDatabase.getAppDatabase(appContext).bookmarkMirrorDao()
-    }
+    private val dao: BookmarkMirrorDao get() = daoLazy.get()
 
     /**
      * 单线程串行：**全局限速的物理保证**。所有书架、所有本地维护共用这一条流水线，
@@ -111,9 +158,15 @@ class BookmarkMirrorService(
     private val engineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     private val scope = CoroutineScope(
-        SupervisorJob() + engineDispatcher +
-            CoroutineExceptionHandler { _, t -> Timber.tag(TAG).e(t, "引擎协程崩溃(已吞)") }
+        SupervisorJob() + engineDispatcher + DbCallTracker.backgroundContextElement() +
+            CoroutineExceptionHandler { _, t -> Timber.tag(TAG).e(t, "引擎协程崩溃(已吞)") },
     )
+
+    private val followingSnapshots by lazy {
+        FollowingSnapshotRepository(File(appContext.noBackupFilesDir, "FollowingSnapshots"))
+    }
+    private val followingSnapshotRevision = MutableStateFlow(0L)
+    internal val followingSnapshotChanges = followingSnapshotRevision.asStateFlow()
 
     /** 唤醒信号。CONFLATED：连着 kick 十次和一次等价，醒来后自己会把该做的都做掉。 */
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
@@ -261,7 +314,8 @@ class BookmarkMirrorService(
     fun observeCount(shelf: BookmarkShelf): Flow<Int> = dao.observeCount(shelf.key)
 
     /** 这个账号名下**任一**书架的行数变化（页面可就地切书架，按 uid 订一次就够）。 */
-    fun observeOwnerCount(ownerUid: Long): Flow<Int> = dao.observeOwnerCount(ownerUid)
+    fun observeOwnerCount(ownerUid: Long): Flow<Int> =
+        dao.observeCountOfShelves(BookmarkShelf.allOf(ownerUid).map { it.key })
 
     /** 阻塞式读一份状态快照（调用方负责切 IO）。 */
     fun readState(shelf: BookmarkShelf): BookmarkMirrorStateEntity? = dao.findState(shelf.key)
@@ -274,7 +328,7 @@ class BookmarkMirrorService(
      */
     suspend fun bookmarkedAmong(contentType: MirrorContentType, targetIds: List<Long>): Set<Long> {
         if (targetIds.isEmpty() || !isFeatureEnabled()) return emptySet()
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return emptySet()
         return withContext(Dispatchers.IO) {
             try {
@@ -333,7 +387,7 @@ class BookmarkMirrorService(
 
     /**
      * 账号被从本地移除：把这个 uid 名下**所有**书架（[BookmarkShelf.allOf] 的六个）
-     * 的运行态与数据一次摘干净。
+     * 的运行态、数据与作者名单快照一次摘干净。
      *
      * 与 [dropShelf] 是同一套动作，差别只在按账号整体做，而且是 `suspend` ——
      * 调用方要等它落定才能接着删 user_table 与刷新界面，不能像 [dropShelf] 那样发射后不管。
@@ -356,8 +410,92 @@ class BookmarkMirrorService(
                 if (activeRun?.shelf == shelf) activeRun = null
             }
             dao.purgeOwner(ownerUid)
+            followingPassiveCacheLazy?.get()?.purgeOwnerSync(ownerUid)
+            followingSnapshots.purge(ownerUid)
+            followingSnapshotRevision.value++
         }
     }
+
+    internal suspend fun saveFollowingSnapshot(ownerUid: Long): Boolean = withContext(engineDispatcher) {
+        saveFollowingSnapshot(ownerUid, automatic = false, createInitial = true)
+    }
+
+    internal suspend fun followingSnapshotHistory(
+        ownerUid: Long,
+        requestedId: String?,
+    ): FollowingSnapshotHistory = withContext(engineDispatcher) {
+        if (ownerUid > 0 && ownerUid == sessionManager.loggedInUid) {
+            followingSnapshots.history(ownerUid, requestedId)
+        } else {
+            FollowingSnapshotHistory(emptyList(), null, null)
+        }
+    }
+
+    internal suspend fun followingSnapshotSummaries(ownerUid: Long): List<FollowingSnapshotSummary> =
+        withContext(engineDispatcher) {
+            if (ownerUid > 0 && ownerUid == sessionManager.loggedInUid) followingSnapshots.summaries(ownerUid)
+            else emptyList()
+        }
+
+    internal suspend fun exportFollowingSnapshot(ownerUid: Long, id: String): FollowingSnapshotArchiveData =
+        withContext(engineDispatcher) {
+            requireFollowingSnapshotOwner(ownerUid)
+            followingSnapshots.export(ownerUid, id)
+        }
+
+    internal suspend fun importFollowingSnapshot(
+        ownerUid: Long,
+        data: FollowingSnapshotArchiveData,
+    ): FollowingSnapshotImportResult = withContext(engineDispatcher) {
+        requireFollowingSnapshotOwner(ownerUid)
+        followingSnapshots.import(ownerUid, data).also { result ->
+            if (result == FollowingSnapshotImportResult.ADDED) followingSnapshotRevision.value++
+        }
+    }
+
+    internal suspend fun deleteFollowingSnapshots(ownerUid: Long, ids: Set<String>): Int =
+        withContext(engineDispatcher) {
+            requireFollowingSnapshotOwner(ownerUid)
+            followingSnapshots.delete(ownerUid, ids).also { count ->
+                if (count > 0) followingSnapshotRevision.value++
+            }
+        }
+
+    private fun requireFollowingSnapshotOwner(ownerUid: Long) {
+        if (ownerUid <= 0 || ownerUid != sessionManager.loggedInUid) {
+            throw FollowingSnapshotException(R.string.snapshot_following_account_changed, "Active Pixiv account changed")
+        }
+    }
+
+    private fun saveFollowingSnapshot(ownerUid: Long, automatic: Boolean, createInitial: Boolean): Boolean {
+        if (ownerUid <= 0 || ownerUid != sessionManager.loggedInUid) return false
+        fun readyShelf(restrict: MirrorRestrict): BookmarkShelf? =
+            BookmarkShelf(ownerUid, MirrorContentType.USER, restrict)
+                .takeIf { dao.findState(it.key)?.isFirstSyncDone == true }
+
+        val saved = followingSnapshots.save(
+            ownerUid, readyShelf(MirrorRestrict.PUBLIC), readyShelf(MirrorRestrict.PRIVATE),
+            dao, automatic, createInitial,
+        )
+        if (saved) followingSnapshotRevision.value++
+        return saved
+    }
+
+    private fun autoSaveFollowingSnapshot(ownerUid: Long, createInitial: Boolean) {
+        if (!isFeatureEnabled() || settingsProvider.current()?.isAutoSnapshotOnFollowingChange() != true) return
+        try {
+            saveFollowingSnapshot(ownerUid, automatic = true, createInitial = createInitial)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Timber.tag(TAG).w(error, "保存自动关注快照失败")
+        }
+    }
+
+    private fun shouldCheckFollowingChange(contentType: MirrorContentType): Boolean =
+        contentType == MirrorContentType.USER &&
+            isFeatureEnabled() &&
+            settingsProvider.current()?.isAutoSnapshotOnFollowingChange() == true
 
     // ─────────────────── 本地维护（不发请求就能把表改对） ───────────────────
 
@@ -391,6 +529,7 @@ class BookmarkMirrorService(
         upsertLocally(MirrorContentType.USER, user.id, restrict) { shelf, seq, generation, now ->
             BookmarkMirrorMapper.fromUserPreview(
                 shelf, UserPreview(user = user.copy(is_followed = true)), seq, generation, now,
+                previewLoaded = false,
             )
         }
     }
@@ -405,12 +544,20 @@ class BookmarkMirrorService(
      * 「仍在收藏」（收藏库里还在、搜索结果回填红心），直到 14 天后的全量重扫才被发现。
      */
     fun onUnbookmarked(contentType: MirrorContentType, targetId: Long) {
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return
         scope.launch {
+            val shelfKeys = shelfKeysOf(uid, contentType)
+            val followingChanged = shouldCheckFollowingChange(contentType) && shelfKeys.any { key ->
+                dao.findState(key)?.isFirstSyncDone == true && dao.findRow(key, targetId) != null
+            }
             val removed = dao.deleteTarget(uid, contentType.code, targetId)
             if (removed > 0) {
-                dao.deleteTargetTags(shelfKeysOf(uid, contentType), targetId)
+                dao.deleteTargetTags(shelfKeys, targetId)
+                if (contentType == MirrorContentType.USER) {
+                    followingPassiveCacheLazy?.get()?.deleteArtistSync(uid, targetId)
+                }
+                if (followingChanged) autoSaveFollowingSnapshot(uid, createInitial = true)
                 Timber.tag(TAG).d("本地取消收藏：%s#%d 已从镜像移除(%d 行)", contentType.tag, targetId, removed)
             }
         }
@@ -423,13 +570,17 @@ class BookmarkMirrorService(
         build: (BookmarkShelf, Long, Int, Long) -> MirrorRow,
     ) {
         if (!isFeatureEnabled()) return
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return
         val shelf = BookmarkShelf(uid, contentType, restrict)
         scope.launch {
             val shelfKeys = shelfKeysOf(uid, contentType)
             // 一个书架都没开镜像 = 这个功能对这台设备还没启用，什么都不做。
             if (shelfKeys.none { dao.findState(it) != null }) return@launch
+            val followingChanged = shouldCheckFollowingChange(contentType) && shelfKeys.any { key ->
+                dao.findState(key)?.isFirstSyncDone == true &&
+                    (dao.findRow(key, targetId) != null) != (key == shelf.key)
+            }
 
             // 同一件作品可能刚从另一种可见性改过来（公开↔悄悄），先把另一架上的旧行清掉，
             // 否则一件作品会在两个书架里各留一份。
@@ -440,7 +591,11 @@ class BookmarkMirrorService(
             dao.deleteTargetTags(shelfKeys, targetId)
 
             // 目标书架没开镜像：删掉旧行就是全部该做的事。
-            val state = dao.findState(shelf.key) ?: return@launch
+            val state = dao.findState(shelf.key)
+            if (state == null) {
+                if (followingChanged) autoSaveFollowingSnapshot(uid, createInitial = true)
+                return@launch
+            }
 
             val now = System.currentTimeMillis()
             val opened = openHeadBlock(state, now)
@@ -449,6 +604,7 @@ class BookmarkMirrorService(
             // 于是「扫描已经走过表头之后才发生的本地收藏」也带着新代号，不会被收尾误删。
             val built = build(shelf, opened.blockTop, state.generation, now)
             dao.writePage(listOf(built.row), built.tags)
+            if (followingChanged) autoSaveFollowingSnapshot(uid, createInitial = true)
             Timber.tag(TAG).d(
                 "本地收藏入镜像：%s seq=%d（现有 %d 行）",
                 shelf.label, opened.blockTop, dao.countOf(shelf.key),
@@ -494,7 +650,7 @@ class BookmarkMirrorService(
     /** 一次心跳：要么翻一页，要么说明为什么不翻。 */
     private suspend fun tick(): Tick {
         if (!isFeatureEnabled()) return Tick.Idle
-        val uid = SessionManager.loggedInUid
+        val uid = sessionManager.loggedInUid
         if (uid <= 0L) return Tick.Idle
         if (!isOnline()) {
             Timber.tag(TAG).v("离线，暂停镜像")
@@ -746,6 +902,12 @@ class BookmarkMirrorService(
         }
 
         dao.writePage(rows, tags)
+        if (shelf.contentType == MirrorContentType.USER) {
+            val previews = page.items.mapNotNull { it.userPreview }
+            if (previews.isNotEmpty()) {
+                followingPassiveCacheLazy?.get()?.recordMirroredPreviewsSync(shelf.ownerUid, previews, now)
+            }
+        }
         return PageWriteResult(newCount, headCursor, backfillSeq)
     }
 
@@ -867,6 +1029,7 @@ class BookmarkMirrorService(
         if (justCompletedFirstSync) {
             next = next.copy(firstCompletedAt = now)
         }
+        var membershipChanged = run.newItems > 0 || justCompletedFirstSync
 
         // 只有**走到底**的全量才有资格删失联行：半路收工（增量、预算用尽）时
         // 「本轮没见过」根本不代表「服务端没有了」，照删会把镜像削掉一大块。
@@ -875,8 +1038,12 @@ class BookmarkMirrorService(
         if (isCompleteSweep) {
             val removed = dao.deleteStaleRows(shelf.key, state.generation)
             val orphanTags = if (removed > 0) dao.deleteOrphanTags(shelf.key) else 0
+            if (removed > 0 && shelf.contentType == MirrorContentType.USER) {
+                followingPassiveCacheLazy?.get()?.pruneUnfollowedSync(shelf.ownerUid)
+            }
             next = next.copy(lastFullSweepAt = now)
             if (removed > 0) {
+                membershipChanged = true
                 notifyIncrementalPrune(shelf.key)
                 Timber.tag(TAG).i(
                     "[%s] 全量收尾：清掉 %d 行已在别处取消的收藏（连带 %d 条标签）",
@@ -901,6 +1068,7 @@ class BookmarkMirrorService(
                         )
                     } else if (count > 0) {
                         dao.clearShelf(shelf.key)
+                        membershipChanged = true
                         notifyIncrementalPrune(shelf.key)
                         Timber.tag(TAG).i(
                             "[%s] 增量维护对账：远端收藏已全空（连续 %d 次确认），清除本地全部 %d 行",
@@ -925,6 +1093,7 @@ class BookmarkMirrorService(
                         retainedIds = run.seenItemIds.toList(),
                     )
                     if (removed > 0) {
+                        membershipChanged = true
                         notifyIncrementalPrune(shelf.key)
                         Timber.tag(TAG).i(
                             "[%s] 增量维护表头滑窗对账：清除 %d 行远端已取消收藏（序号区间 %s..%s, ceiling=%d）",
@@ -936,6 +1105,9 @@ class BookmarkMirrorService(
         }
 
         dao.upsertState(next)
+        if (shelf.contentType == MirrorContentType.USER) {
+            autoSaveFollowingSnapshot(shelf.ownerUid, createInitial = membershipChanged)
+        }
         // 一轮刚走完，表头一定是最新的 —— 把「该做一次增量」的标记消费掉。
         // 不清的话：ensureShelf 在回填期间打的标记会一直留着，回填一完成，下一个 tick
         // 立刻又去走一遍表头（刚走过的那两页），白白多打两次请求。
@@ -1100,10 +1272,10 @@ class BookmarkMirrorService(
     private fun transientBackoffMs(failures: Int): Long =
         min(TRANSIENT_BASE_BACKOFF_MS shl min(failures - 1, 5), MAX_TRANSIENT_BACKOFF_MS)
 
-    private fun isFeatureEnabled(): Boolean = Shaft.sSettings?.isBookmarkMirrorEnabled ?: false
+    private fun isFeatureEnabled(): Boolean = settingsProvider.current()?.isBookmarkMirrorEnabled ?: false
 
     private fun isOnline(): Boolean =
-        appContext.appServices().networkStateManager.networkState.value?.isOnline == true
+        networkStateManagerProvider()?.networkState?.value?.isOnline == true
 
     private fun abbreviate(url: String?): String = when {
         url == null -> "首页"

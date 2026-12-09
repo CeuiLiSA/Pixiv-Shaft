@@ -9,7 +9,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.appcompat.view.ContextThemeWrapper
 import ceui.lisa.R
-import com.blankj.utilcode.util.Utils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,7 +17,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -31,7 +29,6 @@ class TagEditorStateTest {
 
     @Before
     fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         val host = Robolectric.buildActivity(Activity::class.java).setup().get()
         val context = ContextThemeWrapper(host, R.style.AppTheme)
         flow = V3TagFlowView(context).apply {

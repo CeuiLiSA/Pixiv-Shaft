@@ -13,6 +13,7 @@ import ceui.pixiv.plaza.PlazaApi
 import ceui.pixiv.plaza.PlazaFailure
 import ceui.pixiv.plaza.PlazaMessage
 import ceui.pixiv.plaza.PlazaObjectExtensions
+import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.plaza.plazaExtensions
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.fetchFullIllustDetail
@@ -113,6 +114,16 @@ constructor(
         set(value) {
             if (!mutable.value.sending && text != value) {
                 saved["text"] = value
+                invalidateRequest()
+            }
+        }
+
+    var topic: String
+        get() = saved["topic"] ?: ""
+        set(value) {
+            val clean = PlazaTopics.normalize(value)
+            if (!mutable.value.sending && topic != clean) {
+                saved["topic"] = clean
                 invalidateRequest()
             }
         }
@@ -289,6 +300,7 @@ constructor(
                             title.trim(),
                             avatarUrl,
                             objectExtensions = extensions,
+                            topic = topic.ifBlank { null },
                         )
                     )
                 requireAccount()

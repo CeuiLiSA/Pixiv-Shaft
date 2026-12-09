@@ -23,9 +23,6 @@ interface NovelReadingStatsDao {
     @Query("UPDATE novel_reading_stats_table SET lastCharIndex = :charIndex, lastPageIndex = :pageIndex, totalPageCount = :total, lastReadTime = :time WHERE novelId = :novelId")
     suspend fun updateProgress(novelId: Long, charIndex: Int, pageIndex: Int, total: Int, time: Long): Int
 
-    @Query("UPDATE novel_reading_stats_table SET totalDurationMs = totalDurationMs + :deltaMs, totalFlips = totalFlips + :flips, totalCharsRead = totalCharsRead + :chars WHERE novelId = :novelId")
-    suspend fun incrementCounters(novelId: Long, deltaMs: Long, flips: Int, chars: Long): Int
-
     @Query("SELECT SUM(totalDurationMs) FROM novel_reading_stats_table")
     suspend fun totalReadingDuration(): Long?
 
@@ -46,7 +43,4 @@ interface DailyReadingStatsDao {
 
     @Query("SELECT * FROM novel_daily_reading_stats_table ORDER BY dayEpoch DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<DailyReadingStatsEntity>
-
-    @Query("UPDATE novel_daily_reading_stats_table SET durationMs = durationMs + :deltaMs, charsRead = charsRead + :chars, flipCount = flipCount + :flips WHERE dayEpoch = :day")
-    suspend fun incrementForDay(day: Int, deltaMs: Long, chars: Long, flips: Int): Int
 }

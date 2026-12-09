@@ -15,7 +15,6 @@ import ceui.pixiv.api.model.MetaSinglePage
 import ceui.pixiv.download.Downloads
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.aria2.Aria2Dispatcher
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import okhttp3.mockwebserver.MockResponse
@@ -42,7 +41,6 @@ class DownloadResolutionMetadataTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        Utils.init(context as Application)
         oldSettings = Shaft.sSettings
         oldContext = Shaft.getContext()
         Shaft.sSettings = Settings().apply { defaultImageResolution = Params.IMAGE_RESOLUTION_LARGE }

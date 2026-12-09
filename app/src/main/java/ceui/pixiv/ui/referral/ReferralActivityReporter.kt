@@ -1,8 +1,9 @@
 package ceui.pixiv.ui.referral
 
-import ceui.lisa.activities.Shaft
-import ceui.pixiv.services.appServices
+import ceui.pixiv.config.RemoteAppConfig
 import ceui.pixiv.session.SessionManager
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,24 +27,28 @@ import kotlinx.coroutines.launch
  *    东西。今天漏了，下次收藏会再报。
  *  - **活动关着就不发。** 没有活动时这条路由的结果没人会读，不值得为它打一次网络。
  */
-object ReferralActivityReporter {
+@Singleton
+class ReferralActivityReporter @Inject constructor(
+    private val repository: ReferralRepository,
+    private val remoteAppConfig: RemoteAppConfig,
+    private val sessionManager: SessionManager,
+) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
     )
-    private val repository by lazy { ReferralRepository() }
 
     private val gate = ReferralBookmarkGate()
 
     /** 仅由队列的成功回调调用，uid 是动作入队时的归属。 */
     fun onBookmark(uid: Long) {
-        if (!Shaft.getContext().appServices().remoteAppConfig.referralEnabled) return
-        if (!SessionManager.isLoggedIn || uid != SessionManager.loggedInUid) return
+        if (!remoteAppConfig.referralEnabled) return
+        if (!sessionManager.isLoggedIn || uid != sessionManager.loggedInUid) return
         val day = (System.currentTimeMillis() + 8 * 3_600_000L) / 86_400_000L
         if (!gate.begin(uid, day)) return
         scope.launch {
             var success = false
             try {
-                if (uid == SessionManager.loggedInUid) success = repository.reportBookmark(uid)
+                if (uid == sessionManager.loggedInUid) success = repository.reportBookmark(uid)
             } finally {
                 gate.complete(uid, day, success)
             }

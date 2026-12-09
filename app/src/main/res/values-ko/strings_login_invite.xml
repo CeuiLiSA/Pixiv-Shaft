@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">초대 코드</string>
+    <string name="login_invite_subtitle">초대 코드를 입력하면 로그인 또는 가입 후 Pro 멤버십 7일이 지급됩니다</string>
+    <string name="login_invite_input_hint">초대 코드 입력(선택)</string>
+    <string name="login_invite_benefit_hint">초대 코드는 여러 번 사용할 수 있으며 계정당 1개의 코드만 등록할 수 있습니다. 코드가 없다면 건너뛰세요.</string>
+    <string name="login_invite_confirm">확인 후 계속</string>
+    <string name="login_invite_confirm_update">초대 코드 적용</string>
+    <string name="login_invite_skip">건너뛰기</string>
+    <string name="login_invite_clear">초대 코드 제거</string>
+    <string name="login_invite_clear_cd">초대 코드 지우기</string>
+    <string name="login_invite_entry_prompt">초대 코드가 있나요? Pro 7일 받기</string>
+    <string name="login_invite_active_banner">초대 코드 %1$s · 로그인 후 %3$s %2$d일 지급</string>
+
+    <string name="login_invite_redeem_success">초대 코드가 적용되어 %2$s %1$d일이 지급되었습니다</string>
+    <string name="login_invite_redeem_dialog_title">초대 코드 적용 완료</string>
+    <string name="login_invite_redeem_dialog_subtitle">초대 코드 %1$s(으)로 로그인하여 아래 멤버십 혜택이 활성화되었습니다.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d일 %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">만료일</string>
+    <string name="login_invite_redeem_dialog_code_label">적용된 코드</string>
+    <string name="login_invite_redeem_dialog_hint">「내 초대 코드」에서 내 전용 코드를 발급해 친구에게 공유할 수도 있습니다.</string>
+    <string name="login_invite_redeem_dialog_confirm">확인</string>
+    <string name="login_invite_error_bad_code">초대 코드 형식이 올바르지 않습니다(영문/숫자 4–32자)</string>
+    <string name="login_invite_error_unknown">존재하지 않는 초대 코드입니다. 다시 확인해 주세요</string>
+    <string name="login_invite_error_disabled">비활성화된 초대 코드입니다</string>
+    <string name="login_invite_error_expired">만료된 초대 코드입니다</string>
+    <string name="login_invite_error_exhausted">사용 횟수 한도에 도달한 초대 코드입니다</string>
+    <string name="login_invite_error_already_redeemed">이미 초대 코드를 등록한 계정입니다</string>
+    <string name="login_invite_error_self">본인의 초대 코드는 사용할 수 없습니다</string>
+    <string name="login_invite_error_mutual">서로 초대할 수 없습니다</string>
+    <string name="login_invite_error_higher_tier">이미 상위 등급을 이용 중이며 기존 혜택이 유지됩니다</string>
+    <string name="login_invite_error_closed">현재 버전에서는 초대 코드를 지원하지 않습니다</string>
+    <string name="login_invite_error_rate_limited">요청이 너무 많습니다. 잠시 후 다시 시도해 주세요</string>
+    <string name="login_invite_error_auth">세션을 초기화하는 중입니다. 잠시 후 다시 시도해 주세요</string>
+    <string name="login_invite_error_network">네트워크 연결에 실패했습니다. 연결을 확인해 주세요</string>
+    <string name="login_invite_error_generic">초대 코드를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요</string>
+
+    <string name="my_invite_title">내 초대 코드</string>
+    <string name="my_invite_eyebrow">전용 초대 코드</string>
+    <string name="my_invite_rule">친구가 로그인 또는 가입 시 내 초대 코드를 입력하면 %2$s %1$d일이 지급됩니다. 여러 번 사용할 수 있으며 계정당 1회만 등록 가능하고 상호 초대는 불가합니다.</string>
+    <string name="my_invite_disabled_notice">현재 초대 코드가 비활성화되어 새로운 로그인/가입에 사용할 수 없습니다.</string>
+    <string name="my_invite_copy_code">코드 복사</string>
+    <string name="my_invite_copy_share">공유 문구 복사</string>
+    <string name="my_invite_copied_code">초대 코드 %1$s 복사됨</string>
+    <string name="my_invite_share_text">Pixiv-Shaft %2$s %1$d일 체험권을 선물해요! 앱 로그인 또는 가입 시 초대 코드 %3$s 를 입력해 보세요.</string>
+    <string name="my_invite_copied_share">공유 문구가 복사되었습니다</string>
+    <string name="my_invite_stat_total">누적 초대</string>
+    <string name="my_invite_stat_login">로그인</string>
+    <string name="my_invite_stat_signup">가입</string>
+    <string name="my_invite_bound_title">내 등록 기록</string>
+    <string name="my_invite_bound_desc">초대 코드 %1$s 로 %3$s %2$d일 지급됨</string>
+    <string name="my_invite_records_title">초대 기록</string>
+    <string name="my_invite_records_subtitle">내 초대 코드로 로그인하거나 가입한 친구</string>
+    <string name="my_invite_records_empty">아직 내 초대 코드로 로그인하거나 가입한 친구가 없습니다</string>
+    <string name="my_invite_entry_login">로그인</string>
+    <string name="my_invite_entry_signup">가입</string>
+    <string name="my_invite_reward_badge">+%1$d일 %2$s</string>
+    <string name="my_invite_load_more">더 보기</string>
+    <string name="my_invite_retry">다시 시도</string>
+    <string name="my_invite_login_required">전용 초대 코드를 보려면 먼저 로그인해 주세요</string>
+</resources>

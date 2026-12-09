@@ -67,6 +67,8 @@ class ViewRankIllustFeedFragment : IllustFeedFragment() {
 /** 浏览量榜的小说 feed 子页:复用 [NovelFeedFragment] 的小说卡,数据 type=novel。 */
 class ViewRankNovelFeedFragment : NovelFeedFragment() {
 
+    override val trustItemFollowState: Boolean get() = false
+
     override val feedViewModel by feedViewModels(autoLoad = false) {
         ViewRankFeedSource(type = RankType.NOVEL)
     }

@@ -9,7 +9,6 @@ object ObjectSpec {
     const val UNKNOWN = 0
     const val POST = 1
     const val ARTICLE = 3
-    const val GIF_INFO = 4
 
 
     const val Illust = 5

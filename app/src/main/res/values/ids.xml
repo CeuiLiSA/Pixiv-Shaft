@@ -13,6 +13,7 @@
     <item type="id" name="watch_later"/>
     <item type="id" name="nav_feature"/>
     <item type="id" name="nav_fans"/>
+    <item type="id" name="nav_community_follows"/>
     <item type="id" name="illust_star"/>
     <item type="id" name="novel_star"/>
     <item type="id" name="watchlist"/>
@@ -30,6 +31,7 @@
     <item type="id" name="nav_pinned_tags"/>
     <item type="id" name="nav_notifications"/>
     <item type="id" name="nav_ai_upscale"/>
+    <item type="id" name="nav_local_manga_translate"/>
     <item type="id" name="nav_local_novel"/>
     <item type="id" name="nav_network_test"/>
     <item type="id" name="nav_liquid_glass_debug"/>
@@ -82,6 +84,7 @@
     <!-- 评论 cell 内嵌译文块正在跑的展开/收起动画；重绑/回收时据此取消。 -->
     <item type="id" name="comment_translation_animator"/>
     <item name="nav_referral_plan" type="id"/>
+    <item name="nav_login_invite" type="id"/>
     <item name="referral_scroll" type="id"/>
     <!-- UserFeedFragment：用户卡关注胶囊当前画的是哪一态（只在翻转时换 drawable） -->
     <item type="id" name="user_card_follow_state"/>
@@ -90,5 +93,6 @@
     <item type="id" name="novel_header_cover_key"/>
     <item type="id" name="novel_header_avatar_key"/>
     <item type="id" name="tag_feed_thumbnail_load_failed"/>
+    <item type="id" name="tag_followed_border_drawable"/>
     <item type="id" name="tag_feed_thumbnail_visibility_observer"/>
 </resources>

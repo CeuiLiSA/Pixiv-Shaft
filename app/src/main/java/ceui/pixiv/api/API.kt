@@ -23,7 +23,6 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.api.model.ArticlesResponse
 import ceui.pixiv.api.model.CommentResponse
 import ceui.pixiv.api.model.HomeIllustResponse
-import ceui.pixiv.api.model.IdpUrlsResponse
 import ceui.pixiv.api.model.IllustReportTopicListResponse
 import ceui.pixiv.api.model.IllustResponse
 import ceui.pixiv.api.model.IllustSeriesResp
@@ -204,21 +203,11 @@ interface API {
         @Query("restrict") restrict: String,
     ): NovelResponse
 
-    @GET("/v1/{type}/recommended?include_ranking_illusts=false&include_privacy_policy=true&filter=for_ios")
-    suspend fun getHomeData(
-        @Path("type") type: String,
-    ): HomeIllustResponse
-
     // 首页推荐 tab（feeds 版）：首屏要 ranking_illusts 做横向排行榜预览头
     @GET("/v1/{type}/recommended?include_ranking_illusts=true&include_privacy_policy=true&filter=for_ios")
     suspend fun getRecommendedWorksWithRanking(
         @Path("type") type: String,
     ): HomeIllustResponse
-
-    @GET("/v1/novel/recommended")
-    suspend fun getRecmdNovels(
-        @Query("include_ranking_illusts") include_ranking_illusts: Boolean = false,
-    ): NovelResponse
 
     // 推荐小说（feeds 版，替代旧 RxJava getRecmdNovel）：首屏带 ranking_novels
     // 排行榜预览头（对齐 legacy include_ranking_novels=true）。
@@ -257,12 +246,6 @@ interface API {
     suspend fun getUserCreatedNovels(
         @Query("user_id") user_id: Long,
     ): NovelResponse
-
-    @GET("/v1/novel/follow")
-    suspend fun getFollowingCreatedNovels(
-        @Query("restrict") restrict: String,
-    ): NovelResponse
-
 
     @GET("/v2/user/detail?filter=for_ios")
     suspend fun getUserProfile(
@@ -310,12 +293,6 @@ interface API {
         @Query("user_id") user_id: Long,
     ): UserPreviewResponse
 
-    @GET("/v2/{type}/follow")
-    suspend fun followUserPosts(
-        @Path("type") type: String,
-        @Query("restrict") restrict: String,
-    ): IllustResponse
-
     @GET("/v1/user/recommended?filter=for_ios")
     suspend fun recommendedUsers(): UserPreviewResponse
 
@@ -354,59 +331,6 @@ interface API {
     @GET("/v1/novel/new")
     suspend fun getNewNovels(): NovelResponse
 
-    // 对齐 pixiv iOS app 8.6.5 实际调用——
-    //   - 不再带 ?filter=for_ios（app-os: ios header 已经表态；image_urls 实测一致）
-    //   - 不传 include_potential_violation_works（iOS 默认 false 会让 pixiv 隐藏被自动标记为
-    //     「疑似违规」的作品，部分关键字会因此搜不到任何结果——#906；不传 = 服务端默认包含）
-    @GET("/v1/search/popular-preview/illust")
-    suspend fun popularPreview(
-        @Query("word") word: String,
-        @Query("sort") sort: String,
-        // null = 不传——见 [ceui.pixiv.ui.search.v3.SearchTarget.toQueryValue]（#906）
-        @Query("search_target") search_target: String?,
-        @Query("merge_plain_keyword_results") merge_plain_keyword_results: Boolean,
-        @Query("include_translated_tag_results") include_translated_tag_results: Boolean,
-        @Query("search_ai_type") search_ai_type: Int = 0,
-        @Query("bookmark_num_min") bookmark_num_min: Int? = null,
-        @Query("bookmark_num_max") bookmark_num_max: Int? = null,
-        @Query("tool") tool: String? = null,
-        @Query("lang") lang: String? = null,
-        @Query("start_date") start_date: String? = null,
-        @Query("end_date") end_date: String? = null,
-        @Query("ratio_pattern") ratio_pattern: String? = null,
-        @Query("content_type") content_type: String? = null,
-        @Query("width_min") width_min: Int? = null,
-        @Query("width_max") width_max: Int? = null,
-        @Query("height_min") height_min: Int? = null,
-        @Query("height_max") height_max: Int? = null,
-    ): IllustResponse
-
-    @GET("/v1/search/popular-preview/novel")
-    suspend fun popularPreviewNovel(
-        @Query("word") word: String,
-        @Query("sort") sort: String,
-        // null = 不传——见 [ceui.pixiv.ui.search.v3.SearchTarget.toQueryValue]（#906）
-        @Query("search_target") search_target: String?,
-        @Query("merge_plain_keyword_results") merge_plain_keyword_results: Boolean,
-        @Query("include_translated_tag_results") include_translated_tag_results: Boolean,
-        @Query("search_ai_type") search_ai_type: Int = 0,
-        @Query("bookmark_num_min") bookmark_num_min: Int? = null,
-        @Query("bookmark_num_max") bookmark_num_max: Int? = null,
-        @Query("genre") genre: Int? = null,
-        @Query("lang") lang: String? = null,
-        @Query("start_date") start_date: String? = null,
-        @Query("end_date") end_date: String? = null,
-        @Query("is_original_only") is_original_only: Boolean? = null,
-        @Query("is_replaceable_only") is_replaceable_only: Boolean? = null,
-        // 正文长度 3 单位（iOS pixiv 8.6.6 抓包确认）
-        @Query("text_length_min") text_length_min: Int? = null,
-        @Query("text_length_max") text_length_max: Int? = null,
-        @Query("word_count_min") word_count_min: Int? = null,
-        @Query("word_count_max") word_count_max: Int? = null,
-        @Query("reading_time_min") reading_time_min: Int? = null,
-        @Query("reading_time_max") reading_time_max: Int? = null,
-    ): NovelResponse
-
     @GET("/v1/spotlight/articles?filter=for_ios")
     suspend fun pixivsionArticles(
         @Query("category") category: String,
@@ -434,32 +358,6 @@ interface API {
         @Query("height_min") height_min: Int? = null,
         @Query("height_max") height_max: Int? = null,
     ): IllustResponse
-
-    @GET("/v1/search/novel")
-    suspend fun searchNovel(
-        @Query("word") word: String,
-        @Query("sort") sort: String,
-        // null = 不传——见 [ceui.pixiv.ui.search.v3.SearchTarget.toQueryValue]（#906）
-        @Query("search_target") search_target: String?,
-        @Query("merge_plain_keyword_results") merge_plain_keyword_results: Boolean,
-        @Query("include_translated_tag_results") include_translated_tag_results: Boolean,
-        @Query("search_ai_type") search_ai_type: Int = 0,
-        @Query("bookmark_num_min") bookmark_num_min: Int? = null,
-        @Query("bookmark_num_max") bookmark_num_max: Int? = null,
-        @Query("genre") genre: Int? = null,
-        @Query("lang") lang: String? = null,
-        @Query("start_date") start_date: String? = null,
-        @Query("end_date") end_date: String? = null,
-        @Query("is_original_only") is_original_only: Boolean? = null,
-        @Query("is_replaceable_only") is_replaceable_only: Boolean? = null,
-        // 正文长度 3 单位（iOS pixiv 8.6.6 抓包确认）
-        @Query("text_length_min") text_length_min: Int? = null,
-        @Query("text_length_max") text_length_max: Int? = null,
-        @Query("word_count_min") word_count_min: Int? = null,
-        @Query("word_count_max") word_count_max: Int? = null,
-        @Query("reading_time_min") reading_time_min: Int? = null,
-        @Query("reading_time_max") reading_time_max: Int? = null,
-    ): NovelResponse
 
     @GET("/v1/search/options")
     suspend fun searchOptions(
@@ -535,9 +433,6 @@ interface API {
 
     @GET("/v2/search/autocomplete?merge_plain_keyword_results=true")
     suspend fun searchAutocomplete(@Query("word") word: String): ListTrendingtag
-
-    @GET("/idp-urls")
-    suspend fun getIdpUrls(): IdpUrlsResponse
 
     @GET("/v1/notification/list")
     suspend fun getNotificationList(): NotificationListResponse

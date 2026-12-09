@@ -1,8 +1,6 @@
 package ceui.pixiv.ui.novel.reader
 
-import android.app.Application
 import android.os.Looper
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.MutableLiveData
 import androidx.room.Room
 import ceui.lisa.R
@@ -13,6 +11,8 @@ import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.WebNovel
 import ceui.pixiv.db.discovery.DiscoveryPool
 import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.novel.reader.model.Page
 import ceui.pixiv.ui.novel.reader.model.PageGeometry
 import ceui.pixiv.ui.novel.reader.model.ReadingDirection
@@ -20,7 +20,6 @@ import ceui.pixiv.ui.novel.reader.paginate.TypeStyle
 import ceui.pixiv.ui.novel.reader.render.NovelReaderView
 import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.MemoryMMKV
 import ceui.pixiv.ui.novel.reader.settings.ReaderSettings
-import com.blankj.utilcode.util.Utils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -37,18 +36,21 @@ import org.robolectric.util.ReflectionHelpers
 
 /** Real reader callbacks with controlled text/pagination arrival and in-memory storage. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = Application::class,
-    shadows = [MemoryMMKV::class], instrumentedPackages = ["com.tencent.mmkv"])
+@Config(
+    sdk = [28, 35],
+    application = HiltRobolectricTestApplication::class,
+    shadows = [MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"],
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReaderSearchRestoreTest {
     private lateinit var db: AppDatabase
-    private lateinit var host: ActivityController<FragmentActivity>
+    private lateinit var host: ActivityController<HiltTestHostActivity>
     private lateinit var model: NovelReaderV3ViewModel
     private lateinit var binding: FragmentNovelReaderV3Binding
 
     @Before fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
@@ -58,7 +60,7 @@ class ReaderSearchRestoreTest {
         model = NovelReaderV3ViewModel(1137L, DiscoveryPool(app, ProfileManager(app)))
         // Hold loading so the Fragment never starts a network request.
         loadState().value = NovelReaderV3ViewModel.LoadState.Loading
-        host = Robolectric.buildActivity(FragmentActivity::class.java)
+        host = Robolectric.buildActivity(HiltTestHostActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
         host.setup()
     }

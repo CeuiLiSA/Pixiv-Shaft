@@ -18,20 +18,25 @@ import android.widget.TextView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import ceui.lisa.R
 import ceui.lisa.activities.ImageDetailActivity
 import ceui.lisa.activities.Shaft
+import ceui.lisa.download.IllustDownload
 import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUtil
-import ceui.pixiv.api.model.Illust
-import ceui.pixiv.ui.upscale.IllustAiStore
 import ceui.lisa.view.SeamlessCircularProgressIndicator
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.DownloadedPageIndex
+import ceui.pixiv.imageloader.ImageLoaderV3
 import ceui.pixiv.ui.common.resolveIllustThumbnailUrl
+import ceui.pixiv.ui.upscale.IllustAiStore
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -43,9 +48,15 @@ import ceui.pixiv.witstudio.theme.setTextWithIcon
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.load.model.GlideUrl
+import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.CustomViewTarget
+import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -337,6 +348,21 @@ internal class ArtworkTabletStage(
         pager.setCurrentItem(position, false)
     }
 
+    fun snapshotImageWeight(): Float {
+        val list = pager.getChildAt(0) as? RecyclerView ?: return 0f
+        if (pager.adapter == null || list.isEmpty()) return 0f
+        return list.visiblePageWeight(emptyWeight = 0f) { child ->
+            val holder = list.getChildViewHolder(child) as? PageAdapter.Holder ?: return@visiblePageWeight null
+            if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return@visiblePageWeight null
+            val weight = when {
+                !holder.hasPageImage || holder.image.drawable == null -> 0f
+                holder.waitingForManualOriginal -> 0.5f
+                else -> 1f
+            }
+            holder.image to weight
+        }
+    }
+
     fun refreshAiState(pageIndex: Int) {
         val rv = pager.getChildAt(0) as? RecyclerView ?: return
         val vh = rv.findViewHolderForAdapterPosition(pageIndex) as? PageAdapter.Holder
@@ -417,6 +443,7 @@ internal class ArtworkTabletStage(
         fragment.startActivity(Intent(ctx, ImageDetailActivity::class.java).apply {
             putExtra("illust", illust)
             putExtra("dataType", "二级详情")
+            fragment.attachSnapshotViewerVisit(this)
             putExtra("index", index)
             putExtra(
                 ImageDetailActivity.EXTRA_ENTER_BOUNDS,
@@ -466,9 +493,27 @@ internal class ArtworkTabletStage(
         private val count: Int,
     ) : RecyclerView.Adapter<PageAdapter.Holder>() {
 
-        inner class Holder(val frame: RatioFitFrame, val image: ImageView, val layers: FrameLayout) : RecyclerView.ViewHolder(frame)
+        private val requests = lazy(LazyThreadSafetyMode.NONE) { Glide.with(fragment) }
+
+        inner class Holder(val frame: RatioFitFrame, val image: ImageView, val layers: FrameLayout) : RecyclerView.ViewHolder(frame) {
+            var localLookup: Job? = null
+            var boundPage = RecyclerView.NO_POSITION
+            var bindingGeneration = 0
+            var hasPageImage = false
+            var waitingForManualOriginal = false
+        }
 
         override fun getItemCount(): Int = count
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.localLookup?.cancel()
+            holder.localLookup = null
+            holder.boundPage = RecyclerView.NO_POSITION
+            holder.bindingGeneration++
+            holder.hasPageImage = false
+            if (requests.isInitialized()) requests.value.clear(holder.image)
+            super.onViewRecycled(holder)
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val image = ImageView(ctx).apply {
@@ -506,15 +551,56 @@ internal class ArtworkTabletStage(
             }
             // 大图可能要好几秒：先用列表卡片那张已在缓存里的缩略图垫底，点进来立刻有画面
             val pageIndex = position
+            val generation = ++holder.bindingGeneration
+            if (holder.boundPage != pageIndex) holder.hasPageImage = false
+            holder.boundPage = pageIndex
+            holder.waitingForManualOriginal = forceOriginal() && !Shaft.sSettings.isShowOriginalPreviewImage
             val thumbnail = if (pageIndex == 0) {
                 resolveIllustThumbnailUrl(illust)
             } else {
                 illust.meta_pages?.getOrNull(pageIndex)?.image_urls?.medium?.let(GlideUtil::getUrl)
             }
-            Glide.with(fragment)
-                .load(pageUrl(illust, pageIndex))
-                .thumbnail(Glide.with(fragment).load(thumbnail))
-                .into(object : CustomViewTarget<ImageView, Drawable>(holder.image) {
+            holder.localLookup?.cancel()
+            holder.localLookup = fragment.viewLifecycleOwner.lifecycleScope.launch {
+                val downloaded = DownloadedPageIndex.pageForDisplay(ctx, illust, pageIndex)
+                val cached = IllustDownload.getUrl(illust, pageIndex)?.let {
+                    ImageLoaderV3.peekFile(it, isOriginal = true)
+                }
+                val requestManager = requests.value
+                val networkModel = pageUrl(illust, pageIndex)
+                val finalImage = object : RequestListener<Drawable> {
+                    override fun onResourceReady(
+                        resource: Drawable, model: Any, target: Target<Drawable>?,
+                        dataSource: DataSource, isFirstResource: Boolean,
+                    ): Boolean {
+                        if (holder.bindingGeneration == generation) holder.waitingForManualOriginal = false
+                        return false
+                    }
+
+                    override fun onLoadFailed(
+                        e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean,
+                    ): Boolean {
+                        // 本地读取失败有后续回退，只有最终网络请求失败才结束等待。
+                        if (holder.bindingGeneration == generation && model == networkModel &&
+                            holder.waitingForManualOriginal
+                        ) {
+                            holder.waitingForManualOriginal = false
+                            // 已显示缩略图时 Glide 可以保留原画面，仍需要重新采样计时权重。
+                            holder.image.invalidate()
+                        }
+                        return false
+                    }
+                }
+                val fallback = requestManager.load(networkModel)
+                    .thumbnail(requestManager.load(thumbnail))
+                    .listener(finalImage)
+                val cachedOrFallback = cached?.let {
+                    requestManager.load(it).listener(finalImage).error(fallback)
+                } ?: fallback
+                val request = downloaded?.let {
+                    requestManager.load(it).listener(finalImage).error(cachedOrFallback)
+                } ?: cachedOrFallback
+                request.into(object : CustomViewTarget<ImageView, Drawable>(holder.image) {
                     override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
                         // 首页的宽高 bean 里就有，别让（可能是方形的）缩略图改比例；其余页按图到手的真实比例
                         val w = resource.intrinsicWidth
@@ -522,6 +608,7 @@ internal class ArtworkTabletStage(
                         if (w > 0 && h > 0 && (pageIndex > 0 || illust.width <= 0 || illust.height <= 0)) {
                             holder.frame.ratio = h.toFloat() / w
                         }
+                        if (holder.bindingGeneration == generation) holder.hasPageImage = true
                         holder.image.setImageDrawable(resource)
                     }
 
@@ -534,6 +621,7 @@ internal class ArtworkTabletStage(
                         holder.image.setImageDrawable(placeholder)
                     }
                 })
+            }
             bindAiOverlayAndPills(holder, position)
         }
 

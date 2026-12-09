@@ -13,7 +13,6 @@
     <string name="referral_hero_note">初めての招待が条件を満たすと\n双方に 7 日間の PRO</string>
     <string name="referral_tasks">紹介タスク</string>
     <string name="referral_tasks_subtitle">タスクの条件と進捗を確認できます。</string>
-    <string name="referral_once">各報酬は 1 回限り</string>
     <string name="referral_all">すべてのタスク</string>
     <string name="referral_progress">進行中</string>
     <string name="referral_ready">受け取り可能</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%2$s %1$d 日分</string>
     <string name="referral_submit">コンテンツのリンクを送信</string>
     <string name="referral_submit_review">審査に提出</string>
-    <string name="referral_resubmit">補足して再提出</string>
     <string name="referral_received">提出済み</string>
     <string name="referral_submitted_note">審査通過後に報酬を受け取れます。通常 2 営業日以内に結果をお知らせします。\nこれはデモ提出です。デモコンソールで結果をシミュレーションできます。</string>
     <string name="referral_status_pending">提出済み、審査待ち</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">%1$s までに有効化</string>
     <string name="referral_card_active">%1$s に有効化済み · 特典期間を延長済み（デモ）</string>
     <string name="referral_card_expired">有効化期限切れ</string>
-    <string name="referral_card_active_badge">有効化済み</string>
     <string name="referral_activate">%2$s %1$d 日分を有効化</string>
     <string name="referral_activate_title">%2$s %1$d 日分を有効化</string>
     <string name="referral_activate_desc">確認するとすぐに計測が始まります。同じ階級の既存特典は自動で延長されます。\n有効期限の見込み：%1$s。</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">Pixiv-Shaft の使用感\n機能：[実際に使った機能]\n感想：[良い点・不満点・向いている人]\nスクリーンショット：[アプリの画面を添付]\nダウンロード：[公式ダウンロードまたは自分の招待リンク]\n企画について：App 紹介プログラムで審査を通過するとメンバーシップ体験パスがもらえます。</string>
     <string name="referral_week_caption">7 日間利用可能</string>
     <string name="referral_day_unit">日</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">体験</string>
     <string name="referral_invite_category">友達の招待</string>
     <string name="referral_invite_description">友達がアプリをインストールして利用条件を満たすと、双方に 7 日間の PRO が付与されます。</string>
     <string name="referral_invite_caption">利用条件を満たした友達</string>
@@ -157,9 +152,7 @@
     <string name="referral_rules_title">プログラム規約</string>
     <string name="referral_rules_body">体験期間\nすべてのタスクで、7 × 24 時間有効な PRO または MAX の体験パスを獲得できます。受け取り後 %6$d 日以内に有効化してください。期限切れ後の自動有効化や自動更新はありません。\n\n受け取り回数\n最初の有効な招待とアプリ紹介記事はそれぞれ PRO 7 日間、継続利用する友達 3 人と入門ガイドはそれぞれ MAX 7 日間が報酬です。本期間中は最大 28 日間、招待された新規ユーザーは別途 1 回、PRO 7 日間を獲得できます。\n\n有効な招待の条件\n新規ユーザーがインストール、ログインし、自分で 1 人の招待者に紐付けます。%1$d 日以内の異なる %2$d 暦日に利用し、少なくとも 1 回ブックマークします。継続利用には最初の %3$d 日以内に %4$d 日間、そのうち 1 日は %5$d～%3$d 日目の利用も必要です。\n\n受け取りと有効化\n受け取り可能になったパスをマイパスに保存し、自分で有効化します。有効化時には同じプランの既存特典が延長され、有料日数を上書きしません。Max の有効期間中は PRO パスを有効化できません。有効化期限は Max の終了後まで延長されます。\n\n審査と補足\n通常 2 営業日以内に結果をお知らせします。補足が必要な理由を具体的に表示し、再提出に対応します。フォロワー数やいいね数で判断せず、好意的な評価も求めません。\n\n公平な参加\n自己招待、大量アカウント、重複コンテンツ、迷惑投稿は禁止です。不審な場合は人が確認し、ネットワークの共有だけを理由に拒否しません。\n\n達成状況はサーバーの記録に基づきます。プログラムは変更・終了する場合がありますが、獲得済みの報酬には影響しません。</string>
     <string name="referral_invite_condition">新規ユーザーが %1$d 日以内に %2$d 日利用し、1 回ブックマークする</string>
-    <string name="referral_cancel">キャンセル</string>
     <string name="referral_bind_confirm">招待者を登録</string>
-    <string name="referral_bind_detected">招待コード %1$s を検出しました</string>
     <string name="referral_bind_entry">招待されました</string>
     <string name="referral_bind_field">招待コード</string>
     <string name="referral_bind_hint">例：K7M2QX4P</string>

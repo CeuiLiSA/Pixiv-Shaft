@@ -8,7 +8,6 @@ import ceui.lisa.database.UserEntity
 import ceui.lisa.utils.BackupUtils
 import ceui.lisa.utils.Local
 import ceui.lisa.utils.Settings
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.After
@@ -37,7 +36,6 @@ class WebDavRestoreTest {
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
             .allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)

@@ -25,10 +25,10 @@ public class NavigationLocationHelper {
 
     public static final Map<String, NavigationItem> NAVIGATION_MAP = new LinkedHashMap<String, NavigationItem>() {
         {
-            put(TUIJIAN, new NavigationItem(R.string.recommend, R.drawable.ic_tuijian, FragmentLeft.class));
-            put(FAXIAN, new NavigationItem(R.string.discover, R.drawable.ic_discover, FragmentCenter.class));
-            put(DONGTAI, new NavigationItem(R.string.whats_new, R.drawable.ic_dongtai, FragmentRight.class));
-            put(R18, new NavigationItem(R.string.string_r, R.drawable.ic_xiongbu, FragmentViewPager.class));
+            put(TUIJIAN, new NavigationItem(FragmentLeft.class));
+            put(FAXIAN, new NavigationItem(FragmentCenter.class));
+            put(DONGTAI, new NavigationItem(FragmentRight.class));
+            put(R18, new NavigationItem(FragmentViewPager.class));
         }
     };
 
@@ -43,22 +43,10 @@ public class NavigationLocationHelper {
     };
 
     public static class NavigationItem {
-        private final int titleResId;
-        private final int iconResId;
         private final Class instanceClass;
 
-        public NavigationItem(int titleResId, int iconResId, Class instanceClass) {
-            this.titleResId = titleResId;
-            this.iconResId = iconResId;
+        public NavigationItem(Class instanceClass) {
             this.instanceClass = instanceClass;
-        }
-
-        public int getTitleResId() {
-            return titleResId;
-        }
-
-        public int getIconResId() {
-            return iconResId;
         }
 
         public Class getInstanceClass() {

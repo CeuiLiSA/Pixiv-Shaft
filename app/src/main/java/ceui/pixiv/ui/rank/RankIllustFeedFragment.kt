@@ -2,8 +2,8 @@ package ceui.pixiv.ui.rank
 
 import android.os.Bundle
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
-import ceui.pixiv.api.Client
 import ceui.pixiv.db.discovery.DiscoveryPool
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedLoadPhase
@@ -12,7 +12,9 @@ import ceui.pixiv.feeds.pixiv.cachedPixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
-import ceui.pixiv.services.appServices
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * 插画 / 漫画排行榜列表页（feeds 框架版，替代 legacy FragmentRankIllust + IAdapter）。
@@ -30,7 +32,12 @@ import ceui.pixiv.services.appServices
  * 是一次性动作，不是每次冷启都会走的热路径，不缓存——省下的槽位留给更常访问的当前榜单
  * （[ceui.pixiv.feeds.cache.FeedFirstPageCache] 的 LRU 槽位有限，见 MAX_CACHED_SLOTS）。
  */
+@AndroidEntryPoint
 class RankIllustFeedFragment : IllustFeedFragment() {
+
+    @Inject lateinit var discoveryPool: DiscoveryPool
+
+    @Inject lateinit var apiProvider: Provider<API>
 
     /**
      * 铺到屏幕底,底部安全区靠 inset 补:无底栏的宿主是手势条/导航栏,首页那份是浮在内容之上的
@@ -54,18 +61,19 @@ class RankIllustFeedFragment : IllustFeedFragment() {
         val queryDate = queryDate
         val skipR18Filter = skipR18Filter
         // 应用级对象，捕获它不会把 Fragment 钉进 VM
-        val pool = requireContext().appServices().discoveryPool
+        val pool = discoveryPool
+        val api = apiProvider
         if (queryDate == null) {
             // 19 种 mode（14 插画 + 5 漫画，见 ILLUST_MODES/MANGA_MODES）互不重名，
             // 直接当 slot 用；框架自动拼账号命名空间，切号不串味。
             cachedPixivFeedSource(
                 slot = "rank-$mode",
-                initialFetch = { Client.appApi.getRankingIllusts(mode, queryDate) },
+                initialFetch = { api.get().getRankingIllusts(mode, queryDate) },
             ) { resp, phase ->
                 mapRankPage(pool, resp.displayList, phase, mode, skipR18Filter)
             }
         } else {
-            pixivFeedSource({ Client.appApi.getRankingIllusts(mode, queryDate) }) { resp, phase ->
+            pixivFeedSource({ api.get().getRankingIllusts(mode, queryDate) }) { resp, phase ->
                 mapRankPage(pool, resp.displayList, phase, mode, skipR18Filter)
             }
         }

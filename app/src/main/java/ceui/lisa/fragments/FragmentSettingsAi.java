@@ -12,10 +12,16 @@ import ceui.lisa.activities.Shaft;
 import ceui.lisa.databinding.FragmentSettingsAiBinding;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Local;
+import ceui.pixiv.config.RemoteAppConfig;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · AI 功能（超分/抠图/漫画翻译模型） */
+@AndroidEntryPoint
 public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiBinding> {
+
+    @Inject RemoteAppConfig remoteAppConfig;
 
     @Override
     public void initLayout() {
@@ -103,6 +109,22 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
                     ceui.pixiv.ui.translate.MangaOcrModel.MANGA_OCR_BASE);
         }
 
+        // 翻译目标语言（#1401）— 默认跟随应用语言；显式指定后全应用翻译入口（谷歌/云翻译/AI）共用
+        baseBind.translateTargetLanguageRela.setOnClickListener(v -> {
+            androidx.fragment.app.FragmentActivity activity = getActivity();
+            if (activity == null) return;
+            ceui.pixiv.ui.translate.TranslateTargetLangKt.showTranslateTargetLanguagePicker(
+                    activity,
+                    picked -> {
+                        if (isAdded() && baseBind != null && mContext != null) {
+                            baseBind.translateTargetLanguage.setText(
+                                    ceui.pixiv.ui.translate.TranslateTargetLangKt
+                                            .translateTargetLanguageDisplayName(mContext, picked));
+                        }
+                        return kotlin.Unit.INSTANCE;
+                    });
+        });
+
         // PixShaft 云翻译 — 服务端代理的 AI 翻译，按字符计额度；默认开，关掉退回内置 Google 翻译
         {
             baseBind.cloudTranslateSwitch.setChecked(Shaft.sSettings.isCloudTranslateEnabled());
@@ -113,7 +135,7 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
             baseBind.cloudTranslateRela.setOnClickListener(v -> baseBind.cloudTranslateSwitch.toggle());
             // 描述末尾带上当前引擎（「当前引擎：OpenAI · gpt-5.4-mini」），没拉到过就只显示基础描述
             ceui.pixiv.shaftapi.CloudTranslateEngine engine =
-                    ceui.pixiv.services.ServiceProviderKt.appServices(mContext).getRemoteAppConfig().getCloudTranslateEngineInfo();
+                    remoteAppConfig.getCloudTranslateEngineInfo();
             String engineText = engine != null ? engine.getDisplay() : null;
             if (engineText != null) {
                 baseBind.cloudTranslateDesc.setText(getString(R.string.cloud_translate_desc) + "\n"
@@ -149,6 +171,9 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
         baseBind.ocrModelStatus.setText(ocrReady
                 ? ocr.getDisplayName()
                 : getString(R.string.string_model_not_ready, ocr.getSizeLabel()));
+
+        baseBind.translateTargetLanguage.setText(
+                ceui.pixiv.ui.translate.TranslateTargetLangKt.translateTargetLanguageDisplayName(mContext));
 
         // 已配置并启用 → 显示模型名；否则显示「未设置」
         baseBind.aiTranslateStatus.setText(ceui.pixiv.ui.translate.AiTranslator.INSTANCE.isActive()

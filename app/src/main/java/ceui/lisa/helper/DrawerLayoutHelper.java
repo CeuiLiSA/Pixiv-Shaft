@@ -1,7 +1,5 @@
 package ceui.lisa.helper;
 
-import com.blankj.utilcode.util.ScreenUtils;
-
 import java.lang.reflect.Field;
 
 import androidx.annotation.NonNull;
@@ -18,12 +16,15 @@ public class DrawerLayoutHelper {
             }
             leftDraggerField.setAccessible(true);
             ViewDragHelper leftDragger = (ViewDragHelper) leftDraggerField.get(drawerLayout);
+            if (leftDragger == null) {
+                return;
+            }
             // find edgesize and set is accessible
             Field edgeSizeField = leftDragger.getClass().getDeclaredField("mEdgeSize");
             edgeSizeField.setAccessible(true);
             int edgeSize = edgeSizeField.getInt(leftDragger);
             // set new edgesize
-            int widthPixels = ScreenUtils.getScreenWidth();
+            int widthPixels = drawerLayout.getResources().getDisplayMetrics().widthPixels;
             edgeSizeField.setInt(leftDragger, Math.max(edgeSize, (int) (widthPixels * displayWidthPercentage)));
 
             //获取 Layout 的 ViewDragCallBack 实例mLeftCallback

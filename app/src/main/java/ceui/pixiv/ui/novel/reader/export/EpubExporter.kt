@@ -92,8 +92,8 @@ class EpubExporter : NovelExporter {
                                 }
                                 break
                             }
-                            val act = retryPolicy.activity ?: com.blankj.utilcode.util.ActivityUtils.getTopActivity()
-                            if (act == null || act.isFinishing || act.isDestroyed || !com.blankj.utilcode.util.AppUtils.isAppForeground()) {
+                            val act = retryPolicy.activity ?: ceui.pixiv.utils.AppProcessUtils.topActivity()
+                            if (act == null || act.isFinishing || act.isDestroyed || !ceui.pixiv.utils.AppProcessUtils.isAppForeground()) {
                                 RecentNovelExportTracker.markFailed()
                                 break
                             }
@@ -154,8 +154,8 @@ class EpubExporter : NovelExporter {
                     }
                 }
                 if (failedImages.isNotEmpty()) {
-                    val act = retryPolicy.activity ?: com.blankj.utilcode.util.ActivityUtils.getTopActivity()
-                    if (act == null || act.isFinishing || act.isDestroyed || !com.blankj.utilcode.util.AppUtils.isAppForeground()) {
+                    val act = retryPolicy.activity ?: ceui.pixiv.utils.AppProcessUtils.topActivity()
+                    if (act == null || act.isFinishing || act.isDestroyed || !ceui.pixiv.utils.AppProcessUtils.isAppForeground()) {
                         RecentNovelExportTracker.markFailed()
                     } else {
                         var attempt = 1

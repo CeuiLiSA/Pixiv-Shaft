@@ -45,6 +45,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     protected String className = this.getClass().getSimpleName() + " ";
 
     public static final int ASK_URI = 42;
+    private static final int ASK_PDF_URI = 43;
     private FeedBack mFeedBack;
     @Nullable
     private SafGrantInterceptor mSafGrantInterceptor;
@@ -85,16 +86,19 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             // 不再调 setDecorFitsSystemWindows(true) —— 它和 EdgeToEdge 互斥，
             // 在部分 OEM (HarmonyOS / EMUI) 上会让状态栏退回主题透明色而下方填 windowBackground (issue #853)。
             //
-            // 状态栏图标固定走 dark()（= 浅色/白色图标）：状态栏区始终压在 colorPrimary
-            // 这条深色头栏上，跟系统的日夜没关系。用 auto() 会在系统浅色模式下把图标转成
-            // 黑色，黑图标叠蓝头栏看不清（issue #926，迁 EdgeToEdge 前是 setStatusBarColor
-            // 直接配白图标）。导航栏仍走 auto()——它的背景跟随日夜内容色，图标该自适应。
+            // 状态栏图标按顶栏背景亮度自适应：深/彩色头栏走 dark()（白色图标，issue #926），
+            // 浅色/白色头栏（如初雪白日间 #FFFFFF、盛夏黄、白色自定义色，issue #1413）走 light()（深色图标）。
+            // 导航栏仍走 auto()——它的背景跟随日夜内容色，图标该自适应。
             if (hideStatusBar()) {
                 EdgeToEdge.enable(this);
             } else {
-                int primaryColor = Common.resolveThemeAttribute(mContext, androidx.appcompat.R.attr.colorPrimary);
+                int barColor = ceui.pixiv.ui.common.ToolbarThemeColors.background(mContext);
+                SystemBarStyle statusBarStyle =
+                        ceui.pixiv.ui.common.ToolbarThemeColors.isLightBackground(barColor)
+                                ? SystemBarStyle.light(barColor, barColor)
+                                : SystemBarStyle.dark(barColor);
                 EdgeToEdge.enable(this,
-                        SystemBarStyle.dark(primaryColor),
+                        statusBarStyle,
                         SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT));
             }
             try {
@@ -173,7 +177,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == ASK_URI) {
+        if (requestCode == ASK_URI || requestCode == ASK_PDF_URI) {
             if (resultCode != RESULT_OK || data == null) {
                 return;
             }
@@ -182,6 +186,10 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
                 return;
             }
             Common.showLog(className + "onActivityResult " + treeUri.toString());
+            if (requestCode == ASK_PDF_URI) {
+                savePdfFolder(treeUri, data.getFlags());
+                return;
+            }
             Shaft.sSettings.setRootPathUri(treeUri.toString());
             Local.setSettings(Shaft.sSettings);
             try {
@@ -212,6 +220,28 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             Common.showToast(getString(R.string.saf_grant_success));
             doAfterGranted();
         }
+    }
+
+    private void savePdfFolder(Uri treeUri, int flags) {
+        final int access = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if ((flags & access) != access) {
+            showPdfFolderGrantFailure();
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(treeUri, access);
+        } catch (SecurityException e) {
+            showPdfFolderGrantFailure();
+            return;
+        }
+        Shaft.sSettings.setPdfExportUri(treeUri.toString());
+        Local.setSettings(Shaft.sSettings);
+        Common.showToast(getString(R.string.saf_grant_success));
+    }
+
+    private void showPdfFolderGrantFailure() {
+        Common.showToast(getString(R.string.download_settings_save_failed,
+                getString(R.string.setting_pdf_export_folder)));
     }
 
     /** 未被页面级拦截器接管时的默认 SAF 落库策略；拆成独立方法便于子类/单测观察。 */
@@ -266,18 +296,30 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
      * ComponentName,再 setComponent 把 intent 改成 explicit,vivo 才不会动它。
      */
     public static void launchSafTreePicker(Activity activity) {
+        launchSafTreePicker(activity, ASK_URI,
+                Shaft.sSettings != null ? Shaft.sSettings.getRootPathUri() : null);
+    }
+
+    /**
+     * 「设置 · 下载 → PDF 导出目录」专用：选中的目录写入 PDF 设置，
+     * 不碰下载根目录，也不触发下载存储重绑。
+     */
+    public void launchPdfFolderPicker() {
+        launchSafTreePicker(this, ASK_PDF_URI,
+                Shaft.sSettings != null ? Shaft.sSettings.getPdfExportUri() : null);
+    }
+
+    private static void launchSafTreePicker(Activity activity, int requestCode, String initialUri) {
         if (activity == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            activity.runOnUiThread(() -> launchSafTreePicker(activity));
+            activity.runOnUiThread(() -> launchSafTreePicker(activity, requestCode, initialUri));
             return;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && Shaft.sSettings != null
-                && !TextUtils.isEmpty(Shaft.sSettings.getRootPathUri())) {
+                && !TextUtils.isEmpty(initialUri)) {
             try {
-                intent.putExtra(EXTRA_INITIAL_URI,
-                        Uri.parse(Shaft.sSettings.getRootPathUri()));
+                intent.putExtra(EXTRA_INITIAL_URI, Uri.parse(initialUri));
             } catch (Exception ignored) {
             }
         }
@@ -288,7 +330,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
         }
         intent.setComponent(component);
         try {
-            activity.startActivityForResult(intent, ASK_URI);
+            activity.startActivityForResult(intent, requestCode);
         } catch (Exception e) {
             Common.showToast(activity.getString(R.string.saf_no_file_picker), true);
         }

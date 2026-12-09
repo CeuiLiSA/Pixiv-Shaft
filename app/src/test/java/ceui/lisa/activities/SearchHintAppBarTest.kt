@@ -9,7 +9,6 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.ViewCompat
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentNewSearchBinding
-import com.blankj.utilcode.util.Utils
 import com.google.android.material.appbar.AppBarLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,7 +17,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
@@ -40,7 +38,6 @@ class SearchHintAppBarTest {
         // Keep animations between frames instead of Robolectric auto-draining them on idle.
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        Utils.init(RuntimeEnvironment.getApplication())
         val host = Robolectric.buildActivity(Activity::class.java).setup().get()
         val context = ContextThemeWrapper(host, R.style.AppTheme)
         binding = FragmentNewSearchBinding.inflate(LayoutInflater.from(context))

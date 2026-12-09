@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">収録アートリスト</string>
+    <string name="artwork_community_artlists_count">%1$d件</string>
+    <string name="artwork_community_artlists_add">リストに追加</string>
+    <string name="artwork_community_plaza_title">広場の話題</string>
+    <string name="artwork_community_plaza_discuss">投稿する</string>
+    <string name="artwork_community_plaza_more">すべて見る</string>
+    <string name="artwork_community_plaza_empty_cta">まだ投稿がありません · 広場で語ってみる</string>
+
+    <string name="artlist_recommended">おすすめ</string>
+    <string name="artlist_related_title">似た好みのアートリスト</string>
+    <string name="artlist_overlap_badge">%1$d作品が共通</string>
+
+    <string name="plaza_topic_all">すべて</string>
+    <string name="plaza_topic_art_share">推しイラスト</string>
+    <string name="plaza_topic_acgn">アニメ・ゲーム</string>
+    <string name="plaza_topic_creation">創作・お絵描き</string>
+    <string name="plaza_topic_novel_chat">小説・読み物</string>
+    <string name="plaza_topic_shaft_tips">使い方・雑談</string>
+    <string name="plaza_topic_section">トピック</string>
+    <string name="plaza_topic_hint">チャンネルを選ぶか自由に入力して同じ趣味の人に届けましょう</string>
+    <string name="plaza_topic_custom">+ カスタム</string>
+    <string name="plaza_topic_custom_hint">トピックを入力（24文字以内）</string>
+    <string name="plaza_object_filter_title">作品に関する投稿</string>
+</resources>

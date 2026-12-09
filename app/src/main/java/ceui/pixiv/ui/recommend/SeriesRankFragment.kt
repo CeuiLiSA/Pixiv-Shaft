@@ -2,6 +2,7 @@ package ceui.pixiv.ui.recommend
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
@@ -22,6 +23,7 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.detail.IllustSeriesFragment
@@ -40,6 +42,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * 系列榜 — 打自建服务端 shaft-api-v2 的 discover/series。两个固定 tab:漫画 / 小说,
@@ -101,7 +106,10 @@ data class RankNoticeItem(val textRes: Int) : FeedItem {
  *
  * `autoLoad = false`:宿主 pager 是 FSPA + RESUME_ONLY_CURRENT,只有可见 tab 拉首屏。
  */
+@AndroidEntryPoint
 class SeriesRankFeedFragment : FeedFragment() {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val type: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_TYPE) ?: RankType.MANGA
@@ -122,8 +130,29 @@ class SeriesRankFeedFragment : FeedFragment() {
     // 内嵌 pager tab(无底栏)时,列表底部补手势条 inset;宿主 toolbar 不归本页管。
     override val applyBottomSafeInset: Boolean = true
 
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.SERIES_RANK, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(
+            route = TemplateRoute.SERIES_RANK,
+            entitlements = entitlements,
+            visibleItems = visibleItems,
+            state = state,
+            isAuxiliaryItem = { it is RankNoticeItem },
+        )
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        observeRankEntitlement(entitlements) { rerenderFeedState() }
+    }
+
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
-        return listOf(noticeRenderer(), seriesRenderer())
+        return listOf(
+            noticeRenderer(),
+            seriesRenderer(),
+            rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
+        )
     }
 
     override fun onListReady(listView: RecyclerView) {

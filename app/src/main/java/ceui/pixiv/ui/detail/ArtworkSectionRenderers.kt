@@ -52,6 +52,8 @@ import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.ui.artlist.Artlist
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.widgets.ProgressTextButton
 import ceui.loxia.User
@@ -114,7 +116,18 @@ class ArtworkSeriesItem(val illust: Illust) : FeedItem {
     override fun hashCode() = System.identityHashCode(illust)
 }
 
-data class ArtworkDescItem(val caption: String, val title: String = "") : FeedItem {
+enum class ArtworkDescMode {
+    NORMAL,
+    RESTRICTED_EMPTY,
+    EMPTY_CONFIRMED,
+}
+
+data class ArtworkDescItem(
+    val caption: String,
+    val title: String = "",
+    val mode: ArtworkDescMode = ArtworkDescMode.NORMAL,
+    val isFetchingWebCaption: Boolean = false,
+) : FeedItem {
     override val feedKey: Any get() = "artwork_desc"
 }
 
@@ -257,6 +270,44 @@ data class ArtworkRelatedHeaderItem(
     override val feedKey: Any get() = "artwork_related_header"
 }
 
+/** 收录了当前作品的热门公开画单(懒加载)。 */
+data class ArtworkArtlistsItem(
+    val illustId: Long,
+    val totalCount: Int = 0,
+    val lists: List<Artlist>? = null,
+    val fetched: Boolean = false,
+) : FeedItem {
+    override val feedKey: Any get() = "artwork_artlists"
+    override fun equals(other: Any?) =
+        other is ArtworkArtlistsItem &&
+            other.illustId == illustId &&
+            other.totalCount == totalCount &&
+            other.fetched == fetched &&
+            other.lists === lists
+
+    override fun hashCode() =
+        (illustId.hashCode() * 31 + totalCount) * 31 + System.identityHashCode(lists)
+}
+
+/** 广场中引用了当前作品的公开讨论(懒加载)。 */
+data class ArtworkPlazaItem(
+    val illustId: Long,
+    val objectType: String = "illust",
+    val posts: List<PlazaPost>? = null,
+    val fetched: Boolean = false,
+) : FeedItem {
+    override val feedKey: Any get() = "artwork_plaza"
+    override fun equals(other: Any?) =
+        other is ArtworkPlazaItem &&
+            other.illustId == illustId &&
+            other.objectType == objectType &&
+            other.fetched == fetched &&
+            other.posts === posts
+
+    override fun hashCode() =
+        (illustId.hashCode() * 31 + objectType.hashCode()) * 31 + System.identityHashCode(posts)
+}
+
 // ── Renderer ────────────────────────────────────────────────────────────────
 
 /**
@@ -345,34 +396,73 @@ internal fun ArtworkV3Fragment.descRenderer() =
             isTranslatingStateOnly(payloads).also { if (it) bindDescTranslateState(cell.binding) }
         },
     ) { cell ->
-        // HTML 解析对长 caption 不便宜;caption 不变(滚动来回重绑)就跳过重解析。
         val b = cell.binding
-        if (b.description.tag != cell.item.caption) {
-            b.description.tag = cell.item.caption
-            // 使用 HtmlCompat 配合 LinkMovementMethod，使带链接的简介可正常渲染并点击。
-            descFullCaption = HtmlCompat.fromHtml(
-                cell.item.caption, HtmlCompat.FROM_HTML_MODE_COMPACT
-            ).replaceWithCustomTabSpans()
-            b.description.movementMethod = LinkMovementMethod.getInstance()
-        }
-        applyDescCollapseState(b)
-        b.descToggle.setOnClickListener {
-            descExpanded = !descExpanded
-            applyDescCollapseState(b)
-            if (!descExpanded) scrollDescBackIntoView(b.root)
-        }
-        b.descDownload.setOnClickListener {
-            downloadDescCaption()
-        }
-        bindDescTranslateState(b)
-        b.descTranslate.setOnClickListener {
-            if (isTranslating) return@setOnClickListener
-            val plain = (descFullCaption ?: HtmlCompat.fromHtml(
-                cell.item.caption, HtmlCompat.FROM_HTML_MODE_COMPACT
-            )).toString().trim()
-            setTranslatingState(true)
-            translateTitleAndCaption(cell.item.title, plain) { loading ->
-                setTranslatingState(loading)
+        when (cell.item.mode) {
+            ArtworkDescMode.NORMAL -> {
+                b.descDownload.isVisible = true
+                b.descTranslateContainer.isVisible = true
+                b.descRestrictedActions.isVisible = false
+                // HTML 解析对长 caption 不便宜;caption 不变(滚动来回重绑)就跳过重解析。
+                if (b.description.tag != cell.item.caption) {
+                    b.description.tag = cell.item.caption
+                    // 使用 HtmlCompat 配合 LinkMovementMethod，使带链接的简介可正常渲染并点击。
+                    descFullCaption = HtmlCompat.fromHtml(
+                        cell.item.caption,
+                        HtmlCompat.FROM_HTML_MODE_COMPACT,
+                    ).replaceWithCustomTabSpans()
+                    b.description.movementMethod = LinkMovementMethod.getInstance()
+                }
+                applyDescCollapseState(b)
+                b.descToggle.setOnClickListener {
+                    descExpanded = !descExpanded
+                    applyDescCollapseState(b)
+                    if (!descExpanded) scrollDescBackIntoView(b.root)
+                }
+                b.descDownload.setOnClickListener {
+                    downloadDescCaption()
+                }
+                bindDescTranslateState(b)
+                b.descTranslate.setOnClickListener {
+                    if (isTranslating) return@setOnClickListener
+                    val plain = (
+                        descFullCaption ?: HtmlCompat.fromHtml(
+                            cell.item.caption,
+                            HtmlCompat.FROM_HTML_MODE_COMPACT,
+                        )
+                        ).toString().trim()
+                    setTranslatingState(true)
+                    translateTitleAndCaption(cell.item.title, plain) { loading ->
+                        setTranslatingState(loading)
+                    }
+                }
+            }
+            ArtworkDescMode.RESTRICTED_EMPTY -> {
+                clearPendingDescPreDraw(b)
+                b.description.tag = null
+                b.descDownload.isVisible = false
+                b.descTranslateContainer.isVisible = false
+                b.descToggle.isVisible = false
+                b.description.maxLines = Int.MAX_VALUE
+                b.description.movementMethod = null
+                b.description.setText(R.string.v3_desc_restricted_notice)
+                b.descRestrictedActions.isVisible = true
+                b.descRestrictedFetch.isEnabled = !cell.item.isFetchingWebCaption
+                b.descRestrictedFetch.alpha = if (cell.item.isFetchingWebCaption) 0.5f else 1f
+                b.descRestrictedProgress.isVisible = cell.item.isFetchingWebCaption
+                b.descRestrictedFetch.setOnClickListener {
+                    onRestrictedFetchWebCaptionClicked()
+                }
+            }
+            ArtworkDescMode.EMPTY_CONFIRMED -> {
+                clearPendingDescPreDraw(b)
+                b.description.tag = null
+                b.descDownload.isVisible = false
+                b.descTranslateContainer.isVisible = false
+                b.descToggle.isVisible = false
+                b.descRestrictedActions.isVisible = false
+                b.description.maxLines = Int.MAX_VALUE
+                b.description.movementMethod = null
+                b.description.setText(R.string.v3_desc_restricted_empty)
             }
         }
     }
@@ -839,8 +929,9 @@ private fun ArtworkV3Fragment.renderCommentsPreview(
             cellB.arthurLabel.backgroundTintList = ColorStateList.valueOf(palette.alpha15)
             cellB.arthurLabel.setTextColor(accent)
         }
-        cellB.userIcon.borderColor =
-            if (isArthur) accent else ctx.getColor(R.color.v3_border_2)
+        cellB.userIcon.strokeColor = ColorStateList.valueOf(
+            if (isArthur) accent else ctx.getColor(R.color.v3_border_2),
+        )
         comment.user.profile_image_urls?.medium?.let {
             illustGlide.load(GlideUrlChild(it)).circleCrop().into(cellB.userIcon)
         }
@@ -989,6 +1080,34 @@ internal fun ArtworkV3Fragment.relatedHeaderRenderer() =
         b.relatedLoadingSpinner.isVisible = false
         b.relatedSeeMore.isVisible = item.state == true
         b.relatedEmpty.isVisible = item.state == false
+    }
+
+internal fun ArtworkV3Fragment.artlistsSectionRenderer() =
+    feedRenderer<ArtworkArtlistsItem, ArtworkArtlistsSectionBinding>(
+        inflate = ArtworkArtlistsSectionBinding::inflate,
+        fullSpan = true,
+        recycle = { it.binding.root.recycle() },
+        attach = { cell ->
+            if (!cell.item.fetched && cell.item.lists == null) {
+                onSectionVisible(ArtworkSection.COMMUNITY)
+            }
+        },
+    ) { cell ->
+        cell.binding.root.bind(cell.item)
+    }
+
+internal fun ArtworkV3Fragment.plazaDiscussionsRenderer() =
+    feedRenderer<ArtworkPlazaItem, ArtworkPlazaSectionBinding>(
+        inflate = ArtworkPlazaSectionBinding::inflate,
+        fullSpan = true,
+        recycle = { it.binding.root.recycle() },
+        attach = { cell ->
+            if (!cell.item.fetched && cell.item.posts == null) {
+                onSectionVisible(ArtworkSection.COMMUNITY)
+            }
+        },
+    ) { cell ->
+        cell.binding.root.bind(cell.item)
     }
 
 // ── helpers ───────────────────────────────────────────────────────────────

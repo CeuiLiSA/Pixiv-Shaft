@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">アクティビティ</string>
+    <string name="community_notif_unread_cd">コミュニティ通知、未読 %1$d 件</string>
+    <string name="community_notif_mark_all_read">すべて既読</string>
+    <string name="community_notif_marked_all_read">すべて既読にしました</string>
+    <string name="community_notif_mark_read_failed">既読にできませんでした</string>
+    <string name="community_notif_partial_warning">広場が一時的に利用できないため、アートリスト通知のみ表示しています</string>
+
+    <string name="community_notif_filter_all">すべて</string>
+    <string name="community_notif_filter_reply">コメント</string>
+    <string name="community_notif_filter_like">いいね・リアクション</string>
+    <string name="community_notif_filter_artlist">リスト保存</string>
+    <string name="community_notif_filter_follow">フォロワー</string>
+
+    <string name="community_notif_action_reply_post">があなたの投稿にコメントしました</string>
+    <string name="community_notif_action_reply_comment">があなたのコメントに返信しました</string>
+    <string name="community_notif_action_like_post">があなたの投稿にいいねしました</string>
+    <string name="community_notif_action_react_post">があなたの投稿にリアクションしました</string>
+    <string name="community_notif_action_save_artlist">があなたのアートリストを保存しました</string>
+    <string name="community_notif_action_follow">があなたのコミュニティをフォローしました</string>
+    <string name="community_notif_action_generic">が反応しました</string>
+    <string name="community_notif_target_artlist">リスト · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s・%2$s</string>
+    <string name="community_notif_actors_many">%1$s・%2$s ほか計 %3$d 人</string>
+    <string name="community_notif_actors_count">%1$s ほか計 %2$d 人</string>
+
+    <string name="community_notif_empty_all">コミュニティ通知はありません\nいいね・返信・リスト保存がここに表示されます</string>
+    <string name="community_notif_empty_reply">コメント・返信はまだありません</string>
+    <string name="community_notif_empty_like">いいね・リアクションはまだありません</string>
+    <string name="community_notif_empty_artlist">アートリスト保存通知はまだありません</string>
+    <string name="community_notif_empty_follow">新しいフォロワーはまだいません</string>
+    <string name="community_notif_empty_action_plaza">広場を見る</string>
+    <string name="community_notif_empty_action_artlists">リストを見る</string>
+
+    <string name="community_follow_short">+ フォロー</string>
+    <string name="community_followed_short">フォロー中</string>
+    <string name="community_follow_curator">フォロー</string>
+    <string name="community_follow_back">フォローバック</string>
+    <string name="community_mutual_followed">相互フォロー</string>
+    <string name="community_follows_you_badge">コミュニティでフォロー中</string>
+    <string name="community_follow_failed">操作に失敗しました</string>
+
+    <string name="plaza_filter_following">フォロー中</string>
+    <string name="plaza_following_empty_title">フォロー中のユーザーはいません</string>
+    <string name="plaza_following_empty_desc">広場やアートリストからフォローすると、最新投稿がここに表示されます</string>
+    <string name="plaza_following_empty_action">すべての投稿を見る</string>
+    <string name="plaza_following_manage_entry">フォロー中のコミュニティメンバー</string>
+    <string name="plaza_following_manage_action">一覧を見る</string>
+
+    <string name="community_follows_title">コミュニティフォロー</string>
+    <string name="community_follows_entry">コミュニティフォロー</string>
+    <string name="community_follows_tab_following">フォロー中</string>
+    <string name="community_follows_tab_followers">フォロワー</string>
+    <string name="community_follows_empty_following">まだコミュニティでフォローしている人はいません\n広場やアートリストからフォローすると一覧に表示されます</string>
+    <string name="community_follows_empty_followers">まだコミュニティフォロワーはいません\n広場で投稿したりアートリストを公開するとここに表示されます</string>
+
+    <string name="user_community_following_label">コミュニティフォロー</string>
+    <string name="user_community_followers_label">コミュニティフォロワー</string>
+    <string name="user_tab_artlist_self_title">公開アートリスト</string>
+    <string name="user_tab_artlist_self_desc">テーマ別にイラストをまとめて共有できます</string>
+    <string name="user_tab_plaza_self_title">自分の広場投稿</string>
+    <string name="user_tab_plaza_self_desc">おすすめ作品や感想を共有しましょう</string>
+    <string name="user_tab_community_follow_title">コミュニティ投稿をフォロー</string>
+    <string name="user_tab_community_follow_desc">広場の「フォロー中」タブに最新投稿が表示されます</string>
+    <string name="user_tab_community_followed_title">コミュニティをフォロー中</string>
+    <string name="user_tab_community_followed_desc">新しい投稿は広場の「フォロー中」タブに届きます</string>
+    <string name="user_tab_artlists_empty_other">公開アートリストはありません</string>
+    <string name="user_tab_plaza_empty_other">広場の投稿はありません</string>
+</resources>

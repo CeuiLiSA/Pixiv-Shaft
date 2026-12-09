@@ -30,6 +30,8 @@
 -keepclassmembers class ceui.pixiv.ui.user.RequestPlanImageUrls { <fields>; }
 -keepclassmembers class ceui.lisa.http.CloudFlareDNSResponse { <fields>; }
 -keepclassmembers class ceui.lisa.http.CloudFlareDNSResponse$* { <fields>; }
+-keep,allowobfuscation class ceui.lisa.http.DohEndpointItem
+-keepclassmembers class ceui.lisa.http.DohEndpointItem { <fields>; }
 
 # Retrofit also reflects generic response types. In full mode, keeping fields alone is not enough:
 # R8 may merge/remove a DTO class and rewrite Observable<Dto> or Continuation<Dto> to Object,
@@ -114,7 +116,7 @@
 -keepclassmembers class ceui.pixiv.db.** { <fields>; }
 -keepclassmembers class ceui.pixiv.download.StageStore$Manifest { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.synonym.SynonymDictBackup$*Json { <fields>; }
--keepclassmembers class ceui.pixiv.ui.history.BrowseHistoryBackup$Payload { <fields>; }
+-keepclassmembers class ceui.pixiv.ui.history.BrowseHistoryBackup$PortableRecord { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.history.BrowseHistoryBackup$RawBackup { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.pinned.PreviewRoot { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.pinned.PreviewTag { <fields>; }
@@ -141,7 +143,6 @@
 -keepclassmembers class ceui.pixiv.snapshot.AutoSnapshotViewerSessionSample { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.prime.PrimeTagIndexItem { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.account.EmailBackupV3ViewModel$ErrorBody { <fields>; }
--keepclassmembers class ceui.pixiv.ui.debug.PopularTagExportViewModel$Envelope { <fields>; }
 
 # Field rules alone do NOT protect a class that only Gson ever instantiates: R8 full mode marks it
 # uninstantiated, deletes its "dead" instance fields despite -keepclassmembers, and folds reads to
@@ -173,14 +174,13 @@
 -keep,allowobfuscation class ceui.pixiv.snapshot.AutoSnapshotViewerPageSample
 -keep,allowobfuscation class ceui.pixiv.snapshot.AutoSnapshotViewerSessionSample
 -keep,allowobfuscation class ceui.pixiv.ui.synonym.SynonymDictBackup$*Json
--keep,allowobfuscation class ceui.pixiv.ui.history.BrowseHistoryBackup$Payload
+-keep,allowobfuscation class ceui.pixiv.ui.history.BrowseHistoryBackup$PortableRecord
 -keep,allowobfuscation class ceui.pixiv.ui.history.BrowseHistoryBackup$RawBackup
 -keep,allowobfuscation class ceui.pixiv.ui.pinned.PreviewRoot
 -keep,allowobfuscation class ceui.pixiv.ui.pinned.PreviewTag
 -keep,allowobfuscation class ceui.pixiv.ui.pinned.PreviewResp
 -keep,allowobfuscation class ceui.pixiv.ui.prime.PrimeTagIndexItem
 -keep,allowobfuscation class ceui.pixiv.ui.account.EmailBackupV3ViewModel$ErrorBody
--keep,allowobfuscation class ceui.pixiv.ui.debug.PopularTagExportViewModel$Envelope
 
 # These classes use AndroidX fields by exact string name. Keep only the reflected fields;
 # DrawerLayoutHelper / StaggeredManager already degrade safely if an AndroidX release removes

@@ -46,7 +46,7 @@ class BulkDownloadCacheCleanerTest {
     }
 
     @Test fun `small table includes committed records still in WAL`() {
-        assertWalEstimate(rowCount = 2, payload = "画".repeat(60_000))
+        assertWalEstimate(rowCount = 3, payload = "画".repeat(60_000))
     }
 
     @Test fun `large table sample includes committed records still in WAL`() {

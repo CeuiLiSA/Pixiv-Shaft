@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "SafBackend"
+private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
 /**
  * Strategy: write under a user-chosen tree URI ([treeUri]) using [DocumentFile].
@@ -279,6 +280,69 @@ class SafBackend(
     override fun exists(relPath: RelativePath): Boolean {
         val parent = findDirectory(relPath.directory) ?: return false
         return parent.findFile(relPath.filename)?.exists() == true
+    }
+
+    override fun findExistingUri(relPath: RelativePath): Uri? {
+        // 外部存储 provider 的 docId 与相对路径一一对应，直接构造目标 URI 单次查询 O(1) 判定，
+        // 避免 DocumentFile.findFile 对目录内全部文件逐个发起 Binder IPC（未下载页每次必全扫）。
+        if (treeUri.authority == EXTERNAL_STORAGE_AUTHORITY) {
+            return buildExternalStorageDocUri(relPath)?.takeIf(::isActualFile)
+        }
+        return findUriByTreeQuery(relPath)
+    }
+
+    private fun buildExternalStorageDocUri(relPath: RelativePath): Uri? = runCatching {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val relative = relPath.joinTo()
+        val targetDocId = when {
+            relative.isEmpty() -> rootDocId
+            rootDocId.endsWith(":") || rootDocId.endsWith("/") -> "$rootDocId$relative"
+            else -> "$rootDocId/$relative"
+        }
+        DocumentsContract.buildDocumentUriUsingTree(treeUri, targetDocId)
+    }.getOrNull()
+
+    private fun findUriByTreeQuery(relPath: RelativePath): Uri? {
+        var parentDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        for (dir in relPath.directory) {
+            parentDocId = findChildDocumentId(parentDocId, dir, expectDirectory = true) ?: return null
+        }
+        val fileDocId = findChildDocumentId(parentDocId, relPath.filename, expectDirectory = false) ?: return null
+        return DocumentsContract.buildDocumentUriUsingTree(treeUri, fileDocId)
+    }
+
+    private fun findChildDocumentId(
+        parentDocId: String,
+        displayName: String,
+        expectDirectory: Boolean,
+    ): String? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        return try {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                if (idIdx < 0 || nameIdx < 0) return null
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIdx) != displayName) continue
+                    val isDir = mimeIdx >= 0 &&
+                        DocumentsContract.Document.MIME_TYPE_DIR == cursor.getString(mimeIdx)
+                    if (isDir == expectDirectory) {
+                        return cursor.getString(idIdx)
+                    }
+                }
+                null
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).d(e, "findChildDocumentId failed for %s under %s", displayName, parentDocId)
+            null
+        }
     }
 
     override fun delete(relPath: RelativePath): Boolean {

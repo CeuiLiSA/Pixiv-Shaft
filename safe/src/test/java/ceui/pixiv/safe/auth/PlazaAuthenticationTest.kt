@@ -40,6 +40,13 @@ class PlazaAuthenticationTest {
                     "PUT" to "/v1/plaza/posts/1/like",
                     "DELETE" to "/v1/plaza/posts/1/like",
                     "DELETE" to "/v1/plaza/posts/1",
+                    "GET" to "/v1/plaza/follows",
+                    "PUT" to "/v1/plaza/follows/42",
+                    "DELETE" to "/v1/plaza/follows/42",
+                    "GET" to "/v1/users/42/community",
+                    "GET" to "/v1/community/notifications",
+                    "GET" to "/v1/community/notifications/unread",
+                    "POST" to "/v1/community/notifications/read",
                 )) {
                 server.enqueue(MockResponse().setBody("{}"))
                 client

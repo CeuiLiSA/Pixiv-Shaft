@@ -1,0 +1,4 @@
+interface:
+  display_name: "Crashdoctor · 最新版线上崩溃诊断修复"
+  short_description: "拉取 Pixiv-Shaft 最新正式版 Firebase Crashlytics 日志，筛噪定位根因并完成最小修复与校验"
+  default_prompt: "使用 $crashdoctor 拉取最新正式版本的线上 Firebase Crashlytics 崩溃日志，筛选问题明确且方案清晰的官方包缺陷进行修复并校验。"

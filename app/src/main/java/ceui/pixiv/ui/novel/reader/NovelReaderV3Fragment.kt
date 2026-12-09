@@ -77,6 +77,7 @@ import ceui.pixiv.ui.novel.reader.render.ReaderTextBlockView
 import ceui.pixiv.ui.novel.reader.render.PageOverlays
 import ceui.pixiv.ui.translate.appTranslateTargetLang
 import ceui.pixiv.ui.translate.AiTranslator
+import ceui.pixiv.ui.translate.Translator
 import ceui.pixiv.ui.translate.promptTranslateFailedIfPossible
 import ceui.pixiv.ui.novel.reader.settings.ReaderSettings
 import ceui.pixiv.ui.novel.reader.model.TranslationRole
@@ -115,22 +116,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import ceui.pixiv.services.appServices
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 
+@AndroidEntryPoint
 class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     SeriesNavCallback, ExportFormatCallback, BookmarkSheetCallback, AnnotationSheetCallback,
     ChapterSheetCallback, SearchHitSheetCallback, NoteEditorCallback {
 
     private val binding by viewBinding(FragmentNovelReaderV3Binding::bind)
-    private val viewModel: NovelReaderV3ViewModel by viewModels {
-        NovelReaderV3ViewModel.factory(
-            resolveNovelId(),
-            requireContext().appServices().discoveryPool,
-            arguments?.getString(ARG_LOCAL_URI),
-            arguments?.getString(ARG_LOCAL_TITLE),
-        )
-    }
+    private val viewModel: NovelReaderV3ViewModel by viewModels(
+        extrasProducer = {
+            val id = resolveNovelId()
+            val localUri = arguments?.getString(ARG_LOCAL_URI)
+            val localTitle = arguments?.getString(ARG_LOCAL_TITLE)
+            defaultViewModelCreationExtras.withCreationCallback<NovelReaderV3ViewModel.Factory> { factory ->
+                factory.create(id, localUri, localTitle)
+            }
+        },
+    )
 
     /** 本地 txt 源标记（来自 [newInstanceLocal]）。用于隐藏 pixiv 专属按钮 / 菜单项。 */
     private val isLocalSource: Boolean
@@ -692,20 +697,35 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         }
         var lastTranslationState: NovelReaderV3ViewModel.TranslationState? = null
         viewModel.translationState.observe(viewLifecycleOwner) { state ->
-            // 只对本次 observe 期间发生的「翻译中 → 结束」提示；重建 view 时回放的旧状态不重复弹。
-            val wasRunning = lastTranslationState is NovelReaderV3ViewModel.TranslationState.Running
+            // 只对本次 observe 期间真实发生的状态切换提示；重建 view 时回放的旧状态不重复弹。
+            val previous = lastTranslationState
             lastTranslationState = state
-            if (!wasRunning) return@observe
+            if (previous == null) return@observe
+            val previousRunning = previous as? NovelReaderV3ViewModel.TranslationState.Running
+            val wasRunning = previousRunning != null
             when (state) {
-                NovelReaderV3ViewModel.TranslationState.Done ->
-                    Toaster.showShort(getString(R.string.msg_reader_translate_done))
-                is NovelReaderV3ViewModel.TranslationState.Failed ->
-                    if (state.translator === AiTranslator || state.error is java.io.IOException) {
-                        promptTranslateFailedIfPossible(state.error, state.translator)
-                    } else {
-                        Toaster.showLong(getString(R.string.msg_reader_translate_failed, state.error.message.orEmpty()))
+                is NovelReaderV3ViewModel.TranslationState.Running -> {
+                    if (previousRunning == null || previousRunning.runId != state.runId) {
+                        Toaster.showShort(
+                            readerTranslationStartedText(requireContext(), state.translator, state.modelName)
+                        )
                     }
-                else -> Unit
+                }
+                NovelReaderV3ViewModel.TranslationState.Done -> {
+                    if (wasRunning) {
+                        Toaster.showShort(getString(R.string.msg_reader_translate_done))
+                    }
+                }
+                is NovelReaderV3ViewModel.TranslationState.Failed -> {
+                    if (wasRunning) {
+                        if (state.translator === AiTranslator || state.error is java.io.IOException) {
+                            promptTranslateFailedIfPossible(state.error, state.translator, activity)
+                        } else {
+                            Toaster.showLong(getString(R.string.msg_reader_translate_failed, state.error.message.orEmpty()))
+                        }
+                    }
+                }
+                NovelReaderV3ViewModel.TranslationState.Off -> Unit
             }
         }
 
@@ -769,7 +789,9 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             sv.pushScrollProgressNow()
         } else {
             scrollReaderView?.let { sv ->
-                viewModel.onScrollPositionChanged(sv.currentCharIndex())
+                if (sv.hasLaidOutContent()) {
+                    viewModel.onScrollPositionChanged(sv.currentCharIndex(), sv.currentScrollPercent())
+                }
                 sv.visibility = View.GONE
             }
             rv.visibility = View.VISIBLE
@@ -803,7 +825,9 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             sv.setTouchLocked(ReaderSettings.touchLocked)
             sv.onImageTap = { image -> openImageElement(image) }
             sv.onJumpTap = { target -> handleJumpTap(target) }
-            sv.onCharIndexChanged = { charIndex -> viewModel.onScrollPositionChanged(charIndex) }
+            sv.onScrollPositionChanged = { charIndex, scrollPercent ->
+                viewModel.onScrollPositionChanged(charIndex, scrollPercent)
+            }
             sv.onScrollProgressChanged = { progress ->
                 // Drive the bottom-bar SeekBar in vertical mode (issue: 纵向翻页底部
                 // 进度条不联动). Paged mode is driven separately by currentPageIndex.
@@ -1010,7 +1034,9 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             item(getString(R.string.reader_translate_body), icon) { startBodyTranslation() }
             return
         }
-        if (state is NovelReaderV3ViewModel.TranslationState.Failed) {
+        if (viewModel.isBodyTranslationStale) {
+            item(getString(R.string.reader_translate_body), icon) { startBodyTranslation() }
+        } else if (state is NovelReaderV3ViewModel.TranslationState.Failed) {
             item(getString(R.string.reader_translate_resume), icon) { startBodyTranslation() }
         }
         val label = if (state is NovelReaderV3ViewModel.TranslationState.Running) {
@@ -1045,7 +1071,6 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             Toaster.showShort(getString(R.string.msg_novel_not_ready))
             return
         }
-        Toaster.showShort(getString(R.string.msg_reader_translate_started))
         viewModel.startBodyTranslation()
     }
 
@@ -1410,7 +1435,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         viewModel.jumpToCharIndex(charIndex)
         if (scrollReaderView?.visibility == View.VISIBLE) {
             if (animate) scrollReaderView?.scrollToCharIndex(charIndex)
-            else scrollReaderView?.jumpToCharIndex(charIndex)
+            else scrollReaderView?.jumpToCharIndex(charIndex, saveAfterLayout = true)
         } else {
             val pageIdx = viewModel.pagination.value?.pages
                 ?.indexOfPageForAnchor(charIndex) ?: 0
@@ -1692,7 +1717,12 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
 
     override fun onPause() {
         readerView?.cancelPendingTaps()
-        scrollReaderView?.cancelTtsFollow()
+        scrollReaderView?.let { sv ->
+            sv.cancelTtsFollow()
+            if (sv.visibility == View.VISIBLE) {
+                sv.flushPendingPosition()
+            }
+        }
         super.onPause()
     }
 
@@ -1779,4 +1809,16 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             }
         }
     }
+}
+
+/** 根据本次全文翻译实际选中的引擎与模型生成开始提示文案（#1397）。 */
+internal fun readerTranslationStartedText(
+    context: Context,
+    translator: Translator,
+    modelName: String?,
+): String = if (translator === AiTranslator) {
+    val channel = modelName?.trim().orEmpty().ifEmpty { "AI" }
+    context.getString(R.string.msg_reader_translate_started_model, channel)
+} else {
+    context.getString(R.string.msg_reader_translate_started)
 }

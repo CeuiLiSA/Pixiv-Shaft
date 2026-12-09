@@ -1,7 +1,9 @@
 package ceui.lisa.database;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.os.SystemClock;
+import android.util.Pair;
 
 import androidx.annotation.NonNull;
 import androidx.room.Database;
@@ -9,17 +11,42 @@ import androidx.room.Room;
 import androidx.room.RoomDatabase;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
+import androidx.sqlite.db.SupportSQLiteStatement;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 import ceui.lisa.feature.FeatureEntity;
 import ceui.pixiv.db.DiscoveryDao;
 import ceui.pixiv.db.DiscoveryEntity;
 import ceui.pixiv.db.GeneralDao;
 import ceui.pixiv.db.GeneralEntity;
+import ceui.pixiv.db.HistoryCloudAttempt;
+import ceui.pixiv.db.HistoryCloudCoverage;
+import ceui.pixiv.db.HistoryCloudDao;
+import ceui.pixiv.db.HistoryCloudDeleteMark;
+import ceui.pixiv.db.HistoryCloudMember;
+import ceui.pixiv.db.HistoryCloudSyncState;
+import ceui.pixiv.db.HistoryCloudVisitAck;
+import ceui.pixiv.db.HistoryOperation;
+import ceui.pixiv.db.HistoryRecord;
+import ceui.pixiv.db.LocalHistoryDao;
+import ceui.pixiv.db.HistoryImportDao;
+import ceui.pixiv.db.HistoryImportGuideChoice;
+import ceui.pixiv.db.HistoryImportJob;
+import ceui.pixiv.db.HistoryImportSkip;
 import ceui.pixiv.db.RemoteKey;
 import ceui.pixiv.db.mirror.BookmarkMirrorDao;
 import ceui.pixiv.db.mirror.BookmarkMirrorEntity;
+import ceui.pixiv.db.mirror.BookmarkMirrorMapper;
 import ceui.pixiv.db.mirror.BookmarkMirrorStateEntity;
 import ceui.pixiv.db.mirror.BookmarkMirrorTagEntity;
+import ceui.pixiv.db.mirror.FollowingArtistProfileDao;
+import ceui.pixiv.db.mirror.FollowingArtistProfileEntity;
+import ceui.pixiv.db.mirror.FollowingArtistProfileMapper;
+import ceui.pixiv.db.mirror.FollowingArtistTagEntity;
+import ceui.pixiv.db.mirror.MigrationArtistSeed;
 import ceui.pixiv.db.queue.DownloadQueueDao;
 import ceui.pixiv.db.queue.DownloadQueueEntity;
 import ceui.pixiv.db.synonym.SynonymDao;
@@ -55,13 +82,26 @@ import timber.log.Timber;
                 BookmarkMirrorEntity.class, // 收藏镜像主表（v42）
                 BookmarkMirrorTagEntity.class, // 收藏镜像标签倒排表（v42）
                 BookmarkMirrorStateEntity.class, // 收藏镜像每书架同步状态（v42）
+                FollowingArtistProfileEntity.class, // 已关注画师本地档案缓存（v48，#1418）
+                FollowingArtistTagEntity.class, // 已关注画师本地标签缓存（v48，#1418）
+                HistoryRecord.class,
+                HistoryImportJob.class,
+                HistoryImportGuideChoice.class,
+                HistoryImportSkip.class,
+                HistoryOperation.class,
+                HistoryCloudAttempt.class,
+                HistoryCloudCoverage.class,
+                HistoryCloudDeleteMark.class,
+                HistoryCloudMember.class,
+                HistoryCloudSyncState.class,
+                HistoryCloudVisitAck.class,
         },
         version = AppDatabase.VERSION,
         exportSchema = true
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 45;
+    public static final int VERSION = 52;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -622,6 +662,308 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /**
+     * 迁移 45 -> 46：
+     * 1. 回填存量关注镜像（contentType = 2）的 isVisible：此前恒写 1，现按「无可见预览作品即视为已失效」
+     *    对齐。除 createDateMs = 0 的空预览行外，也覆盖 v45 写入过 createDateMs > 0 但预览作品全为
+     *    visible=false 的行，按 JSON 树精确判定后批量更新；
+     * 2. 给 (shelfKey, isVisible, bookmarkSeq) 补复合索引，支撑「已失效作品 / 已失效关注」纯索引扫描。
+     */
+    static final Migration MIGRATION_45_46 = new Migration(45, 46) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            final long start = SystemClock.elapsedRealtime();
+            List<Pair<String, Long>> invisibleRows = new ArrayList<>();
+            try (Cursor cursor = database.query(
+                    "SELECT shelfKey, targetId, payloadJson FROM bookmark_mirror_table " +
+                            "WHERE contentType = 2 AND isVisible = 1 " +
+                            "AND (createDateMs = 0 OR payloadJson LIKE '%\"visible\":false%' " +
+                            "OR payloadJson LIKE '%\"visible\": false%')")) {
+                while (cursor.moveToNext()) {
+                    String payload = cursor.getString(2);
+                    if (payload != null && !BookmarkMirrorMapper.hasVisiblePreviewWorks(payload)) {
+                        invisibleRows.add(new Pair<>(cursor.getString(0), cursor.getLong(1)));
+                    }
+                }
+            }
+            if (!invisibleRows.isEmpty()) {
+                try (SupportSQLiteStatement stmt = database.compileStatement(
+                        "UPDATE bookmark_mirror_table SET isVisible = 0 WHERE shelfKey = ? AND targetId = ?")) {
+                    for (Pair<String, Long> row : invisibleRows) {
+                        stmt.bindString(1, row.first);
+                        stmt.bindLong(2, row.second);
+                        stmt.executeUpdateDelete();
+                    }
+                } catch (IOException e) {
+                    Timber.tag(TAG).w(e, "MIGRATION_45_46 close statement failed");
+                }
+            }
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_bookmark_mirror_table_shelfKey_isVisible_bookmarkSeq " +
+                            "ON bookmark_mirror_table(shelfKey, isVisible, bookmarkSeq)");
+            Timber.tag(TAG).i("MIGRATION_45_46 done in %d ms (marked %d followings invalid)",
+                    SystemClock.elapsedRealtime() - start, invisibleRows.size());
+        }
+    };
+
+    /** 为已完成作品计数补 (illustId, fileName) 覆盖索引，让全量计数只读较小的索引页。 */
+    static final Migration MIGRATION_46_47 = new Migration(46, 47) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_illust_download_table_illustId_fileName " +
+                    "ON illust_download_table(illustId, fileName)");
+        }
+    };
+
+    /**
+     * 新增已关注画师本地档案表与标签缓存表（#1418），并纯离线从存量关注镜像
+     * （`bookmark_mirror_table.contentType = 2`）回填基础作品类型/AI/分级与预览标签，零网络请求。
+     */
+    static final Migration MIGRATION_47_48 = new Migration(47, 48) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            long start = SystemClock.elapsedRealtime();
+            database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `following_artist_profile_table` (" +
+                            "`ownerUid` INTEGER NOT NULL, " +
+                            "`artistId` INTEGER NOT NULL, " +
+                            "`comment` TEXT NOT NULL, " +
+                            "`bioSearchText` TEXT NOT NULL, " +
+                            "`illustCount` INTEGER NOT NULL, " +
+                            "`mangaCount` INTEGER NOT NULL, " +
+                            "`novelCount` INTEGER NOT NULL, " +
+                            "`hasIllust` INTEGER NOT NULL, " +
+                            "`hasManga` INTEGER NOT NULL, " +
+                            "`hasUgoira` INTEGER NOT NULL, " +
+                            "`hasNovel` INTEGER NOT NULL, " +
+                            "`hasHandDrawn` INTEGER NOT NULL, " +
+                            "`hasAi` INTEGER NOT NULL, " +
+                            "`hasSfw` INTEGER NOT NULL, " +
+                            "`hasR18` INTEGER NOT NULL, " +
+                            "`hasR18G` INTEGER NOT NULL, " +
+                            "`hasProfileDetail` INTEGER NOT NULL, " +
+                            "`hasFullTags` INTEGER NOT NULL, " +
+                            "`updatedAt` INTEGER NOT NULL, " +
+                            "PRIMARY KEY(`ownerUid`, `artistId`)" +
+                            ")"
+            );
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_following_artist_profile_table_ownerUid_hasProfileDetail` " +
+                            "ON `following_artist_profile_table` (`ownerUid`, `hasProfileDetail`)"
+            );
+            database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `following_artist_tag_table` (" +
+                            "`ownerUid` INTEGER NOT NULL, " +
+                            "`artistId` INTEGER NOT NULL, " +
+                            "`tagName` TEXT NOT NULL, " +
+                            "`displayName` TEXT NOT NULL, " +
+                            "`translatedName` TEXT NOT NULL, " +
+                            "`workCount` INTEGER NOT NULL, " +
+                            "`categoryMask` INTEGER NOT NULL, " +
+                            "`searchText` TEXT NOT NULL, " +
+                            "PRIMARY KEY(`ownerUid`, `artistId`, `tagName`)" +
+                            ")"
+            );
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_following_artist_tag_table_ownerUid_artistId_workCount` " +
+                            "ON `following_artist_tag_table` (`ownerUid`, `artistId`, `workCount`)"
+            );
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_following_artist_tag_table_ownerUid_tagName` " +
+                            "ON `following_artist_tag_table` (`ownerUid`, `tagName`)"
+            );
+
+            List<MigrationArtistSeed> seeds = new ArrayList<>();
+            long now = System.currentTimeMillis();
+            try (Cursor cursor = database.query(
+                    "SELECT ownerUid, targetId, authorName, payloadJson " +
+                            "FROM bookmark_mirror_table WHERE contentType = 2")) {
+                while (cursor.moveToNext()) {
+                    long ownerUid = cursor.getLong(0);
+                    long artistId = cursor.getLong(1);
+                    String authorName = cursor.isNull(2) ? "" : cursor.getString(2);
+                    String payload = cursor.isNull(3) ? null : cursor.getString(3);
+                    if (payload == null) continue;
+                    MigrationArtistSeed seed = FollowingArtistProfileMapper.parsePreviewProfileForMigration(
+                            ownerUid, artistId, payload, authorName, now);
+                    if (seed != null) {
+                        seeds.add(seed);
+                    }
+                }
+            }
+            if (!seeds.isEmpty()) {
+                try (SupportSQLiteStatement profileStmt = database.compileStatement(
+                        "INSERT OR REPLACE INTO following_artist_profile_table (" +
+                                "ownerUid, artistId, comment, bioSearchText, " +
+                                "illustCount, mangaCount, novelCount, " +
+                                "hasIllust, hasManga, hasUgoira, hasNovel, " +
+                                "hasHandDrawn, hasAi, hasSfw, hasR18, hasR18G, " +
+                                "hasProfileDetail, hasFullTags, updatedAt" +
+                                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                     SupportSQLiteStatement tagStmt = database.compileStatement(
+                             "INSERT OR REPLACE INTO following_artist_tag_table (" +
+                                     "ownerUid, artistId, tagName, displayName, " +
+                                     "translatedName, workCount, categoryMask, searchText" +
+                                     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    for (MigrationArtistSeed seed : seeds) {
+                        FollowingArtistProfileEntity p = seed.getProfile();
+                        profileStmt.bindLong(1, p.getOwnerUid());
+                        profileStmt.bindLong(2, p.getArtistId());
+                        profileStmt.bindString(3, p.getComment());
+                        profileStmt.bindString(4, p.getBioSearchText());
+                        profileStmt.bindLong(5, p.getIllustCount());
+                        profileStmt.bindLong(6, p.getMangaCount());
+                        profileStmt.bindLong(7, p.getNovelCount());
+                        profileStmt.bindLong(8, p.getHasIllust() ? 1 : 0);
+                        profileStmt.bindLong(9, p.getHasManga() ? 1 : 0);
+                        profileStmt.bindLong(10, p.getHasUgoira() ? 1 : 0);
+                        profileStmt.bindLong(11, p.getHasNovel() ? 1 : 0);
+                        profileStmt.bindLong(12, p.getHasHandDrawn() ? 1 : 0);
+                        profileStmt.bindLong(13, p.getHasAi() ? 1 : 0);
+                        profileStmt.bindLong(14, p.getHasSfw() ? 1 : 0);
+                        profileStmt.bindLong(15, p.getHasR18() ? 1 : 0);
+                        profileStmt.bindLong(16, p.getHasR18G() ? 1 : 0);
+                        profileStmt.bindLong(17, p.getHasProfileDetail() ? 1 : 0);
+                        profileStmt.bindLong(18, p.getHasFullTags() ? 1 : 0);
+                        profileStmt.bindLong(19, p.getUpdatedAt());
+                        profileStmt.executeInsert();
+
+                        for (FollowingArtistTagEntity t : seed.getTags()) {
+                            tagStmt.bindLong(1, t.getOwnerUid());
+                            tagStmt.bindLong(2, t.getArtistId());
+                            tagStmt.bindString(3, t.getTagName());
+                            tagStmt.bindString(4, t.getDisplayName());
+                            tagStmt.bindString(5, t.getTranslatedName());
+                            tagStmt.bindLong(6, t.getWorkCount());
+                            tagStmt.bindLong(7, t.getCategoryMask());
+                            tagStmt.bindString(8, t.getSearchText());
+                            tagStmt.executeInsert();
+                        }
+                    }
+                } catch (IOException e) {
+                    Timber.tag(TAG).w(e, "MIGRATION_47_48 close statement failed");
+                }
+            }
+            Timber.tag(TAG).i("MIGRATION_47_48 done in %d ms (seeded %d following artist profiles)",
+                    SystemClock.elapsedRealtime() - start, seeds.size());
+        }
+    };
+
+    /**
+     * v48 → v49：为 discovery_table 补充 (shown, score) 复合索引，
+     * 消除冷启动 getUnshownIds (WHERE shown = 0 ORDER BY score DESC) 的全表扫描与临时排序。
+     */
+    static final Migration MIGRATION_48_49 = new Migration(48, 49) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_discovery_table_shown_score` " +
+                            "ON `discovery_table` (`shown`, `score`)"
+            );
+        }
+    };
+
+    /**
+     * v49 → v50：为 `illust_table` 补充 `(type, time)` 索引，并为 `illust_download_table`
+     * 新增持久化 `cardKey` 列与 `(cardKey, downloadTime, fileName)` 覆盖索引（存量行由
+     * {@code DownloadCardKeyBackfill} 后台分批回填，不在开库事务内重写整表）。
+     */
+    static final Migration MIGRATION_49_50 = new Migration(49, 50) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_table_type_time` " +
+                    "ON `illust_table` (`type`, `time`)");
+
+            database.execSQL("ALTER TABLE `illust_download_table` " +
+                    "ADD COLUMN `cardKey` TEXT NOT NULL DEFAULT ''");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_illust_download_table_cardKey_downloadTime_fileName` " +
+                    "ON `illust_download_table` (`cardKey`, `downloadTime`, `fileName`)");
+        }
+    };
+
+    static final Migration MIGRATION_50_51 = new Migration(50, 51) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            // History preview builds also used v49 and v50 before these versions were assigned on classic.
+            MIGRATION_48_49.migrate(db);
+            if (!hasDownloadCardKey(db)) {
+                MIGRATION_49_50.migrate(db);
+            }
+            createBrowseHistoryTables(db);
+        }
+    };
+
+    private static boolean hasDownloadCardKey(SupportSQLiteDatabase db) {
+        try (Cursor columns = db.query("PRAGMA table_info(`illust_download_table`)")) {
+            int name = columns.getColumnIndexOrThrow("name");
+            while (columns.moveToNext()) {
+                if ("cardKey".equalsIgnoreCase(columns.getString(name))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    static void createBrowseHistoryTables(SupportSQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                "viewed_at INTEGER NOT NULL, title TEXT, payload TEXT NOT NULL, thumbnail_url TEXT, name TEXT, " +
+                "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_viewer_uid_viewed_at_target_type_target_id " +
+                "ON browse_history (viewer_uid ASC, viewed_at DESC, target_type ASC, target_id DESC)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_operation (" +
+                "operation_id TEXT NOT NULL, viewer_uid INTEGER NOT NULL, " +
+                "captured_generation TEXT NOT NULL, created_at INTEGER NOT NULL, op TEXT NOT NULL, " +
+                "target_type TEXT, target_id INTEGER, viewed_at INTEGER, payload TEXT, enabled INTEGER, " +
+                "order_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_operation_viewer_uid_order_id " +
+                "ON browse_history_operation (viewer_uid, order_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_operation_viewer_uid_op_target_type_target_id " +
+                "ON browse_history_operation (viewer_uid, op, target_type, target_id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_member (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                "viewed_at INTEGER NOT NULL, title TEXT, name TEXT, thumb_url TEXT, payload TEXT, " +
+                "row_version INTEGER NOT NULL, observed_through INTEGER NOT NULL, " +
+                "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_cloud_member_viewer_uid_viewed_at_target_type_target_id " +
+                "ON browse_history_cloud_member (viewer_uid ASC, viewed_at DESC, target_type ASC, target_id DESC)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_coverage (" +
+                "viewer_uid INTEGER NOT NULL, scope_types TEXT NOT NULL, next_cursor TEXT, " +
+                "end_of_cloud INTEGER NOT NULL, boundary_time INTEGER, boundary_type TEXT, boundary_id INTEGER, " +
+                "observed_through INTEGER NOT NULL, checked_at INTEGER NOT NULL, dirty INTEGER NOT NULL, " +
+                "PRIMARY KEY (viewer_uid, scope_types))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_sync (" +
+                "viewer_uid INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, changes_cursor TEXT NOT NULL, " +
+                "through INTEGER NOT NULL, mutation_base TEXT NOT NULL, mutation_through INTEGER NOT NULL, cloud_enabled INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_delete (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, seq INTEGER NOT NULL, " +
+                "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_ack (" +
+                "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                "viewed_at INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (viewer_uid, target_type, target_id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_cloud_attempt (" +
+                "order_id INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, base TEXT NOT NULL, " +
+                "bound_through INTEGER NOT NULL, attempted INTEGER NOT NULL, " +
+                "FOREIGN KEY (order_id) REFERENCES browse_history_operation(order_id) ON DELETE CASCADE)");
+    }
+
+    static final Migration MIGRATION_51_52 = new Migration(51, 52) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_import (" +
+                    "viewer_uid INTEGER NOT NULL PRIMARY KEY, request_id TEXT NOT NULL, " +
+                    "all_device INTEGER NOT NULL, allow_cloud INTEGER NOT NULL, stage INTEGER NOT NULL, " +
+                    "last_id INTEGER NOT NULL, processed INTEGER NOT NULL, copied INTEGER NOT NULL, " +
+                    "failure TEXT, completed INTEGER NOT NULL)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_import_guide (" +
+                    "id INTEGER NOT NULL PRIMARY KEY, hint_pending INTEGER NOT NULL)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_import_skip (" +
+                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                    "PRIMARY KEY (viewer_uid, target_type, target_id))");
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -645,6 +987,13 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_42_43,
             MIGRATION_43_44,
             MIGRATION_44_45,
+            MIGRATION_45_46,
+            MIGRATION_46_47,
+            MIGRATION_47_48,
+            MIGRATION_48_49,
+            MIGRATION_49_50,
+            MIGRATION_50_51,
+            MIGRATION_51_52,
     };
 
     /**
@@ -688,6 +1037,12 @@ public abstract class AppDatabase extends RoomDatabase {
 
     public abstract GeneralDao generalDao();
 
+    public abstract LocalHistoryDao localHistoryDao();
+
+    public abstract HistoryImportDao historyImportDao();
+
+    public abstract HistoryCloudDao cloudHistoryDao();
+
     public abstract DiscoveryDao discoveryDao();
 
     public abstract NovelBookmarkDao novelBookmarkDao();
@@ -706,6 +1061,9 @@ public abstract class AppDatabase extends RoomDatabase {
 
     /** 收藏镜像（v42）：本地整份镜像收藏列表，支撑倒序与花式筛选。 */
     public abstract BookmarkMirrorDao bookmarkMirrorDao();
+
+    /** 已关注画师本地档案与标签缓存（v48，#1418）：纯被动沉淀，零额外批量请求。 */
+    public abstract FollowingArtistProfileDao followingArtistProfileDao();
 
     public abstract ComicReadingStatsDao comicReadingStatsDao();
 

@@ -1,13 +1,13 @@
 package ceui.pixiv.transfer
 
-import android.app.Application
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import ceui.lisa.R
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,12 +18,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = HiltRobolectricTestApplication::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class DeviceTransferFragmentTest {
     @Test
     fun `error screen refreshes when a retry produces a different receive error`() {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java)
+        val controller = Robolectric.buildActivity(HiltTestHostActivity::class.java)
         controller.get().setTheme(R.style.AppTheme)
         controller.create().start().resume()
         try {

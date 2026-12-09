@@ -159,14 +159,16 @@
                 android:visibility="gone"
                 tools:visibility="visible">
 
-                <de.hdodenhof.circleimageview.CircleImageView
+                <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/pickup_avatar"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_marginEnd="6dp"
                     android:contentDescription="@null"
                     android:scaleType="centerCrop"
-                    android:src="@drawable/v3_widget_avatar_placeholder" />
+                    android:src="@drawable/v3_widget_avatar_placeholder"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                    app:strokeColor="@android:color/transparent" />
 
                 <TextView
                     android:id="@+id/pickup_text"

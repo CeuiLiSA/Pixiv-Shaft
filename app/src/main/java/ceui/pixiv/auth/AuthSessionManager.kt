@@ -8,10 +8,16 @@ import ceui.pixiv.safe.auth.SessionProvider
 import ceui.pixiv.safe.auth.TokenStore
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.ShaftHmac
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+internal interface AccountSessionProvider : SessionProvider {
+    /** Installation ID for the session whose Bearer the request actually used. */
+    val requestDeviceId: String?
+}
 
 /**
  * First-party PixShaft session. This is deliberately separate from [SessionManager], which owns
@@ -52,7 +58,7 @@ internal constructor(
     private val refreshCoordinator by lazy {
         RefreshCoordinator(
             currentAccessToken = ::currentAccessToken,
-            performRefresh = ::performRefresh,
+            performRefresh = { performRefresh() },
         )
     }
 
@@ -65,7 +71,7 @@ internal constructor(
             return null
         }
         val session = currentSession() ?: return null
-        if (!session.isValidFor(uid)) {
+        if (!session.isValidFor(uid) || session.authorizationId != DebugAppAuthorization.forUid(uid)?.id) {
             AuthLog.warning(
                 "stored session rejected expectedUid=$uid actualUid=${session.uid} " +
                     "generation=${session.generation}"
@@ -89,6 +95,38 @@ internal constructor(
     override fun refreshAfter401(staleAccessToken: String): String? =
         refreshCoordinator.refresh(staleAccessToken)
 
+    override fun clearCurrentSessionIfToken(token: String) {
+        synchronized(loadLock) {
+            if (currentSession()?.accessToken == token) clearCurrentSession()
+        }
+    }
+
+    internal fun refreshForLegacyHistoryUpgrade(uid: Long, publicKey: String): Boolean {
+        repeat(3) {
+            if (SessionManager.loggedInUid != uid) return false
+            val stale = currentAccessToken() ?: return false
+            var eligibility: String? = null
+            val refreshed = refreshCoordinator.refresh(stale) {
+                performRefresh(uid, publicKey) { eligibility = it ?: "ineligible" }
+            }
+            if (SessionManager.loggedInUid != uid) return false
+            when (eligibility) {
+                "ready" -> return true
+                "ineligible" -> return false
+            }
+            if (refreshed == null && currentAccessToken() == null) return false
+            if (refreshed == null) throw IOException("History upgrade refresh unavailable")
+        }
+        throw IOException("History upgrade refresh was superseded")
+    }
+
+    internal fun accessTokenForSourceSocket(): String? {
+        val token = accessTokenOrBootstrap() ?: return null
+        val session = currentSession() ?: return null
+        if (session.accessToken != token || session.authorizationId == null) return null
+        return if (session.accessExpiresAt <= System.currentTimeMillis() + 15_000L) refreshAfter401(token) else token
+    }
+
     override fun clearCurrentSession() {
         synchronized(loadLock) {
             AuthLog.debug("clearing current session state")
@@ -99,6 +137,44 @@ internal constructor(
             runCatching { tokenStore.clear() }
                 .onFailure { AuthLog.warning("failed to clear local auth session", it) }
         }
+    }
+
+    /** Restricts both the initial request and any 401 replay to the account that opened the page. */
+    internal fun forAccount(uid: Long): AccountSessionProvider = object : AccountSessionProvider {
+        @Volatile private var requestSession: AuthSession? = null
+
+        override val requestDeviceId: String? get() = requestSession?.deviceId
+
+        override fun currentAccessToken(): String? = sessionForAccount(uid) {
+            this@BackendSessionManager.currentAccessToken()
+        }?.accessToken
+
+        override fun accessTokenOrBootstrap(): String? = sessionForAccount(uid) {
+            this@BackendSessionManager.accessTokenOrBootstrap()
+        }.also { requestSession = it }?.accessToken
+
+        override fun refreshAfter401(staleAccessToken: String): String? = sessionForAccount(uid) {
+            this@BackendSessionManager.refreshAfter401(staleAccessToken)
+        }.also { requestSession = it }?.accessToken
+
+        override fun clearCurrentSession() {
+            requestSession?.accessToken?.let(::clearCurrentSessionIfToken)
+        }
+
+        override fun clearCurrentSessionIfToken(token: String) {
+            synchronized(loadLock) {
+                val session = currentSession()
+                if (SessionManager.loggedInUid == uid && session?.uid == uid && session.accessToken == token) {
+                    this@BackendSessionManager.clearCurrentSession()
+                }
+            }
+        }
+    }
+
+    private inline fun sessionForAccount(uid: Long, getToken: () -> String?): AuthSession? {
+        if (SessionManager.loggedInUid != uid) return null
+        val token = getToken() ?: return null
+        return currentSession()?.takeIf { it.uid == uid && it.accessToken == token }
     }
 
     /** Clears immediately, then revokes the server-side refresh family best-effort. */
@@ -170,18 +246,19 @@ internal constructor(
             currentAccessToken()?.let {
                 return it
             }
-            if (!ShaftHmac.isConfigured) return null
+            val grant = DebugAppAuthorization.forUid(uid)
+            if (grant == null && !ShaftHmac.isConfigured) return null
             val startedAt = SystemClock.elapsedRealtime()
             if (startedAt < nextBootstrapAtElapsed) return null
             val expectedStateVersion = synchronized(loadLock) { stateVersion }
             AuthLog.debug("session bootstrap started uid=$uid stateVersion=$expectedStateVersion")
             val deviceId = runCatching {
-                tokenStore.deviceId()
+                grant?.deviceId ?: tokenStore.deviceId()
             }
                 .onFailure { AuthLog.warning("failed to load durable auth device identity", it) }
                 .getOrNull()
-            val response = deviceId?.let { createSession(uid, it) }
-            val session = if (deviceId == null) null else response?.toSession(uid, deviceId)
+            val response = deviceId?.let { createSession(uid, it, grant) }
+            val session = if (deviceId == null) null else response?.toSession(uid, deviceId, grant?.id)
             val token = session?.let { persistAndPublish(it, expectedStateVersion)?.accessToken }
             synchronized(loadLock) {
                 nextBootstrapAtElapsed =
@@ -200,36 +277,40 @@ internal constructor(
         }
     }
 
-    private fun createSession(uid: Long, deviceId: String): TokenResponse? {
-        return try {
-            val response =
-                api.createSession(
-                        CreateSessionRequest(
-                            uid = uid,
-                            deviceId = deviceId,
-                        )
-                    )
-                    .execute()
-            if (response.isSuccessful) {
-                response.body()
-            } else {
-                AuthLog.warning("session bootstrap rejected uid=$uid status=${response.code()}")
-                response.errorBody()?.close()
-                null
-            }
-        } catch (t: Throwable) {
-            AuthLog.warning("session bootstrap failed uid=$uid", t)
+    private fun createSession(uid: Long, deviceId: String, grant: DebugAppGrant?): TokenResponse? = try {
+        val response =
+            api.createSession(
+                CreateSessionRequest(
+                    uid = uid,
+                    deviceId = deviceId,
+                    grantType = if (grant != null) "debug_app" else "app_hmac",
+                ),
+                grant?.authorization,
+            )
+                .execute()
+        if (response.isSuccessful) {
+            response.body()
+        } else {
+            AuthLog.warning("session bootstrap rejected uid=$uid status=${response.code()}")
+            response.errorBody()?.close()
             null
         }
+    } catch (t: Throwable) {
+        AuthLog.warning("session bootstrap failed uid=$uid", t)
+        null
     }
 
-    private fun performRefresh(): String? {
+    private fun performRefresh(
+        expectedUid: Long? = null,
+        historyLegacyPublicKey: String? = null,
+        onUpgradeResult: (String?) -> Unit = {},
+    ): String? {
         val (session, expectedStateVersion) =
             synchronized(loadLock) {
                 (currentSession() ?: return null) to stateVersion
             }
         val uid = SessionManager.loggedInUid
-        if (!session.isValidFor(uid)) return null
+        if ((expectedUid != null && expectedUid != uid) || !session.isValidFor(uid)) return null
         AuthLog.debug("session refresh started uid=$uid generation=${session.generation}")
         val attemptId =
             runCatching {
@@ -244,17 +325,17 @@ internal constructor(
                 .getOrNull() ?: return null
 
         return try {
-            val response =
-                api.refreshSession(
-                        attemptId,
-                        RefreshSessionRequest(
-                            refreshToken = session.refreshToken,
-                            deviceId = session.deviceId,
-                        ),
-                    )
-                    .execute()
+            val response = api.refreshSession(
+                attemptId,
+                RefreshSessionRequest(
+                    refreshToken = session.refreshToken,
+                    deviceId = session.deviceId,
+                    historyLegacyPublicKey = historyLegacyPublicKey,
+                ),
+            ).execute()
             if (response.isSuccessful) {
-                val fresh = response.body()?.toSession(session.uid, session.deviceId)
+                val body = response.body()
+                val fresh = body?.toSession(session.uid, session.deviceId, session.authorizationId)
                 if (
                     fresh == null ||
                         fresh.sessionId != session.sessionId ||
@@ -267,6 +348,7 @@ internal constructor(
                 }
                 persistAndPublish(fresh, expectedStateVersion)
                     ?.also {
+                        if (historyLegacyPublicKey != null) onUpgradeResult(body?.historyLegacyUpgrade)
                         AuthLog.debug(
                             "session refresh published uid=$uid generation=${it.generation}"
                         )
@@ -296,7 +378,9 @@ internal constructor(
 
     private fun persistAndPublish(session: AuthSession, expectedStateVersion: Long): AuthSession? {
         return synchronized(loadLock) {
-            if (stateVersion != expectedStateVersion || SessionManager.loggedInUid != session.uid) {
+            if (stateVersion != expectedStateVersion || SessionManager.loggedInUid != session.uid ||
+                session.authorizationId != DebugAppAuthorization.forUid(session.uid)?.id
+            ) {
                 return@synchronized null
             }
             try {

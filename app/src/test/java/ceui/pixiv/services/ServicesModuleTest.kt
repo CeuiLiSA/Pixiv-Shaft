@@ -4,15 +4,27 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.room.Room
+import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.utils.Settings
+import ceui.pixiv.actions.FollowVisibility
+import ceui.pixiv.api.Client
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.chat.data.ChatDatabase
 import ceui.pixiv.communication.CommunicationScope
 import ceui.pixiv.db.EntityWrapper
+import ceui.pixiv.events.AppEventBus
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.bulk.ugoiraVariantChangeTopic
+import ceui.pixiv.ui.discovery.DiscoverViewModel
+import ceui.pixiv.ui.referral.ReferralRepository
 import com.tencent.mmkv.MMKV
 import java.lang.reflect.Proxy
+import javax.inject.Inject
 import org.junit.After
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +97,7 @@ class ServicesModuleTest {
     fun `ServicesProvider bridges forward exact host instances`() {
         val scope = CommunicationScope()
         val topic = scope.ugoiraVariantChangeTopic()
+        val bus = AppEventBus(scope)
         val wrapper = EntityWrapper(app)
         val mmkv = ReflectionHelpers.callConstructor(
             MMKV::class.java,
@@ -99,6 +112,7 @@ class ServicesModuleTest {
                 "getEntityWrapper" -> wrapper
                 "getPrefStore" -> mmkv
                 "getCommunicationScope" -> scope
+                "getAppEventBus" -> bus
                 "getUgoiraVariantChangePublisher" -> topic.publisher
                 "getUgoiraVariantChanges" -> topic.source
                 "toString" -> "FakeServicesProvider"
@@ -110,11 +124,70 @@ class ServicesModuleTest {
             override fun getApplicationContext(): Context = this
         }
 
+        assertSame(context, ServicesModule.servicesProvider(context))
         assertSame(wrapper, ServicesModule.entityWrapper(context))
         assertSame(mmkv, ServicesModule.prefStore(context))
-        assertSame(scope, ServicesModule.communicationScope(context))
-        assertSame(topic.publisher, ServicesModule.ugoiraVariantChangePublisher(context))
-        assertSame(topic.source, ServicesModule.ugoiraVariantChanges(context))
+        assertSame(bus, AppEventBus.fromOrNull(context))
+
+        val providedScope = ServicesModule.communicationScope()
+        val providedTopic = ServicesModule.ugoiraVariantChangeTopic(providedScope)
+        assertSame(providedTopic.publisher, ServicesModule.ugoiraVariantChangePublisher(providedTopic))
+        assertSame(providedTopic.source, ServicesModule.ugoiraVariantChanges(providedTopic))
+        providedScope.close()
         scope.close()
+    }
+
+    @Test
+    fun `core singletons and AppEventBus topic capabilities resolve through ServicesModule`() {
+        val prevSettings = Shaft.sSettings
+        try {
+            val testSettings = Settings()
+            Shaft.sSettings = testSettings
+
+            assertSame(Client, ServicesModule.client())
+            assertSame(SessionManager, ServicesModule.sessionManager())
+            assertSame(ObjectPool, ServicesModule.objectPool())
+            assertSame(FollowVisibility, ServicesModule.followVisibility())
+            assertSame(testSettings, ServicesModule.settingsProvider().current())
+
+            val scope = CommunicationScope()
+            val bus = AppEventBus(scope)
+            assertSame(bus.bookmarkFilters, ServicesModule.bookmarkFilters(bus))
+            assertSame(bus.bookmarkFilterPublisher, ServicesModule.bookmarkFilterPublisher(bus))
+            assertSame(bus.contentReactions, ServicesModule.contentReactions(bus))
+            assertSame(bus.contentReactionPublisher, ServicesModule.contentReactionPublisher(bus))
+            assertSame(bus.watchLaterChanges, ServicesModule.watchLaterChanges(bus))
+            assertSame(bus.watchLaterChangePublisher, ServicesModule.watchLaterChangePublisher(bus))
+            assertSame(bus.discoveryProfileReady, ServicesModule.discoveryProfileReady(bus))
+            assertSame(bus.discoveryProfileReadyPublisher, ServicesModule.discoveryProfileReadyPublisher(bus))
+            assertSame(bus.downloadFinished, ServicesModule.downloadFinished(bus))
+            assertSame(bus.downloadFinishedPublisher, ServicesModule.downloadFinishedPublisher(bus))
+            assertSame(bus.r18FilterChanges, ServicesModule.r18FilterChanges(bus))
+            assertSame(bus.r18FilterChangePublisher, ServicesModule.r18FilterChangePublisher(bus))
+            assertSame(bus.feedDetailSync, ServicesModule.feedDetailSync(bus))
+            assertSame(bus.feedDetailSyncPublisher, ServicesModule.feedDetailSyncPublisher(bus))
+            scope.close()
+        } finally {
+            Shaft.sSettings = prevSettings
+        }
+    }
+
+    @Test
+    fun `cold-start and ViewModel Inject constructors keep PixshaftApi behind Provider`() {
+        val repoInjectCtor = ReferralRepository::class.java.constructors.single {
+            it.isAnnotationPresent(Inject::class.java)
+        }
+        assertTrue(
+            "ReferralRepository must inject Provider<PixshaftApi> to avoid building OkHttp/Retrofit during Shaft.onCreate",
+            repoInjectCtor.parameterTypes.none { it == PixshaftApi::class.java },
+        )
+
+        val discoverInjectCtor = DiscoverViewModel::class.java.constructors.single {
+            it.isAnnotationPresent(Inject::class.java)
+        }
+        assertTrue(
+            "DiscoverViewModel must inject Provider<PixshaftApi> to avoid main-thread OkHttp/Retrofit construction",
+            discoverInjectCtor.parameterTypes.none { it == PixshaftApi::class.java },
+        )
     }
 }

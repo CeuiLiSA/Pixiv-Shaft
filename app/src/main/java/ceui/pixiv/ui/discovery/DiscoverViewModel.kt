@@ -1,28 +1,47 @@
 package ceui.pixiv.ui.discovery
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
-import androidx.lifecycle.AndroidViewModel
+import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
-import ceui.lisa.activities.Shaft
 import ceui.lisa.helper.IllustNovelFilter
-import ceui.pixiv.api.Client
-import ceui.pixiv.api.model.Illust
-import ceui.pixiv.cache.ObjectPool
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
+import ceui.pixiv.api.API
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.db.discovery.DiscoveryPool
+import ceui.pixiv.services.SettingsProvider
+import ceui.pixiv.shaftapi.CorpusTopicUpdates
+import ceui.pixiv.shaftapi.CorpusTopicUpdatesQuery
+import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.prime.CorpusTopicCursor
+import ceui.pixiv.ui.prime.CorpusTopicMultiTagPager
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.PersonalTopicSource
 import ceui.pixiv.ui.prime.PrimeTagIndexItem
-import com.blankj.utilcode.util.Utils
+import ceui.pixiv.ui.prime.corpusMaxRestrict
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Provider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import ceui.pixiv.services.appServices
-import android.app.Application
 
 /**
  * 发现页(FragmentCenter)各内容货架的数据持有者。把侧边栏「发现」分组的内容直接铺进 tab:
@@ -35,21 +54,120 @@ import android.app.Application
  * 每条货架只拉一页、截断到 [RAIL_LIMIT] 张;点「查看全部」跳各自整页(仍走各自分页接口)。
  * 数据存这里而非 Fragment 字段:tab 来回切不重拉,配置变更后货架还在。
  */
-class DiscoverViewModel(application: Application) : AndroidViewModel(application) {
+@HiltViewModel
+class DiscoverViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val discoveryPool: DiscoveryPool,
+    private val settingsProvider: SettingsProvider,
+    private val apiProvider: Provider<API>,
+    private val pixshaftApiProvider: Provider<PixshaftApi>,
+    private val objectPool: ObjectPool,
+) : ViewModel() {
 
-    private val _primeTags = MutableLiveData<List<PrimeTagIndexItem>>()
-    val primeTags: LiveData<List<PrimeTagIndexItem>> get() = _primeTags
+    private val gson = Gson()
 
-    private val _latest = MutableLiveData<List<Illust>>()
-    val latest: LiveData<List<Illust>> get() = _latest
+    data class TopicUpdatesShelf(
+        val source: PersonalTopicSource,
+        val illusts: List<Illust>,
+    )
 
-    private val _siteRecommend = MutableLiveData<List<Illust>>()
-    val siteRecommend: LiveData<List<Illust>> get() = _siteRecommend
+    private sealed interface TopicUpdatesEvent {
+        data object Unset : TopicUpdatesEvent
+        data class Loaded(val shelf: TopicUpdatesShelf?) : TopicUpdatesEvent
+    }
 
-    private val _recentHot = MutableLiveData<List<Illust>>()
-    val recentHot: LiveData<List<Illust>> get() = _recentHot
+    private val _primeTags = MutableStateFlow<List<PrimeTagIndexItem>?>(null)
+    val primeTags: StateFlow<List<PrimeTagIndexItem>?> = _primeTags.asStateFlow()
+
+    private val _topicUpdates = MutableStateFlow<TopicUpdatesShelf?>(null)
+    val topicUpdates: StateFlow<TopicUpdatesShelf?> = _topicUpdates.asStateFlow()
+    private val topicUpdatesEvent = MutableStateFlow<TopicUpdatesEvent>(TopicUpdatesEvent.Unset)
+
+    private val _latest = MutableStateFlow<List<Illust>?>(null)
+    val latest: StateFlow<List<Illust>?> = _latest.asStateFlow()
+
+    private val _siteRecommend = MutableStateFlow<List<Illust>?>(null)
+    val siteRecommend: StateFlow<List<Illust>?> = _siteRecommend.asStateFlow()
+
+    private val _recentHot = MutableStateFlow<List<Illust>?>(null)
+    val recentHot: StateFlow<List<Illust>?> = _recentHot.asStateFlow()
+
+    private fun publishTopicUpdates(shelf: TopicUpdatesShelf?) {
+        _topicUpdates.value = shelf
+        topicUpdatesEvent.value = TopicUpdatesEvent.Loaded(shelf)
+    }
+
+    /**
+     * Java Fragment 友好的统一订阅入口，生命周期自动对齐 STARTED。
+     *
+     * 在 `repeatOnLifecycle` 之外按引用去重：从详情页返回（STOPPED → STARTED）时
+     * `StateFlow` 会重放同一份未变列表，若重复回调会触发 `crossfadeSwap` 闪烁并丢掉横向滚动位置。
+     */
+    fun observeShelves(
+        owner: LifecycleOwner,
+        onTopicUpdates: (TopicUpdatesShelf?) -> Unit,
+        onPrimeTags: (List<PrimeTagIndexItem>) -> Unit,
+        onLatest: (List<Illust>) -> Unit,
+        onSiteRecommend: (List<Illust>) -> Unit,
+        onRecentHot: (List<Illust>) -> Unit,
+    ) {
+        var lastTopicEvent: TopicUpdatesEvent = TopicUpdatesEvent.Unset
+        var lastPrimeTags: List<PrimeTagIndexItem>? = null
+        var lastLatest: List<Illust>? = null
+        var lastSiteRecommend: List<Illust>? = null
+        var lastRecentHot: List<Illust>? = null
+
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    topicUpdatesEvent.collect { event ->
+                        if (event is TopicUpdatesEvent.Loaded && event !== lastTopicEvent) {
+                            lastTopicEvent = event
+                            onTopicUpdates(event.shelf)
+                        }
+                    }
+                }
+                launch {
+                    primeTags.filterNotNull().collect { tags ->
+                        if (tags !== lastPrimeTags) {
+                            lastPrimeTags = tags
+                            onPrimeTags(tags)
+                        }
+                    }
+                }
+                launch {
+                    latest.filterNotNull().collect { list ->
+                        if (list !== lastLatest) {
+                            lastLatest = list
+                            onLatest(list)
+                        }
+                    }
+                }
+                launch {
+                    siteRecommend.filterNotNull().collect { list ->
+                        if (list !== lastSiteRecommend) {
+                            lastSiteRecommend = list
+                            onSiteRecommend(list)
+                        }
+                    }
+                }
+                launch {
+                    recentHot.filterNotNull().collect { list ->
+                        if (list !== lastRecentHot) {
+                            lastRecentHot = list
+                            onRecentHot(list)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private var started = false
+    private var topicResolveJob: Job? = null
+    private var topicFetchJob: Job? = null
+    private var loadedTopicKey: String? = null
+    private var inFlightTopicKey: String? = null
 
     /** 首次可见时懒加载;加载过就跳过(tab 来回切不重拉)。 */
     fun start(includeServerShelves: Boolean) {
@@ -63,9 +181,195 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         loadTags()
         loadLatestRail()
         // 本月收藏 / 当前最热 / 隐藏神作 三条 shaft-api-v2 货架合并成一个 /discover 请求;
-        // Lite 渠道不展示这三条。
+        // 个人标签精选走 pixshaft-api 本地语料库快照。Lite 渠道均不展示。
         if (includeServerShelves) {
             loadDiscover()
+            loadTopicUpdates(force = true)
+        } else {
+            clearTopicUpdatesState()
+        }
+    }
+
+    /** 回到发现页时检查用户的置顶/常搜标签或 R-18 档位有无变化；无变化且上次已成功时不重发请求。 */
+    fun refreshTopicUpdatesIfNeeded(includeServerShelves: Boolean) {
+        if (!started) return
+        if (!includeServerShelves) {
+            clearTopicUpdatesState()
+            return
+        }
+        loadTopicUpdates(force = false)
+    }
+
+    private fun clearTopicUpdatesState() {
+        topicResolveJob?.cancel()
+        topicFetchJob?.cancel()
+        topicResolveJob = null
+        topicFetchJob = null
+        loadedTopicKey = null
+        inFlightTopicKey = null
+        publishTopicUpdates(null)
+    }
+
+    private fun loadTopicUpdates(force: Boolean) {
+        topicResolveJob?.cancel()
+        topicResolveJob = viewModelScope.launch {
+            val source = CorpusTopicSupport.resolvePersonalTopicSource(appContext)
+            val r18 = corpusMaxRestrict()
+            val deleteAi = settingsProvider.current()?.isDeleteAIIllust == true
+            val excludeAi = CorpusTopicSupport.shouldExcludeAiOnServerForRail()
+            val key = source?.let { "${it.signature}|r18=$r18|delAi=$deleteAi|srvAi=$excludeAi" }
+            if (source == null || source.tags.isEmpty()) {
+                topicFetchJob?.cancel()
+                topicFetchJob = null
+                inFlightTopicKey = null
+                loadedTopicKey = null
+                publishTopicUpdates(null)
+                return@launch
+            }
+            if (!force && (key == loadedTopicKey || (key == inFlightTopicKey && topicFetchJob?.isActive == true))) {
+                return@launch
+            }
+            topicFetchJob?.cancel()
+            inFlightTopicKey = key
+            topicFetchJob = viewModelScope.launch {
+                try {
+                    fun emitIfChanged(illusts: List<Illust>) {
+                        val current = _topicUpdates.value
+                        if (illusts.isEmpty()) {
+                            if (current != null || topicUpdatesEvent.value is TopicUpdatesEvent.Unset) {
+                                publishTopicUpdates(null)
+                            }
+                            return
+                        }
+                        if (current != null &&
+                            current.source.signature == source.signature &&
+                            current.illusts.size == illusts.size &&
+                            current.illusts.zip(illusts).all { (a, b) -> a.id == b.id }
+                        ) {
+                            return
+                        }
+                        publishTopicUpdates(TopicUpdatesShelf(source, illusts))
+                    }
+
+                    var page = fetchTopicUpdatesPage(source.tags, r18, excludeAi)
+                    var rawUpdates = page?.illusts.orEmpty()
+                    var filtered = filterTopicRailIllusts(rawUpdates).take(TOPIC_RAIL_LIMIT)
+
+                    // 部分冷标签仍在服务端构建且当前未凑满货架：先立刻展示已有内容，再短等补拉一轮。
+                    if (page?.pending == true && filtered.size < TOPIC_RAIL_LIMIT) {
+                        if (filtered.isNotEmpty()) {
+                            emitIfChanged(filtered)
+                        }
+                        delay(TOPIC_PENDING_RETRY_MS)
+                        val retried = fetchTopicUpdatesPage(source.tags, r18, excludeAi)
+                        if (retried != null) {
+                            page = retried
+                            rawUpdates = retried.illusts
+                            filtered = filterTopicRailIllusts(rawUpdates).take(TOPIC_RAIL_LIMIT)
+                        }
+                    }
+
+                    // 精选条数不足时，用同批置顶标签从 /v1/corpus/works（tag → keyword）并发补满货架。
+                    var backfillSucceeded = false
+                    if (filtered.size < TOPIC_RAIL_LIMIT) {
+                        val seenIds = LinkedHashSet<Long>(rawUpdates.size).apply {
+                            for (illust in rawUpdates) {
+                                if (illust.id > 0L) add(illust.id)
+                            }
+                        }
+                        val extra = try {
+                            CorpusTopicMultiTagPager.collectFiltered(
+                                startCursor = CorpusTopicCursor.initial(source.tags, seenIds),
+                                r18 = r18,
+                                excludeAi = excludeAi,
+                                targetCount = TOPIC_RAIL_LIMIT - filtered.size,
+                                maxRounds = TOPIC_RAIL_BACKFILL_ROUNDS,
+                                transform = { batch -> filterTopicRailIllusts(batch) },
+                            ).first.also { backfillSucceeded = true }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            Timber.tag("Discover").d(t, "topic updates rail backfill skipped")
+                            emptyList()
+                        }
+                        if (extra.isNotEmpty()) {
+                            val merged = LinkedHashMap<Long, Illust>(TOPIC_RAIL_LIMIT)
+                            for (illust in filtered) merged[illust.id] = illust
+                            for (illust in extra) {
+                                if (merged.size >= TOPIC_RAIL_LIMIT) break
+                                merged.putIfAbsent(illust.id, illust)
+                            }
+                            filtered = merged.values.toList()
+                        }
+                    }
+
+                    // 仅当 topic-updates 自身完整返回时锁定 loadedTopicKey；
+                    // 若仍有标签 pending 或本次依赖兜底，则下次回到发现页允许无缝升级为完整精选。
+                    val topicComplete = page != null && !page.pending && !page.incomplete
+                    val previousLoadedKey = loadedTopicKey
+                    if (topicComplete) {
+                        loadedTopicKey = key
+                    }
+
+                    if (filtered.isNotEmpty()) {
+                        emitIfChanged(filtered)
+                    } else if (page != null || backfillSucceeded) {
+                        // 服务端或补量已给出明确空结果（例如更换了无收录的置顶标签），必须立即收起旧货架。
+                        emitIfChanged(emptyList())
+                    } else if (previousLoadedKey != key) {
+                        publishTopicUpdates(null)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    // 临时网络失败不写入 loadedTopicKey，下次回到发现页自动重试。
+                    Timber.tag("Discover").d(t, "topic updates shelf skipped")
+                    if (loadedTopicKey != key) {
+                        publishTopicUpdates(null)
+                    }
+                } finally {
+                    if (inFlightTopicKey == key) {
+                        inFlightTopicKey = null
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchTopicUpdatesPage(
+        tags: List<String>,
+        r18: Int,
+        excludeAi: Boolean,
+    ): CorpusTopicUpdates? = try {
+        pixshaftApiProvider.get().corpusTopicUpdates(
+            CorpusTopicUpdatesQuery(
+                tags = tags,
+                r18 = r18,
+                limit = TOPIC_UPDATES_REQUEST_LIMIT,
+                excludeAi = excludeAi.takeIf { it },
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Timber.tag("Discover").d(t, "topic updates request failed, will try corpus works backfill")
+        null
+    }
+
+    private suspend fun filterTopicRailIllusts(illusts: List<Illust>): List<Illust> {
+        if (illusts.isEmpty()) return emptyList()
+        return withContext(Dispatchers.Default) {
+            illusts
+                .filter { illust ->
+                    illust.user != null &&
+                        IllustFeedItem.passesContentFilters(
+                            illust,
+                            skipR18Filter = false,
+                        ) &&
+                        !IllustNovelFilter.judgeID(illust) &&
+                        !IllustNovelFilter.shouldBlurAi(illust)
+                }
+                .map { it.withBookmarked(false) }
         }
     }
 
@@ -80,6 +384,8 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             val resp = withContext(Dispatchers.IO) {
                 try {
                     ShaftApiV2Client.service.discover()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     Timber.tag("Discover").w(e, "discover aggregate failed")
                     null
@@ -99,7 +405,6 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         scoreOf: (ShaftApiV2.TrendingWorkItem) -> Float,
     ): List<Illust> {
         if (items.isNullOrEmpty()) return emptyList()
-        val gson = Shaft.sGson
         return items.mapNotNull { item ->
             item.bean?.let { json ->
                 try {
@@ -115,12 +420,11 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     /** 「最新」货架：全站新投稿首页;过滤前整页喂发现页画像采集,再套 feeds 同款内容过滤截到 [RAIL_LIMIT]。 */
     private fun loadLatestRail() {
-        val pool = getApplication<Application>().appServices().discoveryPool
         viewModelScope.launch {
             val list = try {
-                val illusts = Client.appApi.getNewWorks("illust").illusts.orEmpty()
+                val illusts = apiProvider.get().getNewWorks("illust").illusts.orEmpty()
                 Timber.d("Discovery/Repo latest got ${illusts.size} items")
-                pool.collect(illusts, "latest:illust")
+                discoveryPool.collect(illusts, "latest:illust")
                 withContext(Dispatchers.Default) {
                     val filtered = illusts.filter { illust ->
                         // 过滤 user==null 的脏数据:RAdapter 直接取 user.name / 头像,null 会 NPE 崩。
@@ -136,7 +440,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                     // 入池：货架点击进 VActivity/ArtworkV3 是按 id 读池的，不入池首屏就得先转圈拉
                     // illust/detail（对齐旧 Mapper 与 feeds 侧 IllustFeedSync 的做法）。后台线程调用安全。
                     // 批量事务单次加锁合池，自动执行作者去重。
-                    ObjectPool.updateIllusts(filtered)
+                    objectPool.updateIllusts(filtered)
                     filtered
                 }
             } catch (e: CancellationException) {
@@ -154,10 +458,12 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val items = withContext(Dispatchers.IO) {
                 try {
-                    val json = Utils.getApp().assets.open(INDEX_FILE)
+                    val json = appContext.assets.open(INDEX_FILE)
                         .bufferedReader().use { it.readText() }
                     val type = object : TypeToken<List<PrimeTagIndexItem>>() {}.type
-                    Gson().fromJson<List<PrimeTagIndexItem>>(json, type) ?: emptyList()
+                    gson.fromJson<List<PrimeTagIndexItem>>(json, type) ?: emptyList()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     emptyList()
                 }
@@ -171,6 +477,10 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     companion object {
         private const val INDEX_FILE = "pixiv_prime/prime_index.json"
         private const val RAIL_LIMIT = 12
+        private const val TOPIC_RAIL_LIMIT = 24
+        private const val TOPIC_UPDATES_REQUEST_LIMIT = 60
+        private const val TOPIC_PENDING_RETRY_MS = 1500L
+        private const val TOPIC_RAIL_BACKFILL_ROUNDS = 2
         private const val TAG_LIMIT = 15
     }
 }

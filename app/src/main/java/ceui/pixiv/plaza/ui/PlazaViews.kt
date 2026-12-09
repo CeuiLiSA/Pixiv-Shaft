@@ -43,6 +43,7 @@ import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.plaza.PlazaPost
+import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.plaza.linkedPages
 import ceui.pixiv.plaza.linkedWork
 import ceui.pixiv.ui.common.IllustMuteStore
@@ -140,11 +141,29 @@ internal fun Context.openPost(id: Long) =
         }
     )
 
-internal fun Context.openComposer(replyTo: Long? = null) =
+internal fun Context.openComposer(
+    replyTo: Long? = null,
+    topic: String? = null,
+    objectId: Long? = null,
+    objectType: String? = null,
+) =
     startActivity(
         Intent(this, TemplateActivity::class.java).apply {
             putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA_COMPOSE.key)
             replyTo?.let { putExtra(PlazaComposeFragment.ARG_REPLY_TO, it) }
+            topic?.takeIf { it.isNotBlank() }?.let { putExtra(PlazaComposeFragment.ARG_TOPIC, it) }
+            objectId?.takeIf { it > 0L }?.let {
+                putExtra(PlazaComposeFragment.ARG_PREFILL_ILLUST_ID, it)
+                putExtra(PlazaComposeFragment.ARG_OBJECT_TYPE, objectType ?: "illust")
+            }
+        }
+    )
+
+internal fun Context.openPlazaTopic(topic: String) =
+    startActivity(
+        Intent(this, TemplateActivity::class.java).apply {
+            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA.key)
+            putExtra(PlazaFragment.ARG_TOPIC, topic)
         }
     )
 
@@ -171,6 +190,8 @@ internal class PostAdapter(
     private val onReply: ((PlazaPost) -> Unit)? = null,
     /** Every bind, including rebinds while scrolling: the hook that notices expired media URLs. */
     private val onBind: (PlazaPost) -> Unit = {},
+    private val onTopicClick: ((String) -> Unit)? = null,
+    private val onFollowClick: ((PlazaPost, Boolean) -> Unit)? = null,
 ) :
     ListAdapter<PlazaPost, PostAdapter.Holder>(
         object : DiffUtil.ItemCallback<PlazaPost>() {
@@ -182,6 +203,26 @@ internal class PostAdapter(
             override fun getChangePayload(oldItem: PlazaPost, newItem: PlazaPost): Any = Unit
         }
     ) {
+    var followStates: Map<Long, Boolean> = emptyMap()
+        set(value) {
+            if (field != value) {
+                field = value
+                currentList.forEachIndexed { i, p ->
+                    if (detailId == p.id) notifyItemChanged(i, Unit)
+                }
+            }
+        }
+
+    var busyFollowUids: Set<Long> = emptySet()
+        set(value) {
+            if (field != value) {
+                field = value
+                currentList.forEachIndexed { i, p ->
+                    if (detailId == p.id) notifyItemChanged(i, Unit)
+                }
+            }
+        }
+
     var busy: Set<Long> = emptySet()
         set(value) {
             if (field != value) {
@@ -209,17 +250,23 @@ internal class PostAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val post = getItem(position)
         onBind(post)
+        val isDetail = detailId == post.id
+        val isFollowing = followStates[post.uid] ?: post.authorFollowing
         holder.view.bind(
             post,
             post.id in busy,
-            detailId == post.id,
+            isDetail,
             onLike,
             onDelete,
             onImage,
             onReact,
-            detailId > 0 && detailId != post.id,
+            detailId > 0 && !isDetail,
             onReply,
-            emptyComments = emptyComments && detailId == post.id,
+            emptyComments = emptyComments && isDetail,
+            onTopicClick = onTopicClick,
+            followingAuthor = isFollowing,
+            followBusy = post.uid in busyFollowUids,
+            onFollowClick = if (isDetail) onFollowClick else null,
         )
     }
 
@@ -269,7 +316,20 @@ internal class PostView(
             clipToOutline = true
         }
     private val name = context.label("", 15f, 600)
-    private val time = context.label("", 12f, 500, context.color(R.color.v3_text_3))
+    private val time = context.label("", 12f, 500, context.color(R.color.v3_text_2))
+    private val followPill =
+        context.label("", 12f, 600, palette.textAccent).apply {
+            gravity = Gravity.CENTER
+            minHeight = context.dp(48)
+            minWidth = context.dp(60)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
+            isClickable = true
+            isFocusable = true
+            pressScale()
+            isVisible = false
+        }
     private val more =
         IconButton(
             context,
@@ -281,6 +341,7 @@ internal class PostView(
     private val title = context.label("", 16f, 600)
     private val body = context.label("", 15f, 400, context.color(R.color.v3_text_2))
     private val images = PlazaIllustGrid(context).apply { orientation = VERTICAL }
+    private val topicChip = context.label("", 12f, 600, palette.textAccent)
     private val reference = context.label("", 13f, 600, palette.textAccent)
     private val reactions = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
     private val comments = LinearLayout(context).apply { orientation = VERTICAL }
@@ -323,6 +384,10 @@ internal class PostView(
             }
         heading.addView(identity, LayoutParams(0, -2, 1f))
         heading.addView(
+            followPill,
+            LayoutParams(-2, -2).apply { marginStart = context.dp(8) },
+        )
+        heading.addView(
             more,
             LayoutParams(context.dp(48), context.dp(48)).apply { marginEnd = -context.dp(12) },
         )
@@ -333,6 +398,7 @@ internal class PostView(
         group(title)
         group(body, 4)
         group(images)
+        group(topicChip, 10)
         group(reference)
         group(reactions)
         group(comments, 12)
@@ -340,6 +406,19 @@ internal class PostView(
         group(commentsEmpty, 0)
         group(commentFooter, 8)
         body.lineHeightRatio(1.6f)
+        topicChip.apply {
+            typeface = context.v3Font(600)
+            background = context.ripple(
+                shape(context.dpF(99f), palette.alpha08, palette.alpha15, context.hairlinePx()),
+                shape(context.dpF(99f), Color.WHITE),
+            )
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+            isClickable = true
+            isFocusable = true
+            maxLines = 1
+            pressScale()
+        }
         reference.background =
             context.ripple(
                 shape(context.dpF(12f), palette.alpha08, palette.alpha15, context.hairlinePx()),
@@ -370,6 +449,10 @@ internal class PostView(
         comment: Boolean = false,
         onReply: ((PlazaPost) -> Unit)? = null,
         emptyComments: Boolean = false,
+        onTopicClick: ((String) -> Unit)? = null,
+        followingAuthor: Boolean = post.authorFollowing,
+        followBusy: Boolean = false,
+        onFollowClick: ((PlazaPost, Boolean) -> Unit)? = null,
     ) {
         if (detailMode != detail) {
             renderedTiles = null
@@ -417,14 +500,52 @@ internal class PostView(
         spacing(title, if (detail) 16 else 12)
         spacing(body, if (post.title.isBlank()) 12 else 6)
         spacing(images, if (detail) 16 else 12)
-        spacing(reference, if (detail) 16 else 12)
+        spacing(topicChip, if (detail) 14 else 10)
+        spacing(reference, if (detail) 14 else 12)
         spacing(reactions, if (detail) 12 else 8)
         spacing(comments, 12)
         spacing(commentsTitle, 20)
         setOnClickListener { if (!detail) context.openPost(post.id) }
+        val viewerUid = SessionManager.loggedInUid
+        val showFollow = !comment && onFollowClick != null && post.uid > 0L && viewerUid > 0L && post.uid != viewerUid
+        followPill.isVisible = showFollow
+        if (showFollow) {
+            followPill.isEnabled = !followBusy
+            followPill.alpha = if (followBusy) 0.55f else 1f
+            val pillDrawable = if (followingAuthor) {
+                shape(context.dpF(999f), context.color(R.color.v3_surface_2), palette.cardHairline, context.hairlinePx())
+            } else {
+                shape(context.dpF(999f), palette.alpha15, palette.alpha30, context.hairlinePx())
+            }
+            followPill.background = ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable(
+                pillDrawable, 0, context.dp(9), 0, context.dp(9),
+            )
+            followPill.setTextColor(
+                if (followingAuthor) context.color(R.color.v3_text_2) else palette.textAccent,
+            )
+            followPill.setText(
+                if (followingAuthor) R.string.community_followed_short else R.string.community_follow_short,
+            )
+            followPill.setOnClickListener {
+                if (!followBusy) onFollowClick?.invoke(post, followingAuthor)
+            }
+        }
         more.isVisible = !detail
         more.isEnabled = !busy
         more.setOnClickListener { context.showPostMenu(post, onDelete) }
+        val topicValue = post.normalizedTopic
+        topicChip.isVisible = !comment && topicValue.isNotEmpty()
+        if (topicChip.isVisible) {
+            topicChip.text = PlazaTopics.pillText(context, topicValue)
+            topicChip.layoutParams =
+                (topicChip.layoutParams as LayoutParams).apply { width = LayoutParams.WRAP_CONTENT }
+            if (onTopicClick != null) {
+                topicChip.setOnClickListener { onTopicClick(topicValue) }
+            } else {
+                topicChip.setOnClickListener(null)
+                topicChip.isClickable = false
+            }
+        }
         reference.isVisible = post.objectId != null
         reference.text =
             post.objectId
@@ -816,10 +937,10 @@ internal class PostView(
                     key = "media:$viewer:${image.mediaId}",
                     width = image.width,
                     height = image.height,
-                    url = image.url,
+                    url = image.previewUrl,
                     blur = false,
                     model = {
-                        image.url.takeIf { it.isNotBlank() }?.let { PlazaMediaUrl(image, viewer) }
+                        image.previewUrl.takeIf { it.isNotBlank() }?.let { PlazaMediaUrl(image, viewer, preview = true) }
                     },
                 ) { photo ->
                     onImage(post, index, photo)

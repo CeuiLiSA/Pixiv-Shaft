@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">Invite Code</string>
+    <string name="login_invite_subtitle">Enter an invite code to receive 7 days of Pro after signing in or signing up</string>
+    <string name="login_invite_input_hint">Enter invite code (optional)</string>
+    <string name="login_invite_benefit_hint">Invite codes can be used multiple times. Each account can bind one invite code; you can skip this step if you don\'t have one.</string>
+    <string name="login_invite_confirm">Verify &amp; Continue</string>
+    <string name="login_invite_confirm_update">Apply Invite Code</string>
+    <string name="login_invite_skip">Skip for now</string>
+    <string name="login_invite_clear">Remove invite code</string>
+    <string name="login_invite_clear_cd">Clear invite code</string>
+    <string name="login_invite_entry_prompt">Have an invite code? Get 7 days of Pro</string>
+    <string name="login_invite_active_banner">Invite code %1$s · +%2$d days %3$s after sign-in</string>
+
+    <string name="login_invite_redeem_success">Invite code redeemed! %1$d days of %2$s granted</string>
+    <string name="login_invite_redeem_dialog_title">Invite code redeemed</string>
+    <string name="login_invite_redeem_dialog_subtitle">Signed in with invite code %1$s. Your membership benefit is now active.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d days of %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Valid until</string>
+    <string name="login_invite_redeem_dialog_code_label">Bound code</string>
+    <string name="login_invite_redeem_dialog_hint">You can also get your own code in My invite code and share it with friends.</string>
+    <string name="login_invite_redeem_dialog_confirm">Got it</string>
+    <string name="login_invite_error_bad_code">Invalid invite code format (4–32 letters or digits)</string>
+    <string name="login_invite_error_unknown">Invite code not found. Please check and try again</string>
+    <string name="login_invite_error_disabled">This invite code has been disabled</string>
+    <string name="login_invite_error_expired">This invite code has expired</string>
+    <string name="login_invite_error_exhausted">This invite code has reached its usage limit</string>
+    <string name="login_invite_error_already_redeemed">This account has already redeemed an invite code</string>
+    <string name="login_invite_error_self">You cannot use your own invite code</string>
+    <string name="login_invite_error_mutual">Mutual invitations are not allowed</string>
+    <string name="login_invite_error_higher_tier">You already have a higher-tier plan; your benefits remain unchanged</string>
+    <string name="login_invite_error_closed">Invite codes are not available in this edition</string>
+    <string name="login_invite_error_rate_limited">Too many attempts. Please try again later</string>
+    <string name="login_invite_error_auth">Session is initializing. Please try again shortly</string>
+    <string name="login_invite_error_network">Network error. Please check your connection and try again</string>
+    <string name="login_invite_error_generic">Unable to process invite code. Please try again later</string>
+
+    <string name="my_invite_title">My Invite Code</string>
+    <string name="my_invite_eyebrow">PERSONAL INVITE CODE</string>
+    <string name="my_invite_rule">When a friend enters your code during sign-in or sign-up, they receive %1$d days of %2$s. Your code is reusable; each account can bind one code, and mutual invites are not allowed.</string>
+    <string name="my_invite_disabled_notice">Your invite code is currently disabled and cannot be used for new sign-ins or sign-ups.</string>
+    <string name="my_invite_copy_code">Copy Code</string>
+    <string name="my_invite_copy_share">Copy Share Text</string>
+    <string name="my_invite_copied_code">Copied invite code %1$s</string>
+    <string name="my_invite_share_text">Here\'s %1$d days of Pixiv-Shaft %2$s! Enter my invite code %3$s when signing in or signing up in the app.</string>
+    <string name="my_invite_copied_share">Share message copied</string>
+    <string name="my_invite_stat_total">Total</string>
+    <string name="my_invite_stat_login">Logins</string>
+    <string name="my_invite_stat_signup">Sign-ups</string>
+    <string name="my_invite_bound_title">My Redeemed Code</string>
+    <string name="my_invite_bound_desc">Received %2$d days of %3$s via code %1$s</string>
+    <string name="my_invite_records_title">Invite History</string>
+    <string name="my_invite_records_subtitle">Friends who signed in or signed up with your code</string>
+    <string name="my_invite_records_empty">No one has used your invite code yet. Share it with friends to get started</string>
+    <string name="my_invite_entry_login">Login</string>
+    <string name="my_invite_entry_signup">Sign-up</string>
+    <string name="my_invite_reward_badge">+%1$dd %2$s</string>
+    <string name="my_invite_load_more">Load More</string>
+    <string name="my_invite_retry">Retry</string>
+    <string name="my_invite_login_required">Please sign in to view your personal invite code</string>
+</resources>

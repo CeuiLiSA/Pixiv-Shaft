@@ -9,35 +9,56 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <androidx.coordinatorlayout.widget.CoordinatorLayout
+    <!-- 液态玻璃宿主：Child 0 (user_coordinator) 同时承载折叠身份头与全屏 ViewPager2，
+         Child 1 (top_scroll_edge) 提供 iOS 26 hard 顶部均匀毛玻璃实顶栏，
+         Child 2 (tab_layout + toolbar) 浮于模糊层之上始终锐利可点。 -->
+    <ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
+        android:id="@+id/glass_host"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/v3_bg">
 
-        <com.google.android.material.appbar.AppBarLayout
-            android:id="@+id/app_bar"
+        <!-- Child 0: 折叠头 + 内容页底图子树 -->
+        <androidx.coordinatorlayout.widget.CoordinatorLayout
+            android:id="@+id/user_coordinator"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@android:color/transparent"
-            android:theme="@style/AppTheme.AppBarOverlay"
-            app:elevation="0dp">
+            android:layout_height="match_parent"
+            android:background="@color/v3_bg">
 
-            <com.google.android.material.appbar.CollapsingToolbarLayout
-                android:id="@+id/toolbar_layout"
+            <!-- Paged content: 插画 / 漫画 / 小说 / 收藏 / 资料。
+                 全屏铺设在 AppBar 下层，收起后 translationY 归 0，列表项通过顶留白 + clipToPadding=false
+                 直接穿透 TabLayout / Toolbar 与状态栏后方触发软边渐进模糊。 -->
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/view_pager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent" />
+
+            <com.google.android.material.appbar.AppBarLayout
+                android:id="@+id/app_bar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:contentScrim="@color/v3_bg"
-                app:layout_scrollFlags="scroll|exitUntilCollapsed"
-                app:statusBarScrim="@android:color/transparent"
-                app:titleEnabled="false">
+                android:background="@android:color/transparent"
+                android:theme="@style/AppTheme.AppBarOverlay"
+                app:elevation="0dp">
 
-                <!-- 身份区:banner 矮条 + 头像 + 名字 + 内联统计,一起随 CTL collapse。 -->
-                <LinearLayout
+                <com.google.android.material.appbar.CollapsingToolbarLayout
+                    android:id="@+id/toolbar_layout"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:orientation="vertical">
+                    app:contentScrim="@android:color/transparent"
+                    app:layout_scrollFlags="scroll|exitUntilCollapsed"
+                    app:statusBarScrim="@android:color/transparent"
+                    app:titleEnabled="false">
+
+                    <!-- 身份区:banner 矮条 + 头像 + 名字 + 内联统计,一起随 CTL collapse。 -->
+                    <LinearLayout
+                        android:id="@+id/identity_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="vertical">
 
                     <!-- Banner 区:视觉层固定 190dp + 头像/按钮下凸 42dp。
                          整块高度 = 190 + 42 = 232dp,让下凸的头像/关注按钮落在自身触摸
@@ -91,14 +112,16 @@
                                 android:background="@drawable/bg_v3_avatar_ring_premium"
                                 android:visibility="gone" />
 
-                            <de.hdodenhof.circleimageview.CircleImageView
+                            <com.google.android.material.imageview.ShapeableImageView
                                 android:id="@+id/user_avatar"
                                 android:layout_width="88dp"
                                 android:layout_height="88dp"
                                 android:layout_gravity="center"
                                 android:scaleType="centerCrop"
-                                app:civ_border_color="?attr/colorPrimary"
-                                app:civ_border_width="1.5dp" />
+                                app:strokeColor="?attr/colorPrimary"
+                                app:strokeWidth="1.5dp"
+                                android:padding="0.75dp"
+                                app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                             <FrameLayout
                                 android:id="@+id/premium_badge"
@@ -267,158 +290,279 @@
                                 android:textSize="11sp"
                                 android:textStyle="bold"
                                 android:visibility="gone" />
-                        </LinearLayout>
-
-                        <!-- 内联统计条:关注 · 好P友 · 收藏,每段可点。
-                             数字(18sp Montserrat)和标签(12sp CJK)字体盒高度差异大,
-                             center_vertical 会让基线错位看起来没对齐,必须走基线对齐:
-                             容器靠 baselineAlignedChildIndex 把数字的基线暴露出去。 -->
-                        <LinearLayout
-                            android:id="@+id/stats_strip"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:orientation="horizontal">
-
-                            <LinearLayout
-                                android:id="@+id/stat_following"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:baselineAlignedChildIndex="0"
-                                android:orientation="horizontal"
-                                android:paddingVertical="2dp">
-
-                                <TextView
-                                    android:id="@+id/stat_following_num"
-                                    style="@style/textMontserratBold"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:textColor="@color/v3_stat_following_num"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="111" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="5dp"
-                                    android:text="@string/v3_label_following"
-                                    android:textColor="@color/v3_text_3"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
 
                             <TextView
+                                android:id="@+id/badge_community_follows_you"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="12dp"
-                                android:alpha="0.5"
-                                android:text="·"
-                                android:textColor="@color/v3_text_3"
-                                android:textSize="16sp" />
+                                android:layout_marginEnd="8dp"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="4dp"
+                                android:text="@string/community_follows_you_badge"
+                                android:textColor="@color/v3_text_2"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <!-- 内联统计条:关注 · 好P友 · 社区关注 · 社区粉丝,单行并排且每段可点。
+                             数字(18sp Montserrat)和标签(12sp CJK)字体盒高度差异大,
+                             center_vertical 会让基线错位看起来没对齐,必须走基线对齐:
+                             容器靠 baselineAlignedChildIndex 把数字的基线暴露出去。
+                             外层套无滚动条 HorizontalScrollView:常规屏一屏完整铺开,窄屏/大字号下可横滑不截断。 -->
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:overScrollMode="never"
+                            android:scrollbars="none">
 
                             <LinearLayout
-                                android:id="@+id/stat_mypixiv"
+                                android:id="@+id/stats_strip"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:baselineAlignedChildIndex="0"
-                                android:orientation="horizontal"
-                                android:paddingVertical="2dp">
+                                android:orientation="horizontal">
 
-                                <TextView
-                                    android:id="@+id/stat_mypixiv_num"
-                                    style="@style/textMontserratBold"
+                                <LinearLayout
+                                    android:id="@+id/stat_following"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:textColor="@color/v3_stat_mypixiv_num"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="0" />
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp">
+
+                                    <TextView
+                                        android:id="@+id/stat_following_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_stat_following_num"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="111" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/v3_label_following"
+                                        android:textColor="@color/v3_text_3"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="5dp"
-                                    android:text="@string/v3_label_mypixiv"
+                                    android:layout_marginHorizontal="10dp"
+                                    android:alpha="0.5"
+                                    android:text="·"
                                     android:textColor="@color/v3_text_3"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
+                                    android:textSize="16sp" />
 
-                        </LinearLayout>
+                                <LinearLayout
+                                    android:id="@+id/stat_mypixiv"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp">
+
+                                    <TextView
+                                        android:id="@+id/stat_mypixiv_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_stat_mypixiv_num"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="0" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/v3_label_mypixiv"
+                                        android:textColor="@color/v3_text_3"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/stat_community_following_divider"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginHorizontal="10dp"
+                                    android:alpha="0.5"
+                                    android:text="·"
+                                    android:textColor="@color/v3_text_3"
+                                    android:textSize="16sp"
+                                    android:visibility="gone" />
+
+                                <LinearLayout
+                                    android:id="@+id/stat_community_following"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/stat_community_following_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_text_1"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="8" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/user_community_following_label"
+                                        android:textColor="@color/v3_text_2"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/stat_community_divider"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginHorizontal="10dp"
+                                    android:alpha="0.5"
+                                    android:text="·"
+                                    android:textColor="@color/v3_text_3"
+                                    android:textSize="16sp"
+                                    android:visibility="gone" />
+
+                                <LinearLayout
+                                    android:id="@+id/stat_community_followers"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:baselineAlignedChildIndex="0"
+                                    android:orientation="horizontal"
+                                    android:paddingVertical="2dp"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/stat_community_followers_num"
+                                        style="@style/textMontserratBold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:textColor="@color/v3_text_1"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold"
+                                        tools:text="12" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="5dp"
+                                        android:text="@string/user_community_followers_label"
+                                        android:textColor="@color/v3_text_2"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                            </LinearLayout>
+                        </HorizontalScrollView>
                     </LinearLayout>
 
                 </LinearLayout>
 
-                <!-- Toolbar 仍挂 CTL 里(collapseMode=pin),但 CTL flags=scroll,会跟 CTL 一起滚出 -->
-                <androidx.appcompat.widget.Toolbar
-                    android:id="@+id/toolbar"
+                    <!-- 透明占位，锁定 CollapsingToolbarLayout 折叠底缘高度与外层悬浮 toolbar 一致 -->
+                    <View
+                        android:id="@+id/toolbar_spacer"
+                        android:layout_width="match_parent"
+                        android:layout_height="80dp"
+                        app:layout_collapseMode="pin" />
+
+                </com.google.android.material.appbar.CollapsingToolbarLayout>
+
+                <!-- 透明占位，锁定 AppBarLayout 底缘高度与外层悬浮 tab_layout 一致 -->
+                <View
+                    android:id="@+id/tab_spacer"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:layout_collapseMode="pin"
-                    app:navigationIcon="@drawable/ic_arrow_back_white_shadow">
+                    android:layout_height="48dp" />
 
-                    <TextView
-                        android:id="@+id/toolbar_title"
-                        style="@style/textMontserratBold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:alpha="0.0"
-                        android:ellipsize="end"
-                        android:singleLine="true"
-                        android:textColor="@color/v3_text_1"
-                        android:textSize="18sp" />
+            </com.google.android.material.appbar.AppBarLayout>
 
-                    <ImageView
-                        android:id="@+id/more_action"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:layout_gravity="end"
-                        android:padding="10dp"
-                        android:src="@drawable/ic_more_vert_black_24dp"
-                        android:visibility="gone"
-                        app:tint="@color/v3_text_1" />
-                </androidx.appcompat.widget.Toolbar>
+        </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
-                <!-- Loading indicator -->
-                <ProgressBar
-                    android:id="@+id/progress"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:indeterminateTint="@color/v3_text_1"
-                    android:visibility="invisible" />
-
-            </com.google.android.material.appbar.CollapsingToolbarLayout>
-
-            <!-- Pinned tab strip between header & paged content.
-                 scrollable:tab 数多(漫画/小说都有 + label 带数字)时不挤压,可横向滑动 -->
-            <com.google.android.material.tabs.TabLayout
-                android:id="@+id/tab_layout"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@color/v3_bg"
-                app:tabGravity="start"
-                app:tabIndicatorColor="@color/v3_text_1"
-                app:tabIndicatorFullWidth="false"
-                app:tabMode="scrollable"
-                app:tabSelectedTextColor="@color/v3_text_1"
-                app:tabTextColor="@color/v3_text_3" />
-
-            <!-- 标签筛选条已迁入插画 Tab 页面内部(fragment_user_v3_illust_tab.xml)——
-                 放这里(pinned 区)会导致左右切 tab 时列表滑走了它还钉着不动。 -->
-
-        </com.google.android.material.appbar.AppBarLayout>
-
-        <!-- Paged content: 插画 / 漫画 / 小说 / 收藏 / 资料 -->
-        <androidx.viewpager2.widget.ViewPager2
-            android:id="@+id/view_pager"
+        <!-- Child 1: iOS 26 UIScrollEdgeEffect.Style.hard 顶部均匀毛玻璃实顶栏层。
+             展开态静止看 banner 时 alpha=0 保持原图锐利；开始滚动后平滑渐显，
+             并在 TabLayout 吸顶时完整覆盖 Toolbar + TabLayout 并以底缘 hairline 收口；
+             关闭液态玻璃时自动回退 100% 不透明实底。 -->
+        <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
+            android:id="@+id/top_scroll_edge"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/v3_bg"
-            app:layout_behavior="@string/appbar_scrolling_view_behavior" />
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:alpha="0"
+            app:wit_edgeOpaqueHeaderFallback="true"
+            app:wit_edgeScrimColor="@color/v3_bg"
+            app:wit_scrollEdgeStyle="hard" />
 
-    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+        <!-- Child 2a: 悬浮于模糊层之上的 TabLayout，translationY 与 AppBarLayout 底缘实时同步并吸顶于 Toolbar 下方 -->
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tab_layout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="@android:color/transparent"
+            app:tabGravity="start"
+            app:tabIndicatorColor="@color/v3_text_1"
+            app:tabIndicatorFullWidth="false"
+            app:tabMode="scrollable"
+            app:tabSelectedTextColor="@color/v3_text_1"
+            app:tabTextColor="@color/v3_text_2" />
+
+        <!-- Child 2b: 悬浮于模糊层之上的顶栏（返回 / 吸顶画师名 / 更多菜单） -->
+        <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="@android:color/transparent"
+            android:theme="@style/AppTheme.AppBarOverlay"
+            app:navigationIcon="@drawable/ic_arrow_back_white_shadow">
+
+            <TextView
+                android:id="@+id/toolbar_title"
+                style="@style/textMontserratBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:alpha="0.0"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/v3_text_1"
+                android:textSize="18sp" />
+
+            <ImageView
+                android:id="@+id/more_action"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="end"
+                android:padding="10dp"
+                android:src="@drawable/ic_more_vert_black_24dp"
+                android:visibility="gone"
+                app:tint="@color/v3_text_1" />
+        </androidx.appcompat.widget.Toolbar>
+
+        <!-- Loading indicator -->
+        <ProgressBar
+            android:id="@+id/progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:indeterminateTint="@color/v3_text_1"
+            android:visibility="invisible" />
+
+    </ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>
 
 </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

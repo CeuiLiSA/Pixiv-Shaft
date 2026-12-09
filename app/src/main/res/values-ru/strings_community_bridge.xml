@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artwork_community_artlists_title">В подборках</string>
+    <string name="artwork_community_artlists_count">%1$d подб.</string>
+    <string name="artwork_community_artlists_add">В подборку</string>
+    <string name="artwork_community_plaza_title">Обсуждения в Площади</string>
+    <string name="artwork_community_plaza_discuss">Обсудить</string>
+    <string name="artwork_community_plaza_more">Все</string>
+    <string name="artwork_community_plaza_empty_cta">Обсуждений пока нет · Начать в Площади</string>
+
+    <string name="artlist_recommended">Для вас</string>
+    <string name="artlist_related_title">Похожие подборки</string>
+    <string name="artlist_overlap_badge">%1$d общих работ</string>
+
+    <string name="plaza_topic_all">Все темы</string>
+    <string name="plaza_topic_art_share">Подборка артов</string>
+    <string name="plaza_topic_acgn">Аниме и игры</string>
+    <string name="plaza_topic_creation">Творчество</string>
+    <string name="plaza_topic_novel_chat">Фанфики</string>
+    <string name="plaza_topic_shaft_tips">Советы</string>
+    <string name="plaza_topic_section">Тема</string>
+    <string name="plaza_topic_hint">Выберите канал или укажите свою тему</string>
+    <string name="plaza_topic_custom">+ Своя тема</string>
+    <string name="plaza_topic_custom_hint">Введите тему (до 24 символов)</string>
+    <string name="plaza_object_filter_title">Обсуждения работы</string>
+</resources>

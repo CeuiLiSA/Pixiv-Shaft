@@ -1,9 +1,5 @@
 package ceui.pixiv.ui.collection
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -11,8 +7,9 @@ import android.view.ViewGroup
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.R
+import ceui.pixiv.events.BookmarkFilterChanged
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
@@ -24,6 +21,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
 import ceui.pixiv.session.SessionManager
@@ -99,16 +97,6 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
     override val fakeInvalidWorksEnabled: Boolean
         get() = ceui.pixiv.ui.debug.DebugInvalidWorks.enabled
 
-    /** 「按标签筛选」页的选择回流：公开/私密两 tab 并存，匹配本页 starType 才认领。 */
-    private val filterReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val extras = intent?.extras ?: return
-            if (extras.getString(Params.STAR_TYPE) != starType) return
-            filterViewModel.tag = extras.getString(Params.CONTENT).orEmpty()
-            forceRefresh()
-        }
-    }
-
     // showToolbar 是运行时参数：系统重建 Fragment 只走无参构造，不能靠构造器传
     // contentLayoutId，改在这里按参数选骨架（两张布局都带同结构的 feed_root）
     override fun onCreateView(
@@ -136,8 +124,17 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
                 }
             }
         }
-        LocalBroadcastManager.getInstance(requireContext())
-            .registerReceiver(filterReceiver, IntentFilter(Params.FILTER_ILLUST))
+        // 「按标签筛选」页的选择回流：公开/私密两 tab 并存，匹配本页 starType 才认领。
+        requireContext().appEventBusOrNull()?.bookmarkFilters?.let { filters ->
+            viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+                filters.events.collect { event ->
+                    if (event is BookmarkFilterChanged.Illust && event.starType == starType) {
+                        filterViewModel.tag = event.tag.orEmpty()
+                        forceRefresh()
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -154,11 +151,6 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
         requireContext().trackBookmarkShelfVisit(userId, starType, MirrorContentType.ILLUST)
     }
 
-    override fun onDestroyView() {
-        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(filterReceiver)
-        super.onDestroyView()
-    }
-
     /** 收藏到精华（对齐 legacy：前 5 条快照入库，uuid 固定 = 同页重复收藏只留一份）。 */
     private fun saveToFeature() {
         // 快照在主线程取（读的是 VM 当前状态），gson 序列化 + Room 写入切 IO：
@@ -173,7 +165,7 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
         }
         val beans = currentIllustItems().map { item -> item.illust }
         val appContext = Shaft.getContext()
-        viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) {
                 entity.illustJson = Common.cutToJson(beans)
                 AppDatabase.getAppDatabase(appContext).downloadDao().insertFeature(entity)

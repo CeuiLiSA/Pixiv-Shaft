@@ -5,106 +5,60 @@
 <!--    <color name="colorAccent">#D81B60</color>-->
 <!--    <color name="light_primary_color">#B3E5FC</color>-->
 
-    <color name="colorAccent">#CDDC39</color>
     <color name="light_new_primary_color">#eceff1</color>
-    <color name="illust_size_bg">#eeeffd</color>
 
     <color name="background">#f2f2f2</color>
     <color name="dark_bg">#999999</color>
     <color name="light_bg">#f2f2f2</color>
-    <color name="settings_divider_bg">#f2f2f2</color>
     <color name="second_light_bg">#fafafa</color>
 
-    <color name="follow_user_illust_divider">#ececec</color>
 
 
     <color name="white">#FFFFFF</color>
 
 
     <color name="always_white">#FFFFFF</color>
-    <color name="pivision_logo_color">#000000</color>
     <color name="dark_text">#333333</color>
 
-    <color name="black_overlay">#66000000</color>
     <color name="deep_dark">#212121</color>
-    <color name="hito_bg">#000339</color>
     <color name="trans">#00eeeeee</color>
     <!-- 标签 chip 文字（未选中态）。原本两套都是 #F0F0F0，白天模式下白对白彻底看不见。
          白天用深色，夜间保持浅色（在 values-night 里）。 -->
-    <color name="novel_text_unselect">#1F1F1F</color>
 
 
     <color name="rank_text_color">#2c333c</color>
     <color name="white_to_gray">#FFFFFF</color>
     <color name="view_history_title">#666666</color>
-    <color name="card_user_detail">#FAFAFA</color>
-    <color name="card_user_head">#FFFFFF</color>
-    <color name="normal_bg">#f4f4f4</color>
     <color name="second_text_color">#333333</color>
-    <color name="no_data_color">#666666</color>
     <color name="white_to_deep_dark">#FFFFFF</color>
-    <color name="f5_to_deep_dark">#F5F5F5</color>
-    <color name="comment_content">#333333</color>
-    <color name="comment_parent_bg">#F2F2F2</color>
     <color name="about_user_divider">#E3E3E3</color>
     <color name="about_user_left">#777777</color>
     <color name="about_user_right">#BBBBBB</color>
-    <color name="about_user_white">#FFFFFF</color>
 
 
     <color name="not_bookmarked">#a4afb3</color>
     <color name="has_bookmarked">#FA3A3A</color>
     <color name="has_downloaded">#2ECC71</color>
-    <color name="panel_bg">#EAEAEA</color>
 
 
 
 <!--    <color name="new_color_primary">#008BF4</color>-->
-    <color name="novel_holder">#000339</color>
-    <color name="rank_title">#333333</color>
     <color name="fragment_right_divider">#f0f0f0</color>
-    <color name="recmd_user_horizontal">#eff0fe</color>
     <color name="settings_divider">#e3e3e3</color>
-    <color name="fragment_illust_divider">#f3f4f5</color>
-    <color name="white_and_black">#FFFFFF</color>
     <color name="f0_and_black">#f0f0f0</color>
-    <color name="black_to_grey">#000000</color>
-    <color name="white_to_1414">#FFFFFF</color>
-    <color name="user_name_horizontal">#7377ff</color>
-    <color name="white_to_black">#FFFFFF</color>
     <color name="fragment_center">#FFFFFF</color>
     <!-- 插画详情页图片画布底色:日间用柔和的浅薰衣草灰(非纯白),托住图片又不刺眼;夜间见 values-night -->
     <color name="illust_canvas_bg">#ECEDF3</color>
     <color name="button_stroke">#e8e8f2</color>
 
 
-    <color name="nb.read.bg_1">#FFFFFF</color>
-    <color name="nb.read.bg_2">#F1E2CD</color>
-    <color name="nb.read.bg_3">#CBDEEF</color>
-    <color name="nb.read.bg_4">#D6EAD5</color>
-    <color name="nb.read.bg_5">#000000</color>
-
-    <color name="nb.read.font_1">#999999</color>
-    <color name="nb.read.font_2">#2F332D</color>
-    <color name="nb.read.font_3">#92918C</color>
-    <color name="nb.read.font_4">#383429</color>
-    <color name="nb.read.font_5">#627176</color>
 
 
 
-    <color name="nb.read.bg.night">#000000</color>
-    <color name="nb.read.font_night">#99ffffff</color>
 
-    <color name="nb.read.menu.bg">#191919</color>
-    <color name="nb.read.menu.text">#CBCBCB</color>
-    <color name="nb.read.bar.translucent">#88000000</color>
+
 
     <!--read-->
-    <color name="bg1">#FFFFFF</color>
-    <color name="bg2">#F1E2CD</color>
-    <color name="bg3">#CBDEEF</color>
-    <color name="bg4">#D6EAD5</color>
-    <color name="bg5">#000000</color>
 
     <color name="pixivision_logo_1">#231815</color>
     <color name="pixivision_logo_2">#221714</color>
@@ -116,32 +70,15 @@
 
     <color name="colorWhite">#FFFFFFFF</color>
     <color name="colorWhite06">#0AFFFFFF</color>
-    <color name="colorWhite08">#14FFFFFF</color>
-    <color name="colorWhite10">#1AFFFFFF</color>
     <color name="colorWhite20">#33FFFFFF</color>
-    <color name="colorWhite12">#1FFFFFFF</color>
-    <color name="colorWhite15">#26FFFFFF</color>
     <color name="colorWhite25">#40FFFFFF</color>
     <color name="colorWhite30">#4CFFFFFF</color>
     <color name="colorWhite40">#66FFFFFF</color>
     <color name="colorWhite50">#80FFFFFF</color>
     <color name="colorWhite60">#99FFFFFF</color>
-    <color name="colorWhite80">#CCFFFFFF</color>
-    <color name="colorWhite85">#D9FFFFFF</color>
-    <color name="colorBlack">#000000</color>
-    <color name="colorBlack10">#1A000000</color>
-    <color name="colorBlack30">#4C000000</color>
     <color name="colorBlack40">#66000000</color>
-    <color name="colorBlack50">#80000000</color>
-    <color name="colorBlack60">#99000000</color>
-    <color name="colorBlack80">#CC000000</color>
-    <color name="colorBlack90">#E6000000</color>
-    <color name="colorBlack95">#F3000000</color>
     <color name="colorBlack08">#14000000</color>
     <color name="voice_record_track_color">#33FFFFFF</color>
-    <color name="colorTextBlue">#FF34A6FF</color>
-    <color name="colorButtonBlue">#FF34A6FF</color>
-    <color name="congratsTextYellow">#FFFFE430</color>
 
     <color name="buttonTextGreen">#FF94FFDE</color>
     <color name="buttonTextBlue">#00E6FF</color>
@@ -150,60 +87,27 @@
     <color name="buttonSmallStrokeGreen">#FF0DFFCC</color>
     <color name="buttonSmallStrokeBlue">#00E6FF</color>
     <color name="buttonSmallStrokeRed">#FF5A7E</color>
-    <color name="buttonTextYellow">#FFD21E</color>
-    <color name="buttonYellowStroke">#9AFFD21E</color>
-    <color name="buttonYellowBackground">#29CF4200</color>
-    <color name="buttonTextPurple">#744EFF</color>
 
-    <color name="cyan">#00FFFF</color>
-    <color name="alphaBlack">#66000000</color>
-    <color name="alphaGreen">#66008000</color>
-    <color name="alphaWhite">#66FFFFFF</color>
-    <color name="defaultText">#8A000000</color>
     <color name="green_shadow_color">#00A88C</color>
     <color name="blue_shadow_color">#0088A8</color>
     <color name="red_shadow_color">#A7002A</color>
-    <color name="green_mark_text_color">#00CFA5</color>
-    <color name="green_mark_shadow_color">#009262</color>
-
-    <color name="red_button_shadow_color">#A7002A</color>
 
 
 
-    <color name="event_sample_color_1">#8633FF</color>
-    <color name="event_sample_color_2">#F1347C</color>
-    <color name="event_sample_color_3">#FF7335</color>
-    <color name="event_sample_color_4">#F3AA00</color>
-    <color name="event_sample_color_5">#6CBE44</color>
-    <color name="event_sample_color_6">#00B994</color>
-    <color name="event_sample_color_7">#00ADF3</color>
-    <color name="event_sample_color_8">#6068FF</color>
-    <color name="event_sample_color_9">#8633FF</color>
-    <color name="event_sample_color_10">#C500FF</color>
-    <color name="event_sample_color_11">#F234C6</color>
-    <color name="image_background">#1AFFFFFF</color>
+
 
 
     <color name="text00">#000000</color>
-    <color name="text10">#CC000000</color>
     <color name="text20">#99000000</color>
     <color name="white10">#1A000000</color>
-    <color name="white40">#66000000</color>
     <color name="transparent">#00000000</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="purple_200">#FFBB86FC</color>
     <color name="list_divider">#26000000</color>
 
 
-    <color name="tag_placeholder_bg">#0DFFFFFF</color>
-    <color name="tag_placeholder_border">#66FFFFFF</color>
-    <color name="dark_text_color">#99FFFFFF</color>
 
 
     <color name="splash_background">#10B7F5</color>
-    <color name="page_default_background">#0A001A</color>
 
-    <color name="view_pager_shoulder">#59FFFFFF</color>
 
     <color name="secondary_text_color">#888888</color>
     <color name="divider_color">#1F000000</color>
@@ -261,36 +165,18 @@
     <color name="chat_received_bubble">#FFFFFF</color>
     <color name="v3_orange">@color/wit_orange</color>
     <color name="v3_ambient_primary">@color/wit_ambient_primary</color>
-    <color name="v3_ambient_glow">#335B4CA0</color>
     <color name="v3_nav_btn_bg">#33000000</color>
     <color name="v3_hero_gradient_start">#FAFAFA</color>
-    <color name="v3_hero_gradient_mid">#EBFAFAFA</color>
     <color name="v3_hero_gradient_end">#00FAFAFA</color>
     <color name="v3_stat_views_start">#9055CC</color>
     <color name="v3_stat_views_end">#C05588</color>
-    <color name="v3_stat_likes_start">#CC4488</color>
-    <color name="v3_stat_likes_end">#9055CC</color>
     <color name="v3_stat_bookmarks_start">#5566CC</color>
     <color name="v3_stat_bookmarks_end">#7766CC</color>
-    <color name="v3_stat_comments_start">#6677CC</color>
-    <color name="v3_stat_comments_end">#8877CC</color>
     <!-- User header 关注 / 好P友 数字 — 白天饱和、夜间沿用浅色 accent。 -->
     <color name="v3_stat_following_num">#6366F1</color>
     <color name="v3_stat_mypixiv_num">#0EA574</color>
-    <color name="v3_tag_locked_bg">#0A3F3BA0</color>
-    <color name="v3_tag_locked_border">#1A3F3BA0</color>
-    <color name="v3_tag_locked_text">#5B4CA0</color>
-    <color name="v3_artist_banner_start">#333F3BA0</color>
-    <color name="v3_artist_banner_end">#333A2B6B</color>
-    <color name="v3_detail_chip_ambient">#5B4CA0</color>
-    <color name="v3_scroll_progress_start">#7C5CC8</color>
-    <color name="v3_scroll_progress_mid">#E0246A</color>
-    <color name="v3_scroll_progress_end">#D4A020</color>
-    <color name="v3_shimmer_color">#0A5B4CA0</color>
     <color name="v3_premium_gold_start">#FFC233</color>
     <color name="v3_premium_gold_end">#FFAA00</color>
-    <color name="v3_accent_line_purple">#405B4CA0</color>
-    <color name="v3_accent_line_pink">#40A04B8A</color>
     <color name="v3_banner_placeholder_start">#E8E0F0</color>
     <color name="v3_banner_placeholder_center">#DED8EE</color>
     <color name="v3_banner_placeholder_end">#E0E4F0</color>
@@ -305,13 +191,33 @@
     <color name="m3_settings_icon_circle">#ECEAF6</color>
 
     <!--
-      自定义主题色（issue #1014）的两个「占位」色资源：AppTheme.Custom 的 colorPrimary /
-      colorPrimaryDark 指向它们，运行时由 ceui.pixiv.ui.settings.CustomThemeColor 用
-      ResourcesLoader 覆盖成用户选的色值。这里写的字面量只在覆盖失败时兜底，所以取 0 号预设
-      （诗音紫）—— 与 updateTheme 的 default 分支同一个颜色，看起来就是「没设过自定义色」。
+      内置白色主题「初雪白」（AppTheme.Index10，issue #1413）—— 日间值（夜间见 values-night/colors.xml）。
+      日间：纯瓷白顶栏 (#FFFFFF) 配深墨前景 (#1A1A2E)；交互强调色取冷调瓷墨灰 (#4A4F5A)，
+      压在纯白/浅灰页面底上对比度 8.1:1（WCAG AAA），压在实色按钮/开关上配白字同为 8.1:1，
+      同时 V3Palette 派生出的卡片底 (#F5F5F6) 与标签胶囊 (#ECECEE) 保持纯净瓷白无色偏。
+    -->
+    <color name="white_theme_accent">#4A4F5A</color>
+    <color name="white_theme_accent_dark">#353942</color>
+    <color name="white_theme_toolbar_bg">#FFFFFF</color>
+    <color name="white_theme_on_toolbar">#1A1A2E</color>
+    <color name="white_theme_on_toolbar_muted">#A81A1A2E</color>
+    <color name="white_theme_toolbar_segment_track">#121A1A2E</color>
+    <color name="white_theme_toolbar_segment_pill_stroke">#141A1A2E</color>
+    <color name="white_theme_toolbar_search_bg">#F2F3F6</color>
+    <color name="white_theme_toolbar_search_stroke">#141A1A2E</color>
+
+    <!--
+      自定义主题色（issue #1014）的「占位」色资源：AppTheme.Custom 指向它们，运行时由
+      ceui.pixiv.ui.settings.CustomThemeColor 用 ResourcesLoader 覆盖。主色默认取 0 号预设
+      （矢尹紫），顶栏前景等默认取暗底配白字；当用户选出高亮度自定义色（如 #FFFFFF）时一并覆写为深墨前景。
       别把它们改成引用或加进任何 values-night：ResourcesLoader 只换这一条 entry。
     -->
     <color name="custom_theme_primary">#686bdd</color>
     <color name="custom_theme_primary_dark">#4749a0</color>
+    <color name="custom_theme_on_toolbar">#FFFFFF</color>
+    <color name="custom_theme_on_toolbar_muted">#ECEFF1</color>
+    <color name="custom_theme_toolbar_segment_track">#33FFFFFF</color>
+    <color name="custom_theme_toolbar_segment_pill_stroke">#00000000</color>
+    <color name="custom_theme_toolbar_search_stroke">#00000000</color>
 </resources>
 

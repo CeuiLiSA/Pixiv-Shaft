@@ -1,6 +1,7 @@
 package ceui.lisa.fragments;
 
 import android.content.Intent;
+import ceui.pixiv.ui.collection.CollectionMoreMenuKt;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -127,6 +128,9 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
         baseBind.toolbar.setOnMenuItemClickListener(new Toolbar.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
+                if (type == 3 && ceui.pixiv.ui.watchlist.WatchlistCollectionUi.onMenuItemClick(FragmentCollection.this, baseBind.toolbar, item)) {
+                    return true;
+                }
                 String restrict = baseBind.viewPager.getCurrentItem() == 0
                         ? Params.TYPE_PUBLIC
                         : Params.TYPE_PRIVATE;
@@ -200,8 +204,10 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
 
             @Override
             public void onPageSelected(int i) {
-                baseBind.toolbar.getMenu().clear();
-                inflateToolbarMenu();
+                if (type != 3) {
+                    baseBind.toolbar.getMenu().clear();
+                    inflateToolbarMenu();
+                }
             }
 
             @Override
@@ -225,6 +231,13 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
                     .add(Menu.NONE, R.id.action_more, 200, R.string.more_actions)
                     .setIcon(R.drawable.ic_more_vert_black_24dp)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        } else if (type == 3) {
+            ceui.pixiv.ui.watchlist.WatchlistCollectionUi.setupToolbar(this, baseBind.toolbar);
+        }
+        MenuItem moreItem = baseBind.toolbar.getMenu().findItem(R.id.action_more);
+        if (moreItem != null && moreItem.getIcon() != null) {
+            moreItem.setIcon(moreItem.getIcon().mutate());
+            moreItem.getIcon().setTint(ceui.pixiv.ui.common.ToolbarThemeColors.foreground(mContext));
         }
     }
 
@@ -260,41 +273,10 @@ public class FragmentCollection extends BaseFragment<ViewpagerWithTablayoutBindi
      */
     private void showMoreActionsDialog(String restrict) {
         if (mActivity == null || mActivity.isFinishing()) return;
-        // 「下载全部作品」只有插画侧有（批量下载管线吃的是 illust）；小说 / 关注只出本地库这一项。
-        String[] items = type == 0
-                ? new String[]{
-                        getString(R.string.bookmark_library_menu_entry),
-                        getString(R.string.bulk_collection_menu_download_all),
-                        getString(R.string.artlist_mine_title)
-                }
-                : new String[]{
-                        getString(type == 2
-                                ? R.string.following_library_menu_entry
-                                : R.string.bookmark_library_menu_entry)
-                };
-        new WitDialog.MenuDialogBuilder(mActivity)
-                .addItems(items, (dialog, which) -> {
-                    dialog.dismiss();
-                    if (which == 0) {
-                        Intent intent = new Intent(mContext, TemplateActivity.class);
-                        intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.BOOKMARK_LIBRARY.key);
-                        intent.putExtra(Params.STAR_TYPE, restrict);
-                        intent.putExtra(
-                                ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_CONTENT_TYPE,
-                                libraryContentType().getCode());
-                        startActivity(intent);
-                    } else if (which == 2) {
-                        ceui.pixiv.ui.artlist.ArtlistNavigation.mine(requireContext());
-                    } else if (which == 1) {
-                        long uid = SessionManager.INSTANCE.getLoggedInUid();
-                        String restrictLabel = getString(restrict.equals(Params.TYPE_PUBLIC)
-                                ? R.string.public_like_illust
-                                : R.string.private_like_illust);
-                        String taskName = getString(R.string.bulk_collection_task_name, restrictLabel);
-                        BulkActions.startBookmarkIllustBulkDownload(
-                                requireActivity(), uid, restrict, taskName);
-                    }
-                })
-                .show();
+        View anchor = baseBind.toolbar.findViewById(R.id.action_more);
+        if (anchor == null) {
+            anchor = baseBind.toolbar;
+        }
+        CollectionMoreMenuKt.showCollectionMoreMenu(this, anchor, restrict, type, libraryContentType());
     }
 }

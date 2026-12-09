@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">邀请码</string>
+    <string name="login_invite_subtitle">输入邀请码，登录或注册成功后即可获得 7 天 Pro 会员</string>
+    <string name="login_invite_input_hint">请输入邀请码（选填）</string>
+    <string name="login_invite_benefit_hint">邀请码支持多人多次使用；每个账号仅可绑定一个邀请码，没有也可直接跳过。</string>
+    <string name="login_invite_confirm">验证并继续</string>
+    <string name="login_invite_confirm_update">确认使用邀请码</string>
+    <string name="login_invite_skip">暂时跳过</string>
+    <string name="login_invite_clear">不使用邀请码</string>
+    <string name="login_invite_clear_cd">清除邀请码</string>
+    <string name="login_invite_entry_prompt">有邀请码？登录或注册后领 7 天 Pro</string>
+    <string name="login_invite_active_banner">已使用邀请码 %1$s · 登录后赠 %2$d 天 %3$s</string>
+
+    <string name="login_invite_redeem_success">邀请码兑换成功，已发放 %1$d 天 %2$s 会员</string>
+    <string name="login_invite_redeem_dialog_title">邀请码兑换成功</string>
+    <string name="login_invite_redeem_dialog_subtitle">已通过邀请码 %1$s 完成登录，以下会员权益已自动生效</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d 天 %2$s 会员</string>
+    <string name="login_invite_redeem_dialog_expires">有效期至</string>
+    <string name="login_invite_redeem_dialog_code_label">已绑定邀请码</string>
+    <string name="login_invite_redeem_dialog_hint">你也可以在「我的邀请码」生成专属邀请码，分享给好友一起体验会员权益。</string>
+    <string name="login_invite_redeem_dialog_confirm">开始使用</string>
+    <string name="login_invite_error_bad_code">邀请码格式不正确，请输入 4–32 位字母或数字</string>
+    <string name="login_invite_error_unknown">邀请码不存在，请检查后重试</string>
+    <string name="login_invite_error_disabled">该邀请码已停用</string>
+    <string name="login_invite_error_expired">该邀请码已过期</string>
+    <string name="login_invite_error_exhausted">该邀请码使用次数已达上限</string>
+    <string name="login_invite_error_already_redeemed">当前账号已绑定过邀请码，无法重复领取</string>
+    <string name="login_invite_error_self">不能使用自己的邀请码</string>
+    <string name="login_invite_error_mutual">不能与已邀请的好友互相邀请</string>
+    <string name="login_invite_error_higher_tier">你当前已是更高等级会员，原有权益保持不变</string>
+    <string name="login_invite_error_closed">当前版本暂不支持邀请码功能</string>
+    <string name="login_invite_error_rate_limited">操作过于频繁，请稍后再试</string>
+    <string name="login_invite_error_auth">登录状态初始化中，请稍后重试</string>
+    <string name="login_invite_error_network">网络连接失败，请检查网络后重试</string>
+    <string name="login_invite_error_generic">邀请码处理失败，请稍后重试</string>
+
+    <string name="my_invite_title">我的邀请码</string>
+    <string name="my_invite_eyebrow">专属邀请码</string>
+    <string name="my_invite_rule">好友在登录或注册时填写你的邀请码，成功后对方立得 %1$d 天 %2$s 会员。支持多次使用，每个账号仅可绑定一次，且不可互相邀请。</string>
+    <string name="my_invite_disabled_notice">你的邀请码当前已停用，暂无法被新的登录或注册使用。</string>
+    <string name="my_invite_copy_code">复制邀请码</string>
+    <string name="my_invite_copy_share">复制分享文案</string>
+    <string name="my_invite_copied_code">已复制邀请码 %1$s</string>
+    <string name="my_invite_share_text">送你 %1$d 天 Pixiv-Shaft %2$s 会员！在 App 登录或注册时输入我的邀请码 %3$s 即可领取。</string>
+    <string name="my_invite_copied_share">已复制分享文案</string>
+    <string name="my_invite_stat_total">累计邀请</string>
+    <string name="my_invite_stat_login">登录</string>
+    <string name="my_invite_stat_signup">注册</string>
+    <string name="my_invite_bound_title">我的绑定记录</string>
+    <string name="my_invite_bound_desc">已通过邀请码 %1$s 获得 %2$d 天 %3$s 会员</string>
+    <string name="my_invite_records_title">邀请记录</string>
+    <string name="my_invite_records_subtitle">通过你的邀请码完成登录或注册的好友</string>
+    <string name="my_invite_records_empty">还没有好友通过你的邀请码登录或注册，快去分享给朋友吧</string>
+    <string name="my_invite_entry_login">登录</string>
+    <string name="my_invite_entry_signup">注册</string>
+    <string name="my_invite_reward_badge">+%1$d 天 %2$s</string>
+    <string name="my_invite_load_more">加载更多</string>
+    <string name="my_invite_retry">重试</string>
+    <string name="my_invite_login_required">请先登录后查看你的专属邀请码</string>
+</resources>

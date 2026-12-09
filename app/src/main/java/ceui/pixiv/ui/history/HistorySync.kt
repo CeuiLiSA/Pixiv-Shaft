@@ -1,0 +1,669 @@
+package ceui.pixiv.ui.history
+
+import android.os.SystemClock
+import ceui.lisa.database.AppDatabase
+import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HistoryCloudChange
+import ceui.pixiv.db.HistoryCloudDetail
+import ceui.pixiv.db.HistoryCloudSummary
+import ceui.pixiv.db.HistoryCursor
+import ceui.pixiv.db.HistoryOperation
+import ceui.pixiv.db.HistoryOperationPreparation
+import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.HistoryTarget
+import ceui.pixiv.db.HistoryViewer
+import ceui.pixiv.services.SettingsProvider
+import com.google.gson.JsonParser
+import dagger.Lazy
+import java.io.IOException
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import retrofit2.HttpException
+import timber.log.Timber
+
+enum class HistorySyncOutcome { Idle, Updated, Retry, PermissionRequired }
+
+internal const val HISTORY_ONLINE_SEARCH_QUERY_MAX = 200
+
+internal sealed interface HistoryOnlineSearchResult {
+    data class Page(
+        val rows: List<HistoryRecord>,
+        val nextCursor: String?,
+        val generation: String,
+        val partial: Boolean,
+    ) : HistoryOnlineSearchResult
+
+    data object RestartRequired : HistoryOnlineSearchResult
+    data object PermissionRequired : HistoryOnlineSearchResult
+    data object Unavailable : HistoryOnlineSearchResult
+    data object Inactive : HistoryOnlineSearchResult
+}
+
+internal sealed interface HistoryEnablePermission {
+    data object Granted : HistoryEnablePermission
+    data class NeedsVerification(val capabilities: HistoryDeviceCapabilities) : HistoryEnablePermission
+    data object Unavailable : HistoryEnablePermission
+}
+
+@Singleton
+class HistorySync @Inject constructor(
+    private val database: Lazy<AppDatabase>,
+    private val history: BrowseHistory,
+    private val settings: SettingsProvider,
+    private val transport: HistoryV2Transport,
+    private val deviceAccess: Lazy<HistoryDeviceAccess>,
+) {
+    private val dao get() = database.get().cloudHistoryDao()
+    private val serial = Mutex()
+    private val sessionProjection = HistorySessionProjection()
+    private var queueRetry: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val wake = MutableSharedFlow<HistoryViewer>(replay = 1, extraBufferCapacity = 1)
+    private val _changed = MutableSharedFlow<HistoryViewer>(extraBufferCapacity = 1)
+
+    @Volatile private var firstDeviceOutcome: Pair<HistoryViewer, HistorySyncOutcome>? = null
+
+    @Volatile private var permissionLostFor: HistoryViewer? = null
+    val changed = _changed.asSharedFlow()
+
+    init {
+        scope.launch {
+            history.viewer.collectLatest { viewer ->
+                sessionProjection.clear()
+                firstDeviceOutcome = null
+                permissionLostFor = null
+                if (viewer.uid <= 0) return@collectLatest
+                val firstDevice = FirstDeviceAttempt()
+                wake.filter { it == viewer }.onStart { emit(viewer) }.collect {
+                    work {
+                        serial.withLock {
+                            if (!hasCredentials(viewer)) {
+                                enrollFirstDevice(viewer, firstDevice)
+                                if (!history.syncRequested()) return@withLock
+                            }
+                            if (hasCredentials(viewer)) {
+                                permissionLostFor = null
+                                when (network { transport.capability(viewer) }) {
+                                    true -> drainQueue(viewer)
+                                    null -> retryQueue(viewer)
+                                    false -> Unit
+                                }
+                                recordPermissionLoss(viewer)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun wakeQueue(viewer: HistoryViewer) {
+        if (viewer.uid > 0) wake.tryEmit(viewer)
+    }
+
+    suspend fun available(viewer: HistoryViewer): Boolean =
+        current(viewer) && network { transport.capability(viewer) } == true
+
+    internal fun canOfferOnlineSearch(viewer: HistoryViewer): Boolean =
+        current(viewer) && transport.knownCapability(viewer) != false
+
+    fun hasCredentials(viewer: HistoryViewer): Boolean = current(viewer) && transport.hasCredentials(viewer)
+
+    internal suspend fun checkEnablePermission(viewer: HistoryViewer): HistoryEnablePermission =
+        withContext(Dispatchers.IO) {
+            work {
+                serial.withLock {
+                    if (!current(viewer) || !transport.capability(viewer)) {
+                        return@withLock HistoryEnablePermission.Unavailable
+                    }
+                    if (hasCredentials(viewer)) {
+                        val response = transport.changes(viewer, after = null)
+                        response.errorBody()?.close()
+                        if (response.isSuccessful && response.body() != null) {
+                            return@withLock HistoryEnablePermission.Granted
+                        }
+                        if (hasCredentials(viewer)) return@withLock HistoryEnablePermission.Unavailable
+                    }
+
+                    val access = deviceAccess.get()
+                    fun mayRequest(): Boolean = current(viewer) && !hasCredentials(viewer)
+                    if (access.resumeDevice(viewer, ::mayRequest) || access.upgradeLegacyDevice(viewer, ::mayRequest)) {
+                        return@withLock HistoryEnablePermission.Granted
+                    }
+                    if (access.firstDeviceEnrollmentEnabled(viewer, ::mayRequest)) {
+                        try {
+                            val claim = access.prepareFirstDevice(viewer, ::mayRequest)
+                            if (claim != null && access.claimFirstDevice(viewer, claim, ::mayRequest)) {
+                                return@withLock HistoryEnablePermission.Granted
+                            }
+                        } catch (failure: HistoryDeviceException) {
+                            if (failure.status != 403 || failure.reason != "history_first_device_ineligible") {
+                                throw failure
+                            }
+                        }
+                    }
+                    if (hasCredentials(viewer)) return@withLock HistoryEnablePermission.Granted
+                    HistoryEnablePermission.NeedsVerification(access.capabilities(viewer))
+                }
+            } ?: HistoryEnablePermission.Unavailable
+        }
+
+    internal suspend fun hasCompleteCloudCoverage(viewer: HistoryViewer, types: List<String>): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!current(viewer) || !history.syncRequested() || !hasCredentials(viewer)) return@withContext false
+            val typeScope = types.distinct().sorted().joinToString(",")
+            val now = System.currentTimeMillis()
+            if (!canRead(viewer)) {
+                return@withContext sessionProjection.hasCompleteCoverage(viewer, typeScope, now, COVERAGE_TTL_MS)
+            }
+            if (dao.syncState(viewer.uid)?.changesCursor.isNullOrBlank()) return@withContext false
+            val coverage = dao.coverage(viewer.uid, typeScope) ?: return@withContext false
+            canRead(viewer) && coverage.endOfCloud && !coverage.dirty && now - coverage.checkedAt in 0 until COVERAGE_TTL_MS
+        }
+
+    internal suspend fun searchOnline(
+        viewer: HistoryViewer,
+        types: List<String>,
+        query: String,
+        before: String? = null,
+        expectedGeneration: String? = null,
+    ): HistoryOnlineSearchResult = withContext(Dispatchers.IO) {
+        fun active(): Boolean = current(viewer) && history.syncRequested()
+        val keyword = query.trim()
+        val scope = types.distinct().sorted()
+        if (!active() || scope.isEmpty() || !scope.all { it in BrowseHistory.TYPES } ||
+            keyword.isEmpty() || keyword.length > HISTORY_ONLINE_SEARCH_QUERY_MAX || '\u0000' in keyword
+        ) {
+            return@withContext HistoryOnlineSearchResult.Inactive
+        }
+        if (before != null && expectedGeneration.isNullOrBlank()) {
+            return@withContext HistoryOnlineSearchResult.RestartRequired
+        }
+
+        try {
+            val available = transport.capability(viewer)
+            if (!active()) return@withContext HistoryOnlineSearchResult.Inactive
+            if (!available) return@withContext HistoryOnlineSearchResult.Unavailable
+            if (!hasCredentials(viewer)) return@withContext HistoryOnlineSearchResult.PermissionRequired
+            val response = transport.search(viewer, scope, keyword, before)
+            val error = response.errorBody()?.use { body ->
+                runCatching { JsonParser.parseReader(body.charStream()).asJsonObject["error"]?.asString }.getOrNull()
+            }
+            if (!active()) return@withContext HistoryOnlineSearchResult.Inactive
+            if (!hasCredentials(viewer) || error == "history_verification_required") {
+                recordPermissionLoss(viewer)
+                return@withContext HistoryOnlineSearchResult.PermissionRequired
+            }
+            if (before != null && (response.code() == 409 || response.code() == 410 || error == "invalid_cursor")) {
+                return@withContext HistoryOnlineSearchResult.RestartRequired
+            }
+            val page = response.body() ?: return@withContext HistoryOnlineSearchResult.Unavailable
+            if (expectedGeneration != null && expectedGeneration != page.generation) {
+                return@withContext HistoryOnlineSearchResult.RestartRequired
+            }
+            val result = projectSearchPage(viewer, scope, before, page)
+            when {
+                !active() -> HistoryOnlineSearchResult.Inactive
+                !hasCredentials(viewer) -> HistoryOnlineSearchResult.PermissionRequired
+                else -> result
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (active()) HistoryOnlineSearchResult.Unavailable else HistoryOnlineSearchResult.Inactive
+        }
+    }
+
+    private fun projectSearchPage(
+        viewer: HistoryViewer,
+        scope: List<String>,
+        before: String?,
+        page: HistoryV2Window,
+    ): HistoryOnlineSearchResult {
+        val partial = page.status == "partial"
+        val observed = page.observedThrough.toLongOrNull()
+        if (page.generation.isBlank() || page.before != before || observed == null || observed < 0 ||
+            page.items.size > 30 || (!partial && page.status != "complete") ||
+            (page.nextCursor != null && (page.nextCursor.isBlank() || page.items.isEmpty()))
+        ) {
+            return HistoryOnlineSearchResult.Unavailable
+        }
+        val sameGeneration = dao.syncState(viewer.uid)?.generation == page.generation
+        val rows = mutableListOf<HistoryRecord>()
+        val seen = hashSetOf<HistoryTarget>()
+        for (item in page.items) {
+            val id = item.targetId.toLongOrNull()
+            val time = item.viewedAt?.toLongOrNull()
+            val version = item.rowVersion?.toLongOrNull()
+            if (id == null || id <= 0 || time == null || time <= 0 ||
+                version == null || version !in 0..observed || item.targetType !in scope ||
+                !seen.add(HistoryTarget(item.targetType, id))
+            ) {
+                return HistoryOnlineSearchResult.Unavailable
+            }
+            if (!dao.isCloudVisible(viewer.uid, item.targetType, id, version.takeIf { sameGeneration })) continue
+            rows += HistoryRecord(
+                viewerUid = viewer.uid,
+                targetType = item.targetType,
+                targetId = id,
+                viewedAt = time,
+                title = item.title,
+                payload = "",
+                thumbnailUrl = item.thumbUrl,
+                name = item.name,
+            )
+        }
+        return HistoryOnlineSearchResult.Page(rows, page.nextCursor.takeUnless { partial }, page.generation, partial)
+    }
+
+    suspend fun clearCloud(viewer: HistoryViewer): Boolean = withContext(Dispatchers.IO) {
+        serial.withLock {
+            if (!hasCredentials(viewer) || network { transport.capability(viewer) } != true) return@withLock false
+            if (!current(viewer)) return@withLock false
+            val operation = HistoryOperation(
+                operationId = UUID.randomUUID().toString(),
+                viewerUid = viewer.uid,
+                capturedGeneration = viewer.generation,
+                createdAt = System.currentTimeMillis(),
+                op = "clear_cloud",
+            )
+            database.get().localHistoryDao().enqueue(operation)
+            wakeQueue(viewer)
+            true
+        }
+    }
+
+    fun project(
+        viewer: HistoryViewer,
+        types: List<String>,
+        search: String?,
+        before: HistoryCursor?,
+        limit: Int,
+    ): List<HistoryRecord> =
+        if (!current(viewer) || !history.syncRequested() || canRead(viewer)) {
+            emptyList()
+        } else {
+            sessionProjection.page(viewer, types, search, before, limit) { row, version ->
+                dao.isCloudVisible(viewer.uid, row.targetType, row.targetId, version)
+            }
+        }
+
+    suspend fun reconcile(
+        viewer: HistoryViewer,
+        types: List<String>,
+        boundary: HistoryCursor?,
+        visible: List<HistoryTarget>,
+        forceHead: Boolean = false,
+        poll: Boolean = false,
+    ): HistorySyncOutcome = withContext(Dispatchers.IO) {
+        var usedScope = false
+        val outcome = work {
+            serial.withLock {
+                if (!current(viewer) || !history.syncRequested()) return@withLock HistorySyncOutcome.Idle
+                if (!hasCredentials(viewer)) return@withLock missingPermissionOutcome(viewer)
+                usedScope = true
+                permissionLostFor = null
+                when (network { transport.capability(viewer) }) {
+                    false -> return@withLock HistorySyncOutcome.Idle
+                    null -> return@withLock HistorySyncOutcome.Retry
+                    true -> Unit
+                }
+                if (!canRead(viewer)) {
+                    val outcome = network {
+                        sessionProjection.reconcile(viewer, types, boundary, visible, forceHead, poll, transport) {
+                            current(viewer) && history.syncRequested() && !canRead(viewer)
+                        }
+                    } ?: HistorySyncOutcome.Retry
+                    if (current(viewer) && outcome != HistorySyncOutcome.Idle) _changed.tryEmit(viewer)
+                    return@withLock outcome
+                }
+                val changes = pullChanges(viewer)
+                if (changes == null) return@withLock HistorySyncOutcome.Retry
+                val state = dao.syncState(viewer.uid) ?: return@withLock HistorySyncOutcome.Retry
+                val typeScope = types.distinct().sorted().joinToString(",")
+                val coverage = dao.coverage(viewer.uid, typeScope)
+                if (poll && coverage != null && !coverage.dirty) {
+                    return@withLock if (changes) HistorySyncOutcome.Updated else HistorySyncOutcome.Idle
+                }
+                val start = forceHead || coverage == null || coverage.dirty ||
+                    System.currentTimeMillis() - coverage.checkedAt >= COVERAGE_TTL_MS
+                val advance = !start && coverage != null && !coverage.endOfCloud && boundary != null &&
+                    (coverage.boundary?.let { boundary.atOrPast(it) } ?: true)
+                var updated = changes
+                var keys = visible
+                if (start || advance) {
+                    val before = if (start) null else coverage?.nextCursor
+                    val response = network { transport.windows(viewer, types, before) }
+                    val page = response?.usableBody()
+                    if (page == null || !canRead(viewer) || page.generation != state.generation) {
+                        if (response?.code() == 409 && canRead(viewer)) {
+                            pullChanges(viewer, reset = true)
+                        }
+                        return@withLock HistorySyncOutcome.Retry
+                    }
+                    val rows = page.items.mapNotNull { item ->
+                        val id = item.targetId.toLongOrNull() ?: return@mapNotNull null
+                        val time = item.viewedAt?.toLongOrNull() ?: return@mapNotNull null
+                        val version = item.rowVersion?.toLongOrNull() ?: return@mapNotNull null
+                        HistoryCloudSummary(item.targetType, id, time, item.title, item.name, item.thumbUrl, version)
+                    }
+                    val observed = page.observedThrough.toLongOrNull() ?: return@withLock HistorySyncOutcome.Retry
+                    val complete = page.status == "complete" && rows.size == page.items.size
+                    updated = dao.applyWindow(
+                        viewer.uid, state.generation, typeScope, types, before,
+                        if (start) null else coverage?.boundary, page.nextCursor, observed,
+                        complete, rows, System.currentTimeMillis(),
+                    ) || updated
+                    if (updated && current(viewer)) _changed.tryEmit(viewer)
+                    if (!complete) return@withLock HistorySyncOutcome.Retry
+                    if (poll || keys.isEmpty()) keys = rows.take(8).map { HistoryTarget(it.targetType, it.targetId) } + keys
+                }
+                if (!canRead(viewer)) return@withLock HistorySyncOutcome.Idle
+                val missing = dao.missingSnapshots(viewer.uid, keys.distinct().take(20))
+                if (missing.isNotEmpty()) {
+                    val details = network {
+                        transport.details(viewer, missing.map { HistoryV2Key(it.type, it.id.toString()) }).usableBody()
+                    } ?: return@withLock HistorySyncOutcome.Retry
+                    if (canRead(viewer) && details.generation == state.generation) {
+                        val rows = details.items.mapNotNull { item ->
+                            if (item.status != "found" || item.payload == null) return@mapNotNull null
+                            val id = item.targetId.toLongOrNull() ?: return@mapNotNull null
+                            val time = item.viewedAt?.toLongOrNull() ?: return@mapNotNull null
+                            val version = item.rowVersion?.toLongOrNull() ?: return@mapNotNull null
+                            HistoryCloudDetail(item.targetType, id, time, version, item.payload.toString())
+                        }
+                        val observed = details.observedThrough.toLongOrNull() ?: return@withLock HistorySyncOutcome.Retry
+                        if (dao.applyDetails(viewer.uid, state.generation, observed, rows) > 0) {
+                            updated = true
+                            if (current(viewer)) _changed.tryEmit(viewer)
+                        }
+                        if (details.status == "partial") return@withLock HistorySyncOutcome.Retry
+                    }
+                }
+                if (updated && current(viewer)) HistorySyncOutcome.Updated else HistorySyncOutcome.Idle
+            }
+        } ?: HistorySyncOutcome.Retry
+        if (outcome == HistorySyncOutcome.Retry && usedScope && recordPermissionLoss(viewer)) {
+            HistorySyncOutcome.PermissionRequired
+        } else {
+            outcome
+        }
+    }
+
+    private fun recordPermissionLoss(viewer: HistoryViewer): Boolean {
+        if (!current(viewer) || !history.syncRequested() || hasCredentials(viewer)) return false
+        if (permissionLostFor != viewer) {
+            permissionLostFor = viewer
+            _changed.tryEmit(viewer)
+        }
+        return true
+    }
+
+    private fun missingPermissionOutcome(viewer: HistoryViewer): HistorySyncOutcome =
+        if (permissionLostFor == viewer) {
+            HistorySyncOutcome.PermissionRequired
+        } else {
+            firstDeviceOutcome?.takeIf { it.first == viewer }?.second ?: HistorySyncOutcome.Idle
+        }
+
+    private fun reportFirstDeviceOutcome(viewer: HistoryViewer, outcome: HistorySyncOutcome) {
+        if (!current(viewer) || !history.syncRequested()) return
+        val result = viewer to outcome
+        if (firstDeviceOutcome != result) {
+            firstDeviceOutcome = result
+            _changed.tryEmit(viewer)
+        }
+    }
+
+    private suspend fun pullChanges(viewer: HistoryViewer, reset: Boolean = false): Boolean? {
+        var updated = false
+        repeat(4) { index ->
+            if (!canRead(viewer)) return null
+            val state = dao.syncState(viewer.uid)
+            val changeCursor = if (reset && index == 0) null else state?.changesCursor?.takeIf { it.isNotEmpty() }
+            val changes = network { transport.changes(viewer, changeCursor).usableBody() } ?: return null
+            if (!canRead(viewer)) return null
+            val through = changes.observedThrough.toLongOrNull() ?: return null
+            val events = changes.changes.map { change ->
+                val seq = change.seq.toLongOrNull() ?: return null
+                HistoryCloudChange(seq, change.op, change.targetType, change.targetId?.toLongOrNull(), change.enabled)
+            }
+            val applied = dao.applyChanges(
+                viewer.uid,
+                changes.generation,
+                state?.changesCursor,
+                changes.through,
+                through,
+                changes.base,
+                changes.resetRequired,
+                events,
+            )
+            if (!applied) return null
+            if (changes.resetRequired || events.isNotEmpty()) {
+                updated = true
+                if (current(viewer)) _changed.tryEmit(viewer)
+            }
+            if (!changes.hasMore) return updated
+        }
+        return null
+    }
+
+    private class FirstDeviceAttempt {
+        var claim: HistoryDeviceClaim? = null
+        var legacyChecked = false
+        var denied = false
+        var nextAttemptAt = 0L
+        var retryDelay = FIRST_DEVICE_RETRY_MS
+    }
+
+    private suspend fun enrollFirstDevice(viewer: HistoryViewer, attempt: FirstDeviceAttempt) {
+        fun mayRequest(): Boolean = current(viewer) && history.syncRequested() && !hasCredentials(viewer)
+        if (!mayRequest()) return
+        val known = firstDeviceOutcome?.takeIf { it.first == viewer }?.second
+        if (attempt.denied && (known == HistorySyncOutcome.Idle || known == HistorySyncOutcome.PermissionRequired)) return
+        val remaining = attempt.nextAttemptAt - SystemClock.elapsedRealtime()
+        if (remaining > 0) {
+            retryQueue(viewer, remaining)
+            return
+        }
+
+        try {
+            val access = deviceAccess.get()
+            if (!attempt.legacyChecked) {
+                if (access.upgradeLegacyDevice(viewer, ::mayRequest)) {
+                    if (current(viewer) && history.syncRequested()) _changed.tryEmit(viewer)
+                    return
+                }
+                attempt.legacyChecked = true
+            }
+            val claim = attempt.claim ?: run {
+                if (attempt.denied || !access.firstDeviceEnrollmentEnabled(viewer, ::mayRequest)) {
+                    if (!mayRequest()) return
+                    val interactive = transport.capability(viewer) && mayRequest() && access.capabilities(viewer).pairing
+                    if (!mayRequest()) return
+                    val outcome = if (interactive) HistorySyncOutcome.PermissionRequired else HistorySyncOutcome.Idle
+                    reportFirstDeviceOutcome(viewer, outcome)
+                    attempt.nextAttemptAt = SystemClock.elapsedRealtime() + FIRST_DEVICE_FLAG_TTL_MS
+                    return
+                }
+                access.prepareFirstDevice(viewer, ::mayRequest)?.also { attempt.claim = it } ?: return
+            }
+            if (access.claimFirstDevice(viewer, claim, ::mayRequest)) {
+                attempt.claim = null
+                if (current(viewer) && history.syncRequested()) _changed.tryEmit(viewer)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (failure is HistoryDeviceException) {
+                if (failure.status == 403 && failure.reason == "history_first_device_ineligible") {
+                    attempt.claim = null
+                    attempt.denied = true
+                    wakeQueue(viewer)
+                    return
+                }
+                if (failure.status == 410 || failure.reason == "history_device_proof_invalid") {
+                    attempt.claim = null
+                }
+            }
+            reportFirstDeviceOutcome(viewer, HistorySyncOutcome.Retry)
+            val delay = attempt.retryDelay
+            attempt.nextAttemptAt = SystemClock.elapsedRealtime() + delay
+            attempt.retryDelay = (delay * 2).coerceAtMost(FIRST_DEVICE_MAX_RETRY_MS)
+            if (mayRequest()) retryQueue(viewer, delay)
+        }
+    }
+
+    private suspend fun drainQueue(viewer: HistoryViewer) {
+        if (!current(viewer)) return
+        val oldest = System.currentTimeMillis() - MAX_REPLAY_MS
+        val state = dao.syncState(viewer.uid)
+        if (canRead(viewer) && state?.changesCursor.isNullOrEmpty()) {
+            if (pullChanges(viewer) == null) return retryQueue(viewer)
+        } else if (state == null && !seedMutationBaseline(viewer)) {
+            return retryQueue(viewer)
+        }
+        repeat(12) {
+            if (!current(viewer)) return
+            when (val next = dao.prepareNextOperation(viewer.uid, oldest, history.syncRequested())) {
+                null -> return
+                is HistoryOperationPreparation.Expired -> {
+                    dao.discardOperation(viewer.uid, next.operation.operationId, next.operation.orderId)
+                }
+                is HistoryOperationPreparation.Ready -> {
+                    if (!current(viewer)) return
+                    val op = next.operation
+                    if (!history.syncRequested() && op.op !in setOf("sync_pref", "clear_cloud")) return
+                    val payload = op.payload?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
+                    val sent = network {
+                        transport.mutate(
+                            viewer,
+                            HistoryV2Mutation(
+                                op.operationId,
+                                next.base,
+                                if (op.op == "clear_cloud") "clear_all" else op.op,
+                                op.targetType,
+                                op.targetId?.toString(),
+                                op.viewedAt?.toString(),
+                                payload,
+                                op.enabled,
+                            )
+                        )
+                    } ?: return retryQueue(viewer)
+                    if (!current(viewer)) return
+                    if (sent.code() == 429 || sent.code() >= 500) {
+                        sent.errorBody()?.close()
+                        return retryQueue(viewer)
+                    }
+                    if (sent.code() == 400 || sent.code() == 413) {
+                        sent.errorBody()?.close()
+                        dao.discardOperation(viewer.uid, op.operationId, op.orderId)
+                        return@repeat
+                    }
+                    val receipt = sent.historyReceipt()
+                    if (receipt?.resetRequired == true || receipt?.status == "reset_required") {
+                        if (!seedMutationBaseline(viewer)) return retryQueue(viewer)
+                        dao.discardOperation(viewer.uid, op.operationId, op.orderId)
+                    } else {
+                        fun retryIfAuthorized() {
+                            if (hasCredentials(viewer)) retryQueue(viewer)
+                        }
+                        val through = receipt?.observedThrough?.toLongOrNull()?.takeIf { it >= 0 }
+                            ?: return retryIfAuthorized()
+                        if (receipt.status !in setOf("accepted", "conflict", "operation_id_reused") ||
+                            receipt.operationId != op.operationId || receipt.generation != next.generation
+                        ) {
+                            return retryIfAuthorized()
+                        }
+                        val accepted = receipt.status == "accepted"
+                        val base = receipt.through?.takeIf { it.isNotBlank() }
+                        if (accepted && base == null) return retryIfAuthorized()
+                        val finished = dao.finishOperation(
+                            viewer.uid,
+                            op.operationId,
+                            op.orderId,
+                            next.generation,
+                            through,
+                            base,
+                            accepted
+                        )
+                        if (finished && accepted && op.op in setOf("delete_one", "clear_type", "clear_all", "clear_cloud") &&
+                            current(viewer)
+                        ) {
+                            _changed.tryEmit(viewer)
+                        }
+                    }
+                }
+            }
+        }
+        retryQueue(viewer, 1_000)
+    }
+
+    private suspend fun seedMutationBaseline(viewer: HistoryViewer): Boolean {
+        val head = network { transport.changes(viewer, null).usableBody() } ?: return false
+        if (!current(viewer) || !head.resetRequired) return false
+        val through = head.observedThrough.toLongOrNull() ?: return false
+        dao.seedMutationBaseline(viewer.uid, head.generation, head.base, through)
+        return true
+    }
+
+    private fun retryQueue(viewer: HistoryViewer, waitMs: Long = 30_000) {
+        queueRetry?.cancel()
+        queueRetry = scope.launch {
+            delay(waitMs)
+            if (current(viewer)) wakeQueue(viewer)
+        }
+    }
+
+    private fun HistoryCursor.atOrPast(other: HistoryCursor): Boolean =
+        time < other.time || (time == other.time && (type > other.type || (type == other.type && id <= other.id)))
+
+    private fun current(viewer: HistoryViewer): Boolean =
+        viewer.uid > 0L && history.isCurrentViewer(viewer)
+
+    private fun canRead(viewer: HistoryViewer): Boolean =
+        current(viewer) && history.syncRequested() && settings.current()?.isSaveViewHistory == true
+
+    private suspend fun <T> network(block: suspend () -> T): T? = try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: IOException) {
+        null
+    } catch (_: HttpException) {
+        null
+    }
+
+    private suspend fun <T> work(block: suspend () -> T): T? = try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Timber.w(error, "History sync temporarily unavailable")
+        null
+    }
+
+    private companion object {
+        const val MAX_REPLAY_MS = 14L * 86_400_000
+        const val COVERAGE_TTL_MS = 15L * 60_000
+        const val FIRST_DEVICE_RETRY_MS = 30_000L
+        const val FIRST_DEVICE_MAX_RETRY_MS = 5L * 60_000L
+        const val FIRST_DEVICE_FLAG_TTL_MS = 60_000L
+    }
+}

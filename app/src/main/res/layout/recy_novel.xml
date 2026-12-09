@@ -188,35 +188,68 @@
                     tools:text="系列: しにもどり"
                     tools:visibility="visible" />
 
-                <!-- 作者(左) ... 日期(右),紧随标题/系列下方顶对齐排布。 -->
-                <LinearLayout
+                <!-- 作者(左) + 可选「已关注」胶囊 ... 日期(右),紧随标题/系列下方顶对齐排布。 -->
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="8dp">
 
-                    <de.hdodenhof.circleimageview.CircleImageView
+                    <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/user_head"
                         android:layout_width="22dp"
                         android:layout_height="22dp"
-                        app:civ_border_color="@color/v3_surface_2"
-                        app:civ_border_width="1dp" />
+                        android:padding="0.5dp"
+                        android:scaleType="centerCrop"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                        app:strokeColor="@color/v3_surface_2"
+                        app:strokeWidth="1dp" />
 
                     <!-- 作者名:medium 字重(500)+ 次级色,比日期更有存在感又不抢标题 -->
                     <TextView
                         android:id="@+id/author"
-                        android:layout_width="0dp"
+                        style="@style/textMontserratMedium"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="7dp"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
                         android:ellipsize="end"
-                        style="@style/textMontserratMedium"
                         android:maxLines="1"
                         android:textColor="@color/v3_text_2"
                         android:textSize="12sp"
+                        app:layout_constrainedWidth="true"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toStartOf="@id/followed_badge"
+                        app:layout_constraintHorizontal_bias="0"
+                        app:layout_constraintHorizontal_chainStyle="packed"
+                        app:layout_constraintStart_toEndOf="@id/user_head"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_goneMarginEnd="8dp"
                         tools:text="葵由" />
+
+                    <!-- 已关注作者胶囊（#1417，默认关闭设置时 GONE；开启且作者已关注时代码注入 V3Palette 样式） -->
+                    <TextView
+                        android:id="@+id/followed_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="8dp"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingStart="6dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="6dp"
+                        android:paddingBottom="2dp"
+                        android:text="@string/illust_badge_followed"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toStartOf="@id/date"
+                        app:layout_constraintStart_toEndOf="@id/author"
+                        app:layout_constraintTop_toTopOf="parent"
+                        tools:visibility="visible" />
 
                     <!-- 日期是纯数字,用 Montserrat Regular 跟封面数据同族;保持最弱色阶。 -->
                     <TextView
@@ -228,8 +261,11 @@
                         android:maxLines="1"
                         android:textColor="@color/v3_text_3"
                         android:textSize="11sp"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
                         tools:text="2026-03-09" />
-                </LinearLayout>
+                </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <!-- 本地阅读进度胶囊条：未读或打码态 GONE；有本地阅读记录（1–100%）时显示。 -->
                 <ceui.pixiv.ui.novel.NovelReadingProgressView

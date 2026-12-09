@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">활동</string>
+    <string name="community_notif_unread_cd">커뮤니티 알림, 읽지 않음 %1$d건</string>
+    <string name="community_notif_mark_all_read">모두 읽음</string>
+    <string name="community_notif_marked_all_read">모두 읽음으로 표시했습니다</string>
+    <string name="community_notif_mark_read_failed">읽음 처리에 실패했습니다</string>
+    <string name="community_notif_partial_warning">광장을 일시적으로 불러올 수 없어 컬렉션 알림만 표시합니다</string>
+
+    <string name="community_notif_filter_all">전체</string>
+    <string name="community_notif_filter_reply">댓글·답글</string>
+    <string name="community_notif_filter_like">좋아요·반응</string>
+    <string name="community_notif_filter_artlist">컬렉션 저장</string>
+    <string name="community_notif_filter_follow">새 팔로워</string>
+
+    <string name="community_notif_action_reply_post">님이 게시글에 댓글을 남겼습니다</string>
+    <string name="community_notif_action_reply_comment">님이 댓글에 답글을 남겼습니다</string>
+    <string name="community_notif_action_like_post">님이 게시글을 좋아합니다</string>
+    <string name="community_notif_action_react_post">님이 게시글에 반응했습니다</string>
+    <string name="community_notif_action_save_artlist">님이 컬렉션을 저장했습니다</string>
+    <string name="community_notif_action_follow">님이 커뮤니티 소식을 팔로우했습니다</string>
+    <string name="community_notif_action_generic">님이 상호작용했습니다</string>
+    <string name="community_notif_target_artlist">컬렉션 · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s, %2$s</string>
+    <string name="community_notif_actors_many">%1$s, %2$s 외 총 %3$d명</string>
+    <string name="community_notif_actors_count">%1$s 외 총 %2$d명</string>
+
+    <string name="community_notif_empty_all">커뮤니티 알림이 없습니다\n좋아요, 댓글, 컬렉션 저장 소식이 여기에 표시됩니다</string>
+    <string name="community_notif_empty_reply">댓글 및 답글이 없습니다</string>
+    <string name="community_notif_empty_like">좋아요 및 반응이 없습니다</string>
+    <string name="community_notif_empty_artlist">컬렉션 저장 알림이 없습니다</string>
+    <string name="community_notif_empty_follow">새 커뮤니티 팔로워가 없습니다</string>
+    <string name="community_notif_empty_action_plaza">광장 열기</string>
+    <string name="community_notif_empty_action_artlists">컬렉션 보기</string>
+
+    <string name="community_follow_short">+ 팔로우</string>
+    <string name="community_followed_short">팔로잉</string>
+    <string name="community_follow_curator">팔로우</string>
+    <string name="community_follow_back">맞팔로우</string>
+    <string name="community_mutual_followed">맞팔로우 중</string>
+    <string name="community_follows_you_badge">커뮤니티에서 팔로우 중</string>
+    <string name="community_follow_failed">요청에 실패했습니다</string>
+
+    <string name="plaza_filter_following">팔로잉</string>
+    <string name="plaza_following_empty_title">팔로우한 사용자가 없습니다</string>
+    <string name="plaza_following_empty_desc">광장이나 컬렉션에서 사용자를 팔로우하면 최신 글이 여기에 모입니다</string>
+    <string name="plaza_following_empty_action">전체 광장 보기</string>
+    <string name="plaza_following_manage_entry">팔로우한 커뮤니티 멤버</string>
+    <string name="plaza_following_manage_action">목록 보기</string>
+
+    <string name="community_follows_title">커뮤니티 팔로우</string>
+    <string name="community_follows_entry">커뮤니티 팔로우</string>
+    <string name="community_follows_tab_following">팔로잉</string>
+    <string name="community_follows_tab_followers">팔로워</string>
+    <string name="community_follows_empty_following">아직 팔로우한 커뮤니티 멤버가 없습니다\n광장이나 컬렉션에서 팔로우하면 여기에 표시됩니다</string>
+    <string name="community_follows_empty_followers">아직 커뮤니티 팔로워가 없습니다\n광장에 글을 올리거나 컬렉션을 공개하면 팔로워가 표시됩니다</string>
+
+    <string name="user_community_following_label">커뮤니티 팔로잉</string>
+    <string name="user_community_followers_label">커뮤니티 팔로워</string>
+    <string name="user_tab_artlist_self_title">공개 컬렉션</string>
+    <string name="user_tab_artlist_self_desc">주제별 일러스트를 모아 공유하세요</string>
+    <string name="user_tab_plaza_self_title">내 광장 게시글</string>
+    <string name="user_tab_plaza_self_desc">작품 추천과 토론 글을 공유하세요</string>
+    <string name="user_tab_community_follow_title">커뮤니티 소식 팔로우</string>
+    <string name="user_tab_community_follow_desc">광장 팔로잉 탭에서 최신 글을 확인할 수 있습니다</string>
+    <string name="user_tab_community_followed_title">커뮤니티 소식 팔로잉 중</string>
+    <string name="user_tab_community_followed_desc">새 게시글이 광장 팔로잉 탭에 표시됩니다</string>
+    <string name="user_tab_artlists_empty_other">공개 컬렉션이 없습니다</string>
+    <string name="user_tab_plaza_empty_other">작성한 광장 글이 없습니다</string>
+</resources>

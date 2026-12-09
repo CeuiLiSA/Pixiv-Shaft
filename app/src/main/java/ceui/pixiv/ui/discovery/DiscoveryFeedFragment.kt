@@ -5,7 +5,7 @@ import android.view.View
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
@@ -14,6 +14,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.discovery.DiscoveryPool
+import ceui.pixiv.db.discovery.ProfileManager
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
@@ -23,6 +24,8 @@ import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +36,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import ceui.pixiv.services.appServices
-import android.app.Application
+import javax.inject.Inject
 
 /**
  * 「发现」（算法流）页，feeds 框架版，替代 legacy FragmentDiscovery。
@@ -52,13 +54,18 @@ import android.app.Application
  * [markShown] 的标记口径与 legacy 保持一致（解析成功且 id>0 就标记，不管之后是否被过滤掉）——
  * 被过滤的条目若不标记，下次仍会被池子选中，白白触发空页追载。
  */
+@AndroidEntryPoint
 class DiscoveryFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var discoveryPool: DiscoveryPool
+
+    @Inject lateinit var profileManager: ProfileManager
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
     override val feedViewModel by feedViewModels {
         // 应用级对象，捕获它不会把 Fragment 钉进 VM
-        val pool = requireContext().appServices().discoveryPool
+        val pool = discoveryPool
         // 游标类型被 IllustFeedFragment 钉成 String（pixiv 列表的游标就是 nextUrl）；本地池子
         // 没有 URL，这里只拿它当页号用，并覆写 detailContinuationCursor 不让它漏进详情页。
         FeedSource<String> { cursor ->
@@ -129,14 +136,14 @@ class DiscoveryFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed)
      * 挪到 IO 上打。
      */
     private fun logDiagnostics() {
-        val services = requireContext().appServices()
+        val pool = discoveryPool
         viewLifecycleOwner.lifecycleScope.launch {
             val stats = withContext(Dispatchers.IO) {
-                runCatching { services.discoveryPool.getStats() }.getOrElse { "unavailable" }
+                runCatching { pool.getStats() }.getOrElse { "unavailable" }
             }
             Timber.d("%s pool: %s", TAG, stats)
         }
-        val profile = services.profileManager.cached()
+        val profile = profileManager.cached()
         if (profile == null) {
             Timber.d("%s profile NOT READY", TAG)
             return
@@ -155,9 +162,10 @@ class DiscoveryFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed)
      * toolbar 计数用的候选池在库总数。单独一个小 VM 而不是塞进 FeedViewModel：
      * 它跟列表翻页状态没关系（数据归 ViewModel + 按需建小 VM，别拉大杂烩）。
      */
-    class DiscoveryPoolCountViewModel(application: Application) : AndroidViewModel(application) {
-
-        private val pool = application.appServices().discoveryPool
+    @HiltViewModel
+    class DiscoveryPoolCountViewModel @Inject constructor(
+        private val pool: DiscoveryPool,
+    ) : ViewModel() {
 
         private val _total = MutableStateFlow<Int?>(null)
 

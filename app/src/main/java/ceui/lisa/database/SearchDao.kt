@@ -33,6 +33,10 @@ interface SearchDao {
     @Query("SELECT * FROM search_table WHERE pinned = 0 ORDER BY searchTime DESC LIMIT :limit")
     fun getRecentUnpinned(limit: Int): List<SearchEntity>
 
+    // 全量本地搜索历史（不设 LIMIT，供「我置顶的内容 → 搜索历史」检索、计数与导出；沿用 (pinned, searchTime) 索引）
+    @Query("SELECT * FROM search_table WHERE pinned = 0 ORDER BY searchTime DESC")
+    fun getAllUnpinned(): List<SearchEntity>
+
     @get:Query("SELECT * FROM search_table")
     val allSearchEntities: List<SearchEntity>
 
@@ -49,12 +53,6 @@ interface SearchDao {
 
     @Query("DELETE FROM tag_mute_table WHERE type = 3")
     fun deleteAllMutedUsers()
-
-    @Query("DELETE FROM tag_mute_table WHERE type = 1 OR type = 2")
-    fun deleteMutedWorks()
-
-    @Query("DELETE FROM tag_mute_table WHERE type = 3")
-    fun deleteMutedUser()
 
     @get:Query("SELECT * FROM tag_mute_table WHERE type = 0 ORDER BY searchTime DESC ")
     val allMutedTags: List<MuteEntity>
@@ -103,14 +101,4 @@ interface SearchDao {
 
     @Delete
     fun unMuteTag(userEntity: MuteEntity)
-
-    /**
-     * 添加一个列表记录
-     * @param uuidEntity
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertListWithUUID(uuidEntity: UUIDEntity)
-
-    @Query("SELECT * FROM uuid_list_table WHERE uuid = :paramUUID LIMIT 1")
-    fun getListByUUID(paramUUID: String): UUIDEntity
 }

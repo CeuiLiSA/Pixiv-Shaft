@@ -13,7 +13,6 @@
     <string name="referral_hero_note">Complete your first qualifying referral\nBoth get 7 days of PRO</string>
     <string name="referral_tasks">Referral tasks</string>
     <string name="referral_tasks_subtitle">Check task requirements and progress.</string>
-    <string name="referral_once">Each reward can be claimed once</string>
     <string name="referral_all">All tasks</string>
     <string name="referral_progress">In progress</string>
     <string name="referral_ready">Ready to claim</string>
@@ -56,7 +55,6 @@
     <string name="referral_days_pro">%1$d days of %2$s</string>
     <string name="referral_submit">Submit content link</string>
     <string name="referral_submit_review">Submit for review</string>
-    <string name="referral_resubmit">Update and resubmit</string>
     <string name="referral_received">Submitted</string>
     <string name="referral_submitted_note">Claim your reward after approval. Expect feedback within 2 business days.\nThis is a demo submission. View simulated results in the demo console.</string>
     <string name="referral_status_pending">Submitted, awaiting review</string>
@@ -95,7 +93,6 @@
     <string name="referral_card_deadline">Activate by %1$s</string>
     <string name="referral_card_active">Activated on %1$s · Benefits extended (demo)</string>
     <string name="referral_card_expired">Activation deadline passed</string>
-    <string name="referral_card_active_badge">Activated</string>
     <string name="referral_activate">Activate %1$d days of %2$s</string>
     <string name="referral_activate_title">Activate %1$d days of %2$s</string>
     <string name="referral_activate_desc">The clock starts as soon as you confirm; benefits you already hold at the same tier are extended.\nExpected expiry: %1$s.</string>
@@ -130,8 +127,6 @@
     <string name="referral_template">My experience with Pixiv-Shaft\nFeature: [a feature you actually used]\nImpressions: [what works, what does not, who it suits]\nScreenshots: [add app screenshots]\nDownload: [official download or your invite link]\nAbout the program: posts approved under the App Referral Program earn a membership trial pass.</string>
     <string name="referral_week_caption">7-day access</string>
     <string name="referral_day_unit">days</string>
-    <string name="referral_pass_badge">PRO</string>
-    <string name="referral_trial_badge">Trial</string>
     <string name="referral_invite_category">Friend invitation</string>
     <string name="referral_invite_description">Once your friend installs the app and meets the usage requirements, both get 7 days of PRO.</string>
     <string name="referral_invite_caption">Friends who meet usage requirements</string>
@@ -157,9 +152,7 @@
     <string name="referral_rules_title">Program rules</string>
     <string name="referral_rules_body">Trial duration\nEach task rewards a PRO or MAX trial pass lasting 7 × 24 hours. Activate within %6$d days of claiming. Expired passes do not activate automatically. No auto-renewal.\n\nClaim limits\nThe first qualifying referral and an app recommendation post each earn 7 days of PRO; 3 consistently active friends and an introductory tutorial each earn 7 days of MAX. Earn up to 28 days this period. Invited new users can separately receive 7 days of PRO once.\n\nQualifying referrals\nNew users must install the app, sign in and explicitly link to a single referrer; use the app on %2$d different calendar days within %1$d days and bookmark at least once. Continued activity also requires %4$d active days within the first %3$d days, including one during days %5$d–%3$d.\n\nClaiming and activation\nOnce a pass is claimable, save it to your wallet and activate it when ready. Activation extends existing benefits of the same tier without replacing paid days. PRO passes cannot be activated during Max membership; their activation deadline extends beyond the Max expiry date.\n\nReview and updates\nExpect feedback within 2 business days. Specific reasons for additional details will be shown, and resubmission is supported. Follower counts, like counts and positive reviews are not required.\n\nFair participation\nSelf-referrals, bulk accounts, duplicate content and spam are prohibited. Unusual activity receives manual review; shared networks alone are not grounds for rejection.\n\nEligibility is based on server records. The program may change or end; rewards already earned remain valid.</string>
     <string name="referral_invite_condition">New users must use the app on %2$d days within %1$d days and bookmark once</string>
-    <string name="referral_cancel">Cancel</string>
     <string name="referral_bind_confirm">Link referrer</string>
-    <string name="referral_bind_detected">Invite code %1$s detected</string>
     <string name="referral_bind_entry">I was invited</string>
     <string name="referral_bind_field">Invite code</string>
     <string name="referral_bind_hint">e.g. K7M2QX4P</string>

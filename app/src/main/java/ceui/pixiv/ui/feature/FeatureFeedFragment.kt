@@ -2,6 +2,7 @@ package ceui.pixiv.ui.feature
 
 import android.content.Intent
 import android.os.Bundle
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -15,6 +16,7 @@ import ceui.lisa.databinding.CellFeatureV3Binding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.feature.FeatureEntity
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.models.MangaSeriesItem
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
@@ -28,6 +30,7 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.common.PreviewImageTransitionFactory
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.pinHostGlide
@@ -35,6 +38,7 @@ import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.google.gson.reflect.TypeToken
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -79,6 +83,9 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
      * 都递归遍历 fragment 树找承载 fragment。
      */
     private val featureGlide: RequestManager by lazy { Glide.with(this) }
+    private val previewTransition by lazy(LazyThreadSafetyMode.NONE) {
+        DrawableTransitionOptions().transition(PreviewImageTransitionFactory(requireContext()))
+    }
 
     /** 卡片「yyyy年MM月dd日 HH:mm 添加」的日期格式化器（对齐 legacy FeatureAdapter，只在主线程绑卡用）。 */
     private val dateFormat by lazy {
@@ -91,12 +98,29 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         setUpToolbar(binding, feedBinding.feedListView)
         binding.toolbarTitle.text = getString(R.string.string_249)
         binding.toolbar.inflateMenu(R.menu.feature_list)
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext())
+        binding.toolbar.menu.findItem(R.id.action_more)?.let { item ->
+            item.icon = item.icon?.mutate()?.also { it.setTint(onBar) }
+        }
         binding.toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_delete) {
-                confirmDeleteAll()
+            if (item.itemId == R.id.action_more) {
+                val anchor = binding.toolbar.findViewById<View>(R.id.action_more) ?: binding.toolbar
+                showFeatureMoreMenu(anchor)
                 true
             } else {
                 false
+            }
+        }
+    }
+
+    private fun showFeatureMoreMenu(anchor: View) {
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(requireContext())
+        WitLiquidGlassMenu.show(anchor) {
+            borderless = true
+            startPlatterColor = barBg
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            item(getString(R.string.delete_all), R.drawable.ic_delete_black_24dp, destructive = true) {
+                confirmDeleteAll()
             }
         }
     }
@@ -151,7 +175,10 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                 if (url == null) {
                     featureGlide.clear(iv)
                 } else {
-                    featureGlide.load(url).placeholder(R.color.v3_surface_2).into(iv)
+                    featureGlide.load(url)
+                        .placeholder(R.color.v3_surface_2)
+                        .transition(previewTransition)
+                        .into(iv)
                 }
             }
     }
@@ -184,7 +211,7 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                 val appCtx = ctx.applicationContext
                 // Fragment 级 lifecycleScope + application context：弹窗可能在视图销毁后才回调，
                 // 删除应照常完成（feedViewModel 比视图活得久，摘条 / 回退游标都安全）。
-                lifecycleScope.launch {
+                lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                     withContext(Dispatchers.IO) {
                         AppDatabase.getAppDatabase(appCtx).downloadDao().deleteFeature(entity)
                     }
@@ -214,7 +241,7 @@ class FeatureFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             .addAction(0, R.string.string_141, WitDialogAction.ACTION_PROP_NEGATIVE) { dialog, _ ->
                 dialog.dismiss()
                 val appCtx = ctx.applicationContext
-                lifecycleScope.launch {
+                lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                     withContext(Dispatchers.IO) {
                         AppDatabase.getAppDatabase(appCtx).downloadDao().deleteAllFeature()
                     }

@@ -3,9 +3,6 @@ package ceui.pixiv.utils
 import android.animation.AnimatorInflater
 import android.content.res.Resources
 import android.view.View
-import androidx.dynamicanimation.animation.DynamicAnimation
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
 import ceui.lisa.R
 
 fun <T: View> T.setOnClick(listener: (T) -> Unit) {
@@ -25,23 +22,6 @@ internal val screenWidth: Int
 
 internal val screenHeight: Int
     get() = Resources.getSystem().displayMetrics.heightPixels
-
-
-fun View.animateFadeIn() {
-    SpringAnimation(this, DynamicAnimation.ALPHA, 1F).apply {
-        spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
-        spring.stiffness = 15F
-        start()
-    }
-}
-
-fun View.animateFadeOut() {
-    SpringAnimation(this, DynamicAnimation.ALPHA, 0F).apply {
-        spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
-        spring.stiffness = 15F
-        start()
-    }
-}
 
 /**
  * 把标题折成一行：任何空白串（含换行）折成一个空格，并去掉首尾空白。

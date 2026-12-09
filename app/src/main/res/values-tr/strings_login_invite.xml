@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">Davet Kodu</string>
+    <string name="login_invite_subtitle">Giriş veya kayıt sonrası 7 gün Pro üyelik kazanmak için davet kodu girin</string>
+    <string name="login_invite_input_hint">Davet kodu girin (isteğe bağlı)</string>
+    <string name="login_invite_benefit_hint">Davet kodları birden fazla kez kullanılabilir. Her hesap yalnızca bir kod bağlayabilir; kodunuz yoksa atlayabilirsiniz.</string>
+    <string name="login_invite_confirm">Doğrula ve Devam Et</string>
+    <string name="login_invite_confirm_update">Davet Kodunu Uygula</string>
+    <string name="login_invite_skip">Şimdilik atla</string>
+    <string name="login_invite_clear">Davet kodunu kaldır</string>
+    <string name="login_invite_clear_cd">Davet kodunu temizle</string>
+    <string name="login_invite_entry_prompt">Davet kodunuz mu var? 7 gün Pro kazanın</string>
+    <string name="login_invite_active_banner">Davet kodu %1$s · Giriş sonrası +%2$d gün %3$s</string>
+
+    <string name="login_invite_redeem_success">Davet kodu kullanıldı! %1$d gün %2$s tanımlandı</string>
+    <string name="login_invite_redeem_dialog_title">Davet kodu kullanıldı</string>
+    <string name="login_invite_redeem_dialog_subtitle">%1$s davet koduyla giriş yapıldı. Üyelik avantajınız artık etkin.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d gün %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Geçerlilik tarihi</string>
+    <string name="login_invite_redeem_dialog_code_label">Bağlı kod</string>
+    <string name="login_invite_redeem_dialog_hint">«Davet kodum» bölümünden kendi kodunuzu oluşturup arkadaşlarınızla da paylaşabilirsiniz.</string>
+    <string name="login_invite_redeem_dialog_confirm">Tamam</string>
+    <string name="login_invite_error_bad_code">Geçersiz davet kodu biçimi (4–32 harf veya rakam)</string>
+    <string name="login_invite_error_unknown">Davet kodu bulunamadı. Kontrol edip tekrar deneyin</string>
+    <string name="login_invite_error_disabled">Bu davet kodu devre dışı bırakılmış</string>
+    <string name="login_invite_error_expired">Bu davet kodunun süresi dolmuş</string>
+    <string name="login_invite_error_exhausted">Bu davet kodunun kullanım limiti dolmuş</string>
+    <string name="login_invite_error_already_redeemed">Bu hesap zaten bir davet kodu bağlamış</string>
+    <string name="login_invite_error_self">Kendi davet kodunuzu kullanamazsınız</string>
+    <string name="login_invite_error_mutual">Karşılıklı davetlere izin verilmez</string>
+    <string name="login_invite_error_higher_tier">Zaten daha yüksek bir planınız var; mevcut haklarınız korundu</string>
+    <string name="login_invite_error_closed">Bu sürümde davet kodları desteklenmiyor</string>
+    <string name="login_invite_error_rate_limited">Çok fazla deneme. Lütfen daha sonra tekrar deneyin</string>
+    <string name="login_invite_error_auth">Oturum başlatılıyor. Lütfen biraz sonra tekrar deneyin</string>
+    <string name="login_invite_error_network">Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin</string>
+    <string name="login_invite_error_generic">Davet kodu işlenemedi. Lütfen daha sonra tekrar deneyin</string>
+
+    <string name="my_invite_title">Davet Kodum</string>
+    <string name="my_invite_eyebrow">KİŞİSEL DAVET KODU</string>
+    <string name="my_invite_rule">Arkadaşınız giriş veya kayıt sırasında kodunuzu girdiğinde %1$d gün %2$s kazanır. Kod tekrar kullanılabilir; her hesap yalnızca bir kod bağlayabilir ve karşılıklı davet yasaktır.</string>
+    <string name="my_invite_disabled_notice">Davet kodunuz şu anda devre dışı; yeni giriş veya kayıtlarda kullanılamaz.</string>
+    <string name="my_invite_copy_code">Kodu Kopyala</string>
+    <string name="my_invite_copy_share">Paylaşım Metni</string>
+    <string name="my_invite_copied_code">%1$s davet kodu kopyalandı</string>
+    <string name="my_invite_share_text">Sana %1$d günlük Pixiv-Shaft %2$s hediye! Uygulamada giriş veya kayıt olurken %3$s davet kodumu gir.</string>
+    <string name="my_invite_copied_share">Paylaşım metni kopyalandı</string>
+    <string name="my_invite_stat_total">Toplam</string>
+    <string name="my_invite_stat_login">Giriş</string>
+    <string name="my_invite_stat_signup">Kayıt</string>
+    <string name="my_invite_bound_title">Kullandığım Kod</string>
+    <string name="my_invite_bound_desc">%1$s kodu ile %2$d gün %3$s kazanıldı</string>
+    <string name="my_invite_records_title">Davet Geçmişi</string>
+    <string name="my_invite_records_subtitle">Kodunuzla giriş veya kayıt yapan arkadaşlarınız</string>
+    <string name="my_invite_records_empty">Kodunuzu henüz kimse kullanmadı. Arkadaşlarınızla paylaşın</string>
+    <string name="my_invite_entry_login">Giriş</string>
+    <string name="my_invite_entry_signup">Kayıt</string>
+    <string name="my_invite_reward_badge">+%1$dg %2$s</string>
+    <string name="my_invite_load_more">Daha fazla yükle</string>
+    <string name="my_invite_retry">Tekrar dene</string>
+    <string name="my_invite_login_required">Kişisel davet kodunuzu görmek için giriş yapın</string>
+</resources>

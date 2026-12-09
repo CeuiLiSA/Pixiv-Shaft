@@ -10,7 +10,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.UgoiraDownloadRecord
 import ceui.pixiv.download.config.DownloadItems
-import com.blankj.utilcode.util.ZipUtils
+import ceui.pixiv.utils.AppFileUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -165,7 +165,7 @@ suspend fun downloadUgoira(
             }
             onPhase(UgoiraPhase.EXTRACT)
             try {
-                ZipUtils.unzipFile(zipFile, unzipFolder)
+                AppFileUtils.unzipFile(zipFile, unzipFolder)
             } catch (t: Throwable) {
                 // 解压失败大概率 zip 本身坏了:删 zip 再抛,重试/下次重新下载(自愈)
                 runCatching { zipFile.delete() }

@@ -1,70 +1,33 @@
 package ceui.pixiv.shaftapi
 
 import ceui.loxia.Tag
+import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.safe.auth.SessionProvider
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import retrofit2.Response
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-/**
- * pixshaft-api (https://pixshaft.com) — remote browse history for the logged-in
- * viewer. Field names match the server JSON exactly (snake_case) so the default
- * Gson converter maps them without @SerializedName.
- */
+/** Retrofit service for PixShaft API. */
 interface PixshaftApi {
 
     /** Always HTTP 426; exercises the real upgrade prompt without gating a live feature. */
     @GET("v1/probe/upgrade-required")
     suspend fun probeUpgradeRequired(): Response<Unit>
 
-    @POST("v1/history/{uid}")
-    suspend fun reportHistory(
-        @Path("uid") uid: Long,
-        @Body body: HistoryReportBody,
-    ): HistoryReportAck
-
-    @GET("v1/history/{uid}")
-    suspend fun listHistory(
-        @Path("uid") uid: Long,
-        @Query("type") type: String?,
-        @Query("q") q: String?,
-        @Query("before") before: String?,
-        @Query("limit") limit: Int,
-    ): HistoryListResponse
-
-    @DELETE("v1/history/{uid}/{type}/{id}")
-    suspend fun deleteHistory(
-        @Path("uid") uid: Long,
-        @Path("type") type: String,
-        @Path("id") id: Long,
-    ): HistoryDeleteAck
-
-    @DELETE("v1/history/{uid}")
-    suspend fun clearHistory(
-        @Path("uid") uid: Long,
-        @Query("type") type: String?,
-    ): HistoryDeleteAck
-
-    /**
-     * Report the current browse-history cloud-sync toggle. Called on every flip
-     * (and once on login) so the admin console can list opted-out users — the
-     * settings blob goes to a different backend (moonAPI), so the server can't
-     * learn this any other way. Best-effort; unsigned like the rest of /v1/history.
-     */
-    @POST("v1/history/{uid}/sync-pref")
-    suspend fun reportHistorySyncPref(
-        @Path("uid") uid: Long,
-        @Body body: SyncPrefBody,
-    ): SyncPrefAck
+    @GET("v1/year-in-review")
+    suspend fun yearInReview(
+        @retrofit2.http.Tag account: SessionProvider,
+        @Query("year") year: Int? = null,
+    ): Response<YearInReviewReport>
 
     /**
      * 冷启动配置：客户端自己决定不了的开关（服务端 `src/app-config.js`）。
@@ -127,6 +90,9 @@ interface PixshaftApi {
         @Query("cursor") cursor: String? = null,
         @Query("r18") r18: Int = 0,
         @Query("tag") tag: String? = null,
+        @Query("keyword") keyword: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("ai") ai: String? = null,
         @Query("min_bookmarks") minBookmarks: Int? = null,
     ): CorpusWorkPage
 
@@ -143,9 +109,20 @@ interface PixshaftApi {
         @Query("min_works") minWorks: Int? = null,
     ): CorpusTagList
 
-    /** 作品库规模，只为在标题下写一句「已收录 N 件」，失败就不显示。 */
-    @GET("v1/corpus/stats")
-    suspend fun corpusStats(): CorpusStats
+    @GET("v1/discover/tag-rank")
+    suspend fun tagRank(
+        @Query("r18") r18: Int,
+        @Query("cursor") cursor: String? = null,
+    ): TagRankPage
+
+    @GET("v1/corpus/topic-authors")
+    suspend fun corpusTopicAuthors(
+        @Query("tag") tag: String,
+        @Query("r18") r18: Int,
+    ): CorpusTopicAuthors
+
+    @POST("v1/corpus/topic-updates")
+    suspend fun corpusTopicUpdates(@Body body: CorpusTopicUpdatesQuery): CorpusTopicUpdates
 
     // ── account backup / Nana7mi ──
     // All account calls are signed with X-Shaft-Sign by the OkHttp interceptor in
@@ -170,6 +147,8 @@ interface PixshaftApi {
     @POST("v1/account/nana7mi")
     suspend fun fetchNana7miRaw(
         @Body body: Nana7miRequest,
+        @Header("X-Borrow-Source") borrowSource: String? = null,
+        @Header("X-Borrow-App") borrowApp: String? = null,
     ): Response<Nana7miResponse>
 
     /**
@@ -253,6 +232,8 @@ interface PixshaftApi {
     @POST("v1/account/nana7mi/telemetry")
     suspend fun reportNana7miSearchTelemetry(
         @Body body: Nana7miSearchTelemetryReq,
+        @Header("X-Borrow-Source") borrowSource: String? = null,
+        @Header("X-Borrow-App") borrowApp: String? = null,
     ): Nana7miSearchTelemetryAck
 
     /**
@@ -263,6 +244,8 @@ interface PixshaftApi {
     @POST("v1/account/nana7mi/telemetry/batch")
     suspend fun reportNana7miSearchTelemetryBatch(
         @Body body: Nana7miSearchTelemetryBatchReq,
+        @Header("X-Borrow-Source") borrowSource: String? = null,
+        @Header("X-Borrow-App") borrowApp: String? = null,
     ): Nana7miSearchTelemetryBatchAck
 
     /**
@@ -277,9 +260,19 @@ interface PixshaftApi {
     @POST("v1/account/nana7mi/search-cache/lookup")
     suspend fun searchCacheLookupRaw(
         @Body body: Nana7miSearchCacheLookupReq,
+        @Header("X-Borrow-Source") borrowSource: String? = null,
+        @Header("X-Borrow-App") borrowApp: String? = null,
     ): Response<Nana7miSearchCacheLookupResp>
 
-    /** 借号搜索成功后凭 miss receipt 回填；之后任何人发相同请求都能命中。发完即忘。 */
+    /** 显式绕过一级缓存并向服务端申请一次性回填凭证；由远程能力协商门控。 */
+    @POST("v1/account/nana7mi/search-cache/bypass")
+    suspend fun searchCacheBypassRaw(
+        @Body body: Nana7miSearchCacheLookupReq,
+        @Header("X-Borrow-Source") borrowSource: String? = null,
+        @Header("X-Borrow-App") borrowApp: String? = null,
+    ): Response<Nana7miSearchCacheLookupResp>
+
+    /** 借号搜索成功后凭 miss 或 bypass receipt 回填。 */
     @POST("v1/account/nana7mi/search-cache/store")
     suspend fun searchCacheStoreRaw(
         @Body body: Nana7miSearchCacheStoreReq,
@@ -361,6 +354,35 @@ interface PixshaftApi {
         @Header("X-Shaft-Flavor") flavor: String,
         @Body body: ReferralActivityReq,
     ): Response<Unit>
+
+    // ── 登录邀请码 ────────────────────────────────────────────────────────
+    //
+    // validate 在登录前调用（无 Bearer）；redeem 与 me 强制走 Auth V2 Bearer，
+    // 并通过 SessionProvider Tag 钉死到发起请求的账号。
+
+    /** 登录前校验邀请码是否可用。不消耗次数、不需要登录态。 */
+    @POST("v1/invite-codes/validate")
+    suspend fun validateLoginInviteCode(
+        @Header("X-Shaft-Flavor") flavor: String,
+        @Body body: LoginInviteValidateReq,
+    ): Response<LoginInviteValidateResponse>
+
+    /** 登录或注册成功后兑换邀请码，直接发放 7 天 Pro 会员。 */
+    @POST("v1/invite-codes/redeem")
+    suspend fun redeemLoginInviteCode(
+        @Header("X-Shaft-Flavor") flavor: String,
+        @retrofit2.http.Tag account: SessionProvider,
+        @Body body: LoginInviteRedeemReq,
+    ): Response<LoginInviteRedeemResponse>
+
+    /** 获取当前账号的专属邀请码及其带来的登录/注册统计与明细。 */
+    @GET("v1/invite-codes/me")
+    suspend fun myLoginInviteCode(
+        @Header("X-Shaft-Flavor") flavor: String,
+        @retrofit2.http.Tag account: SessionProvider,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0,
+    ): Response<LoginInviteMeResponse>
 }
 
 // ── 推介计划的线上模型 ────────────────────────────────────────────────────
@@ -455,6 +477,80 @@ data class ReferralActionResponse(
     val expiresAt: Long? = null,
 )
 
+// ── 登录邀请码的线上模型 ──────────────────────────────────────────────────
+
+data class LoginInviteValidateReq(val code: String)
+
+data class LoginInviteValidateResponse(
+    val valid: Boolean? = null,
+    val code: String? = null,
+    val plan: String? = null,
+    val days: Int? = null,
+    val error: String? = null,
+)
+
+data class LoginInviteRedeemReq(
+    val code: String,
+    val entryType: String = "login",
+    val uid: Long? = null,
+)
+
+data class LoginInviteRedeemResponse(
+    val redeemed: Boolean? = null,
+    val code: String? = null,
+    val inviterUid: Long? = null,
+    val entryType: String? = null,
+    val grantedPlan: String? = null,
+    val days: Int? = null,
+    val grantedUntil: Long? = null,
+    val redeemedAt: Long? = null,
+    val plan: Nana7miPlan? = null,
+    val error: String? = null,
+)
+
+data class LoginInviteStatsDto(
+    val total: Int? = null,
+    val login: Int? = null,
+    val signup: Int? = null,
+)
+
+data class LoginInviteBoundDto(
+    val code: String? = null,
+    val inviterUid: Long? = null,
+    val entryType: String? = null,
+    val plan: String? = null,
+    val days: Int? = null,
+    val grantedUntil: Long? = null,
+    val redeemedAt: Long? = null,
+)
+
+data class LoginInviteRecordDto(
+    val uid: Long? = null,
+    val name: String? = null,
+    val entryType: String? = null,
+    val plan: String? = null,
+    val days: Int? = null,
+    val redeemedAt: Long? = null,
+)
+
+data class LoginInviteMeResponse(
+    val uid: Long? = null,
+    val code: String? = null,
+    val disabled: Boolean? = null,
+    val status: String? = null,
+    val plan: String? = null,
+    val days: Int? = null,
+    val maxUses: Int? = null,
+    val usedCount: Int? = null,
+    val stats: LoginInviteStatsDto? = null,
+    val bound: LoginInviteBoundDto? = null,
+    val records: List<LoginInviteRecordDto>? = null,
+    val totalRecords: Int? = null,
+    val hasMore: Boolean? = null,
+    val serverTime: Long? = null,
+    val error: String? = null,
+)
+
 /**
  * 一页 Prime 标签插画。[illusts] 是快照里 pixiv 原样的作品对象，和实时搜索结果同一个模型；
  * [next_offset] 是下一页游标，null = 该标签已翻完。
@@ -466,6 +562,11 @@ data class ReferralActionResponse(
 /** 标签目录一页。服务端只回有预览图的标签，所以不会出现点进去空空如也的货架。 */
 data class CorpusTagList(
     val tags: List<CorpusTag> = emptyList(),
+)
+
+data class TagRankPage(
+    val tags: List<CorpusTag> = emptyList(),
+    val next_cursor: String? = null,
 )
 
 data class CorpusTag(
@@ -480,12 +581,23 @@ data class CorpusWorkPage(
     val next_cursor: String? = null,
 )
 
-/** `/v1/corpus/stats`。库不可用时服务端回 503，这里拿不到就当没有。 */
-data class CorpusStats(
-    val illusts: Int = 0,
-    val novels: Int = 0,
-    val artists: Int = 0,
-    val tags: Int = 0,
+data class CorpusTopicAuthors(
+    val authors: List<ceui.pixiv.api.model.UserPreview> = emptyList(),
+    val pending: Boolean = false,
+    val incomplete: Boolean = false,
+)
+
+data class CorpusTopicUpdatesQuery(
+    val tags: List<String>,
+    val r18: Int,
+    val limit: Int? = null,
+    val excludeAi: Boolean? = null,
+)
+
+data class CorpusTopicUpdates(
+    val illusts: List<Illust> = emptyList(),
+    val pending: Boolean = false,
+    val incomplete: Boolean = false,
 )
 
 data class PrimeTagIllustPage(
@@ -511,6 +623,16 @@ data class AppConfigResponse(
      */
     val nana7miRequestIdEnabled: Boolean? = null,
     /**
+     * 服务端是否开启借号搜索绕过一级缓存能力（`/v1/account/nana7mi/search-cache/bypass`）。
+     * 缺失表示老服务端或暂未开放，客户端 fail-closed 不暴露绕过入口。
+     */
+    val nana7miSearchCacheBypassEnabled: Boolean? = null,
+    /**
+     * 服务端是否接受 Nana7mi 请求体里的来源字段（`source`/`app`、遥测 `borrowSource`/`borrowApp`）。
+     * 缺失表示老服务端，客户端仅通过 HTTP 头携带来源，不在严格校验的 JSON 请求体里附加额外键。
+     */
+    val nana7miSourceEnabled: Boolean? = null,
+    /**
      * 这个 uid 的订阅档位。**只有带签名的请求才拿得到**（见 [Client] 里的签名拦截器）——
      * 这条路由本身是公开的，档位却是「谁在付钱、付到哪天」，不能让任何人拿 uid 就查。
      * 没带签名、未登录、或服务端查不到，都是 null；null 是「不知道」，不是「免费用户」。
@@ -533,6 +655,17 @@ data class AppConfigResponse(
      * 发真 PRO 天数的活动，不能因为「没被宣告过」就默认亮着。
      */
     val referralEnabled: Boolean? = null,
+    /**
+     * 发现页自建榜单的客户端分级预览门控开关。缺省（老服务端未下发）保持默认开，
+     * 仅在服务端显式返回 `false` 时紧急关停，不改动任何榜单 API 协议。
+     */
+    val rankGateEnabled: Boolean? = null,
+    val historyV2Enabled: Boolean? = null,
+    val historyDeviceEnrollmentEnabled: Boolean? = null,
+    val historyFirstDeviceEnrollmentEnabled: Boolean? = null,
+    val historyLegacyUpgradeEnabled: Boolean? = null,
+    val historyRecoveryEnabled: Boolean? = null,
+    val historyRecoveryEmailEnabled: Boolean? = null,
     val serverTime: Long? = null,
 )
 
@@ -695,6 +828,7 @@ data class BindOnlineReq(
     val uid: Long,
     val account: AccountResponse,
     val premiumAgeMs: Long? = null,
+    val source: String? = null,
 )
 
 data class BindConfirmAck(
@@ -711,6 +845,10 @@ data class Nana7miRequest(
     val uid: Long,
     /** 与缓存 lookup / 请求遥测共用；重试或缓存回退不会再开一笔搜索费用。 */
     val requestId: String? = null,
+    /** 借号发起方标识（如 `shaft-github-release`）；仅在服务端宣告 `nana7miSourceEnabled` 时写入请求体。 */
+    val source: String? = null,
+    /** 归属应用名（Shaft 各渠道统一为 `shaft`）；与 [source] 成对发送。 */
+    val app: String? = null,
 )
 
 /**
@@ -855,6 +993,8 @@ data class Nana7miSearchTelemetryReq(
     val durationMs: Long?,
     val appVersion: String,
     val appChannel: String,
+    val borrowSource: String? = null,
+    val borrowApp: String? = null,
 )
 
 data class Nana7miSearchTelemetryAck(
@@ -888,10 +1028,13 @@ data class Nana7miSearchCacheLookupReq(
     val uid: Long,
     val kind: String,
     val key: String,
-    val maxAgeMs: Long,
+    val maxAgeMs: Long?,
     val page: String,
-    /** 本页 lookup、可能发生的官方回退、以及 request 遥测共用的幂等 ID。 */
+    /** 本页的 lookup/bypass、借号和 request 遥测共用的幂等 ID。 */
     val requestId: String? = null,
+    val source: String? = null,
+    val app: String? = null,
+    val keyword: String? = null,
 )
 
 /**
@@ -918,7 +1061,7 @@ data class Nana7miSearchCacheStoreReq(
     val storeToken: String,
 )
 
-/** 被拒（`stored == false`）也是 200：没有任何值得重试的东西，[reason] 只是给日志看。 */
+/** 回填可能返回 200 拒绝。翻页绕过遇到 borrow_unverified 可在成功遥测后重试。 */
 data class Nana7miSearchCacheStoreResp(
     val stored: Boolean? = null,
     val reason: String? = null,
@@ -1204,9 +1347,6 @@ data class Nana7miPayload(
 sealed class Nana7miResult {
     data class Success(val value: Nana7miPayload) : Nana7miResult()
 
-    /** This app flavor does not participate in Nana7mi account borrowing. No request was made. */
-    data object DisabledForLite : Nana7miResult()
-
     /** The server accepted the borrow request but currently has no account to dispatch. */
     data object NoAccount : Nana7miResult()
 
@@ -1281,10 +1421,27 @@ private fun parseRateLimited(response: Response<*>): Nana7miResult.RateLimited {
     )
 }
 
-suspend fun PixshaftApi.fetchNana7mi(uid: Long, requestId: String? = null): Nana7miResult {
+suspend fun PixshaftApi.fetchNana7mi(
+    uid: Long,
+    requestId: String? = null,
+    source: String? = null,
+    app: String? = null,
+    includeSourceInBody: Boolean = false,
+): Nana7miResult {
     if (uid <= 0L) return Nana7miResult.InvalidRequest
     return try {
-        val response = fetchNana7miRaw(Nana7miRequest(uid, requestId))
+        val bodySource = if (includeSourceInBody) source else null
+        val bodyApp = if (includeSourceInBody && source != null) app else null
+        val response = fetchNana7miRaw(
+            body = Nana7miRequest(
+                uid = uid,
+                requestId = requestId,
+                source = bodySource,
+                app = bodyApp,
+            ),
+            borrowSource = source,
+            borrowApp = if (source != null) app else null,
+        )
         when (response.code()) {
             404 -> Nana7miResult.NoAccount
             429 -> parseRateLimited(response)
@@ -1292,19 +1449,27 @@ suspend fun PixshaftApi.fetchNana7mi(uid: Long, requestId: String? = null): Nana
                 if (!response.isSuccessful) return Nana7miResult.HttpFailure(response.code())
                 val body = response.body() ?: return Nana7miResult.InvalidResponse()
                 val responseUid = body.uid ?: return Nana7miResult.InvalidResponse()
-                val account = body.account ?: return Nana7miResult.InvalidResponse()
+                val rawAccount = body.account ?: return Nana7miResult.InvalidResponse()
+                val rawUser = rawAccount.user
                 val updatedAt = body.updatedAt ?: return Nana7miResult.InvalidResponse()
                 val expiresAt = body.expiresAt ?: return Nana7miResult.InvalidResponse()
                 val expired = body.expired ?: return Nana7miResult.InvalidResponse()
                 if (
                     responseUid <= 0L ||
-                    account.user?.id != responseUid ||
-                    account.access_token.isNullOrBlank() ||
-                    account.refresh_token.isNullOrBlank() ||
+                    (rawUser != null && rawUser.id != responseUid) ||
+                    rawAccount.access_token.isNullOrBlank() ||
+                    rawAccount.refresh_token.isNullOrBlank() ||
                     updatedAt <= 0L ||
                     expiresAt < updatedAt
                 ) {
                     return Nana7miResult.InvalidResponse()
+                }
+                // 服务端剥离号主个人信息（邮箱、昵称、头像等）后只下发最小 token 与 user:{id,is_premium}；
+                // 若未来版本连 user 也省略，则只按 responseUid 构造最小 User(id) 而不臆造任何个人信息。
+                val account = if (rawUser == null) {
+                    rawAccount.copy(user = User(id = responseUid))
+                } else {
+                    rawAccount
                 }
                 // 借号的全部意义就是会员专属 sort，非会员号发出去必然被 pixiv 拒。服务端的派发池
                 // 本来就只收 is_premium = 1，所以这里是纵深防御（也能自愈分类错乱的行）。
@@ -1352,55 +1517,6 @@ data class BindStatusResp(
 )
 
 data class BindDeleteAck(
-    val ok: Boolean = false,
-    val deleted: Int = 0,
-)
-
-data class SyncPrefBody(val enabled: Boolean)
-
-data class SyncPrefAck(
-    val uid: Long = 0L,
-    val enabled: Boolean = true,
-    val changes: Int = 0,
-    val updatedAt: Long = 0L,
-)
-
-data class HistoryReportBody(
-    val items: List<HistoryReportItem>,
-)
-
-data class HistoryReportItem(
-    val target_type: String,
-    val target_id: Long,
-    val payload: JsonElement?,
-    // 真实浏览时刻(ms)。服务端只在它比已存行更新时才覆盖/置顶,所以回填存量本地
-    // 历史不会把云端顺序刷成「刚刚看过」(#989)。null → 服务端打点(旧行为)。
-    val viewed_at: Long? = null,
-)
-
-data class HistoryReportAck(
-    val upserted: Int = 0,
-    val total: Int = 0,
-)
-
-data class HistoryListResponse(
-    val uid: Long = 0L,
-    val items: List<HistoryEntry> = emptyList(),
-    val nextCursor: String? = null,
-)
-
-data class HistoryEntry(
-    val target_type: String = "",
-    val target_id: Long = 0L,
-    val viewed_at: Long = 0L,
-    val view_count: Int = 0,
-    val title: String? = null,
-    val name: String? = null,
-    val thumb_url: String? = null,
-    val payload: JsonElement? = null,
-)
-
-data class HistoryDeleteAck(
     val ok: Boolean = false,
     val deleted: Int = 0,
 )

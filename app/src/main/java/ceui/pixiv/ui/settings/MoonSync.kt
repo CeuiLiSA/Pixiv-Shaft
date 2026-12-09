@@ -1,28 +1,44 @@
 package ceui.pixiv.ui.settings
 
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.BackupUtils
 import ceui.lisa.utils.Common
-import ceui.lisa.utils.Local
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.MoonAPI
+import ceui.pixiv.auth.AuthSessionManager
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.config.DownloadConfigBackup
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
 import timber.log.Timber
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+internal data class MoonRevision(val version: Int, val updatedAt: Long) {
+    fun isNewerThan(local: MoonRevision): Boolean =
+        when {
+            local.updatedAt == 0L -> version > local.version
+            updatedAt != local.updatedAt -> updatedAt > local.updatedAt
+            else -> version > local.version
+        }
+}
 
 /**
  * moonAPI(自建后端)上的设置同步:登录后拉取 / 用户主动上传。
@@ -33,25 +49,37 @@ import java.util.Locale
 object MoonSync {
 
     private const val TAG = "MoonSync"
+    private val writes = Mutex()
 
     /** 服务端返回 429 时,从 Retry-After 头提取秒数,默认 60。 */
     private fun retryAfterSeconds(e: HttpException): Int =
         e.response()?.headers()?.get("Retry-After")?.toIntOrNull() ?: 60
 
-    /** 本设备已应用的云端版本(按 uid 区分,支持多账号切换)。 */
-    private fun localAppliedVersion(uid: Long): Int =
-        Shaft.sSettings.moonAppliedVersions[uid.toString()] ?: 0
-
-    private fun saveLocalAppliedVersion(uid: Long, version: Int) {
-        val map = Shaft.sSettings.moonAppliedVersions
-        map[uid.toString()] = version
-        Shaft.sSettings.moonAppliedVersions = map
-        Local.setSettings(Shaft.sSettings)
+    // Keep the revision outside Settings so applying a backup cannot replace device history.
+    private fun localRevision(uid: Long): MoonRevision {
+        val saved = Shaft.sPreferences.getString("moon.revision.$uid", null)
+        if (saved != null) {
+            val version = saved.substringBefore(':').toIntOrNull()
+            val updatedAt = saved.substringAfter(':', "").toLongOrNull()
+            if (version != null && updatedAt != null) return MoonRevision(version, updatedAt)
+        }
+        return MoonRevision(Shaft.sSettings.moonAppliedVersions[uid.toString()] ?: 0, 0L)
     }
 
+    private fun saveLocalRevision(uid: Long, revision: MoonRevision) {
+        val saved =
+            Shaft.sPreferences.edit()
+                .putString("moon.revision.$uid", "${revision.version}:${revision.updatedAt}")
+                .commit()
+        if (!saved) {
+            Timber.tag(TAG).w("Could not persist the applied MoonSync revision")
+        }
+    }
+
+    private fun MoonAPI.MoonSettings.revision() = MoonRevision(version, updatedAt)
+
     /**
-     * 登录成功后调用。拉取云端 settings,如果版本与本设备已应用的版本号(按 uid 区分)
-     * 不一致,弹出 QMUI 对话框询问是否应用并重启。无论结果如何(404/异常/用户取消),
+     * 登录成功后调用。云端快照更新时，询问用户是否应用并重启。无论结果如何(404/异常/用户取消),
      * 最终都会调一次 [onComplete] 由调用方继续后续登录流程,**除非**用户选择"应用"
      * 并触发了 restart——这种情况下进程会被重启,onComplete 不再调用。
      */
@@ -68,12 +96,18 @@ object MoonSync {
             return
         }
         activity.lifecycleScope.launch {
-            val localApplied = localAppliedVersion(uid)
-            Timber.tag(TAG).d("[sync] local applied=%d for uid=%d, GET /v1/settings/%d",
-                localApplied, uid, uid)
+            // Some login entry points persist the account before posting it to SessionManager.
+            val accountReady =
+                SessionManager.loggedInUid == uid || withTimeoutOrNull(2_000L) {
+                    SessionManager.loggedInAccount.asFlow().first { it.user?.id == uid }
+                } != null
+            if (!accountReady) {
+                onComplete.run()
+                return@launch
+            }
 
             val cloud = try {
-                Client.moonAPI.getSettings(uid)
+                Client.moonAPI.getSettings(uid, AuthSessionManager.forAccount(uid))
             } catch (e: HttpException) {
                 if (e.code() == 404) {
                     Timber.tag(TAG).i("[sync] cloud 404 (no remote settings yet)")
@@ -81,6 +115,8 @@ object MoonSync {
                     Timber.tag(TAG).w(e, "[sync] HTTP %d %s", e.code(), e.message())
                 }
                 null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "[sync] network/parse error")
                 Common.showLog("moonAPI sync error: $e")
@@ -102,13 +138,11 @@ object MoonSync {
                 cloud.payload.has("downloadConfigV3"),
             )
 
-            if (cloud.version == localApplied) {
-                Timber.tag(TAG).d("[sync] versions match (v%d) → onComplete", cloud.version)
+            val local = localRevision(uid)
+            if (SessionManager.loggedInUid != uid || !cloud.revision().isNewerThan(local)) {
                 onComplete.run()
                 return@launch
             }
-            Timber.tag(TAG).i("[sync] version diff: local=%d cloud=%d → prompting user",
-                localApplied, cloud.version)
 
             if (activity.isFinishing || activity.isDestroyed) {
                 Timber.tag(TAG).w("[sync] activity gone before dialog → onComplete")
@@ -167,42 +201,44 @@ object MoonSync {
         }
         activity.lifecycleScope.launch {
             try {
-                val payload = withContext(Dispatchers.IO) {
-                    val entity = BackupUtils.BackupEntity()
-                    entity.settings = Shaft.sSettings
-                    val mutes = AppDatabase.getAppDatabase(activity).searchDao().allMuteEntities
-                    entity.muteEntityList = mutes
-                    entity.pinnedUserEntityList = AppDatabase.getAppDatabase(activity).generalDao()
-                        .getByRecordType(RecordType.PINNED_USER, 0, Int.MAX_VALUE)
-                    // downloadConfigV3 现在是 BackupEntity 自己的字段(和设置页导出的
-                    // Shaft-Backup.json 同一份格式),不用再往 envelope 上手动挂。
-                    val cfg = DownloadsRegistry.store.loadOrFallback()
-                    entity.downloadConfigV3 = DownloadConfigBackup.export(cfg)
-                    val obj = Shaft.sGson.toJsonTree(entity).asJsonObject
+                val ack = writes.withLock {
+                    val payload =
+                        withContext(Dispatchers.IO) {
+                            val entity = BackupUtils.BackupEntity()
+                            entity.settings = Shaft.sSettings
+                            val mutes = AppDatabase.getAppDatabase(activity).searchDao().allMuteEntities
+                            entity.muteEntityList = mutes
+                            entity.pinnedUserEntityList = AppDatabase.getAppDatabase(activity).generalDao()
+                                .getByRecordType(RecordType.PINNED_USER, 0, Int.MAX_VALUE)
+                            val cfg = DownloadsRegistry.store.loadOrFallback()
+                            entity.downloadConfigV3 = DownloadConfigBackup.export(cfg)
 
-                    Timber.tag(TAG).d(
-                        "[upload] packed: muteCount=%d pinnedCount=%d v3Size=%d perBucket=%d wifiOnly=%b pageFrom1=%b",
-                        mutes.size,
-                        entity.pinnedUserEntityList.size,
-                        entity.downloadConfigV3.length,
-                        cfg.perBucket.size,
-                        cfg.wifiOnly,
-                        cfg.pageIndexFrom1,
+                            Timber.tag(TAG).d(
+                                "[upload] packed: muteCount=%d pinnedCount=%d v3Size=%d",
+                                mutes.size,
+                                entity.pinnedUserEntityList.size,
+                                entity.downloadConfigV3.length,
+                            )
+                            Shaft.sGson.toJsonTree(entity).asJsonObject
+                        }
+
+                    val totalBytes = payload.toString().toByteArray(Charsets.UTF_8).size
+                    Timber.tag(TAG).i("[upload] PUT /v1/settings/%d (%d bytes)", uid, totalBytes)
+                    val response = Client.moonAPI.putSettings(
+                        uid,
+                        payload,
+                        AuthSessionManager.forAccount(uid),
                     )
-                    obj
+                    withContext(Dispatchers.IO) {
+                        saveLocalRevision(uid, MoonRevision(response.version, response.updatedAt))
+                    }
+                    response
                 }
-
-                val totalBytes = payload.toString().toByteArray(Charsets.UTF_8).size
-                Timber.tag(TAG).i("[upload] PUT /v1/settings/%d (%d bytes)", uid, totalBytes)
-                val ack = Client.moonAPI.putSettings(uid, payload)
                 Timber.tag(TAG).i(
                     "[upload] ack: version=%d updatedAt=%s",
                     ack.version,
                     prettyTime(ack.updatedAt),
                 )
-
-                saveLocalAppliedVersion(uid, ack.version)
-                Timber.tag(TAG).d("[upload] local applied[uid=%d] ← %d", uid, ack.version)
 
                 Common.showToast(activity.getString(R.string.moon_upload_success, ack.version))
             } catch (e: HttpException) {
@@ -214,6 +250,8 @@ object MoonSync {
                     activity.getString(R.string.moon_upload_failed_http, e.code())
                 }
                 Common.showToast(msg)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "[upload] failed")
                 val reason = e.message ?: e.javaClass.simpleName
@@ -235,7 +273,7 @@ object MoonSync {
         }
         activity.lifecycleScope.launch {
             val cloud = try {
-                Client.moonAPI.getSettings(uid)
+                Client.moonAPI.getSettings(uid, AuthSessionManager.forAccount(uid))
             } catch (e: HttpException) {
                 when (e.code()) {
                     404 -> {
@@ -256,6 +294,8 @@ object MoonSync {
                     }
                 }
                 return@launch
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "[manual] network/parse error")
                 val reason = e.message ?: e.javaClass.simpleName
@@ -265,15 +305,11 @@ object MoonSync {
                 return@launch
             }
 
-            val localApplied = localAppliedVersion(uid)
-            Timber.tag(TAG).i(
-                "[manual] cloud v=%d updatedAt=%s local=%d",
-                cloud.version, prettyTime(cloud.updatedAt), localApplied,
-            )
-
-            if (cloud.version == localApplied) {
+            val local = localRevision(uid)
+            if (SessionManager.loggedInUid != uid) return@launch
+            if (!cloud.revision().isNewerThan(local)) {
                 Common.showToast(
-                    activity.getString(R.string.moon_sync_already_latest, cloud.version)
+                    activity.getString(R.string.moon_sync_already_latest, local.version)
                 )
                 return@launch
             }
@@ -324,31 +360,37 @@ object MoonSync {
      * - BackupEntity 部分(settings + muteEntityList + pinnedUserEntityList + downloadConfigV3)走
      *   [BackupUtils.restoreBackups];下载配置的 merge 语义见 [DownloadConfigBackup]
      *   (只 merge 模板/策略,本机用不了的 SAF treeUri 不会被盖上来)
-     * - 最后把当前 uid 的 applied version 设为本次 cloud.version
+     * - 最后记录当前设备应用的云端快照
      */
     private suspend fun applyCloudPayload(
         activity: FragmentActivity,
         uid: Long,
         cloud: MoonAPI.MoonSettings,
     ): Boolean = withContext(Dispatchers.IO) {
-        Timber.tag(TAG).d("[apply] start: cloud v%d", cloud.version)
-        val payloadObj = cloud.payload
-        // 「浏览记录同意框是否已弹过」是按设备的隐私状态(见 Settings.cloudHistoryConsentShown
-        // 注释:每台设备一次)。从云端 payload 里剔掉,否则应用别的设备上传的配置会把
-        // consentShown=true 带过来,新设备进浏览历史就再也不弹同意框了。
-        val settingsEl = payloadObj.get("settings")
-        if (settingsEl != null && settingsEl.isJsonObject) {
-            settingsEl.asJsonObject.remove("cloudHistoryConsentShown")
+        writes.withLock {
+            val revision = cloud.revision()
+            if (SessionManager.loggedInUid != uid || !revision.isNewerThan(localRevision(uid))) {
+                return@withLock false
+            }
+            Timber.tag(TAG).d("[apply] start: cloud v%d", cloud.version)
+            val payloadObj = cloud.payload
+            // 「浏览记录同意框是否已弹过」是按设备的隐私状态(见 Settings.cloudHistoryConsentShown
+            // 注释:每台设备一次)。从云端 payload 里剔掉,否则应用别的设备上传的配置会把
+            // consentShown=true 带过来,新设备进浏览历史就再也不弹同意框了。
+            val settingsEl = payloadObj.get("settings")
+            if (settingsEl != null && settingsEl.isJsonObject) {
+                settingsEl.asJsonObject.remove("cloudHistoryConsentShown")
+            }
+            val payloadJson = payloadObj.toString()
+
+            val ok = BackupUtils.restoreBackups(activity, payloadJson)
+            Timber.tag(TAG).i("[apply] BackupUtils.restoreBackups → %b", ok)
+            if (!ok) return@withLock false
+
+            saveLocalRevision(uid, revision)
+            Timber.tag(TAG).i("[apply] done; applied[uid=%d]=%d", uid, cloud.version)
+            true
         }
-        val payloadJson = payloadObj.toString()
-
-        val ok = BackupUtils.restoreBackups(activity, payloadJson)
-        Timber.tag(TAG).i("[apply] BackupUtils.restoreBackups → %b", ok)
-        if (!ok) return@withContext false
-
-        saveLocalAppliedVersion(uid, cloud.version)
-        Timber.tag(TAG).i("[apply] done; applied[uid=%d]=%d", uid, cloud.version)
-        true
     }
 
     private fun prettyTime(epochMs: Long): String =

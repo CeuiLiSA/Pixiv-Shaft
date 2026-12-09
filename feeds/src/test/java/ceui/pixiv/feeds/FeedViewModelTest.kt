@@ -304,6 +304,34 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `manual continuation can cross consecutive hidden pages without losing their items`() = runTest(dispatcher) {
+        val hiddenPages = List(5) { listOf(Row(it + 1, hidden = true)) }
+        val source = PolicySource(hiddenPages + listOf(listOf(Row(6))), noThrottle.copy(pauseAfterHiddenPages = true))
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+
+        assertEquals(3, source.loadCount)
+        assertTrue(vm.uiState.value.appendPaused)
+        assertFalse(vm.uiState.value.reachedEnd)
+        assertTrue(vm.uiState.value.visibleItems.isEmpty())
+
+        vm.continueAppend()
+        advanceUntilIdle()
+
+        assertEquals(5, source.loadCount)
+        assertTrue(vm.uiState.value.appendPaused)
+        assertFalse(vm.uiState.value.reachedEnd)
+
+        vm.continueAppend()
+        advanceUntilIdle()
+
+        assertEquals((1..6).toList(), vm.uiState.value.items.map { (it as Row).id })
+        assertEquals(listOf(Row(6)), vm.uiState.value.visibleItems)
+        assertTrue(vm.uiState.value.reachedEnd)
+        assertFalse(vm.uiState.value.appendPaused)
+    }
+
+    @Test
     fun `failed refresh does not leak new-generation cursor onto old items`() = runTest(dispatcher) {
         // 刷新的新一代首页整页被滤空（cursor=100 是新一代游标），hop 追载请求失败：
         // 屏幕上还是旧一代列表，游标必须停在旧一代（1），不能被推进到新一代（100）
@@ -526,6 +554,97 @@ class FeedViewModelTest {
         vm.refresh()
         advanceUntilIdle()
         assertEquals(genAfterFirstLoad + 1, vm.uiState.value.refreshGeneration)
+    }
+
+    @Test
+    fun `regular refresh calls the load override on a delegated source`() = runTest(dispatcher) {
+        val delegate = FeedSource<Int> { FeedPage(listOf(Row(1)), null) }
+        val source = object : FeedSource<Int> by delegate {
+            override suspend fun load(cursor: Int?): FeedPage<Int> {
+                assertEquals(null, cursor)
+                return FeedPage(listOf(Row(2)), null)
+            }
+        }
+        val vm = FeedViewModel(source, autoLoad = false)
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(Row(2)), vm.uiState.value.visibleItems)
+    }
+
+    @Test
+    fun `reused empty results can bypass once and the retry settles to ordinary empty or content`() = runTest(dispatcher) {
+        var bypass = false
+        var freshWork = false
+        val firstPageModes = mutableListOf<Boolean>()
+        val pageModes = mutableListOf<Boolean>()
+        val source = object : FeedSource<Int> {
+            private fun firstPage(bypassCache: Boolean): FeedPage<Int> {
+                bypass = bypassCache
+                firstPageModes += bypassCache
+                return FeedPage(emptyList(), 1)
+            }
+
+            override suspend fun loadFirstPageBypassingCache(): FeedPage<Int> =
+                firstPage(bypassCache = true)
+
+            override suspend fun load(cursor: Int?): FeedPage<Int> {
+                if (cursor == null) return firstPage(bypassCache = false)
+                assertEquals(1, cursor)
+                pageModes += bypass
+                return if (bypass) {
+                    FeedPage(if (freshWork) listOf(Row(7)) else emptyList(), null)
+                } else {
+                    FeedPage(emptyList(), null, cacheBypass = FeedCacheBypass.WhenReused)
+                }
+            }
+        }
+        val vm = FeedViewModel(source, autoLoad = false)
+
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showEmptyState)
+        assertEquals(FeedCacheBypass.WhenReused, vm.uiState.value.cacheBypass)
+        vm.markItemsReused()
+        assertEquals(FeedCacheBypass.Available, vm.uiState.value.cacheBypass)
+
+        vm.refreshBypassingCache()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showEmptyState)
+        assertEquals(FeedCacheBypass.Unavailable, vm.uiState.value.cacheBypass)
+
+        vm.refresh()
+        advanceUntilIdle()
+        vm.markItemsReused()
+        freshWork = true
+        vm.refreshBypassingCache()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.showEmptyState)
+        assertEquals(listOf(Row(7)), vm.uiState.value.visibleItems)
+        assertEquals(listOf(false, true, false, true), firstPageModes)
+        assertEquals(firstPageModes, pageModes)
+    }
+
+    @Test
+    fun `bypass skips a local first page even on initial load`() = runTest(dispatcher) {
+        var cacheReads = 0
+        val source = object : FeedSource<Int> {
+            override suspend fun loadFromCache(): FeedPage<Int> {
+                cacheReads++
+                return FeedPage(listOf(Row(1)), null, cacheBypass = FeedCacheBypass.Available)
+            }
+
+            override suspend fun load(cursor: Int?): FeedPage<Int> = FeedPage(listOf(Row(2)), null)
+        }
+        val vm = FeedViewModel(source, autoLoad = false)
+
+        vm.refreshBypassingCache()
+        advanceUntilIdle()
+
+        assertEquals(0, cacheReads)
+        assertEquals(listOf(Row(2)), vm.uiState.value.visibleItems)
+        assertEquals(FeedCacheBypass.Unavailable, vm.uiState.value.cacheBypass)
     }
 
     // ── 本地优先（FeedSource.loadFromCache）──────────────────────────────────

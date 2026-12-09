@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">Aktivitas</string>
+    <string name="community_notif_unread_cd">Aktivitas komunitas, %1$d belum dibaca</string>
+    <string name="community_notif_mark_all_read">Baca semua</string>
+    <string name="community_notif_marked_all_read">Semua ditandai sudah dibaca</string>
+    <string name="community_notif_mark_read_failed">Gagal menandai sudah dibaca</string>
+    <string name="community_notif_partial_warning">Plaza sementara tidak tersedia; hanya menampilkan aktivitas daftar karya</string>
+
+    <string name="community_notif_filter_all">Semua</string>
+    <string name="community_notif_filter_reply">Balasan</string>
+    <string name="community_notif_filter_like">Suka &amp; reaksi</string>
+    <string name="community_notif_filter_artlist">Simpan daftar</string>
+    <string name="community_notif_filter_follow">Pengikut</string>
+
+    <string name="community_notif_action_reply_post">mengomentari postingan Anda</string>
+    <string name="community_notif_action_reply_comment">membalas komentar Anda</string>
+    <string name="community_notif_action_like_post">menyukai postingan Anda</string>
+    <string name="community_notif_action_react_post">memberi reaksi pada postingan Anda</string>
+    <string name="community_notif_action_save_artlist">menyimpan daftar karya Anda</string>
+    <string name="community_notif_action_follow">mengikuti pembaruan komunitas Anda</string>
+    <string name="community_notif_action_generic">berinteraksi dengan Anda</string>
+    <string name="community_notif_target_artlist">Daftar · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s dan %2$s</string>
+    <string name="community_notif_actors_many">%1$s, %2$s dan %3$d total</string>
+    <string name="community_notif_actors_count">%1$s dan %2$d total</string>
+
+    <string name="community_notif_empty_all">Belum ada aktivitas komunitas\nSuka, balasan, dan simpan daftar akan muncul di sini</string>
+    <string name="community_notif_empty_reply">Belum ada komentar atau balasan</string>
+    <string name="community_notif_empty_like">Belum ada suka atau reaksi</string>
+    <string name="community_notif_empty_artlist">Belum ada simpan daftar karya</string>
+    <string name="community_notif_empty_follow">Belum ada pengikut komunitas baru</string>
+    <string name="community_notif_empty_action_plaza">Buka Plaza</string>
+    <string name="community_notif_empty_action_artlists">Lihat Daftar</string>
+
+    <string name="community_follow_short">+ Ikuti</string>
+    <string name="community_followed_short">Mengikuti</string>
+    <string name="community_follow_curator">Ikuti</string>
+    <string name="community_follow_back">Ikuti balik</string>
+    <string name="community_mutual_followed">Saling ikut</string>
+    <string name="community_follows_you_badge">Mengikuti komunitas Anda</string>
+    <string name="community_follow_failed">Tindakan gagal, coba lagi nanti</string>
+
+    <string name="plaza_filter_following">Mengikuti</string>
+    <string name="plaza_following_empty_title">Belum ada yang diikuti</string>
+    <string name="plaza_following_empty_desc">Ikuti kurator dari Plaza atau Daftar Karya untuk melihat postingan terbaru mereka di sini</string>
+    <string name="plaza_following_empty_action">Lihat Semua Plaza</string>
+    <string name="plaza_following_manage_entry">Anggota komunitas diikuti</string>
+    <string name="plaza_following_manage_action">Lihat daftar</string>
+
+    <string name="community_follows_title">Ikuti Komunitas</string>
+    <string name="community_follows_entry">Ikuti Komunitas</string>
+    <string name="community_follows_tab_following">Mengikuti</string>
+    <string name="community_follows_tab_followers">Pengikut</string>
+    <string name="community_follows_empty_following">Belum mengikuti siapa pun di komunitas\nIkuti kurator dari Plaza atau Daftar Karya agar daftarnya muncul di sini</string>
+    <string name="community_follows_empty_followers">Belum ada pengikut komunitas\nPosting di Plaza atau buat daftar karya publik agar orang lain dapat mengikutimu</string>
+
+    <string name="user_community_following_label">Mengikuti komunitas</string>
+    <string name="user_community_followers_label">Pengikut komunitas</string>
+    <string name="user_tab_artlist_self_title">Daftar Karya Publik</string>
+    <string name="user_tab_artlist_self_desc">Kurasi ilustrasi bertema untuk dibagikan dan disimpan</string>
+    <string name="user_tab_plaza_self_title">Postingan Plaza Saya</string>
+    <string name="user_tab_plaza_self_desc">Bagikan rekomendasi karya atau diskusi</string>
+    <string name="user_tab_community_follow_title">Ikuti pembaruan komunitas</string>
+    <string name="user_tab_community_follow_desc">Lihat postingan terbaru mereka di tab Mengikuti Plaza</string>
+    <string name="user_tab_community_followed_title">Mengikuti pembaruan komunitas</string>
+    <string name="user_tab_community_followed_desc">Postingan baru mereka muncul di feed Mengikuti Plaza</string>
+    <string name="user_tab_artlists_empty_other">Belum ada daftar karya publik</string>
+    <string name="user_tab_plaza_empty_other">Belum ada postingan Plaza</string>
+</resources>

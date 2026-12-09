@@ -89,16 +89,18 @@ object RecordedPageProbe {
     fun usableUri(context: Context, path: String?): Uri? {
         if (path.isNullOrEmpty()) return null
         return try {
-            val uri = Uri.parse(path)
-            if (fileStillThere(context, uri)) uri else null
+            usableUri(context, Uri.parse(path))
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "本地下载路径解析失败: %s", path)
             null
         }
     }
 
+    fun usableUri(context: Context, uri: Uri): Uri? =
+        uri.takeIf { fileStillThere(context, it) }
+
     /**
-     * 记录里的 uri 还打得开吗。content://（MediaStore / SAF）和 file:// 都走
+     * 本地 uri 还打得开吗。content://（MediaStore / SAF）和 file:// 都走
      * openFileDescriptor —— 比 `File.exists()` 可靠：Q+ 作用域存储下对公共目录的
      * `File.exists()` 本来就读不到。
      *

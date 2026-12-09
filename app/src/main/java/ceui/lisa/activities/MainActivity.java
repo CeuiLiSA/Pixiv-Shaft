@@ -16,10 +16,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -31,6 +33,7 @@ import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -43,7 +46,6 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.viewpager.widget.ViewPager;
 
 import ceui.lisa.R;
@@ -63,10 +65,11 @@ import ceui.lisa.utils.GlideUtil;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.ReverseImage;
 import ceui.lisa.view.DrawerLayoutViewPager;
-import ceui.pixiv.config.RemoteAppConfig;
-import ceui.pixiv.push.InAppPushCenter;
-import ceui.pixiv.services.ServicesProvider;
+import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.analytics.AnalyticsScreen;
+import ceui.pixiv.config.RemoteAppConfig;
+import ceui.pixiv.db.discovery.ProfileManager;
+import ceui.pixiv.push.InAppPushCenter;
 import ceui.pixiv.session.SessionManager;
 import ceui.pixiv.shaftapi.Nana7miPlan;
 import ceui.pixiv.ui.me.MeFragment;
@@ -74,17 +77,37 @@ import ceui.pixiv.ui.navigation.BottomBarAutoHide;
 import ceui.pixiv.ui.navigation.DrawerIconCatalog;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.translate.LocalMangaViewer;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
+import android.content.res.ColorStateList;
+import androidx.core.graphics.ColorUtils;
+import ceui.pixiv.witstudio.theme.V3Palette;
+import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
+import ceui.pixiv.witstudio.widget.WitLiquidGlassTabBar;
+import ceui.pixiv.witstudio.widget.WitLiquidGlassView;
+import android.util.TypedValue;
 
-import com.blankj.utilcode.util.BarUtils;
+import ceui.pixiv.utils.SystemBars;
 import com.bumptech.glide.Glide;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 主页 */
+@AndroidEntryPoint
 public class MainActivity extends BaseActivity<ActivityCoverBinding>
         implements ColdStartSplashHost, HomeShellHost, AnalyticsScreen {
 
+    @Inject Analytics analytics;
+    @Inject RemoteAppConfig remoteAppConfig;
+    @Inject ProfileManager profileManager;
+    @Inject ceui.pixiv.login.LoginInviteRedemptionManager loginInviteRedemptionManager;
+    @Inject ceui.pixiv.community.CommunityCenter communityCenter;
+    @Nullable private TextView drawerNotificationBadgeView = null;
+    private int communityUnreadCount = 0;
+
     public static final String[] ALL_SELECT_WAY = new String[] {"图库选图", "文件管理器选图"};
+    private static final int REQUEST_CODE_LOCAL_MANGA = 10087;
     private long mExitTime;
     private static final long EXIT_WINDOW_MS = 2000;
     private OnBackPressedCallback mainBackCallback;
@@ -94,6 +117,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     // 与 baseFragments 一一对应的底部菜单 item id;TAB 顺序可配置后,
     // id 和位置的关系不再固定,所有 id<->position 换算都查这张表
     private int[] tabMenuIds = null;
+    @Nullable private ColorStateList defaultNavIconTint = null;
+    @Nullable private ColorStateList defaultNavTextColor = null;
+    @Nullable private WitLiquidGlassTabBar liquidGlassTabBar = null;
 
     /** 宽窗口下侧边导航栏代替底栏（#1087），见 {@link #applyNavigationMode}。 */
     private final MutableLiveData<Boolean> navigationRailShown = new MutableLiveData<>(false);
@@ -177,15 +203,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     /** 开屏是否已放行。实例字段：每个 MainActivity 实例天然从 false 起，不需要 reset。 */
     private volatile boolean splashResolved = false;
 
-    private final android.content.BroadcastReceiver profileReadyReceiver =
-            new android.content.BroadcastReceiver() {
-                @Override
-                public void onReceive(android.content.Context context, Intent intent) {
-                    android.util.Log.d("Discovery/Gate", "received PROFILE_READY broadcast");
-                    buildDrawerMenu();
-                }
-            };
-
     /**
      * installSplashScreen 必须在 super.onCreate 之前调用（AndroidX SplashScreen 契约）。 keepOnScreenCondition
      * 只等 splashResolved（首页推荐插画 tab 经 ColdStartSplashHost 回调的本地优先裁决）， 不等网络；安全超时兜底见
@@ -257,9 +274,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 抽屉整体 edge-to-edge:顶部补 status bar,底部补 nav bar(BaseActivity 开了 EdgeToEdge)
         baseBind.drawerContent.setPaddingRelative(
                 baseBind.drawerContent.getPaddingStart(),
-                BarUtils.getStatusBarHeight() + dp(12),
+                SystemBars.statusBarHeight() + dp(12),
                 baseBind.drawerContent.getPaddingEnd(),
-                BarUtils.getNavBarHeight() + dp(24));
+                SystemBars.navBarHeight() + dp(24));
         // MD3 modal drawer:容器右缘 28dp 圆角(outline 来自 bg_drawer_sheet)
         baseBind.navView.setClipToOutline(true);
         // 抽屉菜单整块（实测 226ms）排到首帧之后再建：抽屉是关着的，用户根本看不到，
@@ -275,12 +292,17 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     }
                 });
 
-        // 监听画像构建完成，刷新发现入口可见性
-        android.content.IntentFilter profileFilter =
-                new android.content.IntentFilter(
-                        ceui.pixiv.db.discovery.ProfileManager.ACTION_PROFILE_READY);
-        LocalBroadcastManager.getInstance(this)
-                .registerReceiver(profileReadyReceiver, profileFilter);
+        // 监听画像构建完成，刷新发现入口可见性（走 :communication AppEventBus，随 Activity 生命周期自动取消）
+        ceui.pixiv.events.AppEventBus eventBus = ceui.pixiv.events.AppEventBus.fromOrNull(this);
+        if (eventBus != null) {
+            eventBus.observeDiscoveryProfileReady(this, () -> {
+                timber.log.Timber.tag("Discovery/Gate").d("received DiscoveryProfileReady event");
+                buildDrawerMenu();
+            });
+        }
+        ceui.pixiv.ui.invite.LoginInviteSuccessDialog.bind(this, loginInviteRedemptionManager);
+        ceui.pixiv.community.CommunityUnreadObserver.bind(
+                this, communityCenter, this::updateCommunityUnreadBadge);
 
         // 侧边栏账号区完全由会话驱动：observe 在 onStart 先回放当前账号完成首绑,
         // 之后登录/切号/编辑资料/前台静默同步的每次写回都会自动重绑,不再需要
@@ -293,8 +315,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         });
         // 订阅档位是冷启动异步拉回来的,落地时机比账号晚,所以单独观察一次;不然徽章要等
         // 下一次冷启动才出现,首装的人则永远看不到。
-        RemoteAppConfig remoteAppConfig =
-                ((ServicesProvider) getApplication()).getRemoteAppConfig();
         remoteAppConfig.getNana7miPlanLive().observe(this, plan -> bindPlanBadge());
         remoteAppConfig.getReferralEnabledLive().observe(this, enabled -> buildDrawerMenu());
         // 应用内推送(付费用户公告)也是这次冷启动配置捎回来的,同样异步落地。只弹一次、
@@ -314,8 +334,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                         boolean filterEnable = Shaft.sSettings.isR18FilterTempEnable();
                         Shaft.sSettings.setR18FilterTempEnable(!filterEnable);
                         // 抽屉此刻是开着的，底下的列表不会经过 onResume：显式通知它们按新设置重算显隐
-                        LocalBroadcastManager.getInstance(MainActivity.this)
-                                .sendBroadcast(new Intent(Params.R18_FILTER_CHANGED));
+                        ceui.pixiv.events.AppEventBus bus =
+                                ceui.pixiv.events.AppEventBus.fromOrNull(MainActivity.this);
+                        if (bus != null) {
+                            bus.publishR18FilterChanged();
+                        }
                         Common.showToast(filterEnable ? "ԅ(♡﹃♡ԅ)" : "X﹏X");
                         return true;
                     }
@@ -350,13 +373,17 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                         if (tabMenuIds != null && position < tabMenuIds.length) {
                             baseBind.navigationView.setSelectedItemId(tabMenuIds[position]);
                             baseBind.navigationRail.setSelectedItemId(tabMenuIds[position]);
+                            if (liquidGlassTabBar != null) {
+                                liquidGlassTabBar.syncSelection(true);
+                            }
                         }
                         // 换 tab 必须把底栏放回来:收起状态下滑到别的 tab,否则没底栏可点。
                         bottomBarAutoHide.reveal();
                         // 即时持久化当前 tab：进程在任意时刻被杀，下次冷启动都能恢复。
                         persistNavigationPosition(position);
-                        ceui.pixiv.services.ServiceProviderKt.appServices(MainActivity.this)
-                                .getAnalytics().screenChanged(MainActivity.this);
+                        if (analytics != null) {
+                            analytics.screenChanged(MainActivity.this);
+                        }
                     }
 
                     @Override
@@ -368,6 +395,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     @Override
                     public void forwardTouchEvent(MotionEvent ev) {
                         getDrawer().onTouchEvent(ev);
+                    }
+
+                    @Override
+                    public void onOpenDrawer() {
+                        getDrawer().openDrawer(androidx.core.view.GravityCompat.START, true);
                     }
                 });
         DrawerLayoutHelper.setCustomLeftEdgeSize(getDrawer(), 1.0f);
@@ -510,6 +542,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyNavigationMode(newConfig);
+        applyBottomBarStyle();
     }
 
     /**
@@ -523,7 +556,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             return;
         }
         baseBind.navigationRail.setVisibility(rail ? View.VISIBLE : View.GONE);
-        baseBind.navigationView.setVisibility(rail ? View.GONE : View.VISIBLE);
+        baseBind.bottomBarFrame.setVisibility(rail ? View.GONE : View.VISIBLE);
         if (!rail && bottomBarAutoHide != null) {
             // 宽窗口期间底栏可能停在「收起」位置，回到手机排版时放回来
             bottomBarAutoHide.reveal();
@@ -541,6 +574,196 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         if (mainBackCallback == null) return;
         boolean exitArmed = System.currentTimeMillis() - mExitTime <= EXIT_WINDOW_MS;
         mainBackCallback.setEnabled(isDrawerOpen() || !exitArmed);
+    }
+
+    private Insets lastNavBars = Insets.NONE;
+    @Nullable private String lastBottomBarStyleKey = null;
+
+    /**
+     * 根据设置动态应用首页底栏样式：
+     * 1. 液态玻璃悬浮：居中紧凑药丸胶囊（按 Tab 数量与标题宽度自适应，避免单项过宽撑满全屏）、悬浮于系统手势条上方、液态玻璃半透微光材质；
+     * 2. 固定（旧版）：全宽贴底、无边距、经典实体窗体背景。
+     */
+    private void applyBottomBarStyle() {
+        if (isFinishing() || isDestroyed() || baseBind == null) {
+            return;
+        }
+        boolean isFloating = Shaft.sSettings.isBottomBarFloating();
+        CoordinatorLayout.LayoutParams lp =
+                (CoordinatorLayout.LayoutParams) baseBind.bottomBarFrame.getLayoutParams();
+        if (lp == null) {
+            return;
+        }
+
+        if (defaultNavIconTint == null) {
+            defaultNavIconTint = baseBind.navigationView.getItemIconTintList();
+        }
+        if (defaultNavTextColor == null) {
+            defaultNavTextColor = baseBind.navigationView.getItemTextColor();
+        }
+
+        int menuCount = 0;
+        Menu navMenu = baseBind.navigationView.getMenu();
+        for (int i = 0; i < navMenu.size(); i++) {
+            if (navMenu.getItem(i).isVisible()) {
+                menuCount++;
+            }
+        }
+        int hostWidthPx = baseBind.coordinatorLayout.getWidth();
+        if (hostWidthPx <= 0) {
+            hostWidthPx = getResources().getDisplayMetrics().widthPixels;
+        }
+        int marginH = dp(WitLiquidGlassTabBar.DEFAULT_SCREEN_MARGIN_H_DP);
+        int barPadH = dp(WitLiquidGlassTabBar.DEFAULT_BAR_HORIZONTAL_PADDING_DP);
+        int floatingWidthPx = ViewGroup.LayoutParams.MATCH_PARENT;
+        if (isFloating) {
+            int safeAvailableWidthPx =
+                    Math.max(0, hostWidthPx - lastNavBars.left - lastNavBars.right);
+            float maxLabelWidthPx =
+                    WitLiquidGlassTabBar.measureMaxTabLabelWidthPx(baseBind.navigationView);
+            floatingWidthPx =
+                    WitLiquidGlassTabBar.computePreferredBarWidthPx(
+                            safeAvailableWidthPx,
+                            menuCount,
+                            maxLabelWidthPx,
+                            getResources().getDisplayMetrics().density,
+                            marginH,
+                            barPadH);
+        }
+
+        WitLiquidGlassQuality targetQuality =
+                WitLiquidGlassQuality.fromOrdinal(Shaft.sSettings.getLiquidGlassQuality());
+        V3Palette palette = V3Palette.from(this);
+        String styleKey =
+                isFloating
+                        + "|"
+                        + targetQuality.ordinal()
+                        + "|"
+                        + lastNavBars.left
+                        + "|"
+                        + lastNavBars.right
+                        + "|"
+                        + lastNavBars.bottom
+                        + "|"
+                        + menuCount
+                        + "|"
+                        + floatingWidthPx
+                        + "|"
+                        + palette.isDark()
+                        + "|"
+                        + palette.getPrimary();
+        if (styleKey.equals(lastBottomBarStyleKey)) {
+            return;
+        }
+        lastBottomBarStyleKey = styleKey;
+
+        boolean isGlassActive = isFloating && targetQuality.isLiveEnabled();
+        if (liquidGlassTabBar == null) {
+            liquidGlassTabBar =
+                    WitLiquidGlassTabBar.attach(baseBind.bottomBarFrame, baseBind.navigationView);
+        }
+
+        if (isFloating) {
+            int marginB = dp(12);
+            lp.width = floatingWidthPx;
+            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lp.leftMargin = lastNavBars.left + marginH;
+            lp.rightMargin = lastNavBars.right + marginH;
+            lp.bottomMargin = lastNavBars.bottom + marginB;
+            baseBind.bottomBarFrame.setLayoutParams(lp);
+
+            baseBind.coordinatorLayout.setQuality(targetQuality);
+            baseBind.bottomBarFrame.setQuality(targetQuality);
+            baseBind.bottomBarFrame.setMaterial(WitLiquidGlassView.Material.REGULAR);
+            baseBind.bottomBarFrame.setTone(WitLiquidGlassView.Tone.THEME);
+            baseBind.bottomBarFrame.setCornerRadiusDp(Float.POSITIVE_INFINITY);
+            baseBind.bottomBarFrame.setGlassInteractive(!isGlassActive);
+            boolean isStandardLight =
+                    targetQuality == WitLiquidGlassQuality.STANDARD && !palette.isDark();
+            baseBind.bottomBarFrame.setTintColor(
+                    isStandardLight ? 0x7CF7F8FC : Color.TRANSPARENT);
+            baseBind.bottomBarFrame.setElevation(
+                    isGlassActive ? dp(palette.isDark() ? 6 : 8) : 0f);
+            baseBind.bottomBarFrame.setBackground(null);
+            // Match iOS 26 ~62dp floating pill height (56dp nav + 3dp top/bottom breathing room) so
+            // tab labels sit comfortably inside the flat distortion-free core of the elevated loupe.
+            int barPadV = isGlassActive ? dp(3) : 0;
+            baseBind.bottomBarFrame.setPadding(barPadH, barPadV, barPadH, barPadV);
+
+            baseBind.navigationView.setBackgroundColor(Color.TRANSPARENT);
+            baseBind.navigationView.setElevation(0f);
+            baseBind.navigationView.setPadding(0, 0, 0, 0);
+            baseBind.navigationView.setItemActiveIndicatorEnabled(false);
+            baseBind.navigationView.setItemHorizontalTranslationEnabled(false);
+        } else {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.BOTTOM;
+            lp.leftMargin = 0;
+            lp.rightMargin = 0;
+            lp.bottomMargin = 0;
+            baseBind.bottomBarFrame.setLayoutParams(lp);
+
+            baseBind.coordinatorLayout.setQuality(WitLiquidGlassQuality.NONE);
+            baseBind.bottomBarFrame.setQuality(WitLiquidGlassQuality.NONE);
+            baseBind.bottomBarFrame.setTintColor(Color.TRANSPARENT);
+            baseBind.bottomBarFrame.setCornerRadiusDp(0f);
+            baseBind.bottomBarFrame.setElevation(dp(8));
+            baseBind.bottomBarFrame.setGlassInteractive(false);
+            baseBind.bottomBarFrame.setBackground(null);
+            baseBind.bottomBarFrame.setPadding(0, 0, 0, 0);
+
+            TypedValue typedValue = new TypedValue();
+            boolean resolved = getTheme().resolveAttribute(android.R.attr.windowBackground, typedValue, true);
+            int windowBg =
+                    resolved
+                                    && typedValue.type >= TypedValue.TYPE_FIRST_COLOR_INT
+                                    && typedValue.type <= TypedValue.TYPE_LAST_COLOR_INT
+                            ? typedValue.data
+                            : ContextCompat.getColor(this, R.color.v3_bg);
+            baseBind.navigationView.setBackgroundColor(windowBg);
+            baseBind.navigationView.setElevation(0f);
+            baseBind.navigationView.setPadding(lastNavBars.left, 0, lastNavBars.right, lastNavBars.bottom);
+            baseBind.navigationView.setItemActiveIndicatorEnabled(false);
+            baseBind.navigationView.setItemHorizontalTranslationEnabled(true);
+        }
+
+        if (isGlassActive) {
+            boolean isDark = palette.isDark();
+
+            // 文本和图标的选中颜色：深色下过暗或浅色下过亮（如白色自定义色、盛夏黄）时走对比度校正过的 textAccent
+            double primaryLum = ColorUtils.calculateLuminance(palette.getPrimary());
+            int selectedColor = (isDark ? primaryLum < 0.35 : primaryLum > 0.65)
+                    ? palette.getTextAccent()
+                    : palette.getPrimary();
+            int unselectedColor = isDark
+                    ? ColorUtils.setAlphaComponent(Color.WHITE, 204)
+                    : ColorUtils.setAlphaComponent(0xFF1A1A2E, 168);
+
+            // 静息选中态液态玻璃内嵌胶囊底托：对齐 iOS 26 深浅双模通透内嵌药丸（深色模式为柔和浅霜透亮层，
+            // 浅色模式为清晰冷灰内嵌胶囊），在白底页面与高饱和插画背景上均一眼可辨。
+            int indicatorFill = isDark
+                    ? ColorUtils.setAlphaComponent(Color.WHITE, 42)
+                    : ColorUtils.setAlphaComponent(
+                            0xFF1A1A2E,
+                            targetQuality == WitLiquidGlassQuality.ULTRA ? 26 : 40);
+
+            liquidGlassTabBar.applyThemeColors(
+                    selectedColor, unselectedColor, indicatorFill, isDark);
+            liquidGlassTabBar.setEnabled(true);
+            liquidGlassTabBar.syncSelection(false);
+        } else {
+            // 实底（效果等级为无或旧版固定底栏）时不需要选中态水滴透镜包裹
+            liquidGlassTabBar.setEnabled(false);
+            baseBind.navigationView.setItemBackground(null);
+            baseBind.navigationView.setItemActiveIndicatorEnabled(false);
+            if (defaultNavIconTint != null) {
+                baseBind.navigationView.setItemIconTintList(defaultNavIconTint);
+            }
+            if (defaultNavTextColor != null) {
+                baseBind.navigationView.setItemTextColor(defaultNavTextColor);
+            }
+        }
+        ViewCompat.requestApplyInsets(baseBind.contentHost);
     }
 
     /**
@@ -564,9 +787,18 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 (v, windowInsets) -> {
                     Insets navBars =
                             windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                    if (navBars.left != lastNavBars.left
+                            || navBars.right != lastNavBars.right
+                            || navBars.bottom != lastNavBars.bottom) {
+                        lastNavBars = navBars;
+                        applyBottomBarStyle();
+                    }
+                    ViewGroup.MarginLayoutParams lp =
+                            (ViewGroup.MarginLayoutParams) baseBind.bottomBarFrame.getLayoutParams();
+                    int bottomMargin = lp != null ? lp.bottomMargin : 0;
                     int barHeight =
-                            baseBind.navigationView.getVisibility() == View.VISIBLE
-                                    ? baseBind.navigationView.getHeight()
+                            baseBind.bottomBarFrame.getVisibility() == View.VISIBLE
+                                    ? (baseBind.bottomBarFrame.getHeight() + bottomMargin)
                                     : 0;
                     int bottom = Math.max(navBars.bottom, barHeight);
                     return new WindowInsetsCompat.Builder(windowInsets)
@@ -575,18 +807,44 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                                     Insets.of(navBars.left, navBars.top, navBars.right, bottom))
                             .build();
                 });
-        baseBind.navigationView.addOnLayoutChangeListener(
+        // 覆盖 Material BottomNavigationView 默认的 WindowInsets 监听：
+        // 悬浮模式由外层 bottomBarFrame 边距避让导航栏，navigationView 自身必须保持零边距；
+        // 经典模式同步 left/right/bottom，兼容横屏三键导航栏。
+        ViewCompat.setOnApplyWindowInsetsListener(
+                baseBind.navigationView,
+                (v, windowInsets) -> {
+                    Insets navBars =
+                            windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                    boolean isFloating = Shaft.sSettings.isBottomBarFloating();
+                    int targetLeft = isFloating ? 0 : navBars.left;
+                    int targetRight = isFloating ? 0 : navBars.right;
+                    int targetBottom = isFloating ? 0 : navBars.bottom;
+                    if (v.getPaddingLeft() != targetLeft
+                            || v.getPaddingRight() != targetRight
+                            || v.getPaddingBottom() != targetBottom) {
+                        v.setPadding(targetLeft, v.getPaddingTop(), targetRight, targetBottom);
+                    }
+                    return windowInsets;
+                });
+        baseBind.bottomBarFrame.addOnLayoutChangeListener(
                 (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
                     if ((bottom - top) != (oldBottom - oldTop)) {
                         ViewCompat.requestApplyInsets(baseBind.contentHost);
                     }
                 });
+        baseBind.coordinatorLayout.addOnLayoutChangeListener(
+                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                    if ((right - left) != (oldRight - oldLeft)) {
+                        v.post(this::applyBottomBarStyle);
+                    }
+                });
 
-        bottomBarAutoHide = new BottomBarAutoHide(baseBind.navigationView);
+        bottomBarAutoHide = new BottomBarAutoHide(baseBind.bottomBarFrame);
         bottomBarAutoHide.install(this);
         // 「底栏跟随滚动收起」关掉时直接把 behavior 摘掉（固定常显）。设置页改完回首页
         // onResume 会再同步一次，所以不用重启。
         bottomBarAutoHide.setEnabled(Shaft.sSettings.isBottomBarHideOnScroll());
+        applyBottomBarStyle();
     }
 
     @SuppressLint("RestrictedApi")
@@ -691,6 +949,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 落在第 0 页时 setCurrentItem 不回调 onPageSelected，侧栏选中态要自己补上
         baseBind.navigationRail.setSelectedItemId(tabMenuIds[navigationInitPosition]);
         Manager.get().restore();
+        lastBottomBarStyleKey = null;
+        applyBottomBarStyle();
 
         // Show rate dialog after a short delay to avoid disrupting app startup.
         // 浏览记录云同步同意框不在首页弹,改到用户点进浏览历史页时再问(见 FragmentHistoryTabs / issue #889)。
@@ -893,13 +1153,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         boolean isLite = ceui.lisa.BuildConfig.IS_LITE;
         boolean experimentalAllowed = !(isLite && !isDebugBuild);
 
-        ceui.pixiv.db.discovery.UserProfile profile =
-                ((ServicesProvider) getApplication()).getProfileManager().cached();
+        ceui.pixiv.db.discovery.UserProfile profile = profileManager.cached();
         boolean discoveryReady = profile != null && profile.isReady();
-        boolean referralEnabled =
-                ceui.pixiv.services.ServiceProviderKt.appServices(this)
-                        .getRemoteAppConfig()
-                        .getReferralEnabled();
+        boolean referralEnabled = remoteAppConfig.getReferralEnabled();
         // 其余门控（flavor / buildType）和行内容（文案、图标）在 Activity 生命周期内都不变，
         // 语言、主题变化会重建 Activity 连同这个字段一起复位。
         String inputs = discoveryReady + "|" + referralEnabled;
@@ -911,6 +1167,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
         LinearLayout sections = baseBind.drawerSections;
         sections.removeAllViews();
+        drawerNotificationBadgeView = null;
 
         // 「浏览与发现」独立小组已撤:发现内容(最新/热度标签/特辑/本月收藏/当前最热)已铺进
         // 「发现」tab 的内容货架,「置顶标签」是用户自己钉的标签、并入「我的」;「发现」(算法流)
@@ -934,6 +1191,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     new DrawerEntry(R.id.novel_markers, R.string.core_string_novel_marker),
                     new DrawerEntry(R.id.follow_user, R.string.string_321),
                     new DrawerEntry(R.id.nav_fans, R.string.string_322),
+                    new DrawerEntry(
+                            R.id.nav_community_follows,
+                            R.string.community_follows_entry,
+                            !isLite),
                 });
 
         // 「搜索按热度排序」分组:用量查询与领取体验卡的推介计划放在一起。
@@ -947,6 +1208,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     new DrawerEntry[] {
                         new DrawerEntry(
                                 R.id.nav_nana7mi_usage, R.string.nana7mi_usage_title, true, "NEW"),
+                        new DrawerEntry(
+                                R.id.nav_login_invite, R.string.my_invite_title, true, "NEW"),
                         // 开关来自 /v1/config;活动入口关闭时隐藏此行。
                         new DrawerEntry(
                                 R.id.nav_referral_plan,
@@ -978,6 +1241,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 new DrawerEntry[] {
                     new DrawerEntry(R.id.nav_manage, R.string.app_settings),
                     new DrawerEntry(R.id.nav_ai_upscale, R.string.string_ai_upscale_standalone),
+                    new DrawerEntry(
+                            R.id.nav_local_manga_translate, R.string.local_manga_translate_entry),
                     new DrawerEntry(R.id.nav_reverse, R.string.search_image_origin),
                     new DrawerEntry(R.id.nav_share, R.string.about_app),
                 });
@@ -1028,7 +1293,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     .setImageResource(DrawerIconCatalog.iconFor(entry.id));
             ((TextView) row.findViewById(R.id.drawer_row_title)).setText(entry.titleRes);
             TextView badge = row.findViewById(R.id.drawer_row_badge);
-            if (entry.badge != null) {
+            if (entry.id == R.id.nav_notifications) {
+                drawerNotificationBadgeView = badge;
+                applyNotificationBadge(badge, communityUnreadCount);
+            } else if (entry.badge != null) {
                 badge.setText(entry.badge);
                 badge.setVisibility(View.VISIBLE);
             }
@@ -1041,6 +1309,26 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     });
             parent.addView(row);
         }
+    }
+
+    private void updateCommunityUnreadBadge(int unreadCount) {
+        communityUnreadCount = Math.max(0, unreadCount);
+        if (drawerNotificationBadgeView != null) {
+            applyNotificationBadge(drawerNotificationBadgeView, communityUnreadCount);
+        }
+    }
+
+    private void applyNotificationBadge(@NonNull TextView badge, int unreadCount) {
+        if (unreadCount <= 0) {
+            badge.setVisibility(View.GONE);
+            return;
+        }
+        badge.setText(unreadCount > 99 ? "99+" : String.valueOf(unreadCount));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(99));
+        bg.setColor(ceui.pixiv.community.CommunityUnreadObserver.BADGE_RED_COLOR);
+        badge.setBackground(bg);
+        badge.setVisibility(View.VISIBLE);
     }
 
     private int dp(int value) {
@@ -1085,6 +1373,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         } else if (id == R.id.nav_referral_plan) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.REFERRAL_PLAN.key);
+        } else if (id == R.id.nav_login_invite) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN_INVITE.key);
         } else if (id == R.id.nav_nana7mi_usage) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key);
@@ -1106,6 +1397,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         } else if (id == R.id.nav_ai_upscale) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.AI_UPSCALE.key);
+        } else if (id == R.id.nav_local_manga_translate) {
+            selectLocalMangaImages();
         } else if (id == R.id.nav_reverse) {
             selectPhoto();
         } else if (id == R.id.nav_new_work) {
@@ -1142,6 +1435,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MY_FOLLOWING.key);
             intent.putExtra("hideStatusBar", false);
+        } else if (id == R.id.nav_community_follows) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMMUNITY_FOLLOWS.key);
         } else if (id == R.id.nav_current_hot) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.RECENT_RECOMMEND.key);
@@ -1205,6 +1501,17 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.clear();
+    }
+
+    private void selectLocalMangaImages() {
+        try {
+            // MainActivity.onSaveInstanceState 会 outState.clear()，会抹掉 ActivityResultRegistry
+            // 持久化的随机 requestCode 映射；沿用固定常量 requestCode 避免后台重建后丢弃选图结果。
+            startActivityForResult(
+                    LocalMangaViewer.createPickerIntent(this), REQUEST_CODE_LOCAL_MANGA);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Common.showToast(R.string.string_262);
+        }
     }
 
     private void selectPhoto() {
@@ -1311,8 +1618,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             baseBind.userPlanBadge.setVisibility(View.GONE);
             return;
         }
-        Nana7miPlan plan =
-                ((ServicesProvider) getApplication()).getRemoteAppConfig().getNana7miPlan();
+        Nana7miPlan plan = remoteAppConfig.getNana7miPlan();
         String label = plan == null ? null : plan.getBadgeLabel();
         if (label == null) {
             baseBind.userPlanBadge.setVisibility(View.GONE);
@@ -1330,6 +1636,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             Uri imageUri = new PickVisualMedia().parseResult(resultCode, data);
             if (imageUri != null) {
                 ReverseImage.searchFrom(this, imageUri, ReverseImage.DEFAULT_ENGINE, null);
+            }
+        } else if (requestCode == REQUEST_CODE_LOCAL_MANGA && resultCode == RESULT_OK) {
+            java.util.List<Uri> uris = LocalMangaViewer.parsePickerResult(resultCode, data);
+            if (!uris.isEmpty()) {
+                LocalMangaViewer.open(this, uris);
             }
         }
     }
@@ -1386,6 +1697,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         buildDrawerMenu();
         // 「平板适配排版」可能刚在设置里切过，按当前开关重选底栏 / 侧栏(没变时是 no-op)
         applyNavigationMode(getResources().getConfiguration());
+        ceui.pixiv.community.CommunityUnreadObserver.refreshNow(this, communityCenter);
         if (baseBind.navigationRail != null) {
             baseBind.navigationRail.updateMenuAvatar();
         }
@@ -1393,7 +1705,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         if (bottomBarAutoHide != null) {
             bottomBarAutoHide.setEnabled(Shaft.sSettings.isBottomBarHideOnScroll());
         }
+        applyBottomBarStyle();
         if (SessionManager.INSTANCE.isLoggedIn()) {
+            loginInviteRedemptionManager.redeemPendingIfNeeded(this);
             String referralCode = ceui.pixiv.ui.referral.ReferralPendingInvite.consume();
             if (referralCode != null) {
                 Intent referral = new Intent(this, TemplateActivity.class);
@@ -1418,7 +1732,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        LocalBroadcastManager.getInstance(this).unregisterReceiver(profileReadyReceiver);
         // View.postDelayed 不随 Activity 销毁撤回;handleDrawerAction 里有弹框的分支
         // (以图搜图、敏感内容警示),在已销毁的 Activity 上弹会 BadTokenException。
         if (pendingDrawerLeave != null) {

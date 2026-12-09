@@ -1,22 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- V3 顶部统计胶囊 -->
-    <style name="V3StatsChip">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:background">@drawable/v3_stat_chip_bg</item>
-        <item name="android:paddingStart">12dp</item>
-        <item name="android:paddingEnd">12dp</item>
-        <item name="android:paddingTop">6dp</item>
-        <item name="android:paddingBottom">6dp</item>
-        <item name="android:textColor">@color/v3_text_2</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:letterSpacing">0.04</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-
     <!-- V3 Tab 文字 -->
     <!--
         选中粗 / 未选中常规（同视觉基准 .tabs 的选中态），交给 Material 的 tabSelectedTextAppearance

@@ -11,7 +11,6 @@ import androidx.room.Query;
 import java.util.List;
 
 import ceui.lisa.feature.FeatureEntity;
-import kotlinx.coroutines.flow.Flow;
 
 //保存下载历史记录
 // 抽象类而不是接口：Room 2.7 的 KSP 处理器会把 Java 接口里的 default 方法误当成 Kotlin 接口的
@@ -49,10 +48,22 @@ public abstract class DownloadDao {
      * 跳过解析（Manager 下载完成分支就直接传 illust.id）。所有往 illust_download_table 写
      * DownloadEntity 的地方都必须走这个而不是裸 {@link #insert(DownloadEntity)}。
      */
+    public static String computeCardKey(String fileName, long illustId) {
+        String name = fileName == null ? "" : fileName;
+        if (name.contains(ceui.lisa.utils.Params.NOVEL_KEY)) {
+            return "novel:" + name;
+        }
+        if (illustId > 0L) {
+            return "illust:" + illustId;
+        }
+        return "anon:" + name;
+    }
+
     public void insertDownload(DownloadEntity entity) {
         if (entity.getIllustId() <= 0L) {
             entity.setIllustId(DownloadIdExtractor.extractIllustId(entity.getIllustGson()));
         }
+        entity.setCardKey(computeCardKey(entity.getFileName(), entity.getIllustId()));
         insert(entity);
     }
 
@@ -66,7 +77,17 @@ public abstract class DownloadDao {
      * 导入是纯增量的，重复扫同一个目录也是幂等的。
      */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    public abstract void insertIgnoreAll(List<DownloadEntity> entities);
+    abstract void insertIgnoreAllRaw(List<DownloadEntity> entities);
+
+    public void insertIgnoreAll(List<DownloadEntity> entities) {
+        if (entities == null || entities.isEmpty()) return;
+        for (DownloadEntity entity : entities) {
+            if (entity.getCardKey().isEmpty()) {
+                entity.setCardKey(computeCardKey(entity.getFileName(), entity.getIllustId()));
+            }
+        }
+        insertIgnoreAllRaw(entities);
+    }
 
     /**
      * 这批 fileName 里哪些已经在库里 —— 导入前算"将跳过多少"用，让用户在真正写库
@@ -116,33 +137,47 @@ public abstract class DownloadDao {
      * 再聚合，避免 SQLite 把全表 {@code illustGson} 大字段拷贝进 GROUP BY 排序器。
      */
     public List<DoneDownloadCard> getDoneCards(String novelKey, String keyword, int limit, int offset) {
-        boolean indexedOnly = countDownloadsNeedingIdBackfill() == 0;
+        boolean idBackfilled = countDownloadsNeedingIdBackfill() == 0;
+        boolean cardKeyBackfilled = idBackfilled && !hasRowNeedingCardKeyBackfill();
         if (keyword == null) {
-            return indexedOnly
-                    ? getDoneCardsIndexed(novelKey, limit, offset)
-                    : getDoneCardsLegacy(novelKey, limit, offset);
+            if (cardKeyBackfilled) return getDoneCardsIndexed(limit, offset);
+            if (idBackfilled) return getDoneCardsByIllustId(novelKey, limit, offset);
+            return getDoneCardsLegacy(novelKey, limit, offset);
         }
-        return indexedOnly
-                ? searchDoneCardsIndexed(novelKey, keyword, limit, offset)
-                : searchDoneCardsLegacy(novelKey, keyword, limit, offset);
+        if (cardKeyBackfilled) return searchDoneCardsIndexed(keyword, limit, offset);
+        if (idBackfilled) return searchDoneCardsByIllustId(novelKey, keyword, limit, offset);
+        return searchDoneCardsLegacy(novelKey, keyword, limit, offset);
     }
 
-    @Query("SELECT " + DONE_KEY_INDEXED + " AS cardKey, fileName, COUNT(*) AS pageCount, " +
+    @Query("SELECT cardKey, fileName, COUNT(*) AS pageCount, " +
             "MAX(downloadTime) AS downloadTime FROM illust_download_table GROUP BY cardKey " +
             "ORDER BY downloadTime DESC, cardKey DESC LIMIT :limit OFFSET :offset")
-    abstract List<DoneDownloadCard> getDoneCardsIndexed(String novelKey, int limit, int offset);
+    abstract List<DoneDownloadCard> getDoneCardsIndexed(int limit, int offset);
+
+    @Query("SELECT cardKey, fileName, COUNT(*) AS pageCount, " +
+            "MAX(downloadTime) AS downloadTime FROM illust_download_table " +
+            "WHERE cardKey IN (" +
+            "SELECT cardKey FROM illust_download_table " +
+            "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%') " +
+            "GROUP BY cardKey ORDER BY downloadTime DESC, cardKey DESC LIMIT :limit OFFSET :offset")
+    abstract List<DoneDownloadCard> searchDoneCardsIndexed(String keyword, int limit, int offset);
+
+    @Query("SELECT " + DONE_KEY_INDEXED + " AS cardKey, fileName, COUNT(*) AS pageCount, " +
+            "MAX(downloadTime) AS downloadTime FROM illust_download_table GROUP BY (" + DONE_KEY_INDEXED + ") " +
+            "ORDER BY downloadTime DESC, (" + DONE_KEY_INDEXED + ") DESC LIMIT :limit OFFSET :offset")
+    abstract List<DoneDownloadCard> getDoneCardsByIllustId(String novelKey, int limit, int offset);
 
     @Query("SELECT " + DONE_KEY_INDEXED + " AS cardKey, fileName, COUNT(*) AS pageCount, " +
             "MAX(downloadTime) AS downloadTime FROM illust_download_table " +
             "WHERE (" + DONE_KEY_INDEXED + ") IN (" +
             "SELECT " + DONE_KEY_INDEXED + " FROM illust_download_table " +
             "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%') " +
-            "GROUP BY cardKey ORDER BY downloadTime DESC, cardKey DESC LIMIT :limit OFFSET :offset")
-    abstract List<DoneDownloadCard> searchDoneCardsIndexed(String novelKey, String keyword, int limit, int offset);
+            "GROUP BY (" + DONE_KEY_INDEXED + ") ORDER BY downloadTime DESC, (" + DONE_KEY_INDEXED + ") DESC LIMIT :limit OFFSET :offset")
+    abstract List<DoneDownloadCard> searchDoneCardsByIllustId(String novelKey, String keyword, int limit, int offset);
 
     @Query("SELECT " + DONE_KEY + " AS cardKey, fileName, COUNT(*) AS pageCount, " +
-            "MAX(downloadTime) AS downloadTime FROM illust_download_table GROUP BY cardKey " +
-            "ORDER BY downloadTime DESC, cardKey DESC LIMIT :limit OFFSET :offset")
+            "MAX(downloadTime) AS downloadTime FROM illust_download_table GROUP BY (" + DONE_KEY + ") " +
+            "ORDER BY downloadTime DESC, (" + DONE_KEY + ") DESC LIMIT :limit OFFSET :offset")
     abstract List<DoneDownloadCard> getDoneCardsLegacy(String novelKey, int limit, int offset);
 
     @Query("SELECT " + DONE_KEY + " AS cardKey, fileName, COUNT(*) AS pageCount, " +
@@ -150,7 +185,7 @@ public abstract class DownloadDao {
             "WHERE (" + DONE_KEY + ") IN (" +
             "SELECT " + DONE_KEY + " FROM illust_download_table " +
             "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%') " +
-            "GROUP BY cardKey ORDER BY downloadTime DESC, cardKey DESC LIMIT :limit OFFSET :offset")
+            "GROUP BY (" + DONE_KEY + ") ORDER BY downloadTime DESC, (" + DONE_KEY + ") DESC LIMIT :limit OFFSET :offset")
     abstract List<DoneDownloadCard> searchDoneCardsLegacy(String novelKey, String keyword, int limit, int offset);
 
     /** 全库作品计数，和作品分页、搜索使用同一个分组键。 */
@@ -166,7 +201,14 @@ public abstract class DownloadDao {
                 : countSearchDoneCardsLegacy(novelKey, keyword);
     }
 
-    @Query("SELECT COUNT(DISTINCT " + DONE_KEY_INDEXED + ") FROM illust_download_table")
+    // 稳态路径只扫 (illustId, fileName) 覆盖索引：小说与未知 id 每行一张卡，
+    // 其余插画按 illustId 分组。索引顺序天然完成去重，不再构造全表字符串键和临时 B-tree。
+    @Query("SELECT (SELECT COUNT(*) FROM illust_download_table " +
+            "INDEXED BY index_illust_download_table_illustId_fileName " +
+            "WHERE instr(fileName, :novelKey) > 0 OR illustId <= 0) + " +
+            "(SELECT COUNT(*) FROM (SELECT illustId FROM illust_download_table " +
+            "INDEXED BY index_illust_download_table_illustId_fileName " +
+            "WHERE illustId > 0 AND instr(fileName, :novelKey) = 0 GROUP BY illustId))")
     abstract int countDoneCardsIndexed(String novelKey);
 
     @Query("SELECT COUNT(DISTINCT " + DONE_KEY_INDEXED + ") FROM illust_download_table " +
@@ -190,14 +232,6 @@ public abstract class DownloadDao {
     @Query("DELETE FROM illust_download_table WHERE instr(fileName, :novelKey) = 0 AND " +
             "(illustId = :illustId OR (illustId = 0 AND (" + DONE_ID + ") = :illustId))")
     public abstract void deleteDoneIllust(long illustId, String novelKey);
-
-    /**
-     * Reactive 列表：Room InvalidationTracker 在 illust_download_table 任意
-     * 变更时自动 emit 新快照。已完成 tab 用这个替代 1.5s 轮询 + DOWNLOAD_FINISH
-     * 广播兜底 —— Manager 写 DownloadEntity 时 Room 自己就会通知 collector。
-     */
-    @Query("SELECT * FROM illust_download_table ORDER BY downloadTime DESC LIMIT :limit")
-    public abstract Flow<List<DownloadEntity>> flowAll(int limit);
 
     /**
      * 判断是否存在指定插画 id 的下载记录（通过 illustGson 中的 "id":xxx 片段匹配）。
@@ -228,8 +262,29 @@ public abstract class DownloadDao {
     public abstract List<DownloadIdRow> getDownloadsNeedingIdBackfill(int limit);
 
     /** 回填单行的 illustId（按主键 fileName 定位）。 */
-    @Query("UPDATE illust_download_table SET illustId = :illustId WHERE fileName = :fileName")
+    @Query("UPDATE illust_download_table SET illustId = :illustId, " +
+            "cardKey = CASE WHEN instr(fileName, 'pixiv_shaft_novel_') > 0 THEN 'novel:' || fileName " +
+            "WHEN :illustId > 0 THEN 'illust:' || :illustId ELSE 'anon:' || fileName END " +
+            "WHERE fileName = :fileName")
     public abstract void setDownloadIllustId(String fileName, long illustId);
+
+    /** 是否仍有尚未回填 cardKey 的存量行（走 cardKey 索引 O(1)）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM illust_download_table WHERE cardKey = '')")
+    public abstract boolean hasRowNeedingCardKeyBackfill();
+
+    /** 取一批尚未回填 cardKey 的老行文件名。 */
+    @Query("SELECT fileName FROM illust_download_table WHERE cardKey = '' LIMIT :limit")
+    public abstract List<String> getFileNamesNeedingCardKeyBackfill(int limit);
+
+    /**
+     * 在事务内按当前列值回填单行 cardKey，并限定 {@code cardKey = ''}：
+     * 避免与并发跑着的 DownloadIdBackfill 交错时，用旧的 illustId=0 快照把已回填的 illust:id 覆盖成 anon。
+     */
+    @Query("UPDATE illust_download_table SET " +
+            "cardKey = CASE WHEN instr(fileName, 'pixiv_shaft_novel_') > 0 THEN 'novel:' || fileName " +
+            "WHEN illustId > 0 THEN 'illust:' || illustId ELSE 'anon:' || fileName END " +
+            "WHERE fileName = :fileName AND cardKey = ''")
+    public abstract void backfillDownloadCardKey(String fileName);
 
     /**
      * 按 fileName(主键)精确取一条下载记录。详情页把每页用 FileCreator.customFileName
@@ -261,6 +316,19 @@ public abstract class DownloadDao {
     @Query("SELECT fileName, filePath, page FROM illust_download_table " +
             "WHERE illustId = :illustId AND page >= 0 ORDER BY downloadTime DESC")
     public abstract List<DownloadedPage> getDownloadedPages(long illustId);
+
+    /**
+     * 走 {@code (illustId, page)} 覆盖索引读取全部正 ID 记录的页码（零回表、零临时 B-tree）。
+     */
+    @Query("SELECT illustId, page FROM illust_download_table WHERE illustId > 0")
+    public abstract List<DownloadedIllustSummary> getDownloadedIllustPages();
+
+    /**
+     * 仅在覆盖索引扫出 {@code page < 0} 候选 ID 时按需回表过滤小说记录（无负页码时不执行）。
+     */
+    @Query("SELECT DISTINCT illustId FROM illust_download_table " +
+            "WHERE illustId IN (:illustIds) AND page < 0 AND instr(fileName, :novelKey) = 0")
+    public abstract List<Long> getLegacyDownloadedIllustIds(List<Long> illustIds, String novelKey);
 
     /**
      * 同一页的全部候选，新的记录优先。不能 {@code LIMIT 1}：用户换模板、重复下载或导入
@@ -311,7 +379,10 @@ public abstract class DownloadDao {
      * 目标名已存在时 SQLite 抛 constraint 异常 —— 调用方（RenameSweeper）在计划阶段已
      * 去重，仍冲突则捕获并把磁盘文件名改回去，保持记录与磁盘一致。
      */
-    @Query("UPDATE illust_download_table SET fileName = :newFileName, filePath = :newFilePath WHERE fileName = :oldFileName")
+    @Query("UPDATE illust_download_table SET fileName = :newFileName, filePath = :newFilePath, " +
+            "cardKey = CASE WHEN instr(:newFileName, 'pixiv_shaft_novel_') > 0 THEN 'novel:' || :newFileName " +
+            "WHEN illustId > 0 THEN 'illust:' || illustId ELSE 'anon:' || :newFileName END " +
+            "WHERE fileName = :oldFileName")
     public abstract void renameDownload(String oldFileName, String newFileName, String newFilePath);
 
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM illust_downloading_table")
@@ -439,17 +510,6 @@ public abstract class DownloadDao {
     @Query("SELECT * FROM illust_table WHERE type = :type AND time < :beforeTime ORDER BY time DESC LIMIT :limit")
     public abstract List<IllustHistoryEntity> getViewHistoryByTypeBefore(int type, long beforeTime, int limit);
 
-    @Query("DELETE FROM illust_table WHERE type = :type")
-    public abstract void deleteAllHistoryByType(int type);
-
-    /**
-     * 全库模糊搜索浏览历史。LIKE 命中 illustJson 字段 —— Pixiv 的 title /
-     * user.name / tags 都会落在序列化后的 JSON 文本里，搜索词命中其中任意
-     * 子串即返回。限 200 条，避免内存爆。
-     */
-    @Query("SELECT * FROM illust_table WHERE illustJson LIKE '%' || :keyword || '%' ORDER BY time DESC LIMIT 200")
-    public abstract List<IllustHistoryEntity> searchViewHistory(String keyword);
-
     /**
      * type-aware 全库模糊搜索：浏览历史 tabs 的「插画」「小说」分 tab 各自要
      * 按 type 单独过滤。LIKE illustJson 命中 title/user.name 等子串。
@@ -478,18 +538,9 @@ public abstract class DownloadDao {
     @Query("SELECT * FROM user_table ORDER BY loginTime DESC")
     public abstract List<UserEntity> getAllUser();
 
-    @Query("SELECT * FROM user_table limit 1")
-    public abstract UserEntity getCurrentUser();
-
     /** 按 uid 取账号表里的一行；没有就返回 null（调用方据此判断「这个号没在本机登录过」）。 */
     @Query("SELECT * FROM user_table WHERE userID = :uid limit 1")
     public abstract UserEntity getUserByUid(long uid);
-
-    @Query("SELECT * FROM upload_image_table ORDER BY uploadTime DESC")
-    public abstract List<ImageEntity> getUploadedImage();
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    public abstract void insertUploadedImage(ImageEntity imageEntity);
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     public abstract void insertFeature(FeatureEntity holder);

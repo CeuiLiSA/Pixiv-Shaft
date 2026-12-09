@@ -16,18 +16,24 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.content.ContextCompat;
 
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
 import ceui.pixiv.witstudio.dialog.WitDialogView;
 import ceui.pixiv.witstudio.theme.V3Palette;
 
+import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.databinding.FragmentSettingsNetworkBinding;
 import ceui.lisa.http.AppApiProxyInterceptor;
+import ceui.lisa.http.CfPreferredEdgeController;
+import ceui.lisa.http.CfPreferredEdgeState;
+import ceui.lisa.http.CfPreferredEdgeStatus;
 import ceui.lisa.http.GithubProxy;
+import ceui.lisa.http.DohEndpointConfig;
 import ceui.lisa.http.HttpDns;
 import ceui.lisa.http.ImageReadTimeout;
 import ceui.lisa.utils.Common;
@@ -35,10 +41,18 @@ import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Params;
 import ceui.pixiv.api.Client;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.settings.CfPreferredEdgeDialog;
 import ceui.pixiv.ui.settings.GithubProxyDialog;
+import ceui.pixiv.ui.settings.SecureDnsManageSheet;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · 网络 */
+@AndroidEntryPoint
 public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettingsNetworkBinding> {
+
+    @Inject
+    CfPreferredEdgeController cfPreferredEdgeController;
 
     @Override
     public void initLayout() {
@@ -93,6 +107,9 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
 
         //安全 DNS（DoH） issue #616
         baseBind.useSecureDns.setChecked(Shaft.sSettings.isUseSecureDns());
+        baseBind.manageSecureDnsRela.setVisibility(
+                Shaft.sSettings.isUseSecureDns() ? View.VISIBLE : View.GONE);
+        refreshManageSecureDnsValue();
         baseBind.useSecureDns.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -100,9 +117,23 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
                 Common.showToast(getString(R.string.string_428), 2);
                 Local.setSettings(Shaft.sSettings);
                 HttpDns.invalidate();
+                TransitionManager.beginDelayedTransition(baseBind.useSecureDnsGroup, new AutoTransition());
+                baseBind.manageSecureDnsRela.setVisibility(isChecked ? View.VISIBLE : View.GONE);
             }
         });
         baseBind.useSecureDnsRela.setOnClickListener(v -> baseBind.useSecureDns.performClick());
+        baseBind.manageSecureDnsRela.setOnClickListener(v ->
+                SecureDnsManageSheet.show(
+                        mContext,
+                        DohEndpointConfig.getEffectiveList(),
+                        endpoints -> {
+                            Shaft.sSettings.setDohEndpoints(endpoints);
+                            Local.setSettings(Shaft.sSettings);
+                            HttpDns.invalidate();
+                            Common.showToast(getString(R.string.string_428), 2);
+                            refreshManageSecureDnsValue();
+                        }
+                ));
 
         //图片读超时：图片加载 + 下载共用的读超时，分直连 / 非直连两种量程（默认 = 该模式上界）。
         refreshReadTimeoutSummary();
@@ -123,6 +154,20 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         refreshGithubProxySummary();
         baseBind.githubProxyRela.setOnClickListener(v ->
                 GithubProxyDialog.show(mContext, this::refreshGithubProxySummary));
+
+        // Cloudflare 优选域名 / IP：仅 github 渠道可见，紧邻「github加速地址」下方。
+        if (!BuildConfig.IS_LITE) {
+            baseBind.githubProxyRela.setBackgroundResource(ceui.pixiv.witstudio.R.drawable.wit_row_mid);
+            baseBind.cfPreferredEdgeRela.setVisibility(View.VISIBLE);
+            refreshCfPreferredEdgeSummary(cfPreferredEdgeController.currentState());
+            CfPreferredEdgeDialog.observe(getViewLifecycleOwner(), cfPreferredEdgeController, this::refreshCfPreferredEdgeSummary);
+            baseBind.cfPreferredEdgeRela.setOnClickListener(v ->
+                    CfPreferredEdgeDialog.show(
+                            mContext,
+                            cfPreferredEdgeController,
+                            () -> refreshCfPreferredEdgeSummary(cfPreferredEdgeController.currentState())
+                    ));
+        }
 
         //缩略图是否显示大图
         baseBind.showLargeThumbnailImage.setChecked(Shaft.sSettings.isShowLargeThumbnailImage());
@@ -179,9 +224,10 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
     }
 
     private void showImageHostPicker() {
+        String officialHost = getString(R.string.image_host_pixiv_official);
         // 顺序必须与 ImageHostManager.Mode 的 ordinal 一致（index == mode 值）。
         String[] items = {
-                getString(R.string.image_host_pixiv_official),
+                officialHost,
                 getString(R.string.image_host_pixiv_cat),
                 getString(R.string.image_host_pixiv_re),
                 getString(R.string.image_host_pixiv_nl),
@@ -192,6 +238,8 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
             current = 0;
         }
         new WitDialog.CheckableDialogBuilder(mContext)
+                .setCollapsibleHint(getString(R.string.image_host_recommendation, officialHost))
+                .setHintExpanded(true)
                 .setCheckedIndex(current)
                 .addItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -446,11 +494,36 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
     // 使用方式就是在 https://*.github.com 的 https:// 之前插入加速地址，插入点全部收在
     // ceui.lisa.http.GithubProxy 里（「不使用」时原样返回）。这里只负责显示当前选择。
 
+    private void refreshManageSecureDnsValue() {
+        if (baseBind == null) return;
+        int enabledCount = DohEndpointConfig.getActiveUrls().size();
+        baseBind.manageSecureDnsValue.setText(getString(R.string.manage_secure_dns_value, enabledCount));
+    }
+
     private void refreshGithubProxySummary() {
         String prefix = GithubProxy.currentPrefix();
         baseBind.githubProxyValue.setText(
                 TextUtils.isEmpty(prefix)
                         ? getString(R.string.github_proxy_none)
                         : GithubProxy.displayName(prefix));
+    }
+
+    private void refreshCfPreferredEdgeSummary(CfPreferredEdgeState state) {
+        if (baseBind == null) return;
+        baseBind.cfPreferredEdgeDesc.setText(R.string.cf_preferred_edge_summary);
+        baseBind.cfPreferredEdgeDesc.setTextColor(
+                ContextCompat.getColor(mContext, R.color.v3_text_2));
+        if (state.getStatus() == CfPreferredEdgeStatus.INVALID) {
+            baseBind.cfPreferredEdgeValue.setText(R.string.cf_preferred_edge_invalid_value);
+            baseBind.cfPreferredEdgeValue.setTextColor(
+                    ContextCompat.getColor(mContext, R.color.v3_danger));
+        } else {
+            if (TextUtils.isEmpty(state.getConfigured())) {
+                baseBind.cfPreferredEdgeValue.setText(R.string.cf_preferred_edge_default);
+            } else {
+                baseBind.cfPreferredEdgeValue.setText(state.getConfigured());
+            }
+            baseBind.cfPreferredEdgeValue.setTextColor(V3Palette.from(mContext).getTextAccent());
+        }
     }
 }

@@ -46,23 +46,57 @@ import ceui.pixiv.ui.translate.AiTranslator
 import ceui.pixiv.ui.translate.GoogleWebTranslator
 import ceui.pixiv.ui.translate.Translator
 import ceui.pixiv.ui.common.NovelTranslationKey
+import ceui.pixiv.ui.novel.NO_SCROLL_PERCENT
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import ceui.pixiv.db.discovery.DiscoveryPool
+import ceui.lisa.database.NovelAnnotationDao
+import ceui.lisa.database.NovelBookmarkDao
 import ceui.lisa.utils.PixivOperate
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 
-class NovelReaderV3ViewModel(
-    val novelId: Long,
+@HiltViewModel(assistedFactory = NovelReaderV3ViewModel.Factory::class)
+class NovelReaderV3ViewModel @AssistedInject constructor(
+    @Assisted val novelId: Long,
     private val discoveryPool: DiscoveryPool,
-    private val localUri: String? = null,
-    private val localTitle: String? = null,
+    @Assisted("localUri") private val localUri: String?,
+    @Assisted("localTitle") private val localTitle: String?,
+    private val annotationDao: NovelAnnotationDao,
+    private val bookmarkDao: NovelBookmarkDao,
 ) : ViewModel() {
+
+    internal constructor(
+        novelId: Long,
+        discoveryPool: DiscoveryPool,
+        localUri: String? = null,
+        localTitle: String? = null,
+    ) : this(
+        novelId = novelId,
+        discoveryPool = discoveryPool,
+        localUri = localUri,
+        localTitle = localTitle,
+        annotationDao = AppDatabase.getAppDatabase(Shaft.getContext()).novelAnnotationDao(),
+        bookmarkDao = AppDatabase.getAppDatabase(Shaft.getContext()).novelBookmarkDao(),
+    )
+
+    @AssistedFactory
+    interface Factory {
+        fun create(
+            novelId: Long,
+            @Assisted("localUri") localUri: String?,
+            @Assisted("localTitle") localTitle: String?,
+        ): NovelReaderV3ViewModel
+    }
 
     /** 本地 txt 源：非空时 [load] 走离线分支，不碰网络 / ObjectPool。 */
     val isLocal: Boolean get() = !localUri.isNullOrEmpty()
@@ -84,10 +118,6 @@ class NovelReaderV3ViewModel(
         val style: TypeStyle,
         val geometry: PageGeometry,
     )
-
-    private val db = AppDatabase.getAppDatabase(Shaft.getContext())
-    private val annotationDao = db.novelAnnotationDao()
-    private val bookmarkDao = db.novelBookmarkDao()
 
     private val _loadState = MutableLiveData<LoadState>(LoadState.Idle)
     val loadState: LiveData<LoadState> = _loadState
@@ -152,7 +182,13 @@ class NovelReaderV3ViewModel(
 
     sealed class TranslationState {
         object Off : TranslationState()
-        data class Running(val done: Int, val total: Int) : TranslationState()
+        data class Running(
+            val done: Int,
+            val total: Int,
+            val translator: Translator,
+            val modelName: String? = null,
+            val runId: Int = 0,
+        ) : TranslationState()
         object Done : TranslationState()
         data class Failed(val error: Exception, val translator: Translator) : TranslationState()
     }
@@ -168,10 +204,22 @@ class NovelReaderV3ViewModel(
     private var translations: Map<Int, String> = emptyMap()
     private var translationsKey: NovelTranslationKey? = null
     private var translationJob: Job? = null
+    private var translationRunId = 0
     private var lastTranslationRefreshAt = 0L
 
-    /** 本篇已经有（部分）译文：切到「仅原文」后菜单仍要给出「译文显示方式」好切回来。 */
-    val hasBodyTranslation: Boolean get() = translations.isNotEmpty()
+    /** 本篇已经有与当前目标语言/引擎匹配的（部分）译文：切到「仅原文」后菜单仍给出「译文显示方式」好切回来。 */
+    val hasBodyTranslation: Boolean
+        get() = translations.isNotEmpty() && translationsKey == activeBodyTranslationKey()
+
+    /** 当前正在显示译文，但目标语言或翻译引擎配置已变更，需要重新翻译。 */
+    val isBodyTranslationStale: Boolean
+        get() = isTranslationShown && translationsKey != null && translationsKey != activeBodyTranslationKey()
+
+    private fun activeBodyTranslationKey(): NovelTranslationKey {
+        val lang = appTranslateTargetLang()
+        val translator = if (AiTranslator.isActive()) AiTranslator else GoogleWebTranslator
+        return NovelTranslationKey.capture(translator, lang)
+    }
 
     /** 中断（[TranslationState.Failed]）时已到手的译文照常显示，不随失败一起消失。 */
     private val isTranslationShown: Boolean
@@ -286,6 +334,7 @@ class NovelReaderV3ViewModel(
     /** 收起译文回到纯原文，并停掉进行中的请求；已翻好的部分留着，再开时秒出。 */
     fun hideBodyTranslation() {
         if (_translationState.value is TranslationState.Off) return
+        ++translationRunId
         translationJob?.cancel()
         _translationState.value = TranslationState.Off
         refreshTranslationDisplay(force = true)
@@ -293,7 +342,7 @@ class NovelReaderV3ViewModel(
 
     /**
      * 「译文显示方式」：null = 仅原文（收起译文）；否则记住双语 / 仅译文并上屏——
-     * 还没翻过就顺带开始翻。
+     * 还没翻过、或目标语言/引擎配置已变更时顺带重新开始翻译。
      */
     fun setTranslationDisplay(role: TranslationRole?) {
         if (role == null || role == TranslationRole.None) {
@@ -301,7 +350,7 @@ class NovelReaderV3ViewModel(
             return
         }
         ReaderSettings.translationRole = role
-        if (_translationState.value is TranslationState.Off) {
+        if (_translationState.value is TranslationState.Off || translationsKey != activeBodyTranslationKey()) {
             startBodyTranslation()
         } else {
             refreshTranslationDisplay(force = true)
@@ -310,11 +359,15 @@ class NovelReaderV3ViewModel(
 
     /** 开始全文翻译；上次中断的话只补没翻到的段落。 */
     fun startBodyTranslation() {
-        if (_translationState.value is TranslationState.Running || tokens.isEmpty()) return
+        if (tokens.isEmpty()) return
         val lang = appTranslateTargetLang()
         val translator = if (AiTranslator.isActive()) AiTranslator else GoogleWebTranslator
+        val modelName = if (translator === AiTranslator) Shaft.sSettings.aiTranslateModel.trim().ifEmpty { null } else null
         val key = NovelTranslationKey.capture(translator, lang)
+        if (_translationState.value is TranslationState.Running && translationsKey == key) return
+        val hadTranslations = translations.isNotEmpty()
         if (translationsKey != key) {
+            translationJob?.cancel()
             translations = emptyMap()
             translationsKey = key
         }
@@ -329,28 +382,36 @@ class NovelReaderV3ViewModel(
             refreshTranslationDisplay(force = true)
             return
         }
-        _translationState.value = TranslationState.Running(0, pending.size)
-        // 已有的部分译文（上次中断 / 关掉又打开）立刻上屏；首批新译文也不受限频。
-        if (translations.isNotEmpty()) refreshTranslationDisplay(force = true)
+        val runId = ++translationRunId
+        _translationState.value = TranslationState.Running(0, pending.size, translator, modelName, runId)
+        // 已有部分译文（上次中断 / 关掉又打开）立刻上屏；切目标语言/引擎清空旧译文时也要立刻重刷，
+        // 避免首批新译文回来前屏幕上残留旧语言译文。随后清零限频时钟，让首批新译文也不受限频。
+        if (hadTranslations) refreshTranslationDisplay(force = true)
         lastTranslationRefreshAt = 0L
         translationJob?.cancel()
         translationJob = viewModelScope.launch {
             var done = 0
             try {
                 NovelBodyTranslator.translate(pending, lang, translator) { chunk ->
+                    if (translationRunId != runId) return@translate
                     translations = translations + chunk
                     done += chunk.size
-                    _translationState.value = TranslationState.Running(done, pending.size)
+                    _translationState.value = TranslationState.Running(done, pending.size, translator, modelName, runId)
                     refreshTranslationDisplay(force = false)
                 }
+                if (translationRunId != runId) return@launch
                 _translationState.value = TranslationState.Done
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                coroutineContext.ensureActive()
+                if (translationRunId != runId) return@launch
                 Timber.tag("NovelReaderV3").w(e, "body translation stopped at %d/%d", done, pending.size)
                 _translationState.value = TranslationState.Failed(e, translator)
             }
-            refreshTranslationDisplay(force = true)
+            if (translationRunId == runId) {
+                refreshTranslationDisplay(force = true)
+            }
         }
     }
 
@@ -421,9 +482,9 @@ class NovelReaderV3ViewModel(
         ReaderProgressStore.saveProgress(novelId, page.charStart, index, pages.size)
     }
 
-    fun onScrollPositionChanged(charIndex: Int) {
+    fun onScrollPositionChanged(charIndex: Int, scrollPercent: Int = NO_SCROLL_PERCENT) {
         desiredCharIndex = charIndex
-        ReaderProgressStore.saveProgress(novelId, charIndex, 0, 0)
+        ReaderProgressStore.saveProgress(novelId, charIndex, 0, 0, scrollPercent)
     }
 
     fun jumpToCharIndex(charIndex: Int) {
@@ -781,17 +842,5 @@ class NovelReaderV3ViewModel(
     companion object {
         /** 分批到货时两次译文上屏的最小间隔；首批与结束时不受限。 */
         private const val TRANSLATION_REFRESH_INTERVAL_MS = 2_500L
-
-        fun factory(
-            novelId: Long,
-            discoveryPool: DiscoveryPool,
-            localUri: String? = null,
-            localTitle: String? = null,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return NovelReaderV3ViewModel(novelId, discoveryPool, localUri, localTitle) as T
-            }
-        }
     }
 }

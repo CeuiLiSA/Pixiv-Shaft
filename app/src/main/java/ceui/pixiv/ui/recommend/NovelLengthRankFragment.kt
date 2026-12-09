@@ -3,6 +3,7 @@ package ceui.pixiv.ui.recommend
 import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
+import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * 长篇小说榜 — 打自建服务端 shaft-api-v2 的 discover/most-bookmarked?type=novel&length=。
@@ -26,7 +27,10 @@ class NovelLengthRankFragment : TypeTabsRankFragment() {
     }
 
     override fun createPage(type: String): Fragment =
-        BookmarkRankNovelFeedFragment.newInstance(length = type)
+        BookmarkRankNovelFeedFragment.newInstance(
+            length = type,
+            gateRoute = TemplateRoute.NOVEL_LENGTH_RANK,
+        )
 
     companion object {
         @JvmStatic

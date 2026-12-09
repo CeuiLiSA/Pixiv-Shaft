@@ -16,6 +16,7 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- 收到 DM 消息时短震一下(ChatHapticBridge)。无 runtime grant 要求。 -->
@@ -75,6 +76,11 @@
             android:name="ceui.pixiv.ui.novel.reader.tts.NovelTtsService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
+        <!-- WorkManager 前台导出 PDF（Android 14+ 必须声明前台服务类型）。 -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge"/>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"

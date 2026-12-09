@@ -12,6 +12,10 @@ import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.lisa.utils.Common
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -30,7 +34,10 @@ import timber.log.Timber
  * 子 tab 的 autoLoad=false + BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT:只有可见 tab 拉首屏
  * (读端点 120 req/min/IP,三 tab 齐射白吃配额)。
  */
+@AndroidEntryPoint
 class MonthRankFragment : Fragment(R.layout.fragment_month_rank), RankPickerSheet.Host {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val binding by viewBinding(FragmentMonthRankBinding::bind)
 
@@ -63,6 +70,10 @@ class MonthRankFragment : Fragment(R.layout.fragment_month_rank), RankPickerShee
         currentMonth?.let {
             bindSelector(it)
             applyMonth(it, restorePos = currentTypePos)
+        }
+
+        observeRankEntitlement(entitlements) {
+            currentMonth?.let(::bindSelector)
         }
 
         loadMonths()
@@ -127,9 +138,20 @@ class MonthRankFragment : Fragment(R.layout.fragment_month_rank), RankPickerShee
         )
         // type 传 server 端稳定 enum,不传 localized(系统语言切换 + 状态恢复会对不上)。
         val fragments: List<Fragment> = listOf(
-            BookmarkRankIllustFeedFragment.newInstance(type = RankType.ILLUST, month = month),
-            BookmarkRankIllustFeedFragment.newInstance(type = RankType.MANGA, month = month),
-            BookmarkRankNovelFeedFragment.newInstance(month = month),
+            BookmarkRankIllustFeedFragment.newInstance(
+                type = RankType.ILLUST,
+                month = month,
+                gateRoute = TemplateRoute.MONTH_RANK,
+            ),
+            BookmarkRankIllustFeedFragment.newInstance(
+                type = RankType.MANGA,
+                month = month,
+                gateRoute = TemplateRoute.MONTH_RANK,
+            ),
+            BookmarkRankNovelFeedFragment.newInstance(
+                month = month,
+                gateRoute = TemplateRoute.MONTH_RANK,
+            ),
         )
 
         binding.viewPager.adapter = object : FragmentStatePagerAdapter(
@@ -145,17 +167,32 @@ class MonthRankFragment : Fragment(R.layout.fragment_month_rank), RankPickerShee
         binding.viewPager.setCurrentItem(pos, false)
     }
 
-    /** 选择条文案:「2026-08 · 12.3k ▾」;列表还没回来时先裸显月份。 */
+    /** 选择条文案:「2026-08 · 12.3k ▾」;未解锁 PRO 时附带微胶囊提示。 */
     private fun bindSelector(month: String) {
         val bucket = buckets.find { it.month == month }
-        binding.rankSelector.text = if (bucket != null) {
+        val baseText = if (bucket != null) {
             "${bucket.month} · ${formatRankCount(bucket.count)}"
         } else {
             month
         }
+        val required = DiscoverRankPolicy.requiredTierOf(TemplateRoute.MONTH_RANK)
+        binding.rankSelector.text = RankChipBadges.formatSelectorLabel(
+            requireContext(),
+            baseText,
+            required,
+            entitlements.hasAccess(required),
+        )
     }
 
     private fun openPicker() {
+        val required = DiscoverRankPolicy.requiredTierOf(TemplateRoute.MONTH_RANK)
+        if (!entitlements.hasAccess(required)) {
+            showRankUpgradeSheet(
+                TemplateRoute.MONTH_RANK,
+                RankUpgradeSheet.Trigger.PICKER,
+            )
+            return
+        }
         if (buckets.isEmpty()) return
         RankPickerSheet.show(
             childFragmentManager,

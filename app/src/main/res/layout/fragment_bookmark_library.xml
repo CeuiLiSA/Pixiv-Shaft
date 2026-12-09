@@ -22,7 +22,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorPrimary"
+    android:background="?attr/shaftToolbarBackground"
     android:orientation="vertical">
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -43,14 +43,14 @@
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="?attr/colorPrimary"
+                android:background="?attr/shaftToolbarBackground"
                 android:elevation="@dimen/six_dp"
-                android:theme="@style/AppTheme.AppBarOverlay"
+                android:theme="?attr/shaftAppBarOverlay"
                 app:layout_scrollFlags="scroll|enterAlways"
-                app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+                app:navigationIcon="@drawable/ic_toolbar_back_24"
                 app:popupTheme="@style/AppTheme.PopupOverlay"
                 app:title=" "
-                app:titleTextColor="@android:color/white">
+                app:titleTextColor="?attr/shaftOnToolbar">
 
                 <!--
                   toolbar 里只放这一个东西：公开 / 悄悄收藏的切换。
@@ -70,6 +70,20 @@
                     android:background="@drawable/bg_toolbar_segment_track"
                     android:orientation="horizontal"
                     android:padding="3dp">
+
+                    <TextView
+                        android:id="@+id/shelf_all"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_toolbar_segment_option"
+                        android:gravity="center"
+                        android:minWidth="68dp"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="7dp"
+                        android:text="@string/following_shelf_all"
+                        android:textColor="@color/toolbar_segment_text"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/shelf_public"
@@ -135,7 +149,7 @@
                     tools:text="正在后台补齐收藏镜像 · 已 1,860 件" />
             </LinearLayout>
 
-            <!-- 搜索：标题 / 作者 / 标签（含译名）逐词 AND。常驻，不随顶栏收起。 -->
+            <!-- 搜索：支持布尔组合（AND / OR / -排除 / 括号）。常驻，不随顶栏收起。 -->
             <EditText
                 android:id="@+id/search_input"
                 android:layout_width="match_parent"
@@ -157,6 +171,30 @@
                 android:textSize="14sp"
                 tools:ignore="Autofill" />
 
+            <!-- 布尔检索语法错误提示（如括号未闭合）；正常态隐藏零占位。 -->
+            <TextView
+                android:id="@+id/search_syntax_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/v3_danger"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:text="括号未闭合，请检查检索式"
+                tools:visibility="visible" />
+
+            <!-- 关注库专属检索范围切换：综合 / 按标签 / 按简介（收藏库保持 GONE）。 -->
+            <LinearLayout
+                android:id="@+id/search_scope_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
             <!--
               筛选 chip 行。横滑而不是折行：条件多了也只占一行高度，且「往右还有更多」这件事
               靠露出半个 chip 自己就说清楚了。clipToPadding=false 让首尾 chip 能滑到边缘外。
@@ -177,6 +215,70 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal" />
             </HorizontalScrollView>
+
+            <!--
+              失效条目批量清理条。默认隐藏，仅在「补齐完成 + 选中已失效筛选 + 有命中条目」
+              或现有写操作队列正在后台清理时显示，平时浏览零占位。
+            -->
+            <LinearLayout
+                android:id="@+id/cleanup_banner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_v3_surface"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <ProgressBar
+                    android:id="@+id/cleanup_spinner"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="10dp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/cleanup_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/v3_text_1"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        tools:text="已筛出 8 位已失效关注" />
+
+                    <TextView
+                        android:id="@+id/cleanup_subtitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textColor="@color/v3_text_2"
+                        android:textSize="12sp"
+                        tools:text="每 5 秒冷却逐条处理，避免触发限流" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/cleanup_action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:maxWidth="148dp"
+                    android:textSize="13sp"
+                    tools:text="批量取消关注" />
+            </LinearLayout>
 
         </com.google.android.material.appbar.AppBarLayout>
 

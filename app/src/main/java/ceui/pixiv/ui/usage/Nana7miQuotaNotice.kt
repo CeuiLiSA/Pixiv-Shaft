@@ -7,7 +7,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
-import ceui.pixiv.shaftapi.Nana7miResult
+import ceui.pixiv.nana7mi.session.RateLimitInfo
 import com.google.android.material.snackbar.Snackbar
 import ceui.pixiv.ui.navigation.TemplateRoute
 
@@ -19,7 +19,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  *
  * 几条刻意的规矩：
  *
- *  - **只报配额，不报限流**（[Nana7miResult.RateLimited.isQuota]）。每分钟限流器最多等 60 秒，
+ *  - **只报配额，不报限流**（`uid_5h` / `uid_weekly`）。每分钟限流器最多等 60 秒，
  *    等一下就好，为它弹提示纯属打扰。
  *  - **同一只桶只报一次**。桶的身份是 `scope + resetsAt`；不去重的话，用户每翻一页、每换一个
  *    关键词都会再弹一次 —— 线上真有设备九分钟里撞了 23 次。
@@ -41,26 +41,25 @@ object Nana7miQuotaNotice {
     private val _pending = MutableLiveData<Notice?>()
     val pending: LiveData<Notice?> = _pending
 
+    private val bucketLock = Any()
     private var announcedBucket: String? = null
 
-    /** 借号被配额拒了。可以从任意线程调用（仓库在 IO 线程上）。 */
-    fun report(result: Nana7miResult.RateLimited) {
-        if (!result.isQuota) return
-        val scope = result.scope ?: return
-        val bucket = "$scope:${result.resetsAt ?: 0L}"
-        if (bucket == announcedBucket) return
+    private val QUOTA_SCOPES = setOf("uid_5h", "uid_weekly")
+
+    /** 借号被配额拒了（来自 `pixiv-premium-session` 会话引擎观察者）。可以从任意线程调用。 */
+    fun report(info: RateLimitInfo) {
+        if (!info.matchesScope(QUOTA_SCOPES)) return
+        val scope = info.scope ?: return
+        val bucket = "$scope:${info.resetsAtMs ?: 0L}"
 
         // resetsAt 是服务端时刻，必须减服务端的 serverTime，不能减本机时钟；两者都缺时退回
         // Retry-After 的秒数。
-        val resetInMs = when {
-            result.resetsAt != null && result.serverTime != null ->
-                result.resetsAt - result.serverTime
-            result.retryAfterSeconds != null -> result.retryAfterSeconds * 1000L
-            else -> return
-        }
-        if (resetInMs <= 0L) return
+        val resetInMs = info.remainingResetMs() ?: return
 
-        announcedBucket = bucket
+        synchronized(bucketLock) {
+            if (bucket == announcedBucket) return
+            announcedBucket = bucket
+        }
         _pending.postValue(Notice(scope, resetInMs))
     }
 

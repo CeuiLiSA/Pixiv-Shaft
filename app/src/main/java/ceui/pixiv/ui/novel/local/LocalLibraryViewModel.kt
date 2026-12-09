@@ -1,27 +1,34 @@
 package ceui.pixiv.ui.novel.local
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.text.Collator
 import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 本地小说书库的浏览状态。按项目约定，SAF 目录枚举是异步数据，必须由 VM 承载
  * （Fragment 不当数据持有方）——顺带让钻入层级在配置变更（旋转）后存活，且所有
  * ContentResolver 访问用 application context，不在 IO 线程碰 Fragment context。
  */
-class LocalLibraryViewModel : ViewModel() {
+@HiltViewModel
+class LocalLibraryViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+) : ViewModel() {
 
     data class Crumb(val docId: String, val name: String)
     data class Entry(val docId: String, val name: String, val isDir: Boolean, val size: Long)
@@ -33,15 +40,15 @@ class LocalLibraryViewModel : ViewModel() {
         data class Browsing(val crumbs: List<Crumb>, val entries: List<Entry>) : UiState()
     }
 
-    private val _state = MutableLiveData<UiState>()
-    val state: LiveData<UiState> = _state
+    private val _state = MutableStateFlow<UiState?>(null)
+    val state: StateFlow<UiState?> = _state.asStateFlow()
 
     private var treeUri: Uri? = null
     private val crumbs = ArrayList<Crumb>()
     private var loadJob: Job? = null
     private var loadGen = 0
 
-    private fun ctx() = Shaft.getContext()
+    private fun ctx(): Context = appContext
 
     /** Fragment onViewCreated 调用。已有 treeUri（配置变更后 VM 存活）则保留现状不重载。 */
     fun startIfNeeded() {

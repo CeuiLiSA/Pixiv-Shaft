@@ -14,6 +14,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 
+internal enum class PlazaScope(val key: String) {
+    ALL("all"),
+    FOLLOWING("following"),
+    MINE("mine"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String?): PlazaScope = entries.firstOrNull { it.key == raw } ?: ALL
+    }
+}
+
 /** Tokyo Bearer API. Revisions survive a stopped screen and force fresh signed image URLs. */
 internal object PlazaRepository {
     private val mutationMutex = Mutex()
@@ -67,8 +78,11 @@ internal object PlazaRepository {
     }
 
     /** Reuse the shared Room first-page snapshots, pinned to the request's account. */
-    fun firstPageCache(mine: Boolean, viewerUid: Long) = feedFirstPageCache(
-        slot = (if (mine) "plaza-mine" else "plaza-all") + ":${safetyEpoch(viewerUid)}",
+    fun firstPageCache(mine: Boolean, viewerUid: Long) =
+        scopedFirstPageCache(if (mine) PlazaScope.MINE else PlazaScope.ALL, viewerUid)
+
+    fun scopedFirstPageCache(scope: PlazaScope, viewerUid: Long) = feedFirstPageCache(
+        slot = "plaza-${scope.key}:${safetyEpoch(viewerUid)}",
         type = PlazaPage::class.java,
         accountId = { viewerUid },
     )
@@ -137,6 +151,14 @@ internal object PlazaRepository {
         ObjectPool.update(
             PlazaPostCacheEntry(id, viewerUid, null, System.currentTimeMillis(), revision.value),
             isFullVersion = true,
+        )
+    }
+
+    fun currentActorMeta(): PlazaActorMeta {
+        val user = SessionManager.loggedInUser
+        return PlazaActorMeta(
+            displayName = user?.name?.takeIf { it.isNotBlank() },
+            avatarUrl = user?.profile_image_urls?.medium?.takeIf { it.isNotBlank() },
         )
     }
 

@@ -13,6 +13,7 @@ import ceui.pixiv.actionqueue.ActionQueue
 import ceui.pixiv.actionqueue.ActionRequest
 import ceui.pixiv.actionqueue.PendingAction
 import ceui.pixiv.actionqueue.QueuePolicy
+import ceui.pixiv.actionqueue.QueueState
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.analytics.AnalyticsClassifiers
 import ceui.pixiv.db.mirror.MirrorContentType
@@ -30,6 +31,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -55,13 +59,49 @@ import ceui.pixiv.db.mirror.BookmarkMirrorService
  * 期间点的收藏要在它们后面等上好几分钟才真正发出去。
  */
 @Singleton
-class PixivActionQueue @Inject constructor(
-    @ApplicationContext app: Context,
+class PixivActionQueue private constructor(
+    app: Context,
     private val profileManager: ProfileManager,
     private val eventReporter: EventReporter,
     private val bookmarkMirror: BookmarkMirrorService,
     private val analytics: Analytics,
+    private val referralActivityReporter: ReferralActivityReporter?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit,
 ) {
+
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        profileManager: ProfileManager,
+        eventReporter: EventReporter,
+        bookmarkMirror: BookmarkMirrorService,
+        analytics: Analytics,
+        referralActivityReporter: ReferralActivityReporter,
+    ) : this(
+        app = app,
+        profileManager = profileManager,
+        eventReporter = eventReporter,
+        bookmarkMirror = bookmarkMirror,
+        analytics = analytics,
+        referralActivityReporter = referralActivityReporter,
+        internalMarker = Unit,
+    )
+
+    internal constructor(
+        app: Context,
+        profileManager: ProfileManager,
+        eventReporter: EventReporter,
+        bookmarkMirror: BookmarkMirrorService,
+        analytics: Analytics,
+    ) : this(
+        app = app,
+        profileManager = profileManager,
+        eventReporter = eventReporter,
+        bookmarkMirror = bookmarkMirror,
+        analytics = analytics,
+        referralActivityReporter = null,
+        internalMarker = Unit,
+    )
 
     private val app: Context = app.applicationContext
 
@@ -91,6 +131,11 @@ class PixivActionQueue @Inject constructor(
 
     /** 「补齐收藏快照」（#1275）：又一条独立队列，业务状态较多，单独成类，同样在 [start] 里启动。 */
     val snapshotBackfill = SnapshotBackfill(this.app)
+
+    private val _queueState = MutableStateFlow<QueueState>(QueueState.Idle)
+
+    /** 主写操作队列（收藏 / 关注）的实时运行态，供本地库清理横幅展示剩余数与限流冷却态。 */
+    val queueState: StateFlow<QueueState> = _queueState.asStateFlow()
 
     /** 幂等。由 [ceui.lisa.activities.Shaft] 调，必须排在 SessionManager.initialize 之后（gate 要读登录态）。 */
     fun start() {
@@ -128,6 +173,7 @@ class PixivActionQueue @Inject constructor(
         )
         queue = instance
         observeFailures(instance)
+        feedbackScope.launch { instance.state.collect { _queueState.value = it } }
         instance.start()
 
         val downloads = ActionQueue.withRoomStore(
@@ -163,9 +209,14 @@ class PixivActionQueue @Inject constructor(
      * 向上取整且至少 1，免得批量确认框上写着「约 0 分钟」。冷却和重试不算在内 ——
      * 这是下界，撞了限流只会更久。
      */
-    internal fun estimatedMinutes(count: Int): Int {
-        val totalMs = count.toLong() * MIN_GAP_MS
+    internal fun estimatedMinutes(count: Int, gapMs: Long = MIN_GAP_MS): Int {
+        val totalMs = count.toLong() * maxOf(MIN_GAP_MS, gapMs)
         return maxOf(1L, (totalMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt()
+    }
+
+    internal fun estimatedSeconds(count: Int, gapMs: Long = MIN_GAP_MS): Int {
+        val effectiveGapMs = maxOf(MIN_GAP_MS, gapMs)
+        return maxOf(1L, (count.coerceAtLeast(1).toLong() * effectiveGapMs + 999L) / 1_000L).toInt()
     }
 
     internal fun enqueue(request: ActionRequest) {
@@ -313,13 +364,13 @@ class PixivActionQueue @Inject constructor(
         when (action.type) {
             PixivActionTypes.ILLUST_BOOKMARK -> {
                 val payload = action.parsePayload<BookmarkPayload>() ?: return unparsable(action)
-                if (payload.bookmark) action.owner.toLongOrNull()?.let(ReferralActivityReporter::onBookmark)
+                if (payload.bookmark) action.owner.toLongOrNull()?.let { referralActivityReporter?.onBookmark(it) }
                 // meta 兜底链:Illust 池 → API。
                 // 队列化之前(4.8.3)点击路径自带 API 兜底;收编进队列后只读 Illust 池,
                 // 池里没有的收藏事件全部无 meta 上报,操作记录页整页读不出条目(#1010),
                 // 且 manga 因取不到 type 全被误报成 illust。
                 val illust = ObjectPool.get<Illust>(payload.id).value
-                val fetched = if (illust == null) {
+                val fetched = if (illust == null && !payload.skipMetaFetch) {
                     withContext(Dispatchers.IO) {
                         runCatching { Client.appApi.getIllust(payload.id).illust }.getOrNull()
                     }
@@ -375,12 +426,14 @@ class PixivActionQueue @Inject constructor(
 
             PixivActionTypes.NOVEL_BOOKMARK -> {
                 val payload = action.parsePayload<BookmarkPayload>() ?: return unparsable(action)
-                if (payload.bookmark) action.owner.toLongOrNull()?.let(ReferralActivityReporter::onBookmark)
+                if (payload.bookmark) action.owner.toLongOrNull()?.let { referralActivityReporter?.onBookmark(it) }
                 // 统一 Novel 池命中优先，进程重启后的补发再走 API 兜底。
                 val novel = ObjectPool.get<Novel>(payload.id).value
-                    ?: withContext(Dispatchers.IO) {
-                        runCatching { Client.appApi.getNovel(payload.id).novel }.getOrNull()
-                    }
+                    ?: if (!payload.skipMetaFetch) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { Client.appApi.getNovel(payload.id).novel }.getOrNull()
+                        }
+                    } else null
                 analytics.bookmarkConfirmed(
                     Analytics.ContentType.NOVEL,
                     add = payload.bookmark,
@@ -412,7 +465,16 @@ class PixivActionQueue @Inject constructor(
                 // reportFollowUser 自己做 ObjectPool 命中→getUserProfile 兜底的解析，
                 // 调用方不用先把 User 取到手 —— 省掉了 UActivity 里那次「等 profile 回来
                 // 才敢关注」的等待，那期间页面被销毁的话意图就丢了。
-                eventReporter.reportFollowUser(payload.userId, payload.follow)
+                if (payload.skipMetaFetch) {
+                    eventReporter.report(
+                        if (payload.follow) EventReporter.Type.FOLLOW else EventReporter.Type.UNFOLLOW,
+                        EventReporter.Target.USER,
+                        payload.userId,
+                        ObjectPool.get<User>(payload.userId).value,
+                    )
+                } else {
+                    eventReporter.reportFollowUser(payload.userId, payload.follow)
+                }
                 analytics.followConfirmed(
                     payload.follow,
                     payload.restrict,

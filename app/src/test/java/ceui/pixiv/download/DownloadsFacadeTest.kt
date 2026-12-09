@@ -14,6 +14,7 @@ import ceui.pixiv.download.model.RelativePath
 import ceui.pixiv.download.sanitize.FsSanitizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -172,6 +173,21 @@ class DownloadsFacadeTest {
             error("resolvePath must not resolve a backend")
         }
         assertEquals(listOf("d", "a 1.png"), facade.resolvePath(item).segments)
+    }
+
+    @Test fun `unrecorded pages are only looked up when the path distinguishes work and page`() {
+        val multiPage = item.copy(meta = meta.copy(id = 123L, page = 0, totalPages = 2))
+        for (template in listOf("{title}_{page}.{ext}", "{id}.{ext}", "{id}{page}.{ext}", "{title}_{id}_{page}.{ext}")) {
+            val candidate = if (template.startsWith("{title}_{id}")) {
+                multiPage.copy(meta = multiPage.meta.copy(title = "x".repeat(260)))
+            } else {
+                multiPage
+            }
+            val facade = Downloads(configWith(template)) {
+                error("Ambiguous path must not reach the storage backend: $template")
+            }
+            assertNull(facade.findUnrecordedIllustPage(candidate))
+        }
     }
 
     @Test fun `skip decision in plan goes through skipIfExists so SAF can probe cheaply`() {

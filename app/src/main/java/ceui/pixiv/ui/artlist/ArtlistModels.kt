@@ -24,6 +24,9 @@ import java.util.UUID
 
 internal data class ArtlistCardItem(val list: Artlist) : FeedItem { override val feedKey: Any = list.id }
 internal data class ArtlistHeaderItem(val list: Artlist) : FeedItem { override val feedKey: Any = "artlist_header" }
+internal data class ArtlistRelatedItem(val listId: Long, val lists: List<Artlist>) : FeedItem {
+    override val feedKey: Any = "artlist_related"
+}
 internal data class ArtlistNotice(val message: String? = null, val finish: Boolean = false)
 internal data class ArtlistBatchProgress(val completed: Int, val total: Int, val name: String, val error: String? = null)
 
@@ -138,8 +141,22 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
             val filtered = withContext(Dispatchers.Default) { raw.withFilteredCover() }
             listOf(ArtlistHeaderItem(filtered))
         }.orEmpty()
+        val related = if (page.nextUrl == null) {
+            try {
+                ArtlistRepository.related(uid, listId, limit = 6).items.map {
+                    withContext(Dispatchers.Default) { it.withFilteredCover() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        val footer = if (related.isNotEmpty()) listOf(ArtlistRelatedItem(listId, related)) else emptyList()
         ArtlistRepository.checkAccount(uid)
-        FeedPage(header + items, page.nextUrl)
+        FeedPage(header + items + footer, page.nextUrl)
     }
 
     fun mutate(finish: Boolean = false, block: suspend (Long) -> String?) {

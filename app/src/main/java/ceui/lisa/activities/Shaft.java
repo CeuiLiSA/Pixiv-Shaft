@@ -13,7 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 
-import com.blankj.utilcode.util.BarUtils;
+import ceui.pixiv.utils.SystemBars;
 import com.google.firebase.analytics.FirebaseAnalytics;
 import com.google.gson.Gson;
 import com.hjq.toast.Toaster;
@@ -30,8 +30,8 @@ import ceui.lisa.helper.ShortcutHelper;
 import ceui.lisa.helper.ThemeHelper;
 import ceui.lisa.notification.NetWorkStateReceiver;
 import ceui.lisa.utils.Local;
+import ceui.lisa.utils.SafeToastStrategy;
 import ceui.lisa.utils.Settings;
-import ceui.lisa.viewmodel.AppLevelState;
 import ceui.pixiv.services.ServicesProvider;
 import ceui.pixiv.db.EntityWrapper;
 import ceui.pixiv.debug.TimberFileLog;
@@ -83,7 +83,6 @@ public class Shaft extends Application implements ServicesProvider {
     private static MMKV mmkv;
     // 进程级服务由 Hilt 以 @Singleton 构造，在 super.onCreate() 那一刻注入（Hilt 不能注入 private 字段）。
     // 构造契约见 ServicesProvider：廉价、不做 IO、不依赖本类 onCreate 里后续才就绪的状态。
-    @Inject AppLevelState appLevelState;
     @Inject ceui.pixiv.ui.translate.MangaTranslateModels mangaTranslateModels;
     @Inject ceui.pixiv.ui.translate.MangaBatchTranslateCenter mangaBatchTranslateCenter;
     @Inject ceui.pixiv.ui.fanbox.FanboxWebBridge fanboxWebBridge;
@@ -92,14 +91,16 @@ public class Shaft extends Application implements ServicesProvider {
     // 退到后台时释放不可见页面上的位图（Play Vitals 缓存态位图内存），见类注释。
     private final ceui.pixiv.cache.BackgroundBitmapReleaser bitmapReleaser =
             new ceui.pixiv.cache.BackgroundBitmapReleaser();
-    private final ceui.pixiv.communication.CommunicationScope communicationScope =
-            new ceui.pixiv.communication.CommunicationScope();
-    // 必须排在 communicationScope 之后：字段按声明顺序初始化。
-    private final ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic =
-            ceui.pixiv.ui.bulk.UgoiraVariantChangesKt.ugoiraVariantChangeTopic(communicationScope);
+    // 进程级通信容器与动图变体 topic 均由 Hilt 以 @Singleton 构造并注入本类。
+    @Inject ceui.pixiv.communication.CommunicationScope communicationScope;
+    @Inject ceui.pixiv.communication.EventTopic<ceui.pixiv.ui.bulk.UgoiraVariantChanged> ugoiraVariantChangeTopic;
+    @Inject ceui.pixiv.events.AppEventBus appEventBus;
     @Inject ceui.pixiv.db.discovery.ProfileManager profileManager;
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
     @Inject ceui.pixiv.actions.AccountOnlineReportOutbox accountOnlineReportOutbox;
+    @Inject dagger.Lazy<ceui.pixiv.ui.history.HistorySync> historySync;
+    @Inject ceui.pixiv.db.BrowseHistoryImport browseHistoryImport;
+    @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
     @Inject ceui.pixiv.events.EventReporter eventReporter;
@@ -109,12 +110,20 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.ui.novel.reader.settings.ReaderFontRepository readerFontRepository;
     @Inject ceui.lisa.update.ApkDownloadManager apkDownloadManager;
     @Inject ceui.pixiv.analytics.Analytics analytics;
+    @Inject ceui.lisa.http.CfPreferredEdgeController cfPreferredEdgeController;
+    @Inject ceui.pixiv.db.DbStallRecordStore dbStallRecordStore;
+    @Inject ceui.pixiv.db.DbStallBanner dbStallBanner;
 
     private EntityWrapper entityWrapper;
 
     @Override
     public ceui.pixiv.communication.CommunicationScope getCommunicationScope() {
         return communicationScope;
+    }
+
+    @Override
+    public @NotNull ceui.pixiv.events.AppEventBus getAppEventBus() {
+        return appEventBus;
     }
 
     @Override
@@ -146,6 +155,8 @@ public class Shaft extends Application implements ServicesProvider {
      */
     @SuppressLint("StaticFieldLeak")
     private Activity currentActivity;
+    /** 存活的 Activity 栈（由 synchronized(aliveActivities) 保护），用于栈顶销毁时回退到次栈顶存活页。 */
+    private final java.util.ArrayList<Activity> aliveActivities = new java.util.ArrayList<>();
 
     /**
      * 全局context
@@ -167,7 +178,21 @@ public class Shaft extends Application implements ServicesProvider {
     public static Activity getCurrentActivity() {
         // sContext 就是本 Application（Application.getApplicationContext() 返回自身），
         // 但签名上是 Context，这里显式判一次类型，别让调用方各自 cast。
-        return sContext instanceof Shaft ? ((Shaft) sContext).currentActivity : null;
+        if (!(sContext instanceof Shaft)) return null;
+        Shaft app = (Shaft) sContext;
+        Activity top = app.currentActivity;
+        if (top != null && !top.isFinishing() && !top.isDestroyed()) {
+            return top;
+        }
+        synchronized (app.aliveActivities) {
+            for (int i = app.aliveActivities.size() - 1; i >= 0; i--) {
+                Activity candidate = app.aliveActivities.get(i);
+                if (!candidate.isFinishing() && !candidate.isDestroyed()) {
+                    return candidate;
+                }
+            }
+        }
+        return top;
     }
 
     /**
@@ -243,13 +268,9 @@ public class Shaft extends Application implements ServicesProvider {
      * 那一步只读类元数据、不碰数据，可以提前到后台跑——建好的适配器会进 Gson 自己的
      * typeTokenCache，主线程的 fromJson 直接命中，省下这 15ms。
      *
-     * <p>注意：这里只能预热适配器，<b>不能</b>顺手解析数据。{@code Settings} 的
-     * {@code <clinit>} 会经 AndroidUtilCode 的 {@code PathUtils.getExternalAppCachePath()}
-     * → {@code Utils.getApp()} → {@code UtilsActivityLifecycleImpl.<clinit>} 走到
-     * {@code new Activity()}，那条链要求调用线程有 Looper——后台线程没有，会把
-     * {@code Settings} 标成 erroneous 并让主线程后续 {@code Utils.init} 抛
-     * {@code NoClassDefFoundError}。{@code getAdapter} 只用反射扫字段、不实例化类，
-     * 所以不会触发 {@code <clinit>}，是安全的。
+     * <p>注意：这里只能预热适配器，<b>不能</b>顺手解析数据。{@code attachBaseContext} 阶段
+     * {@code sContext} 尚未就绪，且后台线程不应触发 {@code Settings} 的 {@code <clinit>}；
+     * {@code getAdapter} 只用反射扫字段、不实例化类，所以不会触发 {@code <clinit>}，是安全的。
      */
     private static void warmSettingsAdapter() {
         final CountDownLatch latch = new CountDownLatch(1);
@@ -475,6 +496,7 @@ public class Shaft extends Application implements ServicesProvider {
 
         initMMKV(this);
         sSettings = Local.getSettings();
+        applyLiquidGlassQuality(sSettings.getLiquidGlassQuality());
 
         if (sSettings.isLogFileEnabled()) {
             TimberFileLog.INSTANCE.maybeStart(this);
@@ -501,6 +523,7 @@ public class Shaft extends Application implements ServicesProvider {
         entityWrapper.initialize();
 
         SessionManager.INSTANCE.initialize();
+        browseHistoryImport.start();
 
         // 批量下载持久化队列（v33）：冷启动恢复 + 单并发消费循环。
         //
@@ -529,10 +552,13 @@ public class Shaft extends Application implements ServicesProvider {
         // 而不是只对之后新下载的生效。同样后台跑、跑完置标志、幂等。
         ceui.lisa.database.DownloadPageBackfill.runIfNeeded(this);
 
+        // v50 cardKey 列的一次性后台分批回填：避免在开库迁移里整表 UPDATE 重写数 GB 数据。
+        ceui.lisa.database.DownloadCardKeyBackfill.runIfNeeded(this);
+
         // 库「死锁 / 长排队」监测：量的是**真实调用**的耗时（见 DbCallTracker / DbTimingHelperFactory），
         // 不是定时探针 —— 没有调用在飞时一条定时器都不挂。单次调用超过 2s 就在当前页面弹一个
         // 不可取消的提示（带「复制日志」），库恢复后自动关闭。
-        ceui.pixiv.db.DbCallTracker.install();
+        ceui.pixiv.db.DbCallTracker.install(dbStallRecordStore, dbStallBanner);
 
         // 服务端基础配置（pixshaft-api /v1/config）：目前只有借号搜索总开关，让它出问题时
         // 能不发版关掉。拉取全在后台，读到的永远是内存里的最后一个已知值。
@@ -566,8 +592,9 @@ public class Shaft extends Application implements ServicesProvider {
         // Toast 必须同步初始化：Common.showToast 遍布全 app，首帧路径上（未登录提示、
         // deep link 解析失败等）就可能弹，晚于它初始化就是一次没人看见的 toast。
         // 自身只有 ~2ms，不值得为它冒这个险。
-        Toaster.init(this);
-        int bottomOffset = BarUtils.getNavBarHeight() + (int) (48 * getResources().getDisplayMetrics().density);
+        // 用 SafeToastStrategy 兜底 Android 11+ 无前台 Activity 时 SystemToast 的 setView 崩溃。
+        Toaster.init(this, new SafeToastStrategy(this));
+        int bottomOffset = SystemBars.navBarHeight() + (int) (48 * getResources().getDisplayMetrics().density);
         Toaster.setGravity(Gravity.BOTTOM, 0, bottomOffset);
 
         // :feeds 列表框架的宿主装配（主题配色 / 空态插画 / 错误文案 / Toast / 网络恢复）。
@@ -590,7 +617,7 @@ public class Shaft extends Application implements ServicesProvider {
 
         // 「翻译整部」悬浮小窗(issue #925):每个 Activity 观察 app 级任务状态,有任务才 inflate。
         // 必须在第一个 Activity 创建前注册,否则首屏收不到。
-        registerActivityLifecycleCallbacks(new ceui.pixiv.ui.translate.MangaBatchFloatInstaller());
+        registerActivityLifecycleCallbacks(new ceui.pixiv.ui.translate.MangaBatchFloatInstaller(mangaBatchTranslateCenter));
 
         // 「预测性返回」开关:关闭时给 manifest 里声明了
         // enableOnBackInvokedCallback 的 Activity 挂常开返回回调,让系统放弃预测动画。
@@ -598,13 +625,17 @@ public class Shaft extends Application implements ServicesProvider {
         // 晚一步优先级就反了,草稿保护/退出确认会被全局回调抢先吃掉。
         registerActivityLifecycleCallbacks(new ceui.lisa.helper.PredictiveBackSuppressor());
 
-        // 要跟踪全部 Activity、并赶在第一次用 Sketch 之前挂上工厂，所以和上面一样放在首个 Activity 之前。
+        // 要跟踪全部 Activity，所以和上面一样放在首个 Activity 之前。
         bitmapReleaser.install(this);
 
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(@NonNull Activity activity, Bundle savedInstanceState) {
                 // 延迟批里 InAppBanners.bootstrap 要拿它补装 banner 宿主，见 runDeferredInit。
+                synchronized (aliveActivities) {
+                    aliveActivities.remove(activity);
+                    aliveActivities.add(activity);
+                }
                 currentActivity = activity;
                 StringBuilder sb = new StringBuilder();
                 sb.append("CREATE ").append(activity.getClass().getSimpleName());
@@ -635,6 +666,10 @@ public class Shaft extends Application implements ServicesProvider {
 
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
+                synchronized (aliveActivities) {
+                    aliveActivities.remove(activity);
+                    aliveActivities.add(activity);
+                }
                 currentActivity = activity;
                 Timber.tag("ActivityTracker").d("RESUME %s", activity.getClass().getSimpleName());
                 ceui.pixiv.ui.novel.reader.export.RecentNovelExportTracker.checkAndShowToast(activity);
@@ -661,8 +696,15 @@ public class Shaft extends Application implements ServicesProvider {
 
             @Override
             public void onActivityDestroyed(@NonNull Activity activity) {
+                Activity fallback;
+                synchronized (aliveActivities) {
+                    aliveActivities.remove(activity);
+                    fallback = aliveActivities.isEmpty()
+                            ? null
+                            : aliveActivities.get(aliveActivities.size() - 1);
+                }
                 if (currentActivity == activity) {
-                    currentActivity = null;
+                    currentActivity = fallback;
                 }
                 Timber.tag("ActivityTracker").d("DESTROY %s", activity.getClass().getSimpleName());
                 // [DEBUG-568] 三种销毁情形的区分（issue #568 的核心证据）：
@@ -770,16 +812,20 @@ public class Shaft extends Application implements ServicesProvider {
         step("PixivActionQueue", pixivActionQueue::start);
 
         // Nana7mi 搜索遥测使用独立的 ActionQueue 数据库和消费循环：同样具备落盘/重试，
-        // 但服务端或遥测自身故障绝不能拖慢收藏、关注等用户业务动作。
-        if (!ceui.lisa.BuildConfig.IS_LITE) {
-            step("Nana7miSearchTelemetry", nana7miSearchTelemetry::start);
-        }
+        // 但服务端或遥测自身故障绝不能拖慢收藏、关注等用户业务动作。Lite 虽隔离借号流程，
+        // 但仍需上报号主自身搜索负载（OwnSearchLoadInterceptor），因此同样需要启动。
+        step("Nana7miSearchTelemetry", nana7miSearchTelemetry::start);
 
         // AccountResponse 上报使用独立的全局 outbox：它不属于当前登录用户，切账号或
-        // 登出后也必须继续补报刚 refresh 出来的新 token。
-        if (!ceui.lisa.BuildConfig.IS_LITE) {
-            step("AccountOnlineReportOutbox", accountOnlineReportOutbox::start);
-        }
+        // 登出后也必须继续补报刚 refresh 出来的新 token。Lite 渠道同样需要上报
+        // /v1/account/online（仅隔离借号流程本身）。
+        step("AccountOnlineReportOutbox", accountOnlineReportOutbox::start);
+
+        step("HistorySync", () -> {
+            if (sSettings.isCloudHistorySync() && sSettings.isCloudHistoryConsentShown()) {
+                historySync.get();
+            }
+        });
 
         // shaft-api-v2 chat WebSocket gateway. App-scoped — 一个 WebSocketManager
         // 全局复用,生命周期与进程一致(匿名协议没有"退登")。必须在
@@ -792,7 +838,14 @@ public class Shaft extends Application implements ServicesProvider {
         // 传 currentActivity：它注册的两个 lifecycle callback 现在才挂上，首个 Activity
         // 的 created/resumed 早过去了，不补这一下首屏整场都没有 banner 宿主。
         step("InAppBanners", () -> {
-            ceui.pixiv.banner.host.InAppBanners.INSTANCE.bootstrap(this, currentActivity);
+            ceui.pixiv.banner.host.InAppBanners.INSTANCE.bootstrap(
+                    this,
+                    currentActivity,
+                    networkStateManager,
+                    chatGateway,
+                    apkDownloadManager,
+                    dbStallBanner
+            );
             // 冷启动时首个 onResume 早于 banner 系统就绪，那条「更新包已下好」的
             // 提示会在 onResume 里被跳过；这里补一次，免得它一直欠到用户下次切页。
             apkDownloadManager.onBannerReady();
@@ -817,6 +870,9 @@ public class Shaft extends Application implements ServicesProvider {
         }
         // 接上 SDK、补发首帧前攒下的事件、同步用户属性。必须在上面的 setAnalyticsCollectionEnabled 之后。
         step("Analytics", analytics::attach);
+
+        // Cloudflare 优选域名冷启动复核（仅 github 渠道；若解析结果不在 CF IPv4 段内则禁用并提示无效）。
+        step("CfPreferredEdge", cfPreferredEdgeController::startColdStartCheck);
 
         // 动态快捷方式：getDynamicShortcuts 是一次 binder IPC，O+ 还要现画一张
         // adaptive icon 位图。只有用户长按启动图标才看得到，没有任何理由抢首帧。
@@ -1054,11 +1110,6 @@ public class Shaft extends Application implements ServicesProvider {
     }
 
     @Override
-    public @NotNull AppLevelState getAppLevelState() {
-        return appLevelState;
-    }
-
-    @Override
     public @NotNull ceui.pixiv.ui.translate.MangaTranslateModels getMangaTranslateModels() {
         return mangaTranslateModels;
     }
@@ -1104,6 +1155,11 @@ public class Shaft extends Application implements ServicesProvider {
     }
 
     @Override
+    public @NotNull ceui.pixiv.nana7mi.host.ShaftNana7miSession getNana7miSession() {
+        return nana7miSession;
+    }
+
+    @Override
     public @NotNull ceui.pixiv.actions.Nana7miSearchTelemetry getNana7miSearchTelemetry() {
         return nana7miSearchTelemetry;
     }
@@ -1141,5 +1197,11 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public @NotNull ceui.pixiv.analytics.Analytics getAnalytics() {
         return analytics;
+    }
+
+    public static void applyLiquidGlassQuality(int qualityOrdinal) {
+        ceui.pixiv.witstudio.widget.WitLiquidGlassQuality.setDefaultQuality(
+                ceui.pixiv.witstudio.widget.WitLiquidGlassQuality.fromOrdinal(qualityOrdinal)
+        );
     }
 }

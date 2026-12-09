@@ -13,9 +13,10 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import ceui.lisa.R
+import ceui.pixiv.witstudio.theme.V3Palette
 
 /**
- * 瀑布流卡片的角标行（站长推荐 score / R-18 / 页数 / W / GIF / AI / NEW）。
+ * 瀑布流卡片的角标行（站长推荐 score / 已关注 / R-18 / 页数 / W / GIF / AI / NEW）。
  *
  * 原本是「横排 LinearLayout + 7 个 TextView」，每张卡都无条件建一遍 —— 而典型作品
  * （单页、非动图、非 R-18、非 AI、非相关、非推荐列表）一个角标都不显示。
@@ -26,11 +27,12 @@ import ceui.lisa.R
  * 构造只剩 1 个 View，显示内容由 [setBadges] 一次性给，绘制是纯 Canvas。
  *
  * 视觉逐项照抄原布局：
- * - 标签胶囊 = `tag_stroke`（#40000000、2dp 圆角）+ 白字 11sp Montserrat ExtraBold
+ * - 默认标签胶囊 = `tag_stroke`（#40000000、2dp 圆角）+ 白字 11sp Montserrat ExtraBold
  *   （`@style/textBlack`）+ 左右 4dp / 上下 2dp 内边距 + 相互 6dp 间距；
  * - 站长推荐 pill = `bg_trending_score_pill`（315 度线性渐变 #CC000000 -> 透明、4dp 圆角）
  *   + `trending_score_amber` 字 + 左 6dp / 右 8dp / 上下 2dp 内边距；
- * - 行内边距 6dp。
+ * - 强调标签（已关注）= `V3Palette.primary` 实底 + `V3Palette.onPrimary` 高对比度字 + 4dp 圆角；
+ * - 行内边距 6dp；宽度受限时自动折行（窄列 3/4 列卡片不裁切角标）。
  */
 class IllustBadgeRowView @JvmOverloads constructor(
     context: Context,
@@ -38,8 +40,12 @@ class IllustBadgeRowView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
-    /** 一个角标。[amber] = 站长推荐那支（另一套底色 / 字色 / 内边距）。 */
-    data class Badge(val text: String, val amber: Boolean = false)
+    /** 一个角标。[amber] = 站长推荐那支；[accent] = 主题实色醒目标识（如「已关注」）。 */
+    data class Badge(
+        val text: String,
+        val amber: Boolean = false,
+        val accent: Boolean = false,
+    )
 
     private val density = resources.displayMetrics.density
     // 11sp -> px。别用 DisplayMetrics.scaledDensity（API 34 起 deprecated）。
@@ -51,17 +57,29 @@ class IllustBadgeRowView @JvmOverloads constructor(
 
     private val rowPadding = 6f * density
     private val gap = 6f * density
+    private val lineGap = 4f * density
     private val tagPadH = 4f * density
     private val tagPadV = 2f * density
     private val tagRadius = 2f * density
+    private val accentPadH = 6f * density
+    private val accentRadius = 4f * density
     private val pillPadStart = 6f * density
     private val pillPadEnd = 8f * density
+
+    private val palette = V3Palette.from(context)
 
     private val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40000000 }
     private val tagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         textSize = textSizePx
     }
+    private val accentBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.primary }
+    private val accentText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.onPrimary
+        textSize = textSizePx
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
     /**
      * 站长推荐 pill 的背景：直接用原 drawable，而不是手搓渐变 —— 渐变方向（angle=315）在
      * Canvas 里要自己推坐标，容易和原效果镜像，用真 drawable 就逐像素一致、也不用猜。
@@ -82,11 +100,13 @@ class IllustBadgeRowView @JvmOverloads constructor(
         setShadowLayer(2f, 0f, 1f, 0xFF000000.toInt())
     }
 
-    /** 两种字体各自的字形上下界：在 [init] 里按各自 typeface 量一次，绘制时用来算 baseline。 */
+    /** 字体各自的字形上下界：在 [init] 里按各自 typeface 量一次，绘制时用来算 baseline。 */
     private val tagAscent: Float
     private val tagDescent: Float
     private val pillAscent: Float
     private val pillDescent: Float
+    private val accentAscent: Float
+    private val accentDescent: Float
 
     private val rect = RectF()
     private var badges: List<Badge> = emptyList()
@@ -106,11 +126,13 @@ class IllustBadgeRowView @JvmOverloads constructor(
         tagDescent = tagText.fontMetrics.descent
         pillAscent = pillText.fontMetrics.ascent
         pillDescent = pillText.fontMetrics.descent
+        accentAscent = accentText.fontMetrics.ascent
+        accentDescent = accentText.fontMetrics.descent
         badgeHeight = 2f * tagPadV + (tagDescent - tagAscent)
     }
 
     /**
-     * 设置要显示的角标，顺序即绘制顺序（从左到右）。空列表 = 画不出任何东西
+     * 设置要显示的角标，顺序即绘制顺序（从左到右，超宽折行）。空列表 = 画不出任何东西
      * （尺寸 0，且 [onDraw] 直接返回）；**不动 visibility** —— 屏蔽态那把整行藏掉是
      * `applyIllustSpoilerMask` 的职责，这里插手会打架。
      */
@@ -118,8 +140,12 @@ class IllustBadgeRowView @JvmOverloads constructor(
         badges = list
         widths.clear()
         for (b in list) {
-            val paint = if (b.amber) pillText else tagText
-            val padH = if (b.amber) pillPadStart + pillPadEnd else 2f * tagPadH
+            val paint = paintFor(b)
+            val padH = when {
+                b.amber -> pillPadStart + pillPadEnd
+                b.accent -> 2f * accentPadH
+                else -> 2f * tagPadH
+            }
             widths.add(padH + paint.measureText(b.text))
         }
         // 原本 7 个 TextView 的字 TalkBack 能读到（聚合进可点的卡片），自绘后要自己交代
@@ -128,13 +154,43 @@ class IllustBadgeRowView @JvmOverloads constructor(
         invalidate()
     }
 
+    private fun paintFor(badge: Badge): Paint = when {
+        badge.amber -> pillText
+        badge.accent -> accentText
+        else -> tagText
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val contentW = if (badges.isEmpty()) {
-            0f
-        } else {
-            2f * rowPadding + widths.sum() + gap * (badges.size - 1)
+        if (badges.isEmpty()) {
+            setMeasuredDimension(
+                resolveSize(0, widthMeasureSpec),
+                resolveSize(0, heightMeasureSpec),
+            )
+            return
         }
-        val contentH = if (badges.isEmpty()) 0f else 2f * rowPadding + badgeHeight
+        val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+        val maxAvailWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+            Float.POSITIVE_INFINITY
+        } else {
+            (MeasureSpec.getSize(widthMeasureSpec) - 2f * rowPadding).coerceAtLeast(0f)
+        }
+        var lineWidth = 0f
+        var maxLineWidth = 0f
+        var lines = 1
+        for (i in widths.indices) {
+            val w = widths[i]
+            val candidate = if (lineWidth == 0f) w else lineWidth + gap + w
+            if (lineWidth > 0f && candidate > maxAvailWidth) {
+                if (lineWidth > maxLineWidth) maxLineWidth = lineWidth
+                lines++
+                lineWidth = w
+            } else {
+                lineWidth = candidate
+            }
+        }
+        if (lineWidth > maxLineWidth) maxLineWidth = lineWidth
+        val contentW = 2f * rowPadding + maxLineWidth
+        val contentH = 2f * rowPadding + lines * badgeHeight + (lines - 1) * lineGap
         setMeasuredDimension(
             resolveSize(contentW.toInt(), widthMeasureSpec),
             resolveSize(contentH.toInt(), heightMeasureSpec),
@@ -144,29 +200,48 @@ class IllustBadgeRowView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (badges.isEmpty()) return
-        val top = rowPadding
+        val maxRight = (width - rowPadding).coerceAtLeast(rowPadding)
+        var top = rowPadding
         var x = rowPadding
         for ((i, badge) in badges.withIndex()) {
             val w = widths[i]
+            if (x > rowPadding && x + w > maxRight) {
+                x = rowPadding
+                top += badgeHeight + lineGap
+            }
             rect.set(x, top, x + w, top + badgeHeight)
             val padStart: Float
             val paint: Paint
-            if (badge.amber) {
-                val bg = pillBackground ?: ContextCompat
-                    .getDrawable(context, R.drawable.bg_trending_score_pill)
-                    ?.also { pillBackground = it }
-                    ?: ColorDrawable(0xCC000000.toInt()).also { pillBackground = it }
-                bg.setBounds(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
-                bg.draw(canvas)
-                padStart = pillPadStart
-                paint = pillText
-            } else {
-                canvas.drawRoundRect(rect, tagRadius, tagRadius, tagBg)
-                padStart = tagPadH
-                paint = tagText
+            val ascent: Float
+            val descent: Float
+            when {
+                badge.amber -> {
+                    val bg = pillBackground ?: ContextCompat
+                        .getDrawable(context, R.drawable.bg_trending_score_pill)
+                        ?.also { pillBackground = it }
+                        ?: ColorDrawable(0xCC000000.toInt()).also { pillBackground = it }
+                    bg.setBounds(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
+                    bg.draw(canvas)
+                    padStart = pillPadStart
+                    paint = pillText
+                    ascent = pillAscent
+                    descent = pillDescent
+                }
+                badge.accent -> {
+                    canvas.drawRoundRect(rect, accentRadius, accentRadius, accentBg)
+                    padStart = accentPadH
+                    paint = accentText
+                    ascent = accentAscent
+                    descent = accentDescent
+                }
+                else -> {
+                    canvas.drawRoundRect(rect, tagRadius, tagRadius, tagBg)
+                    padStart = tagPadH
+                    paint = tagText
+                    ascent = tagAscent
+                    descent = tagDescent
+                }
             }
-            val ascent = if (badge.amber) pillAscent else tagAscent
-            val descent = if (badge.amber) pillDescent else tagDescent
             // 与原 TextView（includeFontPadding=false）一致的垂直居中：按字形高居中再回推 baseline。
             val baseline = rect.top + (badgeHeight - (descent - ascent)) / 2f - ascent
             canvas.drawText(badge.text, x + padStart, baseline, paint)

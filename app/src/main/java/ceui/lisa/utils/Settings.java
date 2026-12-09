@@ -4,12 +4,16 @@ import android.text.TextUtils;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.blankj.utilcode.util.PathUtils;
+import ceui.pixiv.utils.AppPaths;
 import com.google.gson.annotations.SerializedName;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+
+import ceui.lisa.http.DohEndpointItem;
 
 import ceui.lisa.helper.NavigationLocationHelper;
 import ceui.lisa.helper.ThemeHelper;
@@ -24,26 +28,26 @@ import ceui.pixiv.snapshot.AutoSnapshotQuota;
 public class Settings {
 
     //只包含1P图片的下载路径
-    public static final String FILE_PATH_SINGLE = PathUtils.getExternalPicturesPath() + "/ShaftImages";
-    public static final String FILE_PATH_NOVEL = PathUtils.getExternalDownloadsPath() + "/ShaftNovels";
-    public static final String FILE_PATH_SINGLE_R18 = PathUtils.getExternalPicturesPath() + "/ShaftImages-R18";
+    public static final String FILE_PATH_SINGLE = AppPaths.externalPicturesPath() + "/ShaftImages";
+    public static final String FILE_PATH_NOVEL = AppPaths.externalDownloadsPath() + "/ShaftNovels";
+    public static final String FILE_PATH_SINGLE_R18 = AppPaths.externalPicturesPath() + "/ShaftImages-R18";
 
     //下载的GIF 压缩包存放在这里
-    public static final String FILE_GIF_PATH = PathUtils.getExternalDownloadsPath();
+    public static final String FILE_GIF_PATH = AppPaths.externalDownloadsPath();
 
     //log日志，
-    public static final String FILE_LOG_PATH = PathUtils.getExternalDownloadsPath() + "/ShaftFiles";
+    public static final String FILE_LOG_PATH = AppPaths.externalDownloadsPath() + "/ShaftFiles";
 
     //下载的GIF 压缩包解压之后的结果存放在这里
-    public static final String FILE_GIF_CHILD_PATH = PathUtils.getExternalAppCachePath();
+    public static final String FILE_GIF_CHILD_PATH = AppPaths.externalAppCachePath();
 
     //已制作好的GIF存放在这里
-    public static final String FILE_GIF_RESULT_PATH = PathUtils.getExternalPicturesPath() + "/ShaftGIFs";
+    public static final String FILE_GIF_RESULT_PATH = AppPaths.externalPicturesPath() + "/ShaftGIFs";
 
     //WEB下载
-    public static final String WEB_DOWNLOAD_PATH = PathUtils.getExternalPicturesPath() + "/ShaftWeb";
+    public static final String WEB_DOWNLOAD_PATH = AppPaths.externalPicturesPath() + "/ShaftWeb";
 
-    public static final String FILE_PATH_BACKUP = PathUtils.getExternalDownloadsPath() + "/ShaftBackups";
+    public static final String FILE_PATH_BACKUP = AppPaths.externalDownloadsPath() + "/ShaftBackups";
 
     private int themeIndex;
 
@@ -53,6 +57,21 @@ public class Settings {
 
     /** 插画列表布局，取值见 {@link ceui.pixiv.ui.common.IllustListLayout}（序号，0 = 瀑布流）。 */
     private int illustListLayout = 0;
+
+    public static final int LIQUID_GLASS_QUALITY_NONE = 0;
+    public static final int LIQUID_GLASS_QUALITY_STANDARD = 1;
+    public static final int LIQUID_GLASS_QUALITY_ULTRA = 2;
+
+    /** 液态玻璃效果等级：0 = 无（默认），1 = 标准，2 = 极致。 */
+    private int liquidGlassQuality = LIQUID_GLASS_QUALITY_NONE;
+
+    public int getLiquidGlassQuality() {
+        return liquidGlassQuality;
+    }
+
+    public void setLiquidGlassQuality(int liquidGlassQuality) {
+        this.liquidGlassQuality = liquidGlassQuality;
+    }
 
     /** 各 uid 在本设备最近一次已应用的 moonAPI 版本号。key 是 uid.toString()。 */
     private Map<String, Integer> moonAppliedVersions = new HashMap<>();
@@ -178,6 +197,9 @@ public class Settings {
     //自带的关闭动画。默认 true（= 维持现状）。
     private boolean drawerPredictiveBackEnabled = true;
 
+    //负一屏式打开侧边栏开关。开启后在首页最左侧边界继续向右滑动可拉出抽屉。默认关闭。
+    private boolean drawerNegativeScreenEnabled = false;
+
     //[实验] 尝试抑制「进入任意页后返回」时的闪烁,默认关。
     //打开后 PredictiveBackSuppressor 会把所有 Activity 纳入,侧边栏行点击后紧接着创建的
     //那个 Activity 整条生命周期保持回调 enabled,系统便不播预测动画(闪烁随动画出现)。
@@ -216,6 +238,8 @@ public class Settings {
     //入口在设置页「过滤已收藏」弹窗；开关变化时由 RecmdIllustFeedFragment 就地上下屏，不重新拉数据。
     private boolean filterRecmdBookmarked = false;
 
+    private boolean filterUserWorksBookmarked = false;
+
     //屏蔽，不显示AI创作的作品，默认不屏蔽
     private boolean deleteAIIllust = false;
 
@@ -252,6 +276,9 @@ public class Settings {
     //默认 true，与历史行为保持一致（升级用户不会被静默关闭 DoH）
     private boolean useSecureDns = true;
 
+    //安全 DNS（DoH）自定义/排序列表；null 表示沿用默认内置列表
+    private List<DohEndpointItem> dohEndpoints = null;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -271,6 +298,9 @@ public class Settings {
     //只影响「从 GitHub 拉取」的那几条链路（检查更新 / 下载 APK / AI 模型 / 表情包资源），
     //Pixiv、主 API（pixshaft.com）、图片反代一概不经过它，所以可以随时改、不用重启。
     private String githubProxy = "";
+
+    // Cloudflare 优选域名 / IP（仅 github 渠道可见）：空 = 自动。
+    private String cfPreferredEdge = "";
 
     //缩略图图片显示大图
     private boolean showLargeThumbnailImage = false;
@@ -300,6 +330,9 @@ public class Settings {
     //插画/漫画瀑布流卡片上是否显示收藏按钮，默认显示
     private boolean showIllustCardBookmarkButton = true;
 
+    //作品列表（插画/漫画/小说）是否为已关注画师的作品显示醒目标识（#1417），默认关闭
+    private boolean showFollowedAuthorBadge = false;
+
     //小说卡片是否显示标签
     private boolean showNovelCardTags = true;
 
@@ -322,12 +355,10 @@ public class Settings {
 
     private boolean saveViewHistory = true;
 
-    // 浏览记录云同步(pixshaft-api)。默认开启,但首次会弹一次同意框让用户选择是否关闭。
+    // 本机的云同步选择，使用云端前仍须验证账号归属。
     private boolean cloudHistorySync = true;
-    // 同意框是否已经弹过(每台设备一次)。
     private boolean cloudHistoryConsentShown = false;
-    // 存量本地历史回填(#989)的完成标记,每设备一次:0 = 未回填,非 0 = 已回填(值为当时的
-    // 登录 uid,仅作记录)。关云同步或导入历史备份时清零重跑。见 HistoryBackfill 类注释。
+    // 兼容旧版本备份格式。
     private long cloudHistoryBackfillDoneUid = 0L;
 
     private boolean r18DivideSave = false;
@@ -395,6 +426,9 @@ public class Settings {
 
     private String rootPathUri = "";
 
+    /** 「导出为 PDF」的默认保存目录（SAF tree URI）；空表示每次导出都让用户选。 */
+    private String pdfExportUri = "";
+
     private int downloadWay = 0; //0传统模式，保存到Pictures目录下。    1 SAF模式保存到自选目录下
 
     private boolean filterComment = false; // 过滤垃圾评论，默认不开启
@@ -415,6 +449,7 @@ public class Settings {
     private boolean autoDownloadAfterStar = false; // 收藏后自动下载
 
     private volatile boolean autoSnapshotOnBookmark = false; // 试验性：收藏时生成离线快照
+    private volatile boolean autoSnapshotOnFollowingChange = false;
 
     private volatile boolean autoSnapshotOnIllustManga = false; // 试验性：插画/漫画自动生成快照
 
@@ -509,8 +544,14 @@ public class Settings {
     /** 平板适配排版（侧边导航栏 / 瀑布流按宽度加列 / 作品舞台详情，#1087），见 TabletLayout。默认关闭。 */
     private boolean tabletLayout = false;
 
+    public static final int BOTTOM_BAR_STYLE_LIQUID_GLASS = 0;
+    public static final int BOTTOM_BAR_STYLE_CLASSIC = 1;
+
     /** 平板横屏作品详情左右互换：作品舞台放到结束侧、信息栏放到起始侧（#1332），见 ArtworkTabletStage.arrange。默认关闭。 */
     private boolean tabletDetailSwapSides = false;
+
+    /** 首页底栏样式：0 液态玻璃悬浮，1 固定（旧版）。默认固定（旧版）。 */
+    private int bottomBarStyle = BOTTOM_BAR_STYLE_CLASSIC;
 
     /** 首页底栏是否跟随列表滚动收起（false = 固定常显），见 BottomBarAutoHide.setEnabled。默认开启。 */
     private boolean bottomBarHideOnScroll = true;
@@ -551,6 +592,12 @@ public class Settings {
     private boolean aiTranslateStreaming = true;
     /** OkHttp readTimeout 秒数，默认 120；思考型模型可调大（30~600） */
     private int aiTranslateReadTimeoutSeconds = 120;
+
+    /**
+     * 翻译目标语言 BCP-47 码（如 "ko"、"en"、"zh-CN"）；空串 = 跟随应用语言（默认）。
+     * 全应用翻译入口共用（谷歌网页翻译、PixShaft 云翻译、自定义 AI 翻译、小说正文/标题翻译等）。
+     */
+    private String translateTargetLanguage = "";
 
     /**
      * PixShaft 云翻译（服务端代理的 AI 翻译，按字符计额度）。默认开：这是给没有代理、也没有自己
@@ -714,6 +761,14 @@ public class Settings {
         this.rootPathUri = rootPathUri;
     }
 
+    public String getPdfExportUri() {
+        return TextUtils.isEmpty(pdfExportUri) ? "" : pdfExportUri;
+    }
+
+    public void setPdfExportUri(String pdfExportUri) {
+        this.pdfExportUri = pdfExportUri;
+    }
+
     public String getNovelPath() {
         return TextUtils.isEmpty(novelPath) ? FILE_LOG_PATH : novelPath;
     }
@@ -789,6 +844,14 @@ public class Settings {
         this.drawerPredictiveBackEnabled = drawerPredictiveBackEnabled;
     }
 
+    public boolean isDrawerNegativeScreenEnabled() {
+        return drawerNegativeScreenEnabled;
+    }
+
+    public void setDrawerNegativeScreenEnabled(boolean drawerNegativeScreenEnabled) {
+        this.drawerNegativeScreenEnabled = drawerNegativeScreenEnabled;
+    }
+
     public boolean isSuppressBackFlickerAnyPage() {
         return suppressBackFlickerAnyPage;
     }
@@ -832,6 +895,14 @@ public class Settings {
 
     public void setFilterRecmdBookmarked(boolean filterRecmdBookmarked) {
         this.filterRecmdBookmarked = filterRecmdBookmarked;
+    }
+
+    public boolean isFilterUserWorksBookmarked() {
+        return filterUserWorksBookmarked;
+    }
+
+    public void setFilterUserWorksBookmarked(boolean filterUserWorksBookmarked) {
+        this.filterUserWorksBookmarked = filterUserWorksBookmarked;
     }
 
     public boolean isDeleteAIIllust() {
@@ -1067,6 +1138,15 @@ public class Settings {
         this.githubProxy = githubProxy;
     }
 
+    /** Cloudflare 优选域名或 IP（已保存的原始字符串）；空 = 自动。 */
+    public String getCfPreferredEdge() {
+        return cfPreferredEdge == null ? "" : cfPreferredEdge;
+    }
+
+    public void setCfPreferredEdge(String cfPreferredEdge) {
+        this.cfPreferredEdge = cfPreferredEdge;
+    }
+
     public void setSearchFilter(String searchFilter) {
         this.searchFilter = searchFilter;
     }
@@ -1093,6 +1173,14 @@ public class Settings {
 
     public void setUseSecureDns(boolean useSecureDns) {
         this.useSecureDns = useSecureDns;
+    }
+
+    public List<DohEndpointItem> getDohEndpoints() {
+        return dohEndpoints;
+    }
+
+    public void setDohEndpoints(List<DohEndpointItem> dohEndpoints) {
+        this.dohEndpoints = dohEndpoints == null ? null : new ArrayList<>(dohEndpoints);
     }
 
     public boolean isMainViewR18() {
@@ -1200,7 +1288,7 @@ public class Settings {
     }
 
     public String getWebDownloadPath() {
-        return TextUtils.isEmpty(webDownloadPath) ? WEB_DOWNLOAD_PATH : "webDownloadPath";
+        return TextUtils.isEmpty(webDownloadPath) ? WEB_DOWNLOAD_PATH : webDownloadPath;
     }
 
     public void setWebDownloadPath(String webDownloadPath) {
@@ -1282,7 +1370,7 @@ public class Settings {
     public int getNovelHolderTextSize() {
         return novelHolderTextSize;
     }
-    
+
     public void setNovelHolderTextSize(int size) {
         this.novelHolderTextSize = size;
     }
@@ -1373,6 +1461,14 @@ public class Settings {
 
     public void setAutoSnapshotOnBookmark(boolean autoSnapshotOnBookmark) {
         this.autoSnapshotOnBookmark = autoSnapshotOnBookmark;
+    }
+
+    public boolean isAutoSnapshotOnFollowingChange() {
+        return autoSnapshotOnFollowingChange;
+    }
+
+    public void setAutoSnapshotOnFollowingChange(boolean enabled) {
+        this.autoSnapshotOnFollowingChange = enabled;
     }
 
     public boolean isAutoSnapshotOnIllustManga() {
@@ -1606,6 +1702,18 @@ public class Settings {
         this.tabletDetailSwapSides = swap;
     }
 
+    public int getBottomBarStyle() {
+        return bottomBarStyle;
+    }
+
+    public void setBottomBarStyle(int bottomBarStyle) {
+        this.bottomBarStyle = bottomBarStyle;
+    }
+
+    public boolean isBottomBarFloating() {
+        return bottomBarStyle == BOTTOM_BAR_STYLE_LIQUID_GLASS;
+    }
+
     public boolean isBottomBarHideOnScroll() {
         return bottomBarHideOnScroll;
     }
@@ -1676,6 +1784,14 @@ public class Settings {
 
     public void setAria2RemoteDir(String aria2RemoteDir) {
         this.aria2RemoteDir = aria2RemoteDir;
+    }
+
+    public String getTranslateTargetLanguage() {
+        return translateTargetLanguage == null ? "" : translateTargetLanguage;
+    }
+
+    public void setTranslateTargetLanguage(String translateTargetLanguage) {
+        this.translateTargetLanguage = translateTargetLanguage == null ? "" : translateTargetLanguage;
     }
 
     public boolean isCloudTranslateEnabled() {
@@ -1777,6 +1893,14 @@ public class Settings {
 
     public void setShowIllustCardBookmarkButton(boolean showIllustCardBookmarkButton) {
         this.showIllustCardBookmarkButton = showIllustCardBookmarkButton;
+    }
+
+    public boolean isShowFollowedAuthorBadge() {
+        return showFollowedAuthorBadge;
+    }
+
+    public void setShowFollowedAuthorBadge(boolean showFollowedAuthorBadge) {
+        this.showFollowedAuthorBadge = showFollowedAuthorBadge;
     }
 
     public boolean isShowNovelCardTags() {

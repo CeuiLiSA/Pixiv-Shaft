@@ -2,23 +2,22 @@ package ceui.lisa.utils;
 
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageView;
 
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+import androidx.annotation.Nullable;
+import androidx.lifecycle.LifecycleOwner;
 
-import com.blankj.utilcode.util.FileUtils;
-import com.blankj.utilcode.util.ZipUtils;
+import androidx.core.content.ContextCompat;
+import ceui.pixiv.utils.AppFileUtils;
 import ceui.pixiv.witstudio.dialog.WitTipDialog;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -39,7 +38,7 @@ import ceui.lisa.core.Container;
 import ceui.lisa.core.PageData;
 import ceui.lisa.core.JavaAsync;
 import ceui.lisa.database.AppDatabase;
-import ceui.lisa.database.IllustHistoryEntity;
+import ceui.pixiv.db.BrowseHistoryAccess;
 import ceui.lisa.database.MuteEntity;
 import ceui.lisa.database.SearchEntity;
 import ceui.lisa.file.LegacyFile;
@@ -48,7 +47,6 @@ import ceui.lisa.file.OutPut;
 import ceui.pixiv.login.PixivOAuthConfig;
 import ceui.lisa.http.ErrorCtrl;
 import ceui.lisa.http.Retro;
-import ceui.lisa.interfaces.Back;
 import ceui.lisa.model.ListIllust;
 import ceui.lisa.model.ListNovel;
 import ceui.lisa.models.FramesBean;
@@ -59,8 +57,7 @@ import ceui.lisa.models.TagsBean;
 import ceui.pixiv.api.model.AccountResponse;
 import ceui.pixiv.api.model.Illust;
 import ceui.loxia.User;
-import ceui.lisa.viewmodel.AppLevelState;
-import ceui.pixiv.services.ServicesProvider;
+import ceui.pixiv.events.AppEventBus;
 import ceui.pixiv.utils.IllustDetailSupportKt;
 import ceui.pixiv.cache.ObjectPool;
 import retrofit2.Call;
@@ -72,8 +69,6 @@ import ceui.lisa.helper.IllustNovelFilter;
 import ceui.pixiv.ui.common.IllustMuteStore;
 import ceui.pixiv.ui.common.MutedUserStore;
 
-import static com.blankj.utilcode.util.ColorUtils.getColor;
-import static com.blankj.utilcode.util.StringUtils.getString;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 
 /**
@@ -81,7 +76,6 @@ import ceui.pixiv.ui.navigation.TemplateRoute;
  */
 public class PixivOperate {
 
-    private static final Map<Long, Back> sBack = new HashMap<>();
     private static final Map<Long, Long> gifEncodingWorkSet = new HashMap<>();
     private static final long reEncodeTimeThresholdMillis = 60 * 1000;
 
@@ -163,16 +157,10 @@ public class PixivOperate {
         // 收藏的时候，顺便请求这个作品的相关作品
         if (willBookmark && showRelated) {
             PixivOps.relatedIllust(illustsBean.getId(), listIllust -> {
-                Intent intent = new Intent(Params.FRAGMENT_ADD_RELATED_DATA);
-                intent.putExtra(Params.CONTENT, listIllust);
-                intent.putExtra(Params.INDEX, index);
-                // feeds 版推荐页按被收藏作品 id 锚定插入位置（index 是 legacy
-                // adapter 位置语义，跨列表广播时不可靠）
-                intent.putExtra(Params.ID, (int) illustsBean.getId());
-                if (sourcePageUuid != null) {
-                    intent.putExtra(Params.PAGE_UUID, sourcePageUuid);
+                AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+                if (bus != null) {
+                    bus.publishFeedAppendRelated(illustsBean.getId(), sourcePageUuid, listIllust);
                 }
-                LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
 
                 // 寄生收集：收藏时的相关作品进发现池
                 Common.showLog("Discovery/Hook postLike star_related illust=" + illustsBean.getId() + " got " + (listIllust.getIllusts() != null ? listIllust.getIllusts().size() : 0) + " related");
@@ -196,7 +184,7 @@ public class PixivOperate {
     public static void getIllustByID(long illustID, Context context) {
         //Show "Loading" icon
         WitTipDialog tipDialog = new WitTipDialog.Builder(context)
-                .setTipWord(getString(R.string.string_429))
+                .setTipWord(context.getString(R.string.string_429))
                 .create();
         tipDialog.show();
         //Get response data
@@ -210,7 +198,7 @@ public class PixivOperate {
             //Check the permission to view the illustration
             if (illust.getId() == 0 || !Boolean.TRUE.equals(illust.getVisible())) {
                 // #592: app-api 屏蔽(visible=false)的作品走网页 ajax 兜底
-                IllustDetailSupportKt.fetchWebIllustFallbackAsync(illustID, webIllust -> {
+                fetchWebIllustFallback(illustID, context, webIllust -> {
                     if (webIllust != null) {
                         openIllustDetail(context, webIllust);
                     } else {
@@ -239,7 +227,7 @@ public class PixivOperate {
             if (illust.getId() == 0 || !Boolean.TRUE.equals(illust.getVisible())) {
                 // #592: 深链接/搜索打开被 app-api 屏蔽的作品,原先会直接进
                 // 占位图页;改走网页 ajax 兜底,拿不到才报「无法显示」
-                IllustDetailSupportKt.fetchWebIllustFallbackAsync(illustID, webIllust -> {
+                fetchWebIllustFallback(illustID, context, webIllust -> {
                     if (webIllust != null) {
                         openIllustDetail(context, webIllust);
                         if (success != null) {
@@ -265,12 +253,38 @@ public class PixivOperate {
         });
     }
 
-    /** 按 ID 打开作品详情页的公共尾段:同步关注态 → 建单作品 PageData → 进 VActivity。 */
-    private static void openIllustDetail(Context context, Illust illust) {
-        User user = illust.getUser();
-        if (user != null) {
-            ((ServicesProvider) Shaft.getContext()).getAppLevelState().updateFollowUserStatus(user.getId(), Boolean.TRUE.equals(user.is_followed()) ? AppLevelState.FollowUserStatus.FOLLOWED : AppLevelState.FollowUserStatus.NOT_FOLLOW);
+    /** 优先绑定调用方宿主 [LifecycleOwner] 的 lifecycleScope；无 UI 宿主时回退到受管应用级作用域。 */
+    private static void fetchWebIllustFallback(
+            long illustId,
+            @Nullable Context context,
+            ceui.lisa.interfaces.Callback<Illust> onResult) {
+        LifecycleOwner owner = findLifecycleOwner(context);
+        if (owner != null) {
+            IllustDetailSupportKt.fetchWebIllustFallbackAsync(owner, illustId, onResult);
+        } else {
+            IllustDetailSupportKt.fetchWebIllustFallbackAsync(JavaAsync.getAppScope(), illustId, onResult);
         }
+    }
+
+    @Nullable
+    static LifecycleOwner findLifecycleOwner(@Nullable Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof LifecycleOwner) {
+                return (LifecycleOwner) current;
+            }
+            Context next = ((ContextWrapper) current).getBaseContext();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return current instanceof LifecycleOwner ? (LifecycleOwner) current : null;
+    }
+
+    /** 按 ID 打开作品详情页的公共尾段:同步作品/作者态进 ObjectPool → 建单作品 PageData → 进 VActivity。 */
+    static void openIllustDetail(Context context, Illust illust) {
+        ObjectPool.INSTANCE.updateIllustTrusted(illust);
 
         final PageData pageData = new PageData(Collections.singletonList(illust));
         Container.get().addPageToMap(pageData);
@@ -424,52 +438,14 @@ public class PixivOperate {
     }
 
     public static void insertIllustViewHistory(Illust illust) {
-        if (illust == null) {
-            return;
-        }
-
-        if (illust.getId() > 0) {
-            JavaAsync.fireAndForget(() -> {
-                IllustHistoryEntity illustHistoryEntity = new IllustHistoryEntity();
-                illustHistoryEntity.setType(0);
-                illustHistoryEntity.setIllustID(illust.getId());
-                illustHistoryEntity.setIllustJson(Shaft.sGson.toJson(illust));
-                illustHistoryEntity.setTime(System.currentTimeMillis());
-                Common.showLog("插入了 " + illustHistoryEntity.getIllustID() + " time " + illustHistoryEntity.getTime());
-                AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insert(illustHistoryEntity);
-                // dual-write: report to pixshaft-api (same Illust payload the
-                // history list deserializes). illust tab covers illust + manga.
-                // Fully isolated: any failure here must never affect browsing.
-                try {
-                    String reportType = "manga".equals(illust.getType()) ? "manga" : "illust";
-                    ceui.pixiv.db.HistoryReporter.INSTANCE.enqueue(reportType, (long) illust.getId(), Shaft.sGson.toJsonTree(illust));
-                } catch (Throwable t) {
-                    Common.showLog("history report enqueue failed: " + t);
-                }
-            });
+        if (illust != null) {
+            BrowseHistoryAccess.browseHistory(Shaft.getContext()).recordIllust(illust);
         }
     }
 
-    public static void insertNovelViewHistory(Novel novelBean) {
-        if (novelBean == null) {
-            return;
-        }
-
-        if (novelBean.getId() > 0) {
-            JavaAsync.fireAndForget(() -> {
-                IllustHistoryEntity illustHistoryEntity = new IllustHistoryEntity();
-                illustHistoryEntity.setIllustID(novelBean.getId());
-                illustHistoryEntity.setType(1);
-                illustHistoryEntity.setIllustJson(Shaft.sGson.toJson(novelBean));
-                illustHistoryEntity.setTime(System.currentTimeMillis());
-                Common.showLog("插入了 " + illustHistoryEntity.getIllustID() + " time " + illustHistoryEntity.getTime());
-                AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insert(illustHistoryEntity);
-                try {
-                    ceui.pixiv.db.HistoryReporter.INSTANCE.enqueue("novel", (long) novelBean.getId(), Shaft.sGson.toJsonTree(novelBean));
-                } catch (Throwable t) {
-                    Common.showLog("history report enqueue failed: " + t);
-                }
-            });
+    public static void insertNovelViewHistory(Novel novel) {
+        if (novel != null) {
+            BrowseHistoryAccess.browseHistory(Shaft.getContext()).recordNovel(novel);
         }
     }
 
@@ -570,7 +546,7 @@ public class PixivOperate {
 
     public static void justUnzipFile(File fromZipFile, File toFolder) {
         try {
-            ZipUtils.unzipFile(fromZipFile, toFolder);
+            AppFileUtils.unzipFile(fromZipFile, toFolder);
             Common.showLog("justUnzipFile 解压成功");
         } catch (Exception e) {
             e.printStackTrace();
@@ -643,21 +619,13 @@ public class PixivOperate {
                         if (frameCount == framesBeans.size()) {
                             Common.showLog("使用返回的delay 00");
 
-                            Handler mainHandler = new Handler(Looper.getMainLooper());
                             for (int i = 0; i < frameCount; i++) {
                                 Bitmap bitmap = BitmapFactory.decodeFile(allFiles.get(i).getPath());
                                 Common.showLog("编码中 00 " + frameCount + " " + (i + 1));
                                 animatedGifEncoder.setDelay(framesBeans.get(i).getDelay());
                                 animatedGifEncoder.addFrame(bitmap);
                                 if (bitmap != null) bitmap.recycle();
-
-                                Back back = sBack.get(illustsBean.getId());
-                                if (back != null) {
-                                    float proc = i / (float) (frameCount - 1);
-                                    mainHandler.post(() -> back.invoke(proc));
-                                }
                             }
-                            sBack.remove(illustsBean.getId());
                         } else {
                             delayMs = gifResponse.getDelay();
                             Common.showLog("使用返回的delay 11");
@@ -692,7 +660,7 @@ public class PixivOperate {
                     OutPut.outPutUgoira(context, gifFile, illustsBean, false);
                 }
 
-                Common.showLog("gifFile gifFile " + FileUtils.getSize(gifFile));
+                Common.showLog("gifFile gifFile " + AppFileUtils.formatSize(gifFile));
                 gifEncodingWorkSet.remove(illustsBean.getId());
 
                 // 旧的 FragmentSingleUgora 靠 PLAY_GIF 广播刷新播放,页面已删、无接收方;
@@ -731,14 +699,6 @@ public class PixivOperate {
         }
     }
 
-    public static void setBack(long illustId, Back back) {
-        sBack.put(illustId, back);
-    }
-
-    public static void clearBack() {
-        sBack.clear();
-    }
-
     // postNovelMarker(NovelDetail.NovelMarkerBean, ...) 已删除：全仓无调用方（旧小说详情页书签按钮已下线）。
 
     // For markers page
@@ -748,17 +708,19 @@ public class PixivOperate {
             marker.setCancelled(false);
             PixivOps.postAddNovelMarker(novelId, page, nullResponse -> {
                 if (view instanceof ImageView) {
-                    ((ImageView) view).setImageTintList(ColorStateList.valueOf(getColor(R.color.novel_marker_add)));
+                    ((ImageView) view).setImageTintList(
+                            ColorStateList.valueOf(ContextCompat.getColor(view.getContext(), R.color.novel_marker_add)));
                 }
-                Common.showToast(getString(R.string.string_368, page));
+                Common.showToast(Shaft.getContext().getString(R.string.string_368, page));
             });
         } else {
             marker.setCancelled(true);
             PixivOps.postDeleteNovelMarker(novelId, nullResponse -> {
                 if (view instanceof ImageView) {
-                    ((ImageView) view).setImageTintList(ColorStateList.valueOf(getColor(R.color.novel_marker_none)));
+                    ((ImageView) view).setImageTintList(
+                            ColorStateList.valueOf(ContextCompat.getColor(view.getContext(), R.color.novel_marker_none)));
                 }
-                Common.showToast(getString(R.string.string_369));
+                Common.showToast(Shaft.getContext().getString(R.string.string_369));
             });
         }
     }

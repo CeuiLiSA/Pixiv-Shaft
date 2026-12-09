@@ -6,7 +6,6 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadingEntity
 import ceui.lisa.utils.Settings
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.google.gson.JsonDeserializer
 import org.junit.After
@@ -28,7 +27,6 @@ class ManagerRestoreTest {
     private val gson = Gson()
 
     @Before fun setUp() {
-        Utils.init(RuntimeEnvironment.getApplication())
         db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
     }

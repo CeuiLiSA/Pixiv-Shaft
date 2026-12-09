@@ -35,7 +35,7 @@
             android:layout_gravity="center_horizontal"
             android:layout_marginTop="18dp"
             android:src="@drawable/baseline_auto_awesome_24"
-            android:tint="?attr/colorPrimary"
+            app:tint="?attr/colorPrimary"
             android:importantForAccessibility="no" />
 
         <!-- Title -->
@@ -86,7 +86,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_baseline_bubble_chart_24"
-                    android:tint="?attr/colorPrimary"
+                    app:tint="?attr/colorPrimary"
                     android:importantForAccessibility="no" />
 
                 <LinearLayout
@@ -213,7 +213,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_baseline_translate_24"
-                    android:tint="?attr/colorPrimary"
+                    app:tint="?attr/colorPrimary"
                     android:importantForAccessibility="no" />
 
                 <LinearLayout

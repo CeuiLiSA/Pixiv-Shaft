@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">招待コード</string>
+    <string name="login_invite_subtitle">招待コードを入力すると、ログインまたは登録後に 7 日間の Pro 会員が付与されます</string>
+    <string name="login_invite_input_hint">招待コードを入力（任意）</string>
+    <string name="login_invite_benefit_hint">招待コードは複数回利用できます。1 つのアカウントにつき 1 回のみ紐付け可能です。お持ちでない場合はスキップできます。</string>
+    <string name="login_invite_confirm">確認して続ける</string>
+    <string name="login_invite_confirm_update">招待コードを適用</string>
+    <string name="login_invite_skip">スキップ</string>
+    <string name="login_invite_clear">招待コードを使用しない</string>
+    <string name="login_invite_clear_cd">招待コードをクリア</string>
+    <string name="login_invite_entry_prompt">招待コードをお持ちですか？7 日間の Pro を獲得</string>
+    <string name="login_invite_active_banner">招待コード %1$s · ログイン後に %2$d 日間の %3$s を付与</string>
+
+    <string name="login_invite_redeem_success">招待コードを適用しました！%2$s 会員を %1$d 日間付与しました</string>
+    <string name="login_invite_redeem_dialog_title">招待コードを適用しました</string>
+    <string name="login_invite_redeem_dialog_subtitle">招待コード %1$s でのログインが完了し、特典が有効になりました。</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d日 %2$s 会員</string>
+    <string name="login_invite_redeem_dialog_expires">有効期限</string>
+    <string name="login_invite_redeem_dialog_code_label">紐付け済みコード</string>
+    <string name="login_invite_redeem_dialog_hint">「マイ招待コード」から自分のコードを発行して友達にシェアすることもできます。</string>
+    <string name="login_invite_redeem_dialog_confirm">はじめる</string>
+    <string name="login_invite_error_bad_code">招待コードの形式が正しくありません（4〜32 文字の英数字）</string>
+    <string name="login_invite_error_unknown">招待コードが見つかりません。確認してやり直してください</string>
+    <string name="login_invite_error_disabled">この招待コードは無効化されています</string>
+    <string name="login_invite_error_expired">この招待コードは期限切れです</string>
+    <string name="login_invite_error_exhausted">この招待コードは利用上限に達しました</string>
+    <string name="login_invite_error_already_redeemed">このアカウントはすでに招待コードを紐付け済みです</string>
+    <string name="login_invite_error_self">自分の招待コードは使用できません</string>
+    <string name="login_invite_error_mutual">相互招待はできません</string>
+    <string name="login_invite_error_higher_tier">すでに上位プランをご利用中のため、現在の特典を維持します</string>
+    <string name="login_invite_error_closed">このエディションでは招待コードをご利用いただけません</string>
+    <string name="login_invite_error_rate_limited">試行回数が多すぎます。しばらくしてからやり直してください</string>
+    <string name="login_invite_error_auth">セッションを初期化中です。しばらくしてからお試しください</string>
+    <string name="login_invite_error_network">ネットワークに接続できません。接続を確認してください</string>
+    <string name="login_invite_error_generic">招待コードの処理に失敗しました。しばらくしてからお試しください</string>
+
+    <string name="my_invite_title">マイ招待コード</string>
+    <string name="my_invite_eyebrow">専用の招待コード</string>
+    <string name="my_invite_rule">友達がログインまたは登録時にあなたの招待コードを入力すると、%1$d 日間の %2$s 会員が贈られます。コードは繰り返し利用可能で、1 アカウントにつき 1 回のみ紐付けできます（相互招待は不可）。</string>
+    <string name="my_invite_disabled_notice">あなたの招待コードは現在無効化されているため、新規利用はできません。</string>
+    <string name="my_invite_copy_code">コードをコピー</string>
+    <string name="my_invite_copy_share">紹介文をコピー</string>
+    <string name="my_invite_copied_code">招待コード %1$s をコピーしました</string>
+    <string name="my_invite_share_text">Pixiv-Shaft %2$s 会員 %1$d 日間をプレゼント！アプリのログインまたは登録時に招待コード %3$s を入力して受け取ってください。</string>
+    <string name="my_invite_copied_share">紹介文をコピーしました</string>
+    <string name="my_invite_stat_total">合計招待</string>
+    <string name="my_invite_stat_login">ログイン</string>
+    <string name="my_invite_stat_signup">新規登録</string>
+    <string name="my_invite_bound_title">紐付け済みの招待</string>
+    <string name="my_invite_bound_desc">招待コード %1$s で %2$d 日間の %3$s 会員を獲得済み</string>
+    <string name="my_invite_records_title">招待履歴</string>
+    <string name="my_invite_records_subtitle">あなたの招待コードでログイン・登録したユーザー</string>
+    <string name="my_invite_records_empty">まだ招待コード経由のログイン・登録はありません。友達にシェアしてみましょう</string>
+    <string name="my_invite_entry_login">ログイン</string>
+    <string name="my_invite_entry_signup">登録</string>
+    <string name="my_invite_reward_badge">+%1$d日 %2$s</string>
+    <string name="my_invite_load_more">もっと読み込む</string>
+    <string name="my_invite_retry">再試行</string>
+    <string name="my_invite_login_required">専用の招待コードを見るにはログインしてください</string>
+</resources>

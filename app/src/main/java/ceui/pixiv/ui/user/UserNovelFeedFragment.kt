@@ -50,17 +50,25 @@ class UserNovelFeedFragment : NovelFeedFragment() {
     /** 作者页状态小 VM：持有「整页被过滤滤空」标记（空态文案用）；小说页不消费 total。 */
     private val userWorksStateViewModel: UserWorksStateViewModel by viewModels()
 
+    // 画师个人小说页全页均为同一作者，不重复展示「已关注」标记
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     // 内嵌 UserActivityV3 tab(无底栏)时,列表底部补手势条 inset;带 toolbar 独立页由 setUpToolbar 自理
     override val applyBottomSafeInset: Boolean = true
 
     /** 作者小说被屏蔽设置（AI / R18 / 标签…）整页滤空时，在通用空态下方换行追加说明。 */
     override val emptyStateText: CharSequence
-        get() = filteredEmptyStateText(
-            super.emptyStateText,
-            userWorksStateViewModel.allItemsFiltered.value,
-            userWorksStateViewModel.filteredReasons.value,
-            requireContext(),
-        )
+        get() {
+            if (feedViewModel.uiState.value.items.any { it.hidden }) {
+                return getString(R.string.user_works_bookmarked_empty)
+            }
+            return filteredEmptyStateText(
+                super.emptyStateText,
+                userWorksStateViewModel.allItemsFiltered.value,
+                userWorksStateViewModel.filteredReasons.value,
+                requireContext(),
+            )
+        }
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
         // 零捕获约定:userId 先取成局部值,不把 Fragment 钉进长命 VM
@@ -69,7 +77,7 @@ class UserNovelFeedFragment : NovelFeedFragment() {
         val stateVm = userWorksStateViewModel
         pixivFeedSource({ Client.appApi.getUserCreatedNovels(uid) }) { resp, phase ->
             mapUserNovelPage(resp.displayList, phase, stateVm)
-        }
+        }.withUserWorksBookmarkPaging()
     }
 
     // showToolbar 是运行时参数,系统重建只走无参构造,不能靠构造器传 contentLayoutId,
@@ -128,6 +136,11 @@ class UserNovelFeedFragment : NovelFeedFragment() {
         binding.toolbarTitle.setText(R.string.string_237) // 小说作品
     }
 
+    override fun onResume() {
+        super.onResume()
+        feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility)
+    }
+
     companion object {
         @JvmStatic
         @JvmOverloads
@@ -153,7 +166,7 @@ class UserNovelFeedFragment : NovelFeedFragment() {
             stateVm.reportPageFiltered(
                 rawCount = novels.size, shownCount = items.size, reasons = reasons, firstPage = phase.isFirstPage,
             )
-            return items
+            return items.markBookmarkedUserWorksHidden(preferPool = phase == FeedLoadPhase.CacheRestore)
         }
     }
 }

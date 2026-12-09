@@ -1,5 +1,6 @@
 package ceui.lisa.fragments;
 
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
@@ -15,7 +16,6 @@ import android.webkit.URLUtil;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -24,7 +24,6 @@ import ceui.pixiv.witstudio.widget.WitTagStyle;
 import ceui.pixiv.widgets.V3TagFlowView;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
-import ceui.pixiv.witstudio.dialog.WitTipDialog;
 import com.bumptech.glide.Glide;
 
 import java.util.ArrayList;
@@ -41,27 +40,34 @@ import ceui.lisa.utils.SystemBarMetrics;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.activities.UActivity;
 import ceui.lisa.adapters.SearchHintAdapter;
+import ceui.lisa.core.JavaAsync;
 import ceui.lisa.database.AppDatabase;
+import ceui.lisa.database.SearchDao;
 import ceui.lisa.database.SearchEntity;
 import ceui.lisa.databinding.FragmentSearchBinding;
 import ceui.lisa.databinding.RecyPinnedUserBinding;
 import ceui.lisa.helper.IllustNovelFilter;
 import ceui.lisa.http.LegacyApiCalls;
-import ceui.lisa.interfaces.Callback;
 import ceui.lisa.model.ListTrendingtag;
-import ceui.lisa.models.TagsBean;
 import ceui.lisa.utils.ClipBoardUtils;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.GlideUtil;
+import ceui.lisa.utils.NumericIdSearchKt;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
 import ceui.lisa.utils.SearchTypeUtil;
 import ceui.loxia.User;
 import ceui.pixiv.services.ServiceProviderKt;
+import ceui.pixiv.ui.pinned.PinnedSearchTermsKt;
 import ceui.pixiv.ui.pinned.PinnedUsers;
+import ceui.pixiv.ui.prime.CorpusTopicNavigation;
+import ceui.pixiv.ui.prime.CorpusTopicSupport;
+import ceui.pixiv.ui.prime.PersonalTopicSourceKind;
+import ceui.pixiv.ui.prime.TopicUpdatesBannerBinder;
 import ceui.pixiv.ui.search.SearchHintViewModel;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import timber.log.Timber;
 
 
 public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
@@ -75,6 +81,42 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
     private List<ListTrendingtag.TrendTagsBean> hotTagSource = Collections.emptyList();
     private int searchType = SearchTypeUtil.defaultSearchType;
     private boolean hasSwitchSearchType = false;
+    private int historyLoadGeneration = 0;
+    private int pinnedUsersGeneration = 0;
+    private int hotTagsLoadGeneration = 0;
+
+    private static final class HistorySnapshot {
+        final List<User> pinnedUsers;
+        final List<SearchEntity> pinned;
+        final List<SearchEntity> recent;
+        final List<String> pinnedTopicTags;
+        final List<String> recentTopicTags;
+
+        HistorySnapshot(
+                List<User> pinnedUsers,
+                List<SearchEntity> pinned,
+                List<SearchEntity> recent,
+                List<String> pinnedTopicTags,
+                List<String> recentTopicTags) {
+            this.pinnedUsers = pinnedUsers;
+            this.pinned = pinned;
+            this.recent = recent;
+            this.pinnedTopicTags = pinnedTopicTags;
+            this.recentTopicTags = recentTopicTags;
+        }
+    }
+
+    /** 构造用于跨线程落库的快照副本，避免主线程与 IO 线程共享同一可变 SearchEntity 实例。 */
+    private static SearchEntity copyEntity(SearchEntity src, long searchTime, boolean pinned) {
+        SearchEntity copy = new SearchEntity();
+        copy.setId(src.getId());
+        copy.setKeyword(src.getKeyword());
+        copy.setSearchTime(searchTime);
+        copy.setSearchType(src.getSearchType());
+        copy.setPinned(pinned);
+        copy.setPreviewIllustsJson(src.getPreviewIllustsJson());
+        return copy;
+    }
 
     @Override
     public void initLayout() {
@@ -218,34 +260,8 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     e.printStackTrace();
                 }
             }
-            else if(Common.isNumeric(trimmedKeyword)){
-                WitTipDialog tipDialog = new WitTipDialog.Builder(mContext)
-                        .setTipWord(getString(R.string.string_429))
-                        .create();
-                tipDialog.show();
-                // 绑定发起请求时的视图，避免旧请求在视图重建后继续跳转。
-                Lifecycle requestLifecycle = getViewLifecycleOwner().getLifecycle();
-                //先假定为作品id
-                PixivOperate.getIllustByID(tryParseId(trimmedKeyword), mContext, new Callback<Void>() {
-                    @Override
-                    public void doSomething(Void t) {
-                        PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID);
-                        tipDialog.dismiss();
-                    }
-                }, new Callback<Void>() {
-                    @Override
-                    public void doSomething(Void t) {
-                        tipDialog.dismiss();
-                        if (!isAdded() || requestLifecycle.getCurrentState() == Lifecycle.State.DESTROYED
-                                || mActivity.isFinishing() || mActivity.isDestroyed()) {
-                            return;
-                        }
-                        PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_USERID);
-                        Intent intent = new Intent(mContext, UActivity.class);
-                        intent.putExtra(Params.USER_ID, (long) Common.safeUserId(trimmedKeyword));
-                        startActivity(intent);
-                    }
-                });
+            else if (Common.isNumeric(trimmedKeyword)) {
+                NumericIdSearchKt.searchNumericId(mActivity, getViewLifecycleOwner(), trimmedKeyword, null);
             }
             else{
                 hintViewModel.hideHints();
@@ -342,23 +358,35 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
     /**
      * 热门标签行：滤掉已屏蔽的标签（pixez#1182）后取前 15 个。先滤后截，屏蔽掉几个也仍然摆满一行。
      * 屏蔽规则可能在别处被改（设置页、作品详情、本页长按），所以 onResume 与标签菜单操作后都重滤一遍。
+     * 首次读取屏蔽标签缓存会查 Room，放到 IO 线程避免在数据库迁移持锁期间阻塞主线程。
      */
     private void bindHotTags() {
-        if (hotTagSource.isEmpty()) {
+        if (hotTagSource.isEmpty() || getView() == null) {
             return;
         }
-        List<TagsBean> mutedTags = IllustNovelFilter.getMutedTags();
-        List<WitTagItem> items = new ArrayList<>();
-        for (ListTrendingtag.TrendTagsBean tag : hotTagSource) {
-            if (items.size() >= 15) {
-                break;
-            }
-            if (IllustNovelFilter.isTagNameMuted(tag.getTag(), mutedTags)) {
-                continue;
-            }
-            items.add(new WitTagItem(tag.getTag(), tag.getTag(), tag.getTranslated_name()));
-        }
-        baseBind.hotTags.setItems(items);
+        final int generation = ++hotTagsLoadGeneration;
+        final List<ListTrendingtag.TrendTagsBean> source = hotTagSource;
+        JavaAsync.run(
+                getViewLifecycleOwner(),
+                IllustNovelFilter::getMutedTags,
+                mutedTags -> {
+                    if (generation != hotTagsLoadGeneration || getView() == null) {
+                        return;
+                    }
+                    List<WitTagItem> items = new ArrayList<>();
+                    for (ListTrendingtag.TrendTagsBean tag : source) {
+                        if (items.size() >= 15) {
+                            break;
+                        }
+                        if (IllustNovelFilter.isTagNameMuted(tag.getTag(), mutedTags)) {
+                            continue;
+                        }
+                        items.add(new WitTagItem(tag.getTag(), tag.getTag(), tag.getTranslated_name()));
+                    }
+                    baseBind.hotTags.setItems(items);
+                },
+                err -> Timber.w(err, "FragmentSearch.bindHotTags failed")
+        );
     }
 
     /**
@@ -401,16 +429,48 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
     }
 
     /**
-     * Load the search history
-     * */
+     * 异步加载搜索页本地历史（置顶作者 / 置顶标签 / 最近搜索）：
+     * 放 IO 线程避免后台数据库升级迁移或写事务持有 SQLite ProcessLock 时把 onResume 卡成 ANR。
+     */
     private void loadHistory() {
-        // 固定标签全量取，最近搜索另取上限；不能把两者塞进同一个 LIMIT，否则
-        // 固定数量超出上限时会被静默挤掉（issue #524）
-        List<SearchEntity> pinned = AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().getAllPinned();
-        List<SearchEntity> recent = AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().getRecentUnpinned(50);
-        bindPinnedUsersSection(PinnedUsers.loadForSearchRow(Shaft.getContext()));
-        bindPinnedSection(pinned);
-        bindHistorySection(recent);
+        if (getView() == null) {
+            return;
+        }
+        final int generation = ++historyLoadGeneration;
+        final int usersGeneration = pinnedUsersGeneration;
+        final Context appContext = Shaft.getContext();
+        JavaAsync.run(
+                getViewLifecycleOwner(),
+                () -> {
+                    // 固定标签全量取，最近搜索另取上限；不能把两者塞进同一个 LIMIT，否则
+                    // 固定数量超出上限时会被静默挤掉（issue #524）
+                    SearchDao dao = AppDatabase.getAppDatabase(appContext).searchDao();
+                    List<SearchEntity> pinned = dao.getAllPinned();
+                    List<SearchEntity> recent = dao.getRecentUnpinned(50);
+                    List<User> users = PinnedUsers.loadForSearchRow(appContext);
+                    List<String> pinnedTopicTags = Collections.emptyList();
+                    List<String> recentTopicTags = Collections.emptyList();
+                    if (CorpusTopicSupport.isAvailable()) {
+                        List<ceui.lisa.models.TagsBean> mutedTags = IllustNovelFilter.getMutedTags();
+                        pinnedTopicTags = CorpusTopicSupport.extractTopicTagsFromPinned(pinned, mutedTags);
+                        if (pinnedTopicTags.isEmpty()) {
+                            recentTopicTags = CorpusTopicSupport.extractTopicTagsFromHistory(recent, mutedTags);
+                        }
+                    }
+                    return new HistorySnapshot(users, pinned, recent, pinnedTopicTags, recentTopicTags);
+                },
+                snapshot -> {
+                    if (generation != historyLoadGeneration || getView() == null) {
+                        return;
+                    }
+                    if (usersGeneration == pinnedUsersGeneration) {
+                        bindPinnedUsersSection(snapshot.pinnedUsers);
+                    }
+                    bindPinnedSection(snapshot.pinned, snapshot.pinnedTopicTags);
+                    bindHistorySection(snapshot.recent, snapshot.pinnedTopicTags.isEmpty() ? snapshot.recentTopicTags : Collections.emptyList());
+                },
+                err -> Timber.w(err, "FragmentSearch.loadHistory failed")
+        );
     }
 
     /**
@@ -467,7 +527,9 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     Common.showToast(getString(R.string.unpin_user_success));
                     dialog.dismiss();
                     // unpinUser 是 IO 线程异步落库,这里立刻重查 DB 会读到旧行 ——
-                    // 直接把这一条从当前列表里摘掉重绑,不等 DB。
+                    // 直接把这一条从当前列表里摘掉重绑,不等 DB；仅递增置顶作者代次挡掉在途旧查询回写，
+                    // 不误杀同一次 loadHistory 带回来的标签与搜索历史更新。
+                    ++pinnedUsersGeneration;
                     List<User> rest = new ArrayList<>(pinnedUsers);
                     rest.remove(user);
                     bindPinnedUsersSection(rest);
@@ -476,22 +538,47 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         return true;
     }
 
-    private void bindPinnedSection(final List<SearchEntity> pinned) {
+    private void bindPinnedSection(final List<SearchEntity> pinned, final List<String> topicTags) {
         if (pinned.isEmpty()) {
             baseBind.pinnedSection.setVisibility(View.GONE);
+            baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.GONE);
             return;
         }
         baseBind.pinnedSection.setVisibility(View.VISIBLE);
         bindHistoryFlow(baseBind.pinnedTagsFlow, pinned);
+        if (CorpusTopicSupport.isAvailable() && !topicTags.isEmpty()) {
+            String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, PersonalTopicSourceKind.PINNED);
+            String summary = CorpusTopicSupport.formatTagSummary(mContext, topicTags);
+            baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.VISIBLE);
+            TopicUpdatesBannerBinder.bind(
+                    baseBind.pinnedTopicUpdatesCard,
+                    title,
+                    summary,
+                    v -> CorpusTopicNavigation.INSTANCE.openUpdates(mContext, topicTags, title, summary));
+        } else {
+            baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.GONE);
+        }
         baseBind.clearPinned.setOnClickListener(v -> new WitDialog.MessageDialogBuilder(getActivity())
                 .setTitle(getString(R.string.string_143))
                 .setMessage(getString(R.string.clear_pinned_tags_msg))
                 .addAction(getString(R.string.string_142), (dialog, index) -> dialog.dismiss())
                 .addAction(0, getString(R.string.string_141), WitDialogAction.ACTION_PROP_NEGATIVE, (dialog, index) -> {
-                    AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().deleteAllPinned();
-                    Common.showToast(getString(R.string.pinned_tags_cleared));
                     dialog.dismiss();
-                    onResume();
+                    final Context appContext = Shaft.getContext();
+                    final String toastText = getString(R.string.pinned_tags_cleared);
+                    JavaAsync.runDetached(
+                            () -> {
+                                AppDatabase.getAppDatabase(appContext).searchDao().deleteAllPinned();
+                                return Boolean.TRUE;
+                            },
+                            ignored -> {
+                                Common.showToast(toastText);
+                                if (getView() != null) {
+                                    loadHistory();
+                                }
+                            },
+                            err -> Timber.w(err, "FragmentSearch.deleteAllPinned failed")
+                    );
                 })
                 .show());
         baseBind.viewAllPinned.setOnClickListener(v -> {
@@ -501,22 +588,47 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         });
     }
 
-    private void bindHistorySection(final List<SearchEntity> history) {
+    private void bindHistorySection(final List<SearchEntity> history, final List<String> recentTopicTags) {
         if (history.isEmpty()) {
             baseBind.historySection.setVisibility(View.GONE);
+            baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.GONE);
             return;
         }
         baseBind.historySection.setVisibility(View.VISIBLE);
         bindHistoryFlow(baseBind.searchHistory, history);
+        if (CorpusTopicSupport.isAvailable() && !recentTopicTags.isEmpty()) {
+            String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, PersonalTopicSourceKind.RECENT_SEARCH);
+            String summary = CorpusTopicSupport.formatTagSummary(mContext, recentTopicTags);
+            baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.VISIBLE);
+            TopicUpdatesBannerBinder.bind(
+                    baseBind.historyTopicUpdatesCard,
+                    title,
+                    summary,
+                    v -> CorpusTopicNavigation.INSTANCE.openUpdates(mContext, recentTopicTags, title, summary));
+        } else {
+            baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.GONE);
+        }
         baseBind.clearHistory.setOnClickListener(v -> new WitDialog.MessageDialogBuilder(getActivity())
                 .setTitle(getString(R.string.string_143))
                 .setMessage(getString(R.string.string_144))
                 .addAction(getString(R.string.string_142), (dialog, index) -> dialog.dismiss())
                 .addAction(0, getString(R.string.string_141), WitDialogAction.ACTION_PROP_NEGATIVE, (dialog, index) -> {
-                    AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().deleteAllUnpinned();
-                    Common.showToast(getString(R.string.string_140));
                     dialog.dismiss();
-                    onResume();
+                    final Context appContext = Shaft.getContext();
+                    final String toastText = getString(R.string.string_140);
+                    JavaAsync.runDetached(
+                            () -> {
+                                AppDatabase.getAppDatabase(appContext).searchDao().deleteAllUnpinned();
+                                return Boolean.TRUE;
+                            },
+                            ignored -> {
+                                Common.showToast(toastText);
+                                if (getView() != null) {
+                                    loadHistory();
+                                }
+                            },
+                            err -> Timber.w(err, "FragmentSearch.deleteAllUnpinned failed")
+                    );
                 })
                 .show());
     }
@@ -537,7 +649,8 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         flow.setOnItemLongClickListener((item, position) -> {
             SearchEntity entity = data.get(position);
             if (entity.getSearchType() == SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD) {
-                flow.showTagActionMenu(item.getName(), item.getTranslation());
+                boolean isSingleTag = PinnedSearchTermsKt.splitSearchTerms(item.getName()).size() == 1;
+                flow.showTagActionMenu(item.getName(), item.getTranslation(), isSingleTag);
                 return true;
             }
             // ID、URL、作者名仍按原搜索类型处理，不能变成 Pixiv 标签的屏蔽/翻译入口。
@@ -569,8 +682,9 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             intent.putExtra(Params.INDEX, 0);
             startActivity(intent);
         } else if (type == SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID) {
-            entity.setSearchTime(System.currentTimeMillis());
-            AppDatabase.getAppDatabase(mContext).searchDao().insert(entity);
+            SearchEntity updated = copyEntity(entity, System.currentTimeMillis(), entity.isPinned());
+            Context appContext = Shaft.getContext();
+            JavaAsync.fireAndForget(() -> AppDatabase.getAppDatabase(appContext).searchDao().insert(updated));
             PixivOperate.getIllustByID(tryParseId(entity.getKeyword()), mContext);
         } else if (type == SearchTypeUtil.SEARCH_TYPE_DB_USERKEYWORD) {
             hintViewModel.hideHints();
@@ -579,18 +693,21 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             intent.putExtra(Params.INDEX, 0);
             startActivity(intent);
         } else if (type == SearchTypeUtil.SEARCH_TYPE_DB_USERID) {
-            entity.setSearchTime(System.currentTimeMillis());
-            AppDatabase.getAppDatabase(mContext).searchDao().insert(entity);
+            SearchEntity updated = copyEntity(entity, System.currentTimeMillis(), entity.isPinned());
+            Context appContext = Shaft.getContext();
+            JavaAsync.fireAndForget(() -> AppDatabase.getAppDatabase(appContext).searchDao().insert(updated));
             Intent intent = new Intent(mContext, UActivity.class);
             intent.putExtra(Params.USER_ID, (long) Common.safeUserId(entity.getKeyword()));
             startActivity(intent);
         } else if (type == SearchTypeUtil.SEARCH_TYPE_DB_NOVELID) {
-            entity.setSearchTime(System.currentTimeMillis());
-            AppDatabase.getAppDatabase(mContext).searchDao().insert(entity);
+            SearchEntity updated = copyEntity(entity, System.currentTimeMillis(), entity.isPinned());
+            Context appContext = Shaft.getContext();
+            JavaAsync.fireAndForget(() -> AppDatabase.getAppDatabase(appContext).searchDao().insert(updated));
             PixivOperate.getNovelByID(tryParseId(entity.getKeyword()), mContext, null);
         } else if (type == SearchTypeUtil.SEARCH_TYPE_DB_URL) {
-            entity.setSearchTime(System.currentTimeMillis());
-            AppDatabase.getAppDatabase(mContext).searchDao().insert(entity);
+            SearchEntity updated = copyEntity(entity, System.currentTimeMillis(), entity.isPinned());
+            Context appContext = Shaft.getContext();
+            JavaAsync.fireAndForget(() -> AppDatabase.getAppDatabase(appContext).searchDao().insert(updated));
             Intent intent = new Intent(mContext, OutWakeActivity.class);
             intent.setData(Uri.parse(entity.getKeyword()));
             startActivity(intent);
@@ -603,11 +720,23 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                 .setMessage(searchEntity.getKeyword())
                 .addAction(getString(R.string.string_142), (dialog, index) -> dialog.dismiss())
                 .addAction(searchEntity.isPinned() ? getString(R.string.string_443) : getString(R.string.string_442), (dialog, index) -> {
-                    searchEntity.setPinned(!searchEntity.isPinned());
-                    AppDatabase.getAppDatabase(mContext).searchDao().insert(searchEntity);
                     dialog.dismiss();
-                    // 切换 pinned 后该条目需要在两个 section 间挪动,简单粗暴重新加载两段
-                    loadHistory();
+                    final SearchEntity updated = copyEntity(
+                            searchEntity, searchEntity.getSearchTime(), !searchEntity.isPinned());
+                    final Context appContext = Shaft.getContext();
+                    JavaAsync.runDetached(
+                            () -> {
+                                AppDatabase.getAppDatabase(appContext).searchDao().insert(updated);
+                                return Boolean.TRUE;
+                            },
+                            // 切换 pinned 后该条目需要在两个 section 间挪动,简单粗暴重新加载两段
+                            ignored -> {
+                                if (getView() != null) {
+                                    loadHistory();
+                                }
+                            },
+                            err -> Timber.w(err, "FragmentSearch.togglePinned failed")
+                    );
                 })
                 .addAction(getString(R.string.string_120), (dialog, index) -> {
                     Common.copy(mContext, searchEntity.getKeyword());

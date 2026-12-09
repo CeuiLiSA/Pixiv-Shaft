@@ -3,7 +3,6 @@ package ceui.lisa.utils
 import android.content.Context
 import android.content.SharedPreferences
 import ceui.lisa.activities.Shaft
-import com.blankj.utilcode.util.Utils
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
@@ -39,7 +38,6 @@ class LongPressBehaviorUpgradeTest {
     @Before
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
-        Utils.init(app)
         prefs = app.getSharedPreferences(Local.LOCAL_DATA, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         // 真实的 Shaft.onCreate 干的就是这两件事，测试里手工补上。

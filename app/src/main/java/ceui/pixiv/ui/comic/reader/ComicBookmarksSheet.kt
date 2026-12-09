@@ -19,12 +19,15 @@ import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.widgets.PixivBottomSheet
 import com.bumptech.glide.Glide
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class ComicBookmarksSheet : PixivBottomSheet(R.layout.sheet_comic_bookmarks) {
 
     private val binding by viewBinding(SheetComicBookmarksBinding::bind)
     private val eventBus by activityViewModels<ComicReaderEventBus>()
-    private val repo by lazy { ComicBookmarkRepository.fromContext() }
+    @Inject lateinit var repo: ComicBookmarkRepository
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

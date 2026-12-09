@@ -35,20 +35,37 @@ data class StickerCatalog(val versions: StickerVersions, val packs: Map<String, 
             pack.stickers().forEach { require(it.stickerId > 0 && it.media.resourceList.isNotEmpty()) }
         }
         for (pkg in entries) {
-            val uri = URI(pkg.url)
-            require(uri.scheme == "https" && uri.host == COS_HOST && uri.port == -1 && uri.userInfo == null && uri.query == null && uri.fragment == null)
-            // This is the legacy wire/cache identity. StickerDownloadSource resolves the
-            // actual GitHub asset by checksum, including for catalogs saved by older apps.
-            require(uri.path.startsWith("/public/stickers/") && uri.path.endsWith(".zip")) { "Invalid legacy sticker package URL" }
             require(pkg.size in 1..MAX_ZIP_BYTES && pkg.sha256.matches(Regex("[a-f0-9]{64}"))) { "Missing ZIP integrity information" }
-            require(pkg.path.matches(Regex("(?:emoji|sticker/animation)/(?:64|128)")))
+            val uri = URI(pkg.url)
+            require(isAllowedWirePackageUri(uri, pkg.sha256)) { "Invalid sticker package URL" }
+            require(pkg.path.matches(Regex("(?:emoji|sticker/animation)/(?:64|128)"))) { "Invalid sticker package path" }
         }
     }
 
     companion object {
         val TYPES = listOf("customized", "static", "animation")
         const val COS_HOST = "shaft-1300933917.cos.ap-osaka.myqcloud.com"
+        const val PUBLIC_STORAGE_HOST = "api.pixshaft.com"
+        const val PUBLIC_STORAGE_PREFIX = "/pixshaft-public/public/stickers/"
         const val MAX_ZIP_BYTES = 128L * 1024 * 1024
+
+        /**
+         * Wire/cache identity validation only; ZIP bytes are never fetched from [pkg.url]
+         * (see [StickerDownloadSource], which resolves GitHub release assets by sha256).
+         * Accepts both legacy Osaka COS URLs (persisted on older installs) and current
+         * Singapore public-storage URLs rewritten by `STICKER_PACKAGE_ORIGIN`.
+         */
+        internal fun isAllowedWirePackageUri(uri: URI, sha256: String): Boolean {
+            if (uri.scheme != "https" || uri.port != -1 || uri.userInfo != null || uri.fragment != null) return false
+            val path = uri.path ?: return false
+            if (!path.endsWith(".zip")) return false
+            return when (uri.host) {
+                COS_HOST -> uri.query == null && path.startsWith("/public/stickers/")
+                PUBLIC_STORAGE_HOST -> path.startsWith(PUBLIC_STORAGE_PREFIX) &&
+                    (uri.query == null || uri.query == "v=${sha256.take(16)}")
+                else -> false
+            }
+        }
     }
 }
 

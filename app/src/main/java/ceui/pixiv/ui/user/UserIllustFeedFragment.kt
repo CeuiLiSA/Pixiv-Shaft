@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.recyclerview.widget.RecyclerView
+import ceui.pixiv.db.DbCallTracker
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
@@ -118,6 +119,9 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
     /** 接口 type 参数：[Params.TYPE_ILLUST] / [Params.TYPE_MANGA]。 */
     protected open val workType: String get() = Params.TYPE_ILLUST
 
+    // 画师个人作品页全页均为同一作者，顶栏已有明确关注按钮，不在每张作品卡重复标「已关注」
+    override val showFollowedAuthorMarker: Boolean get() = false
+
     /** 独立形态的 toolbar 标题。 */
     protected open val titleRes: Int get() = R.string.string_246
 
@@ -157,14 +161,28 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
     // 内嵌 UserActivityV3 tab(无底栏)时,列表底部补手势条 inset;带 toolbar 独立页由 setUpToolbar 自理
     override val applyBottomSafeInset: Boolean = true
 
+    // 详情页的直接续拉绕过作者列表的数据源。过滤时由作者列表继续分页。
+    override val detailContinuationCursor: String?
+        get() = if (Shaft.sSettings.isFilterUserWorksBookmarked) null else super.detailContinuationCursor
+
+    override fun feedItemFromBean(bean: Illust?): IllustFeedItem? =
+        super.feedItemFromBean(bean)?.let {
+            it.withHidden(Shaft.sSettings.isFilterUserWorksBookmarked && it.illust.isBookmarked)
+        }
+
     /** 作者作品被屏蔽设置（AI / R18 / 标签…）整页滤空时，在通用空态下方换行追加说明。 */
     override val emptyStateText: CharSequence
-        get() = filteredEmptyStateText(
-            super.emptyStateText,
-            userWorksStateViewModel.allItemsFiltered.value,
-            userWorksStateViewModel.filteredReasons.value,
-            requireContext(),
-        )
+        get() {
+            if (feedViewModel.uiState.value.items.any { it.hidden }) {
+                return getString(R.string.user_works_bookmarked_empty)
+            }
+            return filteredEmptyStateText(
+                super.emptyStateText,
+                userWorksStateViewModel.allItemsFiltered.value,
+                userWorksStateViewModel.filteredReasons.value,
+                requireContext(),
+            )
+        }
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
         // 零捕获约定:userId / offset / type 先取成局部值,不把 Fragment 钉进长命 VM
@@ -175,7 +193,7 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         val stateVm = userWorksStateViewModel
         pixivFeedSource({
             Client.appApi.getUserCreatedIllusts(uid, type, offset.takeIf { it > 0 })
-        }) { resp, phase -> mapUserIllustPage(resp.displayList, phase, stateVm) }
+        }) { resp, phase -> mapUserIllustPage(resp.displayList, phase, stateVm) }.withUserWorksBookmarkPaging()
     }
 
     // showToolbar 是运行时参数,系统重建只走无参构造,不能靠构造器传 contentLayoutId,
@@ -203,6 +221,9 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
                         firstPageDelivered = true
                         deliverFirstPage(state.items)
                     }
+                    if (targetDate != null) {
+                        scrollToTargetDate(state.visibleItems.filterIsInstance<IllustFeedItem>().map { it.illust })
+                    }
                 }
             }
         }
@@ -225,13 +246,17 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         }
     }
 
-    /** 首屏交付:标签条回调(父 fragment 优先,退回 activity)+ targetDate 定位。 */
+    override fun onResume() {
+        super.onResume()
+        feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility)
+    }
+
+    /** 首屏交付给标签条，父 fragment 优先，退回 activity。 */
     private fun deliverFirstPage(items: List<FeedItem>) {
         val beans = items.filterIsInstance<IllustFeedItem>().map { it.illust }
         val listener = parentFragment as? UserIllustFirstPageListener
             ?: activity as? UserIllustFirstPageListener
         listener?.onUserIllustFirstPage(beans)
-        scrollToTargetDate(beans)
     }
 
     /** 定位到首个创建日期 ≤ targetDate 的作品并轻微放大高亮;一次性消费。 */
@@ -302,7 +327,7 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         // 快照在主线程取(列表状态归主线程),整表 gson 序列化 + 同步 Room 写挪 IO——
         // 跳页后列表可达数百条,本仓有主线程写 Room 出 ANR 的前科(addTask 那次)。
         val beans = currentIllustItems().map { it.illust }
-        viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
             withContext(Dispatchers.IO) {
                 val entity = FeatureEntity().also {
                     it.uuid = "$userId$featureDataType"
@@ -387,7 +412,7 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
             stateVm.reportPageFiltered(
                 rawCount = illusts.size, shownCount = items.size, reasons = reasons, firstPage = phase.isFirstPage,
             )
-            return items
+            return items.markBookmarkedUserWorksHidden(preferPool = phase == FeedLoadPhase.CacheRestore)
         }
     }
 }

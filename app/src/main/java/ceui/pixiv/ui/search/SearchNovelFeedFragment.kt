@@ -14,13 +14,19 @@ import ceui.lisa.databinding.RecyNovelBinding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListNovel
 import ceui.loxia.Novel
-import ceui.pixiv.services.appServices
+import ceui.pixiv.actions.Nana7miSearchTelemetry
+import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.db.mirror.BookmarkMirrorService
+import ceui.pixiv.nana7mi.host.ShaftNana7miSession
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import ceui.lisa.repo.SearchNovelRepo
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivSearchParamUtil
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.lisa.viewmodel.SearchModel
+import ceui.pixiv.feeds.FeedCacheBypass
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -32,6 +38,7 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
+import ceui.pixiv.ui.common.PAYLOAD_NOVEL_FOLLOW_MARKER
 import ceui.pixiv.ui.common.observeR18FilterChanges
 import ceui.pixiv.ui.common.openUserActivity
 import ceui.pixiv.ui.novel.NovelSeriesFragment
@@ -43,7 +50,9 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ceui.pixiv.ui.usage.observeNana7miQuotaNotice
@@ -60,7 +69,16 @@ import ceui.pixiv.ui.detail.showV3Menu
  *
  * 响应式重搜：observe nowGo → 命中小说标签匹配档才 refresh（对齐 legacy TAG_MATCH_VALUE_NOVEL guard）。
  */
+@AndroidEntryPoint
 class SearchNovelFeedFragment : NovelFeedFragment() {
+
+    @Inject lateinit var nana7miSession: ShaftNana7miSession
+
+    @Inject lateinit var nana7miSearchTelemetry: Nana7miSearchTelemetry
+
+    @Inject lateinit var remoteAppConfig: RemoteAppConfig
+
+    @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
     override fun novelTitlesForTranslation(): List<String> =
         super.novelTitlesForTranslation() + feedViewModel.uiState.value.visibleItems
@@ -82,15 +100,18 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
         val searchModel = ViewModelProvider(requireActivity())[SearchModel::class.java]
-        val services = requireContext().appServices()
+        val session = nana7miSession
+        val telemetry = nana7miSearchTelemetry
+        val config = remoteAppConfig
+        val mirror = bookmarkMirror
         val loadedSpec = loadedSpec
         SearchNovelFeedSource(searchModel, loadedSpec) {
             SearchNovelRepo(
                 null, null, null, null, null, null, null, null,
-                nana7miOutbox = services.accountOnlineReportOutbox,
-                nana7miTelemetryService = services.nana7miSearchTelemetry,
-                remoteAppConfig = services.remoteAppConfig,
-                bookmarkMirror = services.bookmarkMirror,
+                nana7miSessionService = session,
+                nana7miTelemetryService = telemetry,
+                remoteAppConfig = config,
+                bookmarkMirror = mirror,
             )
         }
     }
@@ -104,6 +125,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
             SearchRiskPolicy.withheldQuery(searchModel.keyword.value)?.let { query ->
                 return getString(R.string.search_results_withheld_notice, query)
             }
+            if (canBypassSearchCache()) return getString(R.string.search_cache_empty)
             return if (!isGroupBySeries() || SessionManager.hasWebCookie) {
                 super.emptyStateText
             } else {
@@ -114,6 +136,11 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
     override val emptyStateAction: Pair<CharSequence, () -> Unit>?
         get() {
             if (SearchRiskPolicy.shouldWithhold(searchModel.keyword.value)) return null
+            if (canBypassSearchCache()) {
+                return getString(R.string.search_cache_bypass) to {
+                    if (canBypassSearchCache()) feedViewModel.refreshBypassingCache()
+                }
+            }
             return if (!isGroupBySeries() || SessionManager.hasWebCookie) {
                 null
             } else {
@@ -168,6 +195,18 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
         }
     }
 
+    private fun canBypassSearchCache(): Boolean {
+        val state = feedViewModel.uiState.value
+        if (!state.showEmptyState || state.cacheBypass != FeedCacheBypass.Available ||
+            SearchRiskPolicy.shouldWithhold(searchModel.keyword.value)
+        ) return false
+        val spec = buildNovelNetworkSpec(searchModel)
+        return !spec.groupBySeries &&
+            loadedSpec.spec == spec &&
+            canOfferSearchCacheBypass(spec.sortType, searchModel.r18Restriction.value) &&
+            remoteAppConfig.nana7miSearchCacheBypassEnabled
+    }
+
     /** 口径同 [SearchIllustFeedFragment] 的同名方法。 */
     private fun canSyncInPlace(): Boolean {
         val state = feedViewModel.uiState.value
@@ -208,6 +247,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
      * 就地重算屏上每条小说的显隐（过滤已收藏 / R-18 限制），不发网络请求、保留滚动锚点。
      */
     fun syncItemVisibility(): Boolean {
+        if (canSyncInPlace()) feedViewModel.markItemsReused()
         val bookmarkFilter = searchModel.sessionBookmarkFilter.value
             ?: Shaft.sSettings.isSearchFilterBookmarked
         val r18Restriction = searchModel.r18Restriction.value ?: 0
@@ -243,7 +283,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
                 }
                 else -> item
             }
-        }
+        }.also { changed -> if (!changed) refreshEmptyState() }
     }
 
     override fun onResume() {
@@ -297,7 +337,30 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
                 seriesGlide.clear(cell.binding.cover)
                 seriesGlide.clear(cell.binding.userHead)
             },
+            bindPayloads = { cell, payloads ->
+                if (payloads.all { it === PAYLOAD_NOVEL_FOLLOW_MARKER }) {
+                    renderNovelFollowedBadge(
+                        cell.binding,
+                        cell.item.novel.user,
+                        spoilered = false,
+                        trustAuthorField = false,
+                    )
+                    true
+                } else {
+                    false
+                }
+            },
         ) { cell -> bindNovelSeriesCard(cell) }
+
+    override fun onNovelFollowedAuthorMarkerChanged() {
+        super.onNovelFollowedAuthorMarkerChanged()
+        val adapter = feedAdapter ?: return
+        adapter.currentList.forEachIndexed { index, item ->
+            if (item is SearchNovelSeriesFeedItem) {
+                adapter.notifyItemChanged(index, PAYLOAD_NOVEL_FOLLOW_MARKER)
+            }
+        }
+    }
 
     private fun bindNovelSeriesCard(cell: FeedCell<SearchNovelSeriesFeedItem, RecyNovelBinding>) {
         val b = cell.binding
@@ -341,6 +404,8 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
         b.novelTag.isVisible = tags.isNotEmpty()
 
         novel.user?.let { seriesGlide.load(GlideUtil.getHead(it)).into(b.userHead) }
+        // 网页系列搜索返回的作品不含可信的 is_followed，走 ObjectPool + 本地关注镜像解析
+        renderNovelFollowedBadge(b, novel.user, spoilered = false, trustAuthorField = false)
     }
 
     private fun openNovelSeriesPage(seriesId: Long) {
@@ -386,7 +451,21 @@ class SearchNovelFeedSource(
     /** 本代用的是不是归纳模式；null = 还没加载过第一页。 */
     private var groupedGeneration: Boolean? = null
 
-    override suspend fun load(cursor: String?): FeedPage<String> {
+    @Volatile
+    private var cacheEvidence = SearchCacheEvidence()
+
+    override suspend fun load(cursor: String?): FeedPage<String> =
+        loadPage(cursor, bypassCache = false)
+
+    override suspend fun loadFirstPageBypassingCache(): FeedPage<String> =
+        loadPage(null, bypassCache = true)
+
+    private suspend fun loadPage(cursor: String?, bypassCache: Boolean): FeedPage<String> {
+        val evidence = if (cursor == null) {
+            SearchCacheEvidence(bypassCache).also { cacheEvidence = it }
+        } else {
+            cacheEvidence
+        }
         // 首页固定本代 keyword；翻页沿用本代 repo / 网页参数，不受尚未提交的输入草稿影响。
         val keywordSnapshot = if (cursor == null) searchModel.keyword.value.orEmpty() else null
         if (keywordSnapshot != null) {
@@ -418,16 +497,23 @@ class SearchNovelFeedSource(
             }
         }
         val r = repo ?: repoFactory().also { repo = it }
+        var fromCache: Boolean? = null
+        val onBorrowedResult: (Boolean) -> Unit = { fromCache = it }
         val list: ListNovel = if (cursor == null) {
             r.update(searchModel, keywordSnapshot)
             // 入参必须与 update 同一刻快照：请求挂起期间 SearchModel 会随键入 / 条件面板实时变，
             // 回来再读会把没发出去的条件记成「已加载」，下次提交被误判为 URL 未变而不重搜。
             val spec = buildNovelNetworkSpec(searchModel, requireNotNull(keywordSnapshot))
-            r.initApi().also { loadedSpec.spec = spec }
+            r.initApi(evidence.bypassCache, onBorrowedResult).also {
+                currentCoroutineContext().ensureActive()
+                loadedSpec.spec = spec
+            }
         } else {
             r.nextUrl = cursor
-            r.initNextApi()
+            r.initNextApi(evidence.bypassCache, onBorrowedResult)
         }
+        val confirmedZeroR18 = list.novels.hasConfirmedZeroR18 { it.x_restrict } &&
+            list.ranking_novels.orEmpty().hasConfirmedZeroR18 { it.x_restrict }
         val items = withContext(Dispatchers.Default) {
             @Suppress("UNCHECKED_CAST")
             val filtered = r.mapper().apply(list)
@@ -453,7 +539,11 @@ class SearchNovelFeedSource(
                 NovelFeedItem(novel, hidden = isHidden)
             }
         }
-        return FeedPage(items, list.nextUrl?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items,
+            list.nextUrl?.takeIf { it.isNotEmpty() },
+            cacheBypass = evidence.record(fromCache, confirmedZeroR18),
+        )
     }
 
 }

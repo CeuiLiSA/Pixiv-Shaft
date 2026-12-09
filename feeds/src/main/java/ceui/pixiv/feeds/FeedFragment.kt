@@ -42,8 +42,13 @@ import kotlinx.coroutines.launch
  * `<include layout="@layout/fragment_feed"/>`（id 保持 feed_root）即可。
  */
 abstract class FeedFragment(
-    @LayoutRes contentLayoutId: Int = R.layout.fragment_feed,
+    @LayoutRes contentLayoutId: Int,
 ) : Fragment(contentLayoutId) {
+
+    // 必须用显式无参次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用
+    // (IILkotlin/jvm/internal/DefaultConstructorMarker;)V 合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(R.layout.fragment_feed)
 
     protected abstract val feedViewModel: FeedViewModel<*>
 
@@ -65,6 +70,33 @@ abstract class FeedFragment(
      * 只是本列表自己不再往后翻——对齐 legacy 那些 `initNextApi=null` + `setEnableLoadMore(false)` 的货架。
      */
     protected open val loadMoreEnabled: Boolean = true
+
+    /**
+     * 运行时翻页开关：默认委托 [loadMoreEnabled]。需要随会话/权益动态阻断与恢复翻页的页面
+     * （例如付费榜单免费预览首屏）覆写本方法，并在条件变化时调用 [rerenderFeedState]。
+     */
+    protected open fun canLoadMore(state: FeedUiState): Boolean = loadMoreEnabled
+
+    /**
+     * 对 [FeedUiState.visibleItems] 做展示层裁剪或附加尾部卡片（如免费预览截断 + 升级卡）。
+     * 默认原样返回 [visibleItems]，零额外分配。
+     */
+    protected open fun transformDisplayItems(
+        visibleItems: List<FeedItem>,
+        state: FeedUiState,
+    ): List<FeedItem> = visibleItems
+
+    /** 当前实际参与展示的条目（已应用 [transformDisplayItems]，不含框架的 AppendFooterItem）。 */
+    protected fun displayedFeedItems(
+        state: FeedUiState = feedViewModel.uiState.value,
+    ): List<FeedItem> = transformDisplayItems(state.visibleItems, state)
+
+    /** 立即按最新页面状态重跑一遍 [render]（例如权益升级后原地解锁列表并补检预取）。 */
+    protected fun rerenderFeedState() {
+        if (_binding != null) {
+            render(feedViewModel.uiState.value)
+        }
+    }
 
     /**
      * 下拉刷新的**静态**开关（装配列表时读一次）。与 [loadMoreEnabled] 对称：横向 rail / 嵌在
@@ -104,6 +136,51 @@ abstract class FeedFragment(
     protected var feedAdapter: FeedAdapter? = null
         private set
 
+    /** 宿主悬浮顶栏（如首页 soft scroll edge 顶栏）注入的顶部内容留白（px）。 */
+    private var topContentInsetPx: Int = 0
+    private var baseListPaddingTop: Int = 0
+    private var appliedRefreshTopInsetPx: Int = -1
+
+    /**
+     * 设置宿主悬浮顶栏压住的顶部留白（px）：列表与首屏骨架以 `clipToPadding=false` 让出该高度，
+     * 下拉刷新转圈同步下移至悬浮顶栏下方，同时内容滚动时可直接侵入顶栏与状态栏后方。
+     * 视图创建前后均可调用，重复传入相同值自动幂等。
+     */
+    fun setTopContentInset(topPx: Int) {
+        val clamped = topPx.coerceAtLeast(0)
+        if (topContentInsetPx == clamped && _binding != null && appliedRefreshTopInsetPx == clamped) {
+            return
+        }
+        topContentInsetPx = clamped
+        _binding?.let(::applyTopContentInset)
+    }
+
+    private fun applyTopContentInset(binding: FragmentFeedBinding) {
+        val listView = binding.feedListView
+        val targetListTop = baseListPaddingTop + topContentInsetPx
+        if (listView.paddingTop != targetListTop) {
+            val wasAtTop = !listView.canScrollVertically(-1)
+            listView.updatePadding(top = targetListTop)
+            if (wasAtTop && listView.childCount > 0) {
+                // scrollToPosition(0) 在 SGLM / LLM 上项 0 已部分可见时不会把偏移归零，
+                // 导致筛选条/顶栏动态增高后首行卡片仍压在顶栏后；走 scrollFeedItemToOffset(0, 0) 精确对齐新 paddingTop。
+                listView.scrollFeedItemToOffset(0, 0)
+            }
+        }
+        if (binding.feedSkeleton.paddingTop != topContentInsetPx) {
+            binding.feedSkeleton.updatePadding(top = topContentInsetPx)
+        }
+        if (topContentInsetPx != appliedRefreshTopInsetPx &&
+            (topContentInsetPx > 0 || appliedRefreshTopInsetPx > 0)
+        ) {
+            appliedRefreshTopInsetPx = topContentInsetPx
+            val density = resources.displayMetrics.density
+            val startOffset = if (topContentInsetPx > 0) topContentInsetPx else -(40f * density).toInt()
+            val endOffset = topContentInsetPx + (64f * density).toInt()
+            binding.feedRefreshLayout.setProgressViewOffset(false, startOffset, endOffset)
+        }
+    }
+
     /** 首屏是否用瀑布流骨架图（否则 fallback 转圈圈）。在 onViewCreated 按布局定，render 只读它。 */
     private var skeletonEnabled: Boolean = false
 
@@ -120,6 +197,19 @@ abstract class FeedFragment(
     protected open val firstScreenPrewarmItemClass: Class<out FeedItem>?
         get() = null
 
+    /**
+     * 首屏预建几张：够铺满一屏或主要视距即可（见 [prewarmFirstScreen]）。
+     * 默认 8 张；对于多列网格或需覆盖首次下滑视距的页面可自行调大。
+     */
+    protected open val firstScreenPrewarmCount: Int
+        get() = FIRST_SCREEN_PREWARM
+
+    /**
+     * 每帧预建几张：默认 2 张（约 20~30ms）。轻量布局或需更快填满池子可适度调大。
+     */
+    protected open val prewarmPerFrame: Int
+        get() = PREWARM_PER_FRAME
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val feedRoot = requireNotNull(view.findViewById<View>(R.id.feed_root)) {
@@ -127,6 +217,11 @@ abstract class FeedFragment(
         }
         val binding = FragmentFeedBinding.bind(feedRoot)
         _binding = binding
+        baseListPaddingTop = binding.feedListView.paddingTop
+        appliedRefreshTopInsetPx = -1
+        if (topContentInsetPx > 0) {
+            applyTopContentInset(binding)
+        }
 
         // 裸 fragment_feed 自带列表底色，否则宿主布局的装饰背景（如 activity_multi_view_pager
         // 根上的 ?attr/colorPrimary）会从透明列表后面整页透出来；自定义 contentLayoutId 的页面
@@ -219,7 +314,9 @@ abstract class FeedFragment(
                 onRetry = { feedViewModel.retryAppend() },
                 onContinue = { feedViewModel.continueAppend() },
             ),
-            onNearEnd = { if (loadMoreEnabled) feedViewModel.loadMore() },
+            onNearEnd = {
+                if (canLoadMore(feedViewModel.uiState.value)) feedViewModel.loadMore()
+            },
         )
         feedAdapter = adapter
         lastCommittedGeneration = null
@@ -619,7 +716,7 @@ abstract class FeedFragment(
      * 重复触发无害：[FeedViewModel.loadMore] 自带 reachedEnd / 刷新中 / 单飞守卫。
      */
     private fun rearmPaginationIfNearEnd() {
-        if (!loadMoreEnabled) return
+        if (!canLoadMore(feedViewModel.uiState.value)) return
         val listView = _binding?.feedListView ?: return
         if (listView.isLayoutRequested) {
             listView.doOnNextLayout { checkNearEndNow() }
@@ -629,6 +726,7 @@ abstract class FeedFragment(
     }
 
     private fun checkNearEndNow() {
+        if (!canLoadMore(feedViewModel.uiState.value)) return
         // adapter 现取：rebuildList 可能已经换过一轮，别拿提交时那个
         val adapter = feedAdapter ?: return
         val listView = _binding?.feedListView ?: return
@@ -715,18 +813,26 @@ abstract class FeedFragment(
         }
     }
 
+    protected fun refreshEmptyState() {
+        if (_binding == null) return
+        val state = feedViewModel.uiState.value
+        if (state.showEmptyState) render(state)
+    }
+
     /** adapter 现取不缓存：[rebuildList] 换过 adapter 之后，长活的 uiState collector 不能再往旧的提交。 */
     private fun render(state: FeedUiState) {
         val adapter = feedAdapter ?: return
         // 页面按当前设置临时隐藏的条目（[FeedItem.hidden]）不进列表：它们仍留在 state.items 里，
         // 设置改回去就原地回来——既不用页面自己攒暂存表，也不用重新拉数据。
         val visibleItems = state.visibleItems
+        val contentItems = transformDisplayItems(visibleItems, state)
         val displayList = when {
+            !canLoadMore(state) -> contentItems
             state.append is LoadState.Loading || state.append is LoadState.Error ->
-                visibleItems + AppendFooterItem(state.append)
+                contentItems + AppendFooterItem(state.append)
             // 自动翻页预算用完：还有下一页，footer 变「点击加载更多」等用户点
-            state.appendPaused -> visibleItems + AppendFooterItem(state.append, paused = true)
-            else -> visibleItems
+            state.appendPaused -> contentItems + AppendFooterItem(state.append, paused = true)
+            else -> contentItems
         }
         // 整代替换（下拉刷新 / 冷启的缓存→网络）**且新旧两代真的会撕**时才绕开 DiffUtil，
         // 见 [FeedUiState.refreshGeneration] 和 [needsCleanSwapAcrossGenerations]。
@@ -830,20 +936,26 @@ abstract class FeedFragment(
      */
     private fun prewarmFirstScreen(listView: RecyclerView) {
         val itemClass = firstScreenPrewarmItemClass ?: return
+        val count = firstScreenPrewarmCount
+        val perFrame = prewarmPerFrame
+        if (count <= 0 || perFrame <= 0) return
         val adapter = feedAdapter ?: return
         val viewType = adapter.viewTypeOf(itemClass) ?: return
         val pool = listView.recycledViewPool
         // pool 每个 viewType 默认只留 5 个，而我们是分帧一张张塞的（单次 count 很小）——
-        // 不在入口一次性把上限抬到总量，第 6 个起会被直接丢掉，那几张卡仍会在提交后现建。
-        pool.setMaxRecycledViews(viewType, FIRST_SCREEN_PREWARM)
-        var remaining = FIRST_SCREEN_PREWARM
+        // 不在入口一次性把上限抬到总量，第 6 个起会被直接丢掉，那几张卡仍会在提交后现建；
+        // 预建量不超过默认上限时不覆写，避免把默认池容量压小。
+        if (count > DEFAULT_RECYCLED_POOL_MAX) {
+            pool.setMaxRecycledViews(viewType, count)
+        }
+        var remaining = count
         val step = object : Runnable {
             override fun run() {
                 if (remaining <= 0 || _binding == null) return
                 if (!feedViewModel.uiState.value.showFullscreenLoading) return
                 // rebuildList 换了 adapter：viewType 的含义跟着换了，旧的 viewType 不能再用
                 if (feedAdapter !== adapter) return
-                val n = minOf(PREWARM_PER_FRAME, remaining)
+                val n = minOf(perFrame, remaining)
                 adapter.prewarm(listView, pool, viewType, n)
                 remaining -= n
                 if (remaining > 0) listView.postOnAnimation(this)
@@ -855,6 +967,9 @@ abstract class FeedFragment(
     private companion object {
         /** 空态 / 错误态插画的 tint 透明度（0.6f 的 8bit 值）：像插画而不是实心色块。 */
         private const val EMPTY_IMAGE_ALPHA = 153
+
+        /** RecyclerView.RecycledViewPool 单 viewType 默认上限（见 RecycledViewPool.DEFAULT_MAX_SCRAP）。 */
+        private const val DEFAULT_RECYCLED_POOL_MAX = 5
 
         /** 首屏预建几张：够铺满一屏即可（见 [prewarmFirstScreen]）。 */
         private const val FIRST_SCREEN_PREWARM = 8

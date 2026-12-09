@@ -497,6 +497,7 @@ class PlazaStateTest {
         detail.enter(cached.id)
         runCurrent()
         PlazaRepository.cache(cached.copy(reactions = emptyList()), 42)
+        runCurrent()
         assertTrue(detail.state.value.parent!!.reactions.isEmpty())
         api.postFailure = retrofit2.HttpException(retrofit2.Response.error<PlazaPost>(
             404, "not found".toResponseBody(),
@@ -957,11 +958,17 @@ class PlazaStateTest {
         var postGate: CompletableDeferred<PlazaPost>? = null
         var postFailure: Exception? = null
 
+        override suspend fun topics() = ceui.pixiv.plaza.PlazaTopicsPage(emptyList())
+
         override suspend fun feed(
             before: Long?,
             limit: Int,
             author: Long?,
             replyTo: Long?,
+            topic: String?,
+            objectId: Long?,
+            objectType: String?,
+            scope: String?,
         ): PlazaPage {
             feedCalls++
             return pages.removeFirst().await()
@@ -979,7 +986,7 @@ class PlazaStateTest {
             return this@PlazaStateTest.post(10).copy(replyTo = request.replyTo)
         }
 
-        override suspend fun like(id: Long): PlazaPost {
+        override suspend fun like(id: Long, meta: PlazaActorMeta): PlazaPost {
             likeCalls++
             if (likeFails) throw IOException("offline")
             return likeGate?.await() ?: this@PlazaStateTest.post(id, true)
@@ -987,13 +994,13 @@ class PlazaStateTest {
 
         override suspend fun unlike(id: Long) = this@PlazaStateTest.post(id, false)
 
-        override suspend fun react(id: Long, emoji: String): PlazaPost {
+        override suspend fun react(id: Long, emoji: String, meta: PlazaActorMeta): PlazaPost {
             reactCalls++
             return reactResult ?: this@PlazaStateTest.post(id)
         }
 
         override suspend fun unreact(id: Long, emoji: String) = this@PlazaStateTest.post(id)
-        override suspend fun reactSticker(id: Long, stickerId: Long) = this@PlazaStateTest.post(id)
+        override suspend fun reactSticker(id: Long, stickerId: Long, meta: PlazaActorMeta) = this@PlazaStateTest.post(id)
         override suspend fun unreactSticker(id: Long, stickerId: Long) = this@PlazaStateTest.post(id)
 
         override suspend fun delete(id: Long) = DeletePost(true)

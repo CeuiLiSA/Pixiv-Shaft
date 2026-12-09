@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">Kode Undangan</string>
+    <string name="login_invite_subtitle">Masukkan kode undangan untuk mendapatkan 7 hari Pro setelah masuk atau mendaftar</string>
+    <string name="login_invite_input_hint">Masukkan kode undangan (opsional)</string>
+    <string name="login_invite_benefit_hint">Kode undangan dapat digunakan berkali-kali. Setiap akun hanya dapat menautkan satu kode; Anda bisa melewati langkah ini.</string>
+    <string name="login_invite_confirm">Verifikasi &amp; Lanjutkan</string>
+    <string name="login_invite_confirm_update">Gunakan Kode Undangan</string>
+    <string name="login_invite_skip">Lewati dulu</string>
+    <string name="login_invite_clear">Hapus kode undangan</string>
+    <string name="login_invite_clear_cd">Hapus kode undangan</string>
+    <string name="login_invite_entry_prompt">Punya kode undangan? Dapatkan 7 hari Pro</string>
+    <string name="login_invite_active_banner">Kode %1$s · +%2$d hari %3$s setelah masuk</string>
+
+    <string name="login_invite_redeem_success">Kode undangan berhasil! %1$d hari %2$s telah diberikan</string>
+    <string name="login_invite_redeem_dialog_title">Kode undangan berhasil</string>
+    <string name="login_invite_redeem_dialog_subtitle">Masuk dengan kode undangan %1$s selesai. Paket keanggotaan Anda kini aktif.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d hari %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Berlaku hingga</string>
+    <string name="login_invite_redeem_dialog_code_label">Kode terhubung</string>
+    <string name="login_invite_redeem_dialog_hint">Anda juga dapat membuat kode sendiri di Kode undangan saya dan membagikannya ke teman.</string>
+    <string name="login_invite_redeem_dialog_confirm">Mulai</string>
+    <string name="login_invite_error_bad_code">Format kode undangan tidak valid (4–32 huruf atau angka)</string>
+    <string name="login_invite_error_unknown">Kode undangan tidak ditemukan. Periksa kembali</string>
+    <string name="login_invite_error_disabled">Kode undangan ini telah dinonaktifkan</string>
+    <string name="login_invite_error_expired">Kode undangan ini telah kedaluwarsa</string>
+    <string name="login_invite_error_exhausted">Batas penggunaan kode undangan ini sudah tercapai</string>
+    <string name="login_invite_error_already_redeemed">Akun ini sudah pernah menautkan kode undangan</string>
+    <string name="login_invite_error_self">Tidak dapat menggunakan kode undangan sendiri</string>
+    <string name="login_invite_error_mutual">Undangan saling tukar tidak diperbolehkan</string>
+    <string name="login_invite_error_higher_tier">Anda sudah memiliki paket lebih tinggi; manfaat Anda tetap terjaga</string>
+    <string name="login_invite_error_closed">Kode undangan tidak tersedia di edisi ini</string>
+    <string name="login_invite_error_rate_limited">Terlalu banyak percobaan. Coba lagi nanti</string>
+    <string name="login_invite_error_auth">Sesi sedang disiapkan. Coba beberapa saat lagi</string>
+    <string name="login_invite_error_network">Koneksi gagal. Periksa jaringan dan coba lagi</string>
+    <string name="login_invite_error_generic">Gagal memproses kode undangan. Coba lagi nanti</string>
+
+    <string name="my_invite_title">Kode Undangan Saya</string>
+    <string name="my_invite_eyebrow">KODE UNDANGAN PRIBADI</string>
+    <string name="my_invite_rule">Saat teman memasukkan kode Anda ketika masuk atau mendaftar, mereka langsung mendapat %1$d hari %2$s. Kode bisa dipakai berulang kali; tiap akun hanya bisa menautkan satu kode dan tidak boleh saling mengundang.</string>
+    <string name="my_invite_disabled_notice">Kode undangan Anda sedang dinonaktifkan dan tidak bisa digunakan sementara waktu.</string>
+    <string name="my_invite_copy_code">Salin Kode</string>
+    <string name="my_invite_copy_share">Salin Pesan</string>
+    <string name="my_invite_copied_code">Kode undangan %1$s disalin</string>
+    <string name="my_invite_share_text">Hadiah %1$d hari Pixiv-Shaft %2$s untukmu! Masukkan kode undanganku %3$s saat masuk atau mendaftar di aplikasi.</string>
+    <string name="my_invite_copied_share">Pesan undangan disalin</string>
+    <string name="my_invite_stat_total">Total</string>
+    <string name="my_invite_stat_login">Masuk</string>
+    <string name="my_invite_stat_signup">Daftar</string>
+    <string name="my_invite_bound_title">Kode yang Saya Gunakan</string>
+    <string name="my_invite_bound_desc">Menerima %2$d hari %3$s melalui kode %1$s</string>
+    <string name="my_invite_records_title">Riwayat Undangan</string>
+    <string name="my_invite_records_subtitle">Teman yang masuk atau mendaftar dengan kode Anda</string>
+    <string name="my_invite_records_empty">Belum ada yang menggunakan kode undangan Anda. Bagikan sekarang</string>
+    <string name="my_invite_entry_login">Masuk</string>
+    <string name="my_invite_entry_signup">Daftar</string>
+    <string name="my_invite_reward_badge">+%1$dh %2$s</string>
+    <string name="my_invite_load_more">Muat lagi</string>
+    <string name="my_invite_retry">Coba lagi</string>
+    <string name="my_invite_login_required">Silakan masuk terlebih dahulu untuk melihat kode undangan Anda</string>
+</resources>

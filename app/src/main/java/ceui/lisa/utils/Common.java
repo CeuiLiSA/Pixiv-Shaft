@@ -7,30 +7,19 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
-import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
-import android.view.View;
-import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 
-import com.blankj.utilcode.util.AppUtils;
-import com.blankj.utilcode.util.FileIOUtils;
-import com.blankj.utilcode.util.FileUtils;
-import com.blankj.utilcode.util.Utils;
+import ceui.pixiv.utils.AppFileUtils;
 import com.hjq.toast.Toaster;
-import ceui.pixiv.witstudio.dialog.WitDialog;
-import ceui.pixiv.witstudio.dialog.WitDialogAction;
 
 import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -41,13 +30,13 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.stream.IntStream;
 
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.FileProvider;
 
+import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.MainActivity;
 import ceui.lisa.activities.Shaft;
@@ -67,6 +56,7 @@ import okhttp3.ResponseBody;
 import okio.Buffer;
 import okio.BufferedSource;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import timber.log.Timber;
 
 public class Common {
 
@@ -161,14 +151,23 @@ public class Common {
      */
     private static void finishLogOut() {
         SessionManager.INSTANCE.updateSession(null);
-        Intent intent = new Intent(Utils.getApp(), TemplateActivity.class);
+        Context app = Shaft.getContext();
+        Intent intent = new Intent(app, TemplateActivity.class);
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN.key);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        Utils.getApp().startActivity(intent);
+        app.startActivity(intent);
     }
 
     public static <T> void showLog(T t) {
-        Log.d("==SHAFT==>", String.valueOf(t));
+        showLog(t, BuildConfig.IS_DEBUG_MODE);
+    }
+
+    @VisibleForTesting
+    static <T> void showLog(T t, boolean debugMode) {
+        if (!debugMode || Timber.treeCount() == 0) {
+            return;
+        }
+        Timber.tag("==SHAFT==>").d("%s", String.valueOf(t));
     }
 
     public static <T> void showToast(T t) {
@@ -253,34 +252,6 @@ public class Common {
         }
     }
 
-    public static void createDialog(Context context){
-        WitDialog qmuiDialog = new WitDialog.MessageDialogBuilder(context)
-                .setTitle(context.getString(R.string.string_188))
-                .setMessage(context.getString(R.string.dont_catch_me))
-                .addAction(context.getString(R.string.string_189), new WitDialogAction.ActionListener() {
-                    @Override
-                    public void onClick(WitDialog dialog, int index) {
-                        //保存SHOW_DIALOG 为false，不再提示
-                        Shaft.getMMKV().encode(Params.SHOW_DIALOG, false);
-                        dialog.dismiss();
-                    }
-                })
-                .addAction(context.getString(R.string.string_190), new WitDialogAction.ActionListener() {
-                    @Override
-                    public void onClick(WitDialog dialog, int index) {
-                        //保存SHOW_DIALOG 为true，需要继续提示
-                        Shaft.getMMKV().encode(Params.SHOW_DIALOG, true);
-                        dialog.dismiss();
-                    }
-                })
-                .create();
-        Window window = qmuiDialog.getWindow();
-        if (window != null) {
-            window.setWindowAnimations(R.style.dialog_animation_scale);
-        }
-        qmuiDialog.show();
-    }
-
     public static String getResponseBody(Response response) {
 
         Charset UTF8 = StandardCharsets.UTF_8;
@@ -333,30 +304,12 @@ public class Common {
     }
 
     public static void restart() {
+        Context app = Shaft.getContext();
         Intent intent = new Intent();
         String realActivityClassName = MainActivity.class.getName();
-        intent.setComponent(new ComponentName(Utils.getApp(), realActivityClassName));
+        intent.setComponent(new ComponentName(app, realActivityClassName));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        Utils.getApp().startActivity(intent);
-    }
-
-    /**
-     * left 0, right 5
-     *
-     * 结果只有 0 1 2 3 4
-     *
-     *
-     * @param left
-     * @param right
-     * @return
-     */
-    public static int flatRandom(int left, int right) {
-        Random r = new Random();
-        return r.nextInt(right - left) + left;
-    }
-
-    public static int flatRandom(int right) {
-        return flatRandom(0, right);
+        app.startActivity(intent);
     }
 
     /**
@@ -448,51 +401,6 @@ public class Common {
     }
 
     /**
-     * 根据ISO8601格式的时间字符串获取年月日时分秒格式的字符串
-     */
-    public static String getLocalYYYYMMDDHHMMSSString(String source) {
-        try {
-            return ZonedDateTime.parse(source).withZoneSameInstant(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return source;
-        }
-    }
-
-    /**
-     * 根据ISO8601格式的时间字符串获取年月日时分秒格式的字符串（文件用）
-     */
-    public static String getLocalYYYYMMDDHHMMSSFileString(String source) {
-        try {
-            return ZonedDateTime.parse(source).withZoneSameInstant(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return source;
-        }
-    }
-
-    /**
-     * 获取小说文字颜色配置
-     */
-    public static int getNovelTextColor(){
-        int color = Shaft.sSettings.getNovelHolderTextColor();
-        if(color == 0){
-            return ContextCompat.getColor(Shaft.getContext(), R.color.white);
-        }
-        return color;
-    }
-
-    public static int getNovelTextSize() {
-        int size = Shaft.sSettings.getNovelHolderTextSize();
-        if (size == 0) {
-            return 16;  // 默认大小
-        }
-        return size;
-    }
-
-    /**
      * 文件大小是否满足反向搜索条件。
      *
      * <p>查不到大小时放行，而不是拦下：SIZE 这一列不是 content provider 的义务，分享进来的
@@ -539,40 +447,23 @@ public class Common {
      * @return FileProvider Uri，复制失败时为 null
      */
     public static Uri copyUriToReverseSearchCache(Uri uri) {
-        File folder = LegacyFile.reverseSearchCacheFolder(Utils.getApp());
+        Context app = Shaft.getContext();
+        File folder = LegacyFile.reverseSearchCacheFolder(app);
         // 只留最新那一张。这个目录不在设置页的「清理图片缓存」范围里，不清就是每搜一次
         // 留一个最大 15MB 的文件、永远不掉。
-        FileUtils.deleteAllInDir(folder);
-        try (InputStream is = Utils.getApp().getContentResolver().openInputStream(uri)) {
+        AppFileUtils.deleteAllInDir(folder);
+        try (InputStream is = app.getContentResolver().openInputStream(uri)) {
             if (is == null) {
                 return null;
             }
             File file = new File(folder, String.valueOf(System.currentTimeMillis()));
-            if (!FileIOUtils.writeFileFromIS(file.getAbsolutePath(), is)) {
+            if (!AppFileUtils.writeStreamToFile(file, is)) {
                 return null;
             }
-            return FileProvider.getUriForFile(Utils.getApp(), Utils.getApp().getPackageName() + ".provider", file);
+            return FileProvider.getUriForFile(app, app.getPackageName() + ".provider", file);
         } catch (Exception e) {
             e.printStackTrace();
             return null;
         }
-    }
-
-    public static Uri copyBitmapToImageCacheFolder(Bitmap bitmap, String fileName){
-        try {
-            // shared_images
-            File cachePath = new File(Utils.getApp().getExternalCacheDir(), "images");
-            cachePath.mkdirs();
-            File file = new File(cachePath, fileName);
-            try (FileOutputStream fileOutputStream = new FileOutputStream(file)) {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fileOutputStream);
-            }
-            return FileProvider.getUriForFile(Utils.getApp(), Utils.getApp().getPackageName() + ".provider", file);
-        } catch (FileNotFoundException e) {
-            e.printStackTrace();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        return null;
     }
 }

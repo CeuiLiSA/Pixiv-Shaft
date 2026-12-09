@@ -1,23 +1,45 @@
 package ceui.pixiv.ui.prime
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
 import androidx.core.os.bundleOf
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
+import ceui.lisa.utils.DensityUtil
+import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.common.IllustDetailFeedPagination
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.JustifiedItemDecoration
+import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.recommend.RankUpgradeSheet
+import ceui.pixiv.ui.recommend.applyRankPreviewGate
+import ceui.pixiv.ui.recommend.isRankPreviewGated
+import ceui.pixiv.ui.recommend.observeRankEntitlement
+import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
+import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,22 +55,33 @@ import kotlinx.coroutines.withContext
  *   入库时就被删掉的（那是取页那个账号的状态，不是读者的），喂进 ObjectPool 会拿旧值盖掉
  *   用户刚点出来的收藏/关注态。
  */
+@AndroidEntryPoint
 class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
     override val feedViewModel by feedViewModels<String> {
         val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
         FeedSource { cursor ->
-            // 服务端的分级上限只为省流量（库里一半以上是 R-18，用户关着的时候没必要下行再
-            // 丢掉）。真正说了算的还是下面 IllustFeedItem.of 里那套全局过滤，两边都过一遍。
-            val maxRestrict = if (Shaft.sSettings.isR18FilterTempEnable) ALL_AGES else INCLUDE_R18G
-            val page = Client.pixshaft.corpusWorks(
-                limit = PAGE_SIZE,
-                cursor = cursor,
-                r18 = maxRestrict,
-                tag = tag,
-            )
+            val r18 = corpusMaxRestrict()
+            val (page, stripAuthors) = coroutineScope {
+                val authorsDeferred = if (cursor == null) {
+                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(tag, r18) }
+                } else {
+                    null
+                }
+                // 服务端的分级上限只为省流量（库里一半以上是 R-18，用户关着的时候没必要下行再
+                // 丢掉）。真正说了算的还是下面 IllustFeedItem.of 里那套全局过滤，两边都过一遍。
+                val worksPage = Client.pixshaft.corpusWorks(
+                    limit = PAGE_SIZE,
+                    cursor = cursor,
+                    r18 = r18,
+                    tag = tag,
+                )
+                worksPage to authorsDeferred?.await().orEmpty()
+            }
             // IllustFeedItem.of 走全局过滤，而 judgeTag/judgeUserID 各是**每个作品一次**
             // 同步 Room 查询 + 把每条屏蔽规则 Gson 反序列化一遍。FeedViewModel 在
             // viewModelScope（主线程）上调 load，Retrofit 的 suspend 恢复后仍在主线程——
@@ -57,23 +90,114 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
             val items = withContext(Dispatchers.Default) {
                 page.illusts.mapNotNull { illust -> IllustFeedItem.of(illust) }
             }
-            FeedPage(items.withMirroredBookmarks(), page.next_cursor)
+            val works = items.withMirroredBookmarks()
+            val feedItems: List<FeedItem> = if (cursor == null && stripAuthors.isNotEmpty() && works.isNotEmpty()) {
+                listOf(TopicAuthorsStripItem(tag = tag, authors = stripAuthors)) + works
+            } else {
+                works
+            }
+            FeedPage(feedItems, page.next_cursor)
         }
     }
 
+    override val detailContinuationCursor: String? get() = null
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> {
+        val gated = isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)
+        // 若 MAX 在会话中途过期，必须同时剥离已挂载的 CorpusContinueItem，防止点按绕过翻页门控。
+        val sanitized = if (gated) {
+            visibleItems.filterNot { it.isCorpusContinueItem() }
+        } else {
+            visibleItems
+        }
+        return applyRankPreviewGate(
+            route = TemplateRoute.CORPUS_TAG_DETAIL,
+            entitlements = entitlements,
+            visibleItems = sanitized,
+            state = state,
+            isAuxiliaryItem = { it is TopicAuthorsStripItem },
+        )
+    }
+
+    override fun createDetailFeedPagination(): IllustDetailFeedPagination? =
+        if (isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+            null
+        } else {
+            IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
+        }
+
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
+
+    override fun onListReady(listView: RecyclerView) {
+        val manager = listView.layoutManager
+        listView.addItemDecoration(
+            if (manager is JustifiedLayoutManager) {
+                JustifiedItemDecoration(manager, edgeHeaderAtTop = true)
+            } else {
+                SpacesItemWithOptionalHeadDecoration(DensityUtil.dp2px(8.0f))
+            }
+        )
+    }
+
+    override fun onCreateRenderers() = super.onCreateRenderers() +
+        topicAuthorsStripRenderer(illustGlide) { topicTag ->
+            openTopicAuthorsOrGate(topicTag)
+        } +
+        feedViewModel.corpusPagingContinuationRenderer() +
+        rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) }
+
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        if (!isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+            feedViewModel.offerCorpusPagingContinuation()
+        }
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
-        binding.toolbarTitle.text = requireArguments().getString(CorpusTagsFragment.ARG_TAG)
+        val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
+        binding.toolbarTitle.text = tag
+        observeRankEntitlement(entitlements) {
+            rerenderFeedState()
+            if (!isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+                feedViewModel.offerCorpusPagingContinuation()
+            }
+        }
+        if (CorpusTopicSupport.isAvailable()) {
+            CorpusTopicSupport.withNormalizedSingleTopicTag(viewLifecycleOwner.lifecycleScope, tag) { topicTag ->
+                if (topicTag != null) {
+                    binding.toolbar.menu.add(R.string.corpus_topic_authors).apply {
+                        setIcon(R.drawable.ic_setcat_person)
+                        setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                        setOnMenuItemClickListener {
+                            openTopicAuthorsOrGate(topicTag)
+                            true
+                        }
+                    }
+                    binding.toolbar.tintMenuIconsWhite()
+                }
+            }
+        }
+    }
+
+    private fun openTopicAuthorsOrGate(topicTag: String) {
+        if (isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
+            showRankUpgradeSheet(
+                TemplateRoute.CORPUS_TAG_DETAIL,
+                RankUpgradeSheet.Trigger.TOPIC_ACTION,
+            )
+        } else {
+            CorpusTopicNavigation.openAuthors(requireContext(), topicTag)
+        }
     }
 
     companion object {
         /** 服务端同样把 limit 卡在 30，两边一起改才有意义。 */
         private const val PAGE_SIZE = 30
-        private const val ALL_AGES = 0
-        private const val INCLUDE_R18G = 2
 
         fun newInstance(tag: String): CorpusTagDetailFragment {
             return CorpusTagDetailFragment().apply {
@@ -82,3 +206,5 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
         }
     }
 }
+
+internal fun corpusMaxRestrict(): Int = if (Shaft.sSettings.isR18FilterTempEnable) 0 else 2

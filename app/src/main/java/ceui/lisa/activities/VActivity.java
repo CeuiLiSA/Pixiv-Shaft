@@ -11,8 +11,8 @@ import androidx.annotation.Nullable;
 import android.view.ViewTreeObserver;
 
 import androidx.fragment.app.Fragment;
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.viewpager.widget.ViewPager;
+import ceui.pixiv.events.AppEventBus;
 
 import ceui.lisa.adapters.LazyFragmentStatePagerAdapter;
 import ceui.pixiv.utils.FrameQueue;
@@ -25,6 +25,7 @@ import ceui.lisa.databinding.ActivityViewPagerBinding;
 import ceui.lisa.fragments.FragmentIllust;
 import ceui.lisa.fragments.FragmentImageDetail;
 import ceui.pixiv.ui.common.TabletLayout;
+import ceui.pixiv.ui.common.IllustDetailFeedPagination;
 import ceui.pixiv.ui.detail.ArtworkV3Fragment;
 import ceui.lisa.helper.DeduplicateArrayList;
 import ceui.lisa.http.LegacyApiCalls;
@@ -35,9 +36,15 @@ import timber.log.Timber;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
+import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.cache.ObjectPool;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
+@AndroidEntryPoint
 public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
+
+    @Inject Analytics analytics;
 
     private String pageUUID = "";
     private String originPageUUID = "";
@@ -153,6 +160,11 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
             // 前后页保留 View 和 feed 数据以保证横滑手感，但 lifecycle 限制在 STARTED。
             baseBind.viewPager.setOffscreenPageLimit(1);
 
+            IllustDetailFeedPagination feedPagination = pageData.getFeedPagination();
+            if (feedPagination != null) {
+                feedPagination.bind(this, pageData.getList(), mLazyAdapter::notifyDataSetChanged);
+            }
+
             ViewPager.OnPageChangeListener listener = new ViewPager.OnPageChangeListener() {
                 @Override
                 public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
@@ -175,12 +187,17 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                         PixivOperate.insertIllustViewHistory(viewed);
                     }
                     if (viewed.getId() > 0) {
-                        ceui.pixiv.services.ServiceProviderKt.appServices(VActivity.this)
-                                .getAnalytics().illustView(viewed.getType(), viewedFirstIllust);
+                        if (analytics != null) {
+                            analytics.illustView(viewed.getType(), viewedFirstIllust);
+                        }
                         viewedFirstIllust = true;
                     }
 
                     if (position == (pageData.getList().size() - 1) || position == (pageData.getList().size() - 2)) {
+                        if (feedPagination != null) {
+                            feedPagination.loadMore(false);
+                            return;
+                        }
                         String nextUrl = pageData.getNextUrl();
                         if (!TextUtils.isEmpty(nextUrl)) {
                             if (pageData.tryStartNextPageLoad()) {
@@ -191,10 +208,10 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                                     Mapper<ListIllust> mapper = new Mapper<>();
                                     ListIllust listIllust = mapper.apply(raw);
                                     Common.showLog("Container 下一页请求成功 ");
-                                    Intent intent = new Intent(Params.FRAGMENT_ADD_DATA);
-                                    intent.putExtra(Params.PAGE_UUID, originPageUUID);
-                                    intent.putExtra(Params.CONTENT, listIllust);
-                                    LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
+                                    AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+                                    if (bus != null) {
+                                        bus.publishFeedAppendPage(originPageUUID, listIllust);
+                                    }
 
                                     // pageData.getList().addAll(listIllust.getList());
                                     DeduplicateArrayList.addAllWithNoRepeat(pageData.getList(), listIllust.getList());
@@ -214,7 +231,10 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
                 @Override
                 public void onPageScrollStateChanged(int state) {
-
+                    if (feedPagination != null && state == ViewPager.SCROLL_STATE_DRAGGING
+                            && baseBind.viewPager.getCurrentItem() == pageData.getList().size() - 1) {
+                        feedPagination.loadMore(true);
+                    }
                 }
             };
             baseBind.viewPager.addOnPageChangeListener(listener);
@@ -273,7 +293,6 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
         if (mFrameQueue != null) {
             mFrameQueue.clear();
         }
-        PixivOperate.clearBack();
         if (isFinishing()) {
             Container.get().removePage(pageUUID);
         }
@@ -282,19 +301,17 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     @Override
     protected void onPause() {
-        //通知外界列表，滚动到正确的位置
-        Intent intent = new Intent(Params.FRAGMENT_SCROLL_TO_POSITION);
+        // 通知外界列表，滚动到正确的位置
         int current = baseBind.viewPager.getCurrentItem();
-        intent.putExtra(Params.INDEX, current);
-        // feeds 版列表按作品 id 锚定回滚位置：INDEX 是 pager 快照内的下标，列表带
-        // header（推荐页排行榜头）或收藏后相关作品插到中段时会漂移；
-        // legacy 接收侧（NetListFragment 等）只读 INDEX，不受影响
+        long currentIllustId = 0L;
         PageData currentPage = pageData != null ? pageData : Container.get().getPage(pageUUID);
         if (currentPage != null && current >= 0 && current < currentPage.getList().size()) {
-            intent.putExtra(Params.ID, (int) currentPage.getList().get(current).getId());
+            currentIllustId = currentPage.getList().get(current).getId();
         }
-        intent.putExtra(Params.PAGE_UUID, originPageUUID);
-        LocalBroadcastManager.getInstance(Shaft.getContext()).sendBroadcast(intent);
+        AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+        if (bus != null) {
+            bus.publishFeedScrollToPosition(originPageUUID, current, currentIllustId);
+        }
         super.onPause();
     }
 

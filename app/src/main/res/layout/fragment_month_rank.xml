@@ -8,7 +8,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorPrimary"
+    android:background="?attr/shaftToolbarBackground"
     android:orientation="vertical">
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -19,26 +19,26 @@
             android:id="@+id/app_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/colorPrimary">
+            android:background="?attr/shaftToolbarBackground">
 
             <androidx.appcompat.widget.Toolbar
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
                 android:elevation="@dimen/six_dp"
-                android:theme="@style/AppTheme.AppBarOverlay"
+                android:theme="?attr/shaftAppBarOverlay"
                 app:layout_scrollFlags="scroll|enterAlways"
-                app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+                app:navigationIcon="@drawable/ic_toolbar_back_24"
                 app:popupTheme="@style/AppTheme.PopupOverlay"
                 app:title=" "
-                app:titleTextColor="@android:color/white">
+                app:titleTextColor="?attr/shaftOnToolbar">
 
                 <TextView
                     android:id="@+id/toolbar_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:textColor="@color/white"
+                    android:textColor="?attr/shaftOnToolbar"
                     android:textSize="18sp" />
 
             </androidx.appcompat.widget.Toolbar>
@@ -48,18 +48,18 @@
                 android:id="@+id/rank_selector"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
-                android:background="?attr/colorPrimary"
+                android:background="?attr/shaftToolbarBackground"
                 android:clickable="true"
                 android:drawableEnd="@drawable/ic_baseline_keyboard_arrow_down_24"
                 android:drawablePadding="4dp"
-                android:drawableTint="@android:color/white"
+                android:drawableTint="?attr/shaftOnToolbar"
                 android:ellipsize="end"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingStart="@dimen/twelve_dp"
                 android:paddingEnd="@dimen/twelve_dp"
                 android:singleLine="true"
-                android:textColor="@android:color/white"
+                android:textColor="?attr/shaftOnToolbar"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -67,12 +67,12 @@
                 android:id="@+id/tab_layout"
                 android:layout_width="match_parent"
                 android:layout_height="35dp"
-                android:background="?attr/colorPrimary"
-                app:tabIndicatorColor="@android:color/white"
+                android:background="?attr/shaftToolbarBackground"
+                app:tabIndicatorColor="?attr/shaftOnToolbar"
                 app:tabIndicatorFullWidth="false"
                 app:tabMode="fixed"
-                app:tabSelectedTextColor="@android:color/white"
-                app:tabTextColor="@color/light_new_primary_color" />
+                app:tabSelectedTextColor="?attr/shaftOnToolbar"
+                app:tabTextColor="?attr/shaftOnToolbarMuted" />
 
         </com.google.android.material.appbar.AppBarLayout>
 

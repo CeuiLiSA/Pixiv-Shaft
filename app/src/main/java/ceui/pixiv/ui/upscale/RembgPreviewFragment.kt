@@ -11,8 +11,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.pixiv.ui.common.saveImageToGallery
-import com.github.panpf.sketch.loadImage
-import com.github.panpf.zoomimage.SketchZoomImageView
+import ceui.pixiv.utils.loadZoomImage
+import com.bumptech.glide.Glide
+import com.github.panpf.zoomimage.GlideZoomImageView
 import java.io.File
 
 class RembgPreviewFragment : Fragment() {
@@ -34,8 +35,8 @@ class RembgPreviewFragment : Fragment() {
 
         val path = arguments?.getString(KEY_PATH) ?: return
 
-        val imagePreview = view.findViewById<SketchZoomImageView>(R.id.image_preview)
-        imagePreview.loadImage(File(path))
+        val imagePreview = view.findViewById<GlideZoomImageView>(R.id.image_preview)
+        imagePreview.loadZoomImage(File(path), requestManager = Glide.with(this))
 
         view.findViewById<TextView>(R.id.btn_save).setOnClickListener {
             val file = File(path)

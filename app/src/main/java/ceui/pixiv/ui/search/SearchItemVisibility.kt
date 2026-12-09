@@ -6,6 +6,8 @@ import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.viewmodel.SearchModel
 import ceui.loxia.Novel
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.feeds.FeedCacheBypass
+import ceui.pixiv.nana7mi.session.PixivSearchSorts
 
 /**
  * 二级搜索页（插画）网络入参快照（Spec）：
@@ -81,6 +83,31 @@ data class NovelSearchNetworkSpec(
 class LoadedSearchSpec : ViewModel() {
     var spec: Any? = null
 }
+
+/** Evidence from the unfiltered pages of one search, including pages loaded automatically. */
+internal class SearchCacheEvidence(val bypassCache: Boolean = false) {
+    private var sawCache = false
+    private var sawBorrowedResult = false
+    private var confirmedZeroR18 = true
+
+    @Synchronized
+    fun record(fromCache: Boolean?, pageHasZeroR18: Boolean): FeedCacheBypass {
+        sawCache = sawCache || fromCache == true
+        sawBorrowedResult = sawBorrowedResult || fromCache != null
+        confirmedZeroR18 = confirmedZeroR18 && pageHasZeroR18
+        return when {
+            bypassCache || !confirmedZeroR18 || !sawBorrowedResult -> FeedCacheBypass.Unavailable
+            sawCache -> FeedCacheBypass.Available
+            else -> FeedCacheBypass.WhenReused
+        }
+    }
+}
+
+internal fun <T> List<T>?.hasConfirmedZeroR18(rating: (T) -> Int?): Boolean =
+    this != null && all { rating(it) == 0 }
+
+internal fun canOfferSearchCacheBypass(sort: String?, r18Restriction: Int?): Boolean =
+    PixivSearchSorts.isPopularSort(SortType.sanitize(sort)) && r18Restriction == 2
 
 /**
  * 网络入参里 `include_potential_violation_works` 的取值——与

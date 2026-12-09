@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">Activity</string>
+    <string name="community_notif_unread_cd">Community activity, %1$d unread</string>
+    <string name="community_notif_mark_all_read">Read all</string>
+    <string name="community_notif_marked_all_read">All marked as read</string>
+    <string name="community_notif_mark_read_failed">Could not mark as read. Try again later.</string>
+    <string name="community_notif_partial_warning">Plaza is temporarily unavailable; showing artlist activity only.</string>
+
+    <string name="community_notif_filter_all">All</string>
+    <string name="community_notif_filter_reply">Replies</string>
+    <string name="community_notif_filter_like">Likes &amp; reactions</string>
+    <string name="community_notif_filter_artlist">Artlist saves</string>
+    <string name="community_notif_filter_follow">Followers</string>
+
+    <string name="community_notif_action_reply_post">commented on your post</string>
+    <string name="community_notif_action_reply_comment">replied to your comment</string>
+    <string name="community_notif_action_like_post">liked your post</string>
+    <string name="community_notif_action_react_post">reacted to your post</string>
+    <string name="community_notif_action_save_artlist">saved your artlist</string>
+    <string name="community_notif_action_follow">followed your community updates</string>
+    <string name="community_notif_action_generic">interacted with you</string>
+    <string name="community_notif_target_artlist">Artlist · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s and %2$s</string>
+    <string name="community_notif_actors_many">%1$s, %2$s and %3$d total</string>
+    <string name="community_notif_actors_count">%1$s and %2$d total</string>
+
+    <string name="community_notif_empty_all">No community activity yet\nLikes, replies, and artlist saves will appear here</string>
+    <string name="community_notif_empty_reply">No comments or replies yet</string>
+    <string name="community_notif_empty_like">No likes or reactions yet</string>
+    <string name="community_notif_empty_artlist">No artlist saves yet</string>
+    <string name="community_notif_empty_follow">No new community followers yet</string>
+    <string name="community_notif_empty_action_plaza">Open Plaza</string>
+    <string name="community_notif_empty_action_artlists">Browse Artlists</string>
+
+    <string name="community_follow_short">+ Follow</string>
+    <string name="community_followed_short">Following</string>
+    <string name="community_follow_curator">Follow</string>
+    <string name="community_follow_back">Follow back</string>
+    <string name="community_mutual_followed">Mutual</string>
+    <string name="community_follows_you_badge">Follows you in community</string>
+    <string name="community_follow_failed">Action failed. Try again later.</string>
+
+    <string name="plaza_filter_following">Following</string>
+    <string name="plaza_following_empty_title">No followed curators yet</string>
+    <string name="plaza_following_empty_desc">Follow curators from Plaza or Artlists to see their latest posts here</string>
+    <string name="plaza_following_empty_action">Browse All Posts</string>
+    <string name="plaza_following_manage_entry">Followed Curators</string>
+    <string name="plaza_following_manage_action">View list</string>
+
+    <string name="community_follows_title">Community Follows</string>
+    <string name="community_follows_entry">Community Follows</string>
+    <string name="community_follows_tab_following">Following</string>
+    <string name="community_follows_tab_followers">Followers</string>
+    <string name="community_follows_empty_following">Not following anyone in the community yet\nFollow curators from Plaza or Artlists to see them listed here</string>
+    <string name="community_follows_empty_followers">No community followers yet\nPost in Plaza or publish Artlists so others can follow you</string>
+
+    <string name="user_community_following_label">Community following</string>
+    <string name="user_community_followers_label">Community followers</string>
+    <string name="user_tab_artlist_self_title">Public Artlists</string>
+    <string name="user_tab_artlist_self_desc">Curate themed illustrations for others to browse and save</string>
+    <string name="user_tab_plaza_self_title">My Plaza Posts</string>
+    <string name="user_tab_plaza_self_desc">Share recommendations, discussions, or linked artworks</string>
+    <string name="user_tab_community_follow_title">Follow community updates</string>
+    <string name="user_tab_community_follow_desc">See their latest posts in your Plaza Following feed</string>
+    <string name="user_tab_community_followed_title">Following community updates</string>
+    <string name="user_tab_community_followed_desc">Their new posts appear in your Plaza Following feed</string>
+    <string name="user_tab_artlists_empty_other">No public artlists yet</string>
+    <string name="user_tab_plaza_empty_other">No Plaza posts yet</string>
+</resources>

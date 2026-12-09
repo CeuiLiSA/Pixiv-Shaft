@@ -33,9 +33,6 @@ interface DiscoveryDao {
     @Query("DELETE FROM discovery_table WHERE illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)")
     fun trimToSize(keep: Int = 2000)
 
-    @Query("DELETE FROM discovery_table WHERE shown = 1")
-    fun clearShown()
-
     @Query("SELECT COUNT(*) > 0 FROM discovery_table WHERE illustId = :illustId")
     fun exists(illustId: Long): Boolean
 

@@ -1,7 +1,27 @@
 package ceui.pixiv.ui.library
 
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.Editable
+import android.view.MenuItem
+import androidx.core.graphics.ColorUtils
+import ceui.lisa.utils.Common
+import ceui.pixiv.actionqueue.QueueState
+import ceui.pixiv.actions.PixivActionQueue
+import ceui.pixiv.actions.PixivActions
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.theme.color
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
@@ -21,17 +41,27 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.Params
+import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkMirrorStateEntity
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkSort
+import ceui.pixiv.db.mirror.BooleanQueryError
+import ceui.pixiv.db.mirror.BooleanQueryParser
+import ceui.pixiv.db.mirror.BooleanQueryResult
+import ceui.pixiv.db.mirror.DownloadFilter
+import ceui.pixiv.db.mirror.FollowingSearchScope
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.MirrorPhase
 import ceui.pixiv.db.mirror.MirrorRestrict
+import ceui.pixiv.db.mirror.ValidityFilter
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.LoadState
-import ceui.pixiv.services.appServices
+import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
+import ceui.pixiv.ui.common.downloadedMarkerStoreOrNull
+import ceui.pixiv.utils.NetworkStateManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -60,14 +90,20 @@ internal class BookmarkLibraryUi(
     private val contentType: MirrorContentType,
     /** 当前列表上有多少条目。判断「屏幕上这份是不是已经过期」要用，见 [refreshIfStale]。 */
     private val itemCount: () -> Int,
+    private val bookmarkMirror: BookmarkMirrorService? = null,
+    private val pixivActionQueue: PixivActionQueue? = null,
+    private val networkStateManager: NetworkStateManager? = null,
 ) {
 
     private var sortChip: TextView? = null
     private var reverseChip: TextView? = null
     private var randomChip: TextView? = null
     private var filterChip: TextView? = null
+    private var invalidChip: TextView? = null
     private var clearChip: TextView? = null
+    private var downloadChip: TextView? = null
     private var syncingChip: TextView? = null
+    private var searchScopeGroup: LibraryFilterViews.ChoiceGroup? = null
 
     private var pendingSearch: Runnable? = null
     private var destroyed = false
@@ -102,6 +138,25 @@ internal class BookmarkLibraryUi(
     /** 最近一次拿到的全部书架状态；切书架时按当前 shelfKey 重新挑一条出来。 */
     private var latestStates: List<BookmarkMirrorStateEntity> = emptyList()
 
+    private enum class CleanupPhase {
+        IDLE,
+        ENQUEUING,
+        RUNNING_HERE,
+        OBSERVING_EXTERNAL,
+    }
+
+    /** 主写操作队列最近一次状态；驱动失效清理横幅的实时队列进度。 */
+    private var latestQueueState: QueueState = QueueState.Idle
+
+    /** 正在从本地库捞待清理的 targetId，防连点弹出多个确认框。 */
+    private var cleanupFetchingIds = false
+
+    /** 本页失效清理横幅的状态机：区分未发起、入队中、本页发起运行中与外部/重进观察。 */
+    private var cleanupPhase: CleanupPhase = CleanupPhase.IDLE
+
+    /** 批量清理二次确认弹窗；视图销毁时一并关闭，避免窗口泄漏或退页后回调撞 requireContext()。 */
+    private var cleanupDialog: WitDialog? = null
+
     private val context get() = fragment.requireContext()
 
     private val profile = LibraryProfile.of(contentType)
@@ -116,6 +171,7 @@ internal class BookmarkLibraryUi(
         setUpShelfSwitch()
         setUpSearch()
         setUpChips()
+        setUpCleanupBanner()
         observeState()
 
         setUpPullToRefresh()
@@ -123,7 +179,7 @@ internal class BookmarkLibraryUi(
 
         // 打开收藏库本身就是一次「用户在看这个书架」的信号：让引擎马上补一次增量，
         // 而不是等下一个例行窗口。补的过程静默，页面照常用本地数据。
-        context.appServices().bookmarkMirror.ensureShelf(viewModel.shelf, reason = "打开收藏库")
+        bookmarkMirror?.ensureShelf(viewModel.shelf, reason = "打开收藏库")
     }
 
     /**
@@ -134,7 +190,8 @@ internal class BookmarkLibraryUi(
      */
     fun onResumed() {
         if (destroyed) return
-        context.appServices().bookmarkMirror.ensureShelf(viewModel.shelf, reason = "回到收藏库")
+        bookmarkMirror?.ensureShelf(viewModel.shelf, reason = "回到收藏库")
+        viewModel.refreshFollowingCoverage()
         if (hasPendingStaleWhileScrolled && !listView.canScrollVertically(-1)) {
             hasPendingStaleWhileScrolled = false
             refreshIfStale()
@@ -159,13 +216,26 @@ internal class BookmarkLibraryUi(
             binding.appBar.top < 0 || listView.canScrollVertically(-1)
         }
         refreshLayout.setOnRefreshListener {
-            context.appServices().bookmarkMirror.syncNow(viewModel.shelf, reason = "下拉刷新")
+            val mirror = bookmarkMirror
+            mirror?.syncNow(viewModel.shelf, reason = "下拉刷新")
+            if (viewModel.allFollowingShelves) {
+                val privateShelf = BookmarkShelf(
+                    viewModel.shelf.ownerUid,
+                    MirrorContentType.USER,
+                    MirrorRestrict.PRIVATE,
+                )
+                if (latestStates.any { it.shelfKey == privateShelf.key }) {
+                    mirror?.syncNow(privateShelf, reason = "下拉刷新")
+                }
+            }
             feedViewModel.refresh()
         }
     }
 
     fun destroy() {
         destroyed = true
+        cleanupDialog?.dismiss()
+        cleanupDialog = null
         listView.removeOnScrollListener(scrollListener)
         pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
         pendingSearch = null
@@ -173,8 +243,11 @@ internal class BookmarkLibraryUi(
         reverseChip = null
         randomChip = null
         filterChip = null
+        invalidChip = null
         clearChip = null
+        downloadChip = null
         syncingChip = null
+        searchScopeGroup = null
     }
 
     // ─────────────────────────── 对外 ───────────────────────────
@@ -263,36 +336,53 @@ internal class BookmarkLibraryUi(
     }
 
     private fun setUpMenu() {
-        // 「原始收藏列表」是留给「我要看服务端原本的样子」的退路：本页展示的是本地镜像
-        //（顺序是本地重排的，内容取的是镜像时冻结的快照）。公开/私人本页已经能直接切，
-        // 所以这条退路只为「原序 + 最新」这两点存在。
-        binding.toolbar.menu.add(0, MENU_CLASSIC, 0, profile.openClassic)
-        binding.toolbar.menu.add(0, MENU_REBUILD, 1, R.string.bookmark_library_rebuild)
-        if (contentType == MirrorContentType.ILLUST) {
-            binding.toolbar.menu.add(0, MENU_ARTLISTS, 2, R.string.artlist_mine_title)
-        }
-        if (contentType == MirrorContentType.USER) {
-            binding.toolbar.menu.add(0, MENU_EXPORT, 2, R.string.following_export_menu)
-        }
+        binding.toolbar.menu.clear()
+        val moreItem = binding.toolbar.menu.add(0, R.id.action_more, 100, R.string.more_actions)
+        moreItem.setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
+        moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
+        moreItem.icon = moreItem.icon?.mutate()?.also { it.setTint(onBar) }
+
         binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                MENU_ARTLISTS -> {
+            if (item.itemId == R.id.action_more) {
+                val anchor = binding.toolbar.findViewById<View>(R.id.action_more) ?: binding.toolbar
+                showLibraryMoreMenu(anchor)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun showLibraryMoreMenu(anchor: View) {
+        val barBg = ceui.pixiv.ui.common.ToolbarThemeColors.background(context)
+        WitLiquidGlassMenu.show(anchor) {
+            borderless = true
+            startPlatterColor = barBg
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            item(context.getString(profile.openClassic), R.drawable.ic_history_black_24dp) {
+                openClassicCollection()
+            }
+            item(context.getString(R.string.bookmark_library_rebuild), R.drawable.ic_fix_black_24dp) {
+                rebuildMirror()
+            }
+            if (isShelfComplete()) {
+                item(context.getString(profile.cleanupMenu), R.drawable.ic_delete_black_24dp) {
+                    focusInvalidForCleanup()
+                }
+            }
+            if (contentType == MirrorContentType.ILLUST) {
+                item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
                     ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
-                    true
                 }
-                MENU_CLASSIC -> {
-                    openClassicCollection()
-                    true
+            }
+            if (contentType == MirrorContentType.USER) {
+                item(context.getString(R.string.snapshot_following_save), R.drawable.ic_snapshot_24) {
+                    saveFollowingSnapshotFromMenu(fragment, viewModel.shelf.ownerUid, bookmarkMirror)
                 }
-                MENU_REBUILD -> {
-                    rebuildMirror()
-                    true
-                }
-                MENU_EXPORT -> {
+                item(context.getString(R.string.following_export_menu), R.drawable.ic_v3_export_24) {
                     FollowingExportSheet.show(fragment, viewModel)
-                    true
                 }
-                else -> false
             }
         }
     }
@@ -313,7 +403,7 @@ internal class BookmarkLibraryUi(
     private fun rebuildMirror() {
         val shelf = viewModel.shelf
         Timber.tag(TAG).i("用户手动重建镜像 %s", shelf.label)
-        context.appServices().bookmarkMirror.rebuildShelf(shelf)
+        bookmarkMirror?.rebuildShelf(shelf)
         // **刻意不在这里刷新**：清空发生在 rebuildShelf 自己的协程里，这里立刻刷只会
         // 读到清空前的数据（真机复现过：清空 2 行之后 2ms，那次查询读到的还是 2 行）。
         // 交给 [refreshIfStale] —— 清空落库后统计中的行数会掉到 0，它自然会把屏幕对齐，
@@ -325,8 +415,24 @@ internal class BookmarkLibraryUi(
      * 注册进镜像（`trackBookmarkShelfVisit` 同款的隐私边界：没主动看过就不会去拉）。
      */
     private fun setUpShelfSwitch() {
-        binding.shelfPublic.setText(profile.publicShelf)
-        binding.shelfPrivate.setText(profile.privateShelf)
+        if (contentType == MirrorContentType.USER) {
+            binding.shelfAll.visibility = View.VISIBLE
+            binding.shelfAll.setText(R.string.following_shelf_all)
+            binding.shelfPublic.setText(R.string.following_shelf_public)
+            binding.shelfPrivate.setText(R.string.following_shelf_private)
+            val compactMinW = DensityUtil.dp2px(68f)
+            val compactPadH = DensityUtil.dp2px(12f)
+            val padV = DensityUtil.dp2px(7f)
+            listOf(binding.shelfAll, binding.shelfPublic, binding.shelfPrivate).forEach { tab ->
+                tab.minWidth = compactMinW
+                tab.setPadding(compactPadH, padV, compactPadH, padV)
+            }
+            binding.shelfAll.setOnClickListener { switchToAllFollowing() }
+        } else {
+            binding.shelfAll.visibility = View.GONE
+            binding.shelfPublic.setText(profile.publicShelf)
+            binding.shelfPrivate.setText(profile.privateShelf)
+        }
         binding.shelfPublic.setOnClickListener { switchShelf(MirrorRestrict.PUBLIC) }
         binding.shelfPrivate.setOnClickListener { switchShelf(MirrorRestrict.PRIVATE) }
         renderShelfSwitch()
@@ -334,34 +440,64 @@ internal class BookmarkLibraryUi(
 
     private fun switchShelf(restrict: MirrorRestrict) {
         val current = viewModel.shelf
-        if (current.restrict == restrict) return
+        if (!viewModel.allFollowingShelves && current.restrict == restrict) return
         val next = current.copy(restrict = restrict)
         if (!viewModel.switchShelf(next)) return
-        val mirror = context.appServices().bookmarkMirror
-        // 版本表只在有书架剔除时才发射：不从源头对齐，切回来时 VM 停在 0 而表里是旧值，
-        // 下一次任意书架剔除或页面重回前台的重放都会被误判成本架剔除。
-        viewModel.updateReconcilePruneVersion(mirror.getReconcilePruneVersion(next.key))
-        // 行数基准跟着书架走：换了书架，上一个书架的快照就不再是比较的参照物
+        val mirror = bookmarkMirror
+        if (mirror != null) {
+            viewModel.updateReconcilePruneVersion(mirror.getReconcilePruneVersion(next.key))
+        }
         lastKnownStats = null
         lastKnownPruneVersion = 0L
         hasPendingStaleWhileScrolled = false
         binding.searchInput.setText("")
-        mirror.ensureShelf(next, reason = "收藏库切换到${next.restrict.apiValue}")
+        binding.searchSyntaxError.visibility = View.GONE
+        mirror?.ensureShelf(next, reason = "收藏库切换到${next.restrict.apiValue}")
+        renderShelfSwitch()
+        applyMirrorState(refresh = false)
+        applyFilterChange()
+    }
+
+    /**
+     * 关注库「全部（公开 + 悄悄）」全局检索（#1418）。
+     * 只联合查询本地镜像中已有的数据；绝不静默注册未曾打开过的悄悄书架，也不发起批量接口。
+     */
+    private fun switchToAllFollowing() {
+        if (contentType != MirrorContentType.USER) return
+        val uid = viewModel.shelf.ownerUid
+        val publicShelf = BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PUBLIC)
+        val privateShelf = BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PRIVATE)
+        if (!viewModel.switchToAllFollowingShelves(publicShelf, listOf(privateShelf.key))) return
+        val mirror = bookmarkMirror
+        if (mirror != null) {
+            viewModel.updateReconcilePruneVersion(
+                mirror.getReconcilePruneVersion(publicShelf.key) +
+                    mirror.getReconcilePruneVersion(privateShelf.key),
+            )
+        }
+        lastKnownStats = null
+        lastKnownPruneVersion = 0L
+        hasPendingStaleWhileScrolled = false
+        binding.searchInput.setText("")
+        binding.searchSyntaxError.visibility = View.GONE
+        mirror?.ensureShelf(publicShelf, reason = "关注库切换到全部")
         renderShelfSwitch()
         applyMirrorState(refresh = false)
         applyFilterChange()
     }
 
     private fun renderShelfSwitch() {
-        val isPublic = viewModel.shelf.restrict == MirrorRestrict.PUBLIC
-        // 分段按钮的 drawable / 字色选择器认的是 state_selected，不是 activated
+        val allMode = contentType == MirrorContentType.USER && viewModel.allFollowingShelves
+        val isPublic = !allMode && viewModel.shelf.restrict == MirrorRestrict.PUBLIC
+        val isPrivate = !allMode && viewModel.shelf.restrict == MirrorRestrict.PRIVATE
+        binding.shelfAll.isSelected = allMode
         binding.shelfPublic.isSelected = isPublic
-        binding.shelfPrivate.isSelected = !isPublic
+        binding.shelfPrivate.isSelected = isPrivate
     }
 
     private fun setUpSearch() {
         val input = binding.searchInput
-        input.setHint(profile.searchHint)
+        updateSearchHint()
         input.setText(viewModel.filter.value.keyword)
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -374,12 +510,85 @@ internal class BookmarkLibraryUi(
                 val task = Runnable {
                     pendingSearch = null
                     if (destroyed || !isShelfComplete()) return@Runnable
-                    if (viewModel.updateFilter { it.copy(keyword = keyword) }) applyFilterChange()
+                    when (val parsed = BooleanQueryParser.parse(keyword)) {
+                        is BooleanQueryResult.Invalid -> {
+                            binding.searchSyntaxError.visibility = View.VISIBLE
+                            binding.searchSyntaxError.text = syntaxErrorText(parsed.error)
+                        }
+                        BooleanQueryResult.Empty, is BooleanQueryResult.Parsed -> {
+                            binding.searchSyntaxError.visibility = View.GONE
+                            if (viewModel.updateFilter { it.copy(keyword = keyword) }) applyFilterChange()
+                        }
+                    }
                 }
                 pendingSearch = task
                 input.postDelayed(task, SEARCH_DEBOUNCE_MS)
             }
         })
+        if (contentType == MirrorContentType.USER) {
+            setUpFollowingSearchScope()
+        } else {
+            binding.searchScopeRow.visibility = View.GONE
+        }
+    }
+
+    private fun setUpFollowingSearchScope() {
+        val container = binding.searchScopeRow
+        container.removeAllViews()
+        val scopes = listOf(
+            FollowingSearchScope.ALL to context.getString(R.string.following_search_scope_all),
+            FollowingSearchScope.TAG to context.getString(R.string.following_search_scope_tag),
+            FollowingSearchScope.BIO to context.getString(R.string.following_search_scope_bio),
+        )
+        val group = LibraryFilterViews(context).connectedGroup(scopes.map { it.second }) { index ->
+            val target = scopes[index].first
+            if (viewModel.updateFilter { it.copy(followingSearchScope = target) }) {
+                updateSearchHint()
+                if (viewModel.filter.value.keyword.isNotBlank()) {
+                    applyFilterChange()
+                }
+            }
+        }
+        searchScopeGroup = group
+        container.addView(
+            group.view,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        renderFollowingSearchScope()
+    }
+
+    private fun renderFollowingSearchScope() {
+        if (contentType != MirrorContentType.USER) return
+        val complete = isShelfComplete()
+        binding.searchScopeRow.visibility = if (complete) View.VISIBLE else View.GONE
+        val current = viewModel.filter.value.followingSearchScope
+        val index = when (current) {
+            FollowingSearchScope.ALL -> 0
+            FollowingSearchScope.TAG -> 1
+            FollowingSearchScope.BIO -> 2
+        }
+        searchScopeGroup?.select(index)
+        updateSearchHint()
+    }
+
+    private fun updateSearchHint() {
+        val hintRes = if (contentType == MirrorContentType.USER) {
+            when (viewModel.filter.value.followingSearchScope) {
+                FollowingSearchScope.ALL -> R.string.following_library_search_hint_all
+                FollowingSearchScope.TAG -> R.string.following_library_search_hint_tag
+                FollowingSearchScope.BIO -> R.string.following_library_search_hint_bio
+            }
+        } else {
+            profile.searchHint
+        }
+        binding.searchInput.setHint(hintRes)
+    }
+
+    private fun syntaxErrorText(error: BooleanQueryError): String = when (error) {
+        BooleanQueryError.UNMATCHED_PAREN -> context.getString(R.string.library_query_error_paren)
+        BooleanQueryError.UNEXPECTED_OPERATOR -> context.getString(R.string.library_query_error_operator)
+        BooleanQueryError.EMPTY_GROUP -> context.getString(R.string.library_query_error_empty_group)
+        BooleanQueryError.TOO_MANY_TERMS -> context.getString(R.string.library_query_error_too_many_terms, BooleanQueryParser.MAX_TERMS)
     }
 
     private fun setUpChips() {
@@ -411,8 +620,28 @@ internal class BookmarkLibraryUi(
         filterChip = addChip(row, context.getString(R.string.bookmark_chip_filter)) {
             BookmarkFilterSheet.show(fragment)
         }
+        invalidChip = addChip(row, context.getString(profile.invalidChip)) {
+            val next = if (viewModel.filter.value.validity == ValidityFilter.INVALID_ONLY) {
+                ValidityFilter.ANY
+            } else {
+                ValidityFilter.INVALID_ONLY
+            }
+            if (viewModel.updateFilter { it.copy(validity = next) }) applyFilterChange()
+        }
+        if (contentType == MirrorContentType.ILLUST) {
+            downloadChip = addChip(row, "") {
+                val next = when (viewModel.filter.value.download) {
+                    DownloadFilter.ANY -> DownloadFilter.DOWNLOADED
+                    DownloadFilter.DOWNLOADED -> DownloadFilter.PARTIAL
+                    DownloadFilter.PARTIAL -> DownloadFilter.NOT_DOWNLOADED
+                    DownloadFilter.NOT_DOWNLOADED -> DownloadFilter.ANY
+                }
+                if (viewModel.updateFilter { it.copy(download = next) }) applyFilterChange()
+            }
+        }
         clearChip = addChip(row, context.getString(R.string.bookmark_chip_clear)) {
             binding.searchInput.setText("")
+            binding.searchSyntaxError.visibility = View.GONE
             if (viewModel.clearConditions()) applyFilterChange()
         }
         syncingChip = addChip(row, context.getString(R.string.bookmark_chip_syncing)) {}.apply {
@@ -445,22 +674,29 @@ internal class BookmarkLibraryUi(
         val complete = isShelfComplete()
         binding.searchInput.isEnabled = complete
         syncingChip?.visibility = if (complete) View.GONE else View.VISIBLE
-        listOfNotNull(sortChip, reverseChip, randomChip, filterChip)
+        listOfNotNull(sortChip, reverseChip, randomChip, filterChip, invalidChip, downloadChip)
             .forEach { it.visibility = if (complete) View.VISIBLE else View.GONE }
         if (!complete) {
             pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
             pendingSearch = null
             binding.searchInput.setText("")
+            binding.searchSyntaxError.visibility = View.GONE
             binding.searchInput.clearFocus()
             clearChip?.visibility = View.GONE
+            renderFollowingSearchScope()
             return
         }
+        renderFollowingSearchScope()
         val filter = viewModel.filter.value
         // 条件被别处清空了（筛选面板里的「清空」），搜索框要跟着空掉。
         // 只做「清空」这一个方向、且只在框里确实还有字时动手：绝不拿 filter 去覆盖用户
         // 正在敲的内容 —— 输入防抖期间 filter 根本不会发射，所以这里也不会和打字打架。
         val input = binding.searchInput
-        if (filter.keyword.isEmpty() && input.text.isNotEmpty()) input.setText("")
+        if (filter.keyword.isEmpty() && input.text.isNotEmpty() &&
+            pendingSearch == null && binding.searchSyntaxError.visibility != View.VISIBLE
+        ) {
+            input.setText("")
+        }
 
         sortChip?.text = context.getString(profile.sortLabel(filter.sort))
         // 排序 chip 只在「不是默认排序」时点亮：默认态点亮一片，选中态就不再是信息了
@@ -475,16 +711,252 @@ internal class BookmarkLibraryUi(
             context.getString(R.string.bookmark_chip_filter)
         }
         filterChip?.isActivated = conditions > 0
+        invalidChip?.isActivated = filter.validity == ValidityFilter.INVALID_ONLY
+        downloadChip?.apply {
+            text = when (filter.download) {
+                DownloadFilter.ANY -> context.getString(R.string.bookmark_chip_download_any)
+                DownloadFilter.DOWNLOADED -> context.getString(R.string.bookmark_download_filter_downloaded)
+                DownloadFilter.PARTIAL -> context.getString(R.string.illust_badge_partially_downloaded)
+                DownloadFilter.NOT_DOWNLOADED -> context.getString(R.string.bookmark_download_filter_not_downloaded)
+            }
+            isActivated = filter.download != DownloadFilter.ANY
+        }
         // 「清空」只在真有东西可清时出现：常驻一个永远灰着的按钮只是噪音
         clearChip?.visibility = if (filter.hasAnyCondition) View.VISIBLE else View.GONE
     }
 
+    /**
+     * 失效条目批量清理横幅：右侧破坏性胶囊按 V3 规范用日夜 `v3_danger` 语义色（不跟随主色），
+     * 可见 36dp + 上下各 6dp 透明沿补足 48dp 触控热区。
+     */
+    private fun setUpCleanupBanner() {
+        val action = binding.cleanupAction
+        val danger = context.color(R.color.v3_danger)
+        val fill = ColorUtils.setAlphaComponent(danger, 0x24)
+        val stroke = ColorUtils.setAlphaComponent(danger, 0x66)
+        val insetY = context.dp(6)
+        action.typeface = context.v3Font(600)
+        action.setTextColor(danger)
+        action.minHeight = context.dp(48)
+        action.background = InsetDrawable(
+            RippleDrawable(
+                ColorStateList.valueOf(ColorUtils.setAlphaComponent(danger, 0x33)),
+                shape(context.dpF(18f), fill, stroke, context.hairlinePx()),
+                shape(context.dpF(18f), Color.WHITE),
+            ),
+            0, insetY, 0, insetY,
+        )
+        val padV = insetY + context.dp(6)
+        action.setPadding(context.dp(14), padV, context.dp(14), padV)
+        action.isClickable = true
+        action.isFocusable = true
+        action.pressScale()
+        action.setOnClickListener { confirmCleanupInvalid() }
+        renderCleanupBanner()
+    }
+
+    private fun isCleanupQueueBusy(): Boolean =
+        cleanupPhase == CleanupPhase.ENQUEUING ||
+            cleanupPhase == CleanupPhase.RUNNING_HERE ||
+            pendingCountOf(latestQueueState) > 0
+
+    /** 顶栏菜单入口：未切到「已失效」时先切过去让用户核对对象；已在「已失效」页则直接弹确认框。 */
+    private fun focusInvalidForCleanup() {
+        if (!isShelfComplete()) return
+        if (viewModel.updateFilter { it.copy(validity = ValidityFilter.INVALID_ONLY) }) {
+            applyFilterChange()
+            return
+        }
+        renderCleanupBanner()
+        if (isCleanupQueueBusy()) return
+        if (viewModel.resultCount.value == 0) {
+            Common.showToast(context.getString(R.string.library_cleanup_empty))
+        } else {
+            confirmCleanupInvalid()
+        }
+    }
+
+    private fun onActionQueueState(state: QueueState) {
+        latestQueueState = state
+        val pending = pendingCountOf(state)
+        val viewingInvalid = viewModel.filter.value.validity == ValidityFilter.INVALID_ONLY
+        if (state !is QueueState.Idle) {
+            when (cleanupPhase) {
+                CleanupPhase.ENQUEUING -> cleanupPhase = CleanupPhase.RUNNING_HERE
+                CleanupPhase.IDLE -> if (viewingInvalid && pending > 0) {
+                    cleanupPhase = CleanupPhase.OBSERVING_EXTERNAL
+                }
+                CleanupPhase.RUNNING_HERE, CleanupPhase.OBSERVING_EXTERNAL -> Unit
+            }
+        } else {
+            when (cleanupPhase) {
+                CleanupPhase.RUNNING_HERE -> {
+                    cleanupPhase = CleanupPhase.IDLE
+                    if (viewingInvalid) applyFilterChange()
+                    Common.showToast(context.getString(R.string.library_cleanup_done_toast))
+                }
+                CleanupPhase.OBSERVING_EXTERNAL -> {
+                    cleanupPhase = CleanupPhase.IDLE
+                    if (viewingInvalid) applyFilterChange()
+                }
+                CleanupPhase.IDLE, CleanupPhase.ENQUEUING -> Unit
+            }
+        }
+        renderCleanupBanner()
+    }
+
+    private fun renderCleanupBanner() {
+        if (destroyed) return
+        val banner = binding.cleanupBanner
+        val pending = pendingCountOf(latestQueueState)
+        val viewingInvalid = viewModel.filter.value.validity == ValidityFilter.INVALID_ONLY
+        val initiatedHere = cleanupPhase == CleanupPhase.ENQUEUING || cleanupPhase == CleanupPhase.RUNNING_HERE
+        val showQueueProgress = initiatedHere || (viewingInvalid && pending > 0)
+        if (showQueueProgress) {
+            banner.visibility = View.VISIBLE
+            binding.cleanupAction.visibility = View.GONE
+            binding.cleanupSpinner.visibility = when (latestQueueState) {
+                is QueueState.CoolingDown, is QueueState.Suspended -> View.GONE
+                else -> View.VISIBLE
+            }
+            binding.cleanupTitle.text = when {
+                pending > 0 -> context.getString(R.string.library_cleanup_queue_running, formatCount(pending))
+                cleanupPhase == CleanupPhase.RUNNING_HERE -> context.getString(R.string.library_cleanup_done_toast)
+                else -> context.getString(R.string.library_cleanup_queue_preparing)
+            }
+            binding.cleanupSubtitle.text = when (latestQueueState) {
+                is QueueState.CoolingDown -> context.getString(R.string.library_cleanup_queue_cooling)
+                is QueueState.Suspended -> context.getString(R.string.library_cleanup_queue_suspended)
+                else -> context.getString(R.string.library_cleanup_queue_hint)
+            }
+            return
+        }
+
+        val count = viewModel.resultCount.value ?: 0
+        if (isShelfComplete() && viewingInvalid && count > 0) {
+            banner.visibility = View.VISIBLE
+            binding.cleanupSpinner.visibility = View.GONE
+            binding.cleanupTitle.text = context.getString(profile.cleanupReadyTitle, formatCount(count))
+            binding.cleanupSubtitle.text = context.getString(R.string.library_cleanup_ready_subtitle)
+            binding.cleanupAction.visibility = View.VISIBLE
+            binding.cleanupAction.text = context.getString(profile.cleanupAction)
+            binding.cleanupAction.isEnabled = !cleanupFetchingIds
+        } else {
+            banner.visibility = View.GONE
+        }
+    }
+
+    private fun confirmCleanupInvalid() {
+        if (destroyed || cleanupFetchingIds || isCleanupQueueBusy() || !isShelfComplete()) return
+        val filter = viewModel.filter.value
+        if (filter.validity != ValidityFilter.INVALID_ONLY) return
+        cleanupFetchingIds = true
+        binding.cleanupAction.isEnabled = false
+        fragment.viewLifecycleOwner.lifecycleScope.launch {
+            val ids = try {
+                BookmarkLibraryRepo.targetIds(filter)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Timber.tag(TAG).w(t, "读取待清理失效条目失败")
+                emptyList()
+            } finally {
+                cleanupFetchingIds = false
+                if (!destroyed) binding.cleanupAction.isEnabled = true
+            }
+            if (destroyed || isCleanupQueueBusy() || !isShelfComplete() || viewModel.filter.value != filter) {
+                return@launch
+            }
+            if (ids.isEmpty()) {
+                Common.showToast(context.getString(R.string.library_cleanup_empty))
+                renderCleanupBanner()
+                return@launch
+            }
+            val duration = formatCleanupDuration(PixivActions.estimatedQueueSeconds(ids.size))
+            val dialog = WitDialog.MessageDialogBuilder(context)
+                .setTitle(profile.cleanupConfirmTitle)
+                .setMessage(context.getString(profile.cleanupConfirmMessage, formatCount(ids.size), duration))
+                .addAction(R.string.cancel) { d, _ -> d.dismiss() }
+                .addAction(0, R.string.bulk_bookmark_confirm_go, WitDialogAction.ACTION_PROP_NEGATIVE) { d, _ ->
+                    d.dismiss()
+                    if (destroyed || isCleanupQueueBusy() || !isShelfComplete() || viewModel.filter.value != filter) {
+                        return@addAction
+                    }
+                    val enqueued = PixivActions.cleanupInvalidItems(contentType, ids)
+                    if (enqueued == 0) {
+                        Common.showToast(context.getString(R.string.library_cleanup_empty))
+                        return@addAction
+                    }
+                    cleanupPhase = if (latestQueueState !is QueueState.Idle) {
+                        CleanupPhase.RUNNING_HERE
+                    } else {
+                        CleanupPhase.ENQUEUING
+                    }
+                    renderCleanupBanner()
+                    Common.showToast(context.getString(profile.cleanupEnqueuedToast, enqueued))
+                }
+                .create()
+            dialog.setOnDismissListener {
+                if (cleanupDialog === dialog) cleanupDialog = null
+            }
+            cleanupDialog?.dismiss()
+            cleanupDialog = dialog
+            dialog.show()
+        }
+    }
+
+    private fun formatCleanupDuration(seconds: Int): String = if (seconds < 60) {
+        context.getString(R.string.library_cleanup_duration_seconds, seconds)
+    } else {
+        context.getString(R.string.library_cleanup_duration_minutes, (seconds + 59) / 60)
+    }
+
+    private fun pendingCountOf(state: QueueState): Int = when (state) {
+        is QueueState.Idle -> 0
+        is QueueState.Working -> state.pending
+        is QueueState.CoolingDown -> state.pending
+        is QueueState.Suspended -> state.pending
+    }
+
     private fun observeState() {
         val uid = viewModel.shelf.ownerUid
-        val mirror = context.appServices().bookmarkMirror
+        val mirror = bookmarkMirror
+        val actionQueue = pixivActionQueue
+        val downloadStore = if (contentType == MirrorContentType.ILLUST) {
+            fragment.requireContext().downloadedMarkerStoreOrNull()
+        } else {
+            null
+        }
+        downloadStore?.let { viewModel.trackDownloadRevision(it.revision.value) }
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { viewModel.filter.collectLatest { renderChips() } }
+                launch {
+                    viewModel.filter.collectLatest {
+                        renderChips()
+                        renderCleanupBanner()
+                    }
+                }
+                launch { viewModel.resultCount.collectLatest { renderCleanupBanner() } }
+                if (downloadStore != null) {
+                    launch {
+                        downloadStore.observeRevision().collect { revision ->
+                            if (viewModel.onDownloadRevision(downloadStore, revision)) {
+                                feedViewModel.refresh()
+                            }
+                        }
+                    }
+                }
+                if (actionQueue != null) {
+                    launch {
+                        try {
+                            actionQueue.queueState.collectLatest { onActionQueueState(it) }
+                        } finally {
+                            if (cleanupPhase == CleanupPhase.ENQUEUING) {
+                                cleanupPhase = CleanupPhase.RUNNING_HERE
+                            }
+                        }
+                    }
+                }
                 // 行数变化可能发生在读页途中；加载结束后补判一次，避免最后一批永远不上屏。
                 launch {
                     feedViewModel.uiState.collectLatest {
@@ -503,25 +975,27 @@ internal class BookmarkLibraryUi(
                         refreshIfStale()
                     }
                 }
-                launch {
-                    mirror.observeState(uid).collectLatest { states ->
-                        latestStates = states
-                        applyMirrorState()
+                if (mirror != null) {
+                    launch {
+                        mirror.observeState(uid).collectLatest { states ->
+                            latestStates = states
+                            applyMirrorState()
+                        }
                     }
-                }
-                launch {
-                    // 按 owner 订阅：页面可以就地切书架，按 shelfKey 订的话每切一次都要重订
-                    mirror.observeOwnerCount(uid).collectLatest {
-                        viewModel.onMirrorChanged()
-                        renderSyncBanner()
+                    launch {
+                        // 按 owner 订阅：页面可以就地切书架，按 shelfKey 订的话每切一次都要重订
+                        mirror.observeOwnerCount(uid).collectLatest {
+                            viewModel.onMirrorChanged()
+                            renderSyncBanner()
+                        }
                     }
-                }
-                launch {
-                    mirror.reconcilePruneVersions.collectLatest { versions ->
-                        val version = versions[viewModel.shelf.key] ?: 0L
-                        if (version != viewModel.reconcilePruneVersion.value) {
-                            viewModel.updateReconcilePruneVersion(version)
-                            refreshIfStale()
+                    launch {
+                        mirror.reconcilePruneVersions.collectLatest { versions ->
+                            val version = viewModel.filter.value.allShelfKeys.sumOf { versions[it] ?: 0L }
+                            if (version != viewModel.reconcilePruneVersion.value) {
+                                viewModel.updateReconcilePruneVersion(version)
+                                refreshIfStale()
+                            }
                         }
                     }
                 }
@@ -530,8 +1004,8 @@ internal class BookmarkLibraryUi(
         // 掉网 / 恢复联网都要重画进度条：文案里「正在补齐 / 当前无网络」这两句的真假只取决于
         // 网络，而网络变化不会引起镜像表或状态表的任何写入 —— 不单独看着它，用户掉线后
         // 那句「正在后台补齐」会一直挂在那儿骗人，直到别的事件碰巧触发一次重绘。
-        context.appServices().networkStateManager.networkState
-            .observe(fragment.viewLifecycleOwner) { renderSyncBanner() }
+        networkStateManager?.networkState
+            ?.observe(fragment.viewLifecycleOwner) { renderSyncBanner() }
     }
 
     /**
@@ -673,15 +1147,24 @@ internal class BookmarkLibraryUi(
         return true
     }
 
-    /** 从最近一份状态列表里挑出**当前**书架那条，喂给 VM 并重画进度条。 */
+    /** 从最近一份状态列表里挑出当前书架状态（全部模式下合并公开/悄悄状态），喂给 VM 并重画进度条。 */
     private fun applyMirrorState(refresh: Boolean = true) {
-        val key = viewModel.shelf.key
+        val state = if (viewModel.allFollowingShelves) {
+            val keys = viewModel.filter.value.allShelfKeys
+            val registered = keys.mapNotNull { k -> latestStates.firstOrNull { it.shelfKey == k } }
+            registered.firstOrNull { !it.isFirstSyncDone } ?: registered.firstOrNull()
+        } else {
+            val key = viewModel.shelf.key
+            latestStates.firstOrNull { it.shelfKey == key }
+        }
         val wasComplete = isShelfComplete()
-        val reset = viewModel.setMirrorState(latestStates.firstOrNull { it.shelfKey == key })
+        val reset = viewModel.setMirrorState(state)
         if (reset && refresh) applyFilterChange()
         renderSyncBanner()
-        // 同步进度变化不该清掉搜索框里还在防抖的输入，只在控件可用性变化时重画。
-        if (reset || wasComplete != isShelfComplete()) renderChips()
+        if (reset || wasComplete != isShelfComplete()) {
+            renderChips()
+            renderCleanupBanner()
+        }
         if (feedViewModel.uiState.value.showEmptyState) {
             binding.feedRoot.feedStateText.text = emptyStateText()
         }
@@ -690,13 +1173,24 @@ internal class BookmarkLibraryUi(
     private fun renderSyncBanner() {
         val state = viewModel.mirrorState.value
         val total = viewModel.shelfStats.value?.total ?: 0
-        // 补齐过一次之后这条就永远不再出现 —— 「同步完成过一次，以后只维护」的界面表达。
         val syncing = state != null && !state.isFirstSyncDone
+        if (!syncing && viewModel.allFollowingShelves && state?.isFirstSyncDone == true) {
+            val privateKey = BookmarkShelf(
+                viewModel.shelf.ownerUid,
+                MirrorContentType.USER,
+                MirrorRestrict.PRIVATE,
+            ).key
+            val hasPrivateMirror = latestStates.any { it.shelfKey == privateKey && it.isFirstSyncDone }
+            if (!hasPrivateMirror) {
+                binding.syncBanner.visibility = View.VISIBLE
+                binding.syncSpinner.visibility = View.GONE
+                binding.syncText.text = context.getString(R.string.following_all_missing_private_hint)
+                return
+            }
+        }
         binding.syncBanner.visibility = if (syncing) View.VISIBLE else View.GONE
         if (!syncing || state == null) return
-        // 离线时引擎每个 tick 都直接返回 Idle（连库都不查），一页都不会补。
-        // 这时候还挂着「正在后台补齐」就是在骗人：用户会以为等一会儿就好，实际要等到有网。
-        val offline = context.appServices().networkStateManager.networkState.value?.isOnline != true
+        val offline = networkStateManager?.networkState?.value?.isOnline != true
         binding.syncText.text = when {
             offline -> context.getString(R.string.bookmark_library_sync_offline)
             state.cooldownUntil > System.currentTimeMillis() ->
@@ -705,7 +1199,6 @@ internal class BookmarkLibraryUi(
                 context.getString(profile.syncing, formatCount(total))
             else -> context.getString(profile.syncQueued)
         }
-        // 转圈只在真的在补的时候转；离线/冷却时停下来，别让一个永远转着的圈暗示「马上就好」
         binding.syncSpinner.visibility =
             if (offline || state.cooldownUntil > System.currentTimeMillis()) View.INVISIBLE else View.VISIBLE
     }

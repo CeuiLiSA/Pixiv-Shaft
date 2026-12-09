@@ -7,8 +7,6 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import com.bumptech.glide.request.Request
-import com.github.panpf.sketch.SingletonSketch
-import com.github.panpf.sketch.Sketch
 import timber.log.Timber
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -17,15 +15,14 @@ import java.util.WeakHashMap
 /**
  * 进程退到后台后，把用户看不见的页面上由 Glide 挂着的位图还回去，回到该页时原样补回。
  *
- * Play Vitals「缓存状态下位图内存」的不良阈值是 400 MB。Glide / Sketch 自己的 onTrimMemory 只清
+ * Play Vitals「缓存状态下位图内存」的不良阈值是 400 MB。Glide 自己的 onTrimMemory 只清
  * **缓存**，正挂在 ImageView 上的 active resource 一张不动：返回栈里每个作品详情页都留着按控件宽解码的
  * 大图（横屏 / 平板 2400px 宽，一页 ≈45 MB，底层 large + 顶层原图各一份），叠几层页面后进程进 cached
  * 时实测仍有 450 MB 位图。
  *
  * - [ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN]（整个 app 不可见）：只释放切走那一刻用户就看不见的页面
  *   —— 切出去马上回来，眼前的画面不重载。半透明的大图页（ImageViewerTheme）下面那层详情页也算看得见；
- * - [ComponentCallbacks2.TRIM_MEMORY_BACKGROUND]（进程进 cached LRU）：全部释放，并清空 Sketch 内存缓存
- *   （Sketch 自己在这一级只清一半，整清要等 API 34 起已不再下发的 MODERATE）。
+ * - [ComponentCallbacks2.TRIM_MEMORY_BACKGROUND]（进程进 cached LRU）：全部释放，随后 Glide 自己清空内存缓存与 BitmapPool。
  *
  * 释放与 Glide 自己的 `RequestTracker.pauseAllRequests` 同一个动作：对已完成的请求调 [Request.clear]，
  * target 收到 onLoadCleared 换回占位、资源引用计数还给 Glide，请求本身仍挂在 View 上。只碰 View 上的
@@ -51,16 +48,9 @@ class BackgroundBitmapReleaser : Application.ActivityLifecycleCallbacks {
     // 会漏掉半透明页下面那层：它一直 STARTED、拖拽退出大图时就露出来。
     private val visibleAtLastPause: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
 
-    // SingletonSketch 没有「取已建实例」的 API，直接 get 会为了清缓存反倒把整套 Sketch（含网络监听）建出来；
-    // 所以由下面的工厂记一笔，没人用过 Sketch 就不碰它。工厂在加载线程上执行，故 @Volatile。
-    @Volatile
-    private var sketch: Sketch? = null
-
-    /** 必须在第一个 Activity 创建、第一次使用 Sketch 之前调用。 */
+    /** 必须在第一个 Activity 创建之前调用。 */
     fun install(app: Application) {
         app.registerActivityLifecycleCallbacks(this)
-        // 与 SingletonSketch 的默认工厂相同（Sketch(context)），只多记一笔引用。
-        SingletonSketch.setSafe { context -> Sketch(context).also { sketch = it } }
     }
 
     /**
@@ -75,7 +65,6 @@ class BackgroundBitmapReleaser : Application.ActivityLifecycleCallbacks {
             if (keepVisible && activity in visibleAtLastPause) continue
             count += release(activity)
         }
-        if (!keepVisible) sketch?.memoryCache?.clear()
         Timber.tag(TAG).d("trim level=%d released %d image requests, keepVisible=%b", level, count, keepVisible)
     }
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rank_chip_a11y_locked">%1$s, только для %2$s, доступно бесплатное превью</string>
+    <string name="rank_chip_a11y_unlocked">%1$s, включено в тариф %2$s</string>
+    <string name="rank_gate_preview_hint">Бесплатное превью: топ %1$d</string>
+    <string name="rank_gate_headline_pro">Откройте весь рейтинг «%1$s» с PRO</string>
+    <string name="rank_gate_headline_max">Перейдите на MAX для полного «%1$s»</string>
+    <string name="rank_gate_footer_cta_pro">Тариф PRO · ¥9.9 / мес</string>
+    <string name="rank_gate_footer_cta_max">Тариф MAX · ¥19.9 / мес</string>
+    <string name="rank_gate_benefit_month">Переключайте последние 36 месяцев и листайте все лучшие новинки без ограничений.</string>
+    <string name="rank_gate_benefit_series">Листайте без ограничений рейтинги серий манги и новелл по сумме закладок.</string>
+    <string name="rank_gate_benefit_wallpaper">Безлимитный доступ к отобранным вертикальным и десктопным обоям.</string>
+    <string name="rank_gate_benefit_ugoira">Безлимитный доступ к рейтингу лучших анимаций Ugoira по закладкам.</string>
+    <string name="rank_gate_benefit_novel_length">Безлимитный доступ к рейтингам длинных, средних и коротких новелл.</string>
+    <string name="rank_gate_benefit_trending_artists">Безлимитный рейтинг быстрорастущих художников за день, неделю и месяц.</string>
+    <string name="rank_gate_benefit_tag">Безлимитный рейтинг популярных тегов, стены лучших работ и профильных авторов.</string>
+    <string name="rank_gate_benefit_corpus_library">Полный каталог популярных поисков и архив лучших работ без расхода квоты.</string>
+    <string name="rank_gate_benefit_daily_recommendations">Полная ежедневная персональная лента на основе ваших закладок и подписок.</string>
+    <string name="rank_gate_benefit_artist_avg">Безлимитный рейтинг художников по среднему числу закладок на работу.</string>
+    <string name="rank_gate_benefit_year">Переключайте любые годы архива и листайте классику без ограничений.</string>
+    <string name="rank_gate_sheet_close">Закрыть</string>
+    <string name="rank_gate_sheet_title_pagination">Открыть весь «%1$s»</string>
+    <string name="rank_gate_sheet_title_picker">Для смены фильтра нужен %1$s</string>
+    <string name="rank_gate_sheet_title_topic">Для разделов тегов нужен %1$s</string>
+    <string name="rank_gate_sheet_status_guest">Вы не вошли · Бесплатно доступно топ %1$d; войдите и оформите подписку для полного доступа</string>
+    <string name="rank_gate_sheet_status_free">Текущий тариф: Бесплатный · Открыто превью топ %1$d</string>
+    <string name="rank_gate_sheet_status_pro_to_max">Текущий тариф: PRO · Перейдите на MAX для всех углублённых рейтингов</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">Открывает все 6 рейтингов PRO: Новинки, Серии, Обои, Ugoira, Новеллы и Растущие авторы</string>
+    <string name="rank_gate_sheet_perk_ranks_max">Открывает все рейтинги PRO и MAX: Теги, Популярные запросы, Подборка дня, Средний балл и Годы</string>
+    <string name="rank_gate_sheet_perk_quota_pro">Плюс квота 5× на поиск по популярности и облачный перевод (¥9.9 / мес)</string>
+    <string name="rank_gate_sheet_perk_quota_max">Плюс квота 20× на поиск по популярности и облачный перевод (¥19.9 / мес)</string>
+    <string name="rank_gate_sheet_cta_unlock">Подключить %1$s</string>
+    <string name="rank_gate_sheet_cta_upgrade">Перейти на %1$s</string>
+    <string name="rank_gate_sheet_cta_referral">Или получите бесплатный пропуск по реферальной программе</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">6 рейтингов PRO (Новинки / Серии / Обои / Ugoira / Новеллы / Растущие авторы)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Все рейтинги Shaft (вкл. Теги / Популярные запросы / Подборка дня / Средний балл / Годы)</string>
+</resources>

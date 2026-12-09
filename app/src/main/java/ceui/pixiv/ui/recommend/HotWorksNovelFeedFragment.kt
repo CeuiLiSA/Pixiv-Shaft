@@ -19,6 +19,9 @@ class HotWorksNovelFeedFragment : NovelFeedFragment() {
         requireArguments().getString(ARG_WINDOW)
     }
 
+    // 榜单 bean 来自第三方上报快照，user.is_followed 不可信，走 ObjectPool + 本地关注镜像解析
+    override val trustItemFollowState: Boolean get() = false
+
     override val feedViewModel by feedViewModels(autoLoad = false) {
         val source = source
         val window = window

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_invite_title">Код приглашения</string>
+    <string name="login_invite_subtitle">Введите код приглашения, чтобы получить 7 дней Pro после входа или регистрации</string>
+    <string name="login_invite_input_hint">Введите код (необязательно)</string>
+    <string name="login_invite_benefit_hint">Код можно использовать многократно. К одному аккаунту можно привязать только один код; этот шаг можно пропустить.</string>
+    <string name="login_invite_confirm">Проверить и продолжить</string>
+    <string name="login_invite_confirm_update">Применить код</string>
+    <string name="login_invite_skip">Пропустить</string>
+    <string name="login_invite_clear">Не использовать код</string>
+    <string name="login_invite_clear_cd">Очистить код приглашения</string>
+    <string name="login_invite_entry_prompt">Есть код приглашения? Получите 7 дней Pro</string>
+    <string name="login_invite_active_banner">Код %1$s · +%2$d дн. %3$s после входа</string>
+
+    <string name="login_invite_redeem_success">Код активирован! Начислено %1$d дн. %2$s</string>
+    <string name="login_invite_redeem_dialog_title">Код активирован</string>
+    <string name="login_invite_redeem_dialog_subtitle">Вход с кодом %1$s выполнен, привилегии уже активны.</string>
+    <string name="login_invite_redeem_dialog_reward">+%1$d дн. %2$s</string>
+    <string name="login_invite_redeem_dialog_expires">Действует до</string>
+    <string name="login_invite_redeem_dialog_code_label">Привязанный код</string>
+    <string name="login_invite_redeem_dialog_hint">Вы также можете создать свой код в разделе «Мой код приглашения» и поделиться с друзьями.</string>
+    <string name="login_invite_redeem_dialog_confirm">Отлично</string>
+    <string name="login_invite_error_bad_code">Неверный формат кода (4–32 буквы или цифры)</string>
+    <string name="login_invite_error_unknown">Код приглашения не найден. Проверьте и повторите</string>
+    <string name="login_invite_error_disabled">Этот код приглашения отключён</string>
+    <string name="login_invite_error_expired">Срок действия этого кода истёк</string>
+    <string name="login_invite_error_exhausted">Лимит использований этого кода исчерпан</string>
+    <string name="login_invite_error_already_redeemed">К этому аккаунту уже привязан код приглашения</string>
+    <string name="login_invite_error_self">Нельзя использовать собственный код приглашения</string>
+    <string name="login_invite_error_mutual">Взаимные приглашения запрещены</string>
+    <string name="login_invite_error_higher_tier">У вас уже активен более высокий тариф; текущие привилегии сохранены</string>
+    <string name="login_invite_error_closed">Коды приглашения недоступны в этой версии</string>
+    <string name="login_invite_error_rate_limited">Слишком много попыток. Попробуйте позже</string>
+    <string name="login_invite_error_auth">Сессия инициализируется. Повторите чуть позже</string>
+    <string name="login_invite_error_network">Ошибка сети. Проверьте подключение и повторите</string>
+    <string name="login_invite_error_generic">Не удалось обработать код приглашения. Попробуйте позже</string>
+
+    <string name="my_invite_title">Мой код приглашения</string>
+    <string name="my_invite_eyebrow">ЛИЧНЫЙ КОД ПРИГЛАШЕНИЯ</string>
+    <string name="my_invite_rule">Если друг введёт ваш код при входе или регистрации, он получит %1$d дн. %2$s. Код многоразовый; один аккаунт может привязать только один код, взаимные приглашения запрещены.</string>
+    <string name="my_invite_disabled_notice">Ваш код приглашения отключён и временно недоступен для новых пользователей.</string>
+    <string name="my_invite_copy_code">Копировать код</string>
+    <string name="my_invite_copy_share">Текст для отправки</string>
+    <string name="my_invite_copied_code">Код %1$s скопирован</string>
+    <string name="my_invite_share_text">Дарю %1$d дн. Pixiv-Shaft %2$s! Введите мой код приглашения %3$s при входе или регистрации в приложении.</string>
+    <string name="my_invite_copied_share">Текст приглашения скопирован</string>
+    <string name="my_invite_stat_total">Всего</string>
+    <string name="my_invite_stat_login">Входы</string>
+    <string name="my_invite_stat_signup">Регистрации</string>
+    <string name="my_invite_bound_title">Моя привязка</string>
+    <string name="my_invite_bound_desc">Получено %2$d дн. %3$s по коду %1$s</string>
+    <string name="my_invite_records_title">История приглашений</string>
+    <string name="my_invite_records_subtitle">Пользователи, вошедшие или зарегистрировавшиеся по вашему коду</string>
+    <string name="my_invite_records_empty">По вашему коду пока никто не вошёл и не зарегистрировался</string>
+    <string name="my_invite_entry_login">Вход</string>
+    <string name="my_invite_entry_signup">Регистрация</string>
+    <string name="my_invite_reward_badge">+%1$d дн. %2$s</string>
+    <string name="my_invite_load_more">Загрузить ещё</string>
+    <string name="my_invite_retry">Повторить</string>
+    <string name="my_invite_login_required">Войдите в аккаунт, чтобы увидеть свой код приглашения</string>
+</resources>

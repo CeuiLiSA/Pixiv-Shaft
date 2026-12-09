@@ -7,7 +7,6 @@ apply plugin: 'com.google.devtools.ksp'
 apply plugin: 'com.google.dagger.hilt.android'
 apply plugin: 'com.google.gms.google-services'
 apply plugin: 'com.google.firebase.crashlytics'
-// apply plugin: 'org.jmailen.kotlinter'  // 临时停用，见根 build.gradle
 
 // 官方包的 HMAC 密钥只在构建进程里读取，绝不生成进 BuildConfig/String 常量。
 // 任务输出三份随机掩码字节表；C++ 在签名调用期间恢复原始字节、完成 HMAC 后立即清零。
@@ -86,8 +85,8 @@ android {
         applicationId "ceui.pixiv"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 43600
-        versionName "4.9.9"
+        versionCode 44000
+        versionName "4.9.13"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 仅保留 App 实际支持的语言资源（对齐 locales_config.xml），剔除第三方库自带的 80+ 种未用语言
         resourceConfigurations += ['zh', 'zh-rCN', 'zh-rTW', 'zh-rHK', 'en', 'ja', 'ko', 'ru', 'tr', 'id', 'in']
@@ -102,6 +101,8 @@ android {
         // forks build with an empty native key and keep the historical disabled behavior.
         buildConfigField "String", "SHAFT_EVENTS_BASE_URL",
             '"' + (project.findProperty('SHAFT_EVENTS_BASE_URL') ?: 'http://36.138.103.18:30009') + '"'
+        buildConfigField "String", "SHAFT_EVENTS_AUTH_ORIGIN",
+            '"' + (project.findProperty('SHAFT_EVENTS_AUTH_ORIGIN') ?: '') + '"'
         externalNativeBuild {
             cmake {
                 arguments "-DSHAFT_GENERATED_SECRET_DIR=${generatedShaftSecretsDir.get().asFile.absolutePath}"
@@ -322,7 +323,6 @@ dependencies {
     ksp libs.glideKsp
 
     implementation libs.glideTransformations
-    implementation libs.circleImageView
     implementation libs.androidxRoomRuntime
     implementation libs.androidxRoomKtx
     ksp libs.androidxRoomCompiler
@@ -330,11 +330,6 @@ dependencies {
     ksp libs.hiltCompiler
     implementation libs.agentwebCore
     implementation libs.androidxWebkit
-    implementation(libs.utilCode) {
-        // 它在 POM 里带了 kotlin-android-extensions-runtime:1.3.72；Kotlin 2.2 起
-        // kotlin-parcelize-runtime 自带 kotlinx.android.parcel.*，两份同名类会撞 checkDuplicateClasses。
-        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-android-extensions-runtime'
-    }
     implementation libs.firebaseAnalytics
     implementation libs.firebaseCrashlytics
 
@@ -342,8 +337,6 @@ dependencies {
     implementation libs.googleReview
 
     implementation libs.androidxSplashScreen
-    // net.csdn.roundview.RoundImageView is inflated directly by comment/plaza XML layouts.
-    implementation libs.roundView
     implementation libs.okhttp
     implementation libs.okhttpTls
     implementation libs.zxingEmbedded
@@ -373,6 +366,10 @@ dependencies {
     // no dependency on :app or Pixiv business models.
     implementation project(path: ':safe')
     implementation project(path: ':communication')
+    // 借号会话库（BorrowedSession / Nana7miSessionEngine / SerialExecutionCoordinator / BoundedNetworkRetry）。
+    // 已独立开源发布至 JitPack（SoxiaLiSA/pixiv-premium-session，纯 JVM，零 Android 依赖）；
+    // Pixiv/Pixshaft/Timber/Telemetry 宿主适配见 ceui.pixiv.nana7mi.host。
+    implementation libs.pixivPremiumSession
     // 应用锁（issue #1197）：BiometricPrompt + 前后台判定 + 锁屏页。对 pixiv 一无所知，
     // 宿主只提供主题；设置页入口在 FragmentSettingsAccount。
     implementation project(path: ':applock')
@@ -414,5 +411,3 @@ dependencies {
 configurations.configureEach {
     exclude group: 'com.android.support', module: 'support-v13'
 }
-
-//lintKotlin.dependsOn(formatKotlin)

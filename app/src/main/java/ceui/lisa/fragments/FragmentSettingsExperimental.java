@@ -1,6 +1,7 @@
 package ceui.lisa.fragments;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,6 +10,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.text.DecimalFormat;
 
 import com.google.firebase.analytics.FirebaseAnalytics;
@@ -21,6 +23,7 @@ import ceui.lisa.utils.Local;
 import ceui.pixiv.debug.TimberFileLog;
 import ceui.pixiv.snapshot.AutoSnapshotEngine;
 import ceui.pixiv.snapshot.AutoSnapshotQuota;
+import ceui.pixiv.ui.settings.DebugAppAuthorizationSettings;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
 import ceui.pixiv.witstudio.dialog.WitDialogView;
@@ -41,6 +44,12 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
     }
 
     @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        DebugAppAuthorizationSettings.bind(this, baseBind.appAuthorizationRela, baseBind.appAuthorizationStatus);
+    }
+
+    @Override
     protected void initData() {
         bindWitGalleryRows();
         bindLogFileRow();
@@ -49,6 +58,8 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         bindDebugClearFollowingMirrorRow();
         bindDebugUpdateSheetRow();
         bindDbCallTraceRow();
+        bindDbStallRecordsRow();
+        bindDebugDbStallRow();
         bindDebugFakeInvalidRow();
 
         // 自动快照是本地离线能力，不涉及站外 UGC，所有渠道都显示。
@@ -63,6 +74,15 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         });
         baseBind.autoSnapshotOnBookmarkRela.setOnClickListener(v ->
                 baseBind.autoSnapshotOnBookmark.performClick());
+
+        baseBind.autoSnapshotOnFollowingChange.setChecked(Shaft.sSettings.isAutoSnapshotOnFollowingChange());
+        baseBind.autoSnapshotOnFollowingChange.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Shaft.sSettings.setAutoSnapshotOnFollowingChange(isChecked);
+            Local.setSettings(Shaft.sSettings);
+            Common.showToast(getString(R.string.string_428));
+        });
+        baseBind.autoSnapshotOnFollowingChangeRela.setOnClickListener(v ->
+                baseBind.autoSnapshotOnFollowingChange.performClick());
 
         bindAutoSnapshotQuotaRow();
 
@@ -147,6 +167,22 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             Common.showToast(getString(R.string.string_428));
         });
         baseBind.dbCallTraceRela.setOnClickListener(v -> baseBind.dbCallTrace.performClick());
+    }
+
+    /** 「数据库耗时异常记录」入口，发行包可见。 */
+    private void bindDbStallRecordsRow() {
+        baseBind.dbStallRecordsRela.setOnClickListener(v ->
+                ceui.pixiv.db.DbStallRecordsFragmentKt.openDbStallRecordsPage(mContext));
+    }
+
+    /** 仅 debug：弹窗选择前台或后台，制造一次数据库高耗时。 */
+    private void bindDebugDbStallRow() {
+        if (!ceui.lisa.BuildConfig.DEBUG) {
+            baseBind.debugDbStallRela.setVisibility(View.GONE);
+            return;
+        }
+        baseBind.debugDbStallRela.setOnClickListener(v ->
+                ceui.pixiv.ui.debug.DebugDbStallTrigger.show(mContext));
     }
 
     private void bindLogFileRow() {

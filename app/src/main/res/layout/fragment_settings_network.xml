@@ -10,14 +10,14 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/shaftToolbarBackground"
         android:elevation="@dimen/six_dp"
         android:fitsSystemWindows="true"
-        android:theme="@style/AppTheme.AppBarOverlay"
-        app:navigationIcon="@drawable/ic_arrow_back_white_shadow"
+        android:theme="?attr/shaftAppBarOverlay"
+        app:navigationIcon="@drawable/ic_toolbar_back_24"
         app:popupTheme="@style/AppTheme.PopupOverlay"
         app:title=" "
-        app:titleTextColor="@android:color/white">
+        app:titleTextColor="?attr/shaftOnToolbar">
 
         <TextView
             android:id="@+id/toolbar_title"
@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="@string/about_network"
-            android:textColor="@color/white"
+            android:textColor="?attr/shaftOnToolbar"
             android:textSize="18sp" />
 
     </androidx.appcompat.widget.Toolbar>
@@ -98,6 +98,28 @@
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/use_secure_dns"
                         style="@style/M3SetSwitch" />
+
+                </RelativeLayout>
+
+                <RelativeLayout
+                    android:id="@+id/manage_secure_dns_rela"
+                    style="@style/M3SetRow"
+                    android:background="@drawable/wit_row_mid">
+
+                    <LinearLayout
+                        style="@style/M3SetTexts"
+                        android:layout_toStartOf="@id/manage_secure_dns_value"
+                        android:layout_marginEnd="12dp">
+
+                        <TextView
+                            android:id="@+id/manage_secure_dns_title"
+                            style="@style/M3SetTitle"
+                            android:text="@string/manage_secure_dns_title" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/manage_secure_dns_value"
+                        style="@style/M3SetArrow" />
 
                 </RelativeLayout>
 
@@ -199,6 +221,36 @@
 
                 <TextView
                     android:id="@+id/github_proxy_value"
+                    style="@style/M3SetValue" />
+
+            </RelativeLayout>
+
+            <!-- Cloudflare 优选域名 / IP（仅 github 渠道可见）：与 PxveAPI 代理 / GitHub 加速同一组。
+                 仅在 !BuildConfig.IS_LITE 时显示并切换 github_proxy_rela 背景为 wit_row_mid。 -->
+            <RelativeLayout
+                android:id="@+id/cf_preferred_edge_rela"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_bottom"
+                android:visibility="gone">
+
+                <LinearLayout
+                    style="@style/M3SetTexts"
+                    android:layout_toStartOf="@id/cf_preferred_edge_value"
+                    android:layout_marginEnd="12dp">
+
+                    <TextView
+                        android:id="@+id/cf_preferred_edge_title"
+                        style="@style/M3SetTitle"
+                        android:text="@string/cf_preferred_edge_title" />
+
+                    <TextView
+                        android:id="@+id/cf_preferred_edge_desc"
+                        style="@style/M3SetDesc"
+                        android:text="@string/cf_preferred_edge_summary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/cf_preferred_edge_value"
                     style="@style/M3SetValue" />
 
             </RelativeLayout>

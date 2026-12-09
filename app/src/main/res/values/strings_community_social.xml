@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_notif_tab_title">互动</string>
+    <string name="community_notif_unread_cd">社区互动，%1$d 条未读</string>
+    <string name="community_notif_mark_all_read">全部已读</string>
+    <string name="community_notif_marked_all_read">已全部标为已读</string>
+    <string name="community_notif_mark_read_failed">标记已读失败，请稍后重试</string>
+    <string name="community_notif_partial_warning">广场服务暂时不可用，当前仅展示画单互动</string>
+
+    <string name="community_notif_filter_all">全部</string>
+    <string name="community_notif_filter_reply">评论回复</string>
+    <string name="community_notif_filter_like">赞和回应</string>
+    <string name="community_notif_filter_artlist">画单收藏</string>
+    <string name="community_notif_filter_follow">新关注</string>
+
+    <string name="community_notif_action_reply_post">评论了你的帖子</string>
+    <string name="community_notif_action_reply_comment">回复了你的评论</string>
+    <string name="community_notif_action_like_post">赞了你的帖子</string>
+    <string name="community_notif_action_react_post">回应了你的帖子</string>
+    <string name="community_notif_action_save_artlist">收藏了你的画单</string>
+    <string name="community_notif_action_follow">关注了你的社区动态</string>
+    <string name="community_notif_action_generic">与你进行了互动</string>
+    <string name="community_notif_target_artlist">画单 · %1$s</string>
+
+    <string name="community_notif_actors_two">%1$s、%2$s</string>
+    <string name="community_notif_actors_many">%1$s、%2$s 等 %3$d 人</string>
+    <string name="community_notif_actors_count">%1$s 等 %2$d 人</string>
+
+    <string name="community_notif_empty_all">暂无社区互动\n帖子收到点赞、评论或画单被收藏后会显示在这里</string>
+    <string name="community_notif_empty_reply">暂无评论与回复</string>
+    <string name="community_notif_empty_like">暂无点赞与回应</string>
+    <string name="community_notif_empty_artlist">暂无画单收藏提醒</string>
+    <string name="community_notif_empty_follow">暂无新关注</string>
+    <string name="community_notif_empty_action_plaza">前往广场</string>
+    <string name="community_notif_empty_action_artlists">浏览画单</string>
+
+    <string name="community_follow_short">+ 关注</string>
+    <string name="community_followed_short">已关注</string>
+    <string name="community_follow_curator">关注同好</string>
+    <string name="community_follow_back">回关</string>
+    <string name="community_mutual_followed">互相关注</string>
+    <string name="community_follows_you_badge">关注了你的社区</string>
+    <string name="community_follow_failed">操作失败，请稍后重试</string>
+
+    <string name="plaza_filter_following">关注</string>
+    <string name="plaza_following_empty_title">还没有关注的同好</string>
+    <string name="plaza_following_empty_desc">在广场或画单中关注同好后，这里会汇总 TA 们的最新动态</string>
+    <string name="plaza_following_empty_action">前往全部广场</string>
+    <string name="plaza_following_manage_entry">我关注的同好</string>
+    <string name="plaza_following_manage_action">查看名单</string>
+
+    <string name="community_follows_title">社区关注</string>
+    <string name="community_follows_entry">社区关注</string>
+    <string name="community_follows_tab_following">我关注的</string>
+    <string name="community_follows_tab_followers">关注我的</string>
+    <string name="community_follows_empty_following">还没有关注的同好\n在广场或画单中关注同好后，这里会列出你关注的社区成员</string>
+    <string name="community_follows_empty_followers">还没有社区粉丝\n在广场发帖或公开画单后，关注你的同好会显示在这里</string>
+
+    <string name="user_community_following_label">社区关注</string>
+    <string name="user_community_followers_label">社区粉丝</string>
+    <string name="user_tab_artlist_self_title">公开画单</string>
+    <string name="user_tab_artlist_self_desc">整理同主题插画，分享给其他同好收藏</string>
+    <string name="user_tab_plaza_self_title">我的广场动态</string>
+    <string name="user_tab_plaza_self_desc">分享作品推荐、图文讨论或关联插画</string>
+    <string name="user_tab_community_follow_title">关注 TA 的社区动态</string>
+    <string name="user_tab_community_follow_desc">关注后可在广场「关注」栏查看 TA 的最新发帖</string>
+    <string name="user_tab_community_followed_title">已关注 TA 的社区动态</string>
+    <string name="user_tab_community_followed_desc">TA 的新帖子会出现在你的广场「关注」流中</string>
+    <string name="user_tab_artlists_empty_other">暂未创建公开画单</string>
+    <string name="user_tab_plaza_empty_other">暂未发布广场动态</string>
+</resources>

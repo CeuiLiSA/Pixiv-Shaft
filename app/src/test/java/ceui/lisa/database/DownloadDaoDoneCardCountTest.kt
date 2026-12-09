@@ -139,4 +139,60 @@ class DownloadDaoDoneCardCountTest {
             cards().map { it.cardKey }.toSet(),
         )
     }
+
+    @Test fun `重命名下载记录时同步更新 cardKey 并保持计数与分页一致`() {
+        insert("old_name.png", 1L, id = -1L, page = -2)
+        insert("${Params.NOVEL_KEY}old", 2L, id = 200L, page = -2)
+
+        db.downloadDao().renameDownload("old_name.png", "new_name.png", "content://media/new_name.png")
+        db.downloadDao().renameDownload("${Params.NOVEL_KEY}old", "${Params.NOVEL_KEY}new", "content://media/novel_new")
+
+        assertEquals(2, count())
+        val keys = cards().map { it.cardKey }.toSet()
+        assertEquals(setOf("anon:new_name.png", "novel:${Params.NOVEL_KEY}new"), keys)
+    }
+
+    @Test fun `cardKey 存量分批回填与过渡期查询及 setDownloadIllustId 一致`() {
+        val raw = db.openHelper.writableDatabase
+        // 模拟 v49→v50 迁移后 cardKey 仍为空串的存量行（超过一批 100 行验证分批回填）
+        for (i in 1..105) {
+            raw.execSQL(
+                "INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page, cardKey) " +
+                    "VALUES (?, ?, '{}', ?, ?, 0, '')",
+                arrayOf<Any>("illust_${i}_p0.png", "content://media/$i", i.toLong(), i.toLong()),
+            )
+        }
+        raw.execSQL(
+            "INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page, cardKey) " +
+                "VALUES ('${Params.NOVEL_KEY}999', 'content://media/n999', '{}', 200, 999, -2, '')",
+        )
+        raw.execSQL(
+            "INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page, cardKey) " +
+                "VALUES ('broken.png', 'content://media/b', '{}', 201, -1, -2, '')",
+        )
+
+        // 回填前存在 cardKey=''，走 getDoneCardsByIllustId 过渡路径且计数一致
+        assertEquals(true, db.downloadDao().hasRowNeedingCardKeyBackfill())
+        assertEquals(107, count())
+        assertEquals(107, cards(limit = 200).size)
+
+        val backfilled = DownloadCardKeyBackfill.backfillPendingRows(db)
+        assertEquals(107, backfilled)
+        assertEquals(false, db.downloadDao().hasRowNeedingCardKeyBackfill())
+
+        val afterKeys = cards(limit = 200).map { it.cardKey }.toSet()
+        assertEquals(107, afterKeys.size)
+        assertEquals(true, "illust:105" in afterKeys)
+        assertEquals(true, "novel:${Params.NOVEL_KEY}999" in afterKeys)
+        assertEquals(true, "anon:broken.png" in afterKeys)
+
+        // 模拟并发下 DownloadIdBackfill 回填 illustId=0 的旧行并覆盖 cardKey
+        raw.execSQL(
+            "INSERT INTO illust_download_table (fileName, filePath, illustGson, downloadTime, illustId, page, cardKey) " +
+                "VALUES ('old_zero.png', 'content://media/z', '{}', 300, 0, -1, '')",
+        )
+        db.downloadDao().setDownloadIllustId("old_zero.png", 777L)
+        assertEquals(false, db.downloadDao().hasRowNeedingCardKeyBackfill())
+        assertEquals("illust:777", cards(limit = 1).single().cardKey)
+    }
 }

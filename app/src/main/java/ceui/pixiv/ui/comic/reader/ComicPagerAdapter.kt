@@ -17,7 +17,7 @@ import ceui.pixiv.imageloader.ImageLoadTask
 import ceui.pixiv.imageloader.PageImageSource
 import ceui.pixiv.imageloader.observeState
 import ceui.pixiv.ui.task.TaskStatus
-import com.github.panpf.sketch.loadImage
+import ceui.pixiv.utils.loadZoomImage
 import com.github.panpf.zoomimage.util.OffsetCompat
 import com.github.panpf.zoomimage.view.zoom.OnViewLongPressListener
 import com.github.panpf.zoomimage.view.zoom.OnViewTapListener
@@ -29,7 +29,7 @@ import timber.log.Timber
 /**
  * 漫画页面适配器：依赖倒置后只接 [LifecycleOwner] 与函数引用，不再引用 Fragment / Settings。
  *
- * 职责单一：把 [ComicReaderV3ViewModel.ComicPage] 渲染到 [com.github.panpf.zoomimage.SketchZoomImageView]。
+ * 职责单一：把 [ComicReaderV3ViewModel.ComicPage] 渲染到 [com.github.panpf.zoomimage.GlideZoomImageView]。
  * 加载链路：URL 由 [urlResolver] 决定 → [pageSourceResolver] 判定这一页的图从哪来：本地已下载 /
  * 本地 URL / 已缓存就直接读，需要网络才落到 V3 imageloader 的进程级共享任务(去重/跨导航保留)。
  *
@@ -134,7 +134,7 @@ class ComicPagerAdapter(
                 when (source) {
                     is PageImageSource.Local -> {
                         Timber.d("[ComicPager] page=${page.index} local hit origin=${source.origin}")
-                        binding.image.loadImage(source.renderModel)
+                        binding.image.loadZoomImage(source.renderModel)
                         binding.progress.visibility = View.GONE
                         binding.reload.visibility = View.GONE
                         onPageStatusChanged?.invoke(page.index, TaskStatus.Finished)
@@ -156,7 +156,7 @@ class ComicPagerAdapter(
             // 上一次失败的任务在(重新)绑定时重来一次，对齐旧 TaskPool「取到 errored 即重下」。
             if (task.state.value is ImageLoadState.Error) task.retry()
             // 已下好则秒显(共享/缓存命中)。
-            task.currentFile?.let { binding.image.loadImage(it) }
+            task.currentFile?.let { binding.image.loadZoomImage(it) }
 
             imageDisposable = task.observeState(lifecycleOwner) { state ->
                 when (state) {
@@ -168,7 +168,7 @@ class ComicPagerAdapter(
                     }
                     is ImageLoadState.Success -> {
                         Timber.d("[ComicPager] page=${page.index} file ready size=${state.file.length()}")
-                        binding.image.loadImage(state.file)
+                        binding.image.loadZoomImage(state.file)
                         binding.progress.visibility = View.GONE
                         binding.reload.visibility = View.GONE
                         onPageStatusChanged?.invoke(page.index, TaskStatus.Finished)

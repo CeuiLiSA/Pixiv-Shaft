@@ -1,14 +1,15 @@
 package ceui.pixiv.db.discovery
 
 import android.content.Context
-import android.content.Intent
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.Client
 import kotlinx.coroutines.runBlocking
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.communication.EventPublisher
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.events.DiscoveryProfileReady
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.session.SessionManager
 import timber.log.Timber
 import java.util.concurrent.CopyOnWriteArrayList
@@ -25,13 +26,22 @@ import javax.inject.Singleton
  * 候选池自己订阅去重打分，避免两者互相引用。
  */
 @Singleton
-class ProfileManager @Inject constructor(@ApplicationContext app: Context) {
+class ProfileManager internal constructor(
+    app: Context,
+    private val readyPublisherProvider: () -> EventPublisher<DiscoveryProfileReady>?,
+) {
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        readyPublisher: EventPublisher<DiscoveryProfileReady>,
+    ) : this(app, { readyPublisher })
+
+    internal constructor(app: Context) : this(app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher })
 
     private val app: Context = app.applicationContext
 
     companion object {
         private const val TAG = "Discovery/Profile"
-        const val ACTION_PROFILE_READY = "ceui.pixiv.DISCOVERY_PROFILE_READY"
         private const val FOLLOW_WEIGHT = 4f
         private const val PAGE_SIZE = 100
     }
@@ -384,11 +394,10 @@ class ProfileManager @Inject constructor(@ApplicationContext app: Context) {
 
     private fun broadcastReady() {
         try {
-            LocalBroadcastManager.getInstance(app)
-                .sendBroadcast(Intent(ACTION_PROFILE_READY))
-            Timber.d("$TAG broadcast ACTION_PROFILE_READY sent")
+            readyPublisherProvider()?.tryPublish(DiscoveryProfileReady)
+            Timber.d("$TAG DiscoveryProfileReady event published")
         } catch (e: Exception) {
-            Timber.w(e, "$TAG broadcast failed")
+            Timber.w(e, "$TAG publish DiscoveryProfileReady failed")
         }
     }
 

@@ -173,4 +173,35 @@ class StickerStoreTest {
         assertThrows(IllegalArgumentException::class.java) { bad.validate() }
         assertThrows(IllegalArgumentException::class.java) { catalog.copy(packs = emptyMap()).validate() }
     }
+
+    @Test fun `public storage wire URLs with version query validate and still download from GitHub`() {
+        val base = catalog()
+        val rewritten = base.copy(packs = base.packs.mapValues { (_, pack) ->
+            pack.copy(pkgList = pack.pkgList.map { pkg ->
+                val suffix = pkg.url.substringAfter("/public/stickers/")
+                val nextUrl = "https://${StickerCatalog.PUBLIC_STORAGE_HOST}${StickerCatalog.PUBLIC_STORAGE_PREFIX}$suffix?v=${pkg.sha256.take(16)}"
+                bytes[nextUrl] = bytes.getValue(pkg.url)
+                pkg.copy(url = nextUrl)
+            })
+        })
+        rewritten.validate()
+        val root = folder.newFolder()
+        val store = StickerStore(root)
+        val ready = store.prepare(rewritten, { pkg, target, progress ->
+            assertEquals("${StickerDownloadSource.RELEASE_BASE}${pkg.sha256}.zip", StickerDownloadSource.url(pkg))
+            download(pkg, target, progress)
+        }, { _, _, _ -> })
+        assertTrue(store.hasReadyMarker(ready.generation))
+        assertEquals(ready.generation, store.reopen()!!.generation)
+
+        // Wrong query parameter or unknown host must still fail validation.
+        val badQuery = rewritten.copy(packs = rewritten.packs.mapValues { (_, pack) ->
+            pack.copy(pkgList = pack.pkgList.map { it.copy(url = it.url.substringBefore("?") + "?v=0000000000000000") })
+        })
+        assertThrows(IllegalArgumentException::class.java) { badQuery.validate() }
+        val badHost = rewritten.copy(packs = rewritten.packs.mapValues { (_, pack) ->
+            pack.copy(pkgList = pack.pkgList.map { it.copy(url = it.url.replace(StickerCatalog.PUBLIC_STORAGE_HOST, "evil.example")) })
+        })
+        assertThrows(IllegalArgumentException::class.java) { badHost.validate() }
+    }
 }

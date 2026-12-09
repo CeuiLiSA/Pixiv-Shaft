@@ -4,18 +4,24 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.TextWatcher
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.ViewCompat
@@ -38,23 +44,32 @@ import ceui.lisa.databinding.ActivityLoginBinding
 import ceui.lisa.databinding.ItemLanguageRowBinding
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.AccountResponse
-import ceui.pixiv.services.appServices
 import ceui.lisa.utils.ClipBoardUtils
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
 import ceui.lisa.utils.Params
 import ceui.pixiv.utils.Event
 import ceui.pixiv.ui.settings.MoonSync
+import ceui.pixiv.utils.hideKeyboard
 import ceui.pixiv.utils.observeEvent
 import ceui.pixiv.i18n.AppLocales
+import ceui.pixiv.login.LoginInviteRepository
+import ceui.pixiv.login.LoginInviteResult
+import ceui.pixiv.login.PendingLoginInviteStore
 import ceui.pixiv.login.PixivLogin
 import ceui.pixiv.login.PixivOAuthResult
+import ceui.pixiv.login.ValidatedInviteCode
+import ceui.pixiv.login.invitePlanDisplayLabel
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialog.MenuDialogBuilder
 import ceui.pixiv.witstudio.dialog.WitDialog.MessageDialogBuilder
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -73,13 +88,66 @@ sealed class RefreshTokenLoginOutcome {
     data class Failed(@StringRes val messageRes: Int) : RefreshTokenLoginOutcome()
 }
 
-class LandingViewModel : ViewModel() {
+@HiltViewModel
+class LandingViewModel @Inject constructor(
+    private val analytics: Analytics,
+    private val inviteRepository: LoginInviteRepository,
+    private val pendingInviteStore: PendingLoginInviteStore,
+) : ViewModel() {
     val isChecked = MutableLiveData(false)
 
     private val _refreshTokenLoginEvent = MutableLiveData<Event<RefreshTokenLoginOutcome>>()
     val refreshTokenLoginEvent: LiveData<Event<RefreshTokenLoginOutcome>> = _refreshTokenLoginEvent
 
+    private val _inviteValidating = MutableLiveData(false)
+    val inviteValidating: LiveData<Boolean> = _inviteValidating
+
+    private val _inviteErrorRes = MutableLiveData<Int?>(null)
+    val inviteErrorRes: LiveData<Int?> = _inviteErrorRes
+
+    private val _inviteValidatedEvent = MutableLiveData<Event<ValidatedInviteCode>>()
+    val inviteValidatedEvent: LiveData<Event<ValidatedInviteCode>> = _inviteValidatedEvent
+
     private var refreshTokenLoginJob: Job? = null
+    private var inviteValidateJob: Job? = null
+
+    fun clearInviteError() {
+        if (_inviteErrorRes.value != null) _inviteErrorRes.value = null
+    }
+
+    fun cancelInviteValidation() {
+        inviteValidateJob?.cancel()
+        inviteValidateJob = null
+        if (_inviteValidating.value == true) {
+            _inviteValidating.value = false
+        }
+    }
+
+    fun validateInviteCode(rawCode: String, previousUid: Long) {
+        if (inviteValidateJob?.isActive == true) return
+        _inviteErrorRes.value = null
+        _inviteValidating.value = true
+        inviteValidateJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { inviteRepository.validate(rawCode) }
+            _inviteValidating.value = false
+            when (result) {
+                is LoginInviteResult.Success -> {
+                    val v = result.value
+                    pendingInviteStore.save(
+                        code = v.code,
+                        plan = v.plan,
+                        days = v.days,
+                        previousUid = previousUid,
+                    )
+                    _inviteValidatedEvent.value = Event(v)
+                }
+
+                is LoginInviteResult.Failure -> {
+                    _inviteErrorRes.value = result.error.messageRes
+                }
+            }
+        }
+    }
 
     /**
      * 拿用户粘贴的 refresh_token 换登录态。
@@ -97,7 +165,6 @@ class LandingViewModel : ViewModel() {
      */
     fun startRefreshTokenLogin(refreshToken: String) {
         if (refreshTokenLoginJob?.isActive == true) return
-        val analytics = Shaft.getContext().appServices().analytics
         val method = Analytics.LoginMethod.REFRESH_TOKEN
         analytics.loginBegin(method)
         refreshTokenLoginJob = viewModelScope.launch {
@@ -153,7 +220,13 @@ private fun refreshTokenFailureToast(failure: PixivOAuthResult.Failure): Int = w
     else -> R.string.refresh_token_invalid_toast
 }
 
+@AndroidEntryPoint
 class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
+
+    private enum class LoginStep { LANGUAGE, INVITE, LOGIN }
+
+    @Inject lateinit var analytics: Analytics
+    @Inject lateinit var pendingInviteStore: PendingLoginInviteStore
 
     private val viewModel: LandingViewModel by viewModels()
 
@@ -173,8 +246,37 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     private var greetingCycleJob: Job? = null
     private val rowChecks = mutableMapOf<String, View>()
     private var refreshTokenDialog: WitDialog? = null
+    private var currentStep: LoginStep = LoginStep.LANGUAGE
+    private var enteredViaLanguage: Boolean = false
+    private var inviteReturnStep: LoginStep = LoginStep.LANGUAGE
+    private var hasRestoredStep: Boolean = false
+    private var syncingInviteInput: Boolean = false
+    private var lastInviteInputText: String = ""
+    private var backCallback: OnBackPressedCallback? = null
 
     // ── Lifecycle ──
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            val stepName = savedInstanceState.getString(STATE_CURRENT_STEP)
+            val returnName = savedInstanceState.getString(STATE_INVITE_RETURN_STEP)
+            currentStep = LoginStep.entries.firstOrNull { it.name == stepName } ?: LoginStep.LOGIN
+            inviteReturnStep = LoginStep.entries.firstOrNull { it.name == returnName } ?: LoginStep.LANGUAGE
+            enteredViaLanguage = savedInstanceState.getBoolean(STATE_ENTERED_VIA_LANGUAGE, false)
+            if (BuildConfig.IS_LITE && currentStep == LoginStep.INVITE) {
+                currentStep = LoginStep.LOGIN
+            }
+            hasRestoredStep = true
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_CURRENT_STEP, currentStep.name)
+        outState.putString(STATE_INVITE_RETURN_STEP, inviteReturnStep.name)
+        outState.putBoolean(STATE_ENTERED_VIA_LANGUAGE, enteredViaLanguage)
+    }
 
     override fun initLayout() {
         mLayoutID = R.layout.activity_login
@@ -185,6 +287,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     override fun initView() {
         setupInsets()
         setupToolbar()
+        setupBackHandling()
 
         // On API 33+, wait for shader to compile before showing content
         val waitForShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -203,30 +306,59 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
                     .setDuration(300)
                     .withEndAction { baseBind.loadingSpinner.visibility = View.GONE }
                     .start()
-                val activePage = if (baseBind.languagePage.root.visibility != View.GONE)
-                    baseBind.languagePage.root else baseBind.loginPage.root
-                activePage.animate().alpha(1f).setDuration(dur).start()
+                pageViewFor(currentStep).animate().alpha(1f).setDuration(dur).start()
             }
         } else {
             baseBind.loadingSpinner.visibility = View.GONE
         }
 
-        if (AppLocales.hasUserConfigured) {
-            baseBind.languagePage.root.visibility = View.GONE
-            baseBind.loginPage.root.apply {
-                visibility = View.VISIBLE
-                alpha = 0f
-                if (!waitForShader) {
-                    animate().alpha(1f).setDuration(500).start()
-                }
+        if (!hasRestoredStep) {
+            if (AppLocales.hasUserConfigured) {
+                enteredViaLanguage = false
+                currentStep = LoginStep.LOGIN
+            } else {
+                enteredViaLanguage = true
+                currentStep = LoginStep.LANGUAGE
             }
-        } else {
-            if (waitForShader) {
-                baseBind.languagePage.root.alpha = 0f
-            }
+        }
+
+        if (enteredViaLanguage || currentStep == LoginStep.LANGUAGE) {
             setupLanguagePage()
+            if (currentStep != LoginStep.LANGUAGE) {
+                greetingCycleJob?.cancel()
+            }
+        }
+
+        baseBind.languagePage.root.visibility = if (currentStep == LoginStep.LANGUAGE) View.VISIBLE else View.GONE
+        baseBind.invitePage.root.visibility = if (currentStep == LoginStep.INVITE) View.VISIBLE else View.GONE
+        baseBind.loginPage.root.visibility = if (currentStep == LoginStep.LOGIN) View.VISIBLE else View.GONE
+
+        val activeView = pageViewFor(currentStep)
+        if (waitForShader) {
+            activeView.alpha = 0f
+        } else if (currentStep == LoginStep.LOGIN) {
+            activeView.alpha = 0f
+            activeView.animate().alpha(1f).setDuration(500).start()
+        } else {
+            activeView.alpha = 1f
+        }
+
+        setupInvitePage()
+        if (currentStep == LoginStep.INVITE) {
+            syncInvitePageLabels(fromLoginPage = inviteReturnStep == LoginStep.LOGIN)
         }
         setupLoginPage()
+        syncNavigationChrome()
+    }
+
+    override fun onViewStateRestored(savedInstanceState: Bundle?) {
+        super.onViewStateRestored(savedInstanceState)
+        // Android 在 onViewStateRestored 恢复 EditText 文本后会触发 TextWatcher；
+        // 同步记录基线并刷新清除按钮与主按钮态，避免配置变更误清错误提示。
+        lastInviteInputText = baseBind.invitePage.inviteCodeInput.text?.toString().orEmpty()
+        baseBind.invitePage.inviteClearButton.visibility =
+            if (lastInviteInputText.isNotBlank()) View.VISIBLE else View.GONE
+        updateInviteButtons()
     }
 
     override fun initData() {}
@@ -234,7 +366,23 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     override fun onDestroyView() {
         refreshTokenDialog?.dismiss()
         refreshTokenDialog = null
+        backCallback?.remove()
+        backCallback = null
         super.onDestroyView()
+    }
+
+    override fun onDestroy() {
+        val act = activity
+        if (act != null && act.isFinishing && !act.isChangingConfigurations) {
+            val pending = pendingInviteStore.peekValid()
+            val persistedUid = Local.getUser()?.user?.id ?: 0L
+            if (pending != null && pending.armed && pending.previousUid > 0L &&
+                persistedUid == pending.previousUid
+            ) {
+                pendingInviteStore.clear()
+            }
+        }
+        super.onDestroy()
     }
 
     // ── Insets ──
@@ -244,12 +392,19 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             baseBind.toolbar.setPadding(0, bars.top, 0, 0)
             baseBind.languagePage.greetingHero.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = dp(20f) + bars.top
             }
             baseBind.languagePage.continueButton.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 bottomMargin = dp(20f) + bars.bottom
+            }
+            baseBind.invitePage.inviteTitle.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = dp(56f) + bars.top
+            }
+            baseBind.invitePage.inviteBottomActions.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = dp(16f) + maxOf(bars.bottom, ime.bottom)
             }
             baseBind.loginPage.bottomLinear.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 bottomMargin = dp(20f) + bars.bottom
@@ -261,45 +416,16 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         }
     }
 
-    // ── Toolbar ──
+    // ── Toolbar & Back ──
 
     private fun setupToolbar() {
-        // 登录页左上角返回选语言页（图标只在进入登录页后显示）
-        baseBind.toolbar.setNavigationOnClickListener { backToLanguagePage() }
+        baseBind.toolbar.setNavigationOnClickListener { handleStepBack() }
         inflateToolbarMenu()
         baseBind.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                R.id.action_settings -> {
-                    startActivity(Intent(mContext, TemplateActivity::class.java).apply {
-                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SETTINGS.key)
-                    })
-                    true
-                }
-
-                R.id.action_import -> {
-                    val json = ClipBoardUtils.getClipboardContent(mContext)
-                    if (!json.isNullOrEmpty() && json.contains(Params.USER_KEY)) {
-                        performLogin(json)
-                    } else {
-                        Common.showToast("剪贴板无用户信息", 3)
-                    }
-                    true
-                }
-
-                R.id.action_refresh_token_login -> {
-                    showRefreshTokenDialog()
-                    true
-                }
-
-                R.id.action_browser_login -> {
-                    trackLoginBegin(Analytics.LoginMethod.OAUTH)
-                    showBrowserPicker(PixivLogin.startLoginUrl())
-                    true
-                }
-
-                R.id.action_browser_signup -> {
-                    trackLoginBegin(Analytics.LoginMethod.SIGNUP)
-                    showBrowserPicker(PixivLogin.startSignUrl())
+                R.id.action_more -> {
+                    val anchor = baseBind.toolbar.findViewById<View>(R.id.action_more) ?: baseBind.toolbar
+                    showLoginMoreMenu(anchor)
                     true
                 }
 
@@ -308,15 +434,109 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         }
     }
 
+    private fun setupBackHandling() {
+        val cb = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                handleStepBack()
+            }
+        }
+        backCallback = cb
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, cb)
+    }
+
+    private fun canStepBack(): Boolean = when (currentStep) {
+        LoginStep.LANGUAGE -> false
+        LoginStep.INVITE -> true
+        LoginStep.LOGIN -> enteredViaLanguage
+    }
+
+    private fun syncNavigationChrome() {
+        val canBack = canStepBack()
+        backCallback?.isEnabled = canBack
+        if (canBack) {
+            baseBind.toolbar.setNavigationIcon(R.drawable.ic_arrow_back_white_shadow)
+        } else {
+            baseBind.toolbar.navigationIcon = null
+        }
+    }
+
+    private fun pageViewFor(step: LoginStep): View = when (step) {
+        LoginStep.LANGUAGE -> baseBind.languagePage.root
+        LoginStep.INVITE -> baseBind.invitePage.root
+        LoginStep.LOGIN -> baseBind.loginPage.root
+    }
+
+    private fun handleStepBack() {
+        when (currentStep) {
+            LoginStep.LANGUAGE -> Unit
+            LoginStep.INVITE -> {
+                viewModel.cancelInviteValidation()
+                hideKeyboard()
+                if (inviteReturnStep == LoginStep.LANGUAGE) {
+                    backToLanguagePage()
+                } else {
+                    transitionStep(LoginStep.LOGIN, 300L)
+                }
+            }
+            LoginStep.LOGIN -> {
+                if (!enteredViaLanguage) return
+                if (BuildConfig.IS_LITE) {
+                    backToLanguagePage()
+                } else {
+                    inviteReturnStep = LoginStep.LANGUAGE
+                    prepareInvitePageForEntry(fromLoginPage = false)
+                    transitionStep(LoginStep.INVITE, 300L)
+                }
+            }
+        }
+    }
+
     /**
-     * inflate overflow 菜单并按渠道剔项。两个 inflate 点（初始化 / 切语言后重建）都必须走这里，
-     * 否则 lite 渠道切一次语言就会把隐藏掉的项重新放出来。
+     * inflate overflow 更多菜单图标并着色。两个 inflate 点（初始化 / 切语言后重建）都必须走这里。
      */
     private fun inflateToolbarMenu() {
         baseBind.toolbar.inflateMenu(R.menu.login_menu)
-        // 与「从邮箱恢复」同样在 lite 渠道隐藏,理由见 setupLoginPage 里那段注释。
-        baseBind.toolbar.menu.findItem(R.id.action_refresh_token_login)?.isVisible =
-            !BuildConfig.IS_LITE
+        baseBind.toolbar.menu.findItem(R.id.action_more)?.let { item ->
+            item.icon = item.icon?.mutate()?.also { it.setTint(Color.WHITE) }
+        }
+    }
+
+    private fun showLoginMoreMenu(anchor: View) {
+        WitLiquidGlassMenu.show(anchor) {
+            borderless = true
+            transparentBackground = true
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            anchorIconTint = Color.WHITE
+            item(getString(R.string.action_settings)) {
+                startActivity(Intent(mContext, TemplateActivity::class.java).apply {
+                    putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SETTINGS.key)
+                })
+            }
+            item(getString(R.string.action_import)) {
+                val json = ClipBoardUtils.getClipboardContent(mContext)
+                if (!json.isNullOrEmpty() && json.contains(Params.USER_KEY)) {
+                    pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+                    performLogin(json)
+                } else {
+                    Common.showToast("剪贴板无用户信息", 3)
+                }
+            }
+            if (!BuildConfig.IS_LITE) {
+                item(getString(R.string.refresh_token_login_entry)) {
+                    showRefreshTokenDialog()
+                }
+            }
+            item(getString(R.string.action_browser_login)) {
+                pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+                trackLoginBegin(Analytics.LoginMethod.OAUTH)
+                showBrowserPicker(PixivLogin.startLoginUrl())
+            }
+            item(getString(R.string.action_browser_signup)) {
+                pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_SIGNUP)
+                trackLoginBegin(Analytics.LoginMethod.SIGNUP)
+                showBrowserPicker(PixivLogin.startSignUrl())
+            }
+        }
     }
 
     // ── Browser picker ──
@@ -456,6 +676,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     }
 
     private fun startGreetingCycle() {
+        greetingCycleJob?.cancel()
         greetingCycleJob = viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
@@ -527,14 +748,33 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
      * 在前台，AppCompat 的 lifecycle callback 不会触发 recreate。
      */
     private fun transitionToLogin() {
+        if (currentStep != LoginStep.LANGUAGE) return
         greetingCycleJob?.cancel()
 
         AppLocales.saveTag(selectedTag)
         AppLocales.applyConfigurationInPlace(requireActivity(), selectedTag)
 
+        relocalizeInvitePage()
         relocalizeLoginPage()
-        baseBind.toolbar.setNavigationIcon(R.drawable.ic_arrow_back_white_shadow)
-        crossFadeLanguagePageToLoginPage()
+
+        if (BuildConfig.IS_LITE) {
+            transitionStep(LoginStep.LOGIN, 380L)
+        } else {
+            inviteReturnStep = LoginStep.LANGUAGE
+            prepareInvitePageForEntry(fromLoginPage = false)
+            transitionStep(LoginStep.INVITE, 380L)
+        }
+    }
+
+    private fun relocalizeInvitePage() {
+        val page = baseBind.invitePage
+        page.inviteTitle.text = getString(R.string.login_invite_title)
+        page.inviteSubtitle.text = getString(R.string.login_invite_subtitle)
+        page.inviteCodeInput.hint = getString(R.string.login_invite_input_hint)
+        page.inviteBenefitHint.text = getString(R.string.login_invite_benefit_hint)
+        page.inviteClearButton.contentDescription = getString(R.string.login_invite_clear_cd)
+        syncInvitePageLabels(fromLoginPage = inviteReturnStep == LoginStep.LOGIN)
+        viewModel.inviteErrorRes.value?.let { page.inviteErrorText.text = getString(it) }
     }
 
     /**
@@ -545,7 +785,9 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         val page = baseBind.loginPage
         page.loginButton.text = getString(R.string.now_login)
         page.signButton.text = getString(R.string.now_sign)
+        page.inviteCodeEntry.text = getString(R.string.login_invite_entry_prompt)
         page.restoreFromEmail.text = getString(R.string.email_backup_login_entry)
+        updateLoginInviteBanner()
         // 协议链接里的 SpannableString 也是 inflate 时算的，要重塞 —— 内部 getString(...) 此刻
         // 已经走新 locale 了。
         setupTermsText(page.firstText)
@@ -557,37 +799,177 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         inflateToolbarMenu()
     }
 
-    private fun crossFadeLanguagePageToLoginPage() {
-        val langPage = baseBind.languagePage.root
-        val loginPage = baseBind.loginPage.root
-        val dur = 380L
+    private fun transitionStep(to: LoginStep, durationMs: Long) {
+        val from = currentStep
+        if (from == to) return
+        currentStep = to
+        syncNavigationChrome()
 
-        loginPage.alpha = 0f
-        loginPage.visibility = View.VISIBLE
-        loginPage.animate().alpha(1f).setDuration(dur).start()
+        val fromView = pageViewFor(from)
+        val toView = pageViewFor(to)
 
-        langPage.animate().alpha(0f).setDuration(dur).withEndAction {
-            langPage.visibility = View.GONE
+        toView.animate().cancel()
+        fromView.animate().cancel()
+
+        toView.alpha = 0f
+        toView.visibility = View.VISIBLE
+        toView.animate().alpha(1f).setDuration(durationMs).start()
+
+        fromView.animate().alpha(0f).setDuration(durationMs).withEndAction {
+            if (currentStep != from) {
+                fromView.visibility = View.GONE
+            }
         }.start()
     }
 
-    /** 从登录页返回选语言页：反向交叉淡入淡出，并恢复问候语轮播。 */
+    /** 返回选语言页：反向交叉淡入淡出，并恢复问候语轮播。 */
     private fun backToLanguagePage() {
-        val langPage = baseBind.languagePage.root
-        val loginPage = baseBind.loginPage.root
-        val dur = 300L
-
-        baseBind.toolbar.navigationIcon = null
-
-        langPage.visibility = View.VISIBLE
-        langPage.alpha = 0f
-        langPage.animate().alpha(1f).setDuration(dur).start()
-
-        loginPage.animate().alpha(0f).setDuration(dur).withEndAction {
-            loginPage.visibility = View.GONE
-        }.start()
-
+        transitionStep(LoginStep.LANGUAGE, 300L)
         startGreetingCycle()
+    }
+
+    // ── Invite code page ──
+
+    private fun setupInvitePage() {
+        val page = baseBind.invitePage
+
+        page.inviteCodeInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val text = s?.toString().orEmpty()
+                page.inviteClearButton.visibility = if (text.isNotBlank()) View.VISIBLE else View.GONE
+                if (!syncingInviteInput && isResumed && text != lastInviteInputText) {
+                    viewModel.clearInviteError()
+                }
+                lastInviteInputText = text
+                updateInviteButtons()
+            }
+        })
+
+        page.inviteCodeInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitInviteCodeIfReady()
+                true
+            } else {
+                false
+            }
+        }
+
+        page.inviteClearButton.setOnClickListener {
+            page.inviteCodeInput.setText("")
+            viewModel.clearInviteError()
+        }
+
+        page.inviteConfirmButton.setOnClickListener {
+            submitInviteCodeIfReady()
+        }
+
+        page.inviteSkipButton.setOnClickListener {
+            if (currentStep != LoginStep.INVITE || viewModel.inviteValidating.value == true) {
+                return@setOnClickListener
+            }
+            pendingInviteStore.clear()
+            page.inviteCodeInput.setText("")
+            viewModel.clearInviteError()
+            hideKeyboard()
+            updateLoginInviteBanner()
+            transitionStep(LoginStep.LOGIN, 320L)
+        }
+
+        viewModel.inviteValidating.observe(viewLifecycleOwner) { validating ->
+            page.inviteConfirmProgress.visibility = if (validating) View.VISIBLE else View.GONE
+            page.inviteConfirmLabel.visibility = if (validating) View.INVISIBLE else View.VISIBLE
+            page.inviteCodeInput.isEnabled = !validating
+            page.inviteSkipButton.isEnabled = !validating
+            page.inviteSkipButton.alpha = if (validating) 0.45f else 0.9f
+            updateInviteButtons()
+        }
+
+        viewModel.inviteErrorRes.observe(viewLifecycleOwner) { errRes ->
+            if (errRes == null) {
+                page.inviteErrorText.visibility = View.GONE
+            } else {
+                page.inviteErrorText.text = getString(errRes)
+                page.inviteErrorText.visibility = View.VISIBLE
+            }
+        }
+
+        viewModel.inviteValidatedEvent.observeEvent(viewLifecycleOwner) {
+            hideKeyboard()
+            updateLoginInviteBanner()
+            if (currentStep == LoginStep.INVITE) {
+                transitionStep(LoginStep.LOGIN, 320L)
+            }
+        }
+    }
+
+    private fun prepareInvitePageForEntry(fromLoginPage: Boolean) {
+        val page = baseBind.invitePage
+        val existing = pendingInviteStore.peekValid()?.code.orEmpty()
+        if (page.inviteCodeInput.text.toString() != existing) {
+            syncingInviteInput = true
+            page.inviteCodeInput.setText(existing)
+            page.inviteCodeInput.setSelection(existing.length)
+            lastInviteInputText = existing
+            syncingInviteInput = false
+        }
+        viewModel.clearInviteError()
+        syncInvitePageLabels(fromLoginPage)
+    }
+
+    private fun syncInvitePageLabels(fromLoginPage: Boolean) {
+        val page = baseBind.invitePage
+        val hasExisting = pendingInviteStore.peekValid() != null
+        page.inviteSkipButton.text = getString(
+            if (fromLoginPage && hasExisting) R.string.login_invite_clear
+            else R.string.login_invite_skip
+        )
+        page.inviteConfirmLabel.text = getString(
+            if (fromLoginPage) R.string.login_invite_confirm_update
+            else R.string.login_invite_confirm
+        )
+        updateInviteButtons()
+    }
+
+    private fun updateInviteButtons() {
+        val page = baseBind.invitePage
+        val validating = viewModel.inviteValidating.value == true
+        val hasText = !page.inviteCodeInput.text.isNullOrBlank()
+        val enabled = !validating && hasText
+        page.inviteConfirmButton.isEnabled = enabled
+        page.inviteConfirmButton.alpha = if (validating) 0.9f else if (hasText) 1f else 0.45f
+    }
+
+    private fun submitInviteCodeIfReady() {
+        if (currentStep != LoginStep.INVITE || viewModel.inviteValidating.value == true) return
+        val raw = baseBind.invitePage.inviteCodeInput.text?.toString().orEmpty().trim()
+        if (raw.isEmpty()) return
+        hideKeyboard()
+        viewModel.validateInviteCode(raw, SessionManager.loggedInUid)
+    }
+
+    private fun updateLoginInviteBanner() {
+        val page = baseBind.loginPage
+        if (BuildConfig.IS_LITE) {
+            page.inviteActiveBanner.visibility = View.GONE
+            page.inviteCodeEntry.visibility = View.GONE
+            return
+        }
+        val pending = pendingInviteStore.peekValid()
+        if (pending != null) {
+            page.inviteActiveBanner.text = getString(
+                R.string.login_invite_active_banner,
+                pending.code,
+                pending.days,
+                invitePlanDisplayLabel(pending.plan),
+            )
+            page.inviteActiveBanner.visibility = View.VISIBLE
+            page.inviteCodeEntry.visibility = View.GONE
+        } else {
+            page.inviteActiveBanner.visibility = View.GONE
+            page.inviteCodeEntry.visibility = View.VISIBLE
+        }
     }
 
     // ── Login page ──
@@ -595,9 +977,20 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     private fun setupLoginPage() {
         val page = baseBind.loginPage
 
+        val openInviteFromLogin = View.OnClickListener {
+            if (BuildConfig.IS_LITE || currentStep != LoginStep.LOGIN) return@OnClickListener
+            inviteReturnStep = LoginStep.LOGIN
+            prepareInvitePageForEntry(fromLoginPage = true)
+            transitionStep(LoginStep.INVITE, 300L)
+        }
+        page.inviteCodeEntry.setOnClickListener(openInviteFromLogin)
+        page.inviteActiveBanner.setOnClickListener(openInviteFromLogin)
+        updateLoginInviteBanner()
+
         page.loginButton.setOnClickListener {
             checkAndNext {
                 openProxyHint {
+                    pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
                     trackLoginBegin(Analytics.LoginMethod.OAUTH)
                     openOAuthTab(ceui.pixiv.login.PixivLogin.startLoginUrl())
                 }
@@ -606,6 +999,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
         page.signButton.setOnClickListener {
             checkAndNext {
                 openProxyHint {
+                    pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_SIGNUP)
                     trackLoginBegin(Analytics.LoginMethod.SIGNUP)
                     openOAuthTab(ceui.pixiv.login.PixivLogin.startSignUrl())
                 }
@@ -619,6 +1013,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
             page.restoreFromEmail.visibility = View.GONE
         } else {
             page.restoreFromEmail.setOnClickListener {
+                pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
                 startActivity(Intent(mContext, TemplateActivity::class.java).apply {
                     putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.EMAIL_BACKUP.key)
                     putExtra("mode", "restore")
@@ -649,6 +1044,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
                 val token = builder.editText.text.toString().trim()
                 if (token.isNotEmpty()) {
                     dialog.dismiss()
+                    pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
                     Common.showToast(getString(R.string.trying_login), 2)
                     viewModel.startRefreshTokenLogin(token)
                 }
@@ -711,7 +1107,6 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     }
 
     private fun performLogin(userJson: String) {
-        val analytics = mContext.appServices().analytics
         analytics.loginBegin(Analytics.LoginMethod.IMPORT)
         val exportUser = runCatching {
             Shaft.sGson.fromJson(userJson, AccountResponse::class.java)
@@ -730,7 +1125,7 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
 
     /** 浏览器 OAuth 真正要打开了才记，结果在 OutWakeActivity 的回调里记。 */
     private fun trackLoginBegin(method: Analytics.LoginMethod) {
-        mContext.appServices().analytics.loginBegin(method)
+        analytics.loginBegin(method)
     }
 
     private fun openOAuthTab(url: String) {
@@ -764,6 +1159,10 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
     private data class Greeting(val tag: String, val hero: String, val subtitle: String)
 
     companion object {
+        private const val STATE_CURRENT_STEP = "login_step"
+        private const val STATE_INVITE_RETURN_STEP = "invite_return_step"
+        private const val STATE_ENTERED_VIA_LANGUAGE = "entered_via_language"
+
         /**
          * 声明了通配 http/https（handleAllWebDataURI 筛不掉）、但并非浏览器的
          * 劫持类 App，按 activity 全名点名排除。

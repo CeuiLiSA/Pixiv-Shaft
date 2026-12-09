@@ -1,7 +1,5 @@
 package ceui.pixiv.plaza.ui
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.Observer
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -46,7 +44,7 @@ constructor(
             throw PlazaFailure(PlazaMessage(R.string.plaza_account_changed))
     }
 
-    private val postObservers = mutableMapOf<Long, Pair<LiveData<PlazaPostCacheEntry>, Observer<PlazaPostCacheEntry>>>()
+    private val postObservers = mutableMapOf<Long, Job>()
     private var refreshPendingForcePost: Boolean? = null
     private var mutation: Job? = null
     private val mutable = MutableStateFlow(TimelineState())
@@ -257,7 +255,7 @@ constructor(
                 mutable.value.items.find { it.id == post.id }
                     ?: mutable.value.parent?.takeIf { it.id == post.id }
                     ?: throw PlazaFailure(PlazaMessage(R.string.plaza_not_found))
-            if (current.liked) api.unlike(post.id) else api.like(post.id)
+            if (current.liked) api.unlike(post.id) else api.like(post.id, PlazaRepository.currentActorMeta())
         }
 
     fun react(post: PlazaPost, emoji: String) =
@@ -269,9 +267,11 @@ constructor(
             val stickerId = emoji.takeIf { it.startsWith("sticker:") }?.substringAfter(':')?.toLongOrNull()
             val selected = current.reactions.any { it.emoji == emoji && it.selected }
             if (stickerId != null) {
-                if (selected) api.unreactSticker(post.id, stickerId) else api.reactSticker(post.id, stickerId)
+                if (selected) api.unreactSticker(post.id, stickerId)
+                else api.reactSticker(post.id, stickerId, PlazaRepository.currentActorMeta())
             } else {
-                if (selected) api.unreact(post.id, emoji) else api.react(post.id, emoji)
+                if (selected) api.unreact(post.id, emoji)
+                else api.react(post.id, emoji, PlazaRepository.currentActorMeta())
             }
         }
 
@@ -363,25 +363,27 @@ constructor(
     private fun observePosts() {
         val ids = (mutable.value.items.map { it.id } + listOfNotNull(postId.takeIf { it > 0 })).toSet()
         (postObservers.keys - ids).forEach { id ->
-            postObservers.remove(id)?.let { (live, observer) -> live.removeObserver(observer) }
+            postObservers.remove(id)?.cancel()
         }
         (ids - postObservers.keys).forEach { id ->
-            val live = ObjectPool.get<PlazaPostCacheEntry>(id)
-            val observer = Observer<PlazaPostCacheEntry> { entry ->
-                if (entry.viewerUid != uid || uid != currentUid()) return@Observer
-                mutable.value = mutable.value.copy(
-                    parent = if (id == postId) entry.post else mutable.value.parent,
-                    items = if (id == postId && entry.post == null) emptyList()
-                        else mutable.value.items.mapNotNull { if (it.id == id) entry.post else it },
-                )
+            val flow = ObjectPool.observe<PlazaPostCacheEntry>(id)
+            // UNDISPATCHED: immediately attaches to the StateFlow before returning (matching
+            // synchronous observeForever semantics for tests & immediate pool updates).
+            postObservers[id] = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                flow.collect { entry ->
+                    if (entry == null || entry.viewerUid != uid || uid != currentUid()) return@collect
+                    mutable.value = mutable.value.copy(
+                        parent = if (id == postId) entry.post else mutable.value.parent,
+                        items = if (id == postId && entry.post == null) emptyList()
+                            else mutable.value.items.mapNotNull { if (it.id == id) entry.post else it },
+                    )
+                }
             }
-            postObservers[id] = live to observer
-            live.observeForever(observer)
         }
     }
 
     private fun clearPostObservers() {
-        postObservers.values.forEach { (live, observer) -> live.removeObserver(observer) }
+        postObservers.values.forEach { it.cancel() }
         postObservers.clear()
     }
 

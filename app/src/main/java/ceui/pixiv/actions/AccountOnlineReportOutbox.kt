@@ -6,6 +6,7 @@ import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.AccountResponse
+import ceui.pixiv.nana7mi.host.ShaftBorrowSource
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.BindOnlineReq
 import ceui.pixiv.shaftapi.Nana7miInvalidReq
@@ -59,16 +60,27 @@ class AccountOnlineReportOutbox internal constructor(
 
     // Field names are part of the on-disk JSON schema and must survive release minification.
     @Keep
-    private data class PersistedOperation(
+    internal data class PersistedOperation(
         val id: String,
         val type: String,
         val uid: Long,
         val account: AccountResponse? = null,
+        val ownerReport: Boolean = false,
         val refreshTokenHash: String? = null,
         val attempts: Int = 0,
         val nextAttemptAt: Long = 0L,
         val appVersionCode: Int = BuildConfig.VERSION_CODE,
-    )
+    ) {
+        // A queued owner report can be sent after a change of build channel.
+        fun onlineRequest(premiumAgeMs: Long?): BindOnlineReq? = account?.let {
+            BindOnlineReq(
+                uid = uid,
+                account = it,
+                premiumAgeMs = premiumAgeMs,
+                source = if (ownerReport) ShaftBorrowSource.current.id else null,
+            )
+        }
+    }
 
     private enum class AttemptResult { DELIVERED, DEFERRED, MISSING }
 
@@ -115,7 +127,8 @@ class AccountOnlineReportOutbox internal constructor(
             return
         }
         scope.launch {
-            if (!persist(onlineOperation(uid, account), clearInvalidation = true)) {
+            val operation = onlineOperation(uid, account, ownerReport = true)
+            if (!persist(operation, clearInvalidation = true)) {
                 Timber.tag(TAG).e("online report persistence failed uid=%d", uid)
             }
         }
@@ -130,7 +143,7 @@ class AccountOnlineReportOutbox internal constructor(
         return attemptOnline(uid)
     }
 
-    /** Commit the refreshed response before entering any cancellable network call. */
+    /** Commit a borrowed-account refresh before entering any cancellable network call. */
     suspend fun persistOnline(uid: Long, account: AccountResponse): Boolean {
         if (!validAccount(uid, account)) return false
         return persist(onlineOperation(uid, account), clearInvalidation = true)
@@ -155,11 +168,12 @@ class AccountOnlineReportOutbox internal constructor(
         return persist(operation, clearInvalidation = false)
     }
 
-    private fun onlineOperation(uid: Long, account: AccountResponse) = PersistedOperation(
+    private fun onlineOperation(uid: Long, account: AccountResponse, ownerReport: Boolean = false) = PersistedOperation(
         id = UUID.randomUUID().toString(),
         type = TYPE_ONLINE,
         uid = uid,
         account = account,
+        ownerReport = ownerReport,
     )
 
     private suspend fun persist(
@@ -270,19 +284,13 @@ class AccountOnlineReportOutbox internal constructor(
         try {
             when (operation.type) {
                 TYPE_ONLINE -> {
-                    val account = operation.account
-                        ?: throw PermanentReportException("missing AccountResponse")
                     // 会员年龄在**发送这一刻**取：这个队列可以离线堆着，攒了半小时才发出去时
                     // 「多久以前看到的」也确实是半小时。按 uid 查而不是「拿当前登录账号的」——
                     // 借来的号也走这个队列，[SessionManager.premiumAgeMs] 对它返回 null，
                     // 于是别人的号不会被借号方经自己代理刷出来的会员状态作证。
-                    val ack = Client.pixshaft.bindOnline(
-                        BindOnlineReq(
-                            operation.uid,
-                            account,
-                            SessionManager.premiumAgeMs(operation.uid),
-                        )
-                    )
+                    val request = operation.onlineRequest(SessionManager.premiumAgeMs(operation.uid))
+                        ?: throw PermanentReportException("missing AccountResponse")
+                    val ack = Client.pixshaft.bindOnline(request)
                     if (!ack.ok || ack.uid != operation.uid) {
                         throw PermanentReportException("online report rejected")
                     }

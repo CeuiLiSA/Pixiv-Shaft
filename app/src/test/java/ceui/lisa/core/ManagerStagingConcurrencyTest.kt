@@ -1,561 +1,651 @@
 package ceui.lisa.core
 
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.io.ByteArrayInputStream
+import android.content.Context
+import android.net.Uri
+import android.os.Looper
+import androidx.room.Room
+import ceui.lisa.activities.Shaft
+import ceui.lisa.database.AppDatabase
+import ceui.lisa.download.DownloadFileFactory
+import ceui.lisa.helper.Android10DownloadFactory22
+import ceui.lisa.helper.SAFactory
+import ceui.lisa.utils.Settings
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.Downloads
+import ceui.pixiv.download.DownloadsRegistry
+import ceui.pixiv.download.StageStore
+import ceui.pixiv.download.backend.StorageBackend
+import ceui.pixiv.download.config.DownloadItems
+import ceui.pixiv.download.config.OverwritePolicy
+import ceui.pixiv.download.model.RelativePath
+import com.google.gson.Gson
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
-import java.io.OutputStream
+import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
+import okhttp3.MediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowStatFs
+import org.robolectric.util.ReflectionHelpers
 
 /**
- * 复现「5 并发只有 1 条进度跳」的机制。
- *
- * 这不是直接调 Manager.startDownloadChain（那条链耦合 Android Context / RxJava /
- * OkHttp 没法纯 JVM 跑）；而是把它的 byte-copy 主循环（Manager.java:602-654）
- * 原样搬下来，**唯一变量是 OutputStream 工厂**：
- *
- *   - SHARED 模式：所有 worker 共用一把全局锁 + 写延迟，模拟
- *     ContentResolver.openOutputStream(content://…) → MediaProvider Binder
- *     pipe。这是 Manager.java:595 那一行（cachedFile != null + content:// 直写）
- *     落到的 OutputStream。
- *   - ISOLATED 模式：每个 worker 写自己 cacheDir 下独立 FileOutputStream，
- *     模拟 staging 路径（Manager.java:587）。
- *
- * 同样的拷贝循环 + 同样的输入流，**只换 OutputStream 工厂**，看到的并行度就该
- * 完全不同。这就把「问题在 OutputStream 那一侧」定死，下一步只要再读
- * Manager.startDownloadChain 找到「哪个分支选了 SHARED 风格的 OutputStream」就
- * 是 root cause。
+ * 覆盖 [Manager] 真实 staging 路径的核心契约：
+ * - [Manager.shouldUseStaging] 仅按目标是否 content:// 决定（含单流），file:// 与动图 zip 走直写；
+ * - [Manager.startDownloadChain] 多任务并发写各自 `.part`、commit 前不调用 `factory.insert()`、
+ *   发布完成后清理 stage 且目标字节完整；
+ * - [Manager.runStagedTransfer] 命中本地缓存时从 offset 0 覆写旧 partial 并清 manifest；
+ * - [Manager.runStagedTransfer] 预检发现脏 overshoot 时重置并整段重下，正常 partial 走 206 + If-Range 续传；
+ * - [Manager.startDownloadChain] 同 URL 单主锁阻止两条并发写穿同一个 `.part`；
+ * - [Manager.openStageStream] cacheDir 被外部清理时的重建/拒绝续传语义。
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = ManagerStagingConcurrencyTest.TestApplication::class)
+@LooperMode(LooperMode.Mode.PAUSED)
 class ManagerStagingConcurrencyTest {
-
-    // ---------- 测试用 OutputStream 工厂 ----------
-
-    /**
-     * 跨实例共享同一把锁的 OutputStream。任意时刻只有一个 writer 能跑 write()，
-     * 其余在 synchronized 上排队 —— 跟 MediaProvider 的 Binder pipe 行为一致。
-     *
-     * write 路径里加 1ms sleep，把"串行排队"在墙钟上放大到肉眼可见，否则 8KB
-     * 一次的写在桌面机上 < 几 μs，timing 断言会 flaky。
-     */
-    private class SharedSerializingStream(
-        private val sink: OutputStream,
-        private val activeNow: AtomicInteger,
-        private val maxObservedActive: AtomicInteger,
-    ) : OutputStream() {
-        companion object { val globalLock = Any() }
-
-        override fun write(b: Int) {
-            synchronized(globalLock) { criticalSection { sink.write(b) } }
-        }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            synchronized(globalLock) { criticalSection { sink.write(b, off, len) } }
-        }
-
-        private inline fun criticalSection(body: () -> Unit) {
-            val cur = activeNow.incrementAndGet()
-            maxObservedActive.updateAndGet { if (cur > it) cur else it }
-            try {
-                Thread.sleep(1)  // simulate Binder cross-process overhead
-                body()
-            } finally {
-                activeNow.decrementAndGet()
-            }
-        }
-
-        override fun flush() = sink.flush()
-        override fun close() = sink.close()
+    class TestApplication : Shaft() {
+        override fun onCreate() = Unit
     }
 
-    /**
-     * 各 worker 独立的 OutputStream，写进各自 tmp 文件。仍然记录"同时活动数"，
-     * 用来对比 SHARED：理论上能看到 ≥2 个 worker 同时在 write。
-     */
-    private class IsolatedStream(
-        private val sink: OutputStream,
-        private val activeNow: AtomicInteger,
-        private val maxObservedActive: AtomicInteger,
-    ) : OutputStream() {
+    @get:Rule
+    val temp = TemporaryFolder()
 
-        override fun write(b: Int) = inActive { sink.write(b) }
-        override fun write(b: ByteArray, off: Int, len: Int) = inActive { sink.write(b, off, len) }
+    private val context get() = RuntimeEnvironment.getApplication() as TestApplication
+    private lateinit var db: AppDatabase
+    private lateinit var manager: Manager
+    private var previousSettings: Settings? = null
+    private var previousGson: Gson? = null
+    private var previousContext: Context? = null
 
-        private inline fun inActive(body: () -> Unit) {
-            val cur = activeNow.incrementAndGet()
-            maxObservedActive.updateAndGet { if (cur > it) cur else it }
-            try {
-                Thread.sleep(1)
-                body()
-            } finally {
-                activeNow.decrementAndGet()
-            }
+    @Before
+    fun setUp() {
+        previousSettings = Shaft.sSettings
+        previousGson = Shaft.sGson
+        previousContext = Shaft.getContext()
+        Shaft.sSettings = Settings().apply { downloadLimitType = 2 }
+        Shaft.sGson = Gson()
+        ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", context)
+        ReflectionHelpers.setField(context, "analytics", Analytics(context))
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
+        listOfNotNull(context.cacheDir, context.externalCacheDir).forEach {
+            ShadowStatFs.registerStats(it.path, 1_000_000, 1_000_000, 1_000_000)
         }
-
-        override fun flush() = sink.flush()
-        override fun close() = sink.close()
+        manager = ReflectionHelpers.callConstructor(Manager::class.java)
+        ReflectionHelpers.setField(manager, "content", CopyOnWriteArrayList<DownloadItem>())
+        stageDir().deleteRecursively()
     }
 
-    // ---------- byte-copy 主循环（搬自 Manager.java:602-654，去掉 RxJava / 主线程 post）----------
-
-    /**
-     * 跟 Manager.startDownloadChain 内层 while 完全同构：8KB buffer，每写一块
-     * 上报一次进度（这里"上报"= AtomicLong.set，对应原版 setNonius +
-     * ManagerReactive.invalidate）。
-     */
-    private fun copyWithProgress(input: InputStream, output: OutputStream, observedBytes: AtomicLong) {
-        val buf = ByteArray(8192)
-        var written = 0L
-        while (true) {
-            val n = input.read(buf)
-            if (n == -1) break
-            output.write(buf, 0, n)
-            written += n
-            observedBytes.set(written)
-        }
-        output.flush()
-        output.close()
+    @After
+    fun tearDown() {
+        manager.stopAll()
+        shadowOf(Looper.getMainLooper()).idle()
+        stageDir().deleteRecursively()
+        DownloadsRegistry.invalidateBackends()
+        AppDatabase.destroyInstance()
+        db.close()
+        Shaft.sSettings = previousSettings
+        Shaft.sGson = previousGson
+        ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", previousContext)
     }
 
-    private data class RunResult(
-        val elapsedMs: Long,
-        val maxConcurrentActive: Int,
-        val finalBytes: List<Long>,
-    )
+    // ---------- shouldUseStaging：真实生产判定 ----------
 
-    /**
-     * 起 [n] 个 worker，每个跑一遍 copyWithProgress，OutputStream 由 [makeOut]
-     * 构造。所有 worker 通过 CountDownLatch 一起起跑，避免 first-mover 跑完再 last-mover
-     * 才开始。
-     */
-    private fun runConcurrent(
-        n: Int,
-        payloadSize: Int,
-        makeOut: (Int, AtomicInteger, AtomicInteger) -> OutputStream,
-    ): RunResult {
-        val payloads = (0 until n).map { ByteArray(payloadSize) }
-        val observed = (0 until n).map { AtomicLong(0) }
-        val activeNow = AtomicInteger(0)
-        val maxActive = AtomicInteger(0)
-
-        val pool = Executors.newFixedThreadPool(n)
-        val ready = CountDownLatch(n)
-        val done = CountDownLatch(n)
-
-        val t0 = System.nanoTime()
-        for (i in 0 until n) {
-            pool.submit {
-                ready.countDown()
-                ready.await()  // 同时起跑
-                copyWithProgress(
-                    ByteArrayInputStream(payloads[i]),
-                    makeOut(i, activeNow, maxActive),
-                    observed[i],
-                )
-                done.countDown()
-            }
-        }
-        check(done.await(30, TimeUnit.SECONDS)) { "test timed out" }
-        val elapsed = (System.nanoTime() - t0) / 1_000_000L
-        pool.shutdown()
-        return RunResult(elapsed, maxActive.get(), observed.map { it.get() })
-    }
-
-    // ---------- 测试 ----------
-
-    /**
-     * SYMPTOM：5 个 worker 共用同一个 SerializingPipe（≈ MediaProvider Binder
-     * pipe）→ 任何时刻最多 1 个能跑 write，其余阻塞在锁上。
-     *
-     * 这条用断言 maxConcurrentActive == 1 卡死「串行」性质 —— 跟用户视频里
-     * 「只有第 1 行有进度跳」是同一个机制。
-     */
     @Test
-    fun `concurrent writers sharing one serializing pipe never overlap — symptom matches video`() {
-        val payloadSize = 64 * 1024  // 64KB → 8 个 8KB chunk，足够看到串行
-        val sharedSink = java.io.ByteArrayOutputStream()
-        val result = runConcurrent(n = 5, payloadSize = payloadSize) { _, active, max ->
-            SharedSerializingStream(sharedSink, active, max)
+    fun `shouldUseStaging follows targetIsContent across factories and concurrency settings`() {
+        val illustItem = newItem(id = 1001L, page = 0, url = "https://example.test/1001_p0.png")
+        val gifItem = newItem(id = 1002L, page = 0, url = "https://example.test/1002.zip", type = "ugoira")
+
+        val contentBackend = FakeBackend(temp.newFile(), contentScheme = true)
+        val fileBackend = FakeBackend(temp.newFile(), contentScheme = false)
+
+        val mediaStoreFactory = android10Factory(illustItem, contentBackend)
+        val legacyFileFactory = android10Factory(illustItem, fileBackend)
+        val gifFactory = android10Factory(gifItem, contentBackend)
+        val safFactory = safFactory(illustItem, contentBackend)
+        val defaultFactory = object : DownloadFileFactory {
+            override fun query(): Uri? = null
+            override fun insert(): Uri = Uri.fromFile(temp.newFile())
+            override fun getFileUri(): Uri = insert()
         }
 
-        // 全部跑完，每个 worker 都拿到了完整 payload
-        assertTrue("all workers should complete: ${result.finalBytes}",
-            result.finalBytes.all { it == payloadSize.toLong() })
-
-        // 关键断言：同时活跃数永远不超过 1。这就是 MediaProvider 串行化的指纹。
-        assertTrue("expected max concurrent active == 1 under shared lock, got ${result.maxConcurrentActive}",
-            result.maxConcurrentActive == 1)
+        // 单流 (maxConc=1) 到多并发 (maxConc=5) 口径一致：content:// 一律 staging，file:// / gif 直写。
+        for (concurrency in 1..5) {
+            Shaft.sSettings.maxConcurrentDownloads = concurrency
+            assertTrue("maxConc=$concurrency MediaStore MUST stage", Manager.shouldUseStaging(mediaStoreFactory))
+            assertTrue("maxConc=$concurrency SAF MUST stage", Manager.shouldUseStaging(safFactory))
+            assertFalse("maxConc=$concurrency file:// MUST NOT stage", Manager.shouldUseStaging(legacyFileFactory))
+            assertFalse("maxConc=$concurrency ugoira zip MUST NOT stage", Manager.shouldUseStaging(gifFactory))
+            assertFalse("maxConc=$concurrency default factory MUST NOT stage", Manager.shouldUseStaging(defaultFactory))
+            assertFalse("null factory MUST NOT stage", Manager.shouldUseStaging(null))
+        }
     }
 
-    /**
-     * CONTROL：同样 5 个 worker，但每人写各自的本地 FileOutputStream（≈ staging
-     * 写到 cacheDir/staging_dl/{uuid}.part）→ 应该看到至少 2 个同时活跃。
-     *
-     * 这条证明：byte-copy 循环本身不串行，**串行性只来自 OutputStream 那一侧**。
-     */
+    // ---------- startDownloadChain：真实并发 staging + 延迟 insert + 串行 commit ----------
+
     @Test
-    fun `concurrent writers with isolated streams overlap — staging path is parallel`() {
-        val tmp = File.createTempFile("stage_test_", "_dir").apply { delete(); mkdir() }
-        try {
-            val payloadSize = 64 * 1024
-            val result = runConcurrent(n = 5, payloadSize = payloadSize) { i, active, max ->
-                IsolatedStream(FileOutputStream(File(tmp, "stage-$i.part")), active, max)
+    fun `startDownloadChain stages concurrent downloads in parallel before serialized commit`() {
+        val count = 5
+        val payloads = (0 until count).map { i -> validPngBytes(tag = "concurrent-image-$i-${"x".repeat(256 + i * 31)}") }
+        val items = (0 until count).map { i ->
+            newItem(id = 2000L + i, page = i, url = "https://example.test/batch/2000_p$i.png")
+        }
+        val commitLock = Any()
+        val insertsDuringFetch = AtomicInteger(0)
+        val allEnteredFetch = CountDownLatch(count)
+        val activeFetches = AtomicInteger(0)
+        val maxConcurrentFetches = AtomicInteger(0)
+
+        val backends = (0 until count).map {
+            FakeBackend(temp.newFile(), contentScheme = true, commitLock = commitLock)
+        }
+        val factories = items.mapIndexed { i, item -> android10Factory(item, backends[i]) }
+
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val idx = items.indexOfFirst { it.url == req.url.toString() }
+            assertTrue("unexpected url ${req.url}", idx >= 0)
+            // 同步栅栏保证 5 条真实传输同时在 IO 线程拉流写各自的 .part；
+            // 若 staging 被意外串行化，这里会超时暴露回归。
+            val body = object : ResponseBody() {
+                private val bytes = payloads[idx]
+                private val source = object : Source {
+                    private var offset = 0
+                    private var barrierPassed = false
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        if (!barrierPassed) {
+                            barrierPassed = true
+                            // 在栅栏释放前全员均处于网络拉流阶段，任何一条都不应提前调用 factory.insert()。
+                            if (backends.any { it.opens.get() > 0 }) {
+                                insertsDuringFetch.incrementAndGet()
+                            }
+                            val cur = activeFetches.incrementAndGet()
+                            maxConcurrentFetches.updateAndGet { prev -> maxOf(prev, cur) }
+                            allEnteredFetch.countDown()
+                            check(allEnteredFetch.await(10, TimeUnit.SECONDS)) {
+                                "concurrent staged downloads did not overlap"
+                            }
+                            // 栅栏释放后其他条可能先读完并进入 commit；仅校验本条在读完前仍未触发 insert()。
+                            if (backends[idx].opens.get() > 0) {
+                                insertsDuringFetch.incrementAndGet()
+                            }
+                            activeFetches.decrementAndGet()
+                        }
+                        if (offset >= bytes.size) return -1L
+                        val n = minOf(byteCount.toInt(), bytes.size - offset)
+                        sink.write(bytes, offset, n)
+                        offset += n
+                        return n.toLong()
+                    }
+                    override fun timeout(): Timeout = Timeout.NONE
+                    override fun close() = Unit
+                }.buffer()
+                override fun contentType(): MediaType? = null
+                override fun contentLength(): Long = bytes.size.toLong()
+                override fun source(): BufferedSource = source
             }
+            response(req, 200, body)
+        }.build()
 
-            assertTrue("all workers should complete: ${result.finalBytes}",
-                result.finalBytes.all { it == payloadSize.toLong() })
+        ReflectionHelpers.setField(manager, "mDownloadOkHttpClient", client)
+        val content = ReflectionHelpers.getField<MutableList<DownloadItem>>(manager, "content")
+        items.forEach { content.add(it) }
 
-            // 关键断言：至少有 2 个 worker 在某个时刻同时跑。这就是 staging 应该
-            // 给到的并行度。
-            assertTrue("expected max concurrent active ≥ 2 with isolated streams, got ${result.maxConcurrentActive}",
-                result.maxConcurrentActive >= 2)
-        } finally {
-            tmp.listFiles()?.forEach { it.delete() }
-            tmp.delete()
+        items.forEachIndexed { i, item ->
+            manager.startDownloadChain(context, item, factories[i], null, item.url, 0L, true)
         }
+        awaitAllHandlesFinished()
+
+        assertEquals("all $count staged workers must overlap during fetch", count, maxConcurrentFetches.get())
+        assertEquals("factory.insert() must be deferred until commit", 0, insertsDuringFetch.get())
+        items.forEachIndexed { i, item ->
+            assertEquals("item $i should succeed", DownloadItem.DownloadState.SUCCESS, item.state)
+            assertFalse("item $i should be removed from active content", manager.contentSnapshot().contains(item))
+            assertEquals("backend $i should finish once", 1, backends[i].finishes.get())
+            assertEquals("backend $i should never abort", 0, backends[i].aborts.get())
+            assertArrayEquals("item $i committed bytes must match", payloads[i], backends[i].file.readBytes())
+        }
+        val leftover = stageDir().listFiles()?.toList().orEmpty()
+        assertTrue("stageDir must be empty after publish, found $leftover", leftover.isEmpty())
     }
 
-    /**
-     * 把上面两条结论焊到 Manager 现在的 staging 决策上。
-     *
-     * 断点续传重构后，staging 不再由并发数决定，而是由**目标是否 content:// 语义**
-     * （`factory.targetIsContent()`）决定：
-     *   useStaging = targetIsContent   // MediaStore / SAF → true；file:// / gif zip → false
-     *
-     *   | maxConc | targetIsContent | useStaging | 落点                       |
-     *   | 1       | true (content)  | true       | FileOutputStream(stage)    | ← 现在单流也 staging
-     *   | ≥2      | true (content)  | true       | FileOutputStream(stage)    |
-     *   | *       | false (file)    | false      | FileOutputStream 直写       |
-     *
-     * 为什么单流也 staging：content:// 直写会在暂停 / 失败时留下 0 字节 .pending 行
-     * （TG 群反馈的老问题），而 staging 把目标行的创建延后到 commit，从根上消掉泄漏，
-     * 同时给断点续传一个统一的本地落点。file:// 无 ContentProvider 介入，直写即可。
-     */
-    @Test
-    fun `useStaging formula — content scheme always stages regardless of concurrency, file never`() {
-        // 照抄 Manager 现在的判定：staging = 目标是 content://
-        fun useStaging(targetIsContent: Boolean): Boolean = targetIsContent
+    // ---------- runStagedTransfer：本地缓存命中覆写旧 partial + 删旧 manifest ----------
 
-        for (n in 1..5) {
-            assertTrue("maxConc=$n + content:// MUST stage (含单流，堵 .pending 泄漏 + 统一续传落点)",
-                useStaging(true))
-            assertTrue("maxConc=$n + file:// should NOT stage (无 ContentProvider)",
-                !useStaging(false))
-        }
-    }
-
-    /**
-     * 回归 hedge：曾经 staging 只在 maxConc>1 才开，导致 maxConc=1 content:// 直写，
-     * 暂停 / 失败留下 0 字节 .pending（以及断点续传只能靠脆弱的 uuid-key stage）。
-     * 现在 content:// 一律 staging。谁要是把它改回「只有多并发才 staging」，这条立刻翻。
-     */
     @Test
-    fun `regression hedge — single-stream content download must still stage`() {
-        fun useStaging(targetIsContent: Boolean): Boolean = targetIsContent
-        assertTrue(
-            "single-stream content:// must stage — otherwise pause/fail leaks a 0-byte .pending row " +
-                "and there is no stable resume landing spot. Do not regress to maxConc>1 gating.",
-            useStaging(/*targetIsContent=*/ true)
+    fun `runStagedTransfer with cachedFile overwrites leftover partial stage and clears stale manifest`() {
+        val expected = validPngBytes(tag = "cached-file-payload")
+        val cachedFile = temp.newFile("glide-cache.png").apply { writeBytes(expected) }
+        val url = "https://example.test/cached_p0.png"
+        val item = newItem(id = 3001L, page = 0, url = url)
+        val backend = FakeBackend(temp.newFile(), contentScheme = true)
+        val factory = android10Factory(item, backend)
+
+        val dir = stageDir().apply { mkdirs() }
+        val key = StageStore.keyForUrl(url)
+        val stageFile = StageStore.partFile(dir, key)
+        val metaFile = StageStore.metaFile(dir, key)
+        // 预先种入 15KB 脏 partial + 旧 manifest：若本地缓存路径错误走了 append，提交的字节会被污染。
+        stageFile.writeBytes(ByteArray(15 * 1024) { 0xFF.toByte() })
+        StageStore.writeManifest(metaFile, StageStore.buildManifest(url, "\"stale\"", null, 999_999L))
+
+        val failIfNetworkCalled = OkHttpClient.Builder().addInterceptor {
+            throw AssertionError("cachedFile staged copy must not hit network")
+        }.build()
+        val emitter = RecordingEmitter()
+
+        manager.runStagedTransfer(
+            context,
+            item,
+            factory,
+            cachedFile,
+            url,
+            dir,
+            key,
+            stageFile,
+            metaFile,
+            failIfNetworkCalled,
+            emitter,
+            true,
         )
+
+        assertTrue("transfer should complete", emitter.completed)
+        assertFalse("stale manifest must be deleted before local copy", metaFile.exists())
+        assertArrayEquals("stageFile must contain exact cachedFile bytes", expected, stageFile.readBytes())
+        assertArrayEquals("committed target must match cachedFile bytes", expected, backend.file.readBytes())
     }
 
-    // ---------- 端到端：staging path 在 N=1..8 batch 下都能把字节交到"相册 sink" ----------
+    // ---------- runStagedTransfer：预检 overshoot 重置 & 206 If-Range 续传 ----------
 
-    /**
-     * 模拟一个简化的 MediaStore：每个 commit 把 (uri, bytes) 写进 map，
-     * finishWrite 把对应 uri 的 IS_PENDING 翻 0。"相册可见" 等价于
-     * `committedBytes[uri] != null && pendingCleared[uri] == true`。
-     *
-     * 模拟跨进程 Binder 写：openOutputStream 返回的 OutputStream 共用全局
-     * commitLock，对应 MediaProvider 端单线程化 commit。
-     */
-    private class FakeMediaStore {
-        private val committedBytes = ConcurrentHashMap<String, ByteArray>()
-        private val pendingCleared = ConcurrentHashMap<String, Boolean>()
-        private val commitLock = Any()
-
-        fun openOutputStream(uri: String): OutputStream {
-            val baos = java.io.ByteArrayOutputStream()
-            return object : OutputStream() {
-                override fun write(b: Int) = synchronized(commitLock) { baos.write(b) }
-                override fun write(b: ByteArray, off: Int, len: Int) =
-                    synchronized(commitLock) { baos.write(b, off, len) }
-                override fun close() {
-                    synchronized(commitLock) {
-                        committedBytes[uri] = baos.toByteArray()
-                        pendingCleared.putIfAbsent(uri, false)
-                    }
-                }
-            }
-        }
-
-        fun finishWrite(uri: String) {
-            pendingCleared[uri] = true
-        }
-
-        fun visibleInGallery(uri: String): Boolean =
-            committedBytes[uri] != null && pendingCleared[uri] == true
-
-        fun bytes(uri: String): ByteArray? = committedBytes[uri]
-        fun visibleCount(): Int = pendingCleared.values.count { it }
-    }
-
-    /**
-     * 模拟 Manager.startDownloadChain 在 useStaging=true 路径下的全流程：
-     *   1. 决定续传 / 重写：照抄 Manager 的 canResumePartialStage 逻辑
-     *   2. 读源（cachedFile 或网络），8KB chunk 写到 stage 文件（append by effectivePassSize）
-     *   3. 读 stage，写到 FakeMediaStore（content:// commit）
-     *   4. finishWrite（IS_PENDING=0）
-     *
-     * 测的是 Manager 现有 staging 实现的端到端正确性 —— fix 之后会有更多
-     * 路径走这里，不能让 staging 自身有 leak。
-     */
-    private fun runStagingDownload(
-        index: Int,
-        payload: ByteArray,
-        stageDir: File,
-        sink: FakeMediaStore,
-        cachedFile: File? = null,
-    ) {
-        val uri = "content://media/external/img/$index"
-        val stageFile = File(stageDir, "uuid-$index.part")
-
-        // 照抄 Manager.java 的 canResumePartialStage 决策
-        val canResumePartialStage = cachedFile == null && stageFile.length() > 0
-        val effectivePassSize: Long = if (canResumePartialStage) {
-            stageFile.length()
-        } else {
-            if (stageFile.exists()) stageFile.delete()
-            0L
-        }
-
-        // step 1: 源 → stage
-        val source: InputStream = cachedFile?.inputStream() ?: ByteArrayInputStream(payload)
-        FileOutputStream(stageFile, effectivePassSize > 0).use { out ->
-            source.use { input ->
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n == -1) break
-                    out.write(buf, 0, n)
-                }
-            }
-        }
-
-        // step 2: stage → MediaStore（commit；可能与别人争 commitLock，但短暂）
-        sink.openOutputStream(uri).use { mediaOut ->
-            java.io.FileInputStream(stageFile).use { stageIn ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = stageIn.read(buf)
-                    if (n == -1) break
-                    mediaOut.write(buf, 0, n)
-                }
-            }
-        }
-        check(stageFile.delete()) { "stage cleanup failed: $stageFile" }
-
-        // step 3: 让相册可见
-        sink.finishWrite(uri)
-    }
-
-    /**
-     * 用户场景：一次下 N 张图（N ∈ 1..8），N 全部并发提交。每张走 staging 路径，
-     * 应该全部进相册 sink，字节完整、IS_PENDING 全部清零。
-     *
-     * 这条 case 配合 fix 一起证明：把 maxConc>1 缓存命中路径推到 staging 后，
-     * commit + finishWrite 全链路依然把图正确递交给 MediaStore，没有 leak。
-     */
     @Test
-    fun `staging end-to-end — for every batch size 1 through 8, all images become visible in gallery`() {
-        for (n in 1..8) {
-            val tmpDir = File.createTempFile("staging_e2e_${n}_", "_dir").apply { delete(); mkdir() }
-            try {
-                val payloads = (0 until n).map { i ->
-                    // 让 payload 不一样，断言 sink 拿到的字节没串
-                    ByteArray(32 * 1024 + i * 17).also { it.fill((i + 1).toByte()) }
-                }
-                val sink = FakeMediaStore()
-                val pool = Executors.newFixedThreadPool(n.coerceAtLeast(1))
-                val ready = CountDownLatch(n)
-                val done = CountDownLatch(n)
+    fun `runStagedTransfer resets oversized dirty stage and fetches fresh without Range header`() {
+        val expected = validPngBytes(tag = "fresh-after-overshoot")
+        val url = "https://example.test/overshoot_p0.png"
+        val item = newItem(id = 3002L, page = 0, url = url)
+        val backend = FakeBackend(temp.newFile(), contentScheme = true)
+        val factory = android10Factory(item, backend)
 
-                for (i in 0 until n) {
-                    pool.submit {
-                        ready.countDown()
-                        ready.await()  // 真并发起跑
-                        runStagingDownload(i, payloads[i], tmpDir, sink)
-                        done.countDown()
-                    }
-                }
-                check(done.await(30, TimeUnit.SECONDS)) { "batch=$n timed out" }
-                pool.shutdown()
+        val dir = stageDir().apply { mkdirs() }
+        val key = StageStore.keyForUrl(url)
+        val stageFile = StageStore.partFile(dir, key)
+        val metaFile = StageStore.metaFile(dir, key)
+        stageFile.writeBytes(ByteArray(expected.size + 64) { 0xAB.toByte() })
+        StageStore.writeManifest(metaFile, StageStore.buildManifest(url, "\"v1\"", null, expected.size.toLong()))
 
-                // 全部都进了相册（IS_PENDING=0 + 字节落库）
-                assertTrue("batch=$n: only ${sink.visibleCount()}/$n visible",
-                    sink.visibleCount() == n)
-                // 字节没有串
-                for (i in 0 until n) {
-                    val uri = "content://media/external/img/$i"
-                    val got = sink.bytes(uri) ?: error("batch=$n image=$i missing")
-                    assertTrue("batch=$n image=$i bytes mismatch (size ${got.size} vs ${payloads[i].size})",
-                        got.contentEquals(payloads[i]))
-                }
-                // stage dir 全部清干净（没有 .part 残留）
-                val leftover = tmpDir.listFiles()?.toList().orEmpty()
-                assertTrue("batch=$n leftover stage files: $leftover", leftover.isEmpty())
-            } finally {
-                tmpDir.listFiles()?.forEach { it.delete() }
-                tmpDir.delete()
-            }
-        }
+        var seenRange: String? = "unset"
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            seenRange = chain.request().header("Range")
+            response(chain.request(), 200, expected.toResponseBody(), etag = "\"v2\"")
+        }.build()
+        val emitter = RecordingEmitter()
+
+        manager.runStagedTransfer(
+            context,
+            item,
+            factory,
+            null,
+            url,
+            dir,
+            key,
+            stageFile,
+            metaFile,
+            client,
+            emitter,
+            true,
+        )
+
+        assertTrue("transfer should complete", emitter.completed)
+        assertEquals(1, requests)
+        assertNull("oversized stage must be reset so request omits Range", seenRange)
+        assertArrayEquals(expected, backend.file.readBytes())
     }
 
-    /**
-     * 防 fix 自损：原本 cache 命中走直写，从来不碰 staging；fix 后多并发缓存命中
-     * 也进 staging。staging 里有「partial stage 当作续传基线、append 模式接着写」
-     * 的逻辑，本意服务网络源（配 Range 头），但**本地 cachedFile 没有 Range 概念**，
-     * FileInputStream(cachedFile) 永远从 offset 0 读完整字节。如果上次失败留了
-     * partial stage 没清，再来一遍就把完整字节追加到 partial 上 —— stage 字节翻
-     * 倍，commit 出去给相册一张损坏的图。
-     *
-     * 修法（Manager.java canResumePartialStage 那块）：本地源永远从空 stage 重来，
-     * 只对网络源沿用续传。这条测试用预先写好的 partial stage 文件 + cachedFile
-     * 重跑一遍，断言 sink 拿到的字节 = 原 cachedFile 字节，不被旧 partial 污染。
-     */
     @Test
-    fun `cachedFile retry — leftover partial stage from a failed previous run does not bloat final bytes`() {
-        val tmpDir = File.createTempFile("cache_retry_", "_dir").apply { delete(); mkdir() }
-        try {
-            val cacheFile = File(tmpDir, "glide-cache.bin")
-            val expected = ByteArray(48 * 1024).also { for (i in it.indices) it[i] = (i % 251).toByte() }
-            cacheFile.writeBytes(expected)
+    fun `runStagedTransfer resumes partial stage via 206 Range and If-Range validator`() {
+        val expected = validPngBytes(tag = "resumed-via-206")
+        val split = expected.size / 2
+        val url = "https://example.test/resume_p0.png"
+        val item = newItem(id = 3003L, page = 0, url = url)
+        val backend = FakeBackend(temp.newFile(), contentScheme = true)
+        val factory = android10Factory(item, backend)
 
-            // 模拟上次 commit 失败留下的 partial stage（写到 ~30%）：用一段
-            // 跟 expected 完全不同的字节，污染检测才好做
-            val stageFile = File(tmpDir, "uuid-1.part")
-            stageFile.writeBytes(ByteArray(15 * 1024).also { it.fill(0xFF.toByte()) })
-            assertTrue("setup: partial stage should be present",
-                stageFile.exists() && stageFile.length() == 15L * 1024)
+        val dir = stageDir().apply { mkdirs() }
+        val key = StageStore.keyForUrl(url)
+        val stageFile = StageStore.partFile(dir, key)
+        val metaFile = StageStore.metaFile(dir, key)
+        stageFile.writeBytes(expected.copyOfRange(0, split))
+        StageStore.writeManifest(metaFile, StageStore.buildManifest(url, "\"etag-v1\"", null, expected.size.toLong()))
 
-            val sink = FakeMediaStore()
-            runStagingDownload(
-                index = 1,
-                payload = ByteArray(0),  // 走 cachedFile 路径，payload 不读
-                stageDir = tmpDir,
-                sink = sink,
-                cachedFile = cacheFile,
+        var capturedRange: String? = null
+        var capturedIfRange: String? = null
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            capturedRange = req.header("Range")
+            capturedIfRange = req.header("If-Range")
+            val tail = expected.copyOfRange(split, expected.size)
+            response(
+                req,
+                206,
+                tail.toResponseBody(),
+                contentRange = "bytes $split-${expected.lastIndex}/${expected.size}",
+                etag = "\"etag-v1\"",
             )
+        }.build()
+        val emitter = RecordingEmitter()
 
-            // 断言 sink 拿到的就是 cacheFile 原内容，没有被 partial 污染
-            val gotBytes = sink.bytes("content://media/external/img/1")
-                ?: error("commit did not happen")
-            assertTrue("expected sink to have original cache bytes (${expected.size}B), got ${gotBytes.size}B",
-                gotBytes.size == expected.size)
-            assertTrue("bytes content mismatch — partial stage leaked into commit",
-                gotBytes.contentEquals(expected))
-            assertTrue("image must be visible in gallery (IS_PENDING=0)",
-                sink.visibleInGallery("content://media/external/img/1"))
-        } finally {
-            tmpDir.listFiles()?.forEach { it.delete() }
-            tmpDir.delete()
-        }
+        manager.runStagedTransfer(
+            context,
+            item,
+            factory,
+            null,
+            url,
+            dir,
+            key,
+            stageFile,
+            metaFile,
+            client,
+            emitter,
+            true,
+        )
+
+        assertTrue("resumed transfer should complete", emitter.completed)
+        assertEquals("bytes=$split-", capturedRange)
+        assertEquals("\"etag-v1\"", capturedIfRange)
+        assertArrayEquals(expected, backend.file.readBytes())
     }
 
-    // ---------- openStageStream: cacheDir 被外部抹掉时的兜底 ----------
+    // ---------- startDownloadChain：同 URL 单主锁防写穿 ----------
 
-    /**
-     * Issue #885：批量队列 PENDING 排队若干分钟以上，等 pump 调度到时
-     * /data/user/0/<pkg>/cache/staging_dl/ 已经被系统/「清除缓存」/ 第三方
-     * 清理软件抹掉。FileOutputStream 不会递归建目录 → 报
-     * `java.io.FileNotFoundException: …/{uuid}.part: open failed: ENOENT
-     * (No such file or directory)`，整批 FAILED。
-     *
-     * 修法 (Manager.openStageStream)：捕 FNF 后看 effectivePassSize:
-     *   - 0：从头下（没带 Range 头），重建父目录后开新文件，零数据损失。
-     *   - >0：续传（已带 Range:bytes={N}-），前 N 字节也没了，硬重试会出
-     *     截断图，直接 throw 让 retry path 整段重下。
-     *
-     * 下面三条 case 固定这三个行为。
-     */
+    @Test
+    fun `startDownloadChain defers duplicate concurrent stage key and releases it on finish`() {
+        val expected = validPngBytes(tag = "single-writer-lock")
+        val url = "https://example.test/duplicate_p0.png"
+        val first = newItem(id = 4001L, page = 0, url = url)
+        val duplicate = newItem(id = 4001L, page = 0, url = url)
+        val firstBackend = FakeBackend(temp.newFile(), contentScheme = true)
+        val dupBackend = FakeBackend(temp.newFile(), contentScheme = true)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val requestCount = AtomicInteger(0)
+
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requestCount.incrementAndGet()
+            val body = object : ResponseBody() {
+                private val source = object : Source {
+                    private var written = false
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        if (written) return -1L
+                        entered.countDown()
+                        check(release.await(10, TimeUnit.SECONDS))
+                        written = true
+                        sink.write(expected)
+                        return expected.size.toLong()
+                    }
+                    override fun timeout(): Timeout = Timeout.NONE
+                    override fun close() = Unit
+                }.buffer()
+                override fun contentType(): MediaType? = null
+                override fun contentLength(): Long = expected.size.toLong()
+                override fun source(): BufferedSource = source
+            }
+            response(chain.request(), 200, body)
+        }.build()
+
+        ReflectionHelpers.setField(manager, "mDownloadOkHttpClient", client)
+        val content = ReflectionHelpers.getField<MutableList<DownloadItem>>(manager, "content")
+        content.add(first)
+        content.add(duplicate)
+
+        try {
+            manager.startDownloadChain(context, first, android10Factory(first, firstBackend), null, url, 0L, true)
+            assertTrue("first transfer should enter network read", entered.await(10, TimeUnit.SECONDS))
+
+            // 同一 URL 在 stage key 占用期间再次启动，必须立即 defer（不发网络、不写 .part）。
+            manager.startDownloadChain(context, duplicate, android10Factory(duplicate, dupBackend), null, url, 0L, true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(DownloadItem.DownloadState.FAILED, duplicate.state)
+            assertEquals("duplicate must not trigger a concurrent fetch", 1, requestCount.get())
+        } finally {
+            release.countDown()
+        }
+
+        awaitAllHandlesFinished()
+        assertEquals(DownloadItem.DownloadState.SUCCESS, first.state)
+        assertArrayEquals(expected, firstBackend.file.readBytes())
+        // 第一条结束后单主锁必须已释放，外部可正常重新获取。
+        assertTrue("stage key lock must be released after completion", manager.tryAcquireUrlWrite(url))
+        manager.releaseUrlWrite(url)
+    }
+
+    // ---------- openStageStream：cacheDir 被外部抹掉时的兜底 ----------
+
     @Test
     fun `openStageStream — fresh download recreates parent dir wiped by cache cleanup`() {
-        val parent = File.createTempFile("stage_wipe_fresh_", "_dir").apply { delete(); mkdir() }
+        val parent = File(temp.root, "stage_wipe_fresh").apply { mkdirs() }
         val stageFile = File(parent, "uuid-abc.part")
-        // 模拟「pump 调度到这条 task 时父目录已经没了」
-        parent.delete()
-        check(!parent.exists()) { "setup: parent should not exist" }
+        assertTrue(parent.delete())
+        check(!parent.exists())
 
-        try {
-            // effectivePassSize=0 ⇒ append=false ⇒ 进恢复路径
-            val out = Manager.openStageStream(stageFile, 0L)
-            out.use { it.write(byteArrayOf(1, 2, 3, 4, 5)) }
+        val out = Manager.openStageStream(stageFile, 0L)
+        out.use { it.write(byteArrayOf(1, 2, 3, 4, 5)) }
 
-            assertTrue("parent dir should be recreated", parent.isDirectory)
-            assertTrue("stage file should be created and written", stageFile.exists()
-                && stageFile.readBytes().contentEquals(byteArrayOf(1, 2, 3, 4, 5)))
-        } finally {
-            stageFile.delete()
-            parent.delete()
-        }
+        assertTrue("parent dir should be recreated", parent.isDirectory)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5), stageFile.readBytes())
     }
 
-    /**
-     * 续传场景：request 已经发出去带了 Range 头，stage 前 N 字节没了 = 整段
-     * 数据完整性已经破裂，再去重建目录硬写会落出截断图、commit 进相册。
-     * openStageStream 必须 throw 让 retry path 走整段重下。
-     */
     @Test
     fun `openStageStream — resume path refuses to recreate dir, throws to force fresh retry`() {
-        val parent = File.createTempFile("stage_wipe_resume_", "_dir").apply { delete(); mkdir() }
+        val parent = File(temp.root, "stage_wipe_resume").apply { mkdirs() }
         val stageFile = File(parent, "uuid-xyz.part")
-        parent.delete()
-        check(!parent.exists()) { "setup: parent should not exist" }
+        assertTrue(parent.delete())
+        check(!parent.exists())
 
+        var threw = false
         try {
-            // effectivePassSize=1024 ⇒ append=true ⇒ 拒绝恢复
-            var threw = false
-            try {
-                Manager.openStageStream(stageFile, 1024L).close()
-            } catch (_: java.io.FileNotFoundException) {
-                threw = true
-            }
-            assertTrue("openStageStream MUST throw on resume + wiped dir, not recreate", threw)
-            assertTrue("parent dir must NOT be recreated on resume path", !parent.exists())
-            assertTrue("stage file must NOT exist after refused resume", !stageFile.exists())
-        } finally {
-            stageFile.delete()
-            parent.delete()
+            Manager.openStageStream(stageFile, 1024L).close()
+        } catch (_: FileNotFoundException) {
+            threw = true
         }
+        assertTrue("openStageStream MUST throw on resume + wiped dir, not recreate", threw)
+        assertFalse("parent dir must NOT be recreated on resume path", parent.exists())
+        assertFalse("stage file must NOT exist after refused resume", stageFile.exists())
     }
 
-    /**
-     * 正常路径（父目录在）零行为变化：fresh / append 两条分支都拿到能写的 stream。
-     * 防止 fix 引入 regression 让普通下载也走错路。
-     */
     @Test
     fun `openStageStream — normal path unchanged for both fresh and append modes`() {
-        val parent = File.createTempFile("stage_normal_", "_dir").apply { delete(); mkdir() }
+        val parent = File(temp.root, "stage_normal").apply { mkdirs() }
         val stageFile = File(parent, "uuid-norm.part")
-        try {
-            // fresh: append=false
-            Manager.openStageStream(stageFile, 0L).use { it.write(byteArrayOf(10, 20)) }
-            assertTrue("fresh write should produce exactly the bytes written",
-                stageFile.readBytes().contentEquals(byteArrayOf(10, 20)))
 
-            // append: effectivePassSize>0 → append=true，接着写
-            Manager.openStageStream(stageFile, 2L).use { it.write(byteArrayOf(30, 40)) }
-            assertTrue("append write should extend the file",
-                stageFile.readBytes().contentEquals(byteArrayOf(10, 20, 30, 40)))
-        } finally {
-            stageFile.delete()
-            parent.delete()
+        Manager.openStageStream(stageFile, 0L).use { it.write(byteArrayOf(10, 20)) }
+        assertArrayEquals(byteArrayOf(10, 20), stageFile.readBytes())
+
+        Manager.openStageStream(stageFile, 2L).use { it.write(byteArrayOf(30, 40)) }
+        assertArrayEquals(byteArrayOf(10, 20, 30, 40), stageFile.readBytes())
+    }
+
+    // ---------- 测试夹具 ----------
+
+    private fun stageDir(): File = File(context.cacheDir, StageStore.STAGE_DIR_NAME)
+
+    private fun newItem(id: Long, page: Int, url: String, type: String = "illust"): DownloadItem =
+        DownloadItem(Illust(id = id, title = "staging-$id", type = type, page_count = 1), page).apply {
+            this.url = url
+            isSilent = true
+            state = DownloadItem.DownloadState.DOWNLOADING
         }
+
+    private fun android10Factory(item: DownloadItem, backend: StorageBackend): Android10DownloadFactory22 {
+        val factory = Android10DownloadFactory22(context, item)
+        if (!item.illust.isGif()) {
+            val plan = Downloads.Plan(
+                DownloadItems.illustPage(item.illust, item.index, item.url),
+                RelativePath.parse("staging_${item.illust.id}_p${item.index}.png"),
+                backend,
+                OverwritePolicy.Replace,
+                false,
+            )
+            ReflectionHelpers.setField(factory, "plan", plan)
+        }
+        return factory
+    }
+
+    private fun safFactory(item: DownloadItem, backend: StorageBackend): SAFactory {
+        val plan = Downloads.Plan(
+            DownloadItems.illustPage(item.illust, item.index, item.url),
+            RelativePath.parse("saf_${item.illust.id}_p${item.index}.png"),
+            backend,
+            OverwritePolicy.Replace,
+            false,
+        )
+        return SAFactory(context, item).also { ReflectionHelpers.setField(it, "mPlan", plan) }
+    }
+
+    private fun response(
+        request: Request,
+        code: Int,
+        body: ResponseBody,
+        contentRange: String? = null,
+        etag: String? = null,
+    ): Response = Response.Builder()
+        .request(request)
+        .protocol(Protocol.HTTP_1_1)
+        .code(code)
+        .message("fixture")
+        .body(body)
+        .apply {
+            if (contentRange != null) header("Content-Range", contentRange)
+            if (etag != null) header("ETag", etag)
+        }
+        .build()
+
+    private fun awaitAllHandlesFinished() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+        val handles = ReflectionHelpers.getField<ConcurrentHashMap<String, *>>(manager, "handles")
+        while (handles.isNotEmpty() && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue("all download handles must finish, remaining=${handles.keys}", handles.isEmpty())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** 构造合法且带唯一文本块的 PNG，可通过真实 ImageIntegrityValidator 校验并区分并发负载。 */
+    private fun validPngBytes(tag: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).use { data ->
+            data.write(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 13, 10, 26, 10))
+            fun chunk(type: String, payload: ByteArray) {
+                val typeBytes = type.toByteArray(Charsets.US_ASCII)
+                data.writeInt(payload.size)
+                data.write(typeBytes)
+                data.write(payload)
+                val crc = CRC32().apply {
+                    update(typeBytes)
+                    update(payload)
+                }.value.toInt()
+                data.writeInt(crc)
+            }
+            chunk(
+                "IHDR",
+                ByteArray(13).apply {
+                    this[3] = 1
+                    this[7] = 1
+                    this[8] = 8
+                    this[9] = 6
+                },
+            )
+            chunk("tEXt", "Comment\u0000$tag".toByteArray(Charsets.ISO_8859_1))
+            val compressed = ByteArrayOutputStream().also { buf ->
+                DeflaterOutputStream(buf).use { it.write(ByteArray(5)) }
+            }.toByteArray()
+            chunk("IDAT", compressed)
+            chunk("IEND", ByteArray(0))
+        }
+        return out.toByteArray()
+    }
+
+    private class RecordingEmitter : DownloadEmitter {
+        val values = mutableListOf<String>()
+        var completed = false
+        override fun onNext(value: String) {
+            values.add(value)
+        }
+        override fun onComplete() {
+            completed = true
+        }
+        override fun onError(error: Throwable): Unit = throw AssertionError(error)
+        override fun tryOnError(error: Throwable) = onError(error)
+        override fun isDisposed(): Boolean = false
+    }
+
+    private class FakeBackend(
+        val file: File,
+        private val contentScheme: Boolean,
+        private val commitLock: Any = Any(),
+    ) : StorageBackend {
+        override val isContentScheme: Boolean = contentScheme
+        val opens = AtomicInteger(0)
+        val finishes = AtomicInteger(0)
+        val aborts = AtomicInteger(0)
+
+        override fun exists(relPath: RelativePath): Boolean = false
+
+        override fun delete(relPath: RelativePath): Boolean = file.delete()
+
+        override fun open(relPath: RelativePath, mime: String): StorageBackend.WriteHandle =
+            synchronized(commitLock) {
+                opens.incrementAndGet()
+                StorageBackend.WriteHandle(
+                    uri = Uri.fromFile(file),
+                    stream = file.outputStream(),
+                    onFinish = {
+                        synchronized(commitLock) {
+                            finishes.incrementAndGet()
+                        }
+                    },
+                    onAbort = {
+                        synchronized(commitLock) {
+                            aborts.incrementAndGet()
+                            file.delete()
+                        }
+                    },
+                )
+            }
     }
 }

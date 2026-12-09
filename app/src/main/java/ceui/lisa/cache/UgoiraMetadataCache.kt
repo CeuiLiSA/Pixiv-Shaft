@@ -6,7 +6,7 @@ import ceui.lisa.models.FramesBean
 import ceui.lisa.models.GifResponse
 import ceui.lisa.models.ImageUrlsBean
 import ceui.lisa.models.UgoiraMetadataBean
-import com.blankj.utilcode.util.PathUtils
+import ceui.pixiv.utils.AppPaths
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -32,7 +32,7 @@ import java.util.ArrayList
 object UgoiraMetadataCache {
 
     private val store: UgoiraMetadataDiskCache by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        UgoiraMetadataDiskCache(File(PathUtils.getInternalAppCachePath()))
+        UgoiraMetadataDiskCache(File(AppPaths.internalAppCachePath()))
     }
 
     @JvmStatic

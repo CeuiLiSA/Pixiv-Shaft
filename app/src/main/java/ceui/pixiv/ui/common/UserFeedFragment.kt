@@ -1,16 +1,20 @@
 package ceui.pixiv.ui.common
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.View
+import android.widget.TextView
 import androidx.annotation.LayoutRes
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
+import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.RecyUserPreviewBinding
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
@@ -19,6 +23,7 @@ import ceui.loxia.User
 import ceui.pixiv.actions.FollowVisibility
 import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.db.mirror.FollowingArtistTagCategory
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
@@ -26,12 +31,20 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedRenderer
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.cardSurface
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.theme.v3Font
+import com.google.android.flexbox.FlexboxLayout
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.DataSource
@@ -67,9 +80,22 @@ private val PAYLOAD_USER_FOLLOW = Any()
  * 宽屏收到 720dp 居中，首屏画 [UserCardSkeletonView]。几何改动要同步改骨架，见 `recy_user_preview.xml`。
  */
 abstract class UserFeedFragment(
-    @LayoutRes contentLayoutId: Int = ceui.pixiv.feeds.R.layout.fragment_feed,
-    private val fadePreviewImagesOnLoad: Boolean = false,
+    @LayoutRes contentLayoutId: Int,
+    private val fadePreviewImagesOnLoad: Boolean,
+    private val requireKnownFollowState: Boolean,
 ) : FeedFragment(contentLayoutId) {
+
+    // 必须用显式次构造而非主构造默认参数：主构造默认参数会让 Kotlin 子类调用带
+    // DefaultConstructorMarker 的合成构造，Hilt_ 子类不会生成该签名，
+    // 运行时会跳过 Hilt_ 基类 <init>()，导致 componentManagerLock == null 崩溃。
+    constructor() : this(ceui.pixiv.feeds.R.layout.fragment_feed, false, false)
+
+    constructor(@LayoutRes contentLayoutId: Int) : this(contentLayoutId, false, false)
+
+    constructor(
+        @LayoutRes contentLayoutId: Int,
+        fadePreviewImagesOnLoad: Boolean,
+    ) : this(contentLayoutId, fadePreviewImagesOnLoad, false)
 
     /**
      * 头像 + 3 张预览图的 Glide 请求管理器，建一次复用（对齐插画侧 [IllustFeedFragment.illustGlide]）。
@@ -77,7 +103,7 @@ abstract class UserFeedFragment(
      * 就是 8 次递归遍历 fragment 树找承载 fragment，全在 fling 帧路径上。`Glide.with(Fragment)`
      * 直接命中、无查找，解析出的是同一个 RequestManager，行为等价。
      */
-    private val userGlide: RequestManager by lazy { Glide.with(this) }
+    internal val userGlide: RequestManager by lazy { Glide.with(this) }
     private val previewImageTransition by lazy(LazyThreadSafetyMode.NONE) {
         DrawableTransitionOptions().transition(UserPreviewTransitionFactory(requireContext()))
     }
@@ -91,10 +117,9 @@ abstract class UserFeedFragment(
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         pinHostGlide(userGlide)
-        // 关注态跨列表同步：其它页/本页关注某用户 → LIKED_USER 广播回流
-        feedLikeSync<UserFeedItem>(
+        // 关注态跨列表同步：其它页/本页关注某用户 → 事件回流
+        feedLikeSync<UserFeedItem, ceui.pixiv.events.ContentReactionChanged.UserFollow>(
             feedViewModel = feedViewModel,
-            action = Params.LIKED_USER,
             idOf = { it.user?.id },
             transform = { item, followed -> item.withFollowed(followed) },
         ).bind(requireContext(), viewLifecycleOwner)
@@ -106,13 +131,7 @@ abstract class UserFeedFragment(
     }
 
     override fun onListReady(listView: RecyclerView) {
-        listView.addItemDecoration(UserCardDecoration(requireContext()))
-        // 分屏 / 自由窗口改宽度时不一定重建，偏移要跟着新宽度重算一次。首次布局（旧宽 0）不算：
-        // 那一遍 getItemOffsets 读到的已经是真实宽度，再 invalidate 只会白跑一整遍列表布局。
-        listView.addOnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
-            val oldWidth = oldRight - oldLeft
-            if (oldWidth != 0 && right - left != oldWidth) (v as RecyclerView).invalidateItemDecorations()
-        }
+        listView.addUserCardDecoration()
     }
 
     override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView =
@@ -147,13 +166,14 @@ abstract class UserFeedFragment(
             val ou = old.user
             val nu = new.user
             if (ou != null && nu != null &&
+                old.followingMeta == new.followingMeta &&
                 old.preview.copy(user = ou.copy(is_followed = nu.is_followed)) == new.preview
             ) PAYLOAD_USER_FOLLOW else null
         },
         bindPayloads = { cell, payloads ->
             if (payloads.all { it === PAYLOAD_USER_FOLLOW }) {
                 val user = cell.item.user
-                renderFollow(cell.binding, user?.id ?: 0L, user?.is_followed == true)
+                renderFollow(cell.binding, user?.id ?: 0L, user?.is_followed)
                 true
             } else {
                 false
@@ -198,12 +218,110 @@ abstract class UserFeedFragment(
         if (b.userAccount.isVisible) b.userAccount.text = "@$account" // 同画师主页 / 作品页作者栏
         userGlide.load(GlideUtil.getUrl(user?.profile_image_urls?.medium))
             .error(R.drawable.no_profile).into(b.userHead)
-        renderFollow(b, user?.id ?: 0L, user?.is_followed == true)
+        renderFollow(b, user?.id ?: 0L, user?.is_followed)
+        renderFollowingMeta(b, user?.id ?: 0L, cell.item.followingMeta)
+    }
+
+    private fun renderFollowingMeta(
+        b: RecyUserPreviewBinding,
+        artistId: Long,
+        meta: FollowingArtistSearchMeta?,
+    ) {
+        if (meta == null || !meta.hasContent) {
+            b.followingMetaContainer.isVisible = false
+            b.followingMatchedTags.removeAllViews()
+            return
+        }
+        b.followingMetaContainer.isVisible = true
+
+        val summary = meta.buildAttrSummary(b.root.context)
+        b.followingAttrSummary.isVisible = summary.isNotEmpty()
+        if (summary.isNotEmpty()) {
+            b.followingAttrSummary.text = summary
+        }
+
+        val bio = meta.bioSnippet.orEmpty()
+        b.followingBioSnippet.isVisible = bio.isNotEmpty()
+        if (bio.isNotEmpty()) {
+            b.followingBioSnippet.text = bio
+        }
+
+        val tagContainer = b.followingMatchedTags
+        tagContainer.removeAllViews()
+        if (meta.matchedTags.isEmpty() || artistId <= 0L) {
+            tagContainer.isVisible = false
+            return
+        }
+        tagContainer.isVisible = true
+        val ctx = b.root.context
+        val chipPadH = ctx.dp(10)
+        val chipPadV = ctx.dp(4)
+        val chipGap = ctx.dp(6)
+        val chipTypeface = ctx.v3Font(600)
+        meta.matchedTags.forEach { tag ->
+            val label = buildString {
+                append('#')
+                append(tag.displayName)
+                if (tag.translatedName.isNotEmpty() && !tag.translatedName.equals(tag.displayName, ignoreCase = true)) {
+                    append(' ')
+                    append(tag.translatedName)
+                }
+                if (tag.workCount > 0) {
+                    append(" · ")
+                    append(tag.workCount)
+                }
+            }
+            val pill = TextView(ctx).apply {
+                text = label
+                textSize = 11f
+                typeface = chipTypeface
+                setTextColor(palette.textTag)
+                background = shape(ctx.dpF(12f), palette.alpha15, palette.alpha30, ctx.hairlinePx())
+                setPadding(chipPadH, chipPadV, chipPadH, chipPadV)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                isFocusable = true
+                pressScale()
+                setOnClickListener { openArtistTagWorks(artistId, tag) }
+            }
+            tagContainer.addView(
+                pill,
+                FlexboxLayout.LayoutParams(
+                    FlexboxLayout.LayoutParams.WRAP_CONTENT,
+                    FlexboxLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginEnd = chipGap
+                    bottomMargin = chipGap
+                },
+            )
+        }
+    }
+
+    private fun openArtistTagWorks(artistId: Long, tag: FollowingMatchedTag) {
+        val route = when {
+            (tag.categoryMask and FollowingArtistTagCategory.ILLUST) != 0 -> TemplateRoute.USER_ILLUSTS_BY_TAG
+            (tag.categoryMask and FollowingArtistTagCategory.MANGA) != 0 -> TemplateRoute.USER_MANGA_BY_TAG
+            (tag.categoryMask and FollowingArtistTagCategory.NOVEL) != 0 -> TemplateRoute.USER_NOVELS_BY_TAG
+            else -> TemplateRoute.USER_ILLUSTS_BY_TAG
+        }
+        startActivity(
+            Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(Params.USER_ID, artistId)
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, route.key)
+                putExtra(Params.KEY_WORD, tag.displayName)
+            },
+        )
     }
 
     /** 关注胶囊（与小说详情作者行共用，见 [renderFollowPill]）。 */
-    private fun renderFollow(b: RecyUserPreviewBinding, userId: Long, followed: Boolean) {
-        b.postLikeUser.renderFollowPill(palette, userId, followed)
+    private fun rendersProfileLink(followed: Boolean?): Boolean =
+        requireKnownFollowState && (followed == null || !SessionManager.isLoggedIn)
+
+    private fun renderFollow(b: RecyUserPreviewBinding, userId: Long, followed: Boolean?) {
+        val profileLink = rendersProfileLink(followed)
+        b.postLikeUser.renderFollowPill(palette, userId, followed == true && !profileLink)
+        if (profileLink) b.postLikeUser.setText(R.string.user_main_page)
     }
 
     /** 屏幕上这位用户的卡（若在）按 VM 当前关注态重画胶囊；只改了可见性时用。 */
@@ -214,7 +332,7 @@ abstract class UserFeedFragment(
             val b = cell.binding as? RecyUserPreviewBinding ?: continue
             val item = cell.itemOrNull as? UserFeedItem ?: continue
             if (item.user?.id != userId) continue
-            val followed = (currentUserItem(userId) ?: item).user?.is_followed == true
+            val followed = (currentUserItem(userId) ?: item).user?.is_followed
             renderFollow(b, userId, followed)
         }
     }
@@ -232,6 +350,10 @@ abstract class UserFeedFragment(
         val tapped = cell.itemOrNull?.user ?: return
         val userId = tapped.id
         val user = currentUserItem(userId)?.user ?: tapped
+        if (rendersProfileLink(user.is_followed)) {
+            openUserActivity(userId)
+            return
+        }
         val target = user.is_followed != true
         playToggleHaptic(cell.binding.postLikeUser, target)
         applyFollow(userId, target)
@@ -253,6 +375,10 @@ abstract class UserFeedFragment(
     private fun privateFollow(cell: FeedCell<UserFeedItem, RecyUserPreviewBinding>) {
         val user = cell.itemOrNull?.user ?: return
         val userId = user.id
+        if (rendersProfileLink((currentUserItem(userId)?.user ?: user).is_followed)) {
+            openUserActivity(userId)
+            return
+        }
         // 长按恒为「私密关注」（目标态固定 true），所以不必像 toggleFollow 那样回 VM 读当前态；
         // 失败回滚同 toggleFollow，由队列的 LIKED_USER 广播完成。
         applyFollow(userId, true)
@@ -307,29 +433,88 @@ internal typealias UserPreviewTransitionFactory = PreviewImageTransitionFactory
 fun List<UserPreview>.toUserFeedItems(): List<UserFeedItem> =
     filter { it.user != null }.map(::UserFeedItem)
 
-/**
- * 用户 feed 条目：持 [UserPreview]（含 [User] + 预览插画）。feeds 框架的用户列表基建
- * （对齐插画侧 [IllustFeedItem] / 小说侧 NovelFeedItem）。
- *
- * 内容相等性看整个 [UserPreview]（data class 深比较）：关注态（user.is_followed）或预览图变了
- * 都重绑。关注乐观切态走 [withFollowed]。
- */
-class UserFeedItem(val preview: UserPreview) : FeedItem {
+/** 关注库检索命中的画师标签胶囊数据（点击可直达该画师按此标签筛选的作品列表）。 */
+data class FollowingMatchedTag(
+    val displayName: String,
+    val translatedName: String,
+    val workCount: Int,
+    val categoryMask: Int,
+)
+
+/** 关注库画师卡底部的检索元数据（#1418）：属性摘要、简介摘录与命中标签。 */
+data class FollowingArtistSearchMeta(
+    val illustCount: Int,
+    val mangaCount: Int,
+    val novelCount: Int,
+    val hasIllust: Boolean,
+    val hasManga: Boolean,
+    val hasUgoira: Boolean,
+    val hasNovel: Boolean,
+    val hasAi: Boolean,
+    val hasR18: Boolean,
+    val hasR18G: Boolean,
+    val bioSnippet: String?,
+    val matchedTags: List<FollowingMatchedTag>,
+) {
+    val hasAttrInfo: Boolean
+        get() = hasIllust || hasManga || hasUgoira || hasNovel || hasAi || hasR18 || hasR18G
+
+    val hasContent: Boolean
+        get() = hasAttrInfo || !bioSnippet.isNullOrBlank() || matchedTags.isNotEmpty()
+
+    fun buildAttrSummary(context: Context): String {
+        val parts = ArrayList<String>(6)
+        if (illustCount > 0) {
+            parts += context.getString(R.string.following_meta_illust_count, illustCount)
+        } else if (hasIllust) {
+            parts += context.getString(R.string.bookmark_filter_type_illust)
+        }
+        if (mangaCount > 0) {
+            parts += context.getString(R.string.following_meta_manga_count, mangaCount)
+        } else if (hasManga) {
+            parts += context.getString(R.string.bookmark_filter_type_manga)
+        }
+        if (hasUgoira) {
+            parts += context.getString(R.string.bookmark_filter_type_ugoira)
+        }
+        if (novelCount > 0) {
+            parts += context.getString(R.string.following_meta_novel_count, novelCount)
+        } else if (hasNovel) {
+            parts += context.getString(R.string.following_filter_type_novel)
+        }
+        if (hasAi) {
+            parts += context.getString(R.string.illust_badge_ai)
+        }
+        if (hasR18G) {
+            parts += context.getString(R.string.bookmark_filter_age_r18g)
+        } else if (hasR18) {
+            parts += context.getString(R.string.bookmark_filter_age_r18)
+        }
+        return parts.joinToString(" · ")
+    }
+}
+
+class UserFeedItem(
+    val preview: UserPreview,
+    val followingMeta: FollowingArtistSearchMeta? = null,
+) : FeedItem {
 
     val user: User? get() = preview.user
 
     override val feedKey: Any get() = preview.user?.id ?: 0L
 
     override fun equals(other: Any?): Boolean {
-        return other is UserFeedItem && other.preview == preview
+        return other is UserFeedItem &&
+            other.preview == preview &&
+            other.followingMeta == followingMeta
     }
 
-    override fun hashCode(): Int = preview.hashCode()
+    override fun hashCode(): Int = 31 * preview.hashCode() + (followingMeta?.hashCode() ?: 0)
 
     /** 关注态变更：copy 出新实例驱动 DiffUtil 重绑关注按钮。user 为 null 时原样返回。 */
     fun withFollowed(followed: Boolean): UserFeedItem {
         val u = preview.user ?: return this
         if (u.is_followed == followed) return this
-        return UserFeedItem(preview.copy(user = u.copy(is_followed = followed)))
+        return UserFeedItem(preview.copy(user = u.copy(is_followed = followed)), followingMeta)
     }
 }

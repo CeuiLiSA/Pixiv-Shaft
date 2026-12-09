@@ -9,7 +9,6 @@ public class FileSizeUtil {
     public static final int SIZETYPE_KB = 2;//获取文件大小单位为KB的double值
     public static final int SIZETYPE_MB = 3;//获取文件大小单位为MB的double值
     public static final int SIZETYPE_GB = 4;//获取文件大小单位为GB的double值
-    private static final String TAG = FileSizeUtil.class.getSimpleName();
 
     // Android 24+ 上 new DecimalFormat("#.00") 走 ICU 后端，构造会调
     // NumberPropertyMapper.oldToNew 编译 pattern 成一整棵 MacroProps 对象树，单次成本极高。
@@ -18,28 +17,6 @@ public class FileSizeUtil {
     // 复用一个静态实例即可——本类所有调用方（ActiveListV3Fragment / FragmentEditFile）
     // 都在主线程，DecimalFormat 不线程安全的限制不影响。
     private static final DecimalFormat TWO_DECIMAL = new DecimalFormat("#.00");
-
-    /**
-     * 获取文件指定文件的指定单位的大小
-     *
-     * @param filePath 文件路径
-     * @param sizeType 获取大小的类型1为B、2为KB、3为MB、4为GB
-     * @return double值的大小
-     */
-    public static double getFileOrFilesSize(String filePath, int sizeType) {
-        File file = new File(filePath);
-        long blockSize = 0;
-        try {
-            if (file.isDirectory()) {
-                blockSize = getFileSizes(file);
-            } else {
-                blockSize = file.length();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return FormatFileSize(blockSize, sizeType);
-    }
 
     public static double getFileOrFilesSize(File file, int sizeType) {
         long blockSize = 0;
@@ -56,33 +33,14 @@ public class FileSizeUtil {
     }
 
     /**
-     * 调用此方法自动计算指定文件或指定文件夹的大小
-     *
-     * @param filePath 文件路径
-     * @return 计算好的带B、KB、MB、GB的字符串
-     */
-    public static String getAutoFileOrFilesSize(String filePath) {
-        File file = new File(filePath);
-        long blockSize = 0;
-        try {
-            if (file.isDirectory()) {
-                blockSize = getFileSizes(file);
-            } else {
-                blockSize = file.length();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return formatFileSize(blockSize);
-    }
-
-    /**
      * 获取指定文件夹中所有文件大小
      */
     private static long getFileSizes(File f) throws Exception {
         long size = 0;
         File[] flist = f.listFiles();
-        assert flist != null;
+        if (flist == null) {
+            return 0;
+        }
         for (File file : flist) {
             if (file.isDirectory()) {
                 size = size + getFileSizes(file);
