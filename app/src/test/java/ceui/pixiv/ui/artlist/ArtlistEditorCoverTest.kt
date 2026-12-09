@@ -5,12 +5,14 @@ import android.content.Context
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
 import ceui.lisa.activities.Shaft
+import ceui.lisa.model.ListIllust
 import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.Settings
 import ceui.loxia.ImageUrls
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.api.model.MetaPage
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.MediaObject
 import ceui.pixiv.shaftapi.MediaResource
@@ -280,5 +282,197 @@ class ArtlistEditorCoverTest {
         assertNull(lastEdit?.coverMediaId)
         assertNull(lastEdit?.clearCoverImage)
         assertEquals(existingMediaId, vm.state.value.completed?.coverMediaId)
+        assertEquals(1, vm.state.value.workCount)
+    }
+
+    @Test
+    fun `editor persists workCount in SavedStateHandle for cover source chooser`() = runTest {
+        val detailItem = Artlist(
+            id = 12L,
+            uid = 42L,
+            name = "Wallpapers",
+            description = "",
+            ownerName = "Alice",
+            workCount = 199,
+            saveCount = 5,
+            saved = false,
+            cover = null,
+        )
+        ArtlistRepository.apiOverride = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "detail" -> Response.success(detailItem)
+                else -> error("Unexpected call ${method.name}")
+            }
+        } as ArtlistApi
+
+        val saved = SavedStateHandle(mapOf(ArtlistNavigation.ID to 12L))
+        val vm = ArtlistEditorModel(saved)
+        advanceUntilIdle()
+        assertEquals(199, vm.state.value.workCount)
+        assertEquals(42L, vm.editorUid)
+
+        // Recreating from the same SavedStateHandle preserves workCount without re-fetching.
+        val restored = ArtlistEditorModel(saved)
+        assertEquals(199, restored.state.value.workCount)
+    }
+
+    @Test
+    fun `mapCoverWorkCandidate handles single-page, multi-page, and fallback works cleanly`() {
+        val single = Illust(
+            id = 101L,
+            page_count = 1,
+            image_urls = ImageUrls(
+                square_medium = "https://i.pximg.net/101_sq.jpg",
+                medium = "https://i.pximg.net/101_med.jpg",
+                large = "https://i.pximg.net/101_large.jpg",
+            ),
+        )
+        val singleCandidate = mapCoverWorkCandidate(single)
+        assertNotNull(singleCandidate)
+        assertFalse(singleCandidate!!.hasMultiplePages)
+        assertEquals("https://i.pximg.net/101_sq.jpg", singleCandidate.thumbUrl)
+        assertEquals(1, singleCandidate.pages.size)
+        assertEquals("https://i.pximg.net/101_large.jpg", singleCandidate.pages[0].primaryUrl)
+        assertEquals("https://i.pximg.net/101_med.jpg", singleCandidate.pages[0].fallbackUrl)
+
+        val multi = Illust(
+            id = 202L,
+            page_count = 3,
+            image_urls = ImageUrls(
+                square_medium = "https://i.pximg.net/202_cover_sq.jpg",
+                medium = "https://i.pximg.net/202_cover_med.jpg",
+            ),
+            meta_pages = listOf(
+                MetaPage(ImageUrls(square_medium = "https://i.pximg.net/202_p0_sq.jpg", medium = "https://i.pximg.net/202_p0_med.jpg", large = "https://i.pximg.net/202_p0_large.jpg")),
+                MetaPage(ImageUrls(medium = "https://i.pximg.net/202_p1_med.jpg", original = "https://i.pximg.net/202_p1_orig.jpg")),
+                MetaPage(ImageUrls(square_medium = "https://i.pximg.net/202_p2_sq.jpg", large = "https://i.pximg.net/202_p2_large.jpg")),
+            ),
+        )
+        val multiCandidate = mapCoverWorkCandidate(multi)
+        assertNotNull(multiCandidate)
+        assertTrue(multiCandidate!!.hasMultiplePages)
+        assertEquals(3, multiCandidate.pages.size)
+        assertEquals("https://i.pximg.net/202_p0_large.jpg", multiCandidate.pages[0].primaryUrl)
+        assertEquals("https://i.pximg.net/202_p0_med.jpg", multiCandidate.pages[0].fallbackUrl)
+        assertEquals("https://i.pximg.net/202_p1_med.jpg", multiCandidate.pages[1].primaryUrl)
+        assertNull(multiCandidate.pages[1].fallbackUrl)
+        assertEquals(2, multiCandidate.pages[2].pageIndex)
+        assertEquals(3, multiCandidate.pages[2].pageCount)
+        assertEquals("https://i.pximg.net/202_p2_sq.jpg", multiCandidate.pages[2].fallbackUrl)
+
+        // Multi-page work missing meta_pages falls back gracefully to single cover image.
+        val multiNoMeta = Illust(
+            id = 303L,
+            page_count = 4,
+            image_urls = ImageUrls(medium = "https://i.pximg.net/303_med.jpg"),
+            meta_pages = null,
+        )
+        val fallbackCandidate = mapCoverWorkCandidate(multiNoMeta)
+        assertNotNull(fallbackCandidate)
+        assertFalse(fallbackCandidate!!.hasMultiplePages)
+        assertEquals("https://i.pximg.net/303_med.jpg", fallbackCandidate.pages[0].primaryUrl)
+
+        // Work with no image URLs at all is excluded.
+        assertNull(mapCoverWorkCandidate(Illust(id = 404L, page_count = 1, image_urls = null)))
+    }
+
+    @Test
+    fun `copyToTempSource isolates cached source file and cleans up safely`() {
+        val context = RuntimeEnvironment.getApplication()
+        val externalSrc = File(context.cacheDir, "glide_sim_source.jpg")
+        externalSrc.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
+
+        val copied = ArtlistCoverCropIO.copyToTempSource(context, externalSrc)
+        assertTrue(copied.isFile)
+        assertEquals("artlist_covers", copied.parentFile?.name)
+        assertEquals(5L, copied.length())
+
+        // Deleting temp source removes only our copy, never the original file.
+        ArtlistCoverCropIO.deleteTempCover(copied.absolutePath)
+        assertFalse(copied.exists())
+        assertTrue(externalSrc.exists())
+        externalSrc.delete()
+    }
+
+    @Test
+    fun `work cover picker preserves partial batch on page error and blocks scroll retry storm`() = runTest {
+        val page2Url = "https://pixshaft.com/v1/artlists/59/works?after=2&limit=30&r18=2"
+        val page1Works = listOf(
+            Illust(id = 1L, page_count = 1, image_urls = ImageUrls(medium = "https://i.pximg.net/1.jpg")),
+            Illust(id = 2L, page_count = 1, image_urls = ImageUrls(medium = "https://i.pximg.net/2.jpg")),
+        )
+        val page2Works = listOf(
+            Illust(id = 3L, page_count = 1, image_urls = ImageUrls(medium = "https://i.pximg.net/3.jpg")),
+        )
+        var page2Calls = 0
+        ArtlistRepository.apiOverride = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "works" -> Response.success(
+                    ListIllust().apply {
+                        illusts = page1Works
+                        next_url = page2Url
+                    },
+                )
+                "nextWorks" -> {
+                    page2Calls++
+                    if (page2Calls == 1) {
+                        Response.error<ListIllust>(
+                            503,
+                            """{"error":"artlist_unavailable"}""".toResponseBody("application/json".toMediaType()),
+                        )
+                    } else {
+                        Response.success(
+                            ListIllust().apply {
+                                illusts = page2Works
+                                next_url = null
+                            },
+                        )
+                    }
+                }
+                else -> error("Unexpected call ${method.name}")
+            }
+        } as ArtlistApi
+
+        val saved = SavedStateHandle(
+            mapOf<String, Any?>(
+                ArtlistWorkCoverPickerDialogFragment.ARG_LIST_ID to 59L,
+                ArtlistWorkCoverPickerDialogFragment.ARG_UID to 42L,
+                ArtlistWorkCoverPickerDialogFragment.ARG_WORK_COUNT to 3,
+            ),
+        )
+        val pureFilter: (List<Illust>, Set<Long>) -> List<ArtlistCoverWorkCandidate> = { list, seen ->
+            list.filter { it.id !in seen }.mapNotNull(::mapCoverWorkCandidate)
+        }
+        val pickerVm = ArtlistWorkCoverPickerModel(saved, pureFilter, testDispatcher)
+        advanceUntilIdle()
+
+        // Page 1 returned 2 items (< 12), auto-fetched Page 2 which failed:
+        // Page 1 items must be preserved (NOT replaced by initialError) with loadMoreError = true.
+        val afterPartialError = pickerVm.state.value
+        assertFalse(afterPartialError.initialError)
+        assertTrue(afterPartialError.loadMoreError)
+        assertTrue(afterPartialError.hasMore)
+        assertEquals(listOf(1L, 2L), afterPartialError.items.map { it.illust.id })
+        assertEquals(1, page2Calls)
+
+        // Scroll prefetch while loadMoreError == true must NOT fire another failing request.
+        pickerVm.loadMore(fromScroll = true)
+        advanceUntilIdle()
+        assertEquals(1, page2Calls)
+        assertTrue(pickerVm.state.value.loadMoreError)
+
+        // Explicit retry from footer succeeds and appends Page 2.
+        pickerVm.loadMore(fromScroll = false)
+        advanceUntilIdle()
+        assertEquals(2, page2Calls)
+        assertFalse(pickerVm.state.value.loadMoreError)
+        assertFalse(pickerVm.state.value.hasMore)
+        assertEquals(listOf(1L, 2L, 3L), pickerVm.state.value.items.map { it.illust.id })
     }
 }

@@ -278,6 +278,28 @@ internal object ArtlistCoverCropIO {
         }
     }
 
+    fun copyToTempSource(context: Context, sourceFile: File): File {
+        if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+            throw IOException("Cached image file is missing")
+        }
+        val dir = File(context.cacheDir, COVER_CACHE_DIR).apply { mkdirs() }
+        pruneStaleCacheFiles(dir)
+        val target = File(dir, "src_${UUID.randomUUID()}.img")
+        val tmp = File(dir, "${target.name}.tmp")
+        try {
+            sourceFile.copyTo(tmp, overwrite = true)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            return target
+        } catch (e: Throwable) {
+            tmp.delete()
+            target.delete()
+            throw e
+        }
+    }
+
     fun deleteTempCover(path: String?) {
         if (path.isNullOrBlank()) return
         runCatching {

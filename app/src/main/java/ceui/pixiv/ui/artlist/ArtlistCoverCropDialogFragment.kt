@@ -36,18 +36,25 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.label
 import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.pressScale
+import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
+import java.io.File
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /**
@@ -58,7 +65,9 @@ import kotlinx.coroutines.withContext
 internal class ArtlistCoverCropDialogFragment : DialogFragment() {
     private var cropView: SquareCropImageView? = null
     private var previewBitmap: Bitmap? = null
+    private var loadJob: Job? = null
     private var exporting = false
+    private var resolvedTempSourcePath: String? = null
 
     private var savedZoomMultiplier = 1f
     private var savedCenterX = 0.5f
@@ -66,11 +75,12 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setStyle(STYLE_NO_TITLE, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        setStyle(STYLE_NO_TITLE, android.R.style.Theme_NoTitleBar)
         if (savedInstanceState != null) {
             savedZoomMultiplier = savedInstanceState.getFloat(STATE_ZOOM, 1f)
             savedCenterX = savedInstanceState.getFloat(STATE_CENTER_X, 0.5f)
             savedCenterY = savedInstanceState.getFloat(STATE_CENTER_Y, 0.5f)
+            resolvedTempSourcePath = savedInstanceState.getString(STATE_RESOLVED_TEMP_SOURCE)
         }
     }
 
@@ -99,6 +109,7 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
             outState.putFloat(STATE_CENTER_X, cx)
             outState.putFloat(STATE_CENTER_Y, cy)
         }
+        resolvedTempSourcePath?.let { outState.putString(STATE_RESOLVED_TEMP_SOURCE, it) }
     }
 
     override fun onCreateView(
@@ -121,10 +132,71 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
         cropView = stage
         root.addView(stage)
 
-        val loading = ProgressBar(ctx).apply {
+        val localSourceUri = arguments?.getString(ARG_SOURCE_URI)?.let(Uri::parse)
+        val remotePrimaryUrl = arguments?.getString(ARG_REMOTE_PRIMARY_URL)?.takeIf { it.isNotBlank() }
+        val remoteFallbackUrl = arguments?.getString(ARG_REMOTE_FALLBACK_URL)?.takeIf { it.isNotBlank() }
+        val isRemoteMode = localSourceUri == null && remotePrimaryUrl != null
+
+        val loadingPanel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ctx.dp(24), ctx.dp(16), ctx.dp(24), ctx.dp(16))
+        }
+        val loadingSpinner = ProgressBar(ctx).apply {
             indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
         }
-        root.addView(loading, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        val loadingLabel = ctx.label(
+            ctx.getString(R.string.artlist_cover_crop_loading),
+            13f,
+            500,
+            Color.parseColor("#CCFFFFFF"),
+        ).apply {
+            gravity = Gravity.CENTER
+            isVisible = isRemoteMode
+        }
+        loadingPanel.addView(loadingSpinner, LinearLayout.LayoutParams(-2, -2))
+        loadingPanel.addView(
+            loadingLabel,
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = ctx.dp(12) },
+        )
+        root.addView(loadingPanel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+
+        val errorPanel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ctx.dp(32), ctx.dp(24), ctx.dp(32), ctx.dp(24))
+            isVisible = false
+        }
+        val errorText = ctx.label(
+            ctx.getString(R.string.artlist_cover_crop_remote_failed),
+            14f,
+            400,
+            Color.parseColor("#E6FFFFFF"),
+        ).apply {
+            gravity = Gravity.CENTER
+            lineHeightRatio(1.5f)
+        }
+        val retryButton = ctx.label(
+            ctx.getString(R.string.retry),
+            14f,
+            600,
+            palette.onPrimary,
+        ).apply {
+            gravity = Gravity.CENTER
+            minHeight = ctx.dp(48)
+            minWidth = ctx.dp(120)
+            setPadding(ctx.dp(24), ctx.dp(10), ctx.dp(24), ctx.dp(10))
+            background = palette.pillPrimary()
+            isClickable = true
+            isFocusable = true
+            pressScale()
+        }
+        errorPanel.addView(errorText, LinearLayout.LayoutParams(-2, -2))
+        errorPanel.addView(
+            retryButton,
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = ctx.dp(16) },
+        )
+        root.addView(errorPanel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -217,7 +289,9 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val sys = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
             topBar.setPadding(ctx.dp(8) + sys.left, ctx.dp(8) + sys.top, ctx.dp(12) + sys.right, ctx.dp(8))
             bottomBar.setPadding(ctx.dp(20) + sys.left, ctx.dp(14), ctx.dp(20) + sys.right, ctx.dp(18) + sys.bottom)
             stage.setSafeInsets(top = sys.top + ctx.dp(72), bottom = sys.bottom + ctx.dp(132))
@@ -229,14 +303,19 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
             resetButton.alpha = if (resetButton.isEnabled) 1f else 0.4f
         }
 
-        val sourceUri = arguments?.getString(ARG_SOURCE_URI)?.let(Uri::parse)
-        if (sourceUri == null) {
+        if (localSourceUri == null && remotePrimaryUrl == null) {
             dismissAllowingStateLoss()
             return root
         }
 
+        fun resolveEffectiveSourceUri(): Uri? =
+            localSourceUri ?: resolvedTempSourcePath?.let { path ->
+                File(path).takeIf { it.isFile && it.length() > 0L }?.let(Uri::fromFile)
+            }
+
         confirmButton.setOnClickListener {
             if (exporting || previewBitmap == null) return@setOnClickListener
+            val effectiveUri = resolveEffectiveSourceUri() ?: return@setOnClickListener
             val rect = stage.currentNormalizedRect() ?: return@setOnClickListener
             exporting = true
             confirmButton.isEnabled = false
@@ -251,7 +330,11 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
             viewLifecycleOwner.lifecycleScope.launch {
                 try {
                     val file = withContext(Dispatchers.IO) {
-                        ArtlistCoverCropIO.exportSquareCrop(appContext, sourceUri, rect)
+                        ArtlistCoverCropIO.exportSquareCrop(appContext, effectiveUri, rect)
+                    }
+                    resolvedTempSourcePath?.let { tempPath ->
+                        ArtlistCoverCropIO.deleteTempCover(tempPath)
+                        resolvedTempSourcePath = null
                     }
                     parentFragmentManager.setFragmentResult(
                         REQUEST_KEY,
@@ -275,40 +358,113 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
             }
         }
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            val resolver = ctx.applicationContext.contentResolver
-            var decoded: Bitmap? = null
-            try {
-                decoded = withContext(Dispatchers.IO) {
-                    ArtlistCoverCropIO.decodePreview(resolver, sourceUri)
+        fun startLoad() {
+            loadJob?.cancel()
+            loadingPanel.isVisible = true
+            errorPanel.isVisible = false
+            confirmButton.isEnabled = false
+            confirmButton.alpha = 0.55f
+
+            val appContext = ctx.applicationContext
+            val resolver = appContext.contentResolver
+            loadJob = viewLifecycleOwner.lifecycleScope.launch {
+                var decoded: Bitmap? = null
+                var pendingTempFile: File? = null
+                try {
+                    val readyUri = resolveEffectiveSourceUri() ?: run {
+                        val tempFile = withContext(Dispatchers.IO) {
+                            val copied = fetchRemoteSourceFile(
+                                appContext = appContext,
+                                primaryUrl = remotePrimaryUrl!!,
+                                fallbackUrl = remoteFallbackUrl,
+                            )
+                            pendingTempFile = copied
+                            if (!isActive) {
+                                ArtlistCoverCropIO.deleteTempCover(copied.absolutePath)
+                                pendingTempFile = null
+                                throw CancellationException("Crop dialog cancelled during fetch")
+                            }
+                            copied
+                        }
+                        resolvedTempSourcePath = tempFile.absolutePath
+                        pendingTempFile = null
+                        Uri.fromFile(tempFile)
+                    }
+                    decoded = withContext(Dispatchers.IO) {
+                        ArtlistCoverCropIO.decodePreview(resolver, readyUri)
+                    }
+                    if (cropView == null) {
+                        decoded.recycle()
+                        return@launch
+                    }
+                    previewBitmap?.let { if (!it.isRecycled) it.recycle() }
+                    previewBitmap = decoded
+                    loadingPanel.isVisible = false
+                    errorPanel.isVisible = false
+                    stage.setBitmap(decoded, savedZoomMultiplier, savedCenterX, savedCenterY)
+                    confirmButton.isEnabled = true
+                    confirmButton.alpha = 1f
+                } catch (e: CancellationException) {
+                    pendingTempFile?.let { ArtlistCoverCropIO.deleteTempCover(it.absolutePath) }
+                    if (decoded != null && decoded !== previewBitmap && !decoded.isRecycled) {
+                        decoded.recycle()
+                    }
+                    throw e
+                } catch (_: Exception) {
+                    pendingTempFile?.let { ArtlistCoverCropIO.deleteTempCover(it.absolutePath) }
+                    if (decoded != null && decoded !== previewBitmap && !decoded.isRecycled) {
+                        decoded.recycle()
+                    }
+                    if (isRemoteMode) {
+                        ArtlistCoverCropIO.deleteTempCover(resolvedTempSourcePath)
+                        resolvedTempSourcePath = null
+                        loadingPanel.isVisible = false
+                        errorPanel.isVisible = true
+                    } else {
+                        Toaster.showShort(ctx.getString(R.string.artlist_cover_crop_failed))
+                        dismissAllowingStateLoss()
+                    }
                 }
-                if (cropView == null) {
-                    decoded.recycle()
-                    return@launch
-                }
-                previewBitmap = decoded
-                loading.isVisible = false
-                stage.setBitmap(decoded, savedZoomMultiplier, savedCenterX, savedCenterY)
-                confirmButton.isEnabled = true
-                confirmButton.alpha = 1f
-            } catch (e: CancellationException) {
-                if (decoded != null && decoded !== previewBitmap && !decoded.isRecycled) {
-                    decoded.recycle()
-                }
-                throw e
-            } catch (_: Exception) {
-                if (decoded != null && decoded !== previewBitmap && !decoded.isRecycled) {
-                    decoded.recycle()
-                }
-                Toaster.showShort(ctx.getString(R.string.artlist_cover_crop_failed))
-                dismissAllowingStateLoss()
             }
         }
+
+        retryButton.setOnClickListener { startLoad() }
+        startLoad()
 
         return root
     }
 
+    private suspend fun fetchRemoteSourceFile(
+        appContext: Context,
+        primaryUrl: String,
+        fallbackUrl: String?,
+    ): File {
+        val candidates = listOfNotNull(
+            primaryUrl.takeIf { it.isNotBlank() },
+            fallbackUrl?.takeIf { it.isNotBlank() && it != primaryUrl },
+        )
+        var lastError: Throwable? = null
+        for (url in candidates) {
+            val glideUrl = GlideUtil.getUrl(url) ?: continue
+            val future = Glide.with(appContext).asFile().load(glideUrl).submit()
+            try {
+                val cached = runInterruptible { future.get() }
+                return ArtlistCoverCropIO.copyToTempSource(appContext, cached)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                lastError = t
+            } finally {
+                if (!future.isDone) future.cancel(true)
+                Glide.with(appContext).clear(future)
+            }
+        }
+        throw IOException("Unable to fetch remote cover source", lastError)
+    }
+
     override fun onDestroyView() {
+        loadJob?.cancel()
+        loadJob = null
         cropView?.clearBitmap()
         cropView = null
         previewBitmap?.let { if (!it.isRecycled) it.recycle() }
@@ -316,18 +472,40 @@ internal class ArtlistCoverCropDialogFragment : DialogFragment() {
         super.onDestroyView()
     }
 
+    override fun onDestroy() {
+        if (activity?.isChangingConfigurations != true) {
+            ArtlistCoverCropIO.deleteTempCover(resolvedTempSourcePath)
+            resolvedTempSourcePath = null
+        }
+        super.onDestroy()
+    }
+
     companion object {
         const val TAG = "artlist_cover_crop_dialog"
         const val REQUEST_KEY = "artlist_cover_crop_result"
         const val RESULT_CROPPED_PATH = "cropped_path"
         private const val ARG_SOURCE_URI = "source_uri"
+        private const val ARG_REMOTE_PRIMARY_URL = "remote_primary_url"
+        private const val ARG_REMOTE_FALLBACK_URL = "remote_fallback_url"
         private const val STATE_ZOOM = "crop_zoom"
         private const val STATE_CENTER_X = "crop_center_x"
         private const val STATE_CENTER_Y = "crop_center_y"
+        private const val STATE_RESOLVED_TEMP_SOURCE = "crop_resolved_temp_source"
 
         fun newInstance(sourceUri: Uri): ArtlistCoverCropDialogFragment =
             ArtlistCoverCropDialogFragment().apply {
                 arguments = bundleOf(ARG_SOURCE_URI to sourceUri.toString())
+            }
+
+        fun newInstanceFromRemote(
+            primaryUrl: String,
+            fallbackUrl: String? = null,
+        ): ArtlistCoverCropDialogFragment =
+            ArtlistCoverCropDialogFragment().apply {
+                arguments = bundleOf(
+                    ARG_REMOTE_PRIMARY_URL to primaryUrl,
+                    ARG_REMOTE_FALLBACK_URL to fallbackUrl,
+                )
             }
     }
 }

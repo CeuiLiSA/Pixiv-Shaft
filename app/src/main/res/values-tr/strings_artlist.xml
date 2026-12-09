@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">Kapak yüklenemedi. Lütfen tekrar deneyin.</string>
     <string name="artlist_cover_invalid">Seçilen kapak görseli kullanılamıyor. Lütfen yeniden seçin.</string>
     <string name="artlist_cover_too_large">Kapak görseli çok büyük. Daha küçük bir görsel seçin.</string>
+    <string name="artlist_cover_crop_loading">Eser görseli yükleniyor…</string>
+    <string name="artlist_cover_crop_remote_failed">Eser görseli yüklenemedi. Tekrar deneyin veya başka bir eser seçin.</string>
+    <string name="artlist_cover_source_title">Kapak seç</string>
+    <string name="artlist_cover_source_subtitle">Bir kaynak seçip doğrudan 1:1 olarak kırpın</string>
+    <string name="artlist_cover_source_works_title">Liste eserlerinden seç</string>
+    <string name="artlist_cover_source_works_subtitle">%1$d eser · İndirmeden doğrudan kırpın</string>
+    <string name="artlist_cover_source_gallery_title">Galeriden seç</string>
+    <string name="artlist_cover_source_gallery_subtitle">Cihaz galerisinden seçip 1:1 kırpın</string>
+    <string name="artlist_cover_pick_work_title">Liste eserlerinden seç</string>
+    <string name="artlist_cover_pick_work_subtitle">1:1 kapak olarak kırpmak için bir esere dokunun</string>
+    <string name="artlist_cover_pick_work_subtitle_count">%1$d eser · 1:1 kırpmak için dokunun</string>
+    <string name="artlist_cover_pick_work_empty">Seçilebilecek eser yok. Galeriden bir görsel seçebilirsiniz.</string>
+    <string name="artlist_cover_pick_gallery_short">Galeri</string>
+    <string name="artlist_cover_pick_page_title">Sayfa seç</string>
+    <string name="artlist_cover_pick_page_subtitle">%1$d sayfa · Kırpmak için bir sayfa seçin</string>
+    <string name="artlist_cover_pick_page_badge_desc">%2$d sayfadan %1$d. sayfa</string>
+    <string name="artlist_cover_pick_load_more_retry">Daha fazla yüklenemedi. Tekrar denemek için dokunun</string>
 </resources>

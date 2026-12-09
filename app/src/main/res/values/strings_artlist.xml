@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">封面上传失败，请重试</string>
     <string name="artlist_cover_invalid">所选封面图片不可用，请重新选择</string>
     <string name="artlist_cover_too_large">封面图片过大，请换一张图片重试</string>
+    <string name="artlist_cover_crop_loading">正在加载作品图片…</string>
+    <string name="artlist_cover_crop_remote_failed">作品图片加载失败，请重试或换一张作品</string>
+    <string name="artlist_cover_source_title">选择封面</string>
+    <string name="artlist_cover_source_subtitle">选择图片来源后，可直接 1:1 裁剪为画单封面</string>
+    <string name="artlist_cover_source_works_title">从画单作品选取</string>
+    <string name="artlist_cover_source_works_subtitle">共 %1$d 幅作品 · 无需提前下载，直接裁剪</string>
+    <string name="artlist_cover_source_gallery_title">从手机相册选择</string>
+    <string name="artlist_cover_source_gallery_subtitle">从本地图库选取图片并 1:1 裁剪</string>
+    <string name="artlist_cover_pick_work_title">从画单作品选取</string>
+    <string name="artlist_cover_pick_work_subtitle">点击作品即可 1:1 裁剪为封面</string>
+    <string name="artlist_cover_pick_work_subtitle_count">共 %1$d 幅作品 · 点击即可 1:1 裁剪</string>
+    <string name="artlist_cover_pick_work_empty">当前没有可选的画单作品，可改用手机相册选取</string>
+    <string name="artlist_cover_pick_gallery_short">相册</string>
+    <string name="artlist_cover_pick_page_title">选择作品页面</string>
+    <string name="artlist_cover_pick_page_subtitle">共 %1$d 页 · 选择要裁剪为封面的画面</string>
+    <string name="artlist_cover_pick_page_badge_desc">第 %1$d 页，共 %2$d 页</string>
+    <string name="artlist_cover_pick_load_more_retry">加载更多失败，点击重试</string>
 </resources>

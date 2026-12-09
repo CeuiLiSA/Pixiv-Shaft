@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">Failed to upload cover. Please try again.</string>
     <string name="artlist_cover_invalid">Selected cover image is unavailable. Please choose another.</string>
     <string name="artlist_cover_too_large">Cover image is too large. Please choose a smaller image.</string>
+    <string name="artlist_cover_crop_loading">Loading artwork image…</string>
+    <string name="artlist_cover_crop_remote_failed">Could not load artwork image. Please retry or choose another work.</string>
+    <string name="artlist_cover_source_title">Choose cover</string>
+    <string name="artlist_cover_source_subtitle">Pick a source and crop it to a 1:1 cover</string>
+    <string name="artlist_cover_source_works_title">Choose from artlist works</string>
+    <string name="artlist_cover_source_works_subtitle">%1$d works · Crop directly without downloading</string>
+    <string name="artlist_cover_source_gallery_title">Choose from gallery</string>
+    <string name="artlist_cover_source_gallery_subtitle">Pick a local photo and crop to 1:1</string>
+    <string name="artlist_cover_pick_work_title">Choose from artlist</string>
+    <string name="artlist_cover_pick_work_subtitle">Tap any artwork to crop as 1:1 cover</string>
+    <string name="artlist_cover_pick_work_subtitle_count">%1$d works · Tap any artwork to crop 1:1</string>
+    <string name="artlist_cover_pick_work_empty">No available works in this artlist. You can choose from your gallery instead.</string>
+    <string name="artlist_cover_pick_gallery_short">Gallery</string>
+    <string name="artlist_cover_pick_page_title">Choose a page</string>
+    <string name="artlist_cover_pick_page_subtitle">%1$d pages · Tap a page to crop</string>
+    <string name="artlist_cover_pick_page_badge_desc">Page %1$d of %2$d</string>
+    <string name="artlist_cover_pick_load_more_retry">Failed to load more. Tap to retry</string>
 </resources>

@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">표지 업로드에 실패했습니다. 다시 시도해 주세요</string>
     <string name="artlist_cover_invalid">선택한 표지 이미지를 사용할 수 없습니다. 다시 선택해 주세요</string>
     <string name="artlist_cover_too_large">표지 이미지가 너무 큽니다. 더 작은 이미지를 선택해 주세요</string>
+    <string name="artlist_cover_crop_loading">작품 이미지를 불러오는 중…</string>
+    <string name="artlist_cover_crop_remote_failed">작품 이미지를 불러오지 못했습니다. 다시 시도하거나 다른 작품을 선택해 주세요</string>
+    <string name="artlist_cover_source_title">표지 선택</string>
+    <string name="artlist_cover_source_subtitle">이미지 출처를 선택한 뒤 바로 1:1로 자를 수 있습니다</string>
+    <string name="artlist_cover_source_works_title">아트 리스트 작품에서 선택</string>
+    <string name="artlist_cover_source_works_subtitle">총 %1$d개 작품 · 다운로드 없이 바로 자르기</string>
+    <string name="artlist_cover_source_gallery_title">갤러리에서 선택</string>
+    <string name="artlist_cover_source_gallery_subtitle">기기 사진에서 선택하여 1:1로 자르기</string>
+    <string name="artlist_cover_pick_work_title">작품에서 선택</string>
+    <string name="artlist_cover_pick_work_subtitle">작품을 탭하여 1:1 표지로 자르세요</string>
+    <string name="artlist_cover_pick_work_subtitle_count">총 %1$d개 작품 · 탭하여 1:1로 자르기</string>
+    <string name="artlist_cover_pick_work_empty">선택할 수 있는 작품이 없습니다. 갤러리에서 선택해 주세요</string>
+    <string name="artlist_cover_pick_gallery_short">갤러리</string>
+    <string name="artlist_cover_pick_page_title">페이지 선택</string>
+    <string name="artlist_cover_pick_page_subtitle">총 %1$d페이지 · 표지로 자를 페이지를 선택하세요</string>
+    <string name="artlist_cover_pick_page_badge_desc">%2$d페이지 중 %1$d페이지</string>
+    <string name="artlist_cover_pick_load_more_retry">더 불러오지 못했습니다. 탭하여 재시도</string>
 </resources>

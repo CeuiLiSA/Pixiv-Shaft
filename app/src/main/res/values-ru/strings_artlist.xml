@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">Не удалось загрузить обложку. Повторите попытку.</string>
     <string name="artlist_cover_invalid">Выбранное изображение обложки недоступно. Выберите другое.</string>
     <string name="artlist_cover_too_large">Изображение обложки слишком большое. Выберите файл меньшего размера.</string>
+    <string name="artlist_cover_crop_loading">Загрузка изображения работы…</string>
+    <string name="artlist_cover_crop_remote_failed">Не удалось загрузить изображение. Повторите попытку или выберите другую работу.</string>
+    <string name="artlist_cover_source_title">Выбрать обложку</string>
+    <string name="artlist_cover_source_subtitle">Выберите источник изображения и обрежьте его в формат 1:1</string>
+    <string name="artlist_cover_source_works_title">Выбрать из работ подборки</string>
+    <string name="artlist_cover_source_works_subtitle">Работ: %1$d · Обрезка без предварительной загрузки</string>
+    <string name="artlist_cover_source_gallery_title">Выбрать из галереи</string>
+    <string name="artlist_cover_source_gallery_subtitle">Выбрать изображение с устройства и обрезать 1:1</string>
+    <string name="artlist_cover_pick_work_title">Работы подборки</string>
+    <string name="artlist_cover_pick_work_subtitle">Нажмите на работу для обрезки 1:1</string>
+    <string name="artlist_cover_pick_work_subtitle_count">Работ: %1$d · Нажмите для обрезки 1:1</string>
+    <string name="artlist_cover_pick_work_empty">Нет доступных работ в подборке. Вы можете выбрать фото из галереи.</string>
+    <string name="artlist_cover_pick_gallery_short">Галерея</string>
+    <string name="artlist_cover_pick_page_title">Выберите страницу</string>
+    <string name="artlist_cover_pick_page_subtitle">Страниц: %1$d · Выберите нужный кадр</string>
+    <string name="artlist_cover_pick_page_badge_desc">Страница %1$d из %2$d</string>
+    <string name="artlist_cover_pick_load_more_retry">Не удалось загрузить ещё. Нажмите для повтора</string>
 </resources>

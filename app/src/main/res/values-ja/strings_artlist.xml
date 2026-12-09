@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">表紙のアップロードに失敗しました。もう一度お試しください</string>
     <string name="artlist_cover_invalid">選択した表紙画像は使用できません。別の画像を選び直してください</string>
     <string name="artlist_cover_too_large">表紙画像が大きすぎます。別の画像をお試しください</string>
+    <string name="artlist_cover_crop_loading">作品画像を読み込み中…</string>
+    <string name="artlist_cover_crop_remote_failed">作品画像を読み込めませんでした。再試行するか別の作品を選んでください</string>
+    <string name="artlist_cover_source_title">表紙を選択</string>
+    <string name="artlist_cover_source_subtitle">画像の選択元を選び、1:1 に切り抜いて表紙に設定します</string>
+    <string name="artlist_cover_source_works_title">画単の作品から選ぶ</string>
+    <string name="artlist_cover_source_works_subtitle">%1$d 作品 · 保存せずにそのまま切り抜き</string>
+    <string name="artlist_cover_source_gallery_title">端末のギャラリーから選ぶ</string>
+    <string name="artlist_cover_source_gallery_subtitle">端末内の写真を選んで 1:1 に切り抜き</string>
+    <string name="artlist_cover_pick_work_title">画単の作品から選ぶ</string>
+    <string name="artlist_cover_pick_work_subtitle">作品をタップして 1:1 の表紙に切り抜き</string>
+    <string name="artlist_cover_pick_work_subtitle_count">%1$d 作品 · タップして 1:1 に切り抜き</string>
+    <string name="artlist_cover_pick_work_empty">選択できる作品がありません。ギャラリーから選ぶこともできます</string>
+    <string name="artlist_cover_pick_gallery_short">写真</string>
+    <string name="artlist_cover_pick_page_title">ページを選択</string>
+    <string name="artlist_cover_pick_page_subtitle">全 %1$d ページ · 表紙にするページを選択</string>
+    <string name="artlist_cover_pick_page_badge_desc">%1$d / %2$d ページ</string>
+    <string name="artlist_cover_pick_load_more_retry">追加の読み込みに失敗しました。タップして再試行</string>
 </resources>

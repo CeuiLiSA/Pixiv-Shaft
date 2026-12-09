@@ -748,6 +748,7 @@ private fun Artlist.withFilteredCover(): Artlist = copy(cover = cover?.takeIf {
 internal data class ArtlistEditorState(
     val loading: Boolean = false,
     val saving: Boolean = false,
+    val workCount: Int = 0,
     val uploadProgress: Int? = null,
     val localCoverPath: String? = null,
     val serverCoverMediaId: String? = null,
@@ -774,6 +775,7 @@ internal typealias ArtlistCoverUploader = suspend (
 internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewModel() {
     private val gson = Gson()
     private val uid: Long = saved.get<Long>("editor_uid") ?: SessionManager.loggedInUid.also { saved["editor_uid"] = it }
+    val editorUid: Long get() = uid
     val listId: Long = saved[ArtlistNavigation.ID] ?: 0L
     private val work = saved.get<String>(ArtlistNavigation.WORK)?.let { gson.fromJson(it, Illust::class.java) }
     var name: String
@@ -823,12 +825,19 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
             saved["draft_clear_cover"] = value
         }
 
+    private var savedWorkCount: Int
+        get() = saved["draft_work_count"] ?: 0
+        set(value) {
+            saved["draft_work_count"] = value
+        }
+
     private fun savedCoverResume(): MediaUploadResume? =
         saved.get<String>("draft_cover_resume_json")?.let { json ->
             runCatching { gson.fromJson(json, MediaUploadResume::class.java) }.getOrNull()
         }
 
     private fun initialState(): ArtlistEditorState = ArtlistEditorState(
+        workCount = savedWorkCount,
         localCoverPath = savedLocalCoverPath,
         serverCoverMediaId = savedServerCoverMediaId,
         serverCoverImage = savedServerCoverImage,
@@ -853,9 +862,11 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                 savedServerCoverMediaId = item.coverMediaId
                 savedServerCoverImage = item.coverImage
                 savedFallbackCover = item.cover
+                savedWorkCount = item.workCount
                 saved["draft_loaded"] = true
                 mutable.value = mutable.value.copy(
                     loading = false,
+                    workCount = item.workCount,
                     serverCoverMediaId = item.coverMediaId,
                     serverCoverImage = item.coverImage,
                     fallbackCover = item.cover,

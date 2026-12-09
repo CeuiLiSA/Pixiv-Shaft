@@ -1,8 +1,10 @@
 package ceui.pixiv.ui.artlist
 
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
@@ -15,7 +17,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -27,6 +32,7 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.shaftapi.MediaHttpTransport
 import ceui.pixiv.ui.v3.setupV3Toolbar
+import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.theme.*
 import com.bumptech.glide.Glide
 import java.io.File
@@ -34,10 +40,11 @@ import kotlinx.coroutines.launch
 
 class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
     private val model: ArtlistEditorModel by viewModels()
+    private var coverSourceSheet: WitBottomSheet? = null
 
     private val pickCover =
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (view == null || uri == null) return@registerForActivityResult
+            if (view == null || uri == null || parentFragmentManager.isStateSaved) return@registerForActivityResult
             if (parentFragmentManager.findFragmentByTag(ArtlistCoverCropDialogFragment.TAG) != null) {
                 return@registerForActivityResult
             }
@@ -59,6 +66,24 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
             }
         }
 
+        fun launchGalleryPicker() {
+            if (model.state.value.loading || model.state.value.saving) return
+            MediaHttpTransport.prewarm()
+            pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+
+        fun openWorkCoverPicker(workCount: Int) {
+            if (model.state.value.loading || model.state.value.saving) return
+            if (parentFragmentManager.isStateSaved) return
+            if (parentFragmentManager.findFragmentByTag(ArtlistWorkCoverPickerDialogFragment.TAG) != null) return
+            MediaHttpTransport.prewarm()
+            ArtlistWorkCoverPickerDialogFragment.newInstance(
+                listId = model.listId,
+                uid = model.editorUid,
+                expectedWorkCount = workCount,
+            ).show(parentFragmentManager, ArtlistWorkCoverPickerDialogFragment.TAG)
+        }
+
         parentFragmentManager.setFragmentResultListener(
             ArtlistCoverCropDialogFragment.REQUEST_KEY,
             viewLifecycleOwner,
@@ -69,10 +94,33 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
             }
         }
 
+        parentFragmentManager.setFragmentResultListener(
+            ArtlistWorkCoverPickerDialogFragment.REQUEST_KEY,
+            viewLifecycleOwner,
+        ) { _, bundle ->
+            if (bundle.getBoolean(ArtlistWorkCoverPickerDialogFragment.RESULT_OPEN_GALLERY, false)) {
+                launchGalleryPicker()
+                return@setFragmentResultListener
+            }
+            val path = bundle.getString(ArtlistWorkCoverPickerDialogFragment.RESULT_CROPPED_PATH)
+            if (!path.isNullOrBlank()) {
+                model.setCroppedCover(path)
+            }
+        }
+
         fun openCoverPicker() {
-            if (model.state.value.loading || model.state.value.saving) return
-            MediaHttpTransport.prewarm()
-            pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            val current = model.state.value
+            if (current.loading || current.saving) return
+            if (model.listId > 0L && current.workCount > 0) {
+                showCoverSourceSheet(
+                    context = context,
+                    workCount = current.workCount,
+                    onPickFromWorks = { openWorkCoverPicker(current.workCount) },
+                    onPickFromGallery = { launchGalleryPicker() },
+                )
+            } else {
+                launchGalleryPicker()
+            }
         }
 
         fun add(child: View, gap: Int = 16) =
@@ -304,5 +352,175 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
             }
         }
         MediaHttpTransport.prewarm()
+    }
+
+    override fun onDestroyView() {
+        coverSourceSheet?.dismiss()
+        coverSourceSheet = null
+        super.onDestroyView()
+    }
+
+    private fun showCoverSourceSheet(
+        context: Context,
+        workCount: Int,
+        onPickFromWorks: () -> Unit,
+        onPickFromGallery: () -> Unit,
+    ) {
+        coverSourceSheet?.dismiss()
+        val palette = V3Palette.from(context)
+        val sheet = WitBottomSheet(context, maxWidthDp = 640, cornerRadiusDp = 28, showDragHandle = true)
+        val bgColor = context.color(R.color.v3_bg)
+        var picked = false
+
+        fun buildOptionCard(
+            iconRes: Int,
+            title: String,
+            subtitle: String,
+            featured: Boolean,
+            onClick: () -> Unit,
+        ): View {
+            val fill = if (featured) {
+                ColorUtils.compositeColors(palette.alpha10, bgColor)
+            } else {
+                palette.cardFill
+            }
+            val stroke = if (featured) palette.alpha30 else palette.cardHairline
+            val iconFill = if (featured) palette.alpha20 else context.color(R.color.v3_surface_2)
+            val iconTint = if (featured) palette.textAccent else context.color(R.color.v3_text_1)
+            val chevronTint = if (featured) palette.textAccent else context.color(R.color.v3_text_2)
+
+            return LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = context.dp(72)
+                setPadding(context.dp(16), context.dp(14), context.dp(14), context.dp(14))
+                background = context.ripple(
+                    shape(context.dpF(20f), fill, stroke, context.hairlinePx()),
+                    shape(context.dpF(20f), Color.WHITE),
+                )
+                isClickable = true
+                isFocusable = true
+                pressScale()
+
+                val iconHost = FrameLayout(context).apply {
+                    background = GradientDrawable().apply {
+                        setColor(iconFill)
+                        val r = context.dpF(15f)
+                        val cut = context.dpF(6f)
+                        cornerRadii = floatArrayOf(r, r, r, r, cut, cut, r, r)
+                    }
+                    addView(
+                        ImageView(context).apply {
+                            setImageResource(iconRes)
+                            imageTintList = ColorStateList.valueOf(iconTint)
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        },
+                        FrameLayout.LayoutParams(context.dp(22), context.dp(22), Gravity.CENTER),
+                    )
+                }
+
+                val textCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(
+                        context.label(title, 15f, 600, context.color(R.color.v3_text_1)).apply {
+                            lineHeightRatio(1.35f)
+                        },
+                    )
+                    addView(
+                        context.label(subtitle, 12.5f, 400, context.color(R.color.v3_text_2)).apply {
+                            lineHeightRatio(1.4f)
+                            fontFeatureSettings = "tnum"
+                        },
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(3) },
+                    )
+                }
+
+                val chevron = ImageView(context).apply {
+                    setImageResource(R.drawable.ic_v3_chevron_24)
+                    imageTintList = ColorStateList.valueOf(chevronTint)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+
+                addView(iconHost, LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
+                addView(
+                    textCol,
+                    LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        marginStart = context.dp(14)
+                        marginEnd = context.dp(10)
+                    },
+                )
+                addView(chevron, LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
+                setOnClickListener {
+                    if (picked) return@setOnClickListener
+                    picked = true
+                    sheet.dismiss()
+                    onClick()
+                }
+            }
+        }
+
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(20), context.dp(6), context.dp(20), context.dp(20))
+
+            addView(
+                context.label(
+                    getString(R.string.artlist_cover_source_title),
+                    20f,
+                    700,
+                    context.color(R.color.v3_text_1),
+                ).apply {
+                    ViewCompat.setAccessibilityHeading(this, true)
+                },
+            )
+            addView(
+                context.label(
+                    getString(R.string.artlist_cover_source_subtitle),
+                    13f,
+                    400,
+                    context.color(R.color.v3_text_2),
+                ).apply {
+                    lineHeightRatio(1.45f)
+                },
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = context.dp(6)
+                    bottomMargin = context.dp(16)
+                },
+            )
+
+            addView(
+                buildOptionCard(
+                    iconRes = R.drawable.ic_collections_black_24dp,
+                    title = getString(R.string.artlist_cover_source_works_title),
+                    subtitle = getString(R.string.artlist_cover_source_works_subtitle, workCount),
+                    featured = true,
+                    onClick = onPickFromWorks,
+                ),
+                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) },
+            )
+            addView(
+                buildOptionCard(
+                    iconRes = R.drawable.ic_setcat_photo,
+                    title = getString(R.string.artlist_cover_source_gallery_title),
+                    subtitle = getString(R.string.artlist_cover_source_gallery_subtitle),
+                    featured = false,
+                    onClick = onPickFromGallery,
+                ),
+                LinearLayout.LayoutParams(-1, -2),
+            )
+        }
+
+        val scroll = NestedScrollView(context).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        sheet.setSheetContent(scroll)
+        sheet.setOnDismissListener {
+            if (coverSourceSheet === sheet) {
+                coverSourceSheet = null
+            }
+        }
+        coverSourceSheet = sheet
+        sheet.show()
     }
 }

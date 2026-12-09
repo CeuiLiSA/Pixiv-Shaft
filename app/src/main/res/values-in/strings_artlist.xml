@@ -146,4 +146,21 @@
     <string name="artlist_cover_upload_failed">Gagal mengunggah sampul. Silakan coba lagi.</string>
     <string name="artlist_cover_invalid">Gambar sampul yang dipilih tidak tersedia. Silakan pilih lagi.</string>
     <string name="artlist_cover_too_large">Gambar sampul terlalu besar. Silakan pilih gambar yang lebih kecil.</string>
+    <string name="artlist_cover_crop_loading">Memuat gambar karya…</string>
+    <string name="artlist_cover_crop_remote_failed">Gagal memuat gambar karya. Coba lagi atau pilih karya lain.</string>
+    <string name="artlist_cover_source_title">Pilih sampul</string>
+    <string name="artlist_cover_source_subtitle">Pilih sumber gambar lalu potong 1:1 sebagai sampul</string>
+    <string name="artlist_cover_source_works_title">Pilih dari karya daftar</string>
+    <string name="artlist_cover_source_works_subtitle">%1$d karya · Potong langsung tanpa mengunduh</string>
+    <string name="artlist_cover_source_gallery_title">Pilih dari galeri</string>
+    <string name="artlist_cover_source_gallery_subtitle">Pilih foto lokal dan potong menjadi 1:1</string>
+    <string name="artlist_cover_pick_work_title">Pilih dari karya daftar</string>
+    <string name="artlist_cover_pick_work_subtitle">Ketuk karya untuk dipotong 1:1 menjadi sampul</string>
+    <string name="artlist_cover_pick_work_subtitle_count">%1$d karya · Ketuk untuk potong 1:1</string>
+    <string name="artlist_cover_pick_work_empty">Tidak ada karya yang dapat dipilih. Anda dapat memilih dari galeri.</string>
+    <string name="artlist_cover_pick_gallery_short">Galeri</string>
+    <string name="artlist_cover_pick_page_title">Pilih halaman</string>
+    <string name="artlist_cover_pick_page_subtitle">%1$d halaman · Pilih halaman untuk dipotong</string>
+    <string name="artlist_cover_pick_page_badge_desc">Halaman %1$d dari %2$d</string>
+    <string name="artlist_cover_pick_load_more_retry">Gagal memuat lagi. Ketuk untuk coba lagi</string>
 </resources>
