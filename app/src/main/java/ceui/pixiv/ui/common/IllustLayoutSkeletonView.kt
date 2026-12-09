@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.common
 
 import android.content.Context
+import android.graphics.RectF
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.SkeletonBlock
 
@@ -26,14 +27,11 @@ internal class IllustLayoutSkeletonView(
 
     private val corner = 8f * density
 
-    private val heightRatios = floatArrayOf(
-        1.32f, 0.78f, 1.0f, 1.55f, 0.86f, 1.18f, 0.68f, 1.44f, 1.08f, 0.92f, 1.6f, 0.74f,
-    )
-
     override fun buildBlocks(w: Float, h: Float, out: MutableList<SkeletonBlock>) {
         when (layout) {
             IllustListLayout.GRID -> buildGrid(w, h, out)
-            IllustListLayout.JUSTIFIED -> buildJustified(w, h, out)
+            IllustListLayout.JUSTIFIED ->
+                appendJustifiedSkeletonBlocks(w, h, spacePx.toFloat(), columns, spacePx, corner, out)
             // 不会走到：这两种由 FeedStaggeredSkeletonView 画
             IllustListLayout.MASONRY, IllustListLayout.SINGLE_COLUMN -> Unit
         }
@@ -52,38 +50,50 @@ internal class IllustLayoutSkeletonView(
             top += side + gap
         }
     }
+}
 
-    private fun buildJustified(w: Float, h: Float, out: MutableList<SkeletonBlock>) {
-        val half = spacePx / 2
-        val inset = 2 * half
-        // 真实列表：左右 padding 各半格，内容宽 = 列表宽 - 两侧 padding
-        val width = (w - 2 * half).toInt()
-        if (width <= inset) return
-        val n = justifiedColumnsFor(resources, width, columns)
-        val columnWidth = (width - n * inset).toFloat() / n
-        // 一屏最多也就十几张，多给一些保证铺满再截断
-        val count = 48
-        val aspects = FloatArray(count) { 1f / heightRatios[it % heightRatios.size] }
-        val spans = packJustifiedRows(
-            aspects, BooleanArray(count), width, inset, columnWidth * JUSTIFIED_ROW_HEIGHT_FACTOR,
-        )
-        var top = spacePx.toFloat()
-        var rowStart = 0
-        var used = 0
-        for (i in 0 until count) {
-            if (top >= h) break
-            used += spans[i]
-            // 满一行（正好铺满内容宽）才落块：行高取行首那张，同行各张误差 ≤ 1–2px
-            if (used < width && i < count - 1) continue
-            val rowHeight = (spans[rowStart] - inset) / aspects[rowStart]
-            var left = half.toFloat()
-            for (k in rowStart..i) {
-                out.add(block(left + half, top, (spans[k] - inset).toFloat(), rowHeight, corner))
-                left += spans[k]
-            }
-            top += rowHeight + spacePx
-            rowStart = i + 1
-            used = 0
+private val justifiedSampleHeightRatios = floatArrayOf(
+    1.32f, 0.78f, 1.0f, 1.55f, 0.86f, 1.18f, 0.68f, 1.44f, 1.08f, 0.92f, 1.6f, 0.74f,
+)
+
+internal fun FeedSkeletonView.appendJustifiedSkeletonBlocks(
+    w: Float,
+    h: Float,
+    startTop: Float,
+    columns: Int,
+    spacePx: Int,
+    corner: Float,
+    out: MutableList<SkeletonBlock>,
+) {
+    val half = spacePx / 2
+    val inset = 2 * half
+    // 左右 padding 各半格，内容宽 = 列表宽 - 两侧 padding。
+    val width = (w - 2 * half).toInt()
+    if (width <= inset) return
+    val n = justifiedColumnsFor(resources, width, columns)
+    val columnWidth = (width - n * inset).toFloat() / n
+    val count = 48
+    val aspects = FloatArray(count) { 1f / justifiedSampleHeightRatios[it % justifiedSampleHeightRatios.size] }
+    val spans = packJustifiedRows(
+        aspects, BooleanArray(count), width, inset, columnWidth * JUSTIFIED_ROW_HEIGHT_FACTOR,
+    )
+    var top = startTop
+    var rowStart = 0
+    var used = 0
+    for (i in 0 until count) {
+        if (top >= h) break
+        used += spans[i]
+        // 满一行才落块，行高取行首那张。
+        if (used < width && i < count - 1) continue
+        val rowHeight = (spans[rowStart] - inset) / aspects[rowStart]
+        var left = inset.toFloat()
+        for (k in rowStart..i) {
+            val right = left + spans[k] - inset
+            out.add(SkeletonBlock(RectF(left, top, right, top + rowHeight), corner))
+            left += spans[k]
         }
+        top += rowHeight + spacePx
+        rowStart = i + 1
+        used = 0
     }
 }

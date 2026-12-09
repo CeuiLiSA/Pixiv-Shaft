@@ -343,7 +343,12 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
 
     private fun setupInitialStateViews(b: FragmentArtlistDetailBinding) {
         val ctx = requireContext()
-        val skeleton = ArtlistDetailSkeletonView(ctx)
+        val skeleton = ArtlistDetailSkeletonView(
+            ctx,
+            model.activeTab.value,
+            IllustListLayout.current(),
+            settingsProvider.current()?.lineCount ?: 2,
+        )
         val errorView = PlazaStateView(ctx).apply { isVisible = false }
         initialSkeletonView = skeleton
         initialErrorView = errorView
@@ -474,6 +479,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         val ctx = requireContext()
         val toolbarH = effectiveToolbarHeightPx()
         heroView?.applyTopToolbarHeight(toolbarH)
+        initialSkeletonView?.applyTopToolbarHeight(toolbarH)
         if (b.topBarScrim.layoutParams.height != toolbarH) {
             b.topBarScrim.updateLayoutParams { height = toolbarH }
         }

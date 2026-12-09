@@ -418,57 +418,6 @@ internal class ArtlistDetailEmptyView(context: Context) : FrameLayout(context) {
     }
 }
 
-internal class ArtlistDetailSkeletonView(context: Context) : FeedSkeletonView(context) {
-    override fun buildBlocks(w: Float, h: Float, out: MutableList<SkeletonBlock>) {
-        val colWidth = minOf(w - 32 * density, 688 * density)
-        if (colWidth <= 0) return
-        val left = (w - colWidth) / 2f
-        val topBase = 92 * density
-
-        // Hero cover + title + metrics skeleton
-        val coverSize = 96 * density
-        out.add(block(left, topBase, coverSize, coverSize, 20 * density))
-        val textLeft = left + coverSize + 14 * density
-        val textW = (colWidth - coverSize - 14 * density).coerceAtLeast(80 * density)
-        out.add(block(textLeft, topBase + 6 * density, textW * 0.85f, 22 * density, 6 * density))
-        out.add(block(textLeft, topBase + 36 * density, textW * 0.48f, 18 * density, 9 * density))
-        out.add(block(textLeft, topBase + 66 * density, textW * 0.70f, 16 * density, 6 * density))
-
-        // Curator strip skeleton
-        val curatorTop = topBase + coverSize + 16 * density
-        out.add(block(left, curatorTop, colWidth, 54 * density, 18 * density))
-
-        // Tab bar + chips skeleton
-        val tabTop = curatorTop + 82 * density
-        out.add(block(left, tabTop, 72 * density, 22 * density, 8 * density))
-        out.add(block(left + 88 * density, tabTop, 56 * density, 22 * density, 8 * density))
-        val chipTop = tabTop + 42 * density
-        out.add(block(left, chipTop, 92 * density, 30 * density, 15 * density))
-        out.add(block(left + 102 * density, chipTop, 78 * density, 30 * density, 15 * density))
-        out.add(block(left + 190 * density, chipTop, 104 * density, 30 * density, 15 * density))
-
-        // Two-column work tiles skeleton
-        val gridTop = chipTop + 50 * density
-        val gap = 8 * density
-        val tileW = (w - 24 * density) / 2f
-        var yLeft = gridTop
-        var yRight = gridTop
-        val heights = floatArrayOf(210f, 168f, 185f, 224f)
-        var idx = 0
-        while (minOf(yLeft, yRight) < h && idx < 8) {
-            val th = heights[idx % heights.size] * density
-            if (yLeft <= yRight) {
-                out.add(block(8 * density, yLeft, tileW, th, 14 * density))
-                yLeft += th + gap
-            } else {
-                out.add(block(16 * density + tileW, yRight, tileW, th, 14 * density))
-                yRight += th + gap
-            }
-            idx++
-        }
-    }
-}
-
 internal class ArtlistSkeleton(context: Context) : FeedSkeletonView(context) {
     override fun buildBlocks(w: Float, h: Float, out: MutableList<SkeletonBlock>) {
         val width = minOf(w - 64 * density, 688 * density)

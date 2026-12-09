@@ -59,6 +59,10 @@ import com.google.android.material.tabs.TabLayout
 import kotlin.math.abs
 
 internal const val ARTLIST_SHEET_OVERLAP_DP = 20
+internal const val ARTLIST_SHEET_CORNER_DP = 26
+internal const val ARTLIST_CONTENT_MAX_WIDTH_DP = 720
+internal const val ARTLIST_HERO_TOP_GAP_DP = 8
+internal const val ARTLIST_HERO_BOTTOM_GAP_DP = 18
 
 internal class ArtlistWorksHeaderBinding(
     private val view: ArtlistWorksHeaderView,
@@ -144,7 +148,7 @@ internal class ArtlistHeroView(
     }
     private val heroContent = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(context.dp(16), context.dp(60), context.dp(16), overlapPx + context.dp(18))
+        setPadding(context.dp(16), context.dp(60), context.dp(16), overlapPx + context.dp(ARTLIST_HERO_BOTTOM_GAP_DP))
     }
 
     // Stacked cover deck
@@ -411,7 +415,7 @@ internal class ArtlistHeroView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val fullWidth = MeasureSpec.getSize(widthMeasureSpec)
-        val capped = minOf(fullWidth, context.dp(720))
+        val capped = minOf(fullWidth, context.dp(ARTLIST_CONTENT_MAX_WIDTH_DP))
         if (heroContent.layoutParams.width != capped) {
             heroContent.layoutParams.width = capped
         }
@@ -426,7 +430,7 @@ internal class ArtlistHeroView(
         val clamped = toolbarHeightPx.coerceAtLeast(context.dp(52))
         if (appliedToolbarHeightPx == clamped) return
         appliedToolbarHeightPx = clamped
-        heroContent.updatePadding(top = clamped + context.dp(8))
+        heroContent.updatePadding(top = clamped + context.dp(ARTLIST_HERO_TOP_GAP_DP))
         val targetMinHeight = clamped + overlapPx
         if (minimumHeight != targetMinHeight) {
             minimumHeight = targetMinHeight
@@ -697,7 +701,7 @@ internal class ArtlistStickyTabBarView(
 ) : LinearLayout(context) {
 
     private val palette = V3Palette.from(context)
-    private val maxCornerRadiusPx = context.dpF(26f)
+    private val maxCornerRadiusPx = context.dpF(ARTLIST_SHEET_CORNER_DP.toFloat())
     @VisibleForTesting
     internal var currentCornerRadiusPx: Float = maxCornerRadiusPx
         private set
@@ -838,7 +842,7 @@ internal class ArtlistStickyTabBarView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val fullWidth = MeasureSpec.getSize(widthMeasureSpec)
-        val capped = minOf(fullWidth, context.dp(720))
+        val capped = minOf(fullWidth, context.dp(ARTLIST_CONTENT_MAX_WIDTH_DP))
         if (tabBarRow.layoutParams.width != capped) {
             tabBarRow.layoutParams.width = capped
         }
@@ -1095,7 +1099,7 @@ internal class ArtlistWorksHeaderView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val fullWidth = MeasureSpec.getSize(widthMeasureSpec)
-        val capped = minOf(fullWidth, context.dp(720))
+        val capped = minOf(fullWidth, context.dp(ARTLIST_CONTENT_MAX_WIDTH_DP))
         if (body.layoutParams.width != capped) {
             body.layoutParams.width = capped
         }
