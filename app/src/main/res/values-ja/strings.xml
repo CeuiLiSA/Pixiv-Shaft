@@ -1312,6 +1312,10 @@
     <string name="v3_collapse_pages_title">折りたたむ</string>
     <string name="v3_desc_expand">もっと見る</string>
     <string name="v3_desc_collapse">折りたたむ</string>
+    <string name="v3_desc_restricted_notice">公開制限のある作品のため、キャプションを取得できませんでした。</string>
+    <string name="v3_desc_restricted_fetch_web">pixivのWeb版からキャプションを取得</string>
+    <string name="v3_desc_restricted_empty">この作品にキャプションはありません。</string>
+    <string name="v3_desc_restricted_fetch_failed">キャプションを取得できませんでした。もう一度お試しください。</string>
     <string name="v3_expand_all_subtitle">タップしてすべてのイラストを表示</string>
     <string name="v3_detail_artwork_id">作品 ID</string>
     <string name="v3_detail_user_id">ユーザー ID</string>

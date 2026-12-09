@@ -174,6 +174,8 @@ data class Illust(
     @Transient val isRelated: Boolean = false,
     /** 客户端装饰：trending / 榜单流水线注入的热度分。不属于 pixiv 原始模型，Gson / Serializable 都跳过。 */
     @Transient val trendingScore: Float? = null,
+    /** 当前缓存条目的空简介已由 Web 确认。 */
+    @Transient val isWebCaptionEmpty: Boolean = false,
 ) : Serializable, ModelObject, Deduplicatable {
 
     override fun getDuplicateKey(): Any = id

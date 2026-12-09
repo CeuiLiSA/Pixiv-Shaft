@@ -1321,6 +1321,10 @@
     <string name="v3_collapse_pages_title">Свернуть</string>
     <string name="v3_desc_expand">Развернуть</string>
     <string name="v3_desc_collapse">Свернуть</string>
+    <string name="v3_desc_restricted_notice">Описание этой работы недоступно из-за ограничений.</string>
+    <string name="v3_desc_restricted_fetch_web">Загрузить описание с сайта Pixiv</string>
+    <string name="v3_desc_restricted_empty">У этой работы нет описания.</string>
+    <string name="v3_desc_restricted_fetch_failed">Не удалось загрузить описание. Повторите попытку.</string>
     <string name="v3_expand_all_subtitle">Нажмите, чтобы открыть все иллюстрации</string>
     <string name="v3_detail_artwork_id">ID иллюстрации</string>
     <string name="v3_detail_user_id">ID пользователя</string>

@@ -1315,6 +1315,10 @@
     <string name="v3_collapse_pages_title">Show less</string>
     <string name="v3_desc_expand">Show more</string>
     <string name="v3_desc_collapse">Show less</string>
+    <string name="v3_desc_restricted_notice">The description is unavailable for this restricted artwork.</string>
+    <string name="v3_desc_restricted_fetch_web">Load description from Pixiv Web</string>
+    <string name="v3_desc_restricted_empty">This artwork has no description.</string>
+    <string name="v3_desc_restricted_fetch_failed">Could not load the description. Try again.</string>
     <string name="v3_expand_all_subtitle">Tap to view all illustrations</string>
     <string name="v3_detail_artwork_id">Artwork ID</string>
     <string name="v3_detail_user_id">User ID</string>

@@ -8,7 +8,6 @@ import ceui.pixiv.utils.WebCaptionBackfillResult
 import ceui.pixiv.utils.fetchWebCaptionBackfill
 import ceui.pixiv.utils.isRestrictedCaptionMissing
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
-import kotlinx.coroutines.launch
 import android.os.Bundle
 import android.os.Handler
 import android.text.SpannableString
@@ -23,6 +22,7 @@ import android.view.View.OnLongClickListener
 import android.view.ViewStub
 import android.view.ViewTreeObserver.OnGlobalLayoutListener
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -38,6 +38,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.pixiv.events.ContentReactionChanged
 import ceui.pixiv.events.appEventBusOrNull
 import ceui.lisa.helper.replaceWithCustomTabSpans
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.SearchActivity
@@ -197,9 +198,10 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     private val descRestrictedProgressView: View
         get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_progress)
 
-    private var pendingWebCaptionBackfill = false
     private var isFetchingWebCaption = false
-    private var confirmedEmptyWebCaption = false
+    private val webCaptionLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (view != null && SessionManager.hasWebCookie) startWebCaptionBackfill()
+    }
     private val illustIdView: TextView
         get() = ViewCompat.requireViewById(baseBind.root, R.id.illust_id)
     private val userIdView: TextView
@@ -1427,10 +1429,15 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         // 「收藏数」入口（illust_like）现在住在信息区 ViewStub 里，接线已移到 setupInfoSection()。
     }
 
-    private fun setupDescription(illust: Illust) {
+    private fun setupDescription(renderedIllust: Illust) {
+        // 延后的信息区渲染和 LiveData 桥都可能携带旧快照。
+        val illust = if (isSnapshotMode) {
+            renderedIllust
+        } else {
+            ObjectPool.current<Illust>(renderedIllust.id) ?: renderedIllust
+        }
         val caption = illust.caption
         if (!caption.isNullOrEmpty()) {
-            confirmedEmptyWebCaption = false
             descriptionView.visibility = View.VISIBLE
             descRestrictedActionsView.visibility = View.GONE
             // 使用 HtmlCompat 配合 LinkMovementMethod，使文本与链接均可正常渲染并点击。
@@ -1441,7 +1448,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             descriptionView.movementMethod = LinkMovementMethod.getInstance()
             return
         }
-        if (confirmedEmptyWebCaption) {
+        if (!BuildConfig.IS_LITE && !isSnapshotMode && illust.isWebCaptionEmpty) {
             descriptionView.visibility = View.VISIBLE
             descriptionView.movementMethod = null
             descriptionView.setText(R.string.v3_desc_restricted_empty)
@@ -1473,44 +1480,34 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     private fun onRestrictedFetchWebCaptionClicked() {
         if (isFetchingWebCaption) return
         if (!SessionManager.hasWebCookie) {
-            pendingWebCaptionBackfill = true
-            SessionManager.showWebLoginDialog(
-                requireActivity(),
-                getString(R.string.v3_desc_restricted_fetch_web),
-            )
+            showWebCaptionLogin()
             return
         }
         startWebCaptionBackfill()
     }
 
+    private fun showWebCaptionLogin() {
+        val host = activity ?: return
+        if (!isResumed || host.isFinishing) return
+        SessionManager.showWebLoginDialog(host, getString(R.string.v3_desc_restricted_fetch_web)) {
+            webCaptionLogin.launch(SessionManager.createWebLoginIntent(host))
+        }
+    }
+
     private fun startWebCaptionBackfill() {
         if (isFetchingWebCaption) return
+        val id = safeArgs.illustId
+        if (ObjectPool.current<Illust>(id)?.isRestrictedCaptionMissing() != true) return
         isFetchingWebCaption = true
         bindRestrictedFetchState()
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                when (fetchWebCaptionBackfill(safeArgs.illustId)) {
-                    is WebCaptionBackfillResult.Filled -> Unit // ObjectPool observer 会触发 setupDescription
-                    WebCaptionBackfillResult.Empty -> {
-                        if (ObjectPool.get<Illust>(safeArgs.illustId).value?.caption.isNullOrEmpty()) {
-                            confirmedEmptyWebCaption = true
-                            ObjectPool.get<Illust>(safeArgs.illustId).value?.let(::setupDescription)
-                        }
-                    }
-                    WebCaptionBackfillResult.Unauthenticated -> {
-                        if (ObjectPool.get<Illust>(safeArgs.illustId).value?.caption.isNullOrEmpty()) {
-                            pendingWebCaptionBackfill = true
-                            SessionManager.showWebLoginDialog(
-                                requireActivity(),
-                                getString(R.string.v3_desc_restricted_fetch_web),
-                            )
-                        }
-                    }
-                    WebCaptionBackfillResult.Failed -> {
-                        if (ObjectPool.get<Illust>(safeArgs.illustId).value?.caption.isNullOrEmpty()) {
-                            Common.showToast(R.string.v3_desc_restricted_fetch_failed)
-                        }
-                    }
+                val result = fetchWebCaptionBackfill(id)
+                if (!isResumed || ObjectPool.current<Illust>(id)?.isRestrictedCaptionMissing() != true) return@launch
+                when (result) {
+                    WebCaptionBackfillResult.Unauthenticated -> showWebCaptionLogin()
+                    WebCaptionBackfillResult.Failed -> Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                    else -> Unit
                 }
             } finally {
                 isFetchingWebCaption = false
@@ -1628,10 +1625,6 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             syncAutoSnapshotViewport()
             // 从二级大图页返回后，把进程内已缓存 ORIGINAL 的页直接回填，不重绑列表。
             (baseBind.recyclerView.adapter as? IllustAdapter)?.showCachedOriginalOverlays()
-            if (pendingWebCaptionBackfill && SessionManager.hasWebCookie) {
-                pendingWebCaptionBackfill = false
-                startWebCaptionBackfill()
-            }
         }
     }
 

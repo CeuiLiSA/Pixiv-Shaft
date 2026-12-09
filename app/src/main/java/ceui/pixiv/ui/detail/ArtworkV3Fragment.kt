@@ -782,10 +782,6 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         aiHelper?.restoreAiTasksIfRunning(illustId)
         refreshAllAiPages()
         actions?.refreshMoreMenuToggles()
-        if (pendingWebCaptionBackfill && SessionManager.hasWebCookie) {
-            pendingWebCaptionBackfill = false
-            startWebCaptionBackfill()
-        }
     }
 
     /**
@@ -1587,13 +1583,19 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         sectionLoader?.retryFailed()
     }
 
+    private var isFetchingWebCaption = false
+
+    private val webCaptionLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (view != null && SessionManager.hasWebCookie) startWebCaptionBackfill()
+    }
+
     /**
      * 把池里那条 bean 的 caption 同步到简介块。首屏是拿列表 bean 直接画的(不为了简介去阻塞, 见 [ArtworkV3ViewModel] 的 caption
      * 补拉),所以简介可能**晚到**、也可能一开始压根没这条目。
      *
-     * 只做「补上 / 换内容」,不做「抹掉」:池会被各种精简来源覆盖(作者其他作品、相关作品列表都会 合池),拿一次空 caption 去删已经显示出来的简介,就成了简介闪一下又没了。
+     * 保留已显示的正文，受限占位随池里的简介状态更新。
      *
-     * 简介块一旦在页面里,信息区那个补位的翻译按钮必须同时收起,见 [hideHeroTranslate]。
+     * 正文自带翻译按钮，显示正文时同步收起信息区的补位入口，见 [hideHeroTranslate]。
      *
      * 位置锚在 [ArtworkTagsItem] 之前——对齐 [ArtworkV3FeedSource.buildArtworkHeaderItems] 的 区块顺序(Hero
      * /(Series)/ Artist / Desc / Tags / ...)。tags 块是无条件产出的,锚点稳定。 没变化时原样返回同一个
@@ -1603,115 +1605,62 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      * itemAnimator 就不跑 SGLM 的 predictive 预布局,也就绕开了 [ceui.lisa.helper.StaggeredManager]
      * 注释里那个「fling + 插入同帧」的 AOSP 越界。谁要把动画开回来,先想清楚这里。
      */
-    private var pendingWebCaptionBackfill = false
-    private var isFetchingWebCaption = false
-
     private fun syncDescSection(illust: Illust) {
-        val caption = illust.caption
-        val descTitle = illust.title.orEmpty()
-        val targetMode = when {
-            !caption.isNullOrEmpty() -> ArtworkDescMode.NORMAL
-            illust.isRestrictedCaptionMissing() -> ArtworkDescMode.RESTRICTED_EMPTY
-            else -> return
-        }
-        val descCaption = caption.orEmpty()
+        val next = illust.toArtworkDescItem(isFetchingWebCaption)
         feedViewModel.mutateItems { items ->
-            val withDesc = run {
-                val at = items.indexOfFirst { it is ArtworkDescItem }
-                if (at >= 0) {
-                    val existing = items[at] as ArtworkDescItem
-                    if (targetMode == ArtworkDescMode.RESTRICTED_EMPTY && existing.mode == ArtworkDescMode.EMPTY_CONFIRMED) {
-                        items
-                    } else {
-                        val fetching = targetMode == ArtworkDescMode.RESTRICTED_EMPTY && isFetchingWebCaption
-                        if (existing.caption == descCaption && existing.title == descTitle &&
-                            existing.mode == targetMode && existing.isFetchingWebCaption == fetching
-                        ) {
-                            items
-                        } else {
-                            items.toMutableList().apply {
-                                this[at] = ArtworkDescItem(descCaption, descTitle, mode = targetMode, isFetchingWebCaption = fetching)
-                            }
-                        }
-                    }
-                } else {
-                    val anchor = items.indexOfFirst { it is ArtworkTagsItem }
-                    if (anchor < 0) {
-                        items // header 还没建出来(首屏仍在飞),等下一次 fire
-                    } else {
-                        Timber.tag(ARTWORK_LAZY_TAG)
-                            .d("简介块后台补入 illustId=%d len=%d mode=%s", illustId, descCaption.length, targetMode)
-                        val fetching = targetMode == ArtworkDescMode.RESTRICTED_EMPTY && isFetchingWebCaption
-                        items.subList(0, anchor) +
-                            ArtworkDescItem(descCaption, descTitle, mode = targetMode, isFetchingWebCaption = fetching) +
-                            items.subList(anchor, items.size)
-                    }
+            val at = items.indexOfFirst { it is ArtworkDescItem }
+            val existing = items.getOrNull(at) as? ArtworkDescItem
+            val withDesc = when {
+                existing == next -> items
+                existing?.mode == ArtworkDescMode.NORMAL && next?.mode != ArtworkDescMode.NORMAL -> items
+                existing != null -> items.toMutableList().apply {
+                    if (next == null) removeAt(at) else this[at] = next
                 }
+                next != null -> {
+                    val anchor = items.indexOfFirst { it is ArtworkTagsItem }
+                    if (anchor < 0) items else items.toMutableList().apply { add(anchor, next) }
+                }
+                else -> items
             }
-            if (targetMode == ArtworkDescMode.NORMAL) hideHeroTranslate(withDesc) else withDesc
+            if (next?.mode == ArtworkDescMode.NORMAL) hideHeroTranslate(withDesc) else withDesc
         }
     }
 
     internal fun onRestrictedFetchWebCaptionClicked() {
         if (isFetchingWebCaption) return
         if (!SessionManager.hasWebCookie) {
-            pendingWebCaptionBackfill = true
-            SessionManager.showWebLoginDialog(
-                requireActivity(),
-                getString(R.string.v3_desc_restricted_fetch_web),
-            )
+            showWebCaptionLogin()
             return
         }
         startWebCaptionBackfill()
     }
 
-    private fun startWebCaptionBackfill() {
-        if (isFetchingWebCaption) return
-        isFetchingWebCaption = true
-        updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = true)
-        viewLifecycleOwner.lifecycleScope.launch {
-            var result: WebCaptionBackfillResult? = null
-            try {
-                result = fetchWebCaptionBackfill(illustId)
-                when (result) {
-                    is WebCaptionBackfillResult.Filled -> Unit // ObjectPool observer 会触发 syncDescSection
-                    WebCaptionBackfillResult.Empty -> {
-                        updateRestrictedDescItem(mode = ArtworkDescMode.EMPTY_CONFIRMED, fetching = false)
-                    }
-                    WebCaptionBackfillResult.Unauthenticated -> {
-                        updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = false)
-                        if (currentPool().current<Illust>(illustId)?.caption.isNullOrEmpty()) {
-                            pendingWebCaptionBackfill = true
-                            SessionManager.showWebLoginDialog(
-                                requireActivity(),
-                                getString(R.string.v3_desc_restricted_fetch_web),
-                            )
-                        }
-                    }
-                    WebCaptionBackfillResult.Failed -> {
-                        updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = false)
-                        if (currentPool().current<Illust>(illustId)?.caption.isNullOrEmpty()) {
-                            Common.showToast(R.string.v3_desc_restricted_fetch_failed)
-                        }
-                    }
-                }
-            } finally {
-                isFetchingWebCaption = false
-                if (result == null) {
-                    updateRestrictedDescItem(mode = ArtworkDescMode.RESTRICTED_EMPTY, fetching = false)
-                }
-            }
+    private fun showWebCaptionLogin() {
+        val host = activity ?: return
+        if (!isResumed || host.isFinishing) return
+        SessionManager.showWebLoginDialog(host, getString(R.string.v3_desc_restricted_fetch_web)) {
+            webCaptionLogin.launch(SessionManager.createWebLoginIntent(host))
         }
     }
 
-    private fun updateRestrictedDescItem(mode: ArtworkDescMode, fetching: Boolean) {
-        feedViewModel.mutateItems { items ->
-            val at = items.indexOfFirst { it is ArtworkDescItem }
-            if (at < 0) return@mutateItems items
-            val existing = items[at] as ArtworkDescItem
-            if (existing.mode != ArtworkDescMode.RESTRICTED_EMPTY) return@mutateItems items
-            items.toMutableList().apply {
-                this[at] = existing.copy(mode = mode, isFetchingWebCaption = fetching)
+    private fun startWebCaptionBackfill() {
+        if (isFetchingWebCaption) return
+        val illust = currentPool().current<Illust>(illustId) ?: return
+        if (!illust.isRestrictedCaptionMissing()) return
+        isFetchingWebCaption = true
+        syncDescSection(illust)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = fetchWebCaptionBackfill(illustId)
+                if (!isResumed || currentPool().current<Illust>(illustId)?.isRestrictedCaptionMissing() != true) return@launch
+                when (result) {
+                    WebCaptionBackfillResult.Unauthenticated -> showWebCaptionLogin()
+                    WebCaptionBackfillResult.Failed -> Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                    else -> Unit
+                }
+            } finally {
+                isFetchingWebCaption = false
+                currentPool().current<Illust>(illustId)?.let(::syncDescSection)
             }
         }
     }
