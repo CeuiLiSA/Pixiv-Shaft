@@ -116,7 +116,18 @@ class ArtworkSeriesItem(val illust: Illust) : FeedItem {
     override fun hashCode() = System.identityHashCode(illust)
 }
 
-data class ArtworkDescItem(val caption: String, val title: String = "") : FeedItem {
+enum class ArtworkDescMode {
+    NORMAL,
+    RESTRICTED_EMPTY,
+    EMPTY_CONFIRMED,
+}
+
+data class ArtworkDescItem(
+    val caption: String,
+    val title: String = "",
+    val mode: ArtworkDescMode = ArtworkDescMode.NORMAL,
+    val isFetchingWebCaption: Boolean = false,
+) : FeedItem {
     override val feedKey: Any get() = "artwork_desc"
 }
 
@@ -385,34 +396,73 @@ internal fun ArtworkV3Fragment.descRenderer() =
             isTranslatingStateOnly(payloads).also { if (it) bindDescTranslateState(cell.binding) }
         },
     ) { cell ->
-        // HTML 解析对长 caption 不便宜;caption 不变(滚动来回重绑)就跳过重解析。
         val b = cell.binding
-        if (b.description.tag != cell.item.caption) {
-            b.description.tag = cell.item.caption
-            // 使用 HtmlCompat 配合 LinkMovementMethod，使带链接的简介可正常渲染并点击。
-            descFullCaption = HtmlCompat.fromHtml(
-                cell.item.caption, HtmlCompat.FROM_HTML_MODE_COMPACT
-            ).replaceWithCustomTabSpans()
-            b.description.movementMethod = LinkMovementMethod.getInstance()
-        }
-        applyDescCollapseState(b)
-        b.descToggle.setOnClickListener {
-            descExpanded = !descExpanded
-            applyDescCollapseState(b)
-            if (!descExpanded) scrollDescBackIntoView(b.root)
-        }
-        b.descDownload.setOnClickListener {
-            downloadDescCaption()
-        }
-        bindDescTranslateState(b)
-        b.descTranslate.setOnClickListener {
-            if (isTranslating) return@setOnClickListener
-            val plain = (descFullCaption ?: HtmlCompat.fromHtml(
-                cell.item.caption, HtmlCompat.FROM_HTML_MODE_COMPACT
-            )).toString().trim()
-            setTranslatingState(true)
-            translateTitleAndCaption(cell.item.title, plain) { loading ->
-                setTranslatingState(loading)
+        when (cell.item.mode) {
+            ArtworkDescMode.NORMAL -> {
+                b.descDownload.isVisible = true
+                b.descTranslateContainer.isVisible = true
+                b.descRestrictedActions.isVisible = false
+                // HTML 解析对长 caption 不便宜;caption 不变(滚动来回重绑)就跳过重解析。
+                if (b.description.tag != cell.item.caption) {
+                    b.description.tag = cell.item.caption
+                    // 使用 HtmlCompat 配合 LinkMovementMethod，使带链接的简介可正常渲染并点击。
+                    descFullCaption = HtmlCompat.fromHtml(
+                        cell.item.caption,
+                        HtmlCompat.FROM_HTML_MODE_COMPACT,
+                    ).replaceWithCustomTabSpans()
+                    b.description.movementMethod = LinkMovementMethod.getInstance()
+                }
+                applyDescCollapseState(b)
+                b.descToggle.setOnClickListener {
+                    descExpanded = !descExpanded
+                    applyDescCollapseState(b)
+                    if (!descExpanded) scrollDescBackIntoView(b.root)
+                }
+                b.descDownload.setOnClickListener {
+                    downloadDescCaption()
+                }
+                bindDescTranslateState(b)
+                b.descTranslate.setOnClickListener {
+                    if (isTranslating) return@setOnClickListener
+                    val plain = (
+                        descFullCaption ?: HtmlCompat.fromHtml(
+                            cell.item.caption,
+                            HtmlCompat.FROM_HTML_MODE_COMPACT,
+                        )
+                        ).toString().trim()
+                    setTranslatingState(true)
+                    translateTitleAndCaption(cell.item.title, plain) { loading ->
+                        setTranslatingState(loading)
+                    }
+                }
+            }
+            ArtworkDescMode.RESTRICTED_EMPTY -> {
+                clearPendingDescPreDraw(b)
+                b.description.tag = null
+                b.descDownload.isVisible = false
+                b.descTranslateContainer.isVisible = false
+                b.descToggle.isVisible = false
+                b.description.maxLines = Int.MAX_VALUE
+                b.description.movementMethod = null
+                b.description.setText(R.string.v3_desc_restricted_notice)
+                b.descRestrictedActions.isVisible = true
+                b.descRestrictedFetch.isEnabled = !cell.item.isFetchingWebCaption
+                b.descRestrictedFetch.alpha = if (cell.item.isFetchingWebCaption) 0.5f else 1f
+                b.descRestrictedProgress.isVisible = cell.item.isFetchingWebCaption
+                b.descRestrictedFetch.setOnClickListener {
+                    onRestrictedFetchWebCaptionClicked()
+                }
+            }
+            ArtworkDescMode.EMPTY_CONFIRMED -> {
+                clearPendingDescPreDraw(b)
+                b.description.tag = null
+                b.descDownload.isVisible = false
+                b.descTranslateContainer.isVisible = false
+                b.descToggle.isVisible = false
+                b.descRestrictedActions.isVisible = false
+                b.description.maxLines = Int.MAX_VALUE
+                b.description.movementMethod = null
+                b.description.setText(R.string.v3_desc_restricted_empty)
             }
         }
     }

@@ -1,6 +1,7 @@
 package ceui.pixiv.utils
 
 import androidx.lifecycle.LifecycleOwner
+import ceui.lisa.BuildConfig
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.interfaces.Callback
 import ceui.loxia.ImageUrls
@@ -15,6 +16,7 @@ import ceui.pixiv.api.model.WebIllustPage
 import ceui.pixiv.api.model.WebIllustUrls
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -45,11 +47,82 @@ fun Illust.isFullDetail(): Boolean {
  * issue #960: pixiv 的列表接口(动态 v2/illust/follow、收藏列表等)会不定期对部分作品返回
  * 空 caption(pixiv 侧行为,上游 pixivpy#363 同现象),而 [isFullDetail] 只看图片字段——
  * 列表 bean 一律判 full,详情页据此跳过回源,简介就时有时无。
- * caption 非空可直接信;为空时只有 detail 接口整体覆盖过([ObjectPool.hasFullIllustVersion])
- * 才算「确认过真没有简介」,否则详情页应回 v1/illust/detail 补拉一次。
+ * 非空简介和 Web 已确认的空简介可直接使用；其余空简介在 detail 接口整体覆盖
+ * ([ObjectPool.hasFullIllustVersion]) 前需要回 v1/illust/detail 补拉一次。
  */
 fun Illust.hasTrustedCaption(): Boolean {
-    return !caption.isNullOrEmpty() || ObjectPool.hasFullIllustVersion(id)
+    return !caption.isNullOrEmpty() || isWebCaptionEmpty || ObjectPool.hasFullIllustVersion(id)
+}
+
+/**
+ * issue #1433: GitHub 版检测到服务端因 restricted_mode 掐掉了简介（visible=true 但 caption 为空）。
+ */
+fun Illust.isRestrictedCaptionMissing(isLite: Boolean = BuildConfig.IS_LITE): Boolean =
+    !isLite &&
+        restriction_attributes?.contains("restricted_mode") == true &&
+        caption.isNullOrEmpty() &&
+        !isWebCaptionEmpty
+
+internal fun Illust.withCachedRestrictedCaption(cached: Illust?): Illust {
+    if (cached == null || !isRestrictedCaptionMissing()) return this
+    return when {
+        !cached.caption.isNullOrEmpty() -> copy(caption = cached.caption)
+        cached.isWebCaptionEmpty -> copy(isWebCaptionEmpty = true)
+        else -> this
+    }
+}
+
+sealed class WebCaptionBackfillResult {
+    data class Filled(val caption: String) : WebCaptionBackfillResult()
+    object Empty : WebCaptionBackfillResult()
+    object Unauthenticated : WebCaptionBackfillResult()
+    object Failed : WebCaptionBackfillResult()
+}
+
+private fun handleUnauthenticatedWebCaption(
+    requestUid: Long,
+    requestCookie: String,
+): WebCaptionBackfillResult {
+    if (!isSameCaptionSession(requestUid, requestCookie)) return WebCaptionBackfillResult.Failed
+    if (!WebSessionManager.recordFailure(requestUid, requestCookie)) {
+        SessionManager.clearWebCookie()
+    }
+    return WebCaptionBackfillResult.Unauthenticated
+}
+
+private fun isSameCaptionSession(uid: Long, cookie: String): Boolean =
+    SessionManager.loggedInUid == uid && WebSessionManager.getCookie() == cookie
+
+/** 仅通过 Web 补全受限作品的简介，保留已有作品字段。 */
+suspend fun fetchWebCaptionBackfill(illustId: Long): WebCaptionBackfillResult {
+    if (BuildConfig.IS_LITE) return WebCaptionBackfillResult.Failed
+    val requestUid = SessionManager.loggedInUid
+    val requestCookie = WebSessionManager.getCookie()
+    if (!SessionManager.isLoggedInWebCookie(requestCookie)) return WebCaptionBackfillResult.Unauthenticated
+    val resp = try {
+        Client.webApi.getWebIllust(illustId, cookie = requestCookie)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        if (SessionManager.isUnauthenticatedWebSession(e)) {
+            return handleUnauthenticatedWebCaption(requestUid, requestCookie)
+        }
+        Timber.e(e, "fetchWebCaptionBackfill failed illustId=%d", illustId)
+        return WebCaptionBackfillResult.Failed
+    }
+    if (SessionManager.isUnauthenticatedWebResponse(resp)) {
+        return handleUnauthenticatedWebCaption(requestUid, requestCookie)
+    }
+    if (!isSameCaptionSession(requestUid, requestCookie)) return WebCaptionBackfillResult.Failed
+    val description = resp.body?.description
+    if (resp.error != false || description == null) {
+        Timber.d("fetchWebCaptionBackfill unavailable illust=%d error=%s msg=%s", illustId, resp.error, resp.message)
+        return WebCaptionBackfillResult.Failed
+    }
+    val decoded = decodeWebDescription(description)
+    val completed = ObjectPool.completeWebCaption(illustId, decoded) ?: return WebCaptionBackfillResult.Failed
+    val caption = completed.caption.orEmpty()
+    return if (caption.isEmpty()) WebCaptionBackfillResult.Empty else WebCaptionBackfillResult.Filled(caption)
 }
 
 /**
@@ -85,11 +158,12 @@ suspend fun fetchFullIllustDetail(
         // 同样 error,自然落回 null。
         fetchIllustViaWebApi(illustId) ?: return null
     }
-    if (toUpdate) {
-        ObjectPool.update(usable, isFullVersion = true)
-        usable.user?.let { ObjectPool.update(it) }
+    if (!toUpdate) {
+        return usable.withCachedRestrictedCaption(ObjectPool.current<Illust>(illustId))
     }
-    return usable
+    val merged = ObjectPool.updateIllustDetail(usable)
+    merged.user?.let { ObjectPool.update(it) }
+    return merged
 }
 
 /**
@@ -172,6 +246,14 @@ fun fetchWebIllustFallbackAsync(
 // app 的 caption 渲染(fromHtml)会把它当相对路径,解开成真实地址。
 private val WEB_JUMP_LINK = Regex("(?<=href=\")/jump\\.php\\?([^\"]+)(?=\")")
 
+private fun decodeWebDescription(raw: String): String =
+    raw.replace(WEB_JUMP_LINK) { m ->
+        // 单条链接畸形(坏 % 序列)只保留原样,不让 IllegalArgumentException
+        // 把整个 web 兜底炸回「无法显示」
+        runCatching { URLDecoder.decode(m.groupValues[1], "UTF-8") }
+            .getOrDefault(m.value)
+    }
+
 /**
  * 网页 ajax 的时间戳是 UTC(+00:00),app-api 全是 JST(+09:00),而 DateParse 的展示
  * 逻辑直接取字符串本地部分 —— 不换算的话发布时间会差 9 小时。统一换算成 +09:00 形式;
@@ -231,12 +313,7 @@ private fun WebIllustBody.toIllust(illustId: Long, webPages: List<WebIllustPage>
             1 -> "manga"
             else -> "illust"
         },
-        caption = body.description?.replace(WEB_JUMP_LINK) { m ->
-            // 单条链接畸形(坏 % 序列)只保留原样,不让 IllegalArgumentException
-            // 把整个 web 兜底炸回「无法显示」
-            runCatching { URLDecoder.decode(m.groupValues[1], "UTF-8") }
-                .getOrDefault(m.value)
-        },
+        caption = body.description?.let(::decodeWebDescription),
         restrict = body.restrict,
         x_restrict = body.xRestrict,
         sanity_level = body.sl,

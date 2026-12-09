@@ -3,8 +3,11 @@ package ceui.lisa.fragments
 import android.content.Intent
 import android.net.Uri
 import ceui.pixiv.utils.playToggleHaptic
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.utils.WebCaptionBackfillResult
+import ceui.pixiv.utils.fetchWebCaptionBackfill
+import ceui.pixiv.utils.isRestrictedCaptionMissing
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
-import kotlinx.coroutines.launch
 import android.os.Bundle
 import android.os.Handler
 import android.text.SpannableString
@@ -19,6 +22,7 @@ import android.view.View.OnLongClickListener
 import android.view.ViewStub
 import android.view.ViewTreeObserver.OnGlobalLayoutListener
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,6 +38,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.pixiv.events.ContentReactionChanged
 import ceui.pixiv.events.appEventBusOrNull
 import ceui.lisa.helper.replaceWithCustomTabSpans
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.SearchActivity
@@ -186,6 +191,17 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     // 信息区（ViewStub）里的 view：只在 setupInfoSection() 跑过之后才存在。
     private val descriptionView: TextView
         get() = ViewCompat.requireViewById(baseBind.root, R.id.description)
+    private val descRestrictedActionsView: View
+        get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_actions)
+    private val descRestrictedFetchView: TextView
+        get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_fetch)
+    private val descRestrictedProgressView: View
+        get() = ViewCompat.requireViewById(baseBind.root, R.id.desc_restricted_progress)
+
+    private var isFetchingWebCaption = false
+    private val webCaptionLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (view != null && SessionManager.hasWebCookie) startWebCaptionBackfill()
+    }
     private val illustIdView: TextView
         get() = ViewCompat.requireViewById(baseBind.root, R.id.illust_id)
     private val userIdView: TextView
@@ -1413,18 +1429,91 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         // 「收藏数」入口（illust_like）现在住在信息区 ViewStub 里，接线已移到 setupInfoSection()。
     }
 
-    private fun setupDescription(illust: Illust) {
+    private fun setupDescription(renderedIllust: Illust) {
+        // 延后的信息区渲染和 LiveData 桥都可能携带旧快照。
+        val illust = if (isSnapshotMode) {
+            renderedIllust
+        } else {
+            ObjectPool.current<Illust>(renderedIllust.id) ?: renderedIllust
+        }
         val caption = illust.caption
-        if (caption.isNullOrEmpty()) {
-            descriptionView.visibility = View.GONE
+        if (!caption.isNullOrEmpty()) {
+            descriptionView.visibility = View.VISIBLE
+            descRestrictedActionsView.visibility = View.GONE
+            // 使用 HtmlCompat 配合 LinkMovementMethod，使文本与链接均可正常渲染并点击。
+            descriptionView.text = androidx.core.text.HtmlCompat.fromHtml(
+                caption,
+                androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT,
+            ).replaceWithCustomTabSpans()
+            descriptionView.movementMethod = LinkMovementMethod.getInstance()
             return
         }
-        descriptionView.visibility = View.VISIBLE
-        // 使用 HtmlCompat 配合 LinkMovementMethod，使文本与链接均可正常渲染并点击。
-        descriptionView.text = androidx.core.text.HtmlCompat.fromHtml(
-            caption, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT
-        ).replaceWithCustomTabSpans()
-        descriptionView.movementMethod = LinkMovementMethod.getInstance()
+        if (!BuildConfig.IS_LITE && !isSnapshotMode && illust.isWebCaptionEmpty) {
+            descriptionView.visibility = View.VISIBLE
+            descriptionView.movementMethod = null
+            descriptionView.setText(R.string.v3_desc_restricted_empty)
+            descRestrictedActionsView.visibility = View.GONE
+            return
+        }
+        if (!isSnapshotMode && illust.isRestrictedCaptionMissing()) {
+            descriptionView.visibility = View.VISIBLE
+            descriptionView.movementMethod = null
+            descriptionView.setText(R.string.v3_desc_restricted_notice)
+            descRestrictedActionsView.visibility = View.VISIBLE
+            bindRestrictedFetchState()
+            descRestrictedFetchView.setOnClickListener {
+                onRestrictedFetchWebCaptionClicked()
+            }
+            return
+        }
+        descriptionView.visibility = View.GONE
+        descRestrictedActionsView.visibility = View.GONE
+    }
+
+    private fun bindRestrictedFetchState() {
+        if (!infoSectionReady || view == null) return
+        descRestrictedFetchView.isEnabled = !isFetchingWebCaption
+        descRestrictedFetchView.alpha = if (isFetchingWebCaption) 0.5f else 1f
+        descRestrictedProgressView.isVisible = isFetchingWebCaption
+    }
+
+    private fun onRestrictedFetchWebCaptionClicked() {
+        if (isFetchingWebCaption) return
+        if (!SessionManager.hasWebCookie) {
+            showWebCaptionLogin()
+            return
+        }
+        startWebCaptionBackfill()
+    }
+
+    private fun showWebCaptionLogin() {
+        val host = activity ?: return
+        if (!isResumed || host.isFinishing) return
+        SessionManager.showWebLoginDialog(host, getString(R.string.v3_desc_restricted_fetch_web)) {
+            webCaptionLogin.launch(SessionManager.createWebLoginIntent(host))
+        }
+    }
+
+    private fun startWebCaptionBackfill() {
+        if (isFetchingWebCaption) return
+        val id = safeArgs.illustId
+        if (ObjectPool.current<Illust>(id)?.isRestrictedCaptionMissing() != true) return
+        isFetchingWebCaption = true
+        bindRestrictedFetchState()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = fetchWebCaptionBackfill(id)
+                if (!isResumed || ObjectPool.current<Illust>(id)?.isRestrictedCaptionMissing() != true) return@launch
+                when (result) {
+                    WebCaptionBackfillResult.Unauthenticated -> showWebCaptionLogin()
+                    WebCaptionBackfillResult.Failed -> Common.showToast(R.string.v3_desc_restricted_fetch_failed)
+                    else -> Unit
+                }
+            } finally {
+                isFetchingWebCaption = false
+                bindRestrictedFetchState()
+            }
+        }
     }
 
     /**

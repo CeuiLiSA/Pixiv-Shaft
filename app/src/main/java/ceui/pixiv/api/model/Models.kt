@@ -157,6 +157,7 @@ data class Illust(
     val meta_single_page: MetaSinglePage? = null,
     val page_count: Int = 0,
     val restrict: Int? = null,
+    val restriction_attributes: List<String>? = null,
     val sanity_level: Int? = null,
     val series: Series? = null,
     val tags: List<Tag>? = null,
@@ -173,6 +174,8 @@ data class Illust(
     @Transient val isRelated: Boolean = false,
     /** 客户端装饰：trending / 榜单流水线注入的热度分。不属于 pixiv 原始模型，Gson / Serializable 都跳过。 */
     @Transient val trendingScore: Float? = null,
+    /** 当前缓存条目的空简介已由 Web 确认。 */
+    @Transient val isWebCaptionEmpty: Boolean = false,
 ) : Serializable, ModelObject, Deduplicatable {
 
     override fun getDuplicateKey(): Any = id

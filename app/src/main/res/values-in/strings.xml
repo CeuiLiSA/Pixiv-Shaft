@@ -1319,6 +1319,10 @@
     <string name="v3_collapse_pages_title">Ciutkan</string>
     <string name="v3_desc_expand">Buka</string>
     <string name="v3_desc_collapse">Ciutkan</string>
+    <string name="v3_desc_restricted_notice">Deskripsi karya ini tidak tersedia karena pembatasan.</string>
+    <string name="v3_desc_restricted_fetch_web">Muat deskripsi dari Pixiv Web</string>
+    <string name="v3_desc_restricted_empty">Karya ini tidak memiliki deskripsi.</string>
+    <string name="v3_desc_restricted_fetch_failed">Deskripsi gagal dimuat. Coba lagi.</string>
     <string name="v3_expand_all_subtitle">Ketuk untuk melihat semua ilustrasi</string>
     <string name="v3_detail_artwork_id">ID karya</string>
     <string name="v3_detail_user_id">ID pengguna</string>

@@ -18,6 +18,7 @@ import ceui.pixiv.ui.artlist.WorkCommunityResponse
 import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
 import ceui.pixiv.utils.isFullDetail
+import ceui.pixiv.utils.isRestrictedCaptionMissing
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -62,7 +63,8 @@ class ArtworkV3FeedSource(
             "进页只出「大图 + header」,不拉 related/comments/authorWorks illustId=%d", illustId,
         )
         val pages = if (includePages) buildArtworkPageItems(illust) else emptyList()
-        return FeedPage(pages + buildArtworkHeaderItems(illust), null)
+        val captionSource = ObjectPool.current<Illust>(illust.id) ?: illust
+        return FeedPage(pages + buildArtworkHeaderItems(illust, captionSource), null)
     }
 
     /**
@@ -138,19 +140,14 @@ class ArtworkV3FeedSource(
         }
 
         /** header 区块条目,顺序对齐 legacy ArtworkV3ViewModel.doBuildHeaderItems。 */
-        fun buildArtworkHeaderItems(illust: Illust): List<FeedItem> {
+        private fun buildArtworkHeaderItems(illust: Illust, captionSource: Illust): List<FeedItem> {
             val list = mutableListOf<FeedItem>()
-            list.add(ArtworkHeroItem(illust))
+            list.add(ArtworkHeroItem(illust, showTranslate = captionSource.caption.isNullOrEmpty()))
             if (illust.series != null && !TextUtils.isEmpty(illust.series.title)) {
                 list.add(ArtworkSeriesItem(illust))
             }
             list.add(ArtworkArtistItem(illust))
-            // 产出条件仍然只看 caption:没有简介的作品(pixiv 上是多数)一旦也产出这块,
-            // 详情页就会多出「简介表头 + 翻译按钮 + 一个空正文」约 120dp 的空区块。
-            // 标题跟着一起带下去,只是为了让简介块的翻译按钮能连标题一起翻。
-            if (!TextUtils.isEmpty(illust.caption)) {
-                list.add(ArtworkDescItem(illust.caption.orEmpty(), illust.title.orEmpty()))
-            }
+            captionSource.toArtworkDescItem()?.let(list::add)
             list.add(ArtworkTagsItem(illust))
             list.add(ArtworkStatsItem(illust))
             list.add(ArtworkDetailPanelItem(illust))
@@ -171,6 +168,16 @@ class ArtworkV3FeedSource(
             return list
         }
     }
+}
+
+internal fun Illust.toArtworkDescItem(fetching: Boolean = false): ArtworkDescItem? {
+    val mode = when {
+        !caption.isNullOrEmpty() -> ArtworkDescMode.NORMAL
+        !BuildConfig.IS_LITE && isWebCaptionEmpty -> ArtworkDescMode.EMPTY_CONFIRMED
+        isRestrictedCaptionMissing() -> ArtworkDescMode.RESTRICTED_EMPTY
+        else -> return null
+    }
+    return ArtworkDescItem(caption.orEmpty(), title.orEmpty(), mode, fetching && mode == ArtworkDescMode.RESTRICTED_EMPTY)
 }
 
 /** 详情页懒加载诊断日志统一 tag:`adb logcat -s ArtworkV3Lazy` 即可验证「按需加载」。 */

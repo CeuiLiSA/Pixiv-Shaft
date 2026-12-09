@@ -1312,6 +1312,10 @@
     <string name="v3_collapse_pages_title">접기</string>
     <string name="v3_desc_expand">더 보기</string>
     <string name="v3_desc_collapse">접기</string>
+    <string name="v3_desc_restricted_notice">제한된 작품의 설명이 제공되지 않았습니다.</string>
+    <string name="v3_desc_restricted_fetch_web">Pixiv 웹에서 설명 불러오기</string>
+    <string name="v3_desc_restricted_empty">이 작품에는 설명이 없습니다.</string>
+    <string name="v3_desc_restricted_fetch_failed">설명을 불러오지 못했습니다. 다시 시도해 주세요.</string>
     <string name="v3_expand_all_subtitle">탭하여 모든 일러스트 보기</string>
     <string name="v3_detail_artwork_id">작품 ID</string>
     <string name="v3_detail_user_id">사용자 ID</string>

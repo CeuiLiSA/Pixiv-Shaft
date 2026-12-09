@@ -2,13 +2,20 @@ package ceui.pixiv.utils
 
 import android.app.Application
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.testing.TestLifecycleOwner
+import ceui.lisa.BuildConfig
 import ceui.lisa.interfaces.Callback
 import ceui.loxia.User
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.PixivWebApi
+import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV
+import ceui.pixiv.ui.detail.ArtworkDescMode
+import ceui.pixiv.ui.detail.toArtworkDescItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,6 +33,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -45,7 +53,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = Application::class, shadows = [MemoryMMKV::class])
 class IllustDetailSupportTest {
 
     private lateinit var server: MockWebServer
@@ -55,6 +63,7 @@ class IllustDetailSupportTest {
 
     @Before
     fun setUp() {
+        setWebSession(123L, "PHPSESSID=123_initial")
         mainExecutor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "illust-detail-test-main")
         }
@@ -82,6 +91,13 @@ class IllustDetailSupportTest {
         Dispatchers.resetMain()
         mainDispatcher.close()
         mainExecutor.shutdownNow()
+        MemoryMMKV.values.clear()
+    }
+
+    private fun setWebSession(uid: Long, cookie: String) {
+        ReflectionHelpers.getField<MutableLiveData<AccountResponse>>(SessionManager, "_loggedInAccount").value =
+            AccountResponse(user = User(id = uid))
+        MemoryMMKV.values[SessionManager.COOKIE_KEY] = cookie
     }
 
     private fun validIllustJson(illustId: Long, userId: Long, title: String): String =
@@ -258,6 +274,335 @@ class IllustDetailSupportTest {
             assertNull(ObjectPool.current<Illust>(cancelledIllustId))
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun isRestrictedCaptionMissing_checksLiteAndFields() {
+        val restrictedEmpty = Illust(id = 1L, caption = "", restriction_attributes = listOf("restricted_mode"))
+        assertTrue(restrictedEmpty.isRestrictedCaptionMissing(isLite = false))
+        assertTrue(!restrictedEmpty.isRestrictedCaptionMissing(isLite = true))
+
+        val restrictedFilled = Illust(id = 2L, caption = "hello", restriction_attributes = listOf("restricted_mode"))
+        assertTrue(!restrictedFilled.isRestrictedCaptionMissing(isLite = false))
+
+        val normalEmpty = Illust(id = 3L, caption = "", restriction_attributes = emptyList())
+        assertTrue(!normalEmpty.isRestrictedCaptionMissing(isLite = false))
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_handlesFilledEmptyAndFailed() = runBlocking {
+        // 1) Filled: merges decoded caption and preserves app-api fields
+        val filledId = 980_000_010L
+        val existing = Illust(
+            id = filledId,
+            title = "app-title",
+            caption = "",
+            restriction_attributes = listOf("restricted_mode"),
+            user = User(id = 77L, name = "app-artist", is_followed = true),
+        )
+        ObjectPool.seedUntrusted(existing)
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "error": false,
+                  "message": "",
+                  "body": {
+                    "illustId": "$filledId",
+                    "description": "see <a href=\"/jump.php?https%3A%2F%2Fexample.com%2Fa\" target=\"_blank\">link</a>"
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+        val filledResult = fetchWebCaptionBackfill(filledId)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(WebCaptionBackfillResult.Failed, filledResult)
+            assertEquals(0, server.requestCount)
+            assertEquals("", ObjectPool.current<Illust>(filledId)?.caption)
+            return@runBlocking
+        }
+        assertTrue(filledResult is WebCaptionBackfillResult.Filled)
+        val pooledFilled = ObjectPool.current<Illust>(filledId)
+        assertNotNull(pooledFilled)
+        assertEquals("see <a href=\"https://example.com/a\" target=\"_blank\">link</a>", pooledFilled!!.caption)
+        assertEquals("app-title", pooledFilled.title)
+        assertNull(pooledFilled.user?.is_followed)
+        assertFalse(ObjectPool.isIllustViewerStateTrusted(filledId))
+        assertFalse(ObjectPool.hasFullIllustVersion(filledId))
+
+        // 2) Empty: keeps the server's restriction metadata and publishes the confirmation.
+        val emptyId = 980_000_011L
+        ObjectPool.update(Illust(id = emptyId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"error": false, "message": "", "body": {"illustId": "$emptyId", "description": ""}}"""
+            )
+        )
+        val emptyResult = fetchWebCaptionBackfill(emptyId)
+        assertTrue(emptyResult is WebCaptionBackfillResult.Empty)
+        assertEquals(listOf("restricted_mode"), ObjectPool.current<Illust>(emptyId)?.restriction_attributes)
+        assertTrue(ObjectPool.current<Illust>(emptyId)?.isWebCaptionEmpty == true)
+
+        // 3) Failed: preserves restricted_mode and returns Failed
+        val failedId = 980_000_012L
+        ObjectPool.update(Illust(id = failedId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(MockResponse().setResponseCode(500).setBody("server error"))
+        val failedResult = fetchWebCaptionBackfill(failedId)
+        assertTrue(failedResult is WebCaptionBackfillResult.Failed)
+        assertEquals(listOf("restricted_mode"), ObjectPool.current<Illust>(failedId)?.restriction_attributes)
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_doesNotOverwriteUserFollowState() = runBlocking {
+        val illustId = 980_000_013L
+        val authorId = 880_000_013L
+        ObjectPool.update(User(id = authorId, name = "author", is_followed = true))
+        ObjectPool.update(
+            Illust(
+                id = illustId,
+                caption = "",
+                restriction_attributes = listOf("restricted_mode"),
+                user = User(id = authorId, name = "author", is_followed = false),
+            ),
+            isFullVersion = true,
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"error": false, "message": "", "body": {"illustId": "$illustId", "description": "web caption"}}"""
+            )
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(WebCaptionBackfillResult.Failed, result)
+            assertEquals(0, server.requestCount)
+            return@runBlocking
+        }
+        assertTrue(result is WebCaptionBackfillResult.Filled)
+        assertEquals("web caption", ObjectPool.current<Illust>(illustId)?.caption)
+        assertEquals(true, ObjectPool.current<User>(authorId)?.is_followed)
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_returnsUnauthenticatedOnSessionExpired() = runBlocking {
+        setWebSession(123L, "PHPSESSID=123_expired")
+        val illustId = 980_000_014L
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"error": true, "message": "出现了未知错误"}""")
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(WebCaptionBackfillResult.Failed, result)
+            assertEquals("PHPSESSID=123_expired", MemoryMMKV.values[SessionManager.COOKIE_KEY])
+        } else {
+            assertEquals(WebCaptionBackfillResult.Unauthenticated, result)
+            assertFalse(MemoryMMKV.values.containsKey(SessionManager.COOKIE_KEY))
+        }
+    }
+
+    @Test
+    fun fetchFullIllustDetail_preservesWebBackfilledCaption() = runBlocking {
+        val illustId = 980_000_015L
+        ObjectPool.update(
+            Illust(
+                id = illustId,
+                caption = "web backfilled caption",
+                restriction_attributes = listOf("restricted_mode"),
+            ),
+            isFullVersion = true,
+        )
+        val oldAppApi: ceui.pixiv.api.API? = ReflectionHelpers.getField(Client, "_appApi")
+        val mockAppApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ceui.pixiv.api.API::class.java)
+        ReflectionHelpers.setField(Client, "_appApi", mockAppApi)
+        try {
+            server.enqueue(
+                MockResponse().setBody(
+                    """
+                    {
+                      "illust": {
+                        "id": $illustId,
+                        "title": "app-title",
+                        "caption": "",
+                        "visible": true,
+                        "restriction_attributes": ["restricted_mode"]
+                      }
+                    }
+                    """.trimIndent()
+                )
+            )
+            val fetched = fetchFullIllustDetail(illustId)
+            assertNotNull(fetched)
+            val expectedCaption = if (BuildConfig.IS_LITE) "" else "web backfilled caption"
+            assertEquals(expectedCaption, fetched!!.caption)
+            assertEquals(expectedCaption, ObjectPool.current<Illust>(illustId)?.caption)
+        } finally {
+            ReflectionHelpers.setField(Client, "_appApi", oldAppApi)
+        }
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_lateUnauthenticatedDoesNotClearNewCookie() = runBlocking {
+        val illustId = 980_000_016L
+        setWebSession(123L, "PHPSESSID=123_old")
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // Simulate user re-logging in with a new cookie while old request is in flight
+                MemoryMMKV.values[SessionManager.COOKIE_KEY] = "PHPSESSID=123_new"
+                return MockResponse()
+                    .setResponseCode(401)
+                    .setBody("""{"error": true, "message": "出现了未知错误"}""")
+            }
+        }
+        val result = fetchWebCaptionBackfill(illustId)
+        assertTrue(result is WebCaptionBackfillResult.Failed)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(0, server.requestCount)
+            return@runBlocking
+        }
+        assertEquals("PHPSESSID=123_old", server.takeRequest().getHeader("Cookie"))
+        assertEquals("PHPSESSID=123_new", MemoryMMKV.values[SessionManager.COOKIE_KEY])
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_mismatchedAccountCookieClearsAndReturnsUnauthenticated() = runBlocking {
+        val illustId = 980_000_018L
+        setWebSession(999L, "PHPSESSID=123_old_account")
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"error": true, "message": "出现了未知错误"}""")
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(WebCaptionBackfillResult.Failed, result)
+            assertEquals("PHPSESSID=123_old_account", MemoryMMKV.values[SessionManager.COOKIE_KEY])
+        } else {
+            assertEquals(WebCaptionBackfillResult.Unauthenticated, result)
+            assertFalse(MemoryMMKV.values.containsKey(SessionManager.COOKIE_KEY))
+        }
+    }
+
+    @Test
+    fun isRestrictedCaptionMissing_returnsFalseAfterWebEmptyConfirmed() = runBlocking {
+        val illustId = 980_000_019L
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode")), isFullVersion = true)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"error": false, "message": "", "body": {"illustId": "$illustId", "description": ""}}"""
+            )
+        )
+        val result = fetchWebCaptionBackfill(illustId)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(WebCaptionBackfillResult.Failed, result)
+            assertNull(ObjectPool.current<Illust>(illustId)?.toArtworkDescItem())
+            return@runBlocking
+        }
+        assertEquals(WebCaptionBackfillResult.Empty, result)
+        val listRefreshed = Illust(id = illustId, caption = "", restriction_attributes = listOf("restricted_mode"))
+        ObjectPool.updateIllusts(listOf(listRefreshed, Illust(id = illustId + 100L)))
+        val afterList = checkNotNull(ObjectPool.current<Illust>(illustId))
+        assertFalse(afterList.isRestrictedCaptionMissing())
+        assertTrue(afterList.hasTrustedCaption())
+        assertEquals(ArtworkDescMode.EMPTY_CONFIRMED, afterList.toArtworkDescItem()?.mode)
+        val afterDetail = ObjectPool.updateIllustDetail(listRefreshed.copy(title = "app-title"))
+        assertEquals(ArtworkDescMode.EMPTY_CONFIRMED, afterDetail.toArtworkDescItem()?.mode)
+        val withCaption = ObjectPool.updateIllustDetail(listRefreshed.copy(caption = "app caption"))
+        assertFalse(withCaption.isWebCaptionEmpty)
+        assertEquals(ArtworkDescMode.NORMAL, withCaption.toArtworkDescItem()?.mode)
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_lateSuccessCannotOverwriteAppCaption() = runBlocking {
+        val illust = Illust(id = 980_000_020L, caption = "", restriction_attributes = listOf("restricted_mode"))
+        ObjectPool.update(illust)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                ObjectPool.updateIllustDetail(illust.copy(caption = "app caption", is_bookmarked = true))
+                return MockResponse().setBody("""{"error": false, "body": {"description": "late caption"}}""")
+            }
+        }
+
+        val result = fetchWebCaptionBackfill(illust.id)
+        if (BuildConfig.IS_LITE) {
+            assertEquals(WebCaptionBackfillResult.Failed, result)
+        } else {
+            assertEquals(WebCaptionBackfillResult.Filled("app caption"), result)
+            assertEquals("app caption", ObjectPool.current<Illust>(illust.id)?.caption)
+            assertEquals(true, ObjectPool.current<Illust>(illust.id)?.is_bookmarked)
+        }
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_successFromReplacedSessionIsDiscarded() = runBlocking {
+        val illust = Illust(id = 980_000_021L, caption = "", restriction_attributes = listOf("restricted_mode"))
+        ObjectPool.update(illust)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                MemoryMMKV.values[SessionManager.COOKIE_KEY] = "PHPSESSID=123_new"
+                return MockResponse().setBody("""{"error": false, "body": {"description": "old session caption"}}""")
+            }
+        }
+
+        assertEquals(WebCaptionBackfillResult.Failed, fetchWebCaptionBackfill(illust.id))
+        assertEquals(illust, ObjectPool.current<Illust>(illust.id))
+    }
+
+    @Test
+    fun fetchWebCaptionBackfill_missingDescriptionAllowsRetry() = runBlocking {
+        val illust = Illust(id = 980_000_022L, caption = "", restriction_attributes = listOf("restricted_mode"))
+        ObjectPool.update(illust)
+        server.enqueue(MockResponse().setBody("""{"error": false, "body": {}}"""))
+
+        assertEquals(WebCaptionBackfillResult.Failed, fetchWebCaptionBackfill(illust.id))
+        assertEquals(illust, ObjectPool.current<Illust>(illust.id))
+    }
+
+    @Test
+    fun fetchFullIllustDetail_plainEmptyCacheDoesNotSuppressNewlyReturnedRestrictedMode() = runBlocking {
+        val illustId = 980_000_017L
+        // Cached from a normal app-api detail without restricted_mode and without Web confirmation
+        ObjectPool.update(Illust(id = illustId, caption = "", restriction_attributes = emptyList()), isFullVersion = true)
+        val oldAppApi: ceui.pixiv.api.API? = ReflectionHelpers.getField(Client, "_appApi")
+        val mockAppApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ceui.pixiv.api.API::class.java)
+        ReflectionHelpers.setField(Client, "_appApi", mockAppApi)
+        try {
+            server.enqueue(
+                MockResponse().setBody(
+                    """
+                    {
+                      "illust": {
+                        "id": $illustId,
+                        "title": "app-title",
+                        "caption": "",
+                        "visible": true,
+                        "restriction_attributes": ["restricted_mode"]
+                      }
+                    }
+                    """.trimIndent()
+                )
+            )
+            val fetched = fetchFullIllustDetail(illustId)
+            assertNotNull(fetched)
+            assertTrue(fetched!!.isRestrictedCaptionMissing(isLite = false))
+            assertEquals(listOf("restricted_mode"), ObjectPool.current<Illust>(illustId)?.restriction_attributes)
+        } finally {
+            ReflectionHelpers.setField(Client, "_appApi", oldAppApi)
         }
     }
 }

@@ -13,6 +13,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.api.model.UserResponse
 import ceui.pixiv.plaza.PlazaPostCacheEntry
+import ceui.pixiv.utils.withCachedRestrictedCaption
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,13 +85,20 @@ object ObjectPool {
         }
 
         fun publish(value: Any, isMain: Boolean) {
+            update(isMain) { value }
+        }
+
+        fun <T : Any> update(isMain: Boolean, transform: (Any?) -> T?): T? {
+            val value: T
             val live = synchronized(this) {
+                value = transform(stateFlow.value) ?: return null
                 stateFlow.value = value
                 bridgeLiveData
             }
             if (live != null) {
                 dispatchValue(live, value, isMain)
             }
+            return value
         }
 
         fun hasActiveObservers(): Boolean =
@@ -330,6 +338,29 @@ object ObjectPool {
 
     /** 更新对象池（内部 StateFlow 任意线程安全；若挂了兼容 LiveData 桥则自动区分主/后台线程分发）。 */
     fun <ObjectT : ModelObject> updateObjectPool(obj: ObjectT, isFullVersion: Boolean) {
+        updateObjectPool(obj, isFullVersion, merge = null)
+    }
+
+    internal fun updateIllustDetail(illust: Illust): Illust =
+        updateObjectPool(illust, isFullVersion = true) { current ->
+            illust.withCachedRestrictedCaption(current as? Illust)
+        } as Illust
+
+    /** 只改已有作品的简介字段，保留最新作品和 viewer 态的可信度。 */
+    internal fun completeWebCaption(illustId: Long, caption: String): Illust? {
+        val entry = synchronized(lock) { store[ObjectKey(illustId, ObjectSpec.Illust)] } ?: return null
+        return entry.update(isMainThread()) { value ->
+            val current = value as? Illust ?: return@update null
+            if (!current.caption.isNullOrEmpty()) return@update null
+            current.copy(caption = caption.takeIf(String::isNotEmpty) ?: current.caption, isWebCaptionEmpty = caption.isEmpty())
+        } ?: entry.stateFlow.value as? Illust
+    }
+
+    private fun <ObjectT : ModelObject> updateObjectPool(
+        obj: ObjectT,
+        isFullVersion: Boolean,
+        merge: ((Any?) -> ObjectT)?,
+    ): Any {
         val key = ObjectKey(obj.objectUniqueId, obj.objectType)
         val storedEntry: PoolEntry
         val created: Boolean
@@ -343,17 +374,22 @@ object ObjectPool {
             created = existing == null
             storedEntry = existing ?: PoolEntry(obj).also { store[key] = it; trimLocked() }
         }
-        if (!created) {
-            // 写入与回调放在 lock 外：observer 回调里可能再 get/update，避免持锁重入。
-            val lastValue = storedEntry.stateFlow.value
-            val toSet = if (isFullVersion || lastValue == null || lastValue === obj) {
-                obj
-            } else {
-                mergeKeepingExisting(obj.javaClass, lastValue, obj)
-            }
-            storedEntry.publish(toSet, isMainThread())
+        // 单条目内完成读改写，避免并发的列表、详情或 Web 简介写入覆盖彼此的字段。
+        val value = if (created) {
+            obj
+        } else {
+            checkNotNull(
+                storedEntry.update(isMainThread()) { lastValue ->
+                    when {
+                        merge != null -> merge(lastValue)
+                        isFullVersion || lastValue == null || lastValue === obj -> obj
+                        else -> mergeKeepingExisting(obj.javaClass, lastValue, obj)
+                    }
+                }
+            )
         }
         Timber.tag(TAG).d("对象池大小：%d", size)
+        return value
     }
 
     /**
@@ -427,13 +463,13 @@ object ObjectPool {
         }
         val isMain = isMainThread()
         for ((storedEntry, obj) in toUpdateOutsideLock) {
-            val lastValue = storedEntry.stateFlow.value
-            val toSet = if (isFullVersion || lastValue == null || lastValue === obj) {
-                obj
-            } else {
-                mergeKeepingExisting(obj.javaClass, lastValue, obj)
+            storedEntry.update(isMain) { lastValue ->
+                if (isFullVersion || lastValue == null || lastValue === obj) {
+                    obj
+                } else {
+                    mergeKeepingExisting(obj.javaClass, lastValue, obj)
+                }
             }
-            storedEntry.publish(toSet, isMain)
         }
         Timber.tag(TAG).d(
             "批量事务合池完成：合入 %d 个条目，当前对象池大小：%d",
@@ -548,8 +584,8 @@ object ObjectPool {
      * 覆盖旧值的非空字段。这样后到的精简列表更新（如作者其他作品、用户作品列表）不会把
      * 已经展示出来的简介等抹掉。isFullVersion=true 的 detail 更新仍走整体覆盖。
      */
-    private fun <T : Any> mergeKeepingExisting(clazz: Class<T>, old: Any, fresh: T): T {
-        return try {
+    private fun <T : Any> mergeKeepingExisting(clazz: Class<T>, old: Any, fresh: T): Any =
+        try {
             val oldJson = gson.toJsonTree(old).asJsonObject
             val freshJson = gson.toJsonTree(fresh).asJsonObject
             for ((key, oldValue) in oldJson.entrySet()) {
@@ -562,11 +598,15 @@ object ObjectPool {
                     freshJson.add(key, oldValue)
                 }
             }
-            gson.fromJson(freshJson, clazz) ?: fresh
+            val merged = gson.fromJson(freshJson, clazz) ?: fresh
+            if (merged is Illust && old is Illust && old.isWebCaptionEmpty && merged.caption.isNullOrEmpty()) {
+                merged.copy(isWebCaptionEmpty = true)
+            } else {
+                merged
+            }
         } catch (ex: Exception) {
             fresh
         }
-    }
 
     private fun <ObjectT : ModelObject> findObjectSpec(objClass: KClass<ObjectT>): Int {
         // Class names are not a stable type discriminator: release R8 is allowed to rename

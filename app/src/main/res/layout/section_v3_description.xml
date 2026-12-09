@@ -95,4 +95,39 @@
         android:textSize="13sp"
         android:textStyle="bold"
         android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/desc_restricted_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/desc_restricted_fetch"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:text="@string/v3_desc_restricted_fetch_web"
+            android:textColor="@color/v3_blue"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <ceui.lisa.view.SeamlessCircularProgressIndicator
+            android:id="@+id/desc_restricted_progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:indicatorColor="@color/v3_blue"
+            app:indicatorInset="0dp"
+            app:indicatorSize="18dp"
+            app:trackThickness="2dp" />
+    </LinearLayout>
 </LinearLayout>
