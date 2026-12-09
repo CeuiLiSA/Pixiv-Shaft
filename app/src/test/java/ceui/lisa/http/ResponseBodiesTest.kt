@@ -3,6 +3,7 @@ package ceui.lisa.http
 import ceui.lisa.fragments.WebNovelParser
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
+import java.io.EOFException
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.CancellationException
@@ -82,6 +83,27 @@ class ResponseBodiesTest {
     }
 
     @Test
+    fun fromJsonKeepsMalformedAndTruncatedJsonAsJsonSyntaxException() {
+        val htmlBody = TrackingResponseBody("<html>502 Bad Gateway</html>".toResponseBody("text/html".toMediaType()))
+        assertThrows(JsonSyntaxException::class.java) {
+            htmlBody.fromJson(gson, Box::class.java)
+        }
+        assertEquals(1, htmlBody.closeCount)
+
+        val truncatedBody = TrackingResponseBody("{\"v\":".toResponseBody("application/json".toMediaType()))
+        assertThrows(JsonSyntaxException::class.java) {
+            truncatedBody.fromJson(gson, Box::class.java)
+        }
+        assertEquals(1, truncatedBody.closeCount)
+
+        val trailingBody = TrackingResponseBody("""{"v":1} trailing""".toResponseBody("application/json".toMediaType()))
+        assertThrows(JsonSyntaxException::class.java) {
+            trailingBody.fromJson(gson, Box::class.java)
+        }
+        assertEquals(1, trailingBody.closeCount)
+    }
+
+    @Test
     fun fromJsonPropagatesReadFailureAndCloses() {
         val body = TrackingResponseBody(failingBody())
         val error = assertThrows(IOException::class.java) {
@@ -89,6 +111,17 @@ class ResponseBodiesTest {
         }
         assertEquals("boom", error.message)
         assertEquals(1, body.closeCount)
+
+        val eofBody = TrackingResponseBody(
+            FailingSource(EOFException("unexpected end of stream"))
+                .buffer()
+                .asResponseBody("application/json".toMediaType(), 8),
+        )
+        val eof = assertThrows(EOFException::class.java) {
+            eofBody.fromJson(gson, Box::class.java)
+        }
+        assertEquals("unexpected end of stream", eof.message)
+        assertEquals(1, eofBody.closeCount)
     }
 
     @Test
@@ -176,8 +209,8 @@ private class OneByteSource(private val data: ByteArray) : okio.Source {
     override fun close() = Unit
 }
 
-private class FailingSource : okio.Source {
-    override fun read(sink: Buffer, byteCount: Long): Long = throw IOException("boom")
+private class FailingSource(private val error: IOException = IOException("boom")) : okio.Source {
+    override fun read(sink: Buffer, byteCount: Long): Long = throw error
     override fun timeout() = Timeout.NONE
     override fun close() = Unit
 }

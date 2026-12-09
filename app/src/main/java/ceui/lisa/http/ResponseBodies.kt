@@ -2,8 +2,8 @@ package ceui.lisa.http
 
 import androidx.annotation.WorkerThread
 import com.google.gson.Gson
-import com.google.gson.stream.JsonReader
 import java.io.IOException
+import java.io.Reader
 import kotlinx.coroutines.CancellationException
 import okhttp3.ResponseBody
 import org.jsoup.Jsoup
@@ -22,18 +22,28 @@ object ResponseBodies {
     @JvmStatic
     @Throws(IOException::class)
     fun <T> fromJson(body: ResponseBody, gson: Gson, type: Class<T>): T? {
+        var reader: RecordingReader? = null
         try {
-            body.use { owned ->
-                JsonReader(owned.charStream()).use { reader ->
-                    return gson.fromJson(reader, type)
+            val parsed = body.use { owned ->
+                RecordingReader(owned.charStream()).use { tracked ->
+                    reader = tracked
+                    gson.fromJson(tracked, type)
                 }
             }
+            // Gson swallows EOFException on the first token (treating it as an empty document);
+            // surface any transport-level read failure instead of returning null.
+            reader?.ioFailure?.let { throw it }
+            return parsed
         } catch (e: Exception) {
             // CancellationException extends IllegalStateException, so Gson wraps it in
             // JsonSyntaxException when thrown from the reader. Check cancellation first.
-            val causes = generateSequence(e as Throwable?) { it.cause }.toList()
-            causes.filterIsInstance<CancellationException>().firstOrNull()?.let { throw it }
-            causes.filterIsInstance<IOException>().firstOrNull()?.let { throw it }
+            generateSequence(e as Throwable?) { it.cause }
+                .filterIsInstance<CancellationException>()
+                .firstOrNull()
+                ?.let { throw it }
+            // Only unwrap genuine stream/transport read failures, never Gson's own
+            // MalformedJsonException or JSON-level EOFException (both extend IOException).
+            reader?.ioFailure?.let { throw it }
             throw e
         }
     }
@@ -59,3 +69,18 @@ fun <T> ResponseBody.fromJson(gson: Gson, type: Class<T>): T? =
 @Throws(IOException::class)
 fun ResponseBody.parseHtml(baseUri: String = ""): Document =
     ResponseBodies.parseHtml(this, baseUri)
+
+private class RecordingReader(private val delegate: Reader) : Reader() {
+    var ioFailure: IOException? = null
+        private set
+
+    override fun read(cbuf: CharArray, off: Int, len: Int): Int =
+        try {
+            delegate.read(cbuf, off, len)
+        } catch (e: IOException) {
+            ioFailure = e
+            throw e
+        }
+
+    override fun close() = delegate.close()
+}

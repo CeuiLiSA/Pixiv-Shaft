@@ -41,7 +41,7 @@ public class TokenInterceptor implements Interceptor {
             // 在没有账号时抛的是 RuntimeException —— okhttp 的 AsyncCall.run 只把 IOException
             // 当作请求失败，其余 Throwable 会被重新抛出，直接炸掉 Dispatcher 线程。
             // 匿名请求同样会收到 400 "Error occurred at the OAuth process"，走的就是这里。
-            // 服务端的 400 原样交回上层（getResponseBody 只 peek 不消费，body 仍可读），
+            // 服务端的 400 原样交回上层（peekErrorBody 只 peek 不消费，body 仍可读），
             // 比抛 IOException 更好：后者会被 toAppError 归成「网络不可用」，盖掉真实原因。
             if (!SessionManager.INSTANCE.isLoggedIn()) {
                 Timber.w("Authentication failed without an active session; skipping refresh");
