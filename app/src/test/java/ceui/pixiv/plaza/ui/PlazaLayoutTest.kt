@@ -89,6 +89,41 @@ class PlazaLayoutTest {
     }
 
     @Test
+    fun `plaza empty state stays centered below its filters`() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme)
+        val root = LayoutInflater.from(context).inflate(R.layout.fragment_plaza_feed, null)
+        val content = root.findViewById<View>(R.id.plaza_content)
+        content.setPadding(0, 0, 0, context.dp(24))
+        root.findViewById<View>(R.id.plaza_topics_bar).minimumHeight = context.dp(44)
+        val following = root.findViewById<View>(R.id.plaza_following_bar)
+        following.minimumHeight = context.dp(48)
+        val feed = root.findViewById<View>(R.id.feed_root)
+        val state = feed.findViewById<View>(ceui.pixiv.feeds.R.id.feed_state_container)
+        state.visibility = View.VISIBLE
+        state.findViewById<View>(ceui.pixiv.feeds.R.id.feed_empty_image).visibility = View.VISIBLE
+        state.findViewById<TextView>(ceui.pixiv.feeds.R.id.feed_state_text).apply {
+            text = context.getString(R.string.plaza_empty_desc)
+            visibility = View.VISIBLE
+        }
+        state.findViewById<TextView>(ceui.pixiv.feeds.R.id.feed_state_action).apply {
+            text = context.getString(R.string.plaza_compose_title)
+            visibility = View.VISIBLE
+        }
+        for (scopeBar in listOf(View.GONE, View.VISIBLE)) {
+            following.visibility = scopeBar
+            val width = context.dp(320)
+            val height = context.dp(680)
+            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, width, height)
+
+            assertTrue(feed.top >= context.dp(44) + if (scopeBar == View.VISIBLE) context.dp(48) else 0)
+            assertTrue(state.height > 0)
+            assertEquals(feed.height / 2f, (state.top + state.bottom) / 2f, 1f)
+        }
+    }
+
+    @Test
     fun `recycling a comment as a post restores content alignment`() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme)
         val post = PlazaPost(1, 42, "Author", "Body", 1, null, null, null, 0, 0, false, emptyList())

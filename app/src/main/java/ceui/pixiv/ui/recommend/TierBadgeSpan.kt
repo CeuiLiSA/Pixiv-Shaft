@@ -9,10 +9,7 @@ import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ReplacementSpan
-import android.widget.TextView
 import androidx.annotation.ColorInt
-import ceui.lisa.R
-import ceui.pixiv.ui.usage.EntitlementSnapshot
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dpF
@@ -20,7 +17,7 @@ import ceui.pixiv.witstudio.theme.v3Font
 import kotlin.math.roundToInt
 
 /**
- * 行内 `PRO` / `MAX` 品牌微胶囊（供发现页 chip 与榜单筛选条共用）。
+ * 榜单筛选条内的 `PRO` / `MAX` 品牌微胶囊。
  *
  * 字号跟随宿主 `paint.textSize` 等比缩放（0.74x），保证系统 200% 字体放大时与正文比例协调、
  * 不裁切；配色严格复用 [ceui.pixiv.ui.usage.PlanBrand]（蓝 PRO / 金 MAX），日夜双模对比度均 ≥ 4.5:1。
@@ -130,48 +127,7 @@ internal class TierBadgeSpan(
     }
 }
 
-/**
- * 发现页 chip 权益微标渲染器（Java 友好静态入口）。
- *
- * - 远端关闭门控或免费榜：还原纯文案，无角标；
- * - 未解锁付费榜：实心品牌微胶囊（蓝 PRO / 金 MAX），一眼区分档位；
- * - 已解锁付费榜：浅底描边微胶囊，确认属于当前方案权益但不再抢戏。
- */
 object RankChipBadges {
-
-    @JvmStatic
-    fun apply(
-        chip: TextView,
-        baseLabel: CharSequence,
-        requiredTier: MembershipTier,
-        snapshot: EntitlementSnapshot,
-    ) {
-        val ctx = chip.context
-        if (requiredTier == MembershipTier.FREE || !snapshot.rankGateEnabled) {
-            chip.text = baseLabel
-            chip.contentDescription = baseLabel
-            return
-        }
-        val unlocked = snapshot.hasRankAccess(requiredTier)
-        val span = TierBadgeSpan.create(ctx, requiredTier, unlocked)
-        if (span == null) {
-            chip.text = baseLabel
-            chip.contentDescription = baseLabel
-            return
-        }
-        chip.text = SpannableStringBuilder(baseLabel).apply {
-            val start = length
-            append(' ')
-            setSpan(span, start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        val tierName = requiredTier.badgeLabel.orEmpty()
-        chip.contentDescription = if (unlocked) {
-            ctx.getString(R.string.rank_chip_a11y_unlocked, baseLabel, tierName)
-        } else {
-            ctx.getString(R.string.rank_chip_a11y_locked, baseLabel, tierName)
-        }
-    }
-
     /** 榜单年份/月份选择条：未解锁时在末尾附一枚实心 PRO/MAX 胶囊提示，已解锁保持干净纯文本。 */
     @JvmStatic
     fun formatSelectorLabel(

@@ -48,7 +48,7 @@ Android 复用 witstudio 与 V3Palette，尺寸用 dp/sp，关键操作热区至
 - **表面**：列表帖子**无界平铺**，与小说卡列表、评论列表同款：不套卡底、edge-to-edge，左右 16dp、上下 14dp 内边距，条目间只有通栏 hairline（`BottomDividerDecoration` + `hairline_divider`），点按用 `selectableItemBackground` 同款矩形涟漪；详情页帖子直接坐在 `v3_bg` 上（内容优先），评论同样无界平铺（与插画评论列表一致：无卡底、通栏 hairline、左右 16dp、上下 12dp），不做连通分段行；创建页字段放在 22dp 卡片内，引用入口是单个 20dp 分段行。图片格子 12dp 圆角、间距 4dp，单图 16dp。
 - **回应**：32dp 视觉胶囊 + 48dp 触控热区；未选中 `alpha08` 底、次要文字色，选中 `alpha20` 底 + `alpha30` 描边 + `textAccent`；18sp 表情或同尺寸贴纸、14sp 等宽数字（`tnum`）。点赞心形按下一次 1.25 倍回弹，不循环。
 - **顶栏与主操作**：三页 include `toolbar_layout.xml`；列表页顶栏中央放「全部 / 我的」MD3-E 连通分段（`bg_toolbar_segment_*`，同书签库），主操作是右下角实色胶囊 Extended FAB「发帖」，向下滚动收起、上滚出现；详情页保留标准「更多」菜单；创建页「发布」仍是标准菜单项。
-- **状态**：首屏用 `FeedSkeletonView` 骨架（`PlazaSkeletonView`）而非文字；空 / 失败 / 不存在照 feeds 框架 `fragment_feed.xml` 的空态做：120dp 插画（空态 `empty_img`、错误 `ic_feed_error`）以 `textAccent` 60% 着色、一句 14sp 次要文字、至多一个主色胶囊动作，在列表区域居中；帖子详情评论为空时，同一套空态放在「评论 (0)」标签下方，最小高度 320dp，随列表滚动，不做成一行小字；分页加载与评论加载在列表底部显示进度，分页失败给「重试」胶囊。
+- **状态**：首屏用 `FeedSkeletonView` 骨架（`PlazaSkeletonView`）而非文字；空 / 失败 / 不存在照 feeds 框架 `fragment_feed.xml` 的空态做：120dp 插画（空态 `empty_img`、错误 `ic_feed_error`）以 `textAccent` 60% 着色、一句 14sp 次要文字、至多一个主色胶囊动作。Android 和 iOS 广场列表均将整组状态内容在顶栏、话题等筛选条下方至底部安全区之间居中；帖子详情评论为空时，同一套空态放在「评论 (0)」标签下方，最小高度 320dp，随列表滚动，不做成一行小字；分页加载与评论加载在列表底部显示进度，分页失败给「重试」胶囊。
 - **底座**：广场帖子列表跑在 feeds 框架上（`PlazaFragment : FeedFragment`，数据源 `PlazaFeedSource`，变更与作用域在 `PlazaFeedController`）：分页、下拉刷新、冷启磁盘首屏、骨架容器、空 / 失败态、断网恢复重试、翻页节流与预算全部由框架负责，页面只保留顶栏分段、FAB、V3 状态样式、广场自己的错误文案与弹窗；刷新圈只在用户下拉时转，自动刷新与作用域切换静默加载。帖子详情暂未迁移。
 - **动效**：广场所有列表 `itemAnimator = null`，条目更新直接就位，不做入场淡入、交叉淡化或位移（与下载管理列表同一取舍，作者明确不要列表动画）；只保留按钮与胶囊按下 0.96（胶囊 0.94）和点赞心形的一次回弹，系统关闭动画时跳过。
 
@@ -548,6 +548,8 @@ Hero 插图可使用两张相互遮叠的票卡。推荐计划使用后层奶油
 露出哪几组由书架的 `LibraryProfile` 决定：关注库保留排序、关注状态（无预览插画与小说视为已失效）、最近投稿年份和取自最近作品的标签；顶部横滑快捷栏同步提供一键「已失效作品 / 已失效关注」chip，与面板内状态筛选双向联动。选中「已失效」且有命中条目时，chip 行下方露出与搜索条同材质（20dp `v3_surface_1` + hairline）的批量清理横幅与日夜 `v3_danger` 语义破坏性胶囊，经 `WitDialog` 二次确认后直接复用现有 `PixivActionQueue` 并以 `ActionRequest.gapMs = 5_000L` 每 5 秒逐条执行，运行期间同一横幅实时展示队列剩余数与频控/断网等待态。
 
 ### 发现页底部交流入口（2026-09-18）
+
+Android 和 iOS 的发现页榜单入口统一展示榜单名称和图标。PRO / MAX 权益提示在进入榜单后的列表中展示，到达免费预览末尾时显示相应的会员卡片。
 
 `FragmentCenter` 在榜单之后展示「交流与分享」，由原生 [DiscoverSocialSection](../app/src/main/java/ceui/pixiv/ui/discovery/DiscoverSocialSection.kt) 和 [DiscoverSocialArtView](../app/src/main/java/ceui/pixiv/ui/discovery/DiscoverSocialArtView.kt) 实现。聊天室使用叠放气泡，社区使用错落帖卡与心形贴片；装饰为静态 Canvas 图形，文字使用原生 TextView、Montserrat 与系统中文回退。两张卡各为一个可聚焦的按钮，箭头属于同一热区。只保留 `pressScale` 短促按压与涟漪，尊重系统动画设置。
 
