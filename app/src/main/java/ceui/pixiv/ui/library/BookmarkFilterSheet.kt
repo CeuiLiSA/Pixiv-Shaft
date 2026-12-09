@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import androidx.core.view.doOnLayout
 import androidx.core.view.isEmpty
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -109,6 +110,13 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
     /** 标签云是否展开到 [TAG_CHIP_LIMIT] 个；默认只铺 [TAG_CHIP_COLLAPSED] 个。 */
     private var tagsExpanded = false
 
+    /** 每次重建或销毁递增，取消上一轮尚未执行的分帧延迟构建。 */
+    private var buildGeneration = 0
+
+    /** 避免 StateFlow 订阅重放与延迟建帧重复重建同一批胶囊。 */
+    private var lastTagKey: Triple<List<ceui.pixiv.db.mirror.BookmarkTagFacet>, List<String>, List<String>>? = null
+    private var lastAuthorKey: Pair<List<ceui.pixiv.db.mirror.BookmarkAuthorFacet>, List<Long>>? = null
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -157,9 +165,22 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
                 }
                 launch { viewModel.resultCount.collectLatest { updateApplyText(it) } }
                 launch { viewModel.shelfStats.collectLatest { renderHeader() } }
-                // facet 是异步算出来的：标签/作者两节先出骨架、算完再填，不阻塞面板打开
-                launch { viewModel.tagFacets.collectLatest { rebuildTagChips() } }
-                launch { viewModel.authorFacets.collectLatest { rebuildAuthorChips() } }
+                // facet 是异步算出来的：标签/作者两节在首帧绘制后再分帧填充；已建过且数据未变时不重复重建
+                launch {
+                    viewModel.tagFacets.collectLatest { facets ->
+                        if (tagFlow == null) return@collectLatest
+                        val filter = viewModel.filter.value
+                        val key = Triple(facets, filter.tagNames, filter.excludedTagNames)
+                        if (key != lastTagKey) rebuildTagChips()
+                    }
+                }
+                launch {
+                    viewModel.authorFacets.collectLatest { facets ->
+                        if (authorFlow == null) return@collectLatest
+                        val key = facets to viewModel.filter.value.authorIds
+                        if (key != lastAuthorKey) rebuildAuthorChips()
+                    }
+                }
                 launch { viewModel.followingCoverage.collectLatest { renderFollowingCoverageHint(it) } }
                 // 年份分区要等 facet 算完才建得出来。**只在年份集合真的变了时才重建**：
                 // StateFlow 订阅时会立刻重放当前值，无条件重建等于一开面板就把刚建好的
@@ -193,7 +214,10 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        buildGeneration++
         refreshers.clear()
+        lastTagKey = null
+        lastAuthorKey = null
         tagFlow = null
         authorFlow = null
         followingCoverageHint = null
@@ -207,6 +231,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
 
     private fun buildSections() {
         val parts = views ?: return
+        val generation = ++buildGeneration
         val container = binding.sectionsContainer
         container.removeAllViews()
         refreshers.clear()
@@ -215,6 +240,8 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         followingCoverageHint = null
         tagSearchInput = null
         yearGroup = null
+        lastTagKey = null
+        lastAuthorKey = null
         builtYears = viewModel.yearFacets.value
         val profile = profile
 
@@ -280,16 +307,29 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
             }
         }
 
-        group(getString(R.string.bookmark_filter_section_tags)) { section -> buildTagRows(section, profile) }
+        refreshAll()
 
-        if (profile.hasWorkFilters) {
+        // 标签与作者两节在折叠线以下且胶囊多（作者最多 80 颗）；首帧只建上方可见分组，
+        // 首帧画完后再用 postOnAnimation 每帧建一节，避免首帧主线程阻塞导致掉帧。
+        container.doOnLayout { layoutRoot ->
+            layoutRoot.postOnAnimation { buildDeferredTagsAndAuthor(generation, profile) }
+        }
+    }
+
+    private fun buildDeferredTagsAndAuthor(generation: Int, profile: LibraryProfile) {
+        if (_binding == null || generation != buildGeneration) return
+        group(getString(R.string.bookmark_filter_section_tags)) { section -> buildTagRows(section, profile) }
+        refreshAll()
+        if (!profile.hasWorkFilters) return
+        val container = _binding?.sectionsContainer ?: return
+        container.postOnAnimation {
+            if (_binding == null || generation != buildGeneration) return@postOnAnimation
+            val parts = views ?: return@postOnAnimation
             group(getString(R.string.bookmark_filter_section_author)) { section ->
                 authorFlow = parts.newFlow().also { parts.row(section, title = null, control = it) }
                 rebuildAuthorChips()
             }
         }
-
-        refreshAll()
     }
 
     /**
@@ -557,6 +597,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         flow.removeAllViews()
         val filter = viewModel.filter.value
         val facets = viewModel.tagFacets.value
+        lastTagKey = Triple(facets, filter.tagNames, filter.excludedTagNames)
         facets.forEach { knownTagLabels[it.tagName] = it.displayName to it.translatedName }
 
         // 排除掉的标签不在 facet 里（见 knownTagLabels），得自己补一份「幽灵胶囊」出来，
@@ -647,6 +688,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
         flow.removeAllViews()
         val filter = viewModel.filter.value
         val facets = viewModel.authorFacets.value
+        lastAuthorKey = facets to filter.authorIds
         if (facets.isEmpty()) {
             flow.addView(parts.hint(getString(R.string.bookmark_filter_author_empty)))
             return
