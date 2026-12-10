@@ -17,15 +17,18 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
-import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.common.withMirroredBookmarks
+import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * issue #569：某画师「按 Tag 筛选」后的插画/漫画作品列表（feeds 框架版，替代 legacy
@@ -37,7 +40,11 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * bean 缺分页图 / 原图，由详情页与下载链路的 isFullDetail 守卫回 v1/illust/detail 补全
  *（见 ceui.pixiv.utils.fetchFullIllustDetail）。
  */
+@AndroidEntryPoint
 class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject
+    lateinit var settingsProvider: SettingsProvider
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -54,8 +61,9 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
     }
 
     override val feedViewModel by feedViewModels {
-        // 零捕获：source 只吃 Long userId + String tag + String category。
-        UserIllustByTagFeedSource(userId, filterTag, category).withUserWorksBookmarkPaging()
+        // 零捕获：source 只吃 Long userId + String tag + String category + SettingsProvider。
+        val settings = settingsProvider
+        UserIllustByTagFeedSource(userId, filterTag, category, settings).withUserWorksBookmarkPaging(settings)
     }
 
     // 游标是网页 offset（"48"），不是 app-api illust nextUrl；base KDoc 要求本地/非 URL 源覆写成
@@ -127,7 +135,11 @@ class UserIllustByTagFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar
         if (hadWebCookieOnPause == false && SessionManager.hasWebCookie) {
             feedViewModel.refresh()
         } else {
-            feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility, preferPool = true)
+            feedViewModel.syncUserWorksBookmarkFilter(
+                settingsProvider = settingsProvider,
+                applyVisibility = ::applyItemVisibility,
+                preferPool = true,
+            )
         }
     }
 
@@ -166,6 +178,7 @@ class UserIllustByTagFeedSource(
     private val userId: Long,
     private val tag: String,
     private val category: String,
+    private val settingsProvider: SettingsProvider = SettingsProvider { null },
 ) : FeedSource<String> {
 
     // 游标就是下一页 offset（编码成 String，对齐 IllustFeedFragment 固定的 String 游标类型）。
@@ -190,7 +203,10 @@ class UserIllustByTagFeedSource(
             works.mapNotNull { IllustFeedItem.of(it.toIllust(), skipMuteUserFilter = true) }
         }
         val next = if (works.isNotEmpty() && loaded < total) loaded.toString() else null
-        return FeedPage(items.withMirroredBookmarks().markBookmarkedUserWorksHidden(preferPool = true), next)
+        return FeedPage(
+            items.withMirroredBookmarks().markBookmarkedUserWorksHidden(settingsProvider, preferPool = true),
+            next,
+        )
     }
 
     companion object {

@@ -132,7 +132,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         }
     }
 
-    private val pdfExport = PdfExportLauncher(this)
+    private val pdfExport = PdfExportLauncher(this) { settingsProvider.current()?.pdfExportUri }
 
     /** 由 [ArtworkV3Actions] 的菜单调用；校验与 URL 解析见 [PdfExportLauncher]。 */
     fun startPdfExport(illust: Illust, originalQuality: Boolean = false) {

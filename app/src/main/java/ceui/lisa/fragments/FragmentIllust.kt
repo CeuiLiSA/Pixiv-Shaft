@@ -133,7 +133,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
 
     private val safeArgs by lazy { IllustArgs(requireArguments()) }
 
-    private val pdfExport = PdfExportLauncher(this)
+    private val pdfExport = PdfExportLauncher(this) { Shaft.sSettings?.pdfExportUri }
 
     private val snapshotId: String? get() = arguments?.getString(SnapshotManagerFragment.ARG_SNAPSHOT_ID)
     private val snapshotIsAuto: Boolean

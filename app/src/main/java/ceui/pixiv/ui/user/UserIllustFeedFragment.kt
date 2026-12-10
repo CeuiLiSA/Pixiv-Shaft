@@ -32,6 +32,7 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedLoadPhase
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.bulk.startAuthorWorksBulkDownload
 import ceui.pixiv.ui.common.ContentFilterReason
 import ceui.pixiv.ui.common.IllustFeedFragment
@@ -39,6 +40,8 @@ import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,7 +111,11 @@ internal fun filteredEmptyStateText(
  * - toolbar 菜单:收藏到精华(action_bookmark)、跳转(action_jump)、下载全部插画(action_download_all,
  *   拿到总数 >0 才显)。
  */
+@AndroidEntryPoint
 open class UserIllustFeedFragment : IllustFeedFragment() {
+
+    @Inject
+    lateinit var settingsProvider: SettingsProvider
 
     // ── 子类可换的几处「作品类型」差异（漫画见 UserMangaFeedFragment）──────────────
     // pixiv 把漫画当插画的一个 type：同一个 /v1/user/illusts 接口、同一套卡片和菜单，
@@ -191,9 +198,12 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         val type = workType
         // userWorksStateViewModel 是 ViewModel 实例（非 Fragment），mapper 里借它记录「整页被过滤滤空」。
         val stateVm = userWorksStateViewModel
+        val settings = settingsProvider
         pixivFeedSource({
             Client.appApi.getUserCreatedIllusts(uid, type, offset.takeIf { it > 0 })
-        }) { resp, phase -> mapUserIllustPage(resp.displayList, phase, stateVm) }.withUserWorksBookmarkPaging()
+        }) { resp, phase ->
+            mapUserIllustPage(resp.displayList, phase, stateVm, settings)
+        }.withUserWorksBookmarkPaging(settings)
     }
 
     // showToolbar 是运行时参数,系统重建只走无参构造,不能靠构造器传 contentLayoutId,
@@ -248,7 +258,7 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
 
     override fun onResume() {
         super.onResume()
-        feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility)
+        feedViewModel.syncUserWorksBookmarkFilter(settingsProvider, ::applyItemVisibility)
     }
 
     /** 首屏交付给标签条，父 fragment 优先，退回 activity。 */
@@ -399,7 +409,8 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
         private fun mapUserIllustPage(
             illusts: List<Illust>,
             phase: FeedLoadPhase,
-            stateVm: UserWorksStateViewModel
+            stateVm: UserWorksStateViewModel,
+            settingsProvider: SettingsProvider,
         ): List<FeedItem> {
             // 顺带记下本页「被哪几条过滤滤掉」，空态文案只列真正命中的项（见 filteredEmptyStateText）。
             val reasons = linkedSetOf<ContentFilterReason>()
@@ -412,7 +423,10 @@ open class UserIllustFeedFragment : IllustFeedFragment() {
             stateVm.reportPageFiltered(
                 rawCount = illusts.size, shownCount = items.size, reasons = reasons, firstPage = phase.isFirstPage,
             )
-            return items.markBookmarkedUserWorksHidden(preferPool = phase == FeedLoadPhase.CacheRestore)
+            return items.markBookmarkedUserWorksHidden(
+                settingsProvider = settingsProvider,
+                preferPool = phase == FeedLoadPhase.CacheRestore,
+            )
         }
     }
 }

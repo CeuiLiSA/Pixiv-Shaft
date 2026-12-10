@@ -191,9 +191,10 @@ jobs:
           sdks_before=$(sdk_list)
 
           test_exit=0
+          # Split Google flavor into a second Gradle invocation so compileGithubDebugKotlin
+          # and compileGoogleDebugKotlin never fight for Kotlin daemon heap concurrently.
           ./gradlew \
             :app:testGithubDebugUnitTest \
-            :app:testGoogleDebugUnitTest \
             :actionqueue:testDebugUnitTest \
             :applock:testDebugUnitTest \
             :communication:test \
@@ -205,6 +206,10 @@ jobs:
             :progressmanager:testDebugUnitTest \
             :safe:testDebugUnitTest \
             :witstudio:testDebugUnitTest \
+            --continue || test_exit=$?
+
+          ./gradlew \
+            :app:testGoogleDebugUnitTest \
             --continue || test_exit=$?
 
           if [ "$(sdk_list)" != "$sdks_before" ]; then

@@ -16,7 +16,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.download.IllustDownload
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
@@ -41,7 +40,10 @@ import timber.log.Timber
  * [Fragment.registerForActivityResult] 必须在 Fragment 进入 STARTED 之前调用，所以
  * 这个类要在 Fragment 字段初始化时构造，不能等用户点菜单时才 new。
  */
-class PdfExportLauncher(private val fragment: Fragment) {
+class PdfExportLauncher(
+    private val fragment: Fragment,
+    private val defaultExportUriProvider: () -> String? = { null },
+) {
 
     private data class PendingExport(val fileName: String, val originalQuality: Boolean)
 
@@ -117,7 +119,7 @@ class PdfExportLauncher(private val fragment: Fragment) {
         val safeTitle = illust.title.orEmpty().replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
         val suffix = if (originalQuality) "_original" else ""
         val displayName = "${safeTitle.ifEmpty { "illust" }}_${illust.id}$suffix"
-        val treeUri = Shaft.sSettings?.pdfExportUri?.takeIf(String::isNotEmpty)?.let(Uri::parse)
+        val treeUri = defaultExportUriProvider()?.takeIf(String::isNotEmpty)?.let(Uri::parse)
         prepareJob = fragment.lifecycleScope.launch {
             val file = PdfExport.newInputFile(context)
             var handedOff = false

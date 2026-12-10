@@ -6,6 +6,7 @@ import ceui.lisa.R
 import ceui.lisa.helper.UserIllustJumpHelper
 import ceui.lisa.utils.Params
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
 
 /**
  * 「某人创作的漫画」列表页（feeds 框架版，替代 legacy FragmentUserManga + UserMangaRepo）。
@@ -17,6 +18,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * 「下载全部」对齐 legacy 不提供：legacy FragmentUserManga 的 toolbar 只有收藏到精华 + 跳转，
  * 且基类那套数量口径读的是 `total_illusts`（漫画得读 `total_manga`）。
  */
+@AndroidEntryPoint
 class UserMangaFeedFragment : UserIllustFeedFragment() {
 
     override val workType: String get() = Params.TYPE_MANGA

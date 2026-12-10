@@ -16,12 +16,15 @@ import ceui.pixiv.api.Client
 import ceui.loxia.Novel
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedLoadPhase
-import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.feeds.pixiv.pixivFeedSource
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.common.ContentFilterReason
 import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -36,7 +39,11 @@ import kotlinx.coroutines.launch
  *
  * legacy 没有插画/漫画页那套 toolbar 菜单（收藏到精华 / 跳转），这里同样不加。
  */
+@AndroidEntryPoint
 class UserNovelFeedFragment : NovelFeedFragment() {
+
+    @Inject
+    lateinit var settingsProvider: SettingsProvider
 
     private val userId: Long by lazy(LazyThreadSafetyMode.NONE) {
         Params.getUserId(requireArguments())
@@ -75,9 +82,10 @@ class UserNovelFeedFragment : NovelFeedFragment() {
         val uid = userId
         // userWorksStateViewModel 是 ViewModel 实例（非 Fragment），mapper 里借它记录「整页被过滤滤空」。
         val stateVm = userWorksStateViewModel
+        val settings = settingsProvider
         pixivFeedSource({ Client.appApi.getUserCreatedNovels(uid) }) { resp, phase ->
-            mapUserNovelPage(resp.displayList, phase, stateVm)
-        }.withUserWorksBookmarkPaging()
+            mapUserNovelPage(resp.displayList, phase, stateVm, settings)
+        }.withUserWorksBookmarkPaging(settings)
     }
 
     // showToolbar 是运行时参数,系统重建只走无参构造,不能靠构造器传 contentLayoutId,
@@ -138,7 +146,7 @@ class UserNovelFeedFragment : NovelFeedFragment() {
 
     override fun onResume() {
         super.onResume()
-        feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility)
+        feedViewModel.syncUserWorksBookmarkFilter(settingsProvider, ::applyItemVisibility)
     }
 
     companion object {
@@ -158,6 +166,7 @@ class UserNovelFeedFragment : NovelFeedFragment() {
             novels: List<Novel>,
             phase: FeedLoadPhase,
             stateVm: UserWorksStateViewModel,
+            settingsProvider: SettingsProvider,
         ): List<FeedItem> {
             // 顺带记下本页「被哪几条过滤滤掉」，空态文案只列真正命中的项（见 filteredEmptyStateText）。
             val reasons = linkedSetOf<ContentFilterReason>()
@@ -166,7 +175,10 @@ class UserNovelFeedFragment : NovelFeedFragment() {
             stateVm.reportPageFiltered(
                 rawCount = novels.size, shownCount = items.size, reasons = reasons, firstPage = phase.isFirstPage,
             )
-            return items.markBookmarkedUserWorksHidden(preferPool = phase == FeedLoadPhase.CacheRestore)
+            return items.markBookmarkedUserWorksHidden(
+                settingsProvider = settingsProvider,
+                preferPool = phase == FeedLoadPhase.CacheRestore,
+            )
         }
     }
 }

@@ -4,29 +4,31 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.Params
-import ceui.pixiv.api.Client
 import ceui.loxia.ImageUrls
 import ceui.loxia.Novel
 import ceui.loxia.Series
 import ceui.loxia.Tag
 import ceui.loxia.User
+import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.UserTagNovel
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.common.withMirroredBookmarks
+import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * issue #996：某作者「按 Tag 筛选」后的小说列表——插画侧 [UserIllustByTagFeedFragment]
@@ -37,7 +39,11 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * 空态的网页登录引导、登录回来自动重拉，两套逻辑与插画侧同因同解（数据源是 www.pixiv.net
  * 的 ajax，匿名视角看不到敏感作品），注释详见插画侧，这里不重复。
  */
+@AndroidEntryPoint
 class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject
+    lateinit var settingsProvider: SettingsProvider
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -53,8 +59,9 @@ class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_f
     override val showFollowedAuthorMarker: Boolean get() = false
 
     override val feedViewModel by feedViewModels {
-        // 零捕获：source 只吃 Long userId + String tag。
-        UserNovelByTagFeedSource(userId, filterTag).withUserWorksBookmarkPaging()
+        // 零捕获：source 只吃 Long userId + String tag + SettingsProvider。
+        val settings = settingsProvider
+        UserNovelByTagFeedSource(userId, filterTag, settings).withUserWorksBookmarkPaging(settings)
     }
 
     private val hasHiddenBookmarkedWorks: Boolean
@@ -94,7 +101,11 @@ class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_f
         if (hadWebCookieOnPause == false && SessionManager.hasWebCookie) {
             feedViewModel.refresh()
         } else {
-            feedViewModel.syncUserWorksBookmarkFilter(::applyItemVisibility, preferPool = !SessionManager.hasWebCookie)
+            feedViewModel.syncUserWorksBookmarkFilter(
+                settingsProvider = settingsProvider,
+                applyVisibility = ::applyItemVisibility,
+                preferPool = !SessionManager.hasWebCookie,
+            )
         }
     }
 
@@ -125,6 +136,7 @@ class UserNovelByTagFeedFragment : NovelFeedFragment(R.layout.fragment_toolbar_f
 class UserNovelByTagFeedSource(
     private val userId: Long,
     private val tag: String,
+    private val settingsProvider: SettingsProvider = SettingsProvider { null },
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
@@ -147,11 +159,16 @@ class UserNovelByTagFeedSource(
         val items = withContext(Dispatchers.Default) {
             works.mapNotNull { NovelFeedItem.of(it.toNovel(), skipMuteUserFilter = true) }
         }
-        val withBookmarks = if (!hasWebCookie && Shaft.sSettings.isFilterUserWorksBookmarked) {
+        val withBookmarks = if (!hasWebCookie && settingsProvider.isUserWorksBookmarkFilterEnabled()) {
             items.withMirroredBookmarks()
-        } else items
+        } else {
+            items
+        }
         val next = if (works.isNotEmpty() && loaded < total) loaded.toString() else null
-        return FeedPage(withBookmarks.markBookmarkedUserWorksHidden(preferPool = !hasWebCookie), next)
+        return FeedPage(
+            withBookmarks.markBookmarkedUserWorksHidden(settingsProvider, preferPool = !hasWebCookie),
+            next,
+        )
     }
 
     companion object {
