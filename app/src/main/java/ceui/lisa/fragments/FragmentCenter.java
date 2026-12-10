@@ -25,6 +25,7 @@ import ceui.lisa.activities.MainActivity;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.utils.SystemBarMetrics;
 import ceui.lisa.activities.TemplateActivity;
+import ceui.lisa.activities.UActivity;
 import ceui.lisa.activities.VActivity;
 import ceui.lisa.adapters.DiscoverTagAdapter;
 import ceui.lisa.adapters.RAdapter;
@@ -33,13 +34,19 @@ import ceui.lisa.core.Container;
 import ceui.lisa.core.PageData;
 import ceui.lisa.databinding.FragmentNewCenterBinding;
 import ceui.pixiv.api.model.Illust;
+import ceui.lisa.utils.Common;
 import ceui.lisa.utils.DensityUtil;
 import ceui.lisa.utils.Dev;
 import ceui.lisa.utils.Params;
+import ceui.pixiv.ui.artlist.Artlist;
+import ceui.pixiv.ui.artlist.ArtlistNavigation;
+import ceui.pixiv.ui.artlist.DiscoverArtlistSection;
+import ceui.pixiv.ui.common.IllustMuteStore;
 import ceui.pixiv.witstudio.theme.V3Palette;
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
 import ceui.lisa.view.HorizontalSpaceDecoration;
 import ceui.pixiv.ui.discovery.DiscoverViewModel;
+import com.bumptech.glide.Glide;
 import ceui.pixiv.ui.prime.CorpusTopicNavigation;
 import ceui.pixiv.ui.prime.CorpusTopicSupport;
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment;
@@ -68,6 +75,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
 
     private ceui.pixiv.ui.pivision.PivisionRailFeedFragment pivisionFragment = null;
     private DiscoverViewModel discoverVM = null;
+    private int lastArtlistMuteRevision = -1;
 
     /** Lite 渠道不展示自建后端的两条货架(本月收藏 / 当前最热),和侧边栏门控一致。 */
     private boolean includeServerShelves() {
@@ -182,7 +190,6 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         baseBind.catNovelLengthRank.setOnClickListener(v -> openFragment(TemplateRoute.NOVEL_LENGTH_RANK));
         baseBind.catTrendingArtists.setOnClickListener(v -> openFragment(TemplateRoute.TRENDING_ARTISTS));
         baseBind.catDailyRecommendations.setOnClickListener(v -> openFragment(TemplateRoute.DAILY_RECOMMENDATIONS));
-        baseBind.catArtlists.setOnClickListener(v -> openFragment(TemplateRoute.ARTLISTS));
         baseBind.catPixivComic.setOnClickListener(v -> openFragment(TemplateRoute.PIXIV_COMIC));
         baseBind.catWalk.setOnClickListener(v -> openFragment(TemplateRoute.WALKTHROUGH));
         baseBind.catFollowNovel.setOnClickListener(v -> openFragment(TemplateRoute.FOLLOWING_NOVELS));
@@ -231,7 +238,6 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleCatChip(baseBind.catSfwRank, palette, R.drawable.ic_check_circle_black_24dp);
         styleCatChip(baseBind.catTrendingArtists, palette, R.drawable.outline_whatshot_24);
         styleCatChip(baseBind.catDailyRecommendations, palette, R.drawable.ic_date_range_black_24dp);
-        styleCatChip(baseBind.catArtlists, palette, R.drawable.ic_collections_black_24dp);
         styleCatChip(baseBind.catUgoiraRank, palette, R.drawable.ic_baseline_play_arrow_24);
         styleCatChip(baseBind.catWalk, palette, R.drawable.ic_collections_black_24dp);
         styleCatChip(baseBind.catPixivComic, palette, R.drawable.ic_baseline_palette_24);
@@ -244,6 +250,71 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleCatChip(baseBind.catCorpusLibrary, palette, R.drawable.ic_setcat_search);
 
         discoverVM = new ViewModelProvider(this).get(DiscoverViewModel.class);
+        baseBind.artlistSection.attachGlide(Glide.with(this));
+        baseBind.artlistSection.setCallbacks(new DiscoverArtlistSection.Callbacks() {
+            @Override
+            public void onOpenArtlist(@NonNull Artlist item) {
+                ArtlistNavigation.open(mContext, item.getId());
+            }
+
+            @Override
+            public void onToggleSave(@NonNull Artlist item) {
+                if (discoverVM != null) {
+                    discoverVM.toggleArtlistSave(item);
+                }
+            }
+
+            @Override
+            public void onEditArtlist(@NonNull Artlist item) {
+                ArtlistNavigation.edit(mContext, item.getId());
+            }
+
+            @Override
+            public void onOpenOwner(long uid) {
+                if (uid > 0L) {
+                    startActivity(new Intent(mContext, UActivity.class).putExtra(Params.USER_ID, uid));
+                }
+            }
+
+            @Override
+            public void onExploreAll(@NonNull String scope) {
+                ArtlistNavigation.openScope(mContext, scope);
+            }
+
+            @Override
+            public void onOpenMine(@NonNull String scope) {
+                ArtlistNavigation.openScope(mContext, scope);
+            }
+
+            @Override
+            public void onCreateArtlist() {
+                ArtlistNavigation.edit(mContext);
+            }
+
+            @Override
+            public void onRetry() {
+                if (discoverVM != null) {
+                    discoverVM.retryArtlistShowcase();
+                }
+            }
+        });
+        discoverVM.observeArtlistShowcase(
+                getViewLifecycleOwner(),
+                state -> {
+                    baseBind.artlistSection.render(state);
+                    return Unit.INSTANCE;
+                },
+                notice -> {
+                    Common.showToast(notice);
+                    return Unit.INSTANCE;
+                });
+        lastArtlistMuteRevision = IllustMuteStore.INSTANCE.getRevision();
+        IllustMuteStore.INSTANCE.getRevisionLive().observe(getViewLifecycleOwner(), rev -> {
+            if (rev != null && rev != lastArtlistMuteRevision) {
+                lastArtlistMuteRevision = rev;
+                baseBind.artlistSection.refreshVisibleMasks();
+            }
+        });
         discoverVM.observeShelves(
                 getViewLifecycleOwner(),
                 shelf -> {
@@ -431,7 +502,16 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         DrawerAvatarHelper.applyToImageView(baseBind.drawerButton);
         if (discoverVM != null) {
             discoverVM.refreshTopicUpdatesIfNeeded(includeServerShelves());
+            discoverVM.refreshArtlistShowcaseIfNeeded();
         }
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (baseBind != null) {
+            baseBind.artlistSection.clearOnDestroyView();
+        }
+        super.onDestroyView();
     }
 
     private void syncGlassQuality() {

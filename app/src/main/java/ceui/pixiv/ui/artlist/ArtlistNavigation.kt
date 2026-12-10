@@ -16,7 +16,11 @@ object ArtlistNavigation {
     internal const val RETURN_TO_PICKER = "artlist_return_to_picker"
 
     @JvmStatic fun mine(context: Context) {
-        context.startActivity(intent(context, TemplateRoute.ARTLISTS).putExtra(SCOPE, "mine"))
+        openScope(context, "mine")
+    }
+
+    @JvmStatic fun openScope(context: Context, scope: String = "all") {
+        context.startActivity(intent(context, TemplateRoute.ARTLISTS).putExtra(SCOPE, scope))
     }
 
     @JvmStatic @JvmOverloads fun open(context: Context, id: Long, initialTab: String? = null) {
@@ -44,7 +48,7 @@ object ArtlistNavigation {
             .putExtra(SCOPE, "mine").putExtra(WORK_IDS, ids))
     }
 
-    fun edit(context: Context, id: Long = 0, work: Illust? = null, returnToPicker: Boolean = false) {
+    @JvmStatic @JvmOverloads fun edit(context: Context, id: Long = 0, work: Illust? = null, returnToPicker: Boolean = false) {
         context.startActivity(intent(context, TemplateRoute.ARTLIST_EDIT).putExtra(ID, id)
             .putExtra(RETURN_TO_PICKER, returnToPicker)
             .apply { if (work != null) putExtra(WORK, Gson().toJson(work)) })

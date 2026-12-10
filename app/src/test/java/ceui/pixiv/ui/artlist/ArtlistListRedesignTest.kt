@@ -482,6 +482,8 @@ class ArtlistListRedesignTest {
         override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) =
             throw UnsupportedOperationException()
 
+        override suspend fun discover(r18: Int, limit: Int) = throw UnsupportedOperationException()
+
         override suspend fun byWork(workId: Long, limit: Int, r18: Int) = throw UnsupportedOperationException()
         override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) =
             throw UnsupportedOperationException()

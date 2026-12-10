@@ -74,6 +74,27 @@ data class Artlist(
     val coverImage: ArtlistCoverImage? = null,
     val ownerAvatarUrl: String? = null,
     val insights: ArtlistServerInsights? = null,
+    val previewWorks: List<Illust>? = null,
+    val topTags: List<ArtlistInsightsTag>? = null,
+    val distinctArtistCount: Int = 0,
+    val highlightReason: String? = null,
+)
+
+@Keep
+data class ArtlistDiscoverStats(
+    val totalArtlists: Int = 0,
+    val totalWorks: Int = 0,
+    val totalCurators: Int = 0,
+    val viewerCreatedCount: Int = 0,
+    val viewerSavedCount: Int = 0,
+)
+
+@Keep
+data class ArtlistDiscoverResponse(
+    val stats: ArtlistDiscoverStats = ArtlistDiscoverStats(),
+    val featured: List<Artlist> = emptyList(),
+    val recommended: List<Artlist> = emptyList(),
+    val fresh: List<Artlist> = emptyList(),
 )
 
 @Keep data class ArtlistPage(val items: List<Artlist>, val nextBefore: Long?)
@@ -107,6 +128,12 @@ interface ArtlistApi {
     suspend fun lists(@Query("scope") scope: String, @Query("before") before: Long?,
         @Query("r18") r18: Int, @Query("contains") contains: Long?,
         @Query("author") author: Long? = null): Response<ArtlistPage>
+
+    @GET("v1/artlists/discover")
+    suspend fun discover(
+        @Query("r18") r18: Int,
+        @Query("limit") limit: Int = 8,
+    ): Response<ArtlistDiscoverResponse>
 
     @GET("v1/artlists/by-work/{workId}")
     suspend fun byWork(@Path("workId") workId: Long, @Query("limit") limit: Int = 6,

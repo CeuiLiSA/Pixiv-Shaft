@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">%1$d pages · Tap a page to crop</string>
     <string name="artlist_cover_pick_page_badge_desc">Page %1$d of %2$d</string>
     <string name="artlist_cover_pick_load_more_retry">Failed to load more. Tap to retry</string>
+    <string name="artlist_discover_subtitle_stats">%1$s artlists · %2$s works</string>
+    <string name="artlist_discover_subtitle_fallback">Community-curated artwork collections</string>
+    <string name="artlist_discover_lane_featured">Featured</string>
+    <string name="artlist_discover_lane_fresh">Recently updated</string>
+    <string name="artlist_discover_badge_trending">Popular</string>
+    <string name="artlist_discover_badge_fresh">Active</string>
+    <string name="artlist_discover_artists_count">%1$d artists</string>
+    <string name="artlist_discover_mine_count">My Artlists · %1$s</string>
+    <string name="artlist_discover_more_title">All Artlists</string>
+    <string name="artlist_discover_more_subtitle">%1$s public artlists</string>
+    <string name="artlist_discover_more_fallback">Browse more curated lists</string>
+    <string name="artlist_discover_empty_title">No public artlists yet</string>
+    <string name="artlist_discover_empty_desc">Create a public artlist to collect favorite illustrations together</string>
+    <string name="artlist_discover_error_title">Couldn\'t load artlists</string>
+    <string name="artlist_discover_retry">Retry</string>
 </resources>

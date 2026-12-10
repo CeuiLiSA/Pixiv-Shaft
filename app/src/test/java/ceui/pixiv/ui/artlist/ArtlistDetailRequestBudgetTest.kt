@@ -182,6 +182,7 @@ class ArtlistDetailRequestBudgetTest {
             }
 
             override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun nextWorks(url: String) = error("unused")
@@ -391,6 +392,7 @@ class ArtlistDetailRequestBudgetTest {
             }
 
             override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun detail(id: Long, r18: Int) = error("unused")
@@ -549,6 +551,7 @@ class ArtlistDetailRequestBudgetTest {
             }
 
             override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun related(id: Long, limit: Int, r18: Int) = error("unused")
@@ -631,6 +634,7 @@ class ArtlistDetailRequestBudgetTest {
             }
 
             override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun related(id: Long, limit: Int, r18: Int) = error("unused")
@@ -690,6 +694,7 @@ class ArtlistDetailRequestBudgetTest {
                 )
 
             override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun detail(id: Long, r18: Int) = error("unused")

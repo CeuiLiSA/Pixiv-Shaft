@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">共 %1$d 页 · 选择要裁剪为封面的画面</string>
     <string name="artlist_cover_pick_page_badge_desc">第 %1$d 页，共 %2$d 页</string>
     <string name="artlist_cover_pick_load_more_retry">加载更多失败，点击重试</string>
+    <string name="artlist_discover_subtitle_stats">%1$s 个画单 · %2$s 幅收录</string>
+    <string name="artlist_discover_subtitle_fallback">社区整理的主题插画合集</string>
+    <string name="artlist_discover_lane_featured">热门精选</string>
+    <string name="artlist_discover_lane_fresh">最近活跃</string>
+    <string name="artlist_discover_badge_trending">人气精选</string>
+    <string name="artlist_discover_badge_fresh">近期活跃</string>
+    <string name="artlist_discover_artists_count">%1$d 位画师</string>
+    <string name="artlist_discover_mine_count">我的画单 · %1$s</string>
+    <string name="artlist_discover_more_title">全部画单</string>
+    <string name="artlist_discover_more_subtitle">共 %1$s 个公开画单</string>
+    <string name="artlist_discover_more_fallback">浏览更多主题合集</string>
+    <string name="artlist_discover_empty_title">暂无公开画单</string>
+    <string name="artlist_discover_empty_desc">创建一个公开画单，把喜欢的插画整理在一起</string>
+    <string name="artlist_discover_error_title">画单加载失败</string>
+    <string name="artlist_discover_retry">重试</string>
 </resources>

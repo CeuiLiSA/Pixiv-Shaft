@@ -235,6 +235,14 @@ internal fun artlistCompositionColors(palette: V3Palette): Triple<Int, Int, Int>
     return Triple(illust, manga, ugoira)
 }
 
+internal fun artlistAccentBarDrawable(palette: V3Palette, cornerRadiusPx: Float): GradientDrawable =
+    GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(palette.primary, shiftHue(palette.primary, 36f)),
+    ).apply {
+        cornerRadius = cornerRadiusPx
+    }
+
 /**
  * ProjZ-inspired section header: glowing vertical accent bar + bold title + optional count pill
  * + optional trailing action with chevron.
@@ -251,12 +259,7 @@ internal fun Context.artlistSectionHeader(
         gravity = Gravity.CENTER_VERTICAL
     }
     val accentBar = View(this).apply {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(palette.primary, shiftHue(palette.primary, 36f)),
-        ).apply {
-            cornerRadius = dpF(99f)
-        }
+        background = artlistAccentBarDrawable(palette, dpF(99f))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     row.addView(accentBar, LinearLayout.LayoutParams(dp(4), dp(17)).apply { marginEnd = dp(9) })

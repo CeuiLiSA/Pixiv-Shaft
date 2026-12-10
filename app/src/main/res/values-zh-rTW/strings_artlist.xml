@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">共 %1$d 頁 · 選擇要裁剪為封面的畫面</string>
     <string name="artlist_cover_pick_page_badge_desc">第 %1$d 頁，共 %2$d 頁</string>
     <string name="artlist_cover_pick_load_more_retry">載入更多失敗，點擊重試</string>
+    <string name="artlist_discover_subtitle_stats">%1$s 個畫單 · %2$s 幅收錄</string>
+    <string name="artlist_discover_subtitle_fallback">社群整理的精選插畫合集</string>
+    <string name="artlist_discover_lane_featured">熱門精選</string>
+    <string name="artlist_discover_lane_fresh">最近活躍</string>
+    <string name="artlist_discover_badge_trending">人氣精選</string>
+    <string name="artlist_discover_badge_fresh">近期活躍</string>
+    <string name="artlist_discover_artists_count">%1$d 位繪師</string>
+    <string name="artlist_discover_mine_count">我的畫單 · %1$s</string>
+    <string name="artlist_discover_more_title">全部畫單</string>
+    <string name="artlist_discover_more_subtitle">共 %1$s 個公開畫單</string>
+    <string name="artlist_discover_more_fallback">瀏覽更多主題合集</string>
+    <string name="artlist_discover_empty_title">尚無公開畫單</string>
+    <string name="artlist_discover_empty_desc">建立一個公開畫單，把喜歡的插畫整理在一起</string>
+    <string name="artlist_discover_error_title">畫單載入失敗</string>
+    <string name="artlist_discover_retry">重試</string>
 </resources>

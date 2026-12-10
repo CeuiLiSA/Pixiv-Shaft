@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">%1$d halaman · Pilih halaman untuk dipotong</string>
     <string name="artlist_cover_pick_page_badge_desc">Halaman %1$d dari %2$d</string>
     <string name="artlist_cover_pick_load_more_retry">Gagal memuat lagi. Ketuk untuk coba lagi</string>
+    <string name="artlist_discover_subtitle_stats">%1$s daftar · %2$s karya</string>
+    <string name="artlist_discover_subtitle_fallback">Koleksi ilustrasi bertema pilihan komunitas</string>
+    <string name="artlist_discover_lane_featured">Populer</string>
+    <string name="artlist_discover_lane_fresh">Baru diperbarui</string>
+    <string name="artlist_discover_badge_trending">Populer</string>
+    <string name="artlist_discover_badge_fresh">Aktif</string>
+    <string name="artlist_discover_artists_count">%1$d kreator</string>
+    <string name="artlist_discover_mine_count">Daftar Saya · %1$s</string>
+    <string name="artlist_discover_more_title">Semua Daftar</string>
+    <string name="artlist_discover_more_subtitle">%1$s daftar publik</string>
+    <string name="artlist_discover_more_fallback">Jelajahi koleksi lainnya</string>
+    <string name="artlist_discover_empty_title">Belum ada daftar publik</string>
+    <string name="artlist_discover_empty_desc">Buat daftar publik untuk mengumpulkan ilustrasi favorit</string>
+    <string name="artlist_discover_error_title">Gagal memuat daftar</string>
+    <string name="artlist_discover_retry">Coba lagi</string>
 </resources>

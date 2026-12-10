@@ -16,6 +16,11 @@ import ceui.pixiv.db.discovery.DiscoveryPool
 import ceui.pixiv.db.discovery.ProfileManager
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.shaftapi.PixshaftApi
+import ceui.pixiv.ui.artlist.Artlist
+import ceui.pixiv.ui.artlist.ArtlistApi
+import ceui.pixiv.ui.artlist.ArtlistDiscoverResponse
+import ceui.pixiv.ui.artlist.ArtlistDiscoverStats
+import retrofit2.Response
 import java.lang.reflect.Proxy
 import javax.inject.Provider
 import org.junit.Assert.assertEquals
@@ -40,7 +45,38 @@ class DiscoverViewModelObserveShelvesTest {
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         try {
             var pixshaftProviderCalls = 0
+            var artlistProviderCalls = 0
             var latestFetchCount = 0
+            var artlistFetchCount = 0
+            val fakeArtlistApi = Proxy.newProxyInstance(
+                ArtlistApi::class.java.classLoader,
+                arrayOf(ArtlistApi::class.java),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "discover" -> {
+                        artlistFetchCount++
+                        Response.success(
+                            ArtlistDiscoverResponse(
+                                stats = ArtlistDiscoverStats(totalArtlists = 2, totalWorks = 18, totalCurators = 2),
+                                featured = listOf(
+                                    Artlist(
+                                        id = 500L + artlistFetchCount,
+                                        uid = 77L,
+                                        name = "夏日画单 $artlistFetchCount",
+                                        description = "desc",
+                                        ownerName = "Alice",
+                                        workCount = 12,
+                                        saveCount = 8,
+                                        saved = false,
+                                        cover = null,
+                                    ),
+                                ),
+                            ),
+                        )
+                    }
+                    else -> error("Unexpected ArtlistApi call: ${method.name}")
+                }
+            } as ArtlistApi
             val fakeApi = Proxy.newProxyInstance(
                 API::class.java.classLoader,
                 arrayOf(API::class.java),
@@ -76,11 +112,16 @@ class DiscoverViewModelObserveShelvesTest {
                     pixshaftProviderCalls++
                     error("PixshaftApi must stay lazy when server topic shelf is not requested")
                 },
+                artlistApiProvider = Provider {
+                    artlistProviderCalls++
+                    fakeArtlistApi
+                },
                 objectPool = ObjectPool,
             )
 
-            // Constructing DiscoverViewModel must not eagerly touch PixshaftApi.
+            // Constructing DiscoverViewModel must not eagerly touch PixshaftApi or ArtlistApi.
             assertEquals(0, pixshaftProviderCalls)
+            assertEquals(0, artlistProviderCalls)
 
             val owner = object : LifecycleOwner {
                 val registry = LifecycleRegistry(this)
@@ -88,6 +129,7 @@ class DiscoverViewModelObserveShelvesTest {
             }
             var topicCount = 0
             val deliveredLatestIds = mutableListOf<Long?>()
+            val deliveredArtlistFeaturedIds = mutableListOf<Long?>()
             vm.observeShelves(
                 owner = owner,
                 onTopicUpdates = { topicCount++ },
@@ -95,6 +137,15 @@ class DiscoverViewModelObserveShelvesTest {
                 onLatest = { list -> deliveredLatestIds += list.firstOrNull()?.id },
                 onSiteRecommend = {},
                 onRecentHot = {},
+            )
+            vm.observeArtlistShowcase(
+                owner = owner,
+                onState = { state ->
+                    if (!state.loading) {
+                        deliveredArtlistFeaturedIds += state.featured.firstOrNull()?.id
+                    }
+                },
+                onNotice = {},
             )
 
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
@@ -104,10 +155,12 @@ class DiscoverViewModelObserveShelvesTest {
             // Before load runs, topicUpdates must not prematurely emit null.
             assertEquals(0, topicCount)
             assertEquals(emptyList<Long?>(), deliveredLatestIds)
+            assertEquals(emptyList<Long?>(), deliveredArtlistFeaturedIds)
 
             vm.reload(includeServerShelves = false)
-            awaitCondition { topicCount == 1 && deliveredLatestIds.size == 1 }
+            awaitCondition { topicCount == 1 && deliveredLatestIds.size == 1 && deliveredArtlistFeaturedIds.size == 1 }
             assertEquals(listOf(1001L), deliveredLatestIds)
+            assertEquals(listOf(501L), deliveredArtlistFeaturedIds)
 
             // Returning from a detail screen (STOPPED -> STARTED) must not re-deliver unchanged shelves.
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
@@ -117,11 +170,13 @@ class DiscoverViewModelObserveShelvesTest {
 
             assertEquals(1, topicCount)
             assertEquals(listOf(1001L), deliveredLatestIds)
+            assertEquals(listOf(501L), deliveredArtlistFeaturedIds)
 
             // An explicit reload that produces a fresh list must still be delivered.
             vm.reload(includeServerShelves = false)
-            awaitCondition { deliveredLatestIds.size == 2 }
+            awaitCondition { deliveredLatestIds.size == 2 && deliveredArtlistFeaturedIds.size == 2 }
             assertEquals(listOf(1001L, 1002L), deliveredLatestIds)
+            assertEquals(listOf(501L, 502L), deliveredArtlistFeaturedIds)
             assertEquals(0, pixshaftProviderCalls)
 
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)

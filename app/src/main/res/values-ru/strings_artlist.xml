@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">Страниц: %1$d · Выберите нужный кадр</string>
     <string name="artlist_cover_pick_page_badge_desc">Страница %1$d из %2$d</string>
     <string name="artlist_cover_pick_load_more_retry">Не удалось загрузить ещё. Нажмите для повтора</string>
+    <string name="artlist_discover_subtitle_stats">Подборок: %1$s · Работ: %2$s</string>
+    <string name="artlist_discover_subtitle_fallback">Тематические подборки сообщества</string>
+    <string name="artlist_discover_lane_featured">Популярное</string>
+    <string name="artlist_discover_lane_fresh">Недавно обновлены</string>
+    <string name="artlist_discover_badge_trending">Популярное</string>
+    <string name="artlist_discover_badge_fresh">Обновлено</string>
+    <string name="artlist_discover_artists_count">Авторов: %1$d</string>
+    <string name="artlist_discover_mine_count">Мои подборки · %1$s</string>
+    <string name="artlist_discover_more_title">Все подборки</string>
+    <string name="artlist_discover_more_subtitle">Публичных подборок: %1$s</string>
+    <string name="artlist_discover_more_fallback">Смотреть больше подборок</string>
+    <string name="artlist_discover_empty_title">Пока нет публичных подборок</string>
+    <string name="artlist_discover_empty_desc">Создайте публичную подборку, чтобы собрать любимые иллюстрации</string>
+    <string name="artlist_discover_error_title">Не удалось загрузить подборки</string>
+    <string name="artlist_discover_retry">Повторить</string>
 </resources>

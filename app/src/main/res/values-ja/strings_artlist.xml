@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">全 %1$d ページ · 表紙にするページを選択</string>
     <string name="artlist_cover_pick_page_badge_desc">%1$d / %2$d ページ</string>
     <string name="artlist_cover_pick_load_more_retry">追加の読み込みに失敗しました。タップして再試行</string>
+    <string name="artlist_discover_subtitle_stats">%1$s 件の画単 · %2$s 作品</string>
+    <string name="artlist_discover_subtitle_fallback">コミュニティがまとめたテーマ別作品集</string>
+    <string name="artlist_discover_lane_featured">人気ピックアップ</string>
+    <string name="artlist_discover_lane_fresh">最近更新</string>
+    <string name="artlist_discover_badge_trending">人気</string>
+    <string name="artlist_discover_badge_fresh">更新中</string>
+    <string name="artlist_discover_artists_count">%1$d 人の絵師</string>
+    <string name="artlist_discover_mine_count">自分の画単 · %1$s</string>
+    <string name="artlist_discover_more_title">すべての画単</string>
+    <string name="artlist_discover_more_subtitle">公開画単 %1$s 件</string>
+    <string name="artlist_discover_more_fallback">テーマ別画単をもっと見る</string>
+    <string name="artlist_discover_empty_title">公開画単がありません</string>
+    <string name="artlist_discover_empty_desc">公開画単を作成して、お気に入りのイラストをまとめましょう</string>
+    <string name="artlist_discover_error_title">画単を読み込めませんでした</string>
+    <string name="artlist_discover_retry">再試行</string>
 </resources>

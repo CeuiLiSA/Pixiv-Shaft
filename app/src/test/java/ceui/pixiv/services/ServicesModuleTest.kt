@@ -189,5 +189,9 @@ class ServicesModuleTest {
             "DiscoverViewModel must inject Provider<PixshaftApi> to avoid main-thread OkHttp/Retrofit construction",
             discoverInjectCtor.parameterTypes.none { it == PixshaftApi::class.java },
         )
+        assertTrue(
+            "DiscoverViewModel must inject Provider<ArtlistApi> to avoid main-thread OkHttp/Retrofit construction",
+            discoverInjectCtor.parameterTypes.none { it == ceui.pixiv.ui.artlist.ArtlistApi::class.java },
+        )
     }
 }

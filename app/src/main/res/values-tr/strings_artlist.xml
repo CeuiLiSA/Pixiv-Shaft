@@ -163,4 +163,19 @@
     <string name="artlist_cover_pick_page_subtitle">%1$d sayfa · Kırpmak için bir sayfa seçin</string>
     <string name="artlist_cover_pick_page_badge_desc">%2$d sayfadan %1$d. sayfa</string>
     <string name="artlist_cover_pick_load_more_retry">Daha fazla yüklenemedi. Tekrar denemek için dokunun</string>
+    <string name="artlist_discover_subtitle_stats">%1$s liste · %2$s eser</string>
+    <string name="artlist_discover_subtitle_fallback">Topluluk tarafından derlenen temalı koleksiyonlar</string>
+    <string name="artlist_discover_lane_featured">Öne çıkanlar</string>
+    <string name="artlist_discover_lane_fresh">Son güncellenenler</string>
+    <string name="artlist_discover_badge_trending">Popüler</string>
+    <string name="artlist_discover_badge_fresh">Aktif</string>
+    <string name="artlist_discover_artists_count">%1$d çizer</string>
+    <string name="artlist_discover_mine_count">Listelerim · %1$s</string>
+    <string name="artlist_discover_more_title">Tüm Listeler</string>
+    <string name="artlist_discover_more_subtitle">%1$s herkese açık liste</string>
+    <string name="artlist_discover_more_fallback">Daha fazla koleksiyon keşfet</string>
+    <string name="artlist_discover_empty_title">Henüz herkese açık liste yok</string>
+    <string name="artlist_discover_empty_desc">Favori illüstrasyonları bir araya getirmek için herkese açık bir liste oluşturun</string>
+    <string name="artlist_discover_error_title">Listeler yüklenemedi</string>
+    <string name="artlist_discover_retry">Tekrar dene</string>
 </resources>
