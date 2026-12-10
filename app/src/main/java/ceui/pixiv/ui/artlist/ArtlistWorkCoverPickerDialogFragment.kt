@@ -157,7 +157,7 @@ internal fun filterAndMapCoverWorkCandidates(
     for (illust in illusts) {
         if (!seen.add(illust.id)) continue
         if (illust.toArtlistFeedItem() == null) continue
-        if (artlistCoverUrl(illust, skipAiFilter = true) == null) continue
+        if (artlistCoverUrl(illust) == null) continue
         mapCoverWorkCandidate(illust)?.let(result::add)
     }
     return result

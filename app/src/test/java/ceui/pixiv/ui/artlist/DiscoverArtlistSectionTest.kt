@@ -18,6 +18,8 @@ import androidx.lifecycle.MutableLiveData
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.core.Mapper
+import ceui.lisa.model.ListIllust
 import ceui.lisa.utils.Settings
 import ceui.loxia.ImageUrls
 import ceui.loxia.Tag
@@ -267,17 +269,28 @@ class DiscoverArtlistSectionTest {
 
         assertEquals(null, safeDiscoverWorkUrl(w1))
         assertEquals(w2.image_urls?.medium, safeDiscoverWorkUrl(w2))
-        assertEquals(null, artlistCoverUrl(w2))
-        assertEquals(w2.image_urls?.medium, artlistCoverUrl(w2, skipAiFilter = true))
+        assertEquals(w2.image_urls?.medium, artlistCoverUrl(w2))
+        assertEquals(w2.image_urls?.medium, artlistSpotlightUrl(w2))
+        assertEquals(w2.image_urls?.medium, artlistCoverKey(artlistCoverModel(sampleArtlist().copy(cover = w2, coverImage = null))))
         assertEquals(w3.image_urls?.medium, safeDiscoverWorkUrl(w3))
+
+        // VActivity artlist pagination skips AI filtering for both hide and blur strengths.
+        for (strength in listOf(0, 1)) {
+            Shaft.sSettings.aiBlockStrength = strength
+            val page = ListIllust().apply { illusts = listOf(w2, w3) }
+            val mapped = Mapper<ListIllust>().setSearchExcludeAi(false).apply(page)
+            assertEquals(listOf(w2.id, w3.id), mapped.list.map { it.id })
+        }
 
         Shaft.sSettings.aiBlockStrength = 0
         assertEquals(w2.image_urls?.medium, safeDiscoverWorkUrl(w2))
+        assertEquals(w2.image_urls?.medium, artlistCoverUrl(w2))
         assertEquals(null, IllustFeedItem.of(w2))
         assertEquals(w2, w2.toArtlistFeedItem()?.illust)
 
         mutedIdsField.clear()
         assertEquals(w1.image_urls?.medium, safeDiscoverWorkUrl(w1))
+        assertEquals(w1.image_urls?.medium, artlistCoverUrl(w1))
     }
 
     @Test

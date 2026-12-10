@@ -315,7 +315,7 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
                         !state.coverCleared && state.serverCoverImage != null &&
                             state.serverCoverImage.previewUrl.isNotBlank() ->
                             ArtlistCoverMediaUrl(state.serverCoverImage, preview = true)
-                        else -> artlistCoverUrl(state.fallbackCover, skipAiFilter = true)?.let(GlideUtil::getUrl)
+                        else -> artlistCoverUrl(state.fallbackCover)?.let(GlideUtil::getUrl)
                     }
                     val coverKey: Any? = when (coverModel) {
                         is File -> "file:${coverModel.absolutePath}"

@@ -206,6 +206,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                                 // 页面销毁取消时不回调，此时 pageData 也随 Activity 一起走了。
                                 LegacyApiCalls.getNextIllust(VActivity.this, nextUrl, raw -> {
                                     Mapper<ListIllust> mapper = new Mapper<>();
+                                    if (ceui.pixiv.ui.artlist.ArtlistRepository.INSTANCE.pageListId(nextUrl) != null) {
+                                        mapper.setSearchExcludeAi(false);
+                                    }
                                     ListIllust listIllust = mapper.apply(raw);
                                     Common.showLog("Container 下一页请求成功 ");
                                     AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());

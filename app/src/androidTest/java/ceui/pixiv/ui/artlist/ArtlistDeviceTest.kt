@@ -20,11 +20,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.activities.Shaft
+import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.common.MutedUserStore
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.color
 import com.bumptech.glide.Glide
@@ -143,23 +145,25 @@ class ArtlistDeviceTest {
         ArtlistRepository.apiOverride = local
         val oldAi = Shaft.sSettings.isDeleteAIIllust
         val oldStrength = Shaft.sSettings.aiBlockStrength
+        val mutedAuthor = User(id = 2000000999L, name = "MutedTestAuthor")
         val work = Gson().fromJson("""{"id":2000000001,"type":"illust","title":"过滤测试","visible":true,"restrict":0,"x_restrict":0,"illust_ai_type":2,"page_count":1,"meta_single_page":{"original_image_url":"https://i.pximg.net/test-original.jpg"},"image_urls":{"medium":"https://i.pximg.net/test.jpg"}}""", Illust::class.java)
+        val mutedAuthorWork = work.copy(id = 2000000101L, user = mutedAuthor)
         var listId = 0L
         val wasMuted = IllustMuteStore.isMuted(work.id)
+        val wasAuthorMuted = MutedUserStore.isMuted(mutedAuthor.id)
         try {
             Shaft.sSettings.setDeleteAIIllust(true)
             Shaft.sSettings.aiBlockStrength = 1
-            assertNull("AI blur must not expose a clear cover", artlistCoverUrl(work))
+            assertEquals("Artlist covers must stay visible under AI blur", work.image_urls?.medium, artlistCoverUrl(work))
             Shaft.sSettings.setDeleteAIIllust(false)
             IllustMuteStore.setMuted(work.id, true) { work }
             assertNull(artlistCoverUrl(work))
             IllustMuteStore.setMuted(work.id, false)
             assertEquals(work.image_urls?.medium, artlistCoverUrl(work))
 
-            Shaft.sSettings.setDeleteAIIllust(true)
-            Shaft.sSettings.aiBlockStrength = 0
+            MutedUserStore.setMuted(mutedAuthor.id, true) { mutedAuthor }
             listId = ArtlistRepository.create(uid, ArtlistCreate("分页过滤", "", "Test", UUID.randomUUID().toString())).id
-            for (index in 0..30) ArtlistRepository.add(uid, listId, work.copy(id = work.id + index))
+            for (index in 0..30) ArtlistRepository.add(uid, listId, mutedAuthorWork.copy(id = mutedAuthorWork.id + index))
             ActivityScenario.launch<TemplateActivity>(intent(TemplateRoute.ARTLIST_DETAIL, listId)).use { scenario ->
                 awaitUi(scenario) { f ->
                     val detail = f as? ArtlistDetailFragment ?: return@awaitUi false
@@ -177,6 +181,7 @@ class ArtlistDeviceTest {
             Shaft.sSettings.setDeleteAIIllust(oldAi)
             Shaft.sSettings.aiBlockStrength = oldStrength
             IllustMuteStore.setMuted(work.id, wasMuted) { work }
+            MutedUserStore.setMuted(mutedAuthor.id, wasAuthorMuted) { mutedAuthor }
         }
     }
 

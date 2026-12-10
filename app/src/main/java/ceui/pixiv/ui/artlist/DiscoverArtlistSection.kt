@@ -1300,7 +1300,7 @@ internal class DiscoverArtlistCardView(
 
     fun bindCoverState(item: Artlist) {
         val coverModel = if (item.coverImage?.previewUrl?.isNotBlank() == true) {
-            artlistCoverModel(item, skipAiFilter = true)
+            artlistCoverModel(item)
         } else {
             safeDiscoverWorkUrl(item.cover)?.let(GlideUtil::getUrl)
         }

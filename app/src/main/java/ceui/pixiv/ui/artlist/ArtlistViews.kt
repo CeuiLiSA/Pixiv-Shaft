@@ -29,7 +29,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
-import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUtil
 import ceui.loxia.User
@@ -54,14 +53,14 @@ internal class ArtlistViewBinding(private val view: ArtlistCardView) : ViewBindi
     override fun getRoot() = view
 }
 
-/** Covers have no reveal overlay; keep masked works out of this image surface. */
-internal fun artlistCoverUrl(cover: Illust?, skipAiFilter: Boolean = false): String? = cover?.takeUnless {
-    IllustMuteStore.isMuted(it.id) || (!skipAiFilter && IllustNovelFilter.shouldBlurAi(it))
+/** Covers have no reveal overlay; keep individually muted works out of this image surface (AI filter is exempt in artlists). */
+internal fun artlistCoverUrl(cover: Illust?): String? = cover?.takeUnless {
+    IllustMuteStore.isMuted(it.id)
 }?.image_urls?.medium
 
-/** Higher-resolution safe cover for wide spotlight banners, preserving the same masking guard. */
-internal fun artlistSpotlightUrl(cover: Illust?, skipAiFilter: Boolean = false): String? = cover?.takeUnless {
-    IllustMuteStore.isMuted(it.id) || (!skipAiFilter && IllustNovelFilter.shouldBlurAi(it))
+/** Higher-resolution safe cover for wide spotlight banners, preserving the same individual-mute guard. */
+internal fun artlistSpotlightUrl(cover: Illust?): String? = cover?.takeUnless {
+    IllustMuteStore.isMuted(it.id)
 }?.let { it.image_urls?.large ?: it.image_urls?.medium }
 
 /**
@@ -87,12 +86,12 @@ internal class ArtlistCoverMediaUrl(
 }
 
 /** Prefer custom uploaded cover when present; otherwise fall back to the existing work cover logic. */
-internal fun artlistCoverModel(item: Artlist, skipAiFilter: Boolean = false): Any? {
+internal fun artlistCoverModel(item: Artlist): Any? {
     val custom = item.coverImage
     if (custom != null && custom.previewUrl.isNotBlank()) {
         return ArtlistCoverMediaUrl(custom, preview = true)
     }
-    return artlistCoverUrl(item.cover, skipAiFilter)?.let(GlideUtil::getUrl)
+    return artlistCoverUrl(item.cover)?.let(GlideUtil::getUrl)
 }
 
 /** Deduplication key for Glide cover models (distinguishes custom media IDs from Pixiv work URLs). */
@@ -582,7 +581,7 @@ internal class ArtlistCardView(
             context.getString(R.string.artlist_detail_public_tag)
         }
 
-        val coverModel = artlistCoverModel(item, skipAiFilter = true)
+        val coverModel = artlistCoverModel(item)
         val coverKey = artlistCoverKey(coverModel)
         if (boundBrowseCoverKey != coverKey) {
             boundBrowseCoverKey = coverKey
@@ -834,7 +833,7 @@ internal class ArtlistCardView(
         pickerCoverBadge.text = formatCompactMetric(item.workCount.toLong())
         pickerCoverBadge.isVisible = item.workCount > 0
 
-        val coverModel = artlistCoverModel(item, skipAiFilter = true)
+        val coverModel = artlistCoverModel(item)
         val coverKey = artlistCoverKey(coverModel)
         if (boundPickerCoverKey != coverKey) {
             boundPickerCoverKey = coverKey
@@ -1109,7 +1108,7 @@ internal class ArtlistRelatedView(context: Context) : FrameLayout(context) {
             name.text = item.name
             val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
             meta.text = "$author · ${context.getString(R.string.artlist_counts, item.workCount, item.saveCount)}"
-            Glide.with(this).load(artlistCoverModel(item, skipAiFilter = true)).centerCrop()
+            Glide.with(this).load(artlistCoverModel(item)).centerCrop()
                 .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(cover)
             setOnClickListener { ArtlistNavigation.open(context, item.id) }
         }

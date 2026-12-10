@@ -463,7 +463,7 @@ internal class ArtlistHeroView(
         }
         coverDeck.setOnClickListener { callbacks.onCoverClick() }
 
-        val coverModel = artlistCoverModel(list, skipAiFilter = true)
+        val coverModel = artlistCoverModel(list)
             ?: insights.mosaicCovers.firstOrNull()?.let(GlideUtil::getUrl)
         val coverKey = artlistCoverKey(coverModel)
         if (boundCoverUrl != coverKey) {
