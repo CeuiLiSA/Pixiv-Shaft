@@ -1,11 +1,9 @@
 package ceui.lisa.fragments
 
-import android.app.Application
 import android.content.Context
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
-import androidx.fragment.app.FragmentActivity
 import androidx.room.Room
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
@@ -14,6 +12,9 @@ import ceui.lisa.database.SearchEntity
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListTrendingtag
 import ceui.lisa.utils.Settings
+import ceui.pixiv.config.RemoteAppConfigPlanTest
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import com.google.gson.Gson
 import com.hjq.toast.Toaster
 import com.hjq.toast.config.IToastInterceptor
@@ -38,18 +39,24 @@ import java.util.concurrent.Executors
  * `IllegalStateException: Cannot access database on the main thread`。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(
+    sdk = [35],
+    application = HiltRobolectricTestApplication::class,
+    shadows = [RemoteAppConfigPlanTest.MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"],
+)
 class FragmentSearchAsyncHistoryTest {
 
     private var prevSettings: Settings? = null
     private var prevContext: Context? = null
     private var prevGson: Gson? = null
     private var prevToastInterceptor: IToastInterceptor? = null
-    private var hostController: ActivityController<FragmentActivity>? = null
+    private var hostController: ActivityController<HiltTestHostActivity>? = null
     private lateinit var db: AppDatabase
 
     @Before
     fun setUp() {
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         Toaster.init(app)
         prevToastInterceptor = Toaster.getInterceptor()
@@ -95,6 +102,7 @@ class FragmentSearchAsyncHistoryTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
         hostController = null
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         Toaster.setInterceptor(prevToastInterceptor)
         IllustNovelFilter.invalidateMutedTags()
         AppDatabase.destroyInstance()
@@ -106,7 +114,7 @@ class FragmentSearchAsyncHistoryTest {
 
     @Test
     fun `loadHistory and bindHotTags query Room off main thread and bind sections on main thread`() {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup()
         hostController = controller
         val host = controller.get()
         host.setTheme(R.style.AppTheme)

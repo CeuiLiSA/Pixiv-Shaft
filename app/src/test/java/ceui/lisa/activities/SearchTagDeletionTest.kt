@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.view.descendants
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import ceui.lisa.R
@@ -16,6 +15,9 @@ import ceui.lisa.databinding.FragmentNewSearchBinding
 import ceui.lisa.fragments.FragmentSearch
 import ceui.lisa.utils.Settings
 import ceui.lisa.viewmodel.SearchModel
+import ceui.pixiv.config.RemoteAppConfigPlanTest
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.widgets.V3TagFlowView
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.hjq.toast.Toaster
@@ -32,24 +34,31 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35])
+@Config(
+    sdk = [28, 35],
+    application = HiltRobolectricTestApplication::class,
+    shadows = [RemoteAppConfigPlanTest.MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"],
+)
 class SearchTagDeletionTest {
-    private lateinit var host: FragmentActivity
+    private lateinit var host: HiltTestHostActivity
     private lateinit var db: AppDatabase
 
     @Before fun setUp() {
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         Toaster.init(app)
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
-        host = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        host = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup().get()
         host.setTheme(R.style.AppTheme)
     }
 
     @After fun tearDown() {
         ShadowDialog.getLatestDialog()?.dismiss()
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         AppDatabase.destroyInstance()
         db.close()
     }
