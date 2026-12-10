@@ -44,6 +44,7 @@ import ceui.pixiv.ui.artlist.Artlist;
 import ceui.pixiv.ui.artlist.ArtlistNavigation;
 import ceui.pixiv.ui.artlist.DiscoverArtlistSection;
 import ceui.pixiv.ui.common.IllustMuteStore;
+import ceui.pixiv.ui.common.MutedUserStore;
 import ceui.pixiv.witstudio.theme.V3Palette;
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
 import ceui.lisa.view.HorizontalSpaceDecoration;
@@ -78,6 +79,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
     private ceui.pixiv.ui.pivision.PivisionRailFeedFragment pivisionFragment = null;
     private DiscoverViewModel discoverVM = null;
     private int lastArtlistMuteRevision = -1;
+    private int lastArtlistMutedUserRevision = -1;
 
     /** Lite 渠道不展示自建后端的两条货架(本月收藏 / 当前最热),和侧边栏门控一致。 */
     private boolean includeServerShelves() {
@@ -341,6 +343,13 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                 baseBind.artlistSection.refreshVisibleMasks();
             }
         });
+        lastArtlistMutedUserRevision = MutedUserStore.INSTANCE.getRevision();
+        MutedUserStore.INSTANCE.getRevisionLive().observe(getViewLifecycleOwner(), rev -> {
+            if (rev != null && rev != lastArtlistMutedUserRevision) {
+                lastArtlistMutedUserRevision = rev;
+                baseBind.artlistSection.refreshVisibleMasks();
+            }
+        });
     }
 
     private void setupRail(RecyclerView rv, int skeletonCount, int itemWidthDp) {
@@ -507,7 +516,6 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         if (discoverVM != null) {
             discoverVM.refreshTopicUpdatesIfNeeded(includeServerShelves());
             discoverVM.refreshArtlistShowcaseIfNeeded();
-            baseBind.artlistSection.refreshVisibleMasks();
         }
     }
 

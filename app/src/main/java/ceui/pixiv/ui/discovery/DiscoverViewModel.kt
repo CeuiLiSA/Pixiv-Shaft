@@ -210,6 +210,7 @@ class DiscoverViewModel @Inject constructor(
     private var artlistLoadedAtMs = 0L
     private var inFlightArtlistKey: ArtlistLoadKey? = null
     private val pendingArtlistSaves = mutableSetOf<Pair<Long, Long>>()
+    private var completedArtlistSaveBumps = 0L
 
     /**
      * Java Fragment 友好的画单专区状态与一次性提示订阅入口，自动对齐 STARTED 且按引用去重。
@@ -243,8 +244,10 @@ class DiscoverViewModel @Inject constructor(
                     }
                 }
                 launch {
-                    ArtlistRepository.revision.collect {
-                        refreshArtlistShowcaseIfNeeded()
+                    ArtlistRepository.revision.collect { rev ->
+                        if (pendingArtlistSaves.isEmpty() && loadedArtlistKey?.revision != rev) {
+                            refreshArtlistShowcaseIfNeeded()
+                        }
                     }
                 }
             }
@@ -298,6 +301,9 @@ class DiscoverViewModel @Inject constructor(
                     ArtlistRepository.save(viewer.uid, entry.id, !entry.saved, artlistApiProvider.get())
                 }
                 if (viewer.uid != SessionManager.loggedInUid || artlistViewer?.uid != viewer.uid) return@launch
+                if (artlistViewer == viewer && artlistFetchJob?.isActive != true) {
+                    completedArtlistSaveBumps++
+                }
                 _artlistShowcase.update { state ->
                     if (state == null) return@update null
                     fun patchLane(lane: List<Artlist>): List<Artlist> = lane.map { list ->
@@ -331,6 +337,25 @@ class DiscoverViewModel @Inject constructor(
                         state?.copy(savingIds = state.savingIds - entry.id)
                     }
                 }
+                if (pendingArtlistSaves.isEmpty()) {
+                    val bumps = completedArtlistSaveBumps
+                    completedArtlistSaveBumps = 0L
+                    val loaded = loadedArtlistKey
+                    val currentRev = ArtlistRepository.revision.value
+                    if (bumps > 0L &&
+                        artlistFetchJob?.isActive != true &&
+                        loaded != null &&
+                        loaded.viewer == artlistViewer &&
+                        currentRev == loaded.revision + bumps
+                    ) {
+                        // Absorb only revision bumps caused by our own in-place saves so
+                        // observeArtlistShowcase does not trigger redundant full discover reloads.
+                        loadedArtlistKey = loaded.copy(revision = currentRev)
+                    }
+                    if (loadedArtlistKey?.revision != currentRev) {
+                        refreshArtlistShowcaseIfNeeded()
+                    }
+                }
             }
         }
     }
@@ -348,6 +373,7 @@ class DiscoverViewModel @Inject constructor(
         if (viewer != artlistViewer) {
             artlistViewer = viewer
             loadedArtlistKey = null
+            completedArtlistSaveBumps = 0L
             _artlistShowcase.value = ArtlistShowcaseState(savingIds = savingArtlistIds(viewer))
         }
         val key = ArtlistLoadKey(viewer, ArtlistRepository.revision.value)

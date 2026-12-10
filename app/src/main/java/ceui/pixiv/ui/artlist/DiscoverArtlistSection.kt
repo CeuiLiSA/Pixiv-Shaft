@@ -54,6 +54,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import kotlin.math.max
@@ -409,10 +410,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
 
     fun refreshVisibleMasks() {
         if (!showingSkeleton && galleryRail.isVisible) {
-            if (renderedItems.isNotEmpty()) {
-                recomputeUniformHeights(renderedItems)
-            }
-            galleryAdapter.notifyDataSetChanged()
+            galleryAdapter.refreshCoverMasks()
         }
     }
 
@@ -689,6 +687,12 @@ private class DiscoverArtlistAdapter(
         }
     }
 
+    fun refreshCoverMasks() {
+        if (items.isNotEmpty()) {
+            notifyItemRangeChanged(0, items.size, PAYLOAD_COVER_MASK)
+        }
+    }
+
     override fun getItemCount(): Int = items.size + if (showPortal) 1 else 0
 
     override fun getItemViewType(position: Int): Int =
@@ -727,18 +731,27 @@ private class DiscoverArtlistAdapter(
         position: Int,
         payloads: MutableList<Any>,
     ) {
-        if (holder is CardHolder && payloads.contains(PAYLOAD_QUICK_STATE) && position < items.size) {
-            val item = items[position]
-            val viewerUid = SessionManager.loggedInUid
-            val isOwner = viewerUid > 0L && item.uid == viewerUid
-            val saveBusy = item.id in savingIds
-            holder.card.bindQuickState(
-                item = item,
-                isOwner = isOwner,
-                saveBusy = saveBusy,
-                onQuickActionClick = quickActionFor(item, viewerUid, isOwner),
-            )
-            return
+        if (holder is CardHolder && position < items.size && payloads.isNotEmpty()) {
+            val handledQuick = payloads.contains(PAYLOAD_QUICK_STATE)
+            val handledMask = payloads.contains(PAYLOAD_COVER_MASK)
+            if (handledQuick || handledMask) {
+                val item = items[position]
+                if (handledMask) {
+                    holder.card.bindCoverState(item)
+                }
+                if (handledQuick) {
+                    val viewerUid = SessionManager.loggedInUid
+                    val isOwner = viewerUid > 0L && item.uid == viewerUid
+                    val saveBusy = item.id in savingIds
+                    holder.card.bindQuickState(
+                        item = item,
+                        isOwner = isOwner,
+                        saveBusy = saveBusy,
+                        onQuickActionClick = quickActionFor(item, viewerUid, isOwner),
+                    )
+                }
+                return
+            }
         }
         super.onBindViewHolder(holder, position, payloads)
     }
@@ -782,6 +795,7 @@ private class DiscoverArtlistAdapter(
         private const val PORTAL_MIN_ITEMS = 3
         private const val PORTAL_ITEM_ID = -101L
         private const val PAYLOAD_QUICK_STATE = "quick_state"
+        private const val PAYLOAD_COVER_MASK = "cover_mask"
     }
 }
 
@@ -803,11 +817,14 @@ internal class DiscoverArtlistCardView(
         get() = glide ?: Glide.with(this)
 
     private var targetWidthPx: Int = context.dp(282)
-    private var boundCoverModel: Any? = UNSET_KEY
+    private var boundCoverBindKey: String? = UNSET_KEY
     private var boundAvatarUrl: String? = UNSET_KEY
     private var lastSavedListId: Long = -1L
     private var lastSavedState: Boolean? = null
     private var pendingBackdropTask: Runnable? = null
+    @VisibleForTesting
+    internal var coverBindCountForTest: Int = 0
+        private set
 
     private val cardContent = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -1130,15 +1147,7 @@ internal class DiscoverArtlistCardView(
             context.getString(R.string.artlist_detail_public_tag)
         }
 
-        val coverModel = if (item.coverImage?.previewUrl?.isNotBlank() == true) {
-            artlistCoverModel(item, skipAiFilter = true)
-        } else {
-            safeDiscoverWorkUrl(item.cover)?.let(GlideUtil::getUrl)
-        }
-        if (boundCoverModel != coverModel) {
-            boundCoverModel = coverModel
-            bindCover(coverModel, artlistCoverKey(coverModel))
-        }
+        bindCoverState(item)
 
         // 2. Title, signal pill, updated time, metrics & quick action
         titleView.text = item.name
@@ -1289,7 +1298,27 @@ internal class DiscoverArtlistCardView(
         }
     }
 
-    private fun bindCover(coverModel: Any?, coverKey: String?) {
+    fun bindCoverState(item: Artlist) {
+        val coverModel = if (item.coverImage?.previewUrl?.isNotBlank() == true) {
+            artlistCoverModel(item, skipAiFilter = true)
+        } else {
+            safeDiscoverWorkUrl(item.cover)?.let(GlideUtil::getUrl)
+        }
+        val bindKey = coverBindKey(coverModel)
+        if (boundCoverBindKey != bindKey) {
+            boundCoverBindKey = bindKey
+            bindCover(coverModel, artlistCoverKey(coverModel), bindKey)
+        }
+    }
+
+    private fun coverBindKey(model: Any?): String? = when (model) {
+        is ArtlistCoverMediaUrl -> "media:${model.cacheKey}:${model.toStringUrl()}"
+        is GlideUrl -> model.toStringUrl()
+        else -> model?.toString()
+    }
+
+    private fun bindCover(coverModel: Any?, coverKey: String?, bindKey: String?) {
+        coverBindCountForTest++
         pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
         pendingBackdropTask = null
         if (coverModel == null) {
@@ -1339,7 +1368,7 @@ internal class DiscoverArtlistCardView(
                     pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
                     val task = Runnable {
                         pendingBackdropTask = null
-                        if (boundCoverModel != coverModel) return@Runnable
+                        if (boundCoverBindKey != bindKey) return@Runnable
                         requestManager.load(coverModel)
                             .override(BACKDROP_SIZE_PX, BACKDROP_SIZE_PX)
                             .centerCrop()
@@ -1380,7 +1409,7 @@ internal class DiscoverArtlistCardView(
         pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
         pendingBackdropTask = null
         resetQuickActionScale()
-        boundCoverModel = UNSET_KEY
+        boundCoverBindKey = UNSET_KEY
         boundAvatarUrl = UNSET_KEY
         lastSavedListId = -1L
         lastSavedState = null

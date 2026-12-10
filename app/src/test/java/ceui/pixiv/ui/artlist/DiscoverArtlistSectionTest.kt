@@ -33,6 +33,7 @@ import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.common.MutedUserStore
 import ceui.pixiv.ui.discovery.DiscoverViewModel
 import com.bumptech.glide.Glide
 import com.google.gson.Gson
@@ -70,6 +71,8 @@ class DiscoverArtlistSectionTest {
     private var oldAccount: AccountResponse? = null
     private lateinit var mutedIdsField: MutableSet<Long>
     private var prevMutedIds: Set<Long> = emptySet()
+    private lateinit var mutedUserIdsField: MutableSet<Long>
+    private var prevMutedUserIds: Set<Long> = emptySet()
 
     @Before
     fun setUp() {
@@ -82,6 +85,9 @@ class DiscoverArtlistSectionTest {
         mutedIdsField = ReflectionHelpers.getField(IllustMuteStore, "mutedIds")
         prevMutedIds = mutedIdsField.toSet()
         mutedIdsField.clear()
+        mutedUserIdsField = ReflectionHelpers.getField(MutedUserStore, "mutedIds")
+        prevMutedUserIds = mutedUserIdsField.toSet()
+        mutedUserIdsField.clear()
     }
 
     @After
@@ -89,6 +95,8 @@ class DiscoverArtlistSectionTest {
         ArtlistRepository.apiOverride = null
         mutedIdsField.clear()
         mutedIdsField.addAll(prevMutedIds)
+        mutedUserIdsField.clear()
+        mutedUserIdsField.addAll(prevMutedUserIds)
         accountLive.value = oldAccount
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", oldContext)
         Shaft.sSettings = oldSettings
@@ -641,6 +649,137 @@ class DiscoverArtlistSectionTest {
         val refreshed = saved.copy(previewWorks = listOf(sampleWork(999)))
         reads.remove().resume(payload(refreshed))
         awaitCondition { vm.artlistShowcase.value?.featured?.singleOrNull() == refreshed }
+    }
+
+    @Test
+    fun `card cover deduplication skips unchanged Pixiv GlideUrlChild rebinds while reacting to mute and signed URL rotation`() {
+        val app = RuntimeEnvironment.getApplication()
+        val themed = ContextThemeWrapper(app, R.style.AppTheme)
+        val card = DiscoverArtlistCardView(themed, glide = Glide.with(app), accentCache = LruCache(8))
+        val item = sampleArtlist(id = 31L)
+
+        card.bind(item, isOwner = false, saveBusy = false, ownerAvatarUrl = null, onQuickActionClick = {}, onOwnerClick = {}, onClick = {})
+        assertEquals(1, card.coverBindCountForTest)
+
+        // Rebinding the exact same Pixiv work cover creates a new GlideUrlChild with fresh headers,
+        // yet must not clear and rebind the cover/backdrop.
+        card.bind(item, isOwner = false, saveBusy = false, ownerAvatarUrl = null, onQuickActionClick = {}, onOwnerClick = {}, onClick = {})
+        assertEquals(1, card.coverBindCountForTest)
+        card.bindCoverState(item)
+        assertEquals(1, card.coverBindCountForTest)
+
+        // Muting the cover's artist must immediately trigger a cover rebind to placeholder; unmuting restores it.
+        mutedUserIdsField.add(item.cover!!.user!!.id)
+        card.bindCoverState(item)
+        assertEquals(2, card.coverBindCountForTest)
+        mutedUserIdsField.clear()
+        card.bindCoverState(item)
+        assertEquals(3, card.coverBindCountForTest)
+
+        // Custom uploaded cover rotates signed URL: identical URL is skipped, rotated URL rebinds.
+        val customA = item.copy(
+            coverImage = ArtlistCoverImage("m1", 512, 512, "image/jpeg", "https://cdn.example/m1?sig=a", 0L),
+        )
+        val customB = item.copy(
+            coverImage = ArtlistCoverImage("m1", 512, 512, "image/jpeg", "https://cdn.example/m1?sig=b", 0L),
+        )
+        card.bindCoverState(customA)
+        assertEquals(4, card.coverBindCountForTest)
+        card.bindCoverState(customA)
+        assertEquals(4, card.coverBindCountForTest)
+        card.bindCoverState(customB)
+        assertEquals(5, card.coverBindCountForTest)
+        card.recycle()
+    }
+
+    @Test
+    fun `refreshVisibleMasks dispatches targeted cover payload instead of full adapter reset`() {
+        val app = RuntimeEnvironment.getApplication()
+        val section = DiscoverArtlistSection(ContextThemeWrapper(app, R.style.AppTheme)).apply {
+            attachGlide(Glide.with(app))
+        }
+        val items = listOf(sampleArtlist(1L), sampleArtlist(2L), sampleArtlist(3L))
+        section.render(DiscoverViewModel.ArtlistShowcaseState(loading = false, featured = items))
+
+        var fullUpdates = 0
+        var rangePayloadUpdates = 0
+        var lastPayloadRangeCount = 0
+        section.galleryRecyclerForTest().adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onChanged() { fullUpdates++ }
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                if (payload != null) {
+                    rangePayloadUpdates++
+                    lastPayloadRangeCount = itemCount
+                }
+            }
+        })
+
+        section.refreshVisibleMasks()
+        assertEquals(0, fullUpdates)
+        assertEquals(1, rangePayloadUpdates)
+        // Only the 3 artlist cards receive the cover mask payload (portal card at index 3 is excluded).
+        assertEquals(3, lastPayloadRangeCount)
+        section.clearOnDestroyView()
+    }
+
+    @Test
+    fun `observed in-place saves absorb their own repository revision without triggering redundant discover reloads`() {
+        accountLive.value = AccountResponse(user = User(id = 777L, name = "Viewer"))
+        val itemA = sampleArtlist(id = 88L, uid = 999L, saveCount = 5, saved = false)
+        val itemB = sampleArtlist(id = 89L, uid = 999L, saveCount = 2, saved = false)
+        var discoverCalls = 0
+        val fakeApi = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "discover" -> {
+                    discoverCalls++
+                    Response.success(
+                        ArtlistDiscoverResponse(
+                            stats = ArtlistDiscoverStats(totalArtlists = 2, totalWorks = 96, viewerSavedCount = 0),
+                            featured = listOf(itemA, itemB),
+                        ),
+                    )
+                }
+                "save" -> {
+                    val id = args[0] as Long
+                    val base = if (id == itemA.id) itemA else itemB
+                    Response.success(base.copy(saved = true, saveCount = base.saveCount + 1))
+                }
+                "delete" -> Response.success(Unit)
+                else -> error("Unexpected call: ${method.name}")
+            }
+        } as ArtlistApi
+
+        val vm = newDiscoverViewModel(fakeApi)
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        vm.observeArtlistShowcase(owner, {}, {})
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        vm.start(includeServerShelves = false)
+        awaitCondition { vm.artlistShowcase.value?.loading == false }
+        assertEquals(1, discoverCalls)
+
+        // Two overlapping in-place saves must patch state in place with zero redundant /discover calls.
+        vm.toggleArtlistSave(itemA)
+        vm.toggleArtlistSave(itemB)
+        awaitCondition {
+            val s = vm.artlistShowcase.value
+            s != null && s.savingIds.isEmpty() && s.featured.all { it.saved }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, discoverCalls)
+        assertEquals(2, vm.artlistShowcase.value?.stats?.viewerSavedCount)
+
+        // An external repository mutation (e.g. from another screen) must still trigger a discover refresh.
+        ArtlistRepository.apiOverride = fakeApi
+        runBlocking { ArtlistRepository.delete(777L, 999L) }
+        awaitCondition { discoverCalls == 2 }
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
     }
 
     private fun newDiscoverViewModel(artlistApi: ArtlistApi): DiscoverViewModel {
