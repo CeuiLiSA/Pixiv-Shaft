@@ -56,7 +56,7 @@ object AppLocales {
         supportedTags.map { Locale.forLanguageTag(it) }
     }
 
-    private val mmkv: MMKV by lazy { MMKV.defaultMMKV() }
+    private val mmkv: MMKV get() = MMKV.defaultMMKV()
 
     /** 用户是否显式配置过语言（包括显式选了"跟随系统"）。 */
     val hasUserConfigured: Boolean get() = mmkv.decodeBool(CONFIGURED_KEY, false)

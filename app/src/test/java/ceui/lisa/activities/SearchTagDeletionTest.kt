@@ -15,7 +15,6 @@ import ceui.lisa.databinding.FragmentNewSearchBinding
 import ceui.lisa.fragments.FragmentSearch
 import ceui.lisa.utils.Settings
 import ceui.lisa.viewmodel.SearchModel
-import ceui.pixiv.config.RemoteAppConfigPlanTest
 import ceui.pixiv.testing.HiltRobolectricTestApplication
 import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.widgets.V3TagFlowView
@@ -37,15 +36,12 @@ import org.robolectric.util.ReflectionHelpers
 @Config(
     sdk = [28, 35],
     application = HiltRobolectricTestApplication::class,
-    shadows = [RemoteAppConfigPlanTest.MemoryMMKV::class],
-    instrumentedPackages = ["com.tencent.mmkv"],
 )
 class SearchTagDeletionTest {
     private lateinit var host: HiltTestHostActivity
     private lateinit var db: AppDatabase
 
     @Before fun setUp() {
-        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         Toaster.init(app)
         Shaft.sSettings = Settings()
@@ -58,7 +54,6 @@ class SearchTagDeletionTest {
 
     @After fun tearDown() {
         ShadowDialog.getLatestDialog()?.dismiss()
-        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         AppDatabase.destroyInstance()
         db.close()
     }

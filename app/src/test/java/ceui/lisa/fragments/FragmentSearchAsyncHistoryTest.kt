@@ -12,7 +12,6 @@ import ceui.lisa.database.SearchEntity
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListTrendingtag
 import ceui.lisa.utils.Settings
-import ceui.pixiv.config.RemoteAppConfigPlanTest
 import ceui.pixiv.testing.HiltRobolectricTestApplication
 import ceui.pixiv.testing.HiltTestHostActivity
 import com.google.gson.Gson
@@ -42,8 +41,6 @@ import java.util.concurrent.Executors
 @Config(
     sdk = [35],
     application = HiltRobolectricTestApplication::class,
-    shadows = [RemoteAppConfigPlanTest.MemoryMMKV::class],
-    instrumentedPackages = ["com.tencent.mmkv"],
 )
 class FragmentSearchAsyncHistoryTest {
 
@@ -56,7 +53,6 @@ class FragmentSearchAsyncHistoryTest {
 
     @Before
     fun setUp() {
-        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         Toaster.init(app)
         prevToastInterceptor = Toaster.getInterceptor()
@@ -102,7 +98,6 @@ class FragmentSearchAsyncHistoryTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
         hostController = null
-        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         Toaster.setInterceptor(prevToastInterceptor)
         IllustNovelFilter.invalidateMutedTags()
         AppDatabase.destroyInstance()
