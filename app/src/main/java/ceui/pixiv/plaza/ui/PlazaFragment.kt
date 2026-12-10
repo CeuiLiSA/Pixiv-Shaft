@@ -48,6 +48,7 @@ import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.common.styleFeedStateViews
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.notification.CommunityBellActionView
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -240,7 +241,7 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                 false
             }
         }
-        styleStateViews()
+        styleFeedStateViews(requireContext(), feedBinding.feedStateText, feedBinding.feedStateAction)
         renderTopicsBar(view, controller.topics.value)
         renderObjectFilterBar(view)
         renderFollowingBar(view)
@@ -531,27 +532,6 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                 item.post === post -> list
                 else -> ArrayList(list).also { it[index] = item.copy(post = post) }
             }
-        }
-    }
-
-    /** The framework's state views in plaza's V3 type and pill, as the pages looked before. */
-    private fun styleStateViews() {
-        val ctx = requireContext()
-        val p = V3Palette.from(ctx)
-        feedBinding.feedStateText.apply {
-            typeface = ctx.v3Font(400)
-            textSize = 14f
-            setTextColor(ctx.color(R.color.v3_text_2))
-            lineHeightRatio(1.6f)
-        }
-        feedBinding.feedStateAction.apply {
-            typeface = ctx.v3Font(600)
-            textSize = 14f
-            setTextColor(p.onPrimary)
-            background = ctx.ripple(p.pillPrimary(999f), shape(999f, Color.WHITE))
-            minHeight = ctx.dp(48)
-            setPadding(ctx.dp(20), ctx.dp(10), ctx.dp(20), ctx.dp(10))
-            pressScale()
         }
     }
 
