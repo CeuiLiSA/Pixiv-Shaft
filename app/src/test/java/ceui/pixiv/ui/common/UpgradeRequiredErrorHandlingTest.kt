@@ -7,6 +7,7 @@ import ceui.lisa.R
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.pixiv.feeds.host.ShaftFeedHost
 import ceui.pixiv.shaftapi.ClientVersionInterceptor
+import ceui.pixiv.shaftapi.RankTicketInterceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
@@ -118,14 +119,60 @@ class UpgradeRequiredErrorHandlingTest {
     }
 
     @Test
-    fun `ShaftApiV2Client installs ClientVersionInterceptor on its OkHttp client`() {
+    fun `first party HTTP 403 plan_required renders localized message instead of raw JSON`() {
+        val ctx = RuntimeEnvironment.getApplication()
+
+        val pixshaftMax403 = httpException(
+            url = "https://pixshaft.com/v1/discover/tag-rank?cursor=abc",
+            code = 403,
+            body = """{"error":"plan_required","requiredTier":"max","feature":"tag_rank"}""",
+        )
+        assertEquals(
+            ctx.getString(R.string.rank_plan_required_tier_message, "MAX"),
+            pixshaftMax403.getHumanReadableMessage(ctx),
+        )
+
+        val pixshaftGeneric403 = httpException(
+            url = "https://pixshaft.com/v1/discover/tag-rank?cursor=abc",
+            code = 403,
+            body = """{"error":"plan_required"}""",
+        )
+        assertEquals(
+            ctx.getString(R.string.rank_plan_required_message),
+            pixshaftGeneric403.getHumanReadableMessage(ctx),
+        )
+
+        val v2Pro403 = httpException(
+            url = "${ShaftApiV2Client.BASE_URL}api/v1/discover/wallpapers?offset=20",
+            code = 403,
+            body = """{"error":{"code":"plan_required","user_message":"继续浏览该榜单需要 PRO 会员"},"requiredTier":"pro"}""",
+        )
+        assertEquals(
+            ctx.getString(R.string.rank_plan_required_tier_message, "PRO"),
+            v2Pro403.getHumanReadableMessage(ctx),
+        )
+
+        val foreign403 = httpException(
+            url = "https://app-api.pixiv.net/v1/illust/ranking",
+            code = 403,
+            body = """{"error":"plan_required","requiredTier":"max"}""",
+        )
+        assertEquals(
+            """{"error":"plan_required","requiredTier":"max"}""",
+            foreign403.getHumanReadableMessage(ctx),
+        )
+    }
+
+    @Test
+    fun `ShaftApiV2Client installs ClientVersionInterceptor and RankTicketInterceptor in order`() {
         val field = ShaftApiV2Client::class.java.getDeclaredField("httpClient").apply {
             isAccessible = true
         }
         val okHttp = field.get(ShaftApiV2Client) as okhttp3.OkHttpClient
-        assertTrue(
-            "ShaftApiV2Client must install ClientVersionInterceptor",
-            okHttp.interceptors.any { it is ClientVersionInterceptor },
-        )
+        val versionIdx = okHttp.interceptors.indexOfFirst { it is ClientVersionInterceptor }
+        val ticketIdx = okHttp.interceptors.indexOfFirst { it is RankTicketInterceptor }
+        assertTrue("ShaftApiV2Client must install ClientVersionInterceptor", versionIdx >= 0)
+        assertTrue("ShaftApiV2Client must install RankTicketInterceptor", ticketIdx >= 0)
+        assertTrue("RankTicketInterceptor must follow ClientVersionInterceptor", ticketIdx > versionIdx)
     }
 }

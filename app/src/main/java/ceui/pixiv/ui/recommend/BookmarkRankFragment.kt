@@ -291,7 +291,8 @@ class BookmarkRankFeedSource(
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val resp: ShaftApiV2.MostBookmarkedResponse = if (cursor == null) {
+        val resumed = RankPreviewPaging.isResume(cursor)
+        val resp: ShaftApiV2.MostBookmarkedResponse = if (cursor == null || resumed) {
             ShaftApiV2Client.service.mostBookmarked(
                 type = type, limit = limitN, ai = ai, year = year, tag = tag, restrict = restrict,
                 month = month, length = length?.takeIf { type == RankType.NOVEL })
@@ -312,6 +313,10 @@ class BookmarkRankFeedSource(
                 it.toRankFeedItem(type, it.bookmark_count.toFloat(), skipAi, "BookmarkRank")
             }
         }
-        return FeedPage(items.withMirroredBookmarks(), resp.next_url?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items.withMirroredBookmarks(),
+            RankPreviewPaging.nextCursor(
+                resp.next_url, resp.preview, resp.items.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+        )
     }
 }

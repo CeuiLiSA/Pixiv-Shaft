@@ -23,6 +23,7 @@ import ceui.pixiv.ui.comic.reader.ComicReaderV3Fragment;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.navigation.TemplateRouteFactory;
 import ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment;
+import ceui.pixiv.ui.recommend.DiscoverRankPolicy;
 import dagger.hilt.android.AndroidEntryPoint;
 import timber.log.Timber;
 
@@ -87,6 +88,11 @@ public class TemplateActivity extends BaseActivity<ActivityFragmentBinding>
                 Timber.e(error);
                 finish();
             }
+            return null;
+        }
+        if (!DiscoverRankPolicy.isAvailable(route)) {
+            // 渠道不提供的付费榜单（Lite）：旧任务栈 / 外部带进来的入口直接收掉，不给一页解不开的预览。
+            finish();
             return null;
         }
         return TemplateRouteFactory.create(route, getIntent());

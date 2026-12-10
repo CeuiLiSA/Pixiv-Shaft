@@ -250,7 +250,8 @@ class SeriesRankFeedSource(
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val resp: ShaftApiV2.SeriesRankResponse = if (cursor == null) {
+        val resumed = RankPreviewPaging.isResume(cursor)
+        val resp: ShaftApiV2.SeriesRankResponse = if (cursor == null || resumed) {
             ShaftApiV2Client.service.discoverSeries(type = type)
         } else {
             ShaftApiV2Client.service.discoverSeriesByUrl(cursor)
@@ -267,7 +268,11 @@ class SeriesRankFeedSource(
         } else {
             items
         }
-        return FeedPage(withNotice, resp.next_url?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            withNotice,
+            RankPreviewPaging.nextCursor(
+                resp.next_url, resp.preview, resp.items.orEmpty().size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+        )
     }
 
     companion object {

@@ -41,4 +41,6 @@
     <string name="rank_gate_sheet_cta_referral">Veya Davet Programı ile ücretsiz deneyim kartı kazan</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">6 PRO sıralaması (Aylık / Seri / Duvar Kağıdı / Ugoira / Roman / Yükselen Sanatçılar)</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">Tüm Shaft sıralamaları (Etiket / Popüler Aramalar / Ortalama / Yıllık dahil)</string>
+    <string name="rank_plan_required_tier_message">Sıralamanın tamamı için %1$s planı gerekir. Zaten aboneyseniz biraz sonra yenilemek için aşağı çekin.</string>
+    <string name="rank_plan_required_message">Sıralamanın tamamı için abonelik gerekir. Zaten aboneyseniz biraz sonra yenilemek için aşağı çekin.</string>
 </resources>

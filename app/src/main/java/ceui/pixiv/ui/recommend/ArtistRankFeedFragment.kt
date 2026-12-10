@@ -120,7 +120,8 @@ class ArtistRankFeedSource(
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val resp: ShaftApiV2.ArtistRankResponse = if (cursor == null) {
+        val resumed = RankPreviewPaging.isResume(cursor)
+        val resp: ShaftApiV2.ArtistRankResponse = if (cursor == null || resumed) {
             ShaftApiV2Client.service.discoverArtists(sort = sort)
         } else {
             ShaftApiV2Client.service.discoverArtistsByUrl(cursor)
@@ -129,7 +130,11 @@ class ArtistRankFeedSource(
         val items = withContext(Dispatchers.Default) {
             resp.user_previews.mapNotNull { mapArtistPreview(it) }
         }
-        return FeedPage(items, resp.next_url?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items,
+            RankPreviewPaging.nextCursor(
+                resp.next_url, resp.preview, resp.user_previews.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+        )
     }
 
     companion object {

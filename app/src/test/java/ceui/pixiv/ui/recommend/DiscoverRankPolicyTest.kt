@@ -154,4 +154,16 @@ class DiscoverRankPolicyTest {
             assertTrue("checkout entry '$entry' (${entry.length}) exceeds 32 chars", entry.length <= 32)
         }
     }
+
+    @Test
+    fun `lite hides every paid ranking route while keeping free ones`() {
+        DiscoverRankPolicy.allGatedSpecs().forEach { spec ->
+            assertFalse("${spec.route} must be hidden in Lite", DiscoverRankPolicy.isAvailable(spec.route, isLite = true))
+            assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
+        }
+        assertEquals(11, DiscoverRankPolicy.allGatedSpecs().size)
+        listOf(TemplateRoute.BOOKMARK_RANK, TemplateRoute.ARTIST_RANK, TemplateRoute.SEARCH).forEach { route ->
+            assertTrue("$route is free", DiscoverRankPolicy.isAvailable(route, isLite = true))
+        }
+    }
 }

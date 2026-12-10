@@ -89,6 +89,9 @@ interface ServicesProvider {
     /** 服务端下发的远程配置（按 uid 缓存）。 */
     val remoteAppConfig: RemoteAppConfig
 
+    /** 付费榜单票据缓存，供第一方 OkHttp 拦截器在请求线程上同步取票。 */
+    val rankTicketProvider: ceui.pixiv.shaftapi.RankTicketProvider
+
     /** shaft-events 埋点上报。 */
     val eventReporter: EventReporter
 

@@ -27,6 +27,7 @@ import ceui.pixiv.shaftapi.ClientVersionInterceptor
 import ceui.pixiv.shaftapi.MediaApi
 import ceui.pixiv.shaftapi.MediaHttpTransport
 import ceui.pixiv.shaftapi.PixshaftApi
+import ceui.pixiv.shaftapi.RankTicketInterceptor
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.shaftapi.TranslateUserAgentInterceptor
 import ceui.pixiv.ui.history.HistoryV2Api
@@ -144,6 +145,10 @@ object Client {
     val mediaAPI: MediaApi by lazy {
         clientManager.createMediaService(MediaApi::class.java)
     }
+
+    /** 付费榜单票据拦截器：统一经已登记的 legacy bridge 懒解析进程级 [ceui.pixiv.shaftapi.RankTicketProvider]。 */
+    internal fun createRankTicketInterceptor(): RankTicketInterceptor =
+        RankTicketInterceptor.create { Shaft.getContext().appServices().rankTicketProvider }
 }
 
 class ClientManager {
@@ -289,6 +294,8 @@ class ClientManager {
                 .retryOnConnectionFailure(true)
                 .followRedirects(!BuildConfig.DEBUG)
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                // 付费榜单票据（X-Shaft-Entitlement）只属于 pixshaft.com 的榜单路由，媒体 client 不挂。
+                .apply { if (baseUrl == PIXSHAFT_API_HOST) addInterceptor(Client.createRankTicketInterceptor()) }
                 // PixShaft Auth V2 is independent from Pixiv OAuth. The application
                 // interceptor attaches/bootstraps our short access token; OkHttp's
                 // Authenticator performs one single-flight refresh after an

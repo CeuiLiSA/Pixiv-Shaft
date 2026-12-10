@@ -10,6 +10,8 @@ import ceui.lisa.update.RateLimitException
 import ceui.pixiv.api.model.ErrorResp
 import ceui.pixiv.chat.base.toUserMessage
 import ceui.pixiv.shaftapi.ClientVersionInterceptor
+import ceui.pixiv.shaftapi.RankTicketRoutes
+import ceui.pixiv.ui.usage.MembershipTier
 import retrofit2.HttpException
 import timber.log.Timber
 
@@ -55,8 +57,10 @@ fun Throwable.getHumanReadableMessage(context: Context): String {
     if (lc != null && (lc.contains("<html") || lc.contains("<!DOCTYPE html"))) {
         return lc.substringAfter("<title>").substringBefore("</title>")
     }
-    // HttpException 优先取服务端 error body 里的 user_message(比按状态码套的通用文案精确)
+    // HttpException 优先识别第一方 403 plan_required（统一按客户端当前语言展示，覆盖 pixshaft-api
+    // 扁平体与 shaft-api-v2 硬编码中文 user_message），其余错误再取服务端 error.user_message。
     if (this is HttpException) {
+        planRequiredMessage(context, errorBody)?.let { return it }
         val serverMsg = try {
             Shaft.sGson.fromJson(errorBody, ErrorResp::class.java)?.error?.user_message
         } catch (ex: kotlin.Exception) {
@@ -72,6 +76,22 @@ fun Throwable.getHumanReadableMessage(context: Context): String {
     // 网络中断 / 超时 / SSL / 反序列化 / 未知:统一映射成 AppError 再取本地化文案,
     // 取代原先 "Connection Error: SocketTimeoutException"、"xxx: SimpleName" 这类露原始异常类名的写法。
     return toUserMessage(context)
+}
+
+/**
+ * 第一方后端 403 `plan_required`（付费榜单票据无效或档位不足）的本地化文案；其它错误返回 null。
+ */
+private fun HttpException.planRequiredMessage(context: Context, errorBody: String?): String? {
+    if (code() != 403) return null
+    val url = response()?.raw()?.request?.url ?: return null
+    if (!ClientVersionInterceptor.isTrustedFirstPartyUrl(url)) return null
+    val tier = RankTicketRoutes.parsePlanRequired(errorBody) ?: return null
+    val label = MembershipTier.fromPlanKey(tier).badgeLabel
+    return if (label != null) {
+        context.getString(R.string.rank_plan_required_tier_message, label)
+    } else {
+        context.getString(R.string.rank_plan_required_message)
+    }
 }
 
 /**

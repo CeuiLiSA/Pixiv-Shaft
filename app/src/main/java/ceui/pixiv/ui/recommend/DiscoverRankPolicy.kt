@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.recommend
 
 import androidx.annotation.StringRes
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -124,6 +125,16 @@ object DiscoverRankPolicy {
     @JvmStatic
     fun requiredTierOf(route: TemplateRoute): MembershipTier =
         specsByRoute[route]?.requiredTier ?: MembershipTier.FREE
+
+    /**
+     * 该路由在当前渠道是否提供入口。Lite（Google Play）不售卖订阅，付费榜单由服务端鉴权后只剩
+     * 一页永远解不开的预览，所以发现页入口与 TemplateActivity 都以此为准整项隐藏 / 拒开。
+     */
+    @JvmStatic
+    fun isAvailable(route: TemplateRoute): Boolean = isAvailable(route, BuildConfig.IS_LITE)
+
+    internal fun isAvailable(route: TemplateRoute, isLite: Boolean): Boolean =
+        !isLite || requiredTierOf(route) == MembershipTier.FREE
 
     /** 返回所有需要 PRO 或 MAX 的路由配置（供单测与策略校验）。 */
     fun allGatedSpecs(): Collection<RankAccessSpec> = specsByRoute.values

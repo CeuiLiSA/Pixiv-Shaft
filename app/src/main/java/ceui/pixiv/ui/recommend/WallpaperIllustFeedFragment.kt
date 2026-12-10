@@ -93,7 +93,8 @@ class WallpaperFeedSource(
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val resp: ShaftApiV2.WallpapersResponse = if (cursor == null) {
+        val resumed = RankPreviewPaging.isResume(cursor)
+        val resp: ShaftApiV2.WallpapersResponse = if (cursor == null || resumed) {
             ShaftApiV2Client.service.wallpapers(screen = screen, limit = limitN)
         } else {
             ShaftApiV2Client.service.wallpapersByUrl(cursor)
@@ -102,7 +103,11 @@ class WallpaperFeedSource(
         val items = withContext(Dispatchers.Default) {
             resp.items.mapNotNull { mapWallpaperItem(it) }
         }
-        return FeedPage(items.withMirroredBookmarks(), resp.next_url?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items.withMirroredBookmarks(),
+            RankPreviewPaging.nextCursor(
+                resp.next_url, resp.preview, resp.items.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+        )
     }
 
     companion object {

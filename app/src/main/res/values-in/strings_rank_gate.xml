@@ -41,4 +41,6 @@
     <string name="rank_gate_sheet_cta_referral">Atau dapatkan kartu uji coba gratis lewat Program Referral</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">Buka 6 peringkat PRO (Bulanan / Seri / Wallpaper / Ugoira / Novel / Seniman Naik Daun)</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">Buka semua peringkat Shaft (termasuk Tag / Pencarian Populer / Rata-rata / Tahunan)</string>
+    <string name="rank_plan_required_tier_message">Peringkat lengkap memerlukan paket %1$s. Jika sudah berlangganan, tarik untuk menyegarkan nanti.</string>
+    <string name="rank_plan_required_message">Peringkat lengkap memerlukan langganan. Jika sudah berlangganan, tarik untuk menyegarkan nanti.</string>
 </resources>

@@ -267,14 +267,19 @@ class TrendingArtistsFeedSource(
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val resp: ShaftApiV2.TrendingUsersResponse = if (cursor == null) {
+        val resumed = RankPreviewPaging.isResume(cursor)
+        val resp: ShaftApiV2.TrendingUsersResponse = if (cursor == null || resumed) {
             ShaftApiV2Client.service.trendingUsers(window = window, limit = limitN)
         } else {
             ShaftApiV2Client.service.trendingUsersByUrl(cursor)
         }
         val base = resp.offset ?: 0
         val items = resp.items.mapIndexedNotNull { i, item -> mapItem(item, base + i + 1) }
-        return FeedPage(items, resp.next_url?.takeIf { it.isNotEmpty() })
+        return FeedPage(
+            items,
+            RankPreviewPaging.nextCursor(
+                resp.next_url, resp.preview, resp.items.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+        )
     }
 
     companion object {

@@ -8,6 +8,7 @@ import ceui.pixiv.safe.auth.SessionProvider
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
+import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -42,6 +43,18 @@ interface PixshaftApi {
         @Query("uid") uid: Long?,
         @Header("X-Shaft-Flavor") flavor: String,
     ): AppConfigResponse
+
+    /**
+     * 付费榜单票据（服务端 `src/rank-ticket.js`）：pixshaft-api 用 Ed25519 签发的短期凭证，客户端附在
+     * 受保护榜单请求的 `X-Shaft-Entitlement` 头上，pixshaft-api 与 shaft-api-v2 离线验签。
+     *
+     * **只**认 Auth V2 Bearer（见 [ceui.pixiv.safe.auth.AuthRoutes]），不签 X-Shaft-Sign：那把 HMAC 密钥
+     * 打在 APK 里，谁都能替任何 uid 说话。
+     *
+     * 返回同步 [Call] 而不是 suspend：由 [RankTicketProvider] 在 OkHttp 拦截器线程里单飞阻塞调用。
+     */
+    @GET("v1/entitlement/rank-ticket")
+    fun rankTicket(): Call<RankTicketResponse>
 
     /**
      * 应用内推送的已读回执（服务端 `src/inapp-push.js`）。
@@ -559,14 +572,31 @@ data class LoginInviteMeResponse(
  * 一页作品库。游标分页：库是六位数条目且每天在长，offset 翻到深处要先走完前面所有条目，
  * 游标则是「上一页最后一条的位置」，第 200 页和第 1 页一样快。
  */
-/** 标签目录一页。服务端只回有预览图的标签，所以不会出现点进去空空如也的货架。 */
+/**
+ * 标签目录一页。服务端只回有预览图的标签，所以不会出现点进去空空如也的货架。
+ *
+ * [preview] = true：未持有有效榜单票据，服务端只回了预览条数（见 [RankTicketResponse]）。
+ */
 data class CorpusTagList(
     val tags: List<CorpusTag> = emptyList(),
+    val preview: Boolean? = null,
 )
 
+/** [preview] = true：未持有有效榜单票据，服务端截断成预览页并把 [next_cursor] 置 null。 */
 data class TagRankPage(
     val tags: List<CorpusTag> = emptyList(),
     val next_cursor: String? = null,
+    val preview: Boolean? = null,
+)
+
+/**
+ * `GET /v1/entitlement/rank-ticket`。[tier] 是服务端认的 owned 档位（free / pro / max）；
+ * FREE 时 [ticket] 与 [expiresAt] 为 null。[expiresAt] 是 epoch 毫秒。
+ */
+data class RankTicketResponse(
+    val ticket: String? = null,
+    val tier: String = PLAN_FREE,
+    val expiresAt: Long? = null,
 )
 
 data class CorpusTag(

@@ -41,4 +41,6 @@
     <string name="rank_gate_sheet_cta_referral">Или получите бесплатный пропуск по реферальной программе</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">6 рейтингов PRO (Новинки / Серии / Обои / Ugoira / Новеллы / Растущие авторы)</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">Все рейтинги Shaft (вкл. Теги / Популярные запросы / Средний балл / Годы)</string>
+    <string name="rank_plan_required_tier_message">Полный рейтинг доступен с планом %1$s. Если подписка уже оформлена, потяните вниз для обновления чуть позже.</string>
+    <string name="rank_plan_required_message">Полный рейтинг доступен по подписке. Если подписка уже оформлена, потяните вниз для обновления чуть позже.</string>
 </resources>

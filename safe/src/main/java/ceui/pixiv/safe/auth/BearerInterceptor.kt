@@ -33,6 +33,8 @@ object AuthRoutes {
             path.startsWith("/v1/referral/") ||
             path == "/v1/invite-codes/redeem" ||
             path == "/v1/invite-codes/me" ||
+            // 付费榜单票据同理只收 Bearer：票据就是「这个 uid 付过钱」的凭证。
+            path == "/v1/entitlement/rank-ticket" ||
             path.endsWith("/v1/push/ack")
     }
 }

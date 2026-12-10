@@ -1,5 +1,6 @@
 package ceui.lisa.network
 
+import ceui.pixiv.api.Client
 import ceui.pixiv.auth.ShaftSourceAuthorization
 import ceui.pixiv.shaftapi.ClientVersionInterceptor
 import java.util.concurrent.TimeUnit
@@ -22,6 +23,8 @@ object ShaftApiV2Client {
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .addInterceptor(ClientVersionInterceptor.forOrigin(BASE_URL))
+            // 付费榜单票据：只对同源的受保护榜单路径附头（含 next_url 翻页），放在版本头之后以便重试沿用。
+            .addInterceptor(Client.createRankTicketInterceptor())
             .build()
 
     val retrofit: Retrofit =

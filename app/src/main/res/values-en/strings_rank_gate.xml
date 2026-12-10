@@ -41,4 +41,6 @@
     <string name="rank_gate_sheet_cta_referral">Or earn a free pass via Referral Plan</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">Unlock 6 PRO rankings (Monthly / Series / Wallpaper / Ugoira / Novels / Rising Artists)</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">Unlock all Shaft rankings (incl. Tags / Popular Searches / Artist Avg / Yearly)</string>
+    <string name="rank_plan_required_tier_message">The full ranking requires the %1$s plan. If you already subscribed, pull to refresh and try again later.</string>
+    <string name="rank_plan_required_message">The full ranking requires a subscription. If you already subscribed, pull to refresh and try again later.</string>
 </resources>

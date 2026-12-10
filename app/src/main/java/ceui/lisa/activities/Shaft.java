@@ -103,6 +103,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
+    @Inject ceui.pixiv.shaftapi.RankTicketProvider rankTicketProvider;
     @Inject ceui.pixiv.events.EventReporter eventReporter;
     @Inject ceui.pixiv.chat.api.ShaftChatGateway chatGateway;
     @Inject ceui.pixiv.sticker.StickerRepository stickerRepository;
@@ -1167,6 +1168,11 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public @NotNull ceui.pixiv.config.RemoteAppConfig getRemoteAppConfig() {
         return remoteAppConfig;
+    }
+
+    @Override
+    public @NotNull ceui.pixiv.shaftapi.RankTicketProvider getRankTicketProvider() {
+        return rankTicketProvider;
     }
 
     @Override

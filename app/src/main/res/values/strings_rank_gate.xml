@@ -42,4 +42,6 @@
     <string name="rank_gate_sheet_cta_referral">或通过推介计划免费领体验卡</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">解锁 6 项 PRO 榜单（新作 / 系列 / 壁纸 / 动图 / 长篇小说 / 人气画师）</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含标签榜 / 热门搜索 / 均分 / 年代榜）</string>
+    <string name="rank_plan_required_tier_message">继续浏览完整榜单需要 %1$s 方案；如已开通，请稍后下拉刷新重试</string>
+    <string name="rank_plan_required_message">继续浏览完整榜单需要订阅方案；如已开通，请稍后下拉刷新重试</string>
 </resources>

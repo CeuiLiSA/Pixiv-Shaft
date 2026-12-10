@@ -41,4 +41,6 @@
     <string name="rank_gate_sheet_cta_referral">또는 추천 프로그램으로 무료 체험권 받기</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">PRO 랭킹 6종 해제 (신작 / 시리즈 / 배경화면 / 우고이라 / 장편 소설 / 인기 작가)</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">전체 Shaft 랭킹 해제 (태그 / 인기 검색 / 작가 평균 / 연도별 포함)</string>
+    <string name="rank_plan_required_tier_message">전체 랭킹을 보려면 %1$s 플랜이 필요합니다. 이미 구독했다면 잠시 후 당겨서 새로고침해 주세요.</string>
+    <string name="rank_plan_required_message">전체 랭킹을 보려면 구독이 필요합니다. 이미 구독했다면 잠시 후 당겨서 새로고침해 주세요.</string>
 </resources>

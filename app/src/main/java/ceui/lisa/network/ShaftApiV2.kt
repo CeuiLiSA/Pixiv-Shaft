@@ -223,6 +223,8 @@ interface ShaftApiV2 {
         val length: String? = null,
         /** 服务端衍生表回填未完时 false(榜可能不全);老服务端不回该字段 → Gson 给 false,调用方按 `!= false` 读。 */
         val complete: Boolean? = null,
+        /** true = 未持有有效榜单票据,服务端只回预览页且 next_url 置 null(见 RankPreviewPaging)。 */
+        val preview: Boolean? = null,
     )
 
     /**
@@ -267,6 +269,8 @@ interface ShaftApiV2 {
         val complete: Boolean? = null,
         val next_url: String? = null,
         val items: List<SeriesRankItem>? = null,
+        /** 同 [MostBookmarkedResponse.preview]。 */
+        val preview: Boolean? = null,
     )
 
     data class SeriesRankItem(
@@ -339,6 +343,8 @@ interface ShaftApiV2 {
         val items: List<TrendingWorkItem>,
         val offset: Int? = null,
         val next_url: String? = null,
+        /** 同 [MostBookmarkedResponse.preview]。 */
+        val preview: Boolean? = null,
     )
 
     /**
@@ -362,6 +368,8 @@ interface ShaftApiV2 {
     data class ArtistRankResponse(
         val user_previews: List<ArtistPreviewItem> = listOf(),
         val next_url: String? = null,
+        /** 同 [MostBookmarkedResponse.preview]。 */
+        val preview: Boolean? = null,
     )
 
     data class ArtistPreviewItem(
@@ -402,6 +410,8 @@ interface ShaftApiV2 {
         val offset: Int? = null,
         val total: Int? = null,
         val next_url: String? = null,
+        /** 同 [MostBookmarkedResponse.preview]。 */
+        val preview: Boolean? = null,
     )
 
     data class TrendingUserItem(

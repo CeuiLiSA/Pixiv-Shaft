@@ -54,6 +54,7 @@ import ceui.pixiv.ui.prime.CorpusTopicNavigation;
 import ceui.pixiv.ui.prime.CorpusTopicSupport;
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment;
 import ceui.pixiv.ui.prime.PrimeTagIndexItem;
+import ceui.pixiv.ui.recommend.DiscoverRankPolicy;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.HomeShellHost;
@@ -160,11 +161,8 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             baseBind.siteSection.setVisibility(View.GONE);
             baseBind.recentSection.setVisibility(View.GONE);
             baseBind.shaftRankSection.setVisibility(View.GONE);
-            baseBind.catNovelLengthRank.setVisibility(View.GONE);
-            baseBind.catTrendingArtists.setVisibility(View.GONE);
             baseBind.catDailyRecommendations.setVisibility(View.GONE);
             baseBind.catPixivComic.setVisibility(View.GONE);
-            baseBind.catCorpusLibrary.setVisibility(View.GONE);
         }
 
         // ── 「查看全部」跳原来的整页 ──
@@ -178,22 +176,23 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         baseBind.bigNovel.setOnClickListener(v -> openFragmentKeepStatusBar(TemplateRoute.RECOMMENDED_NOVELS));
 
         // ── Shaft 榜单 ──
+        // 付费档榜单走 bindRankEntry：渠道不提供时（Lite）整项隐藏，口径统一在 DiscoverRankPolicy。
         baseBind.catDailyRecommendations.setOnClickListener(v -> openFragment(TemplateRoute.DAILY_RECOMMENDATIONS));
         baseBind.catArtistRank.setOnClickListener(v -> openFragment(TemplateRoute.ARTIST_RANK));
-        baseBind.catArtistAvgRank.setOnClickListener(v -> openFragment(TemplateRoute.ARTIST_AVG_RANK));
+        bindRankEntry(baseBind.catArtistAvgRank, TemplateRoute.ARTIST_AVG_RANK);
         baseBind.catViewRank.setOnClickListener(v -> openFragment(TemplateRoute.VIEW_RANK));
         baseBind.catBookmarkRank.setOnClickListener(v -> openFragment(TemplateRoute.BOOKMARK_RANK));
         baseBind.catAiRank.setOnClickListener(v -> openFragment(TemplateRoute.AI_RANK));
-        baseBind.catYearRank.setOnClickListener(v -> openFragment(TemplateRoute.YEAR_RANK));
-        baseBind.catTagRank.setOnClickListener(v -> openFragment(TemplateRoute.TAG_RANK));
-        baseBind.catWallpaperRank.setOnClickListener(v -> openFragment(TemplateRoute.WALLPAPER_RANK));
-        baseBind.catSeriesRank.setOnClickListener(v -> openFragment(TemplateRoute.SERIES_RANK));
-        baseBind.catMonthRank.setOnClickListener(v -> openFragment(TemplateRoute.MONTH_RANK));
+        bindRankEntry(baseBind.catYearRank, TemplateRoute.YEAR_RANK);
+        bindRankEntry(baseBind.catTagRank, TemplateRoute.TAG_RANK);
+        bindRankEntry(baseBind.catWallpaperRank, TemplateRoute.WALLPAPER_RANK);
+        bindRankEntry(baseBind.catSeriesRank, TemplateRoute.SERIES_RANK);
+        bindRankEntry(baseBind.catMonthRank, TemplateRoute.MONTH_RANK);
         baseBind.catSfwRank.setOnClickListener(v -> openFragment(TemplateRoute.SFW_RANK));
-        baseBind.catUgoiraRank.setOnClickListener(v -> openFragment(TemplateRoute.UGOIRA_RANK));
+        bindRankEntry(baseBind.catUgoiraRank, TemplateRoute.UGOIRA_RANK);
         // ── 更多分类 ──
-        baseBind.catNovelLengthRank.setOnClickListener(v -> openFragment(TemplateRoute.NOVEL_LENGTH_RANK));
-        baseBind.catTrendingArtists.setOnClickListener(v -> openFragment(TemplateRoute.TRENDING_ARTISTS));
+        bindRankEntry(baseBind.catNovelLengthRank, TemplateRoute.NOVEL_LENGTH_RANK);
+        bindRankEntry(baseBind.catTrendingArtists, TemplateRoute.TRENDING_ARTISTS);
         baseBind.catPixivComic.setOnClickListener(v -> openFragment(TemplateRoute.PIXIV_COMIC));
         baseBind.catWalk.setOnClickListener(v -> openFragment(TemplateRoute.WALKTHROUGH));
         baseBind.catFollowNovel.setOnClickListener(v -> openFragment(TemplateRoute.FOLLOWING_NOVELS));
@@ -201,7 +200,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         baseBind.catWebDiscovery.setOnClickListener(v -> openFragment(TemplateRoute.WEB_DISCOVERY));
         baseBind.catNiceFriend.setOnClickListener(v -> openFragment(TemplateRoute.NICE_FRIEND_ILLUSTS));
         // 热门搜索:标签目录由搜索缓存逐日沉淀,谁搜出来的都算数,看的人不占额度。
-        baseBind.catCorpusLibrary.setOnClickListener(v -> openFragment(TemplateRoute.CORPUS_LIBRARY));
+        bindRankEntry(baseBind.catCorpusLibrary, TemplateRoute.CORPUS_LIBRARY);
 
         // Web 首页 / pixiv FANBOX:仅在发现页展示,由首页统一处理跳转与登录分流,Lite 不展示。
         if (BuildConfig.IS_LITE) {
@@ -492,6 +491,15 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         Intent intent = new Intent(mContext, TemplateActivity.class);
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, route.key);
         startActivity(intent);
+    }
+
+    /** 付费档榜单入口：当前渠道不提供（{@link DiscoverRankPolicy#isAvailable}）时整项隐藏，否则照常跳转。 */
+    private void bindRankEntry(View chip, TemplateRoute route) {
+        if (!DiscoverRankPolicy.isAvailable(route)) {
+            chip.setVisibility(View.GONE);
+            return;
+        }
+        chip.setOnClickListener(v -> openFragment(route));
     }
 
     /** 小说类页面进 TemplateActivity 时保留状态栏(和旧入口/侧边栏一致)。 */
