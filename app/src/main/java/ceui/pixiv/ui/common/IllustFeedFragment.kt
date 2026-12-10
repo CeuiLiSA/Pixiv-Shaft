@@ -226,6 +226,7 @@ abstract class IllustFeedFragment(
         // 必须在 super 之前：基类 onViewCreated 里就会建 renderer / LayoutManager
         illustListLayout = IllustListLayout.current()
         super.onViewCreated(view, savedInstanceState)
+        ensureFollowedBorderDecoration(feedBinding.feedListView)
         pinHostGlide(illustGlide)
 
         // 广播协同（收藏回流 / 详情 pager 续拉 / 返回跟滚）与 ObjectPool 合池
@@ -322,12 +323,24 @@ abstract class IllustFeedFragment(
         }
     }
 
+    private val followedCardBorderDecoration by lazy(LazyThreadSafetyMode.NONE) {
+        FollowedCardBorderDecoration()
+    }
+
+    private fun ensureFollowedBorderDecoration(listView: RecyclerView) {
+        for (i in 0 until listView.itemDecorationCount) {
+            if (listView.getItemDecorationAt(i) === followedCardBorderDecoration) return
+        }
+        listView.addItemDecoration(followedCardBorderDecoration)
+    }
+
     private fun applyIllustListLayout() {
         if (keepAdapterOnLayoutChange) {
             relayoutList { rebindAllIllustCards() }
         } else {
             rebuildList()
         }
+        ensureFollowedBorderDecoration(feedBinding.feedListView)
     }
 
     /** 按 [illustListLayout] 建列表的 LayoutManager（首页推荐等带整行 header 的子类同样走这里）。 */
@@ -358,6 +371,7 @@ abstract class IllustFeedFragment(
                 SpacesItemDecoration(DensityUtil.dp2px(8.0f))
             }
         )
+        ensureFollowedBorderDecoration(listView)
     }
 
     /**
