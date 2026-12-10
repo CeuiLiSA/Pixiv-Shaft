@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.artlist
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Rect
@@ -797,6 +798,7 @@ internal class ArtlistCommentsTabFragment : Fragment(), ArtlistScrollableTab {
                 override fun areItemsTheSame(oldItem: FeedItem, newItem: FeedItem): Boolean =
                     oldItem.feedKey == newItem.feedKey
 
+                @SuppressLint("DiffUtilEquals")
                 override fun areContentsTheSame(oldItem: FeedItem, newItem: FeedItem): Boolean =
                     oldItem == newItem
             }

@@ -13,7 +13,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
@@ -21,16 +20,12 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.events.EventReporter
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
-import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
-import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.withMirroredBookmarks
-import ceui.pixiv.ui.navigation.TemplateRoute
-import ceui.pixiv.ui.usage.PlanEntitlements
 import com.google.gson.JsonObject
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,7 +44,6 @@ import retrofit2.HttpException
 /** A finite daily feed; it shares the normal artwork filters and interactions. */
 @AndroidEntryPoint
 class DailyRecommendationsFragment : IllustFeedFragment(R.layout.fragment_daily_recommendations) {
-    @Inject lateinit var entitlements: PlanEntitlements
     private val dailyModel: DailyRecommendationsModel by viewModels()
     override val feedViewModel by feedViewModels(autoLoad = false) {
         dailyModel.source
@@ -58,17 +52,6 @@ class DailyRecommendationsFragment : IllustFeedFragment(R.layout.fragment_daily_
     override val detailContinuationCursor: String? get() = null
     override val emptyStateText: String get() = getString(R.string.daily_recommendations_empty)
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
-
-    override fun canLoadMore(state: FeedUiState): Boolean =
-        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.DAILY_RECOMMENDATIONS, entitlements)
-
-    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
-        applyRankPreviewGate(TemplateRoute.DAILY_RECOMMENDATIONS, entitlements, visibleItems, state)
-
-    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + rankUpgradeFooterRenderer {
-            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
-        }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -106,7 +89,6 @@ class DailyRecommendationsFragment : IllustFeedFragment(R.layout.fragment_daily_
                 }
             }
         }
-        observeRankEntitlement(entitlements) { rerenderFeedState() }
     }
 
     override fun onResume() {
@@ -150,11 +132,15 @@ class DailyRecommendationsModel @Inject constructor(
         }.toString()
         val result = try {
             ShaftApiV2Client.service.dailyRecommendations(
-                ShaftHmac.signHex(raw), raw.toRequestBody("application/json; charset=utf-8".toMediaType()),
+                ShaftHmac.signHex(raw),
+                raw.toRequestBody("application/json; charset=utf-8".toMediaType()),
             )
         } catch (error: HttpException) {
-            val message = if (error.code() == 409) R.string.daily_recommendations_expired
-                else R.string.daily_recommendations_unavailable
+            val message = if (error.code() == 409) {
+                R.string.daily_recommendations_expired
+            } else {
+                R.string.daily_recommendations_unavailable
+            }
             throw DailyRecommendationUnavailable(appContext.getString(message))
         }
         val items = withContext(Dispatchers.Default) {

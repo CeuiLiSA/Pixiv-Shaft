@@ -727,7 +727,25 @@
                         android:layout_marginEnd="20dp"
                         app:flexWrap="wrap">
 
-                        <!-- ── Free 基础通榜（5） ── -->
+                        <!-- ── Free 基础通榜（6） ── -->
+                        <TextView
+                            android:id="@+id/catDailyRecommendations"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="9dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_v3_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="15dp"
+                            android:paddingTop="9dp"
+                            android:paddingEnd="15dp"
+                            android:paddingBottom="9dp"
+                            android:stateListAnimator="@animator/button_press_scale"
+                            android:text="@string/daily_recommendations"
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="13sp" />
+
                         <TextView
                             android:id="@+id/catBookmarkRank"
                             android:layout_width="wrap_content"
@@ -927,7 +945,7 @@
                             android:textColor="@color/v3_text_1"
                             android:textSize="13sp" />
 
-                        <!-- ── MAX 深度淘金 / 语料 / 个性化榜（5） ── -->
+                        <!-- ── MAX 深度淘金 / 语料榜（4） ── -->
                         <TextView
                             android:id="@+id/catTagRank"
                             android:layout_width="wrap_content"
@@ -961,24 +979,6 @@
                             android:paddingBottom="9dp"
                             android:stateListAnimator="@animator/button_press_scale"
                             android:text="@string/corpus_library"
-                            android:textColor="@color/v3_text_1"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/catDailyRecommendations"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="9dp"
-                            android:layout_marginBottom="9dp"
-                            android:background="@drawable/bg_v3_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingStart="15dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="15dp"
-                            android:paddingBottom="9dp"
-                            android:stateListAnimator="@animator/button_press_scale"
-                            android:text="@string/daily_recommendations"
                             android:textColor="@color/v3_text_1"
                             android:textSize="13sp" />
 

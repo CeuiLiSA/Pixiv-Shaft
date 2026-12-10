@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -367,5 +368,22 @@ class RankUpgradeSheetTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `daily recommendations sits first in Shaft rankings section and is absent from MAX perks copy`() {
+        val ctx = themedContext(dark = false)
+        val root = LayoutInflater.from(ctx).inflate(R.layout.fragment_new_center, null)
+        val shaftSection = root.findViewById<ViewGroup>(R.id.shaftRankSection)
+        assertNotNull(shaftSection)
+        val chipContainer = (0 until shaftSection.childCount)
+            .map { shaftSection.getChildAt(it) }
+            .filterIsInstance<ViewGroup>()
+            .first()
+        assertEquals(R.id.catDailyRecommendations, chipContainer.getChildAt(0).id)
+
+        assertFalse(ctx.getString(R.string.rank_gate_sheet_perk_ranks_max).contains("每日推荐"))
+        assertFalse(ctx.getString(R.string.rank_gate_sheet_perk_ranks_max_excluded).contains("每日推荐"))
+        assertFalse(ctx.getString(R.string.nana7mi_usage_plan_feature_ranks_max).contains("每日推荐"))
     }
 }

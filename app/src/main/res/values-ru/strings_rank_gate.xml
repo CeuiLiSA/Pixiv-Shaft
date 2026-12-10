@@ -15,7 +15,6 @@
     <string name="rank_gate_benefit_trending_artists">Безлимитный рейтинг быстрорастущих художников за день, неделю и месяц.</string>
     <string name="rank_gate_benefit_tag">Безлимитный рейтинг популярных тегов, стены лучших работ и профильных авторов.</string>
     <string name="rank_gate_benefit_corpus_library">Полный каталог популярных поисков и архив лучших работ без расхода квоты.</string>
-    <string name="rank_gate_benefit_daily_recommendations">Полная ежедневная персональная лента на основе ваших закладок и подписок.</string>
     <string name="rank_gate_benefit_artist_avg">Безлимитный рейтинг художников по среднему числу закладок на работу.</string>
     <string name="rank_gate_benefit_year">Переключайте любые годы архива и листайте классику без ограничений.</string>
     <string name="rank_gate_sheet_close">Закрыть</string>
@@ -33,13 +32,13 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">Без этого</string>
     <string name="rank_gate_sheet_perk_current_excluded">«%1$s» доступен только в MAX и не входит в PRO</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 рейтингов PRO: Новинки, Серии, Обои, Ugoira, Новеллы, Растущие авторы</string>
-    <string name="rank_gate_sheet_perk_ranks_max">5 углублённых рейтингов MAX: Теги, Популярные запросы, Подборка дня, Средний балл, Годы</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">Без 5 рейтингов MAX: Теги, Популярные запросы, Подборка дня, Средний балл, Годы</string>
+    <string name="rank_gate_sheet_perk_ranks_max">4 углублённых рейтинга MAX: Теги, Популярные запросы, Средний балл, Годы</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">Без 4 рейтингов MAX: Теги, Популярные запросы, Средний балл, Годы</string>
     <string name="rank_gate_sheet_perk_quota_pro">Квота 5× на поиск по популярности и облачный перевод (20× в MAX)</string>
     <string name="rank_gate_sheet_perk_quota_max">Квота 20× на поиск по популярности и облачный перевод (5× в PRO)</string>
     <string name="rank_gate_sheet_cta_unlock">Подключить %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">Перейти на %1$s</string>
     <string name="rank_gate_sheet_cta_referral">Или получите бесплатный пропуск по реферальной программе</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">6 рейтингов PRO (Новинки / Серии / Обои / Ugoira / Новеллы / Растущие авторы)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">Все рейтинги Shaft (вкл. Теги / Популярные запросы / Подборка дня / Средний балл / Годы)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Все рейтинги Shaft (вкл. Теги / Популярные запросы / Средний балл / Годы)</string>
 </resources>

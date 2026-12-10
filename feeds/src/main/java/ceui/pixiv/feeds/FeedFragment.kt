@@ -225,7 +225,7 @@ abstract class FeedFragment(
 
         // 裸 fragment_feed 自带列表底色，否则宿主布局的装饰背景（如 activity_multi_view_pager
         // 根上的 ?attr/colorPrimary）会从透明列表后面整页透出来；自定义 contentLayoutId 的页面
-        //（fragment_toolbar_feed 等）背景归自己的根布局管，这里不越权覆盖。
+        // （fragment_toolbar_feed 等）背景归自己的根布局管，这里不越权覆盖。
         if (view === feedRoot) {
             feedRoot.setBackgroundColor(feedRootBackgroundColor)
         }
@@ -292,7 +292,11 @@ abstract class FeedFragment(
     protected open fun onNetworkRestored() {
         val state = feedViewModel.uiState.value
         when {
-            state.showFullscreenError -> feedViewModel.refresh()
+            state.showFullscreenError -> {
+                val error = (state.refresh as LoadState.Error).throwable
+                val suppressAutoRetry = FeedFramework.host.errorAction(this, error)?.hideRetryHint == true
+                if (!suppressAutoRetry) feedViewModel.refresh()
+            }
             state.append is LoadState.Error -> feedViewModel.retryAppend()
         }
     }
@@ -451,9 +455,7 @@ abstract class FeedFragment(
         get() = null
 
     /** 默认竖排线性；网格用 [gridLayoutManager]，瀑布流直接返回 StaggeredGridLayoutManager。 */
-    protected open fun onCreateLayoutManager(): RecyclerView.LayoutManager {
-        return LinearLayoutManager(requireContext())
-    }
+    protected open fun onCreateLayoutManager(): RecyclerView.LayoutManager = LinearLayoutManager(requireContext())
 
     /** 列表就绪回调：加 ItemDecoration、共享 RecycledViewPool 等。 */
     protected open fun onListReady(listView: RecyclerView) {}
@@ -467,12 +469,10 @@ abstract class FeedFragment(
      */
     protected open fun onCreateSkeletonView(
         layoutManager: RecyclerView.LayoutManager,
-    ): FeedSkeletonView? {
-        return if (layoutManager is StaggeredGridLayoutManager) {
-            FeedStaggeredSkeletonView(requireContext()).apply { spanCount = layoutManager.spanCount }
-        } else {
-            null
-        }
+    ): FeedSkeletonView? = if (layoutManager is StaggeredGridLayoutManager) {
+        FeedStaggeredSkeletonView(requireContext()).apply { spanCount = layoutManager.spanCount }
+    } else {
+        null
     }
 
     /**
@@ -522,13 +522,9 @@ abstract class FeedFragment(
     }
 
     /** 已自动接好 [FeedRenderer.spanSize] 的 GridLayoutManager。 */
-    protected fun gridLayoutManager(spanCount: Int): GridLayoutManager {
-        return GridLayoutManager(requireContext(), spanCount).also { manager ->
-            manager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int {
-                    return feedAdapter?.spanSizeAt(position, spanCount) ?: 1
-                }
-            }
+    protected fun gridLayoutManager(spanCount: Int): GridLayoutManager = GridLayoutManager(requireContext(), spanCount).also { manager ->
+        manager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int = feedAdapter?.spanSizeAt(position, spanCount) ?: 1
         }
     }
 
@@ -639,7 +635,6 @@ abstract class FeedFragment(
 
     /** [installList] 记下的 itemAnimator 真值（含子类在 onListReady 里关掉动画的情形）。 */
     private var listItemAnimator: RecyclerView.ItemAnimator? = null
-
 
     /**
      * 提交一整代新内容：先同步清空再整段插入，**不让 DiffUtil 参与**。
@@ -774,7 +769,7 @@ abstract class FeedFragment(
         when (val manager = listView.layoutManager) {
             is StaggeredGridLayoutManager -> {
                 // invalidateSpanAssignments 只清「位置 → 列」那张表，清不掉各列自己的行缓存
-                //（Span.mCachedStart / mCachedEnd）—— 后者要靠下面的 setSpanCount 抖动重建 mSpans。
+                // （Span.mCachedStart / mCachedEnd）—— 后者要靠下面的 setSpanCount 抖动重建 mSpans。
                 manager.invalidateSpanAssignments()
                 // 只有「回顶那一刻位置 0 还在屏上、且已滑出顶部」才需要重建列状态：这时 SGLM 会把
                 // paddingTop - getDecoratedStart(item0)（正数）当锚点偏移，经 cacheReferenceLineAndClear
@@ -783,7 +778,7 @@ abstract class FeedFragment(
                 // 抖了也是白抖；位置 0 已被回收时 SGLM 走 mInvalidateOffsets 的干净分支，同样不用。
                 val firstVisible = manager.findViewByPosition(0)
                 // 竖向 SGLM 里 getDecoratedStart(item0) 等于 getDecoratedTop(item0) - topMargin
-                //（getDecoratedStart 是 OrientationHelper 的方法，LayoutManager 上没有）。
+                // （getDecoratedStart 是 OrientationHelper 的方法，LayoutManager 上没有）。
                 val firstStart = firstVisible?.let {
                     manager.getDecoratedTop(it) -
                         ((it.layoutParams as? RecyclerView.LayoutParams)?.topMargin ?: 0)
@@ -791,7 +786,7 @@ abstract class FeedFragment(
                 if (firstStart != null && firstStart < listView.paddingTop) {
                     // 动画进行中重建列状态会让 SGLM 内部计数对不上（表现为子视图被清空的空白屏）：
                     // 先摘掉 animator，下一帧再装回。commitNewGeneration 那条路进来时它已经是 null
-                    //（它自己摘了并在 post 里装回），所以这里的 null 判断让它不会被重复摘两次。
+                    // （它自己摘了并在 post 里装回），所以这里的 null 判断让它不会被重复摘两次。
                     val animator = listView.itemAnimator
                     if (animator != null) {
                         listView.itemAnimator = null
@@ -862,17 +857,35 @@ abstract class FeedFragment(
         val showSpinner = state.showFullscreenLoading && !showSkeleton
         binding.feedLoading.isVisible = showSpinner
 
+        val hostErrorAction = if (state.showFullscreenError) {
+            FeedFramework.host.errorAction(this, (state.refresh as LoadState.Error).throwable)
+        } else {
+            null
+        }
         val stateText = when {
-            // 错误分档到文案（离线/超时/服务端 user_message/鉴权……），另起一行保住「点击重试」提示
-            state.showFullscreenError ->
-                humanReadableErrorOf((state.refresh as LoadState.Error).throwable)
-                    ?.let { "$it\n${getString(R.string.feed_error_tap_retry)}" }
-                    ?: getString(R.string.list_load_failed_tap_retry)
+            // 错误分档到文案（离线/超时/服务端 user_message/鉴权/426 升级……）：
+            // 若宿主动作明确无需重试（如 426 版本过旧），不拼「点击重试」，直接展示升级指引。
+            state.showFullscreenError -> {
+                val baseText = humanReadableErrorOf((state.refresh as LoadState.Error).throwable)
+                when {
+                    hostErrorAction?.hideRetryHint == true ->
+                        baseText ?: getString(R.string.list_load_failed_tap_retry)
+                    baseText != null -> "$baseText\n${getString(R.string.feed_error_tap_retry)}"
+                    else -> getString(R.string.list_load_failed_tap_retry)
+                }
+            }
             state.showEmptyState -> emptyStateText
             else -> null
         }
         binding.feedStateText.isVisible = stateText != null
         binding.feedStateText.text = stateText
+        binding.feedStateText.setOnClickListener(
+            if (hostErrorAction?.hideRetryHint == true) {
+                View.OnClickListener { hostErrorAction.onClick() }
+            } else {
+                View.OnClickListener { feedViewModel.refresh() }
+            },
+        )
         // 插画跟着文案走：空态=宿主给的那张(没给就不画),错误态=框架自带的路障锥,
         // 加载态(只有 spinner)隐藏。
         // imageTintList(onViewCreated 设的派生色)在 setImageResource 后保留,两张图共用同一 tint。
@@ -886,10 +899,11 @@ abstract class FeedFragment(
         }
         binding.feedEmptyImage.isVisible = stateImage != 0
 
-        // 动作按钮：空态走页面自己的 action；网络类错误（断网/超时/SSL）在「点击重试」
-        // 下方补一个「去网络测试」入口，其余错误态保持纯「点击重试」，加载态更没得点。
+        // 动作按钮：空态走页面自己的 action；全屏错误先看宿主定制动作（如 426 去更新），
+        // 再回退网络类错误（断网/超时/SSL）的「去网络测试」，其余保持纯「点击重试」。
         val action = when {
             state.showEmptyState -> emptyStateAction
+            hostErrorAction != null -> hostErrorAction.label to hostErrorAction.onClick
             state.showFullscreenError &&
                 FeedFramework.host.shouldSuggestNetworkTest(
                     requireContext(),

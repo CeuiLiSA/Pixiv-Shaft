@@ -10,9 +10,9 @@ import ceui.pixiv.ui.usage.MembershipTier
  * 发现页自建榜单的档位规则单一真源。
  *
  * 三档划分原则：
- * - **FREE**：全站收藏榜、浏览量榜、画师总榜、全年龄榜、AI 榜、当前最热、本月收藏（引流门面与安全红线）；
+ * - **FREE**：每日推荐、全站收藏榜、浏览量榜、画师总榜、全年龄榜、AI 榜、当前最热、本月收藏（引流门面与安全红线）；
  * - **PRO**：新作榜、系列榜、壁纸榜、动图榜、长篇小说榜、人气画师（高频垂类筛选）；
- * - **MAX**：标签榜、热门搜索（含标签详情页）、每日推荐、画师均分榜、年代榜（语料高赞墙 / 个性化计算 / 质量淘金 / 历史考古）。
+ * - **MAX**：标签榜、热门搜索（含标签详情页）、画师均分榜、年代榜（语料高赞墙 / 质量淘金 / 历史考古）。
  *
  * 所有付费档榜单均采用「首屏预览（前 [DEFAULT_PREVIEW_LIMIT] 项）+ 翻页 / 筛选器拦截」策略，
  * 不在发现页入口一刀切阻断。
@@ -79,7 +79,7 @@ object DiscoverRankPolicy {
             benefitLineRes = R.string.rank_gate_benefit_trending_artists,
         ),
 
-        // ── MAX 档（5 个发现页入口 + 语料标签详情二级页）──
+        // ── MAX 档（4 个发现页入口 + 语料标签详情二级页）──
         RankAccessSpec(
             route = TemplateRoute.TAG_RANK,
             requiredTier = MembershipTier.MAX,
@@ -101,13 +101,6 @@ object DiscoverRankPolicy {
             titleRes = R.string.tag_rank,
             unlockHeadlineRes = R.string.rank_gate_headline_max,
             benefitLineRes = R.string.rank_gate_benefit_tag,
-        ),
-        RankAccessSpec(
-            route = TemplateRoute.DAILY_RECOMMENDATIONS,
-            requiredTier = MembershipTier.MAX,
-            titleRes = R.string.daily_recommendations,
-            unlockHeadlineRes = R.string.rank_gate_headline_max,
-            benefitLineRes = R.string.rank_gate_benefit_daily_recommendations,
         ),
         RankAccessSpec(
             route = TemplateRoute.ARTIST_AVG_RANK,

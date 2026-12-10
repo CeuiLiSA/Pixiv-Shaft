@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.common
 
 import android.content.Context
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.http.CfBlockDetector
 import ceui.lisa.http.CfBlockGuide
@@ -8,6 +9,7 @@ import ceui.lisa.update.AppUpdateChecker
 import ceui.lisa.update.RateLimitException
 import ceui.pixiv.api.model.ErrorResp
 import ceui.pixiv.chat.base.toUserMessage
+import ceui.pixiv.shaftapi.ClientVersionInterceptor
 import retrofit2.HttpException
 import timber.log.Timber
 
@@ -35,6 +37,17 @@ fun Throwable.getHumanReadableMessage(context: Context): String {
         // 看不到引导。配额由 CfBlockGuide 内部把关，所以多调用点不会变成多次弹窗。
         CfBlockGuide.maybeGuide(cfRaw)
         return context.getString(CfBlockGuide.shortMessage(CfBlockGuide.isProxyMode(cfRaw)))
+    }
+
+    // 第一方后端返回 HTTP 426（Upgrade Required）：优先输出本地化升级引导文案，
+    // 不把扁平 JSON（{"error":"upgrade_required",...}）直接糊在列表错误页上。
+    if (ClientVersionInterceptor.isFirstPartyUpgradeRequired(this)) {
+        val minVersion = ClientVersionInterceptor.parseMinVersionName(errorBody)
+        return if (minVersion != null) {
+            context.getString(R.string.upgrade_required_version_message, minVersion)
+        } else {
+            context.getString(R.string.upgrade_required_message)
+        }
     }
 
     val lc = localizedMessage

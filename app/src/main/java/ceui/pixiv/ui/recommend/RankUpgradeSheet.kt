@@ -57,9 +57,9 @@ import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 /**
  * 榜单分级升级说明 Sheet（V3 弹窗配方）。
@@ -67,7 +67,7 @@ import javax.inject.Inject
  * 统一在同一张弹窗内并列展示 PRO 与 MAX 两档方案及各自选中态，避免用户只看单档介绍开通 PRO 后
  * 才发现部分深度榜单仍需 MAX：
  * 顶行（本榜所需档位）→ 标题 → 当前方案状态 → PRO / MAX 可选方案卡（带明确选中态与价格）
- * → 分层权益对比卡（22dp，始终列明 PRO 6 项与 MAX 5 项边界）→ 唯一实色主操作 → 可选推介计划入口。
+ * → 分层权益对比卡（22dp，始终列明 PRO 6 项与 MAX 4 项边界）→ 唯一实色主操作 → 可选推介计划入口。
  */
 @AndroidEntryPoint
 class RankUpgradeSheet : V3BottomSheetBase() {
@@ -731,21 +731,24 @@ internal class RankUpgradeSheetView(
                 setOnClickListener { selectTier(tier) }
             }
 
-            ViewCompat.setAccessibilityDelegate(this, object : AccessibilityDelegateCompat() {
-                override fun onInitializeAccessibilityNodeInfo(
-                    host: View,
-                    info: AccessibilityNodeInfoCompat,
-                ) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    if (selectable) {
-                        info.className = RadioButton::class.java.name
-                        info.isCheckable = true
-                        info.isChecked = host.isSelected
-                    } else {
-                        info.isCheckable = false
+            ViewCompat.setAccessibilityDelegate(
+                this,
+                object : AccessibilityDelegateCompat() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: AccessibilityNodeInfoCompat,
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        if (selectable) {
+                            info.className = RadioButton::class.java.name
+                            info.isCheckable = true
+                            info.isChecked = host.isSelected
+                        } else {
+                            info.isCheckable = false
+                        }
                     }
                 }
-            })
+            )
         }
 
         return PlanCardHolder(
@@ -852,7 +855,7 @@ internal class RankUpgradeSheetView(
             weight = 400,
         )
 
-        // 第 4 行：MAX 5 项深度榜单（选中 PRO 时以分割线 + 灰态 × 明确标注不含；选中 MAX 时点亮为金色 ✓）
+        // 第 4 行：MAX 4 项深度榜单（选中 PRO 时以分割线 + 灰态 × 明确标注不含；选中 MAX 时点亮为金色 ✓）
         if (activeTier == MembershipTier.MAX) {
             exclusionDivider.alpha = 0f
             maxRanksRow.bind(
@@ -1092,9 +1095,13 @@ private class PlanSelectionIndicatorView(context: Context) : View(context) {
     private val checkPath = Path()
 
     @ColorInt private var selectedFill: Int = Color.TRANSPARENT
+
     @ColorInt private var unselectedStroke: Int = Color.TRANSPARENT
+
     @ColorInt private var ownedFill: Int = Color.TRANSPARENT
+
     @ColorInt private var ownedStroke: Int = Color.TRANSPARENT
+
     @ColorInt private var ownedCheck: Int = Color.TRANSPARENT
 
     fun configure(

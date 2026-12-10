@@ -71,7 +71,21 @@ interface FeedHost {
      * 避免本模块反向依赖宿主 App 的页面路由。
      */
     fun openNetworkTest(context: Context) {}
+
+    /**
+     * 全屏错误态的宿主定制动作（如 HTTP 426「去更新」直达应用内自动更新弹窗）。
+     * 返回非空时优先于网络测试按钮展示；若 [FeedErrorAction.hideRetryHint] 为 true，
+     * 不再拼「点击重试」提示，断网恢复也不再自动重刷该错误。
+     */
+    fun errorAction(fragment: Fragment, throwable: Throwable): FeedErrorAction? = null
 }
+
+/** 全屏错误态的宿主操作按钮描述（文案 + 是否隐藏无意义的重试提示 + 点击回调）。 */
+data class FeedErrorAction(
+    val label: String,
+    val hideRetryHint: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * [FeedFragment] 画骨架要用的三个颜色。是**算好的色值**而不是 `@ColorRes`：宿主的主题派生色
@@ -94,7 +108,9 @@ data class FeedTheme(
             rootBackground = resolveColor(context, android.R.attr.colorBackground, FALLBACK_SURFACE),
             accent = resolveColor(context, android.R.attr.colorAccent, FALLBACK_ACCENT),
             spinnerTrack = resolveColor(
-                context, android.R.attr.colorBackgroundFloating, FALLBACK_SURFACE,
+                context,
+                android.R.attr.colorBackgroundFloating,
+                FALLBACK_SURFACE,
             ),
         )
 

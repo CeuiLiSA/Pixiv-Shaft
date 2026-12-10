@@ -1,6 +1,7 @@
 package ceui.lisa.network
 
 import ceui.pixiv.auth.ShaftSourceAuthorization
+import ceui.pixiv.shaftapi.ClientVersionInterceptor
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -20,6 +21,7 @@ object ShaftApiV2Client {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .addInterceptor(ClientVersionInterceptor.forOrigin(BASE_URL))
             .build()
 
     val retrofit: Retrofit =

@@ -15,7 +15,6 @@
     <string name="rank_gate_benefit_trending_artists">Günlük, haftalık ve aylık en hızlı yükselen sanatçıları sınırsız inceleyin.</string>
     <string name="rank_gate_benefit_tag">Popüler etiket sıralamalarını, en iyi etiket eserlerini ve konu sanatçılarını sınırsız gezin.</string>
     <string name="rank_gate_benefit_corpus_library">Arama kotası harcamadan tüm popüler arama etiketleri ve yüksek yer imli arşive erişin.</string>
-    <string name="rank_gate_benefit_daily_recommendations">Yer imlerinize ve takiplerinize göre hazırlanan günlük kişisel önerilerin tamamını açın.</string>
     <string name="rank_gate_benefit_artist_avg">Eser başına en yüksek ortalama yer imine sahip kaliteli sanatçıları sınırsız keşfedin.</string>
     <string name="rank_gate_benefit_year">Tüm arşiv yılları arasında geçiş yapın ve klasikleri sınırsız gezin.</string>
     <string name="rank_gate_sheet_close">Kapat</string>
@@ -33,13 +32,13 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">Bunu içermez</string>
     <string name="rank_gate_sheet_perk_current_excluded">“%1$s” yalnızca MAX içindir, PRO\'ya dahil değildir</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 PRO sıralaması: Aylık Yeni, Seriler, Duvar Kağıtları, Ugoira, Romanlar, Yükselen Sanatçılar</string>
-    <string name="rank_gate_sheet_perk_ranks_max">5 MAX derin sıralaması: Etiketler, Popüler Aramalar, Günlük Öneriler, Sanatçı Ortalaması, Yıllık</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">5 MAX sıralaması dahil değil: Etiketler, Popüler Aramalar, Günlük Öneriler, Sanatçı Ortalaması, Yıllık</string>
+    <string name="rank_gate_sheet_perk_ranks_max">4 MAX derin sıralaması: Etiketler, Popüler Aramalar, Sanatçı Ortalaması, Yıllık</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">4 MAX sıralaması dahil değil: Etiketler, Popüler Aramalar, Sanatçı Ortalaması, Yıllık</string>
     <string name="rank_gate_sheet_perk_quota_pro">5× popülerlik sıralaması ve bulut çeviri kotası (MAX\'ta 20×)</string>
     <string name="rank_gate_sheet_perk_quota_max">20× popülerlik sıralaması ve bulut çeviri kotası (PRO\'da 5×)</string>
     <string name="rank_gate_sheet_cta_unlock">%1$s al</string>
     <string name="rank_gate_sheet_cta_upgrade">%1$s\'a yükselt</string>
     <string name="rank_gate_sheet_cta_referral">Veya Davet Programı ile ücretsiz deneyim kartı kazan</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">6 PRO sıralaması (Aylık / Seri / Duvar Kağıdı / Ugoira / Roman / Yükselen Sanatçılar)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">Tüm Shaft sıralamaları (Etiket / Popüler Aramalar / Günlük Öneriler / Ortalama / Yıllık dahil)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Tüm Shaft sıralamaları (Etiket / Popüler Aramalar / Ortalama / Yıllık dahil)</string>
 </resources>

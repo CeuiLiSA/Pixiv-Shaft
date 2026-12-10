@@ -15,7 +15,6 @@
     <string name="rank_gate_benefit_trending_artists">일간·주간·월간 팔로우 급상승 작가를 무제한으로 발견하세요.</string>
     <string name="rank_gate_benefit_tag">인기 태그 랭킹, 태그별 고북마크 작품 및 주제 대표 작가를 무제한 탐색하세요.</string>
     <string name="rank_gate_benefit_corpus_library">검색 한도를 쓰지 않고 전체 인기 검색 태그 목록과 고북마크 보관함을 자유롭게 탐색하세요.</string>
-    <string name="rank_gate_benefit_daily_recommendations">북마크와 팔로우 취향에 맞춘 일일 맞춤 추천을 끝까지 확인하세요.</string>
     <string name="rank_gate_benefit_artist_avg">작품당 평균 북마크가 높은 고품질 작가를 무제한으로 발굴하세요.</string>
     <string name="rank_gate_benefit_year">연도별 명예의 전당 랭킹을 자유롭게 전환하고 역대 명작을 무제한 탐색하세요.</string>
     <string name="rank_gate_sheet_close">닫기</string>
@@ -33,13 +32,13 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">현재 랭킹 미포함</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」은(는) MAX 전용이며 PRO에는 포함되지 않습니다</string>
     <string name="rank_gate_sheet_perk_ranks_pro">PRO 랭킹 6종: 신작, 시리즈, 배경화면, 우고이라, 장편 소설, 인기 작가</string>
-    <string name="rank_gate_sheet_perk_ranks_max">MAX 심층 랭킹 5종: 태그, 인기 검색, 일일 추천, 작가 평균, 연도별</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 랭킹 5종 미포함: 태그, 인기 검색, 일일 추천, 작가 평균, 연도별</string>
+    <string name="rank_gate_sheet_perk_ranks_max">MAX 심층 랭킹 4종: 태그, 인기 검색, 작가 평균, 연도별</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 랭킹 4종 미포함: 태그, 인기 검색, 작가 평균, 연도별</string>
     <string name="rank_gate_sheet_perk_quota_pro">인기순 검색 및 클라우드 번역 한도 5× (MAX는 20×)</string>
     <string name="rank_gate_sheet_perk_quota_max">인기순 검색 및 클라우드 번역 한도 20× (PRO는 5×)</string>
     <string name="rank_gate_sheet_cta_unlock">%1$s 구독하기</string>
     <string name="rank_gate_sheet_cta_upgrade">%1$s로 업그레이드</string>
     <string name="rank_gate_sheet_cta_referral">또는 추천 프로그램으로 무료 체험권 받기</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">PRO 랭킹 6종 해제 (신작 / 시리즈 / 배경화면 / 우고이라 / 장편 소설 / 인기 작가)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">전체 Shaft 랭킹 해제 (태그 / 인기 검색 / 일일 추천 / 작가 평균 / 연도별 포함)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">전체 Shaft 랭킹 해제 (태그 / 인기 검색 / 작가 평균 / 연도별 포함)</string>
 </resources>

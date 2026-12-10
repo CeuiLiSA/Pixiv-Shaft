@@ -15,7 +15,6 @@
     <string name="rank_gate_benefit_trending_artists">日・週・月ごとにフォロー急上昇中の絵師ランキングを無制限に閲覧できます。</string>
     <string name="rank_gate_benefit_tag">人気タグランキング、高評価タグ一覧、テーマ別おすすめ絵師を無制限に閲覧できます。</string>
     <string name="rank_gate_benefit_corpus_library">人気検索タグのカタログと高ブックマーク作品群を検索枠を消費せず閲覧できます。</string>
-    <string name="rank_gate_benefit_daily_recommendations">ブックマークやフォロー傾向に合わせたデイリーおすすめを全件閲覧できます。</string>
     <string name="rank_gate_benefit_artist_avg">作品あたりの平均ブックマーク数が高い実力派絵師を無制限に探せます。</string>
     <string name="rank_gate_benefit_year">歴代の年代別ランキングを自由に切り替え、往年の名作を無制限に閲覧できます。</string>
     <string name="rank_gate_sheet_close">閉じる</string>
@@ -33,13 +32,13 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">本ランキング非対応</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」は MAX 限定のため PRO には含まれません</string>
     <string name="rank_gate_sheet_perk_ranks_pro">PRO 6 ランキング：新作・シリーズ・壁紙・うごイラ・長編小説・注目絵師</string>
-    <string name="rank_gate_sheet_perk_ranks_max">MAX 5 深掘りランキング：タグ・人気検索・毎日のおすすめ・絵師平均・年代別</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 5 ランキングは対象外：タグ・人気検索・毎日のおすすめ・絵師平均・年代別</string>
+    <string name="rank_gate_sheet_perk_ranks_max">MAX 4 深掘りランキング：タグ・人気検索・絵師平均・年代別</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 4 ランキングは対象外：タグ・人気検索・絵師平均・年代別</string>
     <string name="rank_gate_sheet_perk_quota_pro">人気順検索・クラウド翻訳の枠 5×（MAX は 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">人気順検索・クラウド翻訳の枠 20×（PRO は 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">%1$s に申し込む</string>
     <string name="rank_gate_sheet_cta_upgrade">%1$s にアップグレード</string>
     <string name="rank_gate_sheet_cta_referral">または紹介プログラムで無料体験パスを入手</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">PRO ランキング 6 種を解放（新作 / シリーズ / 壁紙 / うごイラ / 長編小説 / 注目絵師）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキングを解放（タグ / 人気検索 / 毎日のおすすめ / 絵師平均 / 年代別）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキングを解放（タグ / 人気検索 / 絵師平均 / 年代別）</string>
 </resources>

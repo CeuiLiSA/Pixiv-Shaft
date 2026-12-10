@@ -3,11 +3,11 @@ package ceui.pixiv.ui.recommend
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.MembershipTier
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Locale
 
 class DiscoverRankPolicyTest {
 
@@ -22,6 +22,7 @@ class DiscoverRankPolicyTest {
     @Test
     fun `discovery ranking routes match exact Free, PRO, and MAX tier assignments`() {
         val freeRoutes = listOf(
+            TemplateRoute.DAILY_RECOMMENDATIONS,
             TemplateRoute.BOOKMARK_RANK,
             TemplateRoute.VIEW_RANK,
             TemplateRoute.ARTIST_RANK,
@@ -32,6 +33,7 @@ class DiscoverRankPolicyTest {
         )
         freeRoutes.forEach { route ->
             assertEquals("$route should be FREE", MembershipTier.FREE, DiscoverRankPolicy.requiredTierOf(route))
+            assertEquals("$route should have no gate spec", null, DiscoverRankPolicy.specOf(route))
         }
 
         val proRoutes = listOf(
@@ -50,7 +52,6 @@ class DiscoverRankPolicyTest {
             TemplateRoute.TAG_RANK,
             TemplateRoute.CORPUS_LIBRARY,
             TemplateRoute.CORPUS_TAG_DETAIL,
-            TemplateRoute.DAILY_RECOMMENDATIONS,
             TemplateRoute.ARTIST_AVG_RANK,
             TemplateRoute.YEAR_RANK,
         )

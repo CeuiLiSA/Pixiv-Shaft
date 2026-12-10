@@ -3,17 +3,21 @@ package ceui.pixiv.feeds.host
 import android.content.Context
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentActivity
 import ceui.lisa.R
-import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.ui.common.getHumanReadableMessage
-import ceui.pixiv.ui.debug.openNetworkTestPage
-import ceui.pixiv.services.appServices
-import ceui.pixiv.services.requireNetworkStateManager
+import ceui.lisa.update.UpgradeRequiredPrompt
 import ceui.pixiv.chat.base.isNetworkClassError
+import ceui.pixiv.feeds.FeedErrorAction
 import ceui.pixiv.feeds.FeedFramework
 import ceui.pixiv.feeds.FeedHost
 import ceui.pixiv.feeds.FeedTheme
+import ceui.pixiv.services.appServices
+import ceui.pixiv.services.requireNetworkStateManager
+import ceui.pixiv.shaftapi.ClientVersionInterceptor
+import ceui.pixiv.ui.common.getHumanReadableMessage
+import ceui.pixiv.ui.debug.openNetworkTestPage
 import ceui.pixiv.utils.NetworkStateManager
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.hjq.toast.Toaster
 
 /**
@@ -91,4 +95,16 @@ object ShaftFeedHost : FeedHost {
 
     /** 打开「网络测试」页，与侧边栏 nav_network_test 走同一条 TemplateActivity 路由。 */
     override fun openNetworkTest(context: Context) = openNetworkTestPage(context)
+
+    /** 第一方后端返回 HTTP 426 时在全屏错误页直接摆出「去更新」主按钮，直达自动更新 Sheet / Play 商店。 */
+    override fun errorAction(fragment: Fragment, throwable: Throwable): FeedErrorAction? {
+        if (!ClientVersionInterceptor.isFirstPartyUpgradeRequired(throwable)) return null
+        return FeedErrorAction(
+            label = fragment.getString(R.string.upgrade_required_action),
+            hideRetryHint = true,
+            onClick = {
+                (fragment.activity as? FragmentActivity)?.let(UpgradeRequiredPrompt::open)
+            },
+        )
+    }
 }
