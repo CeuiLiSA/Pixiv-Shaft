@@ -286,7 +286,16 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         baseBind.errorAction.setTextColor(palette.primary)
         plan = remoteAppConfig.nana7miPlan
         bindPlanLabel()
+        var renderedRankGate = entitlements.isRankGateEnabled
         setupPlans(palette)
+        entitlements.observeSnapshot(viewLifecycleOwner) { snapshot ->
+            if (snapshot.rankGateEnabled != renderedRankGate) {
+                renderedRankGate = snapshot.rankGateEnabled
+                if (view != null) {
+                    setupPlans(V3Palette.from(mContext))
+                }
+            }
+        }
         // 「已在爱发电付款但没到账？」—— 站内直接下的单没有身份，只能拿订单号来认领。
         baseBind.claimEntry.setTextColor(palette.primary)
         baseBind.claimEntry.setOnClickListener {
@@ -471,12 +480,14 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
     private fun bindFeatures(host: LinearLayout, plan: Plan, @ColorInt accent: Int) {
         host.removeAllViews()
         val inflater = LayoutInflater.from(mContext)
-        val lines = listOf(
-            getString(R.string.nana7mi_usage_plan_feature_sort),
-            getString(plan.rankFeatureRes),
-            getString(R.string.nana7mi_usage_plan_feature_multiplier, plan.multiplier),
-            getString(R.string.nana7mi_usage_plan_feature_lapse),
-        )
+        val lines = buildList {
+            add(getString(R.string.nana7mi_usage_plan_feature_sort))
+            if (entitlements.isRankGateEnabled) {
+                add(getString(plan.rankFeatureRes))
+            }
+            add(getString(R.string.nana7mi_usage_plan_feature_multiplier, plan.multiplier))
+            add(getString(R.string.nana7mi_usage_plan_feature_lapse))
+        }
         lines.forEach { line ->
             val row = inflater.inflate(R.layout.item_nana7mi_plan_feature, host, false)
             row.findViewById<TextView>(R.id.feature_check).setTextColor(accent)

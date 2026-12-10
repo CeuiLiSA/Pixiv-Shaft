@@ -103,7 +103,17 @@ class PlanEntitlementsTest {
         ReflectionHelpers.setField(config, "fetchedForUid", 9527L)
         val entitlements = PlanEntitlements(config, isLite = false, clock = { now })
 
-        // 默认无远端开关字段（兼容当前线上服务端）：门控生效，未订阅只能访问 FREE
+        // 默认未拉到 /v1/config 或服务端未开启：不感知门控，所有榜单放行
+        assertFalse(entitlements.isRankGateEnabled)
+        assertTrue(entitlements.hasAccess(MembershipTier.FREE))
+        assertTrue(entitlements.hasAccess(MembershipTier.PRO))
+        assertTrue(entitlements.hasAccess(MembershipTier.MAX))
+
+        // 服务端显式下发 rankGateEnabled=true 动态开启门控：未订阅仅可访问 FREE
+        config.apply(
+            uid = 9527L,
+            response = AppConfigResponse(uid = 9527L, rankGateEnabled = true),
+        )
         assertTrue(entitlements.isRankGateEnabled)
         assertTrue(entitlements.hasAccess(MembershipTier.FREE))
         assertFalse(entitlements.hasAccess(MembershipTier.PRO))
@@ -171,6 +181,10 @@ class PlanEntitlementsTest {
         ReflectionHelpers.setField(config, "fetchedForUid", 9527L)
         val entitlements = PlanEntitlements(config, isLite = false, clock = { now })
 
+        config.apply(
+            uid = 9527L,
+            response = AppConfigResponse(uid = 9527L, rankGateEnabled = true),
+        )
         val maxPlan = Nana7miPlan(
             key = "max",
             owned = "max",
@@ -181,7 +195,7 @@ class PlanEntitlementsTest {
         assertEquals(MembershipTier.MAX, entitlements.currentTier())
         assertTrue(entitlements.hasAccess(MembershipTier.MAX))
 
-        // 切到免费账号 B（无网络、无缓存）：必须立刻降回 FREE，不能泄漏账号 A 的 MAX
+        // 切到免费账号 B（服务端开启门控）：必须立刻降回 FREE，不能泄漏账号 A 的 MAX
         val accountB = AccountResponse().apply {
             access_token = "tok-b"
             user = User(id = 4321L, name = "Bob")
@@ -189,6 +203,10 @@ class PlanEntitlementsTest {
         SessionManager.updateSession(accountB)
         shadowOf(Looper.getMainLooper()).idle()
         ReflectionHelpers.setField(config, "fetchedForUid", 4321L)
+        config.apply(
+            uid = 4321L,
+            response = AppConfigResponse(uid = 4321L, rankGateEnabled = true),
+        )
         assertEquals(MembershipTier.FREE, entitlements.currentTier())
         assertEquals(MembershipTier.FREE, entitlements.snapshot.value.tier)
         assertFalse(entitlements.hasAccess(MembershipTier.PRO))
@@ -205,10 +223,14 @@ class PlanEntitlementsTest {
         assertEquals(MembershipTier.MAX, entitlements.currentTier())
         assertTrue(entitlements.hasAccess(MembershipTier.MAX))
 
-        // 退出登录（uid=0）：必须立刻清空权益
+        // 退出登录（uid=0）：必须立刻清空权益；门控开启时游客也受控
         SessionManager.updateSession(null)
         shadowOf(Looper.getMainLooper()).idle()
         ReflectionHelpers.setField(config, "fetchedForUid", 0L)
+        config.apply(
+            uid = 0L,
+            response = AppConfigResponse(uid = null, rankGateEnabled = true),
+        )
         assertEquals(MembershipTier.FREE, entitlements.currentTier())
         assertEquals(null, config.nana7miPlan)
         assertFalse(entitlements.hasAccess(MembershipTier.PRO))
@@ -223,17 +245,22 @@ class PlanEntitlementsTest {
         ReflectionHelpers.setField(config, "fetchedForUid", 9527L)
         val entitlements = PlanEntitlements(config, isLite = false, clock = { now })
 
+        config.apply(
+            uid = 9527L,
+            response = AppConfigResponse(uid = 9527L, rankGateEnabled = true),
+        )
         config.updateNana7miPlan(
             9527L,
             Nana7miPlan(key = "max", owned = "max", ownedExpiresAt = now + 86_400_000L, source = "subscription"),
         )
         assertEquals(MembershipTier.MAX, entitlements.snapshot.value.tier)
+        assertTrue(entitlements.isRankGateEnabled)
 
         config.forgetUid(9527L)
         ReflectionHelpers.setField(config, "fetchedForUid", 9527L)
         assertEquals(MembershipTier.FREE, entitlements.snapshot.value.tier)
         assertEquals(null, config.nana7miPlan)
-        assertFalse(entitlements.hasAccess(MembershipTier.PRO))
+        assertFalse(entitlements.isRankGateEnabled)
     }
 
     @Test

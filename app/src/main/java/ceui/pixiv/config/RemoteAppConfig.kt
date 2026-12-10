@@ -246,8 +246,8 @@ class RemoteAppConfig @Inject constructor() {
         }
 
     /**
-     * 发现页榜单分级预览门控开关：默认开，服务端缺省字段不改变该值，
-     * 仅在服务端显式下发 `rankGateEnabled=false` 时远程关停。Lite 渠道恒为 false。
+     * 发现页榜单分级预览门控开关：默认关（首装未拉到 `/v1/config` 或服务端未显式开启前不感知门控），
+     * 仅在服务端显式下发 `rankGateEnabled=true` 时开启，并在下发 `false` 时远程关停。Lite 渠道恒为 false。
      */
     val rankGateEnabled: Boolean
         get() {
@@ -605,12 +605,12 @@ class RemoteAppConfig @Inject constructor() {
             if (planForUid == uid || valueForUid == uid) {
                 plan = null
                 planForUid = null
+                rankGate = !BuildConfig.IS_LITE && DEFAULT_RANK_GATE
                 if (valueForUid == uid) {
                     valueForUid = null
                     nana7miSearch = DEFAULT_NANA7MI_SEARCH
                     cloudTranslate = DEFAULT_CLOUD_TRANSLATE
                     referral = DEFAULT_REFERRAL
-                    rankGate = !BuildConfig.IS_LITE && DEFAULT_RANK_GATE
                     referralLive.postValue(referral)
                 }
                 planRevision++
@@ -648,8 +648,10 @@ class RemoteAppConfig @Inject constructor() {
         // 服务端没宣告过之前不打这条路由：老服务端对它是 404。
         const val DEFAULT_CLOUD_TRANSLATE = false
         const val DEFAULT_REFERRAL = false
-        // 榜单预览门控默认开，仅由服务端显式下发 false 紧急回滚。
-        const val DEFAULT_RANK_GATE = true
+
+        // 榜单预览门控默认关，由服务端 /v1/config 显式下发 rankGateEnabled=true 动态开启。
+        const val DEFAULT_RANK_GATE = false
+
         // 没拿到服务端许可之前不开：这是灰度中的功能，默认关比默认开安全。
         const val DEFAULT_NANA7MI_SEARCH = false
         const val RETRY_COOLDOWN_MS = 5 * 60 * 1000L
