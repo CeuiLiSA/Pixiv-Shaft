@@ -124,6 +124,38 @@ internal fun artlistHeroScrimDrawable(@ColorInt accent: Int): Drawable {
     }
 }
 
+/**
+ * Luminous diagonal-to-vertical atmospheric scrim tuned for Artlist list cards.
+ * Lets the blurred cover palette glow cleanly behind the 1:1 cover deck while keeping
+ * white editorial typography and glass badges above >= 7:1 contrast on any artwork.
+ */
+internal fun artlistCardScrimDrawable(@ColorInt accent: Int): Drawable {
+    val topGlow = tintDarkStage(accent, satScale = 0.86f, lum = 0.18f)
+    val midStage = tintDarkStage(accent, satScale = 0.72f, lum = 0.12f)
+    val bottomAnchor = tintDarkStage(accent, satScale = 0.54f, lum = 0.08f)
+    val colors = intArrayOf(
+        V3Palette.withAlpha(topGlow, 0.48f),
+        V3Palette.withAlpha(midStage, 0.64f),
+        V3Palette.withAlpha(bottomAnchor, 0.80f),
+    )
+    val stops = floatArrayOf(0f, 0.50f, 1f)
+    return PaintDrawable().apply {
+        shape = RectShape()
+        shaderFactory = object : ShapeDrawable.ShaderFactory() {
+            override fun resize(width: Int, height: Int): Shader =
+                LinearGradient(
+                    0f,
+                    0f,
+                    width.toFloat() * 0.35f,
+                    height.toFloat(),
+                    colors,
+                    stops,
+                    Shader.TileMode.CLAMP,
+                )
+        }
+    }
+}
+
 /** Atmospheric fallback gradient when an artlist has no cover or its cover is muted/AI-blurred. */
 internal fun artlistHeroFallbackDrawable(@ColorInt primary: Int): GradientDrawable {
     val base = tintDarkStage(primary, satScale = 0.85f, lum = 0.24f)

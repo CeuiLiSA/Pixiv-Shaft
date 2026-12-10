@@ -43,6 +43,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
@@ -128,6 +129,10 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         set(value) { saved[ArtlistNavigation.SCOPE] = value }
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
+    private val mutableSavingIds = MutableStateFlow<Set<Long>>(emptySet())
+    val savingIds = mutableSavingIds.asStateFlow()
+    private val mutableQuickSaved = MutableStateFlow<Map<Long, Artlist>>(emptyMap())
+    val quickSaved = mutableQuickSaved.asStateFlow()
     private val mutableNotice = MutableStateFlow<ArtlistNotice?>(null)
     val notice = mutableNotice.asStateFlow()
     private val mutableBatchProgress = MutableStateFlow(workIds?.let { ids ->
@@ -635,6 +640,8 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         if (!picking) {
             account = next
             saved["artlist_account"] = next
+            mutableSavingIds.value = emptySet()
+            mutableQuickSaved.value = emptyMap()
             resetEnrichment()
             clearFilters()
         }
@@ -719,6 +726,54 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         }.orEmpty()
         ArtlistRepository.checkAccount(uid)
         FeedPage(header + items, page.nextUrl)
+    }
+
+    fun toggleSaveInList(list: Artlist, communityCenter: CommunityCenter? = null) {
+        val uid = account
+        if (uid <= 0L || list.uid == uid) return
+        if (list.id in mutableSavingIds.value) return
+        val requestScope = scope
+        mutableSavingIds.update { it + list.id }
+        viewModelScope.launch {
+            try {
+                val raw = ArtlistRepository.save(uid, list.id, !list.saved)
+                ArtlistRepository.checkAccount(uid)
+                val sameSessionAndScope = account == uid &&
+                    SessionManager.loggedInUid == uid &&
+                    scope == requestScope
+                if (sameSessionAndScope && ArtlistRepository.revision.value == seenRevision + 1L) {
+                    // Absorb only the single revision bump caused by this save; concurrent
+                    // external edits/deletions or a scope switch still trigger a refresh.
+                    seenRevision = ArtlistRepository.revision.value
+                }
+                val merged = withContext(computeDispatcher) {
+                    raw.withFilteredCover()
+                }
+                communityCenter?.invalidateUserCommunity(list.uid)
+                if (account == uid && SessionManager.loggedInUid == uid && scope == requestScope) {
+                    mutableQuickSaved.update { it + (merged.id to merged) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutableNotice.value = ArtlistNotice(
+                    e.message ?: Shaft.getContext().getString(R.string.artlist_network_error),
+                )
+            } finally {
+                mutableSavingIds.update { it - list.id }
+            }
+        }
+    }
+
+    fun consumeQuickSaved(applied: Map<Long, Artlist>) {
+        if (applied.isEmpty()) return
+        mutableQuickSaved.update { current ->
+            val next = current.toMutableMap()
+            applied.forEach { (id, value) ->
+                if (next[id] == value) next.remove(id)
+            }
+            next
+        }
     }
 
     fun mutate(finish: Boolean = false, block: suspend (Long) -> String?) {

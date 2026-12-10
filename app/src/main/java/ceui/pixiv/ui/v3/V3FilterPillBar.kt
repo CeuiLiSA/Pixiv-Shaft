@@ -30,6 +30,7 @@ import ceui.pixiv.witstudio.theme.v3Font
 internal class V3FilterPillBar(
     context: Context,
     labels: List<CharSequence>,
+    showDivider: Boolean = true,
     onSelect: (Int) -> Unit,
 ) : LinearLayout(context) {
 
@@ -64,7 +65,9 @@ internal class V3FilterPillBar(
     init {
         orientation = VERTICAL
         addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+        if (showDivider) {
+            addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+        }
 
         chips = labels.mapIndexed { index, text ->
             buildChip(text).also { chip ->

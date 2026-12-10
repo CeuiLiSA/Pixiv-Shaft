@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.text.TextUtils
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -45,12 +46,14 @@ import ceui.pixiv.plaza.ui.openPlazaTopic
 import ceui.pixiv.plaza.ui.plazaError
 import ceui.pixiv.plaza.ui.showPlazaError
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.artlist.Artlist
 import ceui.pixiv.ui.artlist.ArtlistCardItem
 import ceui.pixiv.ui.artlist.ArtlistCardView
 import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.ui.artlist.ArtlistSkeleton
 import ceui.pixiv.ui.artlist.ArtlistViewBinding
+import com.bumptech.glide.Glide
 import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
@@ -202,6 +205,8 @@ class UserCommunityArtlistsFragment : FeedFragment() {
 
     private val targetUid: Long get() = arguments?.getLong(ARG_TARGET_UID, 0L) ?: 0L
     private val isSelf: Boolean get() = targetUid > 0L && targetUid == sessionManager.loggedInUid
+    private val accentCache = LruCache<String, Int>(64)
+    private val savingIds = HashSet<Long>()
     private var followBusy = false
     private var seenArtlistRevision = ArtlistRepository.revision.value
 
@@ -261,11 +266,39 @@ class UserCommunityArtlistsFragment : FeedFragment() {
             }
         },
         feedRenderer<ArtlistCardItem, ArtlistViewBinding>(
-            inflate = { inflater, _, _ -> ArtlistViewBinding(ArtlistCardView(inflater.context)) },
+            inflate = { inflater, _, _ ->
+                ArtlistViewBinding(
+                    ArtlistCardView(
+                        context = inflater.context,
+                        glide = Glide.with(this),
+                        accentCache = accentCache,
+                    ),
+                )
+            },
             recycle = { it.binding.root.recycle() },
+            changePayload = { _, _ -> Unit },
         ) { cell ->
-            cell.binding.root.bind(cell.item.list) {
-                ArtlistNavigation.open(requireContext(), cell.item.list.id)
+            val item = cell.item.list
+            val viewerUid = sessionManager.loggedInUid
+            val owner = viewerUid > 0L && item.uid == viewerUid
+            val quickAction: (() -> Unit)? = when {
+                owner -> {
+                    { ArtlistNavigation.edit(requireContext(), item.id) }
+                }
+                viewerUid > 0L -> {
+                    { toggleSaveArtlist(item) }
+                }
+                else -> null
+            }
+            cell.binding.root.bind(
+                item = item,
+                picker = false,
+                isOwner = owner,
+                saveBusy = item.id in savingIds,
+                showCuratorRow = false,
+                onQuickActionClick = quickAction,
+            ) {
+                ArtlistNavigation.open(requireContext(), item.id)
             }
         },
     )
@@ -279,7 +312,7 @@ class UserCommunityArtlistsFragment : FeedFragment() {
             seenMuteRev = rev
             feedAdapter?.let { adapter ->
                 adapter.currentList.forEachIndexed { position, item ->
-                    if (item is ArtlistCardItem) adapter.notifyItemChanged(position)
+                    if (item is ArtlistCardItem) adapter.notifyItemChanged(position, Unit)
                 }
             }
         }
@@ -300,6 +333,44 @@ class UserCommunityArtlistsFragment : FeedFragment() {
                             if (item.following == updated) item else item.copy(following = updated)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    private fun toggleSaveArtlist(list: Artlist) {
+        val viewer = sessionManager.loggedInUid
+        if (viewer <= 0L || list.uid == viewer || !savingIds.add(list.id)) return
+        notifyArtlistChanged(list.id)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val updated = ArtlistRepository.save(viewer, list.id, !list.saved)
+                val sameAccount = sessionManager.loggedInUid == viewer
+                if (sameAccount && ArtlistRepository.revision.value == seenArtlistRevision + 1L) {
+                    seenArtlistRevision = ArtlistRepository.revision.value
+                }
+                communityCenter.invalidateUserCommunity(list.uid)
+                if (sameAccount && view != null) {
+                    feedViewModel.updateItems<ArtlistCardItem> { item ->
+                        if (item.list.id == updated.id) ArtlistCardItem(updated) else item
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (view != null) Common.showToast(e.message ?: getString(R.string.artlist_network_error))
+            } finally {
+                savingIds.remove(list.id)
+                if (view != null) notifyArtlistChanged(list.id)
+            }
+        }
+    }
+
+    private fun notifyArtlistChanged(listId: Long) {
+        feedAdapter?.let { adapter ->
+            adapter.currentList.forEachIndexed { position, item ->
+                if (item is ArtlistCardItem && item.list.id == listId) {
+                    adapter.notifyItemChanged(position, Unit)
                 }
             }
         }

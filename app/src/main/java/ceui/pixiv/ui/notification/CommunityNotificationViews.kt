@@ -516,6 +516,11 @@ internal class ZeroPaddingInsetDrawable(
  * Tapping opens [TemplateRoute.NOTIFICATION_CENTER] directly on the community interaction tab.
  */
 internal class CommunityBellActionView(context: Context) : FrameLayout(context) {
+    private val pillBackdrop = View(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        isVisible = false
+    }
+
     private val icon = ImageView(context).apply {
         setImageResource(R.drawable.ic_notifications_black_24dp)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -547,6 +552,7 @@ internal class CommunityBellActionView(context: Context) : FrameLayout(context) 
 
         val iconTint = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
         icon.imageTintList = ColorStateList.valueOf(iconTint)
+        addView(pillBackdrop, LayoutParams(context.dp(38), context.dp(38), Gravity.CENTER))
         addView(icon, LayoutParams(context.dp(24), context.dp(24), Gravity.CENTER))
         addView(
             badge,
@@ -562,6 +568,23 @@ internal class CommunityBellActionView(context: Context) : FrameLayout(context) 
                     putExtra(NotificationPagerFragment.EXTRA_INITIAL_TAB, NotificationPagerFragment.TAB_COMMUNITY)
                 },
             )
+        }
+    }
+
+    /** Styles the bell into a floating circular V3 frosted chrome pill matching detail/list top bars. */
+    fun applyFrostedPillStyle(
+        @androidx.annotation.ColorInt iconColor: Int,
+        @androidx.annotation.ColorInt fillColor: Int,
+        @androidx.annotation.ColorInt strokeColor: Int,
+        strokePx: Int,
+    ) {
+        pillBackdrop.isVisible = true
+        pillBackdrop.background = shape(context.dpF(999f), fillColor, strokeColor, strokePx)
+        icon.imageTintList = ColorStateList.valueOf(iconColor)
+        (icon.layoutParams as? LayoutParams)?.let { lp ->
+            lp.width = context.dp(20)
+            lp.height = context.dp(20)
+            icon.layoutParams = lp
         }
     }
 
