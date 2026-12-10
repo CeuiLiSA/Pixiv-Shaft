@@ -4,8 +4,12 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.content.res.ColorStateList
 import android.content.res.Resources
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+import androidx.cardview.widget.CardView
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
@@ -362,28 +366,76 @@ private fun IllustFeedFragment.applyIllustSpoilerMask(
 }
 
 /**
- * 已关注画师作品外框（#1417）：在 `card_content` 的 foreground 上绘制 2dp 主题色圆角描边
- * （与外层 CardView 8dp 圆角贴合），零额外 View，且不干扰 CardView 的点击涟漪。
- * Drawable 缓存在 view tag 上，ViewHolder 复用时零分配。
+ * 已关注画师作品外框（#1417）：记录标记状态在 `CardView` 的 tag 上，由 [FollowedCardBorderDecoration]
+ * 在 `RecyclerView.ItemDecoration.onDrawOver` 中统一绘制。
+ * 放在 CardView 裁剪之外绘制，使描边外沿只与父容器背景混合，彻底避免与卡片内图片在 `clipToOutline` 边界二次混色透白。
  */
 private fun applyFollowedCardBorder(binding: RecyIllustStaggerBinding, show: Boolean) {
-    val container = binding.cardContent
-    if (!show) {
-        if (container.foreground != null) {
-            container.foreground = null
+    val card = binding.root
+    val prev = card.getTag(R.id.tag_followed_border_drawable) as? Boolean
+    if (prev != show) {
+        card.setTag(R.id.tag_followed_border_drawable, show)
+        (card.parent as? View)?.invalidate()
+    }
+}
+
+/**
+ * 在 `RecyclerView` 顶层绘制已关注画师作品的 2dp 主题色圆角描边（#1417）。
+ * 外沿微外扩 1px 盖住 `CardView` 硬件 `clipToOutline` 的半透明边缘像素，抗锯齿过渡完全落在父容器背景上。
+ */
+internal class FollowedCardBorderDecoration : RecyclerView.ItemDecoration() {
+
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val borderRect = RectF()
+
+    override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        val childCount = parent.childCount
+        if (childCount == 0) return
+
+        val ctx = parent.context
+        val visibleStrokePx = ctx.dpF(2f)
+        val outsetPx = 1f
+        val totalStrokePx = visibleStrokePx + outsetPx
+        val insetFromCard = totalStrokePx / 2f - outsetPx
+        val baseColor = V3Palette.from(ctx).primary
+        val baseAlpha = Color.alpha(baseColor)
+
+        strokePaint.color = baseColor
+        strokePaint.strokeWidth = totalStrokePx
+
+        for (i in 0 until childCount) {
+            val child = parent.getChildAt(i)
+            if (child.getTag(R.id.tag_followed_border_drawable) != true) continue
+            val card = child as? CardView ?: continue
+            val alpha = child.alpha
+            if (alpha <= 0f) continue
+
+            val left = child.left + child.translationX
+            val top = child.top + child.translationY
+            val right = child.right + child.translationX
+            val bottom = child.bottom + child.translationY
+            borderRect.set(
+                left + insetFromCard,
+                top + insetFromCard,
+                right - insetFromCard,
+                bottom - insetFromCard,
+            )
+            val cornerRadius = (card.radius + outsetPx - totalStrokePx / 2f).coerceAtLeast(0f)
+            strokePaint.alpha = (baseAlpha * alpha).toInt().coerceIn(0, 255)
+
+            val scaleX = child.scaleX
+            val scaleY = child.scaleY
+            if (scaleX != 1f || scaleY != 1f) {
+                val save = c.save()
+                c.scale(scaleX, scaleY, (left + right) / 2f, (top + bottom) / 2f)
+                c.drawRoundRect(borderRect, cornerRadius, cornerRadius, strokePaint)
+                c.restoreToCount(save)
+            } else {
+                c.drawRoundRect(borderRect, cornerRadius, cornerRadius, strokePaint)
+            }
         }
-        return
-    }
-    val cached = container.getTag(R.id.tag_followed_border_drawable) as? GradientDrawable
-    val stroke = cached ?: GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = container.context.dpF(8f)
-        setColor(Color.TRANSPARENT)
-        setStroke(container.context.dp(2), V3Palette.from(container.context).primary)
-        container.setTag(R.id.tag_followed_border_drawable, this)
-    }
-    if (container.foreground !== stroke) {
-        container.foreground = stroke
     }
 }
 
