@@ -51,18 +51,22 @@ public fun Context.dpF(value: Float): Float = value * resources.displayMetrics.d
 
 public fun Context.color(@ColorRes id: Int): Int = ContextCompat.getColor(this, id)
 
+private val v3FontCache = java.util.concurrent.ConcurrentHashMap<Int, Typeface>()
+
 /** Montserrat carries Latin and digits; CJK falls back to the system font, as on every V3 page. */
-public fun Context.v3Font(weight: Int): Typeface =
-    ResourcesCompat.getFont(
-        this,
-        when {
-            weight >= 800 -> R.font.montserrat_extra_bold
-            weight >= 700 -> R.font.montserrat_bold
-            weight >= 600 -> R.font.montserrat_semi_bold
-            weight >= 500 -> R.font.montserrat_medium
-            else -> R.font.montserrat_regular
-        },
-    ) ?: Typeface.DEFAULT
+public fun Context.v3Font(weight: Int): Typeface {
+    val fontRes = when {
+        weight >= 800 -> R.font.montserrat_extra_bold
+        weight >= 700 -> R.font.montserrat_bold
+        weight >= 600 -> R.font.montserrat_semi_bold
+        weight >= 500 -> R.font.montserrat_medium
+        else -> R.font.montserrat_regular
+    }
+    v3FontCache[fontRes]?.let { return it }
+    val loaded = ResourcesCompat.getFont(this, fontRes) ?: return Typeface.DEFAULT
+    v3FontCache.putIfAbsent(fontRes, loaded)
+    return loaded
+}
 
 public fun Context.label(
     value: CharSequence,
