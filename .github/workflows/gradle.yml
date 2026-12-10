@@ -45,6 +45,13 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 0
+          clean: ${{ runner.os != 'macOS' }}
+
+      - name: Clean workspace preserving incremental Gradle caches (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          git clean -ffdx -e '/.gradle/' -e '/.kotlin/' -e '/build/' -e '/*/build/' -e '/*/.cxx/'
+          rm -rf */build/reports/tests */build/test-results
 
       - name: Set up JDK 17
         if: runner.os == 'Linux'
@@ -69,12 +76,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-disabled: true
-          develocity-injection-enabled: false
 
       - name: Restore Gradle task outputs
         if: runner.os == 'Linux'
@@ -131,7 +132,16 @@ jobs:
 
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
+            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+            mkdir -p "$kotlin_daemon_dir"
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Pshaft.test.maxParallelForks=4"
+            )
           fi
 
           test_exit=0
@@ -203,6 +213,13 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 1
+          clean: ${{ runner.os != 'macOS' }}
+
+      - name: Clean workspace preserving incremental Gradle caches (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          git clean -ffdx -e '/.gradle/' -e '/.kotlin/' -e '/build/' -e '/*/build/' -e '/*/.cxx/'
+          rm -rf */build/reports/tests */build/test-results */build/reports/lint-results*
 
       - name: Set up JDK 17
         if: runner.os == 'Linux'
@@ -219,12 +236,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-disabled: true
-          develocity-injection-enabled: false
 
       - name: Restore Gradle task outputs
         if: runner.os == 'Linux'
@@ -251,7 +262,16 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
+            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+            mkdir -p "$kotlin_daemon_dir"
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Pshaft.test.maxParallelForks=4"
+            )
           fi
           ./gradlew "${gradle_flags[@]}" :app:testGoogleDebugUnitTest --continue
 
@@ -278,6 +298,13 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 1
+          clean: ${{ runner.os != 'macOS' }}
+
+      - name: Clean workspace preserving incremental Gradle caches (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          git clean -ffdx -e '/.gradle/' -e '/.kotlin/' -e '/build/' -e '/*/build/' -e '/*/.cxx/'
+          rm -rf */build/reports/tests */build/test-results */build/reports/lint-results*
 
       - name: Set up JDK 17
         if: runner.os == 'Linux'
@@ -294,12 +321,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-disabled: true
-          develocity-injection-enabled: false
 
       - name: Restore Gradle task outputs
         if: runner.os == 'Linux'
@@ -319,7 +340,15 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
+            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+            mkdir -p "$kotlin_daemon_dir"
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+            )
           fi
           ./gradlew "${gradle_flags[@]}" \
             :app:lintGithubDebug \
@@ -389,6 +418,13 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 0
+          clean: ${{ runner.os != 'macOS' }}
+
+      - name: Clean workspace preserving incremental Gradle caches (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          git clean -ffdx -e '/.gradle/' -e '/.kotlin/' -e '/build/' -e '/*/build/' -e '/*/.cxx/'
+          rm -rf */build/reports/tests */build/test-results
 
       - name: Set up JDK 17
         if: runner.os == 'Linux'
@@ -405,12 +441,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-disabled: true
-          develocity-injection-enabled: false
 
       - name: Restore Gradle task outputs
         if: runner.os == 'Linux'
@@ -505,8 +535,17 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=8 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
+            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+            mkdir -p "$kotlin_daemon_dir"
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+            )
           fi
+          rm -rf app/build/outputs/apk
           ./gradlew "${gradle_flags[@]}" assembleGithubDebug assembleGoogleDebug
 
       - name: Upload debug artifact
@@ -571,8 +610,17 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=8 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
+            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+            mkdir -p "$kotlin_daemon_dir"
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+            )
           fi
+          rm -rf app/build/outputs/apk
           ./gradlew "${gradle_flags[@]}" assembleGithubRelease --stacktrace
 
       - name: Deal with release apk
@@ -652,6 +700,13 @@ jobs:
           submodules: 'true'
           # PR 默认检出合并提交，保留第二个 parent 才能读取 PR head 的提交消息。
           fetch-depth: 2
+          clean: ${{ runner.os != 'macOS' }}
+
+      - name: Clean workspace preserving incremental Gradle caches (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          git clean -ffdx -e '/.gradle/' -e '/.kotlin/' -e '/build/' -e '/*/build/' -e '/*/.cxx/'
+          rm -rf */build/reports/androidTests */build/outputs/androidTest-results
 
       - name: Check critical paths
         if: github.event_name != 'workflow_dispatch' && github.ref_type != 'tag'
@@ -736,13 +791,6 @@ jobs:
           key: *gradle_task_cache_key
           restore-keys: *gradle_task_cache_restore_keys
 
-      - name: Set up Gradle
-        if: steps.check_run.outputs.should_run == 'true'
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-disabled: true
-          develocity-injection-enabled: false
-
       - name: Grant execute permission for gradlew
         if: steps.check_run.outputs.should_run == 'true'
         run: chmod +x gradlew
@@ -755,7 +803,15 @@ jobs:
         run: |
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
             TEST_ABI="arm64-v8a"
-            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
+            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+            mkdir -p "$kotlin_daemon_dir"
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+            )
           else
             TEST_ABI="x86_64"
             gradle_flags=()
@@ -797,10 +853,20 @@ jobs:
         env:
           SHAFT_EVENTS_HMAC: ci-instrumentation-only-not-a-secret
         run: |
+          kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+          mkdir -p "$kotlin_daemon_dir"
+          export KOTLIN_DAEMON_DIR="$kotlin_daemon_dir"
           /Users/neojenkins/team/nanami/CI/scripts/run-emulator-tests.sh bash -e -c '
-            ./gradlew --parallel --max-workers=6 :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEBUG_TEST_CLASS" -PSHAFT_TEST_ABI=arm64-v8a --stacktrace
-            ./gradlew --parallel --max-workers=6 :actionqueue:connectedDebugAndroidTest --stacktrace
-            ./gradlew --parallel --max-workers=6 :app:connectedGithubReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RELEASE_TEST_CLASSES" -PSHAFT_TEST_BUILD_TYPE=release -PSHAFT_TEST_ABI=arm64-v8a --stacktrace
+            gradle_flags=(
+              --parallel
+              --max-workers=8
+              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
+              "-Dkotlin.daemon.custom.run.files.path.for.tests=$KOTLIN_DAEMON_DIR"
+              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
+            )
+            ./gradlew "${gradle_flags[@]}" :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEBUG_TEST_CLASS" -PSHAFT_TEST_ABI=arm64-v8a --stacktrace
+            ./gradlew "${gradle_flags[@]}" :actionqueue:connectedDebugAndroidTest --stacktrace
+            ./gradlew "${gradle_flags[@]}" :app:connectedGithubReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RELEASE_TEST_CLASSES" -PSHAFT_TEST_BUILD_TYPE=release -PSHAFT_TEST_ABI=arm64-v8a --stacktrace
           '
 
       - name: Upload instrumented test reports

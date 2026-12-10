@@ -277,6 +277,14 @@ tasks.withType(Test).configureEach {
     // Gradle 默认给测试进程 512m 堆。Robolectric SDK 35 沙箱一建起来常驻就 ~400m，
     // 两百多个测试类跑下来静态缓存再涨 ~100m，到 512m 就 OOM（CI 自 6262091aa 起一直红）。
     maxHeapSize = '2g'
+    // 默认单进程保持本机与 GitHub 4 核沙箱轻量；高配自托管 CI 可传 -Pshaft.test.maxParallelForks=4 提速。
+    def configuredMaxParallelForks = providers.gradleProperty('shaft.test.maxParallelForks')
+            .map { it.toInteger() }
+            .orElse(1)
+            .get()
+    if (configuredMaxParallelForks > 1) {
+        maxParallelForks = configuredMaxParallelForks
+    }
 }
 
 dependencies {
