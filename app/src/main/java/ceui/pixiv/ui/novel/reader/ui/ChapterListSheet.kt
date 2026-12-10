@@ -12,7 +12,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.databinding.ItemReaderChapterRowBinding
-import ceui.lisa.databinding.SheetReaderChaptersBinding
+import ceui.lisa.databinding.SheetReaderListFullBinding
 import ceui.pixiv.ui.novel.reader.NovelReaderV3ViewModel
 import ceui.pixiv.ui.novel.reader.paginate.ChapterOutlineEntry
 import ceui.pixiv.utils.letDrawBehindNavBar
@@ -29,7 +29,7 @@ class ChapterListSheet : BottomSheetDialogFragment() {
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetReaderChaptersBinding? = null
+    private var _binding: SheetReaderListFullBinding? = null
     private val binding get() = _binding!!
 
     private val currentSourceStart: Int by lazy {
@@ -48,7 +48,7 @@ class ChapterListSheet : BottomSheetDialogFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
-        _binding = SheetReaderChaptersBinding.inflate(inflater, container, false)
+        _binding = SheetReaderListFullBinding.inflate(inflater, container, false)
         val chapters = readerViewModel.getChapterOutline()
         binding.title.text = getString(R.string.chapters_title)
         binding.count.text = getString(R.string.chapters_count, chapters.size)

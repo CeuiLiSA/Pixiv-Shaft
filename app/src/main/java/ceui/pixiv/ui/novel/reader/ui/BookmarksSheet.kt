@@ -12,7 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.database.NovelBookmarkEntity
 import ceui.lisa.databinding.ItemReaderBookmarkRowBinding
-import ceui.lisa.databinding.SheetReaderBookmarksBinding
+import ceui.lisa.databinding.SheetReaderListEmptyBinding
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.novel.reader.NovelReaderV3ViewModel
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -24,12 +24,12 @@ interface BookmarkSheetCallback {
     fun onDeleteBookmark(entry: NovelBookmarkEntity)
 }
 
-class BookmarksSheet : BottomSheetDialogFragment(R.layout.sheet_reader_bookmarks) {
+class BookmarksSheet : BottomSheetDialogFragment(R.layout.sheet_reader_list_empty) {
 
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private val binding by viewBinding(SheetReaderBookmarksBinding::bind)
+    private val binding by viewBinding(SheetReaderListEmptyBinding::bind)
 
     private val readerViewModel: NovelReaderV3ViewModel by lazy {
         ViewModelProvider(requireParentFragment())[NovelReaderV3ViewModel::class.java]

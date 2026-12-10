@@ -13,7 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.databinding.ItemReaderSearchHitRowBinding
-import ceui.lisa.databinding.SheetReaderSearchHitsBinding
+import ceui.lisa.databinding.SheetReaderListFullBinding
 import ceui.pixiv.ui.novel.reader.NovelReaderV3ViewModel
 import ceui.pixiv.ui.novel.reader.model.SearchHit
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -27,7 +27,7 @@ class SearchHitsSheet : BottomSheetDialogFragment() {
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetReaderSearchHitsBinding? = null
+    private var _binding: SheetReaderListFullBinding? = null
     private val binding get() = _binding!!
 
     private val query: String by lazy {
@@ -45,7 +45,7 @@ class SearchHitsSheet : BottomSheetDialogFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
-        _binding = SheetReaderSearchHitsBinding.inflate(inflater, container, false)
+        _binding = SheetReaderListFullBinding.inflate(inflater, container, false)
         binding.title.text = getString(R.string.search_hits_title)
 
         val result = readerViewModel.searchResult.value ?: NovelReaderV3ViewModel.SearchResult.EMPTY
