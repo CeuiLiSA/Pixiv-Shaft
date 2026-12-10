@@ -3,6 +3,7 @@ package ceui.pixiv.ui.common
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Canvas
 import android.graphics.Color
@@ -390,21 +391,34 @@ internal class FollowedCardBorderDecoration : RecyclerView.ItemDecoration() {
     }
     private val borderRect = RectF()
 
+    private var cachedNightModeMask: Int = -1
+    private var cachedPrimaryColor: Int? = null
+    private var cachedBaseAlpha: Int = 255
+    private var cachedTotalStrokePx: Float = 0f
+    private var cachedInsetFromCard: Float = 0f
+
+    private fun ensurePaint(ctx: android.content.Context) {
+        val nightModeMask = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (cachedPrimaryColor != null && cachedNightModeMask == nightModeMask) return
+
+        val visibleStrokePx = ctx.dpF(2f)
+        val totalStrokePx = visibleStrokePx + OUTSET_PX
+        val baseColor = V3Palette.from(ctx).primary
+        cachedNightModeMask = nightModeMask
+        cachedPrimaryColor = baseColor
+        cachedBaseAlpha = Color.alpha(baseColor)
+        cachedTotalStrokePx = totalStrokePx
+        cachedInsetFromCard = totalStrokePx / 2f - OUTSET_PX
+
+        strokePaint.color = baseColor
+        strokePaint.strokeWidth = totalStrokePx
+    }
+
     override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
         val childCount = parent.childCount
         if (childCount == 0) return
 
-        val ctx = parent.context
-        val visibleStrokePx = ctx.dpF(2f)
-        val outsetPx = 1f
-        val totalStrokePx = visibleStrokePx + outsetPx
-        val insetFromCard = totalStrokePx / 2f - outsetPx
-        val baseColor = V3Palette.from(ctx).primary
-        val baseAlpha = Color.alpha(baseColor)
-
-        strokePaint.color = baseColor
-        strokePaint.strokeWidth = totalStrokePx
-
+        var paintReady = false
         for (i in 0 until childCount) {
             val child = parent.getChildAt(i)
             if (child.getTag(R.id.tag_followed_border_drawable) != true) continue
@@ -412,18 +426,23 @@ internal class FollowedCardBorderDecoration : RecyclerView.ItemDecoration() {
             val alpha = child.alpha
             if (alpha <= 0f) continue
 
+            if (!paintReady) {
+                ensurePaint(parent.context)
+                paintReady = true
+            }
+
             val left = child.left + child.translationX
             val top = child.top + child.translationY
             val right = child.right + child.translationX
             val bottom = child.bottom + child.translationY
             borderRect.set(
-                left + insetFromCard,
-                top + insetFromCard,
-                right - insetFromCard,
-                bottom - insetFromCard,
+                left + cachedInsetFromCard,
+                top + cachedInsetFromCard,
+                right - cachedInsetFromCard,
+                bottom - cachedInsetFromCard,
             )
-            val cornerRadius = (card.radius + outsetPx - totalStrokePx / 2f).coerceAtLeast(0f)
-            strokePaint.alpha = (baseAlpha * alpha).toInt().coerceIn(0, 255)
+            val cornerRadius = (card.radius + OUTSET_PX - cachedTotalStrokePx / 2f).coerceAtLeast(0f)
+            strokePaint.alpha = (cachedBaseAlpha * alpha).toInt().coerceIn(0, 255)
 
             val scaleX = child.scaleX
             val scaleY = child.scaleY
@@ -436,6 +455,10 @@ internal class FollowedCardBorderDecoration : RecyclerView.ItemDecoration() {
                 c.drawRoundRect(borderRect, cornerRadius, cornerRadius, strokePaint)
             }
         }
+    }
+
+    private companion object {
+        const val OUTSET_PX = 1f
     }
 }
 
