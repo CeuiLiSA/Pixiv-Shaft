@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.View
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
@@ -34,6 +35,7 @@ import timber.log.Timber
 class WallpaperIllustFeedFragment : IllustFeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     private val screen: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_SCREEN) ?: WallpaperRankFragment.SCREEN_PHONE
@@ -55,16 +57,16 @@ class WallpaperIllustFeedFragment : IllustFeedFragment() {
         super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.WALLPAPER_RANK, entitlements)
 
     override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
-        applyRankPreviewGate(TemplateRoute.WALLPAPER_RANK, entitlements, visibleItems, state)
+        applyRankPreviewGate(TemplateRoute.WALLPAPER_RANK, entitlements, analytics, visibleItems, state)
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + rankUpgradeFooterRenderer {
+        super.onCreateRenderers() + rankUpgradeFooterRenderer(analytics, entitlements) {
             showRankUpgradeSheet(it.route, previewCount = it.previewCount)
         }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        observeRankEntitlement(entitlements) { rerenderFeedState() }
+        observeRankEntitlement(entitlements, TemplateRoute.WALLPAPER_RANK, analytics) { rerenderFeedState() }
     }
 
     companion object {

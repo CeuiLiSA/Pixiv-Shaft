@@ -109,7 +109,8 @@ fun Fragment.observeNana7miQuotaNotice() {
             .setAction(R.string.nana7mi_quota_snack_action) {
                 startActivity(
                     Intent(requireContext(), TemplateActivity::class.java)
-                        .putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key),
+                        .putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key)
+                        .putExtra(Nana7miUsageFragment.EXTRA_CHECKOUT_ENTRY, "quota_notice"),
                 )
             }
             .show()

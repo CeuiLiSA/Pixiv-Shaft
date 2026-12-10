@@ -9,12 +9,16 @@ import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.databinding.DialogNana7miClaimBinding
 import ceui.lisa.utils.Common
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.analytics.AnalyticsClassifiers
 import ceui.pixiv.api.Client
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.Nana7miClaimResult
 import ceui.pixiv.shaftapi.claimAfdianOrder
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
 import ceui.pixiv.utils.setOnClick
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.launch
 
 /**
@@ -28,7 +32,11 @@ import kotlinx.coroutines.launch
  * 只做一件事：把号交给服务端、把服务端的裁决翻译成一句话。所有判断（这单存不存在、
  * 付没付、用没用过、该不该自动发）都在服务端，客户端不复述、不预判。
  */
+@AndroidEntryPoint
 class Nana7miClaimSheet : V3BottomSheetBase() {
+
+    @Inject lateinit var analytics: Analytics
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private var _binding: DialogNana7miClaimBinding? = null
     private val binding get() = _binding!!
@@ -68,6 +76,7 @@ class Nana7miClaimSheet : V3BottomSheetBase() {
         val no = binding.orderInput.text.toString().filter(Char::isDigit)
         // 和服务端同一条闸（`^[0-9]{6,40}$`）：明显不是单号的先在本地拦下，别白打一个 400。
         if (!Regex("^[0-9]{6,40}$").matches(no)) {
+            logClaimResult(Analytics.ClaimOutcome.BAD_NUMBER)
             Common.showToast(getString(R.string.nana7mi_usage_claim_bad))
             return
         }
@@ -75,6 +84,7 @@ class Nana7miClaimSheet : V3BottomSheetBase() {
         // 认领是把额度发到某个 pixiv 账号头上，没有账号就没有收货地址。理论上进不来这一页，
         // 但静悄悄地什么都不发生比说一句「请先登录」难受得多。
         if (uid <= 0L) {
+            logClaimResult(Analytics.ClaimOutcome.LOGIN_REQUIRED)
             Common.showToast(getString(R.string.plaza_login_required))
             return
         }
@@ -90,24 +100,70 @@ class Nana7miClaimSheet : V3BottomSheetBase() {
             }
             when (result) {
                 is Nana7miClaimResult.Success -> {
+                    logClaimResult(Analytics.ClaimOutcome.SUCCESS)
                     Common.showToast(getString(R.string.nana7mi_usage_claim_ok))
                     // 让用量页立刻重拉：档位和两只桶的 max 这一刻都变了。
                     parentFragmentManager.setFragmentResult(REQUEST_KEY, bundleOf(KEY_CLAIMED to true))
                     dismissAllowingStateLoss()
                 }
-                Nana7miClaimResult.NotFound -> Common.showToast(getString(R.string.nana7mi_usage_claim_not_found))
-                Nana7miClaimResult.NotPaid -> Common.showToast(getString(R.string.nana7mi_usage_claim_not_paid))
-                Nana7miClaimResult.NotAPlan -> Common.showToast(getString(R.string.nana7mi_usage_claim_not_a_plan))
-                Nana7miClaimResult.Taken -> Common.showToast(getString(R.string.nana7mi_usage_claim_taken))
-                Nana7miClaimResult.Refused -> Common.showToast(getString(R.string.nana7mi_usage_claim_refused))
-                Nana7miClaimResult.BadNumber -> Common.showToast(getString(R.string.nana7mi_usage_claim_bad))
-                is Nana7miClaimResult.Retry -> Common.showToast(getString(R.string.nana7mi_usage_claim_retry))
+                Nana7miClaimResult.NotFound -> {
+                    logClaimResult(Analytics.ClaimOutcome.NOT_FOUND)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_not_found))
+                }
+                Nana7miClaimResult.NotPaid -> {
+                    logClaimResult(Analytics.ClaimOutcome.NOT_PAID)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_not_paid))
+                }
+                Nana7miClaimResult.NotAPlan -> {
+                    logClaimResult(Analytics.ClaimOutcome.NOT_A_PLAN)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_not_a_plan))
+                }
+                Nana7miClaimResult.Taken -> {
+                    logClaimResult(Analytics.ClaimOutcome.TAKEN)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_taken))
+                }
+                Nana7miClaimResult.Refused -> {
+                    logClaimResult(Analytics.ClaimOutcome.REFUSED)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_refused))
+                }
+                Nana7miClaimResult.BadNumber -> {
+                    logClaimResult(Analytics.ClaimOutcome.BAD_NUMBER)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_bad))
+                }
+                is Nana7miClaimResult.Retry -> {
+                    logClaimResult(Analytics.ClaimOutcome.RETRY)
+                    Common.showToast(getString(R.string.nana7mi_usage_claim_retry))
+                }
             }
         }
+    }
+
+    private fun logClaimResult(outcome: Analytics.ClaimOutcome) {
+        val rawEntry = arguments?.getString(ARG_CHECKOUT_ENTRY)
+            ?: activity?.intent?.getStringExtra(Nana7miUsageFragment.EXTRA_CHECKOUT_ENTRY)
+        val (entry, rankRoute) = AnalyticsClassifiers.parseSubscriptionSource(
+            rawEntry,
+            Analytics.SubscriptionEntry.USAGE_PAGE,
+        )
+        analytics.subscriptionClaim(
+            entry = entry,
+            rankRoute = rankRoute,
+            currentTier = Analytics.userTierOf(entitlements.currentTier(), SessionManager.loggedInUid > 0L),
+            submitted = true,
+            outcome = outcome,
+        )
     }
 
     companion object {
         const val REQUEST_KEY = "nana7mi_claim"
         const val KEY_CLAIMED = "claimed"
+        private const val ARG_CHECKOUT_ENTRY = "checkout_entry"
+
+        fun newInstance(checkoutEntry: String? = null): Nana7miClaimSheet =
+            Nana7miClaimSheet().apply {
+                if (!checkoutEntry.isNullOrBlank()) {
+                    arguments = bundleOf(ARG_CHECKOUT_ENTRY to checkoutEntry)
+                }
+            }
     }
 }

@@ -3,8 +3,12 @@ package ceui.pixiv.analytics
 import ceui.lisa.http.classifyTransportFailure
 import ceui.pixiv.download.StorageSpaceGuard
 import ceui.pixiv.login.PixivOAuthResult
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.recommend.DiscoverRankPolicy
+import ceui.pixiv.ui.usage.MembershipTier
 import com.google.gson.JsonParseException
 import com.google.gson.stream.MalformedJsonException
+import java.util.Locale
 import retrofit2.HttpException
 
 /**
@@ -56,10 +60,91 @@ internal object AnalyticsClassifiers {
         else -> UNEXPECTED
     }
 
+    /** 把实时登录态与真实订阅档位归到 4 档有限枚举（区分未登录 guest 与已登录 free）。 */
+    fun currentUserTier(tier: MembershipTier, isLoggedIn: Boolean): Analytics.UserTier = when {
+        !isLoggedIn -> Analytics.UserTier.GUEST
+        tier == MembershipTier.MAX -> Analytics.UserTier.MAX
+        tier == MembershipTier.PRO -> Analytics.UserTier.PRO
+        else -> Analytics.UserTier.FREE
+    }
+
+    /**
+     * 把 Intent extra 里透传的入口来源（如 `rank_gate:year_rank`、`quota_notice`、`translate_quota`）
+     * 归一成有限的 `(SubscriptionEntry, TemplateRoute?)`，避免动态或伪造字符串污染 GA4 维度基数。
+     */
+    fun parseSubscriptionSource(
+        rawEntry: String?,
+        defaultEntry: Analytics.SubscriptionEntry = Analytics.SubscriptionEntry.USAGE_PAGE,
+    ): Pair<Analytics.SubscriptionEntry, TemplateRoute?> {
+        val trimmed = rawEntry?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (trimmed.isEmpty()) return defaultEntry to null
+        if (trimmed.startsWith(RANK_GATE_ENTRY_PREFIX)) {
+            val routeName = trimmed.removePrefix(RANK_GATE_ENTRY_PREFIX)
+            val route = GATED_ROUTES_BY_SCREEN[routeName]
+            return Analytics.SubscriptionEntry.RANK_GATE to route
+        }
+        return when (trimmed) {
+            "usage_page" -> Analytics.SubscriptionEntry.USAGE_PAGE to null
+            "quota_notice" -> Analytics.SubscriptionEntry.QUOTA_NOTICE to null
+            "translate_quota" -> Analytics.SubscriptionEntry.TRANSLATE_QUOTA to null
+            "referral_page" -> Analytics.SubscriptionEntry.REFERRAL_PAGE to null
+            else -> defaultEntry to null
+        }
+    }
+
+    /** 区分首购（subscribe）、升档（upgrade）与同档续费（renew）。 */
+    fun checkoutActionOf(
+        currentTier: MembershipTier,
+        targetTier: MembershipTier,
+    ): Analytics.CheckoutAction = when {
+        currentTier == targetTier && currentTier != MembershipTier.FREE -> Analytics.CheckoutAction.RENEW
+        currentTier != MembershipTier.FREE && targetTier.level > currentTier.level -> Analytics.CheckoutAction.UPGRADE
+        else -> Analytics.CheckoutAction.SUBSCRIBE
+    }
+
+    /** 下单换链失败归因：优先保留三位 HTTP 状态码，其余复用统一传输层分类。 */
+    fun checkoutFailureReason(httpCode: Int?, cause: Throwable?): String {
+        if (httpCode != null && httpCode in 100..599) return "http_$httpCode"
+        return cause?.let(::failureType) ?: UNEXPECTED
+    }
+
+    /** 推介计划服务端错误码白名单：仅放行已知有限码，防止未知文案突破 GA4 维度基数。 */
+    fun referralFailureReason(code: String?, isNetwork: Boolean): String {
+        val normalized = code?.trim()?.lowercase(Locale.ROOT)
+        if (normalized != null && normalized in KNOWN_REFERRAL_ERRORS) return normalized
+        return if (isNetwork) "network_io" else UNEXPECTED
+    }
+
     private fun causeChain(error: Throwable): List<Throwable> =
         generateSequence(error) { current -> current.cause?.takeUnless { it === current } }
             .take(MAX_CAUSE_DEPTH)
             .toList()
 
     private const val MAX_CAUSE_DEPTH = 8
+    private const val RANK_GATE_ENTRY_PREFIX = "rank_gate:"
+
+    private val GATED_ROUTES_BY_SCREEN: Map<String, TemplateRoute> =
+        DiscoverRankPolicy.allGatedSpecs().associate { it.route.screenName to it.route }
+
+    private val KNOWN_REFERRAL_ERRORS: Set<String> = setOf(
+        "higher_tier_active",
+        "already_activated",
+        "reward_expired",
+        "unknown_reward",
+        "unauthorized",
+        "rate_limited",
+        "uid_forbidden",
+        "login_required",
+        "referral_disabled",
+        "task_disabled",
+        "not_ready",
+        "already_claimed",
+        "budget_exhausted",
+        "self_referral",
+        "already_bound",
+        "not_new_user",
+        "unknown_code",
+        "bad_code",
+        "inviter_full",
+    )
 }

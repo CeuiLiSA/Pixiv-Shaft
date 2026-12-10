@@ -16,6 +16,7 @@ import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.lisa.utils.Params
 import ceui.lisa.view.LinearItemDecoration
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.Illust
 import ceui.loxia.Novel
 import ceui.pixiv.feeds.FeedFragment
@@ -110,6 +111,7 @@ data class RankNoticeItem(val textRes: Int) : FeedItem {
 class SeriesRankFeedFragment : FeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     private val type: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_TYPE) ?: RankType.MANGA
@@ -137,6 +139,7 @@ class SeriesRankFeedFragment : FeedFragment() {
         applyRankPreviewGate(
             route = TemplateRoute.SERIES_RANK,
             entitlements = entitlements,
+            analytics = analytics,
             visibleItems = visibleItems,
             state = state,
             isAuxiliaryItem = { it is RankNoticeItem },
@@ -144,14 +147,16 @@ class SeriesRankFeedFragment : FeedFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        observeRankEntitlement(entitlements) { rerenderFeedState() }
+        observeRankEntitlement(entitlements, TemplateRoute.SERIES_RANK, analytics) { rerenderFeedState() }
     }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         return listOf(
             noticeRenderer(),
             seriesRenderer(),
-            rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
+            rankUpgradeFooterRenderer(analytics, entitlements) {
+                showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+            },
         )
     }
 

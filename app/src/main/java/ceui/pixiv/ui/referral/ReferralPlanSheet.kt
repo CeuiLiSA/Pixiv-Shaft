@@ -24,8 +24,12 @@ import androidx.core.os.bundleOf
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.analytics.AnalyticsClassifiers
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
+import ceui.pixiv.ui.usage.MembershipTier
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -47,6 +51,7 @@ internal enum class ReferralSheetKind {
  */
 @AndroidEntryPoint
 class ReferralPlanSheet : V3BottomSheetBase() {
+    @Inject lateinit var analytics: Analytics
     private val model by viewModels<ReferralPlanViewModel>({ requireParentFragment() })
     override val maxHeightFraction = .92f
     private var root: FrameLayout? = null
@@ -261,7 +266,28 @@ class ReferralPlanSheet : V3BottomSheetBase() {
                     if (id == null) {
                         unavailable()
                     } else {
-                        run(button, { go(ReferralSheetKind.ACTIVATED) }) { model.activate(id) }
+                        run(button, { go(ReferralSheetKind.ACTIVATED) }) {
+                            val failure = model.activate(id)
+                            val (entry, rankRoute) = AnalyticsClassifiers.parseSubscriptionSource(
+                                activity?.intent?.getStringExtra(ReferralPlanFragment.EXTRA_REFERRAL_ENTRY),
+                                Analytics.SubscriptionEntry.REFERRAL_PAGE,
+                            )
+                            val targetTier = MembershipTier.fromPlanKey(card.plan)
+                                .takeIf { it != MembershipTier.FREE } ?: MembershipTier.PRO
+                            analytics.referralCardActivate(
+                                entry = entry,
+                                rankRoute = rankRoute,
+                                targetTier = targetTier,
+                                succeeded = failure == null,
+                                failureReason = failure?.let {
+                                    AnalyticsClassifiers.referralFailureReason(
+                                        it.code,
+                                        it.messageRes == R.string.referral_error_network,
+                                    )
+                                },
+                            )
+                            failure
+                        }
                     }
                 }
                 u.add(content, error, top = 12)

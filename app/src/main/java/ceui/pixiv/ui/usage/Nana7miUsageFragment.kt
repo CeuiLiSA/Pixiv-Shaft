@@ -27,6 +27,8 @@ import ceui.lisa.R
 import ceui.lisa.databinding.FragmentNana7miUsageBinding
 import ceui.lisa.fragments.BaseFragment
 import ceui.lisa.utils.Common
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.analytics.AnalyticsClassifiers
 import ceui.pixiv.api.Client
 import ceui.pixiv.shaftapi.CloudTranslateEngine
 import ceui.pixiv.shaftapi.Nana7miCheckoutClient
@@ -73,6 +75,8 @@ import javax.inject.Inject
 class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
 
     @Inject lateinit var remoteAppConfig: RemoteAppConfig
+    @Inject lateinit var analytics: Analytics
+    @Inject lateinit var entitlements: PlanEntitlements
 
     companion object {
         /** 可选 Intent Extra：透传给服务端购买台账的入口来源（如 `rank_gate:year_rank`）。 */
@@ -94,6 +98,9 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         private const val STATE_PENDING_SINCE = "pending_since"
         private const val STATE_PENDING_OWNED = "pending_owned"
         private const val STATE_PENDING_EXPIRES = "pending_expires"
+        private const val STATE_PENDING_TARGET_PLAN = "pending_target_plan"
+        private const val STATE_PENDING_PREVIOUS_TIER = "pending_previous_tier"
+        private const val STATE_PAGE_VIEW_LOGGED = "page_view_logged"
 
         /**
          * 从收银台回来之后多久问一次服务端（见 [watchFulfilment]）。两档，不是一个定值。
@@ -198,6 +205,11 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
     /** 正在盯的那个协程。只在本页可见时跑，[onPause] 就停。 */
     private var fulfilmentWatch: Job? = null
 
+    /** 下单归因上下文：跨重建保留，到账或超时时与起点配对上报。 */
+    private var pendingTargetPlan: String? = null
+    private var pendingPreviousTier: Analytics.UserTier? = null
+    private var pageViewLogged: Boolean = false
+
     /**
      * 当前档位。先用冷启动缓存的那份（第一帧就有答案），额度接口返回后换成服务端此刻认的。
      *
@@ -220,6 +232,7 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.let { saved ->
+            pageViewLogged = saved.getBoolean(STATE_PAGE_VIEW_LOGGED, false)
             // 存进来的时刻要过一遍闸：不在 [0, 窗口) 里就当没有这笔单。挡两种情况——
             // 中间重启过（elapsedRealtime 归零，差值成负数，那样的话窗口永远到不了，
             // 会一直轮询下去），以及这份 state 本身已经放了比窗口还久。
@@ -233,18 +246,25 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
                     pendingPlan = saved.getString(STATE_PENDING_OWNED) to
                             saved.getLong(STATE_PENDING_EXPIRES, 0L).takeIf { ms -> ms > 0L }
                 }
+                pendingTargetPlan = saved.getString(STATE_PENDING_TARGET_PLAN)
+                pendingPreviousTier = saved.getString(STATE_PENDING_PREVIOUS_TIER)?.let { name ->
+                    runCatching { Analytics.UserTier.valueOf(name) }.getOrNull()
+                }
             }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_PAGE_VIEW_LOGGED, pageViewLogged)
         if (pendingSince <= 0L) return
         outState.putLong(STATE_PENDING_SINCE, pendingSince)
         pendingPlan?.let { (owned, expiresAt) ->
             outState.putString(STATE_PENDING_OWNED, owned)
             outState.putLong(STATE_PENDING_EXPIRES, expiresAt ?: 0L)
         }
+        pendingTargetPlan?.let { outState.putString(STATE_PENDING_TARGET_PLAN, it) }
+        pendingPreviousTier?.let { outState.putString(STATE_PENDING_PREVIOUS_TIER, it.name) }
     }
 
     override fun initLayout() {
@@ -269,7 +289,18 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         baseBind.claimEntry.setTextColor(palette.primary)
         baseBind.claimEntry.setOnClickListener {
             if (SessionManager.loggedInUid <= 0L) return@setOnClickListener
-            Nana7miClaimSheet().show(childFragmentManager, "nana7mi_claim")
+            if (childFragmentManager.isStateSaved || childFragmentManager.findFragmentByTag("nana7mi_claim") != null) {
+                return@setOnClickListener
+            }
+            val (entry, rankRoute) = subscriptionSource()
+            analytics.subscriptionClaim(
+                entry = entry,
+                rankRoute = rankRoute,
+                currentTier = currentUserTier(),
+                submitted = false,
+            )
+            Nana7miClaimSheet.newInstance(activity?.intent?.getStringExtra(EXTRA_CHECKOUT_ENTRY))
+                .show(childFragmentManager, "nana7mi_claim")
         }
         childFragmentManager.setFragmentResultListener(
             Nana7miClaimSheet.REQUEST_KEY, viewLifecycleOwner,
@@ -277,8 +308,34 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
             // 刚认领到账：档位和两只桶的 max 都变了，就地重拉一次。
             load(withSpinner = false)
         }
+        if (!pageViewLogged) {
+            pageViewLogged = true
+            val (entry, rankRoute) = subscriptionSource()
+            val focusTier = activity?.intent?.getStringExtra(EXTRA_FOCUS_TIER)
+                ?.let(MembershipTier::fromPlanKey)
+                ?.takeIf { it != MembershipTier.FREE }
+            analytics.subscriptionPageView(
+                entry = entry,
+                rankRoute = rankRoute,
+                currentTier = currentUserTier(),
+                focusTier = focusTier,
+                loginRequired = SessionManager.loggedInUid <= 0L,
+            )
+        }
         load()
     }
+
+    private fun subscriptionSource(): Pair<Analytics.SubscriptionEntry, ceui.pixiv.ui.navigation.TemplateRoute?> =
+        AnalyticsClassifiers.parseSubscriptionSource(
+            activity?.intent?.getStringExtra(EXTRA_CHECKOUT_ENTRY),
+            Analytics.SubscriptionEntry.USAGE_PAGE,
+        )
+
+    private fun currentOwnedTier(): MembershipTier =
+        plan?.effectiveOwnedTier() ?: entitlements.currentTier()
+
+    private fun currentUserTier(): Analytics.UserTier =
+        Analytics.userTierOf(currentOwnedTier(), SessionManager.loggedInUid > 0L)
 
     /**
      * 标题旁边的「当前方案 Max（20x）」。
@@ -470,6 +527,18 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         if (checkoutInFlight != null) return
         val uid = SessionManager.loggedInUid
         if (uid <= 0L) return
+        val (entry, rankRoute) = subscriptionSource()
+        val currentOwned = currentOwnedTier()
+        val userTier = Analytics.userTierOf(currentOwned, isLoggedIn = true)
+        val targetTier = MembershipTier.fromPlanKey(plan.key)
+        val checkoutAction = AnalyticsClassifiers.checkoutActionOf(currentOwned, targetTier)
+        analytics.checkoutStart(
+            entry = entry,
+            rankRoute = rankRoute,
+            currentTier = userTier,
+            targetTier = targetTier,
+            action = checkoutAction,
+        )
         checkoutInFlight = plan.key
         setupPlans(V3Palette.from(mContext))
         val checkoutEntry = activity?.intent
@@ -492,11 +561,45 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
             checkoutInFlight = null
             setupPlans(V3Palette.from(mContext))
             when (result) {
-                is Nana7miCheckoutResult.Success -> if (openCheckout(result.url)) markPending()
-                Nana7miCheckoutResult.Unavailable ->
+                is Nana7miCheckoutResult.Success -> {
+                    val opened = openCheckout(result.url)
+                    analytics.checkoutResult(
+                        entry = entry,
+                        rankRoute = rankRoute,
+                        currentTier = userTier,
+                        targetTier = targetTier,
+                        action = checkoutAction,
+                        outcome = if (opened) {
+                            Analytics.CheckoutOutcome.OPENED
+                        } else {
+                            Analytics.CheckoutOutcome.BROWSER_UNAVAILABLE
+                        },
+                    )
+                    if (opened) markPending(plan.key, userTier)
+                }
+                Nana7miCheckoutResult.Unavailable -> {
+                    analytics.checkoutResult(
+                        entry = entry,
+                        rankRoute = rankRoute,
+                        currentTier = userTier,
+                        targetTier = targetTier,
+                        action = checkoutAction,
+                        outcome = Analytics.CheckoutOutcome.UNAVAILABLE,
+                    )
                     Common.showToast(getString(R.string.nana7mi_usage_plan_unavailable))
-                is Nana7miCheckoutResult.Failure ->
+                }
+                is Nana7miCheckoutResult.Failure -> {
+                    analytics.checkoutResult(
+                        entry = entry,
+                        rankRoute = rankRoute,
+                        currentTier = userTier,
+                        targetTier = targetTier,
+                        action = checkoutAction,
+                        outcome = Analytics.CheckoutOutcome.FAILED,
+                        failureReason = AnalyticsClassifiers.checkoutFailureReason(result.httpCode, result.cause),
+                    )
                     Common.showToast(getString(R.string.nana7mi_usage_plan_checkout_failed))
+                }
             }
         }
     }
@@ -506,10 +609,19 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
         ceui.lisa.helper.WebLinkHelper.openInCustomTab(mContext, url)
 
     /** 记下「有一笔单在飞」和下单前的档位快照，回来之后拿它比对。 */
-    private fun markPending() {
+    private fun markPending(targetPlanKey: String, previousTier: Analytics.UserTier) {
         pendingSince = SystemClock.elapsedRealtime()
         // plan 为 null 时**不造一个假基线**（见 [pendingPlan]）：留空，让第一次答复来当基线。
         pendingPlan = plan?.let { it.owned to it.ownedExpiresAt }
+        pendingTargetPlan = targetPlanKey
+        pendingPreviousTier = previousTier
+    }
+
+    private fun clearPending() {
+        pendingSince = 0L
+        pendingPlan = null
+        pendingTargetPlan = null
+        pendingPreviousTier = null
     }
 
     /**
@@ -559,7 +671,18 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
                 if (fetchAndRender(uid, withSpinner = false, pulled = false)) break
                 val waited = SystemClock.elapsedRealtime() - pendingSince
                 if (waited >= FULFILMENT_WINDOW_MS) {
-                    pendingSince = 0L
+                    val (entry, rankRoute) = subscriptionSource()
+                    val targetTier = MembershipTier.fromPlanKey(pendingTargetPlan)
+                        .takeIf { it != MembershipTier.FREE } ?: MembershipTier.PRO
+                    analytics.subscriptionFulfilment(
+                        entry = entry,
+                        rankRoute = rankRoute,
+                        previousTier = pendingPreviousTier ?: currentUserTier(),
+                        targetTier = targetTier,
+                        outcome = Analytics.FulfilmentOutcome.TIMEOUT,
+                        durationSec = (waited / 1000L).coerceAtLeast(0L),
+                    )
+                    clearPending()
                     Common.showToast(getString(R.string.nana7mi_usage_plan_still_pending))
                     break
                 }
@@ -684,7 +807,22 @@ class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
                         if (base == null) {
                             pendingPlan = now
                         } else if (it.isPaid && now != base) {
-                            pendingSince = 0L
+                            val waitedSec = ((SystemClock.elapsedRealtime() - pendingSince) / 1000L).coerceAtLeast(0L)
+                            val (entry, rankRoute) = subscriptionSource()
+                            val arrivedTier = MembershipTier.fromPlanKey(it.owned)
+                                .takeIf { tier -> tier != MembershipTier.FREE }
+                                ?: MembershipTier.fromPlanKey(pendingTargetPlan)
+                                    .takeIf { tier -> tier != MembershipTier.FREE }
+                                ?: MembershipTier.PRO
+                            analytics.subscriptionFulfilment(
+                                entry = entry,
+                                rankRoute = rankRoute,
+                                previousTier = pendingPreviousTier ?: Analytics.UserTier.FREE,
+                                targetTier = arrivedTier,
+                                outcome = Analytics.FulfilmentOutcome.ARRIVED,
+                                durationSec = waitedSec,
+                            )
+                            clearPending()
                             landed = true
                             Common.showToast(getString(R.string.nana7mi_usage_plan_arrived))
                         }

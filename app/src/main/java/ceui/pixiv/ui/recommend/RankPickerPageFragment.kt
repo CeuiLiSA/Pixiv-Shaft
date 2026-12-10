@@ -10,6 +10,7 @@ import ceui.lisa.R
 import ceui.lisa.databinding.FragmentRankPickerPageBinding
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.lisa.utils.Common
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.MembershipTier
@@ -67,6 +68,7 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
     protected abstract val logTag: String
     protected open val pickerStyle: RankPickerSheet.Style get() = RankPickerSheet.Style.YEAR_GRID
     abstract val entitlements: PlanEntitlements
+    abstract val analytics: Analytics
     protected open val gateRoute: TemplateRoute? get() = null
 
     private val requiredTier: MembershipTier
@@ -204,7 +206,15 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
         }
         val route = gateRoute
         if (route != null && !entitlements.hasAccess(requiredTier)) {
-            showRankUpgradeSheet(route, RankUpgradeSheet.Trigger.PICKER)
+            if (showRankUpgradeSheet(route, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = route,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
             return
         }
         if (options.isEmpty()) {
@@ -257,6 +267,7 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
 class YearRankPageFragment : RankPickerPageFragment() {
 
     @Inject override lateinit var entitlements: PlanEntitlements
+    @Inject override lateinit var analytics: Analytics
 
     override val pickTitleRes: Int get() = R.string.year_rank_pick
     override val loadFailedRes: Int get() = R.string.year_rank_load_failed

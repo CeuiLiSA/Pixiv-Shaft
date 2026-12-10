@@ -8,6 +8,7 @@ import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.CfPreferredDns
 import ceui.lisa.http.IPv4OnlyDns
 import ceui.lisa.http.WebApiTimeouts
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.auth.AuthSessionManager
 import ceui.pixiv.auth.DebugAppAuthorization
 import ceui.pixiv.auth.MediaAuthSessionManager
@@ -31,6 +32,8 @@ import ceui.pixiv.shaftapi.RankTicketInterceptor
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.shaftapi.TranslateUserAgentInterceptor
 import ceui.pixiv.ui.history.HistoryV2Api
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.effectiveOwnedTier
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -148,7 +151,26 @@ object Client {
 
     /** 付费榜单票据拦截器：统一经已登记的 legacy bridge 懒解析进程级 [ceui.pixiv.shaftapi.RankTicketProvider]。 */
     internal fun createRankTicketInterceptor(): RankTicketInterceptor =
-        RankTicketInterceptor.create { Shaft.getContext().appServices().rankTicketProvider }
+        RankTicketInterceptor.create(
+            ticketSource = { Shaft.getContext().appServices().rankTicketProvider },
+            onEvent = { event ->
+                runCatching {
+                    val services = Shaft.getContext().appServices()
+                    val tier = if (BuildConfig.IS_LITE) {
+                        MembershipTier.FREE
+                    } else {
+                        services.remoteAppConfig.nana7miPlan.effectiveOwnedTier()
+                    }
+                    services.analytics.rankGateServerEvent(
+                        route = event.route,
+                        requiredTier = event.requiredTier,
+                        currentTier = Analytics.userTierOf(tier, SessionManager.isLoggedIn),
+                        result = event.result,
+                        hadTicket = event.hadTicket,
+                    )
+                }
+            },
+        )
 }
 
 class ClientManager {

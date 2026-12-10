@@ -54,12 +54,17 @@ import ceui.pixiv.ui.prime.CorpusTopicNavigation;
 import ceui.pixiv.ui.prime.CorpusTopicSupport;
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment;
 import ceui.pixiv.ui.prime.PrimeTagIndexItem;
+import ceui.pixiv.analytics.Analytics;
+import ceui.pixiv.session.SessionManager;
 import ceui.pixiv.ui.recommend.DiscoverRankPolicy;
+import ceui.pixiv.ui.recommend.RankAccessSpec;
+import ceui.pixiv.ui.usage.PlanEntitlements;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 import kotlin.Unit;
 
 /**
@@ -76,6 +81,9 @@ import kotlin.Unit;
  */
 @AndroidEntryPoint
 public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
+
+    @Inject Analytics analytics;
+    @Inject PlanEntitlements entitlements;
 
     private ceui.pixiv.ui.pivision.PivisionRailFeedFragment pivisionFragment = null;
     private DiscoverViewModel discoverVM = null;
@@ -493,13 +501,23 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         startActivity(intent);
     }
 
-    /** 付费档榜单入口：当前渠道不提供（{@link DiscoverRankPolicy#isAvailable}）时整项隐藏，否则照常跳转。 */
+    /** 付费档榜单入口：当前渠道不提供（{@link DiscoverRankPolicy#isAvailable}）时整项隐藏，否则照常跳转并记入漏斗入口。 */
     private void bindRankEntry(View chip, TemplateRoute route) {
         if (!DiscoverRankPolicy.isAvailable(route)) {
             chip.setVisibility(View.GONE);
             return;
         }
-        chip.setOnClickListener(v -> openFragment(route));
+        chip.setOnClickListener(v -> {
+            RankAccessSpec spec = DiscoverRankPolicy.specOf(route);
+            if (spec != null && analytics != null && entitlements != null) {
+                analytics.rankGateEntry(
+                        route,
+                        spec.getRequiredTier(),
+                        Analytics.userTierOf(entitlements.currentTier(), SessionManager.INSTANCE.isLoggedIn()),
+                        entitlements.hasAccess(spec.getRequiredTier()));
+            }
+            openFragment(route);
+        });
     }
 
     /** 小说类页面进 TemplateActivity 时保留状态栏(和旧入口/侧边栏一致)。 */

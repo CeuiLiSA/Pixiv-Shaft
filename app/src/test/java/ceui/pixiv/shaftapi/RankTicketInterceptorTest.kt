@@ -1,5 +1,7 @@
 package ceui.pixiv.shaftapi
 
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.MembershipTier
 import java.net.InetAddress
 import java.net.Proxy
@@ -90,6 +92,19 @@ class RankTicketInterceptorTest {
         assertNull(
             RankTicketRoutes.requiredTier("https://proxy.example/api/v1/discover/series".toHttpUrl(), prefixed),
         )
+
+        // Exact route mapping for all 10 server-protected endpoints
+        assertEquals(TemplateRoute.TAG_RANK, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/tag-rank".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_LIBRARY, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/tags".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.YEAR_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?year=2020".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.MONTH_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?month=2026-11".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.UGOIRA_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?tag=ugoira".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.NOVEL_LENGTH_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?length=long".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.SERIES_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/series".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.WALLPAPER_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/wallpapers".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.TRENDING_ARTISTS, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/trending/users".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.ARTIST_AVG_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/artists?sort=avg".toHttpUrl(), v2Base))
+        assertNull(RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/artists?sort=total".toHttpUrl(), v2Base))
     }
 
     @Test
@@ -274,6 +289,96 @@ class RankTicketInterceptorTest {
                 .use { assertEquals(426, it.code) }
             server.takeRequest()
             assertEquals(3, renewCalls.get())
+        }
+    }
+
+    @Test
+    fun `emits telemetry events for renewed recovery, final 403, preview downgrade, and 426`() {
+        MockWebServer().use { server ->
+            val events = mutableListOf<RankTicketEvent>()
+            var ticket: String? = "rt1.old.sig"
+            var renewed: String? = "rt1.new.sig"
+            val source = object : RankTicketSource {
+                override fun currentTicket(required: MembershipTier): String? = ticket
+                override fun renewAfterRejection(required: MembershipTier, rejected: String?): String? = renewed
+            }
+            val base = server.url("/")
+            val http = client(
+                RankTicketInterceptor(
+                    requiredTier = { RankTicketRoutes.requiredTier(it, base) },
+                    ticketSource = { source },
+                    routeFor = { RankTicketRoutes.routeFor(it, base) },
+                    onEvent = { events += it },
+                ),
+            )
+
+            // 1) 403 → renewed → 200 emits RENEWED_OK
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"plan_required"}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+            http.newCall(Request.Builder().url(server.url("/api/v1/discover/series?offset=20")).build()).execute().close()
+
+            // 2) 403 with no renewal emits PLAN_REQUIRED
+            renewed = null
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"plan_required"}"""))
+            http.newCall(Request.Builder().url(server.url("/api/v1/discover/artists?sort=avg&offset=20")).build()).execute().close()
+
+            // 3) 200 preview with ticket and no renewal emits PREVIEW_DOWNGRADE
+            server.enqueue(MockResponse().setResponseCode(200).addHeader(RankTicketRoutes.PREVIEW_HEADER, "1").setBody("{}"))
+            http.newCall(Request.Builder().url(server.url("/api/v1/discover/wallpapers")).build()).execute().close()
+
+            // 4) 426 emits UPGRADE_REQUIRED
+            ticket = null
+            server.enqueue(MockResponse().setResponseCode(426).setBody("""{"error":"upgrade_required"}"""))
+            http.newCall(Request.Builder().url(server.url("/api/v1/discover/most-bookmarked?year=2020&offset=20")).build()).execute().close()
+
+            assertEquals(
+                listOf(
+                    RankTicketEvent(TemplateRoute.SERIES_RANK, MembershipTier.PRO, Analytics.RankServerDenyResult.RENEWED_OK, true),
+                    RankTicketEvent(TemplateRoute.ARTIST_AVG_RANK, MembershipTier.MAX, Analytics.RankServerDenyResult.PLAN_REQUIRED, true),
+                    RankTicketEvent(TemplateRoute.WALLPAPER_RANK, MembershipTier.PRO, Analytics.RankServerDenyResult.PREVIEW_DOWNGRADE, true),
+                    RankTicketEvent(TemplateRoute.YEAR_RANK, MembershipTier.MAX, Analytics.RankServerDenyResult.UPGRADE_REQUIRED, false),
+                ),
+                events,
+            )
+        }
+    }
+
+    @Test
+    fun `ignores 426 and 403 responses after cross-origin redirect to unprotected host`() {
+        MockWebServer().use { protectedServer ->
+            MockWebServer().use { externalServer ->
+                val events = mutableListOf<RankTicketEvent>()
+                val renewCalls = AtomicInteger()
+                val source = object : RankTicketSource {
+                    override fun currentTicket(required: MembershipTier): String = "rt1.valid.sig"
+                    override fun renewAfterRejection(required: MembershipTier, rejected: String?): String? {
+                        renewCalls.incrementAndGet()
+                        return "rt1.fresh.sig"
+                    }
+                }
+                val base = protectedServer.url("/")
+                val http = client(
+                    RankTicketInterceptor(
+                        requiredTier = { RankTicketRoutes.requiredTier(it, base) },
+                        ticketSource = { source },
+                        routeFor = { RankTicketRoutes.routeFor(it, base) },
+                        onEvent = { events += it },
+                    ),
+                )
+
+                // Redirect to another origin that returns 426
+                protectedServer.enqueue(
+                    MockResponse().setResponseCode(302)
+                        .addHeader("Location", externalServer.url("/captive-portal").toString()),
+                )
+                externalServer.enqueue(MockResponse().setResponseCode(426).setBody("""{"error":"upgrade_required"}"""))
+                http.newCall(Request.Builder().url(protectedServer.url("/api/v1/discover/wallpapers?offset=20")).build())
+                    .execute()
+                    .use { assertEquals(426, it.code) }
+
+                assertTrue(events.isEmpty())
+                assertEquals(0, renewCalls.get())
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.Nana7miQuotaFormat
+import ceui.pixiv.ui.usage.Nana7miUsageFragment
 import ceui.lisa.utils.ClipBoardUtils
 import ceui.pixiv.utils.AppProcessUtils
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -106,7 +107,8 @@ private fun promptCloudQuotaExhausted(
             .addAction(activity.getString(R.string.nana7mi_quota_snack_action)) { dialog, _ ->
                 activity.startActivity(
                     Intent(activity, TemplateActivity::class.java)
-                        .putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key),
+                        .putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key)
+                        .putExtra(Nana7miUsageFragment.EXTRA_CHECKOUT_ENTRY, "translate_quota"),
                 )
                 dialog.dismiss()
             }

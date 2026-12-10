@@ -150,6 +150,8 @@ class ReferralPlanFragment : Fragment() {
         private const val SHEET = "referral_sheet"
         private const val STATE_ASKED = "asked"
         const val ARG_CODE = "referral_code"
+        /** 可选 Intent Extra：透传打开推介页的来源（如 `rank_gate:year_rank`），用于激活体验卡归因。 */
+        const val EXTRA_REFERRAL_ENTRY = "referral_entry"
 
         /** @param code 深链里带来的邀请码，没有就传 null。 */
         @JvmStatic

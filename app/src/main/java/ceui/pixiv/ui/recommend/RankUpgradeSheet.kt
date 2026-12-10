@@ -2,6 +2,7 @@ package ceui.pixiv.ui.recommend
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -11,6 +12,7 @@ import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -33,8 +35,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.analytics.screenName
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.referral.ReferralPlanFragment
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
 import ceui.pixiv.ui.usage.EntitlementSnapshot
 import ceui.pixiv.ui.usage.MembershipTier
@@ -79,12 +84,17 @@ class RankUpgradeSheet : V3BottomSheetBase() {
     }
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     override val maxHeightFraction: Float = 0.88f
 
     private var contentHost: FrameLayout? = null
     private var lastRenderedSnapshot: EntitlementSnapshot? = null
     private var selectedTier: MembershipTier? = null
+    private var sheetViewLogged: Boolean = false
+    private var shownAtElapsedMs: Long = 0L
+    private var dismissReason: Analytics.RankUpgradeDismissReason? = null
+    private var dismissLogged: Boolean = false
 
     private val route: TemplateRoute?
         get() = arguments?.getString(ARG_ROUTE)?.let { name ->
@@ -104,11 +114,15 @@ class RankUpgradeSheet : V3BottomSheetBase() {
         selectedTier = savedInstanceState?.getString(STATE_SELECTED_TIER)?.let { name ->
             runCatching { MembershipTier.valueOf(name) }.getOrNull()
         }
+        sheetViewLogged = savedInstanceState?.getBoolean(STATE_VIEW_LOGGED, false) ?: false
+        shownAtElapsedMs = savedInstanceState?.getLong(STATE_SHOWN_AT_ELAPSED_MS, 0L) ?: 0L
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         selectedTier?.let { outState.putString(STATE_SELECTED_TIER, it.name) }
+        outState.putBoolean(STATE_VIEW_LOGGED, sheetViewLogged)
+        outState.putLong(STATE_SHOWN_AT_ELAPSED_MS, shownAtElapsedMs)
     }
 
     override fun onStart() {
@@ -137,11 +151,34 @@ class RankUpgradeSheet : V3BottomSheetBase() {
             dismissAllowingStateLoss()
             return
         }
+        if (!sheetViewLogged) {
+            val initial = lastRenderedSnapshot ?: entitlements.currentSnapshot()
+            if (!initial.hasRankAccess(spec.requiredTier)) {
+                sheetViewLogged = true
+                shownAtElapsedMs = SystemClock.elapsedRealtime()
+                val effectivePreviewCount = previewCount.takeIf { it > 0 } ?: spec.previewLimit
+                val initialSelected = resolveRankUpgradeSelectedTier(
+                    currentTier = initial.tier,
+                    requiredTier = spec.requiredTier,
+                    preferredTier = selectedTier,
+                )
+                analytics.rankUpgradeSheetView(
+                    route = spec.route,
+                    requiredTier = spec.requiredTier,
+                    currentTier = Analytics.userTierOf(initial.tier, SessionManager.loggedInUid > 0L),
+                    selectedTier = initialSelected,
+                    trigger = trigger.toAnalytics(),
+                    referralAvailable = entitlements.referralAvailable,
+                    previewCount = effectivePreviewCount,
+                )
+            }
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 entitlements.currentSnapshot()
                 entitlements.snapshot.collect { snapshot ->
                     if (snapshot.hasRankAccess(spec.requiredTier)) {
+                        dismissReason = Analytics.RankUpgradeDismissReason.UNLOCKED
                         dismissAllowingStateLoss()
                     } else if (snapshot != lastRenderedSnapshot) {
                         lastRenderedSnapshot = snapshot
@@ -150,6 +187,31 @@ class RankUpgradeSheet : V3BottomSheetBase() {
                 }
             }
         }
+    }
+
+    override fun onDismiss(dialog: DialogInterface) {
+        if (!dismissLogged && sheetViewLogged && activity?.isChangingConfigurations != true) {
+            dismissLogged = true
+            val spec = DiscoverRankPolicy.specOf(route)
+            if (spec != null) {
+                val tier = lastRenderedSnapshot?.tier ?: entitlements.currentTier()
+                val currentSelected = resolveRankUpgradeSelectedTier(
+                    currentTier = tier,
+                    requiredTier = spec.requiredTier,
+                    preferredTier = selectedTier,
+                )
+                analytics.rankUpgradeSheetDismiss(
+                    route = spec.route,
+                    requiredTier = spec.requiredTier,
+                    currentTier = Analytics.userTierOf(tier, SessionManager.loggedInUid > 0L),
+                    selectedTier = currentSelected,
+                    trigger = trigger.toAnalytics(),
+                    reason = dismissReason ?: Analytics.RankUpgradeDismissReason.OUTSIDE_OR_BACK,
+                    durationSec = dwellDurationSec(),
+                )
+            }
+        }
+        super.onDismiss(dialog)
     }
 
     override fun onDestroyView() {
@@ -178,10 +240,24 @@ class RankUpgradeSheet : V3BottomSheetBase() {
             previewCount = effectivePreviewCount,
             referralAvailable = entitlements.referralAvailable,
             initialSelectedTier = resolvedSelected,
-            onSelectionChanged = { selectedTier = it },
-            onCheckout = { tier -> openSubscriptionPage(spec.route, tier) },
-            onOpenReferral = ::openReferralPlan,
-            onClose = ::dismissAllowingStateLoss,
+            onSelectionChanged = { newTier ->
+                if (dismissReason != null) return@RankUpgradeSheetView
+                selectedTier = newTier
+                analytics.rankUpgradeTierSelect(
+                    route = spec.route,
+                    requiredTier = spec.requiredTier,
+                    currentTier = Analytics.userTierOf(snapshot.tier, SessionManager.loggedInUid > 0L),
+                    selectedTier = newTier,
+                    trigger = trigger.toAnalytics(),
+                )
+            },
+            onCheckout = { tier -> openSubscriptionPage(spec, snapshot.tier, tier) },
+            onOpenReferral = { openReferralPlan(spec, snapshot.tier) },
+            onClose = {
+                if (dismissReason != null) return@RankUpgradeSheetView
+                dismissReason = Analytics.RankUpgradeDismissReason.CLOSE_BUTTON
+                dismissAllowingStateLoss()
+            },
         )
 
         host.removeAllViews()
@@ -194,9 +270,36 @@ class RankUpgradeSheet : V3BottomSheetBase() {
         )
     }
 
-    private fun openSubscriptionPage(sourceRoute: TemplateRoute, targetTier: MembershipTier) {
+    private fun dwellDurationSec(): Long {
+        val start = shownAtElapsedMs
+        if (start <= 0L) return 0L
+        return ((SystemClock.elapsedRealtime() - start) / 1000L).coerceAtLeast(0L)
+    }
+
+    private fun Trigger.toAnalytics(): Analytics.RankGateTrigger = when (this) {
+        Trigger.PAGINATION -> Analytics.RankGateTrigger.PAGINATION
+        Trigger.PICKER -> Analytics.RankGateTrigger.PICKER
+        Trigger.TOPIC_ACTION -> Analytics.RankGateTrigger.TOPIC_ACTION
+    }
+
+    private fun openSubscriptionPage(
+        spec: RankAccessSpec,
+        currentTier: MembershipTier,
+        targetTier: MembershipTier,
+    ) {
+        if (dismissReason != null) return
         val ctx = context ?: return
-        val entry = "rank_gate:${sourceRoute.name.lowercase(Locale.ROOT)}"
+        dismissReason = Analytics.RankUpgradeDismissReason.CHECKOUT
+        analytics.rankUpgradeCtaClick(
+            action = Analytics.RankUpgradeCtaAction.CHECKOUT,
+            route = spec.route,
+            requiredTier = spec.requiredTier,
+            currentTier = Analytics.userTierOf(currentTier, SessionManager.loggedInUid > 0L),
+            selectedTier = targetTier,
+            trigger = trigger.toAnalytics(),
+            durationSec = dwellDurationSec(),
+        )
+        val entry = "rank_gate:${spec.route.name.lowercase(Locale.ROOT)}"
         startActivity(
             Intent(ctx, TemplateActivity::class.java).apply {
                 putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NANA7MI_USAGE.key)
@@ -207,11 +310,28 @@ class RankUpgradeSheet : V3BottomSheetBase() {
         dismissAllowingStateLoss()
     }
 
-    private fun openReferralPlan() {
+    private fun openReferralPlan(spec: RankAccessSpec, currentTier: MembershipTier) {
+        if (dismissReason != null) return
         val ctx = context ?: return
+        val currentSelected = resolveRankUpgradeSelectedTier(
+            currentTier = currentTier,
+            requiredTier = spec.requiredTier,
+            preferredTier = selectedTier,
+        )
+        dismissReason = Analytics.RankUpgradeDismissReason.REFERRAL
+        analytics.rankUpgradeCtaClick(
+            action = Analytics.RankUpgradeCtaAction.REFERRAL,
+            route = spec.route,
+            requiredTier = spec.requiredTier,
+            currentTier = Analytics.userTierOf(currentTier, SessionManager.loggedInUid > 0L),
+            selectedTier = currentSelected,
+            trigger = trigger.toAnalytics(),
+            durationSec = dwellDurationSec(),
+        )
         startActivity(
             Intent(ctx, TemplateActivity::class.java).apply {
                 putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.REFERRAL_PLAN.key)
+                putExtra(ReferralPlanFragment.EXTRA_REFERRAL_ENTRY, "rank_gate:${spec.route.screenName}")
             },
         )
         dismissAllowingStateLoss()
@@ -224,6 +344,8 @@ class RankUpgradeSheet : V3BottomSheetBase() {
         private const val ARG_TRIGGER = "rank_upgrade_trigger"
         private const val ARG_PREVIEW_COUNT = "rank_upgrade_preview_count"
         private const val STATE_SELECTED_TIER = "rank_upgrade_selected_tier"
+        private const val STATE_VIEW_LOGGED = "rank_upgrade_view_logged"
+        private const val STATE_SHOWN_AT_ELAPSED_MS = "rank_upgrade_shown_at_elapsed_ms"
 
         @JvmStatic
         fun show(
@@ -231,9 +353,9 @@ class RankUpgradeSheet : V3BottomSheetBase() {
             route: TemplateRoute,
             trigger: Trigger = Trigger.PAGINATION,
             previewCount: Int = 0,
-        ) {
-            if (fm.isStateSaved || fm.findFragmentByTag(TAG) != null) return
-            if (DiscoverRankPolicy.specOf(route) == null) return
+        ): Boolean {
+            if (fm.isStateSaved || fm.findFragmentByTag(TAG) != null) return false
+            if (DiscoverRankPolicy.specOf(route) == null) return false
             RankUpgradeSheet().apply {
                 arguments = bundleOf(
                     ARG_ROUTE to route.name,
@@ -241,6 +363,7 @@ class RankUpgradeSheet : V3BottomSheetBase() {
                     ARG_PREVIEW_COUNT to previewCount,
                 )
             }.show(fm, TAG)
+            return true
         }
     }
 }
@@ -1230,7 +1353,7 @@ internal fun Fragment.showRankUpgradeSheet(
     route: TemplateRoute,
     trigger: RankUpgradeSheet.Trigger = RankUpgradeSheet.Trigger.PAGINATION,
     previewCount: Int = 0,
-) {
+): Boolean {
     val fm = activity?.supportFragmentManager ?: childFragmentManager
-    RankUpgradeSheet.show(fm, route, trigger, previewCount)
+    return RankUpgradeSheet.show(fm, route, trigger, previewCount)
 }

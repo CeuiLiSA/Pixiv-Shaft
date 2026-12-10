@@ -11,6 +11,7 @@ import ceui.lisa.databinding.FragmentRankWithPickerBinding
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.lisa.utils.Common
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.PlanEntitlements
@@ -36,6 +37,7 @@ import timber.log.Timber
 class MonthRankFragment : Fragment(R.layout.fragment_rank_with_picker), RankPickerSheet.Host {
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentRankWithPickerBinding::bind)
 
@@ -199,10 +201,15 @@ class MonthRankFragment : Fragment(R.layout.fragment_rank_with_picker), RankPick
     private fun openPicker() {
         val required = DiscoverRankPolicy.requiredTierOf(TemplateRoute.MONTH_RANK)
         if (!entitlements.hasAccess(required)) {
-            showRankUpgradeSheet(
-                TemplateRoute.MONTH_RANK,
-                RankUpgradeSheet.Trigger.PICKER,
-            )
+            if (showRankUpgradeSheet(TemplateRoute.MONTH_RANK, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = TemplateRoute.MONTH_RANK,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
             return
         }
         if (buckets.isEmpty()) {

@@ -17,6 +17,7 @@ import ceui.lisa.view.LinearItemDecoration
 import ceui.loxia.ImageUrls
 import ceui.loxia.User
 import ceui.pixiv.actions.PixivActions
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
@@ -101,6 +102,7 @@ private val PAYLOAD_FOLLOW = Any()
 class TrendingArtistFeedFragment : FeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     private val window: String by lazy(LazyThreadSafetyMode.NONE) {
         requireArguments().getString(ARG_WINDOW) ?: TrendingArtistsFragment.WINDOW_WEEK
@@ -122,14 +124,14 @@ class TrendingArtistFeedFragment : FeedFragment() {
             idOf = { it.user.id },
             transform = { item, followed -> item.withFollowed(followed) },
         ).bind(requireContext(), viewLifecycleOwner)
-        observeRankEntitlement(entitlements) { rerenderFeedState() }
+        observeRankEntitlement(entitlements, TemplateRoute.TRENDING_ARTISTS, analytics) { rerenderFeedState() }
     }
 
     override fun canLoadMore(state: FeedUiState): Boolean =
         super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.TRENDING_ARTISTS, entitlements)
 
     override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
-        applyRankPreviewGate(TemplateRoute.TRENDING_ARTISTS, entitlements, visibleItems, state)
+        applyRankPreviewGate(TemplateRoute.TRENDING_ARTISTS, entitlements, analytics, visibleItems, state)
 
     override fun onListReady(listView: RecyclerView) {
         listView.addItemDecoration(LinearItemDecoration(12.ppppx))
@@ -138,7 +140,9 @@ class TrendingArtistFeedFragment : FeedFragment() {
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         return listOf(
             artistRenderer(),
-            rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
+            rankUpgradeFooterRenderer(analytics, entitlements) {
+                showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+            },
         )
     }
 

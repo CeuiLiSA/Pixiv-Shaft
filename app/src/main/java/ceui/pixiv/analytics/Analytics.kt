@@ -8,9 +8,14 @@ import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
 import ceui.lisa.helper.ThemeHelper
 import ceui.lisa.utils.Params
+import ceui.pixiv.config.RemoteAppConfig
 import ceui.pixiv.i18n.AppLocales
 import ceui.pixiv.login.PixivOAuthResult
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.Nana7miPlan
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.effectiveOwnedTier
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,11 +64,18 @@ import javax.inject.Singleton
  *   到时一并补发。
  */
 @Singleton
-class Analytics @Inject constructor(
-    @ApplicationContext app: Context,
+class Analytics internal constructor(
+    private val app: Context,
+    private val remoteAppConfig: dagger.Lazy<RemoteAppConfig>?,
+    private val testSink: ((String, Bundle) -> Unit)?,
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        remoteAppConfig: dagger.Lazy<RemoteAppConfig>,
+    ) : this(app = app, remoteAppConfig = remoteAppConfig, testSink = null)
 
-    private val app: Context = app
+    internal constructor(app: Context) : this(app = app, remoteAppConfig = null, testSink = null)
 
     /** 事件名。能对上 GA4 推荐事件的（login / search）用官方名，后台报表自带解读。 */
     object Event {
@@ -79,10 +91,31 @@ class Analytics @Inject constructor(
         const val LOGIN_FAIL = "login_fail"
         const val LOGOUT = "logout"
         const val LOAD_ERROR = "load_error"
+        const val RANK_GATE_ENTRY = "rank_gate_entry"
+        const val RANK_GATE_PREVIEW = "rank_gate_preview"
+        const val RANK_GATE_FOOTER_VIEW = "rank_gate_footer_view"
+        const val RANK_GATE_BLOCK = "rank_gate_block"
+        const val RANK_UPGRADE_SHEET_VIEW = "rank_upgrade_sheet_view"
+        const val RANK_UPGRADE_TIER_SELECT = "rank_upgrade_tier_select"
+        const val RANK_UPGRADE_CTA_CLICK = "rank_upgrade_cta_click"
+        const val RANK_UPGRADE_SHEET_DISMISS = "rank_upgrade_sheet_dismiss"
+        const val SUBSCRIPTION_PAGE_VIEW = "subscription_page_view"
+        const val CHECKOUT_START = "checkout_start"
+        const val CHECKOUT_RESULT = "checkout_result"
+        const val SUBSCRIPTION_FULFILMENT = "subscription_fulfilment"
+        const val SUBSCRIPTION_CLAIM = "subscription_claim"
+        const val REFERRAL_CARD_ACTIVATE = "referral_card_activate"
+        const val RANK_GATE_UNLOCKED = "rank_gate_unlocked"
+        const val RANK_GATE_SERVER_DENY = "rank_gate_server_deny"
 
         internal val ALL = listOf(
             ILLUST_VIEW, BOOKMARK, FOLLOW, ACTION_FAIL, DOWNLOAD, DOWNLOAD_FAIL, SEARCH,
             LOGIN_BEGIN, LOGIN, LOGIN_FAIL, LOGOUT, LOAD_ERROR,
+            RANK_GATE_ENTRY, RANK_GATE_PREVIEW, RANK_GATE_FOOTER_VIEW, RANK_GATE_BLOCK,
+            RANK_UPGRADE_SHEET_VIEW, RANK_UPGRADE_TIER_SELECT, RANK_UPGRADE_CTA_CLICK,
+            RANK_UPGRADE_SHEET_DISMISS, SUBSCRIPTION_PAGE_VIEW, CHECKOUT_START, CHECKOUT_RESULT,
+            SUBSCRIPTION_FULFILMENT, SUBSCRIPTION_CLAIM, REFERRAL_CARD_ACTIVATE,
+            RANK_GATE_UNLOCKED, RANK_GATE_SERVER_DENY,
         )
     }
 
@@ -101,10 +134,18 @@ class Analytics @Inject constructor(
         const val TERM_COUNT = "term_count"
         const val ACTION_TYPE = "action_type"
         const val REASON = "reason"
+        const val RANK_ROUTE = "rank_route"
+        const val REQUIRED_TIER = "required_tier"
+        const val CURRENT_TIER = "current_tier"
+        const val TARGET_TIER = "target_tier"
+        const val ENTRY = "entry"
+        const val RESULT = "result"
+        const val DURATION_SEC = "duration_sec"
 
         internal val ALL = listOf(
             SURFACE, CONTENT_TYPE, METHOD, ACTION, NAV, VISIBILITY, ITEM_COUNT, SEARCH_TYPE,
             QUERY_KIND, TRIGGER, TERM_COUNT, ACTION_TYPE, REASON,
+            RANK_ROUTE, REQUIRED_TIER, CURRENT_TIER, TARGET_TIER, ENTRY, RESULT, DURATION_SEC,
         )
     }
 
@@ -112,12 +153,15 @@ class Analytics @Inject constructor(
     object UserProp {
         const val LOGIN_STATE = "login_state"
         const val PIXIV_PREMIUM = "pixiv_premium"
+        const val MEMBERSHIP_TIER = "membership_tier"
         const val APP_CHANNEL = "app_channel"
         const val THEME_MODE = "theme_mode"
         const val DETAIL_UI = "detail_ui"
         const val APP_LOCALE = "app_locale"
 
-        internal val ALL = listOf(LOGIN_STATE, PIXIV_PREMIUM, APP_CHANNEL, THEME_MODE, DETAIL_UI, APP_LOCALE)
+        internal val ALL = listOf(
+            LOGIN_STATE, PIXIV_PREMIUM, MEMBERSHIP_TIER, APP_CHANNEL, THEME_MODE, DETAIL_UI, APP_LOCALE,
+        )
     }
 
     enum class ContentType(val wire: String) {
@@ -189,6 +233,90 @@ class Analytics @Inject constructor(
         NAVIGATION("navigation"),
         /** 在搜索页里自己发起：输入回车、点补全、改 chip、换筛选。 */
         IN_PAGE("in_page"),
+    }
+
+    enum class UserTier(val wire: String) {
+        GUEST("guest"),
+        FREE("free"),
+        PRO("pro"),
+        MAX("max"),
+    }
+
+    enum class RankGateTrigger(val wire: String) {
+        PAGINATION("pagination"),
+        PICKER("picker"),
+        TOPIC_ACTION("topic_action"),
+    }
+
+    enum class RankGateBlockMethod(val wire: String) {
+        CARD("card"),
+        CTA("cta"),
+        PICKER("picker"),
+        TOPIC_AUTHORS("topic_authors"),
+        TOPIC_UPDATES("topic_updates"),
+    }
+
+    enum class RankUpgradeCtaAction(val wire: String) {
+        CHECKOUT("checkout"),
+        REFERRAL("referral"),
+    }
+
+    enum class RankUpgradeDismissReason(val wire: String) {
+        CLOSE_BUTTON("close_button"),
+        OUTSIDE_OR_BACK("outside_or_back"),
+        CHECKOUT("checkout"),
+        REFERRAL("referral"),
+        UNLOCKED("unlocked"),
+    }
+
+    enum class RankUnlockMethod(val wire: String) {
+        ENTITLEMENT("entitlement"),
+        GATE_DISABLED("gate_disabled"),
+    }
+
+    enum class RankServerDenyResult(val wire: String) {
+        PLAN_REQUIRED("plan_required"),
+        UPGRADE_REQUIRED("upgrade_required"),
+        PREVIEW_DOWNGRADE("preview_downgrade"),
+        RENEWED_OK("renewed_ok"),
+    }
+
+    enum class SubscriptionEntry(val wire: String) {
+        RANK_GATE("rank_gate"),
+        USAGE_PAGE("usage_page"),
+        QUOTA_NOTICE("quota_notice"),
+        TRANSLATE_QUOTA("translate_quota"),
+        REFERRAL_PAGE("referral_page"),
+    }
+
+    enum class CheckoutAction(val wire: String) {
+        SUBSCRIBE("subscribe"),
+        UPGRADE("upgrade"),
+        RENEW("renew"),
+    }
+
+    enum class CheckoutOutcome(val wire: String) {
+        OPENED("opened"),
+        BROWSER_UNAVAILABLE("browser_unavailable"),
+        UNAVAILABLE("unavailable"),
+        FAILED("failed"),
+    }
+
+    enum class FulfilmentOutcome(val wire: String) {
+        ARRIVED("arrived"),
+        TIMEOUT("timeout"),
+    }
+
+    enum class ClaimOutcome(val wire: String) {
+        SUCCESS("success"),
+        NOT_FOUND("not_found"),
+        NOT_PAID("not_paid"),
+        NOT_A_PLAN("not_a_plan"),
+        TAKEN("taken"),
+        REFUSED("refused"),
+        BAD_NUMBER("bad_number"),
+        RETRY("retry"),
+        LOGIN_REQUIRED("login_required"),
     }
 
     /** [attach] 之后才有。 */
@@ -267,10 +395,22 @@ class Analytics @Inject constructor(
         )
         setUserProperty(UserProp.DETAIL_UI, if (settings.isUseArtworkV3) "v3" else "classic")
         setUserProperty(UserProp.APP_LOCALE, runCatching { AppLocales.savedTag() }.getOrNull() ?: "system")
+        val syncMembershipTier: (Nana7miPlan?) -> Unit = { plan ->
+            val tier = if (BuildConfig.IS_LITE) MembershipTier.FREE else plan.effectiveOwnedTier()
+            setUserProperty(UserProp.MEMBERSHIP_TIER, tier.planKey)
+        }
+        val config = remoteAppConfig?.get()
+        if (config != null) {
+            syncMembershipTier(config.nana7miPlan)
+            config.addPlanListener { plan, _ -> syncMembershipTier(plan) }
+        }
         // 登录 / 切号 / 退登都会推一次；premium 要等账号数据回来才知道，未知时清掉而不是猜。
         SessionManager.loggedInAccount.observeForever { account ->
             setUserProperty(UserProp.LOGIN_STATE, if (account?.access_token != null) "logged_in" else "guest")
             setUserProperty(UserProp.PIXIV_PREMIUM, account?.user?.is_premium?.toString())
+            if (config != null) {
+                syncMembershipTier(if (account?.access_token != null) config.nana7miPlan else null)
+            }
         }
     }
 
@@ -484,6 +624,295 @@ class Analytics @Inject constructor(
         log(Event.LOAD_ERROR) { putString(Param.REASON, AnalyticsClassifiers.failureType(error)) }
     }
 
+    // ── 付费榜单门控 & 订阅转化漏斗 ─────────────────────────────────────────────
+
+    /** 发现页点击付费榜单入口（区分该用户当下是已解锁还是预览门控态）。 */
+    fun rankGateEntry(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        unlocked: Boolean,
+    ) {
+        log(Event.RANK_GATE_ENTRY) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.ACTION, if (unlocked) "unlocked" else "preview_gated")
+        }
+    }
+
+    /** 付费榜单首屏命中预览截断态（其后仍有更多内容），作为滑到底部升级卡的漏斗分母。 */
+    fun rankGatePreview(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        previewCount: Int,
+    ) {
+        log(Event.RANK_GATE_PREVIEW) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putLong(Param.ITEM_COUNT, previewCount.coerceAtLeast(0).toLong())
+        }
+    }
+
+    /** 内联升级卡（[ceui.pixiv.ui.recommend.RankUpgradeFooterItem]）真正滚动进入可视区。 */
+    fun rankGateFooterView(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        previewCount: Int,
+    ) {
+        log(Event.RANK_GATE_FOOTER_VIEW) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putLong(Param.ITEM_COUNT, previewCount.coerceAtLeast(0).toLong())
+        }
+    }
+
+    /** 用户触发付费榜单拦截（点底栏卡/按钮、切月份/年份选择器、点专题画师/最新）。 */
+    fun rankGateBlock(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        trigger: RankGateTrigger,
+        method: RankGateBlockMethod,
+        previewCount: Int = 0,
+    ) {
+        log(Event.RANK_GATE_BLOCK) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TRIGGER, trigger.wire)
+            putString(Param.METHOD, method.wire)
+            if (previewCount > 0) putLong(Param.ITEM_COUNT, previewCount.toLong())
+        }
+    }
+
+    /** PRO / MAX 对比升级弹窗展示。 */
+    fun rankUpgradeSheetView(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        selectedTier: MembershipTier,
+        trigger: RankGateTrigger,
+        referralAvailable: Boolean,
+        previewCount: Int,
+    ) {
+        log(Event.RANK_UPGRADE_SHEET_VIEW) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TARGET_TIER, selectedTier.planKey)
+            putString(Param.TRIGGER, trigger.wire)
+            putString(Param.METHOD, if (referralAvailable) "with_referral" else "checkout_only")
+            if (previewCount > 0) putLong(Param.ITEM_COUNT, previewCount.toLong())
+        }
+    }
+
+    /** 用户在升级弹窗内手动切换 PRO / MAX 方案卡。 */
+    fun rankUpgradeTierSelect(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        selectedTier: MembershipTier,
+        trigger: RankGateTrigger,
+    ) {
+        log(Event.RANK_UPGRADE_TIER_SELECT) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TARGET_TIER, selectedTier.planKey)
+            putString(Param.TRIGGER, trigger.wire)
+        }
+    }
+
+    /** 用户点击升级弹窗的主操作（去开通）或次操作（推介计划免费领体验卡）。 */
+    fun rankUpgradeCtaClick(
+        action: RankUpgradeCtaAction,
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        selectedTier: MembershipTier,
+        trigger: RankGateTrigger,
+        durationSec: Long,
+    ) {
+        log(Event.RANK_UPGRADE_CTA_CLICK) {
+            putString(Param.ACTION, action.wire)
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TARGET_TIER, selectedTier.planKey)
+            putString(Param.TRIGGER, trigger.wire)
+            putLong(Param.DURATION_SEC, durationSec.coerceAtLeast(0L))
+        }
+    }
+
+    /** 升级弹窗关闭（不含旋转屏重建），附带退出原因与停留时长。 */
+    fun rankUpgradeSheetDismiss(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        selectedTier: MembershipTier,
+        trigger: RankGateTrigger,
+        reason: RankUpgradeDismissReason,
+        durationSec: Long,
+    ) {
+        log(Event.RANK_UPGRADE_SHEET_DISMISS) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TARGET_TIER, selectedTier.planKey)
+            putString(Param.TRIGGER, trigger.wire)
+            putString(Param.REASON, reason.wire)
+            putLong(Param.DURATION_SEC, durationSec.coerceAtLeast(0L))
+        }
+    }
+
+    /** 打开借号用量 / 订阅页，含未登录（guest）被登录墙挡住的统计。 */
+    fun subscriptionPageView(
+        entry: SubscriptionEntry,
+        rankRoute: TemplateRoute?,
+        currentTier: UserTier,
+        focusTier: MembershipTier?,
+        loginRequired: Boolean,
+    ) {
+        log(Event.SUBSCRIPTION_PAGE_VIEW) {
+            putString(Param.ENTRY, entry.wire)
+            if (rankRoute != null) putString(Param.RANK_ROUTE, rankRoute.screenName)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            if (focusTier != null && focusTier != MembershipTier.FREE) {
+                putString(Param.TARGET_TIER, focusTier.planKey)
+            }
+            putString(Param.RESULT, if (loginRequired) "login_required" else "ready")
+        }
+    }
+
+    /** 在订阅页点击某一档卡片/按钮发起下单。 */
+    fun checkoutStart(
+        entry: SubscriptionEntry,
+        rankRoute: TemplateRoute?,
+        currentTier: UserTier,
+        targetTier: MembershipTier,
+        action: CheckoutAction,
+    ) {
+        log(Event.CHECKOUT_START) {
+            putString(Param.ENTRY, entry.wire)
+            if (rankRoute != null) putString(Param.RANK_ROUTE, rankRoute.screenName)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TARGET_TIER, targetTier.planKey)
+            putString(Param.ACTION, action.wire)
+        }
+    }
+
+    /** 换取爱发电下单链接与拉起收银台（Custom Tab）的结果。 */
+    fun checkoutResult(
+        entry: SubscriptionEntry,
+        rankRoute: TemplateRoute?,
+        currentTier: UserTier,
+        targetTier: MembershipTier,
+        action: CheckoutAction,
+        outcome: CheckoutOutcome,
+        failureReason: String? = null,
+    ) {
+        log(Event.CHECKOUT_RESULT) {
+            putString(Param.ENTRY, entry.wire)
+            if (rankRoute != null) putString(Param.RANK_ROUTE, rankRoute.screenName)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.TARGET_TIER, targetTier.planKey)
+            putString(Param.ACTION, action.wire)
+            putString(Param.RESULT, outcome.wire)
+            if (failureReason != null) putString(Param.REASON, failureReason)
+        }
+    }
+
+    /** 从收银台返回后，订阅到账确认或轮询窗口超时。 */
+    fun subscriptionFulfilment(
+        entry: SubscriptionEntry,
+        rankRoute: TemplateRoute?,
+        previousTier: UserTier,
+        targetTier: MembershipTier,
+        outcome: FulfilmentOutcome,
+        durationSec: Long,
+    ) {
+        log(Event.SUBSCRIPTION_FULFILMENT) {
+            putString(Param.ENTRY, entry.wire)
+            if (rankRoute != null) putString(Param.RANK_ROUTE, rankRoute.screenName)
+            putString(Param.CURRENT_TIER, previousTier.wire)
+            putString(Param.TARGET_TIER, targetTier.planKey)
+            putString(Param.RESULT, outcome.wire)
+            putLong(Param.DURATION_SEC, durationSec.coerceAtLeast(0L))
+        }
+    }
+
+    /** 恢复购买 / 订单号自助认领：打开弹窗或提交认领的结果。 */
+    fun subscriptionClaim(
+        entry: SubscriptionEntry,
+        rankRoute: TemplateRoute?,
+        currentTier: UserTier,
+        submitted: Boolean,
+        outcome: ClaimOutcome? = null,
+    ) {
+        log(Event.SUBSCRIPTION_CLAIM) {
+            putString(Param.ENTRY, entry.wire)
+            if (rankRoute != null) putString(Param.RANK_ROUTE, rankRoute.screenName)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.ACTION, if (submitted) "submit" else "open")
+            if (outcome != null) putString(Param.RESULT, outcome.wire)
+        }
+    }
+
+    /** 推介计划免费体验卡激活结果，保留从榜单拦截引流而来的归因。 */
+    fun referralCardActivate(
+        entry: SubscriptionEntry,
+        rankRoute: TemplateRoute?,
+        targetTier: MembershipTier,
+        succeeded: Boolean,
+        failureReason: String? = null,
+    ) {
+        log(Event.REFERRAL_CARD_ACTIVATE) {
+            putString(Param.ENTRY, entry.wire)
+            if (rankRoute != null) putString(Param.RANK_ROUTE, rankRoute.screenName)
+            putString(Param.TARGET_TIER, targetTier.planKey)
+            putString(Param.RESULT, if (succeeded) "success" else "failed")
+            if (!succeeded && failureReason != null) putString(Param.REASON, failureReason)
+        }
+    }
+
+    /** 原本受门控的榜单页在当前会话内原地解锁（购卡到账、体验卡激活或远端关停门控）。 */
+    fun rankGateUnlocked(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        method: RankUnlockMethod,
+    ) {
+        log(Event.RANK_GATE_UNLOCKED) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.METHOD, method.wire)
+        }
+    }
+
+    /** 服务端榜单鉴权拦截或票据重试结论（进程级配额 [RANK_SERVER_DENY_BUDGET]）。 */
+    fun rankGateServerEvent(
+        route: TemplateRoute,
+        requiredTier: MembershipTier,
+        currentTier: UserTier,
+        result: RankServerDenyResult,
+        hadTicket: Boolean,
+    ) {
+        if (!budget(Event.RANK_GATE_SERVER_DENY, RANK_SERVER_DENY_BUDGET)) return
+        log(Event.RANK_GATE_SERVER_DENY) {
+            putString(Param.RANK_ROUTE, route.screenName)
+            putString(Param.REQUIRED_TIER, requiredTier.planKey)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            putString(Param.RESULT, result.wire)
+            putString(Param.METHOD, if (hadTicket) "with_ticket" else "no_ticket")
+        }
+    }
+
     // ── 内部 ──────────────────────────────────────────────────────────────────
 
     private fun visibilityOf(restrict: String?): String =
@@ -514,6 +943,10 @@ class Analytics @Inject constructor(
     }
 
     private fun dispatch(event: String, params: Bundle) {
+        testSink?.let {
+            it(event, params)
+            return
+        }
         firebase?.let { return send(it, event, params) }
         synchronized(pending) {
             // 持锁再看一次：attach 可能刚补发完。
@@ -540,13 +973,19 @@ class Analytics @Inject constructor(
         }
     }
 
-    private companion object {
-        const val TAG = "Analytics"
-        const val ACTION_FAIL_BUDGET = 30
-        const val DOWNLOAD_FAIL_BUDGET = 30
-        const val LOAD_ERROR_BUDGET = 50
-        const val LOGOUT_TOKEN_INVALID_KEY = "logout:token_invalid"
+    companion object {
+        private const val TAG = "Analytics"
+        private const val ACTION_FAIL_BUDGET = 30
+        private const val DOWNLOAD_FAIL_BUDGET = 30
+        private const val LOAD_ERROR_BUDGET = 50
+        private const val RANK_SERVER_DENY_BUDGET = 30
+        private const val LOGOUT_TOKEN_INVALID_KEY = "logout:token_invalid"
         /** attach 之前最多攒多少条。正常只有冷启动首屏那一两条 screen_view。 */
-        const val PENDING_CAP = 50
+        private const val PENDING_CAP = 50
+
+        /** 统一把实时登录态与订阅档位归为 4 档 [UserTier]，Java / Kotlin 调用方共用。 */
+        @JvmStatic
+        fun userTierOf(tier: MembershipTier, isLoggedIn: Boolean): UserTier =
+            AnalyticsClassifiers.currentUserTier(tier, isLoggedIn)
     }
 }

@@ -80,6 +80,18 @@ class AnalyticsContractTest {
             "SearchType" to Analytics.SearchType.entries.map { it.wire },
             "QueryKind" to Analytics.QueryKind.entries.map { it.wire },
             "SearchTrigger" to Analytics.SearchTrigger.entries.map { it.wire },
+            "UserTier" to Analytics.UserTier.entries.map { it.wire },
+            "RankGateTrigger" to Analytics.RankGateTrigger.entries.map { it.wire },
+            "RankGateBlockMethod" to Analytics.RankGateBlockMethod.entries.map { it.wire },
+            "RankUpgradeCtaAction" to Analytics.RankUpgradeCtaAction.entries.map { it.wire },
+            "RankUpgradeDismissReason" to Analytics.RankUpgradeDismissReason.entries.map { it.wire },
+            "RankUnlockMethod" to Analytics.RankUnlockMethod.entries.map { it.wire },
+            "RankServerDenyResult" to Analytics.RankServerDenyResult.entries.map { it.wire },
+            "SubscriptionEntry" to Analytics.SubscriptionEntry.entries.map { it.wire },
+            "CheckoutAction" to Analytics.CheckoutAction.entries.map { it.wire },
+            "CheckoutOutcome" to Analytics.CheckoutOutcome.entries.map { it.wire },
+            "FulfilmentOutcome" to Analytics.FulfilmentOutcome.entries.map { it.wire },
+            "ClaimOutcome" to Analytics.ClaimOutcome.entries.map { it.wire },
         )
         wires.forEach { (enum, values) ->
             // 用户属性值上限 36，参数值上限 100；按更严的那个卡。

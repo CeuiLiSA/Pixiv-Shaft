@@ -1,6 +1,8 @@
 package ceui.pixiv.shaftapi
 
 import ceui.lisa.network.ShaftApiV2Client
+import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.MembershipTier
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
@@ -45,9 +47,41 @@ object RankTicketRoutes {
 
     fun requiredTier(url: HttpUrl): MembershipTier? = requiredTier(url, v2Base)
 
+    fun routeFor(url: HttpUrl): TemplateRoute? = routeFor(url, v2Base)
+
     fun isProtected(url: HttpUrl): Boolean = requiredTier(url) != null
 
     internal fun isProtected(url: HttpUrl, v2Base: HttpUrl?): Boolean = requiredTier(url, v2Base) != null
+
+    internal fun routeFor(url: HttpUrl, v2Base: HttpUrl?): TemplateRoute? {
+        if (url.isHttps && url.host == PIXSHAFT_HOST && url.port == 443) {
+            return when (url.encodedPath) {
+                "/v1/discover/tag-rank" -> TemplateRoute.TAG_RANK
+                "/v1/corpus/tags" -> TemplateRoute.CORPUS_LIBRARY
+                else -> null
+            }
+        }
+        if (v2Base == null) return null
+        if (url.scheme != v2Base.scheme || url.host != v2Base.host || url.port != v2Base.port) return null
+        val prefix = v2Base.encodedPath
+        val path = url.encodedPath
+        if (!path.startsWith(prefix)) return null
+        return when (path.substring(prefix.length)) {
+            "api/v1/discover/series" -> TemplateRoute.SERIES_RANK
+            "api/v1/discover/wallpapers" -> TemplateRoute.WALLPAPER_RANK
+            "api/v1/trending/users" -> TemplateRoute.TRENDING_ARTISTS
+            "api/v1/discover/artists" ->
+                if (url.queryParameter("sort") == "avg") TemplateRoute.ARTIST_AVG_RANK else null
+            "api/v1/discover/most-bookmarked" -> when {
+                !url.queryParameter("year").isNullOrBlank() -> TemplateRoute.YEAR_RANK
+                !url.queryParameter("month").isNullOrBlank() -> TemplateRoute.MONTH_RANK
+                !url.queryParameter("tag").isNullOrBlank() -> TemplateRoute.UGOIRA_RANK
+                !url.queryParameter("length").isNullOrBlank() -> TemplateRoute.NOVEL_LENGTH_RANK
+                else -> null
+            }
+            else -> null
+        }
+    }
 
     internal fun requiredTier(url: HttpUrl, v2Base: HttpUrl?): MembershipTier? {
         if (url.isHttps && url.host == PIXSHAFT_HOST && url.port == 443) {
@@ -109,10 +143,20 @@ object RankTicketRoutes {
  * 签发接口本身不在受保护路由表里，取票请求不会再进本拦截器，无递归。取票异常一律降级为不附头：
  * 鉴权失败最多拿到预览页，不能让一张票把整个请求炸掉。
  */
+/** 拦截器上报给产品/运维埋点的服务端榜单鉴权事件。 */
+data class RankTicketEvent(
+    val route: TemplateRoute,
+    val requiredTier: MembershipTier,
+    val result: Analytics.RankServerDenyResult,
+    val hadTicket: Boolean,
+)
+
 class RankTicketInterceptor internal constructor(
     private val requiredTier: (HttpUrl) -> MembershipTier?,
     /** 懒解析：OkHttpClient 可能先于 Application 注入完成被构造。 */
     private val ticketSource: () -> RankTicketSource,
+    private val routeFor: (HttpUrl) -> TemplateRoute? = { null },
+    private val onEvent: ((RankTicketEvent) -> Unit)? = null,
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -124,14 +168,56 @@ class RankTicketInterceptor internal constructor(
 
         val ticket = runCatching { source.currentTicket(required) }.getOrNull()
         val response = chain.proceed(request.withTicket(ticket))
-        val rejected = (response.code == FORBIDDEN && isPlanRequired(response)) ||
-            (ticket != null && response.isSuccessful && response.header(RankTicketRoutes.PREVIEW_HEADER) == "1")
+        if (requiredTier(response.request.url) == null) return response
+        if (response.code == UPGRADE_REQUIRED) {
+            emitEvent(request.url, required, Analytics.RankServerDenyResult.UPGRADE_REQUIRED, ticket != null)
+            return response
+        }
+        val isForbiddenPlan = response.code == FORBIDDEN && isPlanRequired(response)
+        val isPreviewDowngrade = ticket != null && response.isSuccessful &&
+            response.header(RankTicketRoutes.PREVIEW_HEADER) == "1"
+        val rejected = isForbiddenPlan || isPreviewDowngrade
         if (!rejected) return response
 
         val renewed = runCatching { source.renewAfterRejection(required, ticket) }.getOrNull()
-        if (renewed == null || renewed == ticket) return response
+        if (renewed == null || renewed == ticket) {
+            emitEvent(
+                url = request.url,
+                required = required,
+                result = if (isForbiddenPlan) {
+                    Analytics.RankServerDenyResult.PLAN_REQUIRED
+                } else {
+                    Analytics.RankServerDenyResult.PREVIEW_DOWNGRADE
+                },
+                hadTicket = ticket != null,
+            )
+            return response
+        }
         response.close()
-        return chain.proceed(request.withTicket(renewed))
+        val retryResponse = chain.proceed(request.withTicket(renewed))
+        if (requiredTier(retryResponse.request.url) == null) return retryResponse
+        when {
+            retryResponse.code == UPGRADE_REQUIRED ->
+                emitEvent(request.url, required, Analytics.RankServerDenyResult.UPGRADE_REQUIRED, hadTicket = true)
+            retryResponse.code == FORBIDDEN && isPlanRequired(retryResponse) ->
+                emitEvent(request.url, required, Analytics.RankServerDenyResult.PLAN_REQUIRED, hadTicket = true)
+            retryResponse.isSuccessful && retryResponse.header(RankTicketRoutes.PREVIEW_HEADER) == "1" ->
+                emitEvent(request.url, required, Analytics.RankServerDenyResult.PREVIEW_DOWNGRADE, hadTicket = true)
+            retryResponse.isSuccessful ->
+                emitEvent(request.url, required, Analytics.RankServerDenyResult.RENEWED_OK, hadTicket = true)
+        }
+        return retryResponse
+    }
+
+    private fun emitEvent(
+        url: HttpUrl,
+        required: MembershipTier,
+        result: Analytics.RankServerDenyResult,
+        hadTicket: Boolean,
+    ) {
+        val listener = onEvent ?: return
+        val route = routeFor(url) ?: return
+        runCatching { listener(RankTicketEvent(route, required, result, hadTicket)) }
     }
 
     private fun isPlanRequired(response: Response): Boolean =
@@ -147,12 +233,18 @@ class RankTicketInterceptor internal constructor(
 
     companion object {
         private const val FORBIDDEN = 403
+        private const val UPGRADE_REQUIRED = 426
         private const val PEEK_BYTES = 4096L
 
         /** 生产装配：同源付费榜单路由表 + 调用方提供的 [RankTicketSource] 懒加载缝。 */
-        fun create(ticketSource: () -> RankTicketSource): RankTicketInterceptor = RankTicketInterceptor(
+        fun create(
+            ticketSource: () -> RankTicketSource,
+            onEvent: ((RankTicketEvent) -> Unit)? = null,
+        ): RankTicketInterceptor = RankTicketInterceptor(
             requiredTier = RankTicketRoutes::requiredTier,
             ticketSource = ticketSource,
+            routeFor = RankTicketRoutes::routeFor,
+            onEvent = onEvent,
         )
     }
 }

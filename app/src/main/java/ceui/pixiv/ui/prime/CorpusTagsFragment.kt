@@ -14,6 +14,7 @@ import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.Common
 import ceui.lisa.view.LinearItemDecoration
 import ceui.loxia.ImageUrls
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedFragment
@@ -37,6 +38,7 @@ import ceui.pixiv.ui.recommend.isRankPreviewGated
 import ceui.pixiv.ui.recommend.observeRankEntitlement
 import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
 import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.recommend.trackRankGateActionBlock
 import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
@@ -61,6 +63,7 @@ import javax.inject.Inject
 class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -85,14 +88,14 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         super.onViewCreated(view, savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
         binding.toolbarTitle.text = getString(R.string.corpus_library)
-        observeRankEntitlement(entitlements) { rerenderFeedState() }
+        observeRankEntitlement(entitlements, TemplateRoute.CORPUS_LIBRARY, analytics) { rerenderFeedState() }
     }
 
     override fun canLoadMore(state: FeedUiState): Boolean =
         super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)
 
     override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
-        applyRankPreviewGate(TemplateRoute.CORPUS_LIBRARY, entitlements, visibleItems, state)
+        applyRankPreviewGate(TemplateRoute.CORPUS_LIBRARY, entitlements, analytics, visibleItems, state)
 
     override fun onListReady(listView: RecyclerView) {
         // 和 PrimeTagsFragment 同一套间距，两份目录看起来是同一种东西。
@@ -102,7 +105,9 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         return listOf(
             corpusTagRenderer(),
-            rankUpgradeFooterRenderer { showRankUpgradeSheet(it.route, previewCount = it.previewCount) },
+            rankUpgradeFooterRenderer(analytics, entitlements) {
+                showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+            },
         )
     }
 
@@ -146,10 +151,15 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             labels += ctx.getString(R.string.corpus_topic_authors)
             actions += {
                 if (isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
-                    showRankUpgradeSheet(
-                        TemplateRoute.CORPUS_LIBRARY,
-                        RankUpgradeSheet.Trigger.TOPIC_ACTION,
-                    )
+                    if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                        trackRankGateActionBlock(
+                            analytics = analytics,
+                            entitlements = entitlements,
+                            route = TemplateRoute.CORPUS_LIBRARY,
+                            trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                            method = Analytics.RankGateBlockMethod.TOPIC_AUTHORS,
+                        )
+                    }
                 } else {
                     CorpusTopicNavigation.openAuthors(ctx, topicTag)
                 }
@@ -157,10 +167,15 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             labels += ctx.getString(R.string.corpus_topic_updates)
             actions += {
                 if (isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
-                    showRankUpgradeSheet(
-                        TemplateRoute.CORPUS_LIBRARY,
-                        RankUpgradeSheet.Trigger.TOPIC_ACTION,
-                    )
+                    if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                        trackRankGateActionBlock(
+                            analytics = analytics,
+                            entitlements = entitlements,
+                            route = TemplateRoute.CORPUS_LIBRARY,
+                            trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                            method = Analytics.RankGateBlockMethod.TOPIC_UPDATES,
+                        )
+                    }
                 } else {
                     CorpusTopicNavigation.openUpdates(
                         ctx,

@@ -1,6 +1,8 @@
 package ceui.pixiv.analytics
 
 import ceui.pixiv.login.PixivOAuthResult
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.MembershipTier
 import com.google.gson.JsonSyntaxException
 import com.google.gson.stream.MalformedJsonException
 import java.io.IOException
@@ -106,5 +108,69 @@ class AnalyticsClassifiersTest {
             "missing_verifier",
             AnalyticsClassifiers.loginFailureReason(PixivOAuthResult.Failure.MissingVerifier("no verifier", null)),
         )
+    }
+
+    @Test
+    fun `user tier distinguishes guest from logged-in free pro and max`() {
+        assertEquals(Analytics.UserTier.GUEST, AnalyticsClassifiers.currentUserTier(MembershipTier.FREE, false))
+        assertEquals(Analytics.UserTier.GUEST, AnalyticsClassifiers.currentUserTier(MembershipTier.MAX, false))
+        assertEquals(Analytics.UserTier.FREE, AnalyticsClassifiers.currentUserTier(MembershipTier.FREE, true))
+        assertEquals(Analytics.UserTier.PRO, AnalyticsClassifiers.currentUserTier(MembershipTier.PRO, true))
+        assertEquals(Analytics.UserTier.MAX, AnalyticsClassifiers.currentUserTier(MembershipTier.MAX, true))
+    }
+
+    @Test
+    fun `subscription source parser enforces bounded entries and valid gated routes`() {
+        assertEquals(
+            Analytics.SubscriptionEntry.RANK_GATE to TemplateRoute.YEAR_RANK,
+            AnalyticsClassifiers.parseSubscriptionSource("rank_gate:year_rank"),
+        )
+        assertEquals(
+            Analytics.SubscriptionEntry.RANK_GATE to TemplateRoute.CORPUS_TAG_DETAIL,
+            AnalyticsClassifiers.parseSubscriptionSource("  RANK_GATE:CORPUS_TAG_DETAIL "),
+        )
+        // Non-gated or forged route names never leak into rank_route dimension
+        assertEquals(
+            Analytics.SubscriptionEntry.RANK_GATE to null,
+            AnalyticsClassifiers.parseSubscriptionSource("rank_gate:settings"),
+        )
+        assertEquals(
+            Analytics.SubscriptionEntry.QUOTA_NOTICE to null,
+            AnalyticsClassifiers.parseSubscriptionSource("quota_notice"),
+        )
+        assertEquals(
+            Analytics.SubscriptionEntry.TRANSLATE_QUOTA to null,
+            AnalyticsClassifiers.parseSubscriptionSource("translate_quota"),
+        )
+        assertEquals(
+            Analytics.SubscriptionEntry.USAGE_PAGE to null,
+            AnalyticsClassifiers.parseSubscriptionSource("arbitrary_unbounded_string"),
+        )
+        assertEquals(
+            Analytics.SubscriptionEntry.REFERRAL_PAGE to null,
+            AnalyticsClassifiers.parseSubscriptionSource(null, Analytics.SubscriptionEntry.REFERRAL_PAGE),
+        )
+    }
+
+    @Test
+    fun `checkout action and failure reason classify cleanly`() {
+        assertEquals(
+            Analytics.CheckoutAction.SUBSCRIBE,
+            AnalyticsClassifiers.checkoutActionOf(MembershipTier.FREE, MembershipTier.PRO),
+        )
+        assertEquals(
+            Analytics.CheckoutAction.UPGRADE,
+            AnalyticsClassifiers.checkoutActionOf(MembershipTier.PRO, MembershipTier.MAX),
+        )
+        assertEquals(
+            Analytics.CheckoutAction.RENEW,
+            AnalyticsClassifiers.checkoutActionOf(MembershipTier.PRO, MembershipTier.PRO),
+        )
+        assertEquals("http_429", AnalyticsClassifiers.checkoutFailureReason(429, null))
+        assertEquals("network_timeout", AnalyticsClassifiers.checkoutFailureReason(null, SocketTimeoutException()))
+        assertEquals(AnalyticsClassifiers.UNEXPECTED, AnalyticsClassifiers.checkoutFailureReason(null, null))
+        assertEquals("higher_tier_active", AnalyticsClassifiers.referralFailureReason("higher_tier_active", false))
+        assertEquals("network_io", AnalyticsClassifiers.referralFailureReason(null, true))
+        assertEquals(AnalyticsClassifiers.UNEXPECTED, AnalyticsClassifiers.referralFailureReason("unknown_raw_text", false))
     }
 }

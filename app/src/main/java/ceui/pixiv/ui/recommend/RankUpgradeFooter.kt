@@ -7,15 +7,19 @@ import android.graphics.drawable.RippleDrawable
 import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.databinding.ItemRankUpgradeFooterBinding
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedRenderer
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.EntitlementSnapshot
 import ceui.pixiv.ui.usage.MembershipTier
@@ -43,10 +47,143 @@ data class RankUpgradeFooterItem(
         get() = "rank_upgrade_footer:${route.name}:${requiredTier.name}"
 }
 
+/**
+ * 单个榜单页视图生命周期内的门控埋点状态机：
+ * - 预览截断曝光（`rank_gate_preview`）与内联卡上屏曝光（`rank_gate_footer_view`）按 `(route, requiredTier)`
+ *   去重，避免 RecyclerView 反复滚动或状态重绘把曝光刷成噪音；
+ * - 监测从受限态到已解锁态的迁移（`rank_gate_unlocked`）；若会话中途订阅过期重新落回门控态，自动清空去重集。
+ */
+internal class RankGateTracker(
+    private val analytics: Analytics,
+    private val currentTier: () -> MembershipTier,
+    private val isLoggedIn: () -> Boolean = { SessionManager.isLoggedIn },
+) {
+    private val seenPreviews = HashSet<String>()
+    private val seenFooters = HashSet<String>()
+    private val gatedByRoute = HashMap<TemplateRoute, Boolean>()
+
+    private fun userTier(): Analytics.UserTier = Analytics.userTierOf(currentTier(), isLoggedIn())
+
+    private fun dedupKey(route: TemplateRoute, requiredTier: MembershipTier): String =
+        "${route.name}:${requiredTier.name}"
+
+    fun onPreviewGated(item: RankUpgradeFooterItem) {
+        if (!seenPreviews.add(dedupKey(item.route, item.requiredTier))) return
+        analytics.rankGatePreview(
+            route = item.route,
+            requiredTier = item.requiredTier,
+            currentTier = userTier(),
+            previewCount = item.previewCount,
+        )
+    }
+
+    fun onFooterAttached(item: RankUpgradeFooterItem) {
+        if (!seenFooters.add(dedupKey(item.route, item.requiredTier))) return
+        analytics.rankGateFooterView(
+            route = item.route,
+            requiredTier = item.requiredTier,
+            currentTier = userTier(),
+            previewCount = item.previewCount,
+        )
+    }
+
+    fun onFooterClicked(
+        item: RankUpgradeFooterItem,
+        method: Analytics.RankGateBlockMethod,
+    ) {
+        analytics.rankGateBlock(
+            route = item.route,
+            requiredTier = item.requiredTier,
+            currentTier = userTier(),
+            trigger = Analytics.RankGateTrigger.PAGINATION,
+            method = method,
+            previewCount = item.previewCount,
+        )
+    }
+
+    fun onEntitlementChanged(route: TemplateRoute, snapshot: EntitlementSnapshot) {
+        val spec = DiscoverRankPolicy.specOf(route) ?: return
+        val nowGated = !snapshot.hasRankAccess(spec.requiredTier)
+        val prevGated = gatedByRoute.put(route, nowGated)
+        if (prevGated == true && !nowGated) {
+            val unlockMethod = if (snapshot.tier.satisfies(spec.requiredTier)) {
+                Analytics.RankUnlockMethod.ENTITLEMENT
+            } else {
+                Analytics.RankUnlockMethod.GATE_DISABLED
+            }
+            analytics.rankGateUnlocked(
+                route = spec.route,
+                requiredTier = spec.requiredTier,
+                currentTier = Analytics.userTierOf(snapshot.tier, isLoggedIn()),
+                method = unlockMethod,
+            )
+        } else if (prevGated == false && nowGated) {
+            val key = dedupKey(spec.route, spec.requiredTier)
+            seenPreviews.remove(key)
+            seenFooters.remove(key)
+        }
+    }
+}
+
+/**
+ * 宿主 Activity 级 ViewModel 持有者：
+ * - 多 tab 榜单页（如新作榜 / 年代榜 / 壁纸榜 / 系列榜 / 人气画师）内各子页签共享同一份去重状态，
+ *   切页或支付返回时 `rank_gate_preview`、`rank_gate_footer_view`、`rank_gate_unlocked` 只记一次；
+ * - 跨转屏与后台视图重建保留 `gatedByRoute`，去微信付款期间即便页面视图被回收，回来解锁仍能记上。
+ */
+internal class RankGateTrackerHolder : ViewModel() {
+    private var tracker: RankGateTracker? = null
+
+    fun getOrCreate(
+        analytics: Analytics,
+        currentTier: () -> MembershipTier,
+        isLoggedIn: () -> Boolean = { SessionManager.isLoggedIn },
+    ): RankGateTracker = tracker ?: RankGateTracker(
+        analytics = analytics,
+        currentTier = currentTier,
+        isLoggedIn = isLoggedIn,
+    ).also { tracker = it }
+}
+
+private val RANK_GATE_TRACKER_FACTORY = object : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = RankGateTrackerHolder() as T
+}
+
+private fun Fragment.rankGateTracker(
+    analytics: Analytics,
+    entitlements: PlanEntitlements,
+): RankGateTracker? {
+    val owner = activity ?: (if (isAdded) this else return null)
+    return ViewModelProvider(owner, RANK_GATE_TRACKER_FACTORY)[RankGateTrackerHolder::class.java]
+        .getOrCreate(analytics, entitlements::currentTier)
+}
+
+/** 记录选择器或专题操作被门控拦截，供触发 [RankUpgradeSheet] 前统一调用。 */
+internal fun trackRankGateActionBlock(
+    analytics: Analytics,
+    entitlements: PlanEntitlements,
+    route: TemplateRoute,
+    trigger: Analytics.RankGateTrigger,
+    method: Analytics.RankGateBlockMethod,
+) {
+    val spec = DiscoverRankPolicy.specOf(route) ?: return
+    analytics.rankGateBlock(
+        route = spec.route,
+        requiredTier = spec.requiredTier,
+        currentTier = Analytics.userTierOf(entitlements.currentTier(), SessionManager.isLoggedIn),
+        trigger = trigger,
+        method = method,
+    )
+}
+
 internal fun Fragment.rankUpgradeFooterRenderer(
-    onUpgrade: (RankUpgradeFooterItem) -> Unit,
-): FeedRenderer<out FeedItem, out ViewBinding> =
-    feedRenderer<RankUpgradeFooterItem, ItemRankUpgradeFooterBinding>(
+    analytics: Analytics,
+    entitlements: PlanEntitlements,
+    onUpgrade: (RankUpgradeFooterItem) -> Boolean,
+): FeedRenderer<out FeedItem, out ViewBinding> {
+    val tracker = rankGateTracker(analytics, entitlements)
+    return feedRenderer<RankUpgradeFooterItem, ItemRankUpgradeFooterBinding>(
         inflate = ItemRankUpgradeFooterBinding::inflate,
         fullSpan = true,
         create = { cell ->
@@ -56,8 +193,23 @@ internal fun Fragment.rankUpgradeFooterRenderer(
             b.upgradeTitle.typeface = ctx.v3Font(700)
             b.upgradeCta.typeface = ctx.v3Font(700)
             b.upgradeCta.pressScale()
-            b.upgradeCard.setOnClickListener { cell.itemOrNull?.let(onUpgrade) }
-            b.upgradeCta.setOnClickListener { cell.itemOrNull?.let(onUpgrade) }
+            b.upgradeCard.setOnClickListener {
+                cell.itemOrNull?.let { item ->
+                    if (onUpgrade(item)) {
+                        tracker?.onFooterClicked(item, Analytics.RankGateBlockMethod.CARD)
+                    }
+                }
+            }
+            b.upgradeCta.setOnClickListener {
+                cell.itemOrNull?.let { item ->
+                    if (onUpgrade(item)) {
+                        tracker?.onFooterClicked(item, Analytics.RankGateBlockMethod.CTA)
+                    }
+                }
+            }
+        },
+        attach = { cell ->
+            cell.itemOrNull?.let { item -> tracker?.onFooterAttached(item) }
         },
     ) { cell ->
         val b = cell.binding
@@ -119,6 +271,7 @@ internal fun Fragment.rankUpgradeFooterRenderer(
             ctaMask,
         )
     }
+}
 
 /** 当前榜单路由是否处于「免费预览门控」态（需要订阅且用户未满足该档位）。 */
 internal fun isRankPreviewGated(
@@ -140,6 +293,7 @@ internal fun applyRankPreviewGate(
     visibleItems: List<FeedItem>,
     state: FeedUiState,
     isAuxiliaryItem: (FeedItem) -> Boolean = { false },
+    onPreviewGated: ((RankUpgradeFooterItem) -> Unit)? = null,
 ): List<FeedItem> {
     val spec = DiscoverRankPolicy.specOf(route) ?: return visibleItems
     if (entitlements.hasAccess(spec.requiredTier)) return visibleItems
@@ -150,24 +304,53 @@ internal fun applyRankPreviewGate(
         isAuxiliaryItem = isAuxiliaryItem,
     )
     return if (slice.hasMoreBehindGate) {
-        slice.items + RankUpgradeFooterItem(
+        val footer = RankUpgradeFooterItem(
             route = spec.route,
             requiredTier = spec.requiredTier,
             previewCount = slice.previewContentCount,
         )
+        onPreviewGated?.invoke(footer)
+        slice.items + footer
     } else {
         slice.items
     }
 }
 
 /**
+ * Fragment 便捷入口：在 [applyRankPreviewGate] 的基础上，自动按当前视图去重上报一次
+ * `rank_gate_preview`（仅在确实命中预览截断态时记）。
+ */
+internal fun Fragment.applyRankPreviewGate(
+    route: TemplateRoute?,
+    entitlements: PlanEntitlements,
+    analytics: Analytics,
+    visibleItems: List<FeedItem>,
+    state: FeedUiState,
+    isAuxiliaryItem: (FeedItem) -> Boolean = { false },
+): List<FeedItem> {
+    val tracker = if (route != null) rankGateTracker(analytics, entitlements) else null
+    return applyRankPreviewGate(
+        route = route,
+        entitlements = entitlements,
+        visibleItems = visibleItems,
+        state = state,
+        isAuxiliaryItem = isAuxiliaryItem,
+        onPreviewGated = { footer -> tracker?.onPreviewGated(footer) },
+    )
+}
+
+/**
  * 在 Fragment 视图生命周期（STARTED）内订阅权益变化：
  * 用户去借号用量页买完订阅或激活体验卡回来，榜单原地解锁并继续翻页，无需重进或刷新。
+ * 传入 [route] 与 [analytics] 时，同时监测从受限态到解锁态的迁移并记 `rank_gate_unlocked`。
  */
 internal fun Fragment.observeRankEntitlement(
     entitlements: PlanEntitlements,
+    route: TemplateRoute? = null,
+    analytics: Analytics? = null,
     onChanged: (EntitlementSnapshot) -> Unit,
 ) {
+    val tracker = if (route != null && analytics != null) rankGateTracker(analytics, entitlements) else null
     var last: EntitlementSnapshot? = null
     viewLifecycleOwner.lifecycleScope.launch {
         viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -175,6 +358,7 @@ internal fun Fragment.observeRankEntitlement(
             entitlements.snapshot.collect { current ->
                 if (current != last) {
                     last = current
+                    if (route != null) tracker?.onEntitlementChanged(route, current)
                     onChanged(current)
                 }
             }

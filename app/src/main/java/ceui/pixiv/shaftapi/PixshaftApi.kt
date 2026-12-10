@@ -1328,7 +1328,10 @@ sealed class Nana7miCheckoutResult {
 
     /** 服务端还没配好爱发电（503），或者这一档暂时不卖。 */
     data object Unavailable : Nana7miCheckoutResult()
-    data class Failure(val cause: Exception? = null) : Nana7miCheckoutResult()
+    data class Failure(
+        val cause: Exception? = null,
+        val httpCode: Int? = null,
+    ) : Nana7miCheckoutResult()
 }
 
 /**
@@ -1350,7 +1353,7 @@ suspend fun PixshaftApi.requestAfdianCheckout(
     return try {
         val response = afdianCheckout(Nana7miCheckoutReq(uid, plan, months, client))
         if (response.code() == 503) return Nana7miCheckoutResult.Unavailable
-        if (!response.isSuccessful) return Nana7miCheckoutResult.Failure()
+        if (!response.isSuccessful) return Nana7miCheckoutResult.Failure(httpCode = response.code())
         val url = response.body()?.url
         if (url.isNullOrBlank()) Nana7miCheckoutResult.Failure()
         else Nana7miCheckoutResult.Success(url)

@@ -10,6 +10,7 @@ import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
 import ceui.lisa.utils.Params
 import ceui.loxia.User
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.feeds.FeedItem
@@ -49,6 +50,7 @@ class ArtistRankFeedFragment : UserFeedFragment(
 ) {
 
     @Inject lateinit var entitlements: PlanEntitlements
+    @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -71,10 +73,10 @@ class ArtistRankFeedFragment : UserFeedFragment(
         super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
 
     override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
-        applyRankPreviewGate(gateRoute, entitlements, visibleItems, state)
+        applyRankPreviewGate(gateRoute, entitlements, analytics, visibleItems, state)
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + rankUpgradeFooterRenderer {
+        super.onCreateRenderers() + rankUpgradeFooterRenderer(analytics, entitlements) {
             showRankUpgradeSheet(it.route, previewCount = it.previewCount)
         }
 
@@ -85,7 +87,7 @@ class ArtistRankFeedFragment : UserFeedFragment(
             if (sort == SORT_AVG) R.string.artist_avg_rank_title else R.string.artist_rank_title
         )
         if (gateRoute != null) {
-            observeRankEntitlement(entitlements) { rerenderFeedState() }
+            observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
         }
     }
 
