@@ -25,7 +25,6 @@ import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
-import ceui.pixiv.config.RemoteAppConfig
 import ceui.pixiv.config.RemoteAppConfigPlanTest
 import ceui.pixiv.feeds.FeedAdapter
 import ceui.pixiv.feeds.feedRenderer
@@ -111,7 +110,7 @@ class CorpusTopicSupportTest {
                 RuntimeEnvironment.getApplication(),
                 CorpusTopicGate.CorpusTopicGateEntryPoint::class.java,
             ).planEntitlements()
-            setEntitlementsForTest(entitlements, MembershipTier.FREE, rankGateEnabled = RemoteAppConfig.DEFAULT_RANK_GATE)
+            setEntitlementsForTest(entitlements, MembershipTier.FREE, rankGateEnabled = false)
         }
         hostController?.let {
             it.pause().stop().destroy()
