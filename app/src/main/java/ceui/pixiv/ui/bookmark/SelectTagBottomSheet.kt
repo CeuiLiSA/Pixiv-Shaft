@@ -5,9 +5,7 @@ import android.content.ContextWrapper
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
@@ -16,6 +14,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.SheetSelectTagBinding
 import ceui.lisa.utils.Params
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
 import ceui.pixiv.utils.screenHeight
@@ -42,13 +41,12 @@ import kotlin.math.roundToInt
  * `Widget.Design.BottomSheet.Modal`）——换成 Material3 的 bottomSheetStyle 会因本 App 主题
  * 缺 MD3 motion 属性在 inflate 时直接崩，详见 styles.xml 里那段注释。
  */
-class SelectTagBottomSheet : BottomSheetDialogFragment() {
+class SelectTagBottomSheet : BottomSheetDialogFragment(R.layout.sheet_select_tag) {
 
     // edgeToEdge：让 window 画到导航栏底下，root 的圆角背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetSelectTagBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetSelectTagBinding::bind)
 
     private val palette by lazy { V3Palette.from(requireContext()) }
 
@@ -60,14 +58,6 @@ class SelectTagBottomSheet : BottomSheetDialogFragment() {
     private val listFragment: SelectTagFeedFragment?
         get() = childFragmentManager.findFragmentById(R.id.tag_list_container) as? SelectTagFeedFragment
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View {
-        _binding = SheetSelectTagBinding.inflate(inflater, container, false)
-        return binding.root
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -141,11 +131,6 @@ class SelectTagBottomSheet : BottomSheetDialogFragment() {
         // sheet 容器透明 + 内容背景铺进底部 safe area：圆角与配色全由 root 的
         // bg_m3e_sheet_top 负责，否则主题默认 sheet 底会盖在圆角外露白。
         makeSheetTransparentAndFillNavBar()
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
     }
 
     companion object {

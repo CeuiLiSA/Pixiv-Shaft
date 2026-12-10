@@ -10,6 +10,7 @@ import androidx.core.view.isInvisible
 import ceui.lisa.R
 import ceui.lisa.databinding.CellSearchFilterCheckRowBinding
 import ceui.lisa.databinding.DialogSearchFilterDurationBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import java.io.Serializable
@@ -26,10 +27,9 @@ import java.io.Serializable
  * 一个 sheet 处理（带起 / 止两个 DatePicker + 自动续弹 + 确认按钮）。父 sheet
  * [SearchFilterV3BottomSheet] 同时监听两条 FragmentResult，分别回填到 [SearchFilterV3]。
  */
-class DurationPickerSheet : V3BottomSheetBase() {
+class DurationPickerSheet : V3BottomSheetBase(R.layout.dialog_search_filter_duration) {
 
-    private var _binding: DialogSearchFilterDurationBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(DialogSearchFilterDurationBinding::bind)
 
     /**
      * picker 回传给父 sheet 的结果。
@@ -46,19 +46,6 @@ class DurationPickerSheet : V3BottomSheetBase() {
     private val requestKey: String
         get() = requireArguments().getString(ARG_REQUEST_KEY).orEmpty()
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = DialogSearchFilterDurationBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

@@ -5,13 +5,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.core.os.bundleOf
 import ceui.lisa.R
 import ceui.lisa.databinding.SheetCustomThemeColorBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
 import ceui.pixiv.utils.setOnClick
 
@@ -25,10 +24,9 @@ import ceui.pixiv.utils.setOnClick
  * HSV 是这里唯一的状态源（[hue]/[saturation]/[value]），不存 int 色值：纯黑/纯白往回解 HSV
  * 时色相会塌成 0，用户拖到底再拖回来色相就丢了。
  */
-class CustomThemeColorSheet : V3BottomSheetBase() {
+class CustomThemeColorSheet : V3BottomSheetBase(R.layout.sheet_custom_theme_color) {
 
-    private var _binding: SheetCustomThemeColorBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetCustomThemeColorBinding::bind)
 
     private var hue = 0f
     private var saturation = 1f
@@ -37,19 +35,6 @@ class CustomThemeColorSheet : V3BottomSheetBase() {
     /** 输入框自己触发的回写不该再去改输入框，否则光标乱跳。 */
     private var updatingHexInput = false
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = SheetCustomThemeColorBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
