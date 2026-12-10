@@ -6,38 +6,35 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentStatePagerAdapter
 import androidx.viewpager.widget.ViewPager
 import ceui.lisa.R
-import ceui.lisa.databinding.FragmentRecentRecommendBinding
-import ceui.pixiv.witstudio.popup.WitMenuPopup
+import ceui.lisa.databinding.FragmentRankWithPickerBinding
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 
 /**
- * 当前最热 — 打自建服务端 shaft-api-v2 的 recent/works。三个类型 tab:
- *   插画 (type=illust) / 漫画 (type=manga) / 小说 (type=novel)
+ * 当前最热 — 打自建服务端 shaft-api-v2 的 `recent/works`。三个类型 tab：
+ *   插画 (`type=illust`) / 漫画 (`type=manga`) / 小说 (`type=novel`)
  *
- * 工具栏右侧的窗口下拉切换数据口径(透传给 recent/works 的 ?window):
- *   实时(null) → 「现在正在被收藏」的实时流(按最近 bookmark 倒序,原行为)
- *   日/周/月榜  → 实时日/周/月榜(只统计窗口内 bookmark,按窗口内热度降序)
- *
- * 切换窗口靠重建 ViewPager 的子 fragment。这里用 [FragmentStatePagerAdapter] 而非
- * FragmentPagerAdapter:后者 destroyItem 只 detach、且 instantiateItem 按 tag 复用,
- * 换新 adapter 会把带旧 window 的旧 fragment 又 attach 回来;State 版是真 remove + 按
- * 内部列表管理,setAdapter 新实例即可干净重建。
+ * 采用与年代收藏榜、本月新作榜一致的两层顶栏架构（[R.layout.fragment_rank_with_picker]）：
+ * - Toolbar 右侧磨砂胶囊（[RankToolbarPickerPill]）展示当前窗口口径（实时 / 日榜 / 周榜 / 月榜），
+ *   点击直接从胶囊液态展开 [WitLiquidGlassMenu] 并高亮当前选中项；
+ * - 切换窗口通过重建 ViewPager 的 [FragmentStatePagerAdapter] 干净刷新三类型子页，同时保持当前类型 tab。
  */
-class FragmentRecentRecommend : Fragment(R.layout.fragment_recent_recommend) {
+class FragmentRecentRecommend : Fragment(R.layout.fragment_rank_with_picker) {
 
-    private val binding by viewBinding(FragmentRecentRecommendBinding::bind)
+    private val binding by viewBinding(FragmentRankWithPickerBinding::bind)
 
-    // (window 值给 server / 透传 null=实时, label 资源)。顺序即下拉顺序。
+    // (window 值给 server / 透传 null = 实时, label 资源)。顺序即菜单顺序。
     private val windowOptions: List<Pair<String?, Int>> = listOf(
         null to R.string.recent_window_live,
         "day" to R.string.recent_window_day,
         "week" to R.string.recent_window_week,
         "month" to R.string.recent_window_month,
     )
-    // 这两个是「真相」,跨配置变更/进程死亡要存。不能在 onSaveInstanceState 里读
-    // binding(view 那时可能已销毁),所以类型 tab 位置用 listener 同步进字段。
+
     private var currentWindow: String? = null
     private var currentTypePos: Int = 0
+    private var activeWindowMenu: WitLiquidGlassMenu? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -50,13 +47,15 @@ class FragmentRecentRecommend : Fragment(R.layout.fragment_recent_recommend) {
         binding.toolbar.title = " "
         binding.toolbarTitle.text = getString(R.string.current_hot)
         binding.toolbar.setNavigationOnClickListener { activity?.finish() }
+        binding.rankLoading.visibility = View.GONE
 
-        // 一次性挂在 ViewPager(view 本身不随窗口切换重建,只换 adapter),记录类型 tab。
         binding.viewPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
-            override fun onPageSelected(position: Int) { currentTypePos = position }
+            override fun onPageSelected(position: Int) {
+                currentTypePos = position
+            }
         })
 
-        binding.windowSelector.setOnClickListener { showWindowMenu() }
+        binding.pickerPill.setOnClickListener { showWindowMenu() }
         applyWindow(currentWindow, restorePos = currentTypePos)
     }
 
@@ -66,46 +65,74 @@ class FragmentRecentRecommend : Fragment(R.layout.fragment_recent_recommend) {
         outState.putInt(KEY_TYPE_POS, currentTypePos)
     }
 
-    /** 弹窗口选择菜单(WitPopups.listPopup,跟项目里其它下拉视觉统一),选中即切换。 */
+    override fun onDestroyView() {
+        activeWindowMenu?.dismiss(animated = false)
+        activeWindowMenu = null
+        super.onDestroyView()
+    }
+
+    /** 从顶栏胶囊展开液态玻璃菜单，带当前选中勾选态与胶囊箭头旋转联动。 */
     private fun showWindowMenu() {
-        val titles: Array<CharSequence> =
-            windowOptions.map { getString(it.second) as CharSequence }.toTypedArray()
-        WitMenuPopup.show(requireContext(), binding.windowSelector, titles) { index, _ ->
-            val window = windowOptions[index].first
-            if (window != currentWindow) {
-                applyWindow(window, restorePos = binding.viewPager.currentItem)
+        val ctx = context ?: return
+        val barBg = ToolbarThemeColors.background(ctx)
+        val menu = WitLiquidGlassMenu.show(binding.pickerPill.anchorSurface) {
+            borderless = true
+            startPlatterColor = barBg
+            onDismiss = {
+                activeWindowMenu = null
+                if (view != null) {
+                    binding.pickerPill.setExpanded(false)
+                }
+            }
+            windowOptions.forEach { (window, labelRes) ->
+                item(
+                    label = getString(labelRes),
+                    checked = window == currentWindow,
+                ) {
+                    if (window != currentWindow) {
+                        applyWindow(window, restorePos = binding.viewPager.currentItem)
+                    }
+                }
             }
         }
+        activeWindowMenu = menu
+        binding.pickerPill.setExpanded(menu != null)
     }
 
     /**
-     * 重建三个类型 tab,带上 [window]。[restorePos] 用来在切换窗口后保持用户停留的
-     * 类型 tab(插画/漫画/小说)。
+     * 重建三个类型 tab，带上 [window]。[restorePos] 保持用户停留的类型 tab（插画 / 漫画 / 小说）。
      */
     private fun applyWindow(window: String?, restorePos: Int) {
         currentWindow = window
         val labelRes = windowOptions.firstOrNull { it.first == window }?.second
             ?: R.string.recent_window_live
-        binding.windowSelector.text = getString(labelRes) + " ▾"
+        val windowLabel = getString(labelRes)
+        binding.pickerPill.render(
+            RankSelectorState.Ready(
+                label = windowLabel,
+                contentDescription = "${getString(R.string.current_hot)}, $windowLabel",
+            ),
+        )
 
         val titles = listOf(
             getString(R.string.type_illust),
             getString(R.string.type_manga),
             getString(R.string.type_novel),
         )
-        // dataType 传 server 端稳定 enum,不传 localized(系统语言切换 + 状态恢复会对不上)。
         val fragments: List<Fragment> = listOf(
             HotWorksIllustFeedFragment.newInstance(
-                HotWorksSource.RECENT, HotWorksIllustFeedFragment.TYPE_ILLUST, window
+                HotWorksSource.RECENT, HotWorksIllustFeedFragment.TYPE_ILLUST, window,
             ),
             HotWorksIllustFeedFragment.newInstance(
-                HotWorksSource.RECENT, HotWorksIllustFeedFragment.TYPE_MANGA, window
+                HotWorksSource.RECENT, HotWorksIllustFeedFragment.TYPE_MANGA, window,
             ),
             HotWorksNovelFeedFragment.newInstance(HotWorksSource.RECENT, window),
         )
 
+        @Suppress("DEPRECATION")
         binding.viewPager.adapter = object : FragmentStatePagerAdapter(
-            childFragmentManager, BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT
+            childFragmentManager,
+            BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT,
         ) {
             override fun getItem(position: Int): Fragment = fragments[position]
             override fun getCount(): Int = titles.size

@@ -128,7 +128,7 @@ internal class TierBadgeSpan(
 }
 
 object RankChipBadges {
-    /** 榜单年份/月份选择条：未解锁时在末尾附一枚实心 PRO/MAX 胶囊提示，已解锁保持干净纯文本。 */
+    /** 榜单顶栏时间胶囊（[RankToolbarPickerPill]）：未解锁时在末尾附一枚实心 PRO/MAX 胶囊提示，已解锁保持干净纯文本。 */
     @JvmStatic
     fun formatSelectorLabel(
         context: Context,
