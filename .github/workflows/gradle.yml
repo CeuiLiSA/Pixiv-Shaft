@@ -23,7 +23,6 @@ on:
 
 env:
   ORIGINAL_PROJECT: "CeuiLiSA/Pixiv-Shaft"
-  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -132,7 +131,7 @@ jobs:
 
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=6)
+            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
           fi
 
           test_exit=0
@@ -252,7 +251,7 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=6)
+            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
           fi
           ./gradlew "${gradle_flags[@]}" :app:testGoogleDebugUnitTest --continue
 
@@ -320,7 +319,7 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=6)
+            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
           fi
           ./gradlew "${gradle_flags[@]}" \
             :app:lintGithubDebug \
@@ -506,7 +505,7 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=8)
+            gradle_flags=(--parallel --max-workers=8 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
           fi
           ./gradlew "${gradle_flags[@]}" assembleGithubDebug assembleGoogleDebug
 
@@ -572,7 +571,7 @@ jobs:
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            gradle_flags=(--parallel --max-workers=8)
+            gradle_flags=(--parallel --max-workers=8 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
           fi
           ./gradlew "${gradle_flags[@]}" assembleGithubRelease --stacktrace
 
@@ -636,7 +635,7 @@ jobs:
     name: Critical androidTest (API 35)
     runs-on: >-
       ${{ (github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
-        && fromJSON('["self-hosted", "macOS", "ARM64", "pixiv-shaft", "android-arm64"]')
+        && fromJSON('["self-hosted", "macOS", "ARM64", "pixiv-shaft-emu", "android-arm64"]')
         || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 45
     permissions:
@@ -756,7 +755,7 @@ jobs:
         run: |
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
             TEST_ABI="arm64-v8a"
-            gradle_flags=(--parallel --max-workers=6)
+            gradle_flags=(--parallel --max-workers=6 "-Djava.io.tmpdir=${TMPDIR:-/tmp}" "-Dkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}")
           else
             TEST_ABI="x86_64"
             gradle_flags=()
