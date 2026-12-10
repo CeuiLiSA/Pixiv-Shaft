@@ -25,12 +25,21 @@
     <string name="rank_gate_sheet_status_guest">当前未登录 · 可先预览前 %1$d 项，登录后开通订阅即可解锁全部内容</string>
     <string name="rank_gate_sheet_status_free">当前方案：免费版 · 已为你开放前 %1$d 项预览</string>
     <string name="rank_gate_sheet_status_pro_to_max">当前方案：PRO · 升级 MAX 即可解锁全部深度榜单</string>
-    <string name="rank_gate_sheet_perk_ranks_pro">解锁全部 6 项 PRO 榜单：新作榜、系列榜、壁纸榜、动图榜、长篇小说与人气画师</string>
-    <string name="rank_gate_sheet_perk_ranks_max">解锁全部 PRO 与 MAX 榜单，含标签榜、热门搜索、每日推荐、画师均分与年代榜</string>
-    <string name="rank_gate_sheet_perk_quota_pro">同时享 5× 搜索热度排序与云翻译额度（¥9.9 / 月）</string>
-    <string name="rank_gate_sheet_perk_quota_max">同时享 20× 搜索热度排序与云翻译额度（¥19.9 / 月）</string>
+    <string name="rank_gate_sheet_required_pill">本榜需 %1$s</string>
+    <string name="rank_gate_sheet_plan_summary_pro">6 项榜单 · 5× 额度</string>
+    <string name="rank_gate_sheet_plan_summary_max">全部榜单 · 20× 额度</string>
+    <string name="rank_gate_sheet_plan_tag_unlocks_this">可解锁本榜</string>
+    <string name="rank_gate_sheet_plan_tag_all_ranks">含全部榜单</string>
+    <string name="rank_gate_sheet_plan_tag_excludes_this">不含本榜</string>
+    <string name="rank_gate_sheet_perk_current_excluded">「%1$s」为 MAX 专享，PRO 不含此项</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">6 项 PRO 榜单：新作榜、系列榜、壁纸榜、动图榜、长篇小说、人气画师</string>
+    <string name="rank_gate_sheet_perk_ranks_max">5 项 MAX 深度榜单：标签榜、热门搜索、每日推荐、画师均分、年代榜</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 5 项 MAX 深度榜单：标签榜、热门搜索、每日推荐、画师均分、年代榜</string>
+    <string name="rank_gate_sheet_perk_quota_pro">5× 搜索热度排序与云翻译额度（MAX 享 20×）</string>
+    <string name="rank_gate_sheet_perk_quota_max">20× 搜索热度排序与云翻译额度（PRO 为 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">前往开通 %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">前往升级 %1$s</string>
+    <string name="rank_gate_sheet_cta_with_price" translatable="false">%1$s · %2$s %3$s</string>
     <string name="rank_gate_sheet_cta_referral">或通过推介计划免费领体验卡</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">解锁 6 项 PRO 榜单（新作 / 系列 / 壁纸 / 动图 / 长篇小说 / 人气画师）</string>
     <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含标签榜 / 热门搜索 / 每日推荐 / 均分 / 年代榜）</string>

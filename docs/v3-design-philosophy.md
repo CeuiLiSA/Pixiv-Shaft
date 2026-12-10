@@ -553,6 +553,8 @@ Hero 插图可使用两张相互遮叠的票卡。推荐计划使用后层奶油
 
 Android 和 iOS 的发现页榜单入口统一展示榜单名称和图标。PRO / MAX 权益提示在进入榜单后的列表中展示，到达免费预览末尾时显示相应的会员卡片。
 
+发现页榜单升级引导 Sheet（[RankUpgradeSheet](../app/src/main/java/ceui/pixiv/ui/recommend/RankUpgradeSheet.kt)，2026-12-10 统一）：无论从 PRO 榜单还是 MAX 榜单触发，统一在同一张弹窗内并列展示 PRO（¥9.9 / 月）与 MAX（¥19.9 / 月）两张 20dp 可选方案卡与下方 22dp 分层权益卡，避免用户开通 PRO 后才发现深度榜单仍需 MAX。顶行标注本榜最低所需档位（「本榜需 PRO / MAX」），免费用户默认选中本榜最低所需档位并可原地切换 PRO / MAX（已持有 PRO 时 PRO 卡标记「当前方案」并禁用，默认锁定 MAX）；选中态以固定品牌色浅底、2dp 品牌描边、实心品牌小牌与右上 20dp 实心圆勾表达（读屏按单选项暴露），所有品牌文字与胶囊按最终合成背景校验 ≥ 4.5:1 对比度。权益卡保持固定四槽原地切换零跳动：选中 PRO 时以分割线与中性 `×` 明确列出不含的 5 项 MAX 深度榜单（在 MAX 榜单下切到 PRO 对比时首行同时告警本榜为 MAX 专享），选中 MAX 时全部点亮为金色 `✓`；主操作按钮文案、价格与品牌色随选中方案同步并透传 `EXTRA_FOCUS_TIER`。窄屏（< 350dp）或大字号（≥ 1.25×）下双列方案卡自动转为竖排。
+
 `FragmentCenter` 在榜单之后展示「交流与分享」，由原生 [DiscoverSocialSection](../app/src/main/java/ceui/pixiv/ui/discovery/DiscoverSocialSection.kt) 和 [DiscoverSocialArtView](../app/src/main/java/ceui/pixiv/ui/discovery/DiscoverSocialArtView.kt) 实现。聊天室使用叠放气泡，社区使用错落帖卡与心形贴片；装饰为静态 Canvas 图形，文字使用原生 TextView、Montserrat 与系统中文回退。两张卡各为一个可聚焦的按钮，箭头属于同一热区。只保留 `pressScale` 短促按压与涟漪，尊重系统动画设置。
 
 所有强调色直接读取 `V3Palette.from(context)`：社区底为 `cardFill`，聊天室底为 `alpha20` 合成 `cardFill`，细描边为 `cardHairline`，插图使用 `primary` 与透明度色阶；文字从 `textAccent`、`onPrimary` 和日夜 `v3_text_*` 出发，按最终合成背景校正到至少 4.5:1。没有页面专属的固定紫色或另一套主色表。普通卡片没有阴影，轻微投影仅限插图。
