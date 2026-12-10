@@ -49,12 +49,14 @@ interface PixshaftApi {
      * 受保护榜单请求的 `X-Shaft-Entitlement` 头上，pixshaft-api 与 shaft-api-v2 离线验签。
      *
      * **只**认 Auth V2 Bearer（见 [ceui.pixiv.safe.auth.AuthRoutes]），不签 X-Shaft-Sign：那把 HMAC 密钥
-     * 打在 APK 里，谁都能替任何 uid 说话。
+     * 打在 APK 里，谁都能替任何 uid 说话。经 `@Tag account` 绑定到发起时的 uid，防止取票期间切号串号。
      *
      * 返回同步 [Call] 而不是 suspend：由 [RankTicketProvider] 在 OkHttp 拦截器线程里单飞阻塞调用。
      */
     @GET("v1/entitlement/rank-ticket")
-    fun rankTicket(): Call<RankTicketResponse>
+    fun rankTicket(
+        @retrofit2.http.Tag account: SessionProvider,
+    ): Call<RankTicketResponse>
 
     /**
      * 应用内推送的已读回执（服务端 `src/inapp-push.js`）。
@@ -591,12 +593,14 @@ data class TagRankPage(
 
 /**
  * `GET /v1/entitlement/rank-ticket`。[tier] 是服务端认的 owned 档位（free / pro / max）；
- * FREE 时 [ticket] 与 [expiresAt] 为 null。[expiresAt] 是 epoch 毫秒。
+ * FREE 时 [ticket] 与 [expiresAt] 为 null。[expiresAt] 是服务端 epoch 毫秒，[ttlSec] 是
+ * 服务端算好的剩余秒数（免受客户端墙钟偏差影响）。
  */
 data class RankTicketResponse(
     val ticket: String? = null,
     val tier: String = PLAN_FREE,
     val expiresAt: Long? = null,
+    val ttlSec: Long? = null,
 )
 
 data class CorpusTag(
