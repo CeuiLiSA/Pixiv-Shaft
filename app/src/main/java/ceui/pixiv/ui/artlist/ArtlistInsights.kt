@@ -109,8 +109,8 @@ private class TagAccumulator(
 internal fun resolveArtlistInsights(
     server: ArtlistServerInsights?,
     illusts: List<Illust>,
-    coverUrlProvider: (Illust) -> String? = ::artlistCoverUrl,
-    spotlightCoverProvider: (Illust) -> String? = ::artlistSpotlightUrl,
+    coverUrlProvider: (Illust) -> String? = { artlistCoverUrl(it, skipAiFilter = true) },
+    spotlightCoverProvider: (Illust) -> String? = { artlistSpotlightUrl(it, skipAiFilter = true) },
     maxSpotlight: Int = 6,
 ): ArtlistDetailInsights {
     if (server == null) {
@@ -191,8 +191,8 @@ internal fun resolveArtlistInsights(
  */
 internal fun computeArtlistInsights(
     illusts: List<Illust>,
-    coverUrlProvider: (Illust) -> String? = ::artlistCoverUrl,
-    spotlightCoverProvider: (Illust) -> String? = ::artlistSpotlightUrl,
+    coverUrlProvider: (Illust) -> String? = { artlistCoverUrl(it, skipAiFilter = true) },
+    spotlightCoverProvider: (Illust) -> String? = { artlistSpotlightUrl(it, skipAiFilter = true) },
     maxArtists: Int = 16,
     maxTags: Int = 18,
     maxSpotlight: Int = 6,

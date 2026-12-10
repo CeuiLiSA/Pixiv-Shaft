@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">人気</string>
     <string name="artlist_discover_badge_fresh">更新中</string>
     <string name="artlist_discover_artists_count">%1$d 人の絵師</string>
-    <string name="artlist_discover_mine_count">自分の画単 · %1$s</string>
     <string name="artlist_discover_more_title">すべての画単</string>
     <string name="artlist_discover_more_subtitle">公開画単 %1$s 件</string>
     <string name="artlist_discover_more_fallback">テーマ別画単をもっと見る</string>

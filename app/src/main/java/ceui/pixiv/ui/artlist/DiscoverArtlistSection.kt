@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -31,10 +30,8 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
-import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUtil
-import ceui.pixiv.api.model.Illust
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.discovery.DiscoverViewModel
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
@@ -61,16 +58,18 @@ import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import kotlin.math.max
 
+private const val DISCOVER_COVER_DP = 92
+private const val DISCOVER_COVER_STACK_OFFSET_DP = 8
+private const val DISCOVER_STAGE_DP = 124
+
 /**
  * Editorial Artlist showcase hosted inside the Home Discovery tab ([ceui.lisa.fragments.FragmentCenter]).
  *
  * Mirrors the redesigned Artlist List & 1st-level Detail visual language:
  * - Glowing vertical gradient accent bar + editorial heading + live stats subtitle + "See all" action
  * - Zero-latency curated lane pills (Featured / Recommended / Fresh) matching [ceui.pixiv.ui.v3.V3FilterPillBar]
- * - Cover-tinted atmospheric gallery cards with 1:1 stacked cover deck, 4-tile curated artwork preview
- *   filmstrip (strictly obeying mute & AI-blur masks), multi-hue WCAG-verified tag chips, curator footer,
- *   and in-place heart save with spring pop + [WitHaptics]
- * - Responsive personal utility bar ("My Artlists" / "Create Artlist") and graceful offline/empty fallback.
+ * - Cover-tinted gallery cards with a stacked square cover, curator link, and in-place saving.
+ * - Offline and empty states retain access to the artlist browser.
  */
 class DiscoverArtlistSection @JvmOverloads constructor(
     context: Context,
@@ -83,7 +82,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         fun onEditArtlist(item: Artlist)
         fun onOpenOwner(uid: Long)
         fun onExploreAll(scope: String)
-        fun onOpenMine(scope: String)
         fun onCreateArtlist()
         fun onRetry()
     }
@@ -104,13 +102,12 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     private var activeLane: Lane = Lane.FEATURED
     private var renderedLane: Lane? = null
     private var renderedItems: List<Artlist> = emptyList()
-    private var renderedSavingIds: Set<Long> = emptySet()
+    private var renderedViewerUid: Long? = null
     private var renderedTotalCount: Int = 0
     private var showingSkeleton: Boolean = true
     private var currentCardWidthPx: Int = computeCardWidthPx(0)
     private var currentStageHeightPx: Int = 0
     private var currentCardHeightPx: Int = ViewGroup.LayoutParams.WRAP_CONTENT
-    private var currentShowBodyPlaceholder: Boolean = false
     private val measurePrototype by lazy(LazyThreadSafetyMode.NONE) {
         DiscoverArtlistCardView(context = context, glide = null, accentCache = null)
     }
@@ -152,7 +149,8 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         )
         setOnClickListener { v ->
             WitHaptics.tick(v)
-            callbacks?.onExploreAll(activeLane.scopeForSeeAll)
+            val scope = if (latestState.hasAnyContent) activeLane.scopeForSeeAll else Lane.FEATURED.scopeForSeeAll
+            callbacks?.onExploreAll(scope)
         }
     }
 
@@ -182,7 +180,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
                 widthPx = currentCardWidthPx,
                 stageHeightPx = currentStageHeightPx,
                 cardHeightPx = currentCardHeightPx,
-                showBodyPlaceholder = currentShowBodyPlaceholder,
             )
         },
         glideProvider = { glide ?: Glide.with(this) },
@@ -266,51 +263,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         addView(actions, LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
     }
 
-    // ── Personal Utility Bar ("My Artlists" / "Create Artlist") ─────────────────
-    private val myArtlistsLabel = context.label(
-        context.getString(R.string.artlist_mine_title),
-        13.5f,
-        600,
-        context.color(R.color.v3_text_1),
-    ).apply {
-        fontFeatureSettings = "tnum"
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-    private val myArtlistsBtn = buildUtilityPill(
-        iconRes = R.drawable.ic_collections_black_24dp,
-        textView = myArtlistsLabel,
-        tinted = false,
-    ) { v ->
-        WitHaptics.tick(v)
-        val stats = latestState.stats
-        val scope = if (stats.viewerCreatedCount == 0 && stats.viewerSavedCount > 0) "saved" else "mine"
-        callbacks?.onOpenMine(scope)
-    }
-
-    private val createArtlistLabel = context.label(
-        context.getString(R.string.artlist_create),
-        13.5f,
-        600,
-        palette.textAccent,
-    ).apply {
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-    private val createArtlistBtn = buildUtilityPill(
-        iconRes = R.drawable.ic_add_black_24dp,
-        textView = createArtlistLabel,
-        tinted = true,
-    ) { v ->
-        WitHaptics.selection(v)
-        callbacks?.onCreateArtlist()
-    }
-
-    private val quickActionsRow = ArtlistQuickActionsLayout(context).apply {
-        addView(myArtlistsBtn)
-        addView(createArtlistBtn)
-    }
-
     init {
         orientation = VERTICAL
         clipChildren = false
@@ -389,14 +341,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
                 setMargins(context.dp(20), context.dp(6), context.dp(20), context.dp(2))
             },
         )
-
-        // Assemble Personal Utility Bar
-        addView(
-            quickActionsRow,
-            LayoutParams(-1, -2).apply {
-                setMargins(context.dp(20), context.dp(10), context.dp(20), 0)
-            },
-        )
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -420,6 +364,9 @@ class DiscoverArtlistSection @JvmOverloads constructor(
 
     fun attachGlide(requestManager: RequestManager) {
         glide = requestManager
+        if (galleryRail.adapter == null) {
+            galleryRail.adapter = if (showingSkeleton) skeletonAdapter else galleryAdapter
+        }
     }
 
     fun setCallbacks(callbacks: Callbacks?) {
@@ -429,13 +376,11 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     fun render(state: DiscoverViewModel.ArtlistShowcaseState) {
         latestState = state
         updateHeaderStats(state.stats)
-        updateUtilityBar(state)
 
         if (state.loading && !state.hasAnyContent) {
             laneScroller.isVisible = false
             fallbackCard.isVisible = false
             galleryRail.isVisible = true
-            quickActionsRow.isVisible = true
             if (!showingSkeleton) {
                 showingSkeleton = true
                 galleryRail.adapter = skeletonAdapter
@@ -447,14 +392,12 @@ class DiscoverArtlistSection @JvmOverloads constructor(
             laneScroller.isVisible = false
             galleryRail.isVisible = false
             fallbackCard.isVisible = true
-            quickActionsRow.isVisible = false
             bindFallbackCard(state.error)
             return
         }
 
         fallbackCard.isVisible = false
         galleryRail.isVisible = true
-        quickActionsRow.isVisible = true
 
         val availableLanes = availableLanesFor(state)
         if (activeLane !in availableLanes) {
@@ -528,6 +471,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         val items = itemsForLane(latestState, lane)
         val savingIds = latestState.savingIds
         val totalCount = latestState.stats.totalArtlists
+        val viewerUid = SessionManager.loggedInUid
         val switchingFromSkeleton = showingSkeleton
 
         if (switchingFromSkeleton) {
@@ -537,22 +481,24 @@ class DiscoverArtlistSection @JvmOverloads constructor(
 
         val onlyQuickStateChanged = !switchingFromSkeleton &&
             !laneChanged &&
+            renderedViewerUid == viewerUid &&
             renderedTotalCount == totalCount &&
             renderedItems.size == items.size &&
             renderedItems.indices.all { i ->
                 val prev = renderedItems[i]
                 val next = items[i]
-                prev.id == next.id &&
-                    prev.name == next.name &&
-                    prev.description == next.description &&
-                    prev.coverMediaId == next.coverMediaId &&
-                    prev.cover?.id == next.cover?.id &&
-                    prev.previewWorks?.size == next.previewWorks?.size
+                prev.copy(
+                    saved = next.saved,
+                    saveCount = next.saveCount,
+                    description = next.description,
+                    previewWorks = next.previewWorks,
+                    topTags = next.topTags,
+                ) == next
             }
 
         renderedLane = lane
         renderedItems = items
-        renderedSavingIds = savingIds
+        renderedViewerUid = viewerUid
         renderedTotalCount = totalCount
 
         if (onlyQuickStateChanged) {
@@ -575,16 +521,9 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         if (items.isEmpty()) {
             currentStageHeightPx = 0
             currentCardHeightPx = ViewGroup.LayoutParams.WRAP_CONTENT
-            currentShowBodyPlaceholder = false
             return
         }
         val viewerUid = SessionManager.loggedInUid
-        val hasAnyBodyBlock = items.any { item ->
-            resolveSafeDiscoverPreviews(item).isNotEmpty() ||
-                item.topTags.orEmpty().any { it.name.isNotBlank() } ||
-                item.description.isNotBlank()
-        }
-        currentShowBodyPlaceholder = hasAnyBodyBlock
         val widthSpec = MeasureSpec.makeMeasureSpec(currentCardWidthPx, MeasureSpec.EXACTLY)
         val unboundedH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
 
@@ -595,7 +534,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
                 item = item,
                 isOwner = isOwner,
                 hasQuickAction = isOwner || viewerUid > 0L,
-                showBodyPlaceholder = hasAnyBodyBlock,
             )
             measurePrototype.applyUniformHeights(stageHeightPx = 0, cardHeightPx = ViewGroup.LayoutParams.WRAP_CONTENT)
             measurePrototype.measure(widthSpec, unboundedH)
@@ -609,7 +547,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
                 item = item,
                 isOwner = isOwner,
                 hasQuickAction = isOwner || viewerUid > 0L,
-                showBodyPlaceholder = hasAnyBodyBlock,
             )
             measurePrototype.applyUniformHeights(stageHeightPx = maxStageH, cardHeightPx = ViewGroup.LayoutParams.WRAP_CONTENT)
             measurePrototype.measure(widthSpec, unboundedH)
@@ -617,7 +554,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         }
 
         currentStageHeightPx = maxStageH
-        currentCardHeightPx = maxCardH.coerceAtLeast(context.dp(156))
+        currentCardHeightPx = maxCardH
     }
 
     private fun updateHeaderStats(stats: ArtlistDiscoverStats) {
@@ -629,15 +566,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
             )
         } else {
             context.getString(R.string.artlist_discover_subtitle_fallback)
-        }
-    }
-
-    private fun updateUtilityBar(state: DiscoverViewModel.ArtlistShowcaseState) {
-        val mineTotal = state.stats.viewerCreatedCount + state.stats.viewerSavedCount
-        myArtlistsLabel.text = if (mineTotal > 0) {
-            context.getString(R.string.artlist_discover_mine_count, formatCompactMetric(mineTotal.toLong()))
-        } else {
-            context.getString(R.string.artlist_mine_title)
         }
     }
 
@@ -697,38 +625,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         chip.isSelected = selected
     }
 
-    private fun buildUtilityPill(
-        iconRes: Int,
-        textView: TextView,
-        tinted: Boolean,
-        onClick: (View) -> Unit,
-    ): LinearLayout = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER
-        minimumHeight = context.dp(48)
-        setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
-        background = if (tinted) {
-            context.ripple(
-                palette.pillSecondary(context.dpF(16f), context.hairlinePx()),
-                shape(context.dpF(16f), Color.WHITE),
-            )
-        } else {
-            context.cardSurface(16)
-        }
-        isClickable = true
-        isFocusable = true
-        pressScale(0.96f)
-        addView(
-            ImageView(context).apply {
-                setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(palette.textAccent)
-                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            },
-            LayoutParams(context.dp(18), context.dp(18)).apply { marginEnd = context.dp(7) },
-        )
-        addView(textView, LayoutParams(-2, -2))
-        setOnClickListener(onClick)
-    }
 
     private fun computeCardWidthPx(containerWidthPx: Int): Int {
         val w = if (containerWidthPx > 0) containerWidthPx else resources.displayMetrics.widthPixels
@@ -738,31 +634,10 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     }
 }
 
-/** Filters showcase preview works strictly through mute & AI-blur boundaries and avoids single-cover duplication. */
-internal fun resolveSafeDiscoverPreviews(item: Artlist): List<Pair<Illust, String>> {
-    val coverId = item.cover?.id ?: 0L
-    val hasCustomCover = item.coverImage?.previewUrl?.isNotBlank() == true
-    val raw = item.previewWorks.orEmpty()
-    val seen = HashSet<Long>(raw.size)
-    val safe = ArrayList<Pair<Illust, String>>(4)
-    for (work in raw) {
-        if (work.id > 0L && !seen.add(work.id)) continue
-        if (IllustNovelFilter.shouldHideAi(work)) continue
-        val url = artlistCoverUrl(work) ?: continue
-        safe.add(work to url)
-        if (safe.size >= 4) break
-    }
-    if (!hasCustomCover && safe.size == 1 && safe[0].first.id == coverId && coverId > 0L) {
-        return emptyList()
-    }
-    return safe
-}
-
 private data class DiscoverCardLayoutSpec(
     val widthPx: Int,
     val stageHeightPx: Int,
     val cardHeightPx: Int,
-    val showBodyPlaceholder: Boolean,
 )
 
 private class DiscoverArtlistAdapter(
@@ -807,7 +682,6 @@ private class DiscoverArtlistAdapter(
             if (prev == null ||
                 prev.saved != next.saved ||
                 prev.saveCount != next.saveCount ||
-                prev.workCount != next.workCount ||
                 prevBusy != nextBusy
             ) {
                 notifyItemChanged(i, PAYLOAD_QUICK_STATE)
@@ -887,7 +761,6 @@ private class DiscoverArtlistAdapter(
             isOwner = isOwner,
             saveBusy = saveBusy,
             ownerAvatarUrl = resolveCachedCuratorAvatar(item, viewerUid),
-            showBodyPlaceholder = spec.showBodyPlaceholder,
             onQuickActionClick = quickActionFor(item, viewerUid, isOwner),
             onOwnerClick = if (item.uid > 0L) ({ onOpenOwner(item.uid) }) else null,
             onClick = { onOpenArtlist(item) },
@@ -930,9 +803,8 @@ internal class DiscoverArtlistCardView(
         get() = glide ?: Glide.with(this)
 
     private var targetWidthPx: Int = context.dp(282)
-    private var boundCoverKey: String? = UNSET_KEY
+    private var boundCoverModel: Any? = UNSET_KEY
     private var boundAvatarUrl: String? = UNSET_KEY
-    private val boundPreviewUrls = arrayOfNulls<String>(4)
     private var lastSavedListId: Long = -1L
     private var lastSavedState: Boolean? = null
     private var pendingBackdropTask: Runnable? = null
@@ -1005,17 +877,20 @@ internal class DiscoverArtlistCardView(
         )
     }
     private val coverDeck = FrameLayout(context).apply {
-        addView(stackBack2, LayoutParams(context.dp(56), context.dp(56), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        val farLayer = context.dp(DISCOVER_COVER_DP - 20)
+        val nearLayer = context.dp(DISCOVER_COVER_DP - 10)
+        val coverSize = context.dp(DISCOVER_COVER_DP)
+        addView(stackBack2, LayoutParams(farLayer, farLayer, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         addView(
             stackBack1,
-            LayoutParams(context.dp(66), context.dp(66), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = context.dp(4)
+            LayoutParams(nearLayer, nearLayer, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = context.dp(DISCOVER_COVER_STACK_OFFSET_DP / 2)
             },
         )
         addView(
             coverFrame,
-            LayoutParams(context.dp(76), context.dp(76), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = context.dp(8)
+            LayoutParams(coverSize, coverSize, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = context.dp(DISCOVER_COVER_STACK_OFFSET_DP)
             },
         )
     }
@@ -1043,18 +918,14 @@ internal class DiscoverArtlistCardView(
         isVisible = false
     }
     private val metaRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        orientation = if (resources.configuration.fontScale >= 1.5f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        gravity = if (orientation == LinearLayout.VERTICAL) Gravity.START else Gravity.CENTER_VERTICAL
     }
     private val stageContainer = FrameLayout(context)
-    private val bodySlot = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_VERTICAL
-    }
     private val metricsView = context.label("", 12f, 500, 0xDEFFFFFF.toInt()).apply {
         fontFeatureSettings = "tnum"
         lineHeightRatio(1.3f)
-        maxLines = 1
+        maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
     }
 
@@ -1078,56 +949,8 @@ internal class DiscoverArtlistCardView(
     private val stageInner = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = context.dp(108)
+        minimumHeight = context.dp(DISCOVER_STAGE_DP)
         setPadding(context.dp(13), context.dp(12), context.dp(4), context.dp(12))
-    }
-
-    // ── Bottom V3 Surface (Filmstrip + Tags / Note + Curator Footer) ────────────
-    private val previewTiles = ArrayList<FrameLayout>(4)
-    private val previewImages = ArrayList<ImageView>(4)
-    private val previewOverflowBadge = context.label("", 10f, 700, Color.WHITE).apply {
-        fontFeatureSettings = "tnum"
-        setPadding(context.dp(5), context.dp(1), context.dp(5), context.dp(1))
-        background = shape(context.dpF(99f), 0xBA090D16.toInt(), 0x33FFFFFF, context.hairlinePx())
-        maxLines = 1
-        isVisible = false
-    }
-    private val previewStrip = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(context.dp(13), context.dp(11), context.dp(13), 0)
-        isVisible = false
-    }
-
-    private val tagRow = SingleLineChipRow(context, gapPx = context.dp(6)).apply {
-        setPadding(context.dp(13), context.dp(9), context.dp(13), 0)
-        isVisible = false
-    }
-
-    private val noteBar = View(context).apply {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(palette.primary, palette.scrollProgressMid),
-        ).apply { cornerRadius = context.dpF(99f) }
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    private val descriptionView = context.label("", 12.5f, 400, context.color(R.color.v3_text_2)).apply {
-        lineHeightRatio(1.44f)
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-    }
-    private val noteRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(context.dp(13), context.dp(10), context.dp(13), 0)
-        addView(noteBar, LinearLayout.LayoutParams(context.dp(3), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-            marginEnd = context.dp(8)
-        })
-        addView(descriptionView, LinearLayout.LayoutParams(0, -2, 1f))
-        isVisible = false
-    }
-
-    private val footerDivider = View(context).apply {
-        setBackgroundColor(palette.cardHairline)
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     private val curatorMonogram = context.label("", 10.5f, 700, palette.textAccent).apply {
@@ -1154,7 +977,7 @@ internal class DiscoverArtlistCardView(
     private val curatorTapGroup = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = context.dp(44)
+        minimumHeight = context.dp(48)
         setPadding(0, context.dp(4), context.dp(6), context.dp(4))
         addView(curatorAvatarRing, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
         addView(curatorName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(7) })
@@ -1181,12 +1004,13 @@ internal class DiscoverArtlistCardView(
     init {
         layoutParams = RecyclerView.LayoutParams(targetWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-        // Assemble Stage (single-line metaRow keeps stage height crisp & predictable across sibling cards)
         metaRow.addView(contextPill, LinearLayout.LayoutParams(-2, -2))
-        metaRow.addView(
-            updatedView,
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(6) },
-        )
+        val updatedParams = if (metaRow.orientation == LinearLayout.VERTICAL) {
+            LinearLayout.LayoutParams(-1, -2)
+        } else {
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(6) }
+        }
+        metaRow.addView(updatedView, updatedParams)
 
         val identityCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1194,7 +1018,13 @@ internal class DiscoverArtlistCardView(
             addView(metaRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
             addView(metricsView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
         }
-        stageInner.addView(coverDeck, LinearLayout.LayoutParams(context.dp(76), context.dp(84)))
+        stageInner.addView(
+            coverDeck,
+            LinearLayout.LayoutParams(
+                context.dp(DISCOVER_COVER_DP),
+                context.dp(DISCOVER_COVER_DP + DISCOVER_COVER_STACK_OFFSET_DP),
+            ),
+        )
         stageInner.addView(identityCol, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(11) })
         stageInner.addView(
             quickActionBtn,
@@ -1206,45 +1036,7 @@ internal class DiscoverArtlistCardView(
         stageContainer.addView(stageScrim, LayoutParams(-1, -1))
         stageContainer.addView(stageInner, LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
 
-        // Prebuild 4 Preview Filmstrip Tiles
-        repeat(4) { idx ->
-            val img = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            val tileBorder = View(context).apply {
-                background = shape(context.dpF(10f), Color.TRANSPARENT, palette.cardHairline, context.hairlinePx())
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            val tile = FrameLayout(context).apply {
-                background = shape(context.dpF(10f), context.color(R.color.v3_surface_2))
-                clipToOutline = true
-                addView(img, LayoutParams(-1, -1))
-                addView(tileBorder, LayoutParams(-1, -1))
-                isVisible = false
-            }
-            previewImages.add(img)
-            previewTiles.add(tile)
-            previewStrip.addView(
-                tile,
-                LinearLayout.LayoutParams(0, context.dp(52), 1f).apply {
-                    if (idx > 0) marginStart = context.dp(5)
-                },
-            )
-        }
-
-        bodySlot.addView(previewStrip, LinearLayout.LayoutParams(-1, -2))
-        bodySlot.addView(tagRow, LinearLayout.LayoutParams(-1, -2))
-        bodySlot.addView(noteRow, LinearLayout.LayoutParams(-1, -2))
-
         cardContent.addView(stageContainer, LinearLayout.LayoutParams(-1, -2))
-        cardContent.addView(bodySlot, LinearLayout.LayoutParams(-1, -2))
-        cardContent.addView(
-            footerDivider,
-            LinearLayout.LayoutParams(-1, context.hairlinePx()).apply {
-                setMargins(context.dp(13), context.dp(10), context.dp(13), 0)
-            },
-        )
         cardContent.addView(curatorFooter, LinearLayout.LayoutParams(-1, -2))
 
         addView(cardContent, LayoutParams(-1, -2))
@@ -1262,7 +1054,7 @@ internal class DiscoverArtlistCardView(
     }
 
     fun applyUniformHeights(stageHeightPx: Int, cardHeightPx: Int) {
-        val targetStageMin = stageHeightPx.coerceAtLeast(context.dp(108))
+        val targetStageMin = stageHeightPx.coerceAtLeast(context.dp(DISCOVER_STAGE_DP))
         if (stageContainer.minimumHeight != targetStageMin) {
             stageContainer.minimumHeight = targetStageMin
         }
@@ -1284,24 +1076,18 @@ internal class DiscoverArtlistCardView(
             contentLp.height = desiredContentH
             cardContent.layoutParams = contentLp
         }
-        val bodyLp = bodySlot.layoutParams as LinearLayout.LayoutParams
-        val desiredBodyH = if (cardHeightPx > 0) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
-        val desiredWeight = if (cardHeightPx > 0) 1f else 0f
-        if (bodyLp.height != desiredBodyH || bodyLp.weight != desiredWeight) {
-            bodyLp.height = desiredBodyH
-            bodyLp.weight = desiredWeight
-            bodySlot.layoutParams = bodyLp
-        }
     }
 
     internal fun measuredStageHeight(): Int = stageContainer.measuredHeight
+
+    @VisibleForTesting
+    internal fun measuredCoverWidth(): Int = coverFrame.measuredWidth
 
     /** Lightweight text & visibility bind for offscreen uniform-height measurement (zero Glide work). */
     internal fun bindForMeasure(
         item: Artlist,
         isOwner: Boolean,
         hasQuickAction: Boolean,
-        showBodyPlaceholder: Boolean,
     ) {
         titleView.text = item.name
         bindContextPill(item, isOwner)
@@ -1318,16 +1104,6 @@ internal class DiscoverArtlistCardView(
             context.dp(12),
         )
 
-        val safePreviews = resolveSafeDiscoverPreviews(item)
-        previewStrip.isVisible = safePreviews.isNotEmpty()
-        for (i in 0 until 4) {
-            previewTiles[i].isVisible = i < safePreviews.size
-        }
-
-        val tags = item.topTags.orEmpty().filter { it.name.isNotBlank() }.take(3)
-        bindTags(tags)
-        bindNoteAndBodyVisibility(item, safePreviews.isNotEmpty(), tags.isNotEmpty(), showBodyPlaceholder)
-
         val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
         curatorName.text = author
         artistCountView.isVisible = item.distinctArtistCount >= 2
@@ -1341,7 +1117,6 @@ internal class DiscoverArtlistCardView(
         isOwner: Boolean,
         saveBusy: Boolean,
         ownerAvatarUrl: String?,
-        showBodyPlaceholder: Boolean = false,
         onQuickActionClick: (() -> Unit)?,
         onOwnerClick: (() -> Unit)?,
         onClick: (() -> Unit)?,
@@ -1355,11 +1130,14 @@ internal class DiscoverArtlistCardView(
             context.getString(R.string.artlist_detail_public_tag)
         }
 
-        val coverModel = artlistCoverModel(item)
-        val coverKey = artlistCoverKey(coverModel)
-        if (boundCoverKey != coverKey) {
-            boundCoverKey = coverKey
-            bindCover(coverModel, coverKey)
+        val coverModel = if (item.coverImage?.previewUrl?.isNotBlank() == true) {
+            artlistCoverModel(item, skipAiFilter = true)
+        } else {
+            safeDiscoverWorkUrl(item.cover)?.let(GlideUtil::getUrl)
+        }
+        if (boundCoverModel != coverModel) {
+            boundCoverModel = coverModel
+            bindCover(coverModel, artlistCoverKey(coverModel))
         }
 
         // 2. Title, signal pill, updated time, metrics & quick action
@@ -1373,16 +1151,7 @@ internal class DiscoverArtlistCardView(
         }
         bindQuickState(item, isOwner, saveBusy, onQuickActionClick)
 
-        // 3. Curated 4-tile artwork preview filmstrip
-        val safePreviews = resolveSafeDiscoverPreviews(item)
-        bindPreviewStrip(safePreviews, item.workCount)
-
-        // 4. Multi-hue thematic tags OR curator description note
-        val tags = item.topTags.orEmpty().filter { it.name.isNotBlank() }.take(3)
-        bindTags(tags)
-        bindNoteAndBodyVisibility(item, safePreviews.isNotEmpty(), tags.isNotEmpty(), showBodyPlaceholder)
-
-        // 5. Curator footer
+        // 3. Curator footer
         val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
         curatorName.text = author
         curatorMonogram.text = curatorInitial(author)
@@ -1490,32 +1259,6 @@ internal class DiscoverArtlistCardView(
         }
     }
 
-    private fun bindNoteAndBodyVisibility(
-        item: Artlist,
-        hasPreviews: Boolean,
-        hasTags: Boolean,
-        showBodyPlaceholder: Boolean,
-    ) {
-        val hasDesc = item.description.isNotBlank()
-        val showDesc = hasDesc && (!hasTags || !hasPreviews)
-        val showQuietPlaceholder = !showDesc && !hasPreviews && !hasTags && showBodyPlaceholder
-        noteRow.isVisible = showDesc || showQuietPlaceholder
-        if (showDesc) {
-            noteBar.alpha = 1f
-            descriptionView.alpha = 1f
-            descriptionView.maxLines = if (!hasPreviews) 2 else 1
-            descriptionView.text = item.description
-        } else if (showQuietPlaceholder) {
-            noteBar.alpha = 0.42f
-            descriptionView.alpha = 0.78f
-            descriptionView.maxLines = 1
-            descriptionView.setText(R.string.artlist_detail_info_visibility_public)
-        }
-        val hasBodyContent = previewStrip.isVisible || tagRow.isVisible || noteRow.isVisible
-        bodySlot.isVisible = hasBodyContent
-        footerDivider.isVisible = hasBodyContent
-    }
-
     private fun bindContextPill(item: Artlist, isOwner: Boolean) {
         when {
             item.overlapCount > 0 -> {
@@ -1546,87 +1289,6 @@ internal class DiscoverArtlistCardView(
         }
     }
 
-    private fun bindPreviewStrip(safePreviews: List<Pair<Illust, String>>, totalWorks: Int) {
-        if (safePreviews.isEmpty()) {
-            previewStrip.isVisible = false
-            (previewOverflowBadge.parent as? ViewGroup)?.removeView(previewOverflowBadge)
-            for (i in 0 until 4) {
-                if (boundPreviewUrls[i] != null) {
-                    boundPreviewUrls[i] = null
-                    requestManager.clear(previewImages[i])
-                    previewImages[i].setImageDrawable(null)
-                }
-                previewTiles[i].isVisible = false
-            }
-            return
-        }
-
-        previewStrip.isVisible = true
-        val shown = safePreviews.size
-        val placeholderBg = context.color(R.color.v3_surface_2)
-        for (i in 0 until 4) {
-            val tile = previewTiles[i]
-            val img = previewImages[i]
-            if (i < shown) {
-                tile.isVisible = true
-                val url = safePreviews[i].second
-                if (boundPreviewUrls[i] != url) {
-                    boundPreviewUrls[i] = url
-                    requestManager.load(GlideUtil.getUrl(url))
-                        .centerCrop()
-                        .placeholder(ColorDrawable(placeholderBg))
-                        .into(img)
-                }
-            } else {
-                tile.isVisible = false
-                if (boundPreviewUrls[i] != null) {
-                    boundPreviewUrls[i] = null
-                    requestManager.clear(img)
-                    img.setImageDrawable(null)
-                }
-            }
-        }
-
-        val overflow = totalWorks - shown
-        (previewOverflowBadge.parent as? ViewGroup)?.removeView(previewOverflowBadge)
-        if (overflow > 0) {
-            previewOverflowBadge.text = "+${formatCompactMetric(overflow.toLong())}"
-            previewOverflowBadge.isVisible = true
-            previewTiles[shown - 1].addView(
-                previewOverflowBadge,
-                LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-                    marginEnd = context.dp(4)
-                    bottomMargin = context.dp(4)
-                },
-            )
-        } else {
-            previewOverflowBadge.isVisible = false
-        }
-    }
-
-    private fun bindTags(tags: List<ArtlistInsightsTag>) {
-        tagRow.removeAllViews()
-        tagRow.isVisible = tags.isNotEmpty()
-        if (tags.isEmpty()) return
-        tags.forEachIndexed { idx, tag ->
-            val colors = artlistTagChipColors(palette, palette.cardFill, idx, selected = false)
-            val labelText = tag.translatedName?.takeIf { it.isNotBlank() } ?: tag.name
-            val sb = SpannableStringBuilder("#").apply {
-                setSpan(ForegroundColorSpan(colors.hashColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                val start = length
-                append(labelText)
-                setSpan(ForegroundColorSpan(colors.textColor), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            val chip = context.label(sb, 11f, 600, colors.textColor).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
-                background = shape(context.dpF(999f), colors.fill, colors.stroke, context.hairlinePx())
-            }
-            tagRow.addView(chip, ViewGroup.LayoutParams(-2, -2))
-        }
-    }
-
     private fun bindCover(coverModel: Any?, coverKey: String?) {
         pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
         pendingBackdropTask = null
@@ -1647,7 +1309,7 @@ internal class DiscoverArtlistCardView(
         stageBackdrop.setImageDrawable(null)
         stageBackdrop.background = artlistHeroFallbackDrawable(cachedAccent ?: palette.primary)
 
-        val coverPx = context.dp(76).coerceAtLeast(96)
+        val coverPx = context.dp(DISCOVER_COVER_DP).coerceAtLeast(96)
         requestManager.asBitmap()
             .load(coverModel)
             .override(coverPx, coverPx)
@@ -1677,7 +1339,7 @@ internal class DiscoverArtlistCardView(
                     pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
                     val task = Runnable {
                         pendingBackdropTask = null
-                        if (boundCoverKey != coverKey) return@Runnable
+                        if (boundCoverModel != coverModel) return@Runnable
                         requestManager.load(coverModel)
                             .override(BACKDROP_SIZE_PX, BACKDROP_SIZE_PX)
                             .centerCrop()
@@ -1718,17 +1380,13 @@ internal class DiscoverArtlistCardView(
         pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
         pendingBackdropTask = null
         resetQuickActionScale()
-        boundCoverKey = UNSET_KEY
+        boundCoverModel = UNSET_KEY
         boundAvatarUrl = UNSET_KEY
         lastSavedListId = -1L
         lastSavedState = null
         requestManager.clear(coverImage)
         requestManager.clear(stageBackdrop)
         requestManager.clear(curatorAvatar)
-        for (i in 0 until 4) {
-            boundPreviewUrls[i] = null
-            requestManager.clear(previewImages[i])
-        }
     }
 
     @VisibleForTesting
@@ -1822,7 +1480,7 @@ private class DiscoverArtlistPortalCard(context: Context) : LinearLayout(context
     }
 }
 
-/** Geometric skeleton matching [DiscoverArtlistCardView] dimensions so loading produces zero height jump. */
+/** Loading skeleton for the cover, title, and creator row. */
 private class DiscoverArtlistSkeletonAdapter(
     private val count: Int,
     private val cardWidthProvider: () -> Int,
@@ -1856,12 +1514,17 @@ private class DiscoverArtlistSkeletonCardView(context: Context) : LinearLayout(c
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = stageBg
-            minimumHeight = context.dp(108)
-            setPadding(context.dp(13), context.dp(14), context.dp(13), context.dp(14))
+            minimumHeight = context.dp(DISCOVER_STAGE_DP)
+            setPadding(context.dp(13), context.dp(12), context.dp(13), context.dp(12))
 
             addView(
-                View(context).apply { background = shape(context.dpF(15f), blockColor) },
-                LayoutParams(context.dp(76), context.dp(76)),
+                FrameLayout(context).apply {
+                    addView(
+                        View(context).apply { background = shape(context.dpF(15f), blockColor) },
+                        FrameLayout.LayoutParams(-1, context.dp(DISCOVER_COVER_DP), Gravity.BOTTOM),
+                    )
+                },
+                LayoutParams(context.dp(DISCOVER_COVER_DP), context.dp(DISCOVER_COVER_DP + DISCOVER_COVER_STACK_OFFSET_DP)),
             )
             val lines = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -1871,45 +1534,26 @@ private class DiscoverArtlistSkeletonCardView(context: Context) : LinearLayout(c
                 )
                 addView(
                     View(context).apply { background = shape(context.dpF(8f), blockColor) },
-                    LayoutParams(context.dp(92), context.dp(14)).apply { topMargin = context.dp(9) },
+                    LayoutParams(-1, context.dp(14)).apply {
+                        topMargin = context.dp(9)
+                        marginEnd = context.dp(38)
+                    },
                 )
                 addView(
                     View(context).apply { background = shape(context.dpF(5f), blockColor) },
-                    LayoutParams(context.dp(120), context.dp(12)).apply { topMargin = context.dp(9) },
+                    LayoutParams(-1, context.dp(12)).apply {
+                        topMargin = context.dp(9)
+                        marginEnd = context.dp(20)
+                    },
                 )
             }
             addView(lines, LayoutParams(0, -2, 1f).apply { marginStart = context.dp(12) })
         }
 
-        val tiles = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            setPadding(context.dp(13), context.dp(11), context.dp(13), 0)
-            repeat(4) { i ->
-                addView(
-                    View(context).apply { background = shape(context.dpF(10f), blockColor) },
-                    LayoutParams(0, context.dp(52), 1f).apply {
-                        if (i > 0) marginStart = context.dp(5)
-                    },
-                )
-            }
-        }
-
-        val tags = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            setPadding(context.dp(13), context.dp(9), context.dp(13), 0)
-            addView(
-                View(context).apply { background = shape(context.dpF(999f), blockColor) },
-                LayoutParams(context.dp(58), context.dp(20)),
-            )
-            addView(
-                View(context).apply { background = shape(context.dpF(999f), blockColor) },
-                LayoutParams(context.dp(72), context.dp(20)).apply { marginStart = context.dp(6) },
-            )
-        }
-
         val footer = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(54)
             setPadding(context.dp(13), context.dp(12), context.dp(13), context.dp(12))
             addView(
                 View(context).apply { background = shape(context.dpF(999f), blockColor) },
@@ -1922,8 +1566,6 @@ private class DiscoverArtlistSkeletonCardView(context: Context) : LinearLayout(c
         }
 
         addView(stage, LayoutParams(-1, -2))
-        addView(tiles, LayoutParams(-1, -2))
-        addView(tags, LayoutParams(-1, -2))
         addView(footer, LayoutParams(-1, -2))
     }
 
@@ -1935,80 +1577,6 @@ private class DiscoverArtlistSkeletonCardView(context: Context) : LinearLayout(c
             lp.width = widthPx
             layoutParams = lp
         }
-    }
-}
-
-/**
- * Single-line horizontal chip row that omits trailing chips that would overflow available width,
- * keeping tag rows crisp without awkward mid-word clipping on narrow cards or enlarged fonts.
- */
-private class SingleLineChipRow(
-    context: Context,
-    private val gapPx: Int,
-) : ViewGroup(context) {
-
-    private var visibleCount = 0
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val availWidth = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
-        val unboundedH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        var usedWidth = 0
-        var maxHeight = 0
-        visibleCount = 0
-
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child.visibility == GONE) continue
-            val remaining = if (visibleCount == 0) availWidth else (availWidth - usedWidth - gapPx)
-            if (visibleCount > 0 && remaining <= 0) break
-            child.measure(
-                MeasureSpec.makeMeasureSpec(remaining.coerceAtLeast(0), MeasureSpec.AT_MOST),
-                unboundedH,
-            )
-            val needed = if (visibleCount == 0) child.measuredWidth else (usedWidth + gapPx + child.measuredWidth)
-            if (visibleCount > 0 && needed > availWidth) break
-            usedWidth = needed
-            maxHeight = max(maxHeight, child.measuredHeight)
-            visibleCount++
-        }
-        val totalW = paddingLeft + usedWidth + paddingRight
-        val totalH = paddingTop + maxHeight + paddingBottom
-        setMeasuredDimension(
-            resolveSize(totalW, widthMeasureSpec),
-            resolveSize(totalH, heightMeasureSpec),
-        )
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-        val innerH = (b - t) - paddingTop - paddingBottom
-        var cursor = if (rtl) (r - l) - paddingRight else paddingLeft
-        var placed = 0
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child.visibility == GONE) continue
-            if (placed < visibleCount) {
-                val cw = child.measuredWidth
-                val ch = child.measuredHeight
-                val top = paddingTop + (innerH - ch) / 2
-                if (rtl) {
-                    val left = cursor - cw
-                    child.layout(left, top, cursor, top + ch)
-                    cursor = left - gapPx
-                } else {
-                    child.layout(cursor, top, cursor + cw, top + ch)
-                    cursor += cw + gapPx
-                }
-                placed++
-            } else {
-                child.layout(0, 0, 0, 0)
-            }
-        }
-    }
-
-    override fun drawChild(canvas: android.graphics.Canvas, child: View, drawingTime: Long): Boolean {
-        if (child.width <= 0 || child.height <= 0) return false
-        return super.drawChild(canvas, child, drawingTime)
     }
 }
 

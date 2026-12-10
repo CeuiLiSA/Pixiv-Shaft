@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">人气精选</string>
     <string name="artlist_discover_badge_fresh">近期活跃</string>
     <string name="artlist_discover_artists_count">%1$d 位画师</string>
-    <string name="artlist_discover_mine_count">我的画单 · %1$s</string>
     <string name="artlist_discover_more_title">全部画单</string>
     <string name="artlist_discover_more_subtitle">共 %1$s 个公开画单</string>
     <string name="artlist_discover_more_fallback">浏览更多主题合集</string>

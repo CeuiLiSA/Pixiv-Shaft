@@ -8,6 +8,7 @@ import androidx.lifecycle.LifecycleRegistry
 import ceui.lisa.activities.Shaft
 import ceui.lisa.model.ListIllust
 import ceui.lisa.utils.Settings
+import ceui.loxia.ImageUrls
 import ceui.loxia.User
 import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
@@ -22,6 +23,7 @@ import ceui.pixiv.ui.artlist.ArtlistDiscoverResponse
 import ceui.pixiv.ui.artlist.ArtlistDiscoverStats
 import retrofit2.Response
 import java.lang.reflect.Proxy
+import java.util.concurrent.TimeUnit
 import javax.inject.Provider
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -68,7 +70,11 @@ class DiscoverViewModelObserveShelvesTest {
                                         workCount = 12,
                                         saveCount = 8,
                                         saved = false,
-                                        cover = null,
+                                        cover = Illust(
+                                            id = 600L + artlistFetchCount,
+                                            image_urls = ImageUrls(medium = "https://i.pximg.net/cover.jpg"),
+                                            visible = true,
+                                        ),
                                     ),
                                 ),
                             ),
@@ -157,7 +163,7 @@ class DiscoverViewModelObserveShelvesTest {
             assertEquals(emptyList<Long?>(), deliveredLatestIds)
             assertEquals(emptyList<Long?>(), deliveredArtlistFeaturedIds)
 
-            vm.reload(includeServerShelves = false)
+            vm.start(includeServerShelves = false)
             awaitCondition { topicCount == 1 && deliveredLatestIds.size == 1 && deliveredArtlistFeaturedIds.size == 1 }
             assertEquals(listOf(1001L), deliveredLatestIds)
             assertEquals(listOf(501L), deliveredArtlistFeaturedIds)
@@ -178,6 +184,12 @@ class DiscoverViewModelObserveShelvesTest {
             assertEquals(listOf(1001L, 1002L), deliveredLatestIds)
             assertEquals(listOf(501L, 502L), deliveredArtlistFeaturedIds)
             assertEquals(0, pixshaftProviderCalls)
+
+            shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS)
+            vm.refreshArtlistShowcaseIfNeeded()
+            awaitCondition { deliveredArtlistFeaturedIds.size == 3 }
+            assertEquals(listOf(501L, 502L, 503L), deliveredArtlistFeaturedIds)
+            assertEquals(listOf(1001L, 1002L), deliveredLatestIds)
 
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         } finally {

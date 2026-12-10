@@ -70,6 +70,8 @@ internal interface ArtlistScrollableTab {
  */
 internal class ArtlistWorksTabFragment : IllustFeedFragment(), ArtlistScrollableTab {
 
+    override val skipAiFilter: Boolean = true
+
     private val parentDetail: ArtlistDetailFragment?
         get() = parentFragment as? ArtlistDetailFragment
 

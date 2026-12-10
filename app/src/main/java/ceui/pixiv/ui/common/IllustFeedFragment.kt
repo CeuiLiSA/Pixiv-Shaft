@@ -121,12 +121,14 @@ abstract class IllustFeedFragment(
     /** 首页推荐的榜单头需要保留原 adapter；其他插画页沿用原来的整表重装。 */
     protected open val keepAdapterOnLayoutChange: Boolean = false
 
+    internal open val skipAiFilter: Boolean = false
+
     /**
      * 详情 pager 回传的 bean 建条目的钩子。R18 专属榜单等「本页语义就是看 R18」的
      * 子类覆盖此方法透传 skipR18Filter，否则续拉的页会被全局 R18 过滤整页清空。
      */
     protected open fun feedItemFromBean(bean: Illust?): IllustFeedItem? {
-        return IllustFeedItem.of(bean)
+        return IllustFeedItem.of(bean, skipAiFilter = skipAiFilter)
     }
 
     /**

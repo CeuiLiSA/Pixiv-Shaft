@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">인기</string>
     <string name="artlist_discover_badge_fresh">최근 업데이트</string>
     <string name="artlist_discover_artists_count">작가 %1$d명</string>
-    <string name="artlist_discover_mine_count">내 화단 · %1$s</string>
     <string name="artlist_discover_more_title">전체 화단</string>
     <string name="artlist_discover_more_subtitle">공개 화단 %1$s개</string>
     <string name="artlist_discover_more_fallback">더 많은 테마 컬렉션 보기</string>

@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">Populer</string>
     <string name="artlist_discover_badge_fresh">Aktif</string>
     <string name="artlist_discover_artists_count">%1$d kreator</string>
-    <string name="artlist_discover_mine_count">Daftar Saya · %1$s</string>
     <string name="artlist_discover_more_title">Semua Daftar</string>
     <string name="artlist_discover_more_subtitle">%1$s daftar publik</string>
     <string name="artlist_discover_more_fallback">Jelajahi koleksi lainnya</string>

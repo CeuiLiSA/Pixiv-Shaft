@@ -2,6 +2,7 @@ package ceui.pixiv.ui.artlist
 
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.http.fromJson
 import ceui.lisa.model.ListIllust
 import ceui.pixiv.api.Client
@@ -14,6 +15,7 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import retrofit2.Response
 import java.io.IOException
@@ -41,7 +43,7 @@ object ArtlistRepository {
             throw buildHttpError(response)
         }
         val result = response.body() ?: throw IOException(message(R.string.artlist_network_error))
-        if (write) changes.value++
+        if (write) changes.update { it + 1 }
         return result
     }
 
@@ -50,16 +52,17 @@ object ArtlistRepository {
 
     /**
      * Fetches the multi-lane discovery showcase payload from `GET /v1/artlists/discover`.
-     * Gracefully falls back to legacy `/v1/artlists` scopes when talking to an older backend (404).
+     * Falls back to legacy `/v1/artlists` scopes when the backend has no discover route.
      */
     suspend fun discover(
         uid: Long,
         limit: Int = 8,
         apiClient: ArtlistApi? = null,
+        maxR18: Int = r18,
     ): ArtlistDiscoverResponse {
+        require(limit in 1..20)
         val target = apiOverride ?: apiClient ?: api
         checkAccount(uid)
-        val maxR18 = r18
         val response = try {
             target.discover(maxR18, limit)
         } catch (e: CancellationException) {
@@ -69,29 +72,36 @@ object ArtlistRepository {
         }
         checkAccount(uid)
         if (response.isSuccessful) {
-            return response.body() ?: throw IOException(message(R.string.artlist_network_error))
+            val showcase = response.body() ?: throw IOException(message(R.string.artlist_network_error))
+            return showcase.copy(
+                featured = showcase.featured.mapNotNull { it.withDiscoverCover(maxR18) },
+                recommended = showcase.recommended.mapNotNull { it.withDiscoverCover(maxR18) },
+                fresh = showcase.fresh.mapNotNull { it.withDiscoverCover(maxR18) },
+            )
         }
         // Pre-discover backends route `/v1/artlists/discover` into `/v1/artlists/:id` (id = NaN -> 400)
         // or return 404; transparently fall back to legacy `/v1/artlists` scopes in both cases.
-        if (response.code() != 404 && response.code() != 400) {
-            throw buildHttpError(response)
+        val code = response.errorCode()
+        if (response.code() != 404 && !(response.code() == 400 && code == "invalid_parameter")) {
+            throw buildHttpError(response, code)
         }
-        val allItems = call(uid) { target.lists("all", null, maxR18, null, null) }.items
-        val nonEmpty = allItems.filter { it.workCount > 0 }.ifEmpty { allItems }
-        val featured = nonEmpty
+        val visible = call(uid) { target.lists("all", null, maxR18, null, null) }.items
+            .mapNotNull { it.withDiscoverCover(maxR18) }
+        val featured = visible
             .sortedWith(compareByDescending<Artlist> { it.saveCount }.thenByDescending { it.workCount }.thenByDescending { it.id })
             .take(limit)
             .map { item ->
                 val reason = if (item.saveCount >= 3) "trending" else "curated"
                 item.copy(highlightReason = item.highlightReason ?: reason)
             }
-        val fresh = nonEmpty
+        val fresh = visible
             .sortedWith(compareByDescending<Artlist> { if (it.updatedAt > 0L) it.updatedAt else it.createdAt }.thenByDescending { it.id })
             .take(limit)
             .map { item -> item.copy(highlightReason = item.highlightReason ?: "fresh") }
         val recommended = if (uid > 0L) {
-            runCatching {
+            try {
                 call(uid) { target.lists("recommended", null, maxR18, null, null) }.items
+                    .mapNotNull { it.withDiscoverCover(maxR18) }
                     .take(limit)
                     .map { item ->
                         val reason = when {
@@ -101,30 +111,29 @@ object ArtlistRepository {
                         }
                         item.copy(highlightReason = item.highlightReason ?: reason)
                     }
-            }.getOrElse { emptyList() }
+            } catch (e: IOException) {
+                checkAccount(uid)
+                emptyList()
+            }
         } else {
             emptyList()
         }
         return ArtlistDiscoverResponse(
-            stats = ArtlistDiscoverStats(
-                totalArtlists = nonEmpty.size,
-                totalWorks = nonEmpty.sumOf { it.workCount },
-                totalCurators = nonEmpty.map { it.uid }.distinct().size,
-            ),
             featured = featured,
             recommended = recommended,
             fresh = fresh,
         )
     }
 
-    private fun <T> buildHttpError(response: Response<T>): IOException {
-        val code = runCatching {
-            response.errorBody()
-                ?.fromJson(errorGson, JsonObject::class.java)
-                ?.get("error")
-                ?.takeIf { it.isJsonPrimitive }
-                ?.asString
-        }.getOrNull()
+    private fun Response<*>.errorCode(): String? = runCatching {
+        errorBody()
+            ?.fromJson(errorGson, JsonObject::class.java)
+            ?.get("error")
+            ?.takeIf { it.isJsonPrimitive }
+            ?.asString
+    }.getOrNull()
+
+    private fun buildHttpError(response: Response<*>, code: String? = response.errorCode()): IOException {
         val resource = when {
             code == "uid_forbidden" -> R.string.artlist_account_changed
             response.code() == 401 -> R.string.artlist_login_required
@@ -206,4 +215,24 @@ object ArtlistRepository {
     }
     suspend fun delete(uid: Long, id: Long) = call(uid, true) { api.delete(id, uid) }
     private fun message(id: Int) = Shaft.getContext().getString(id)
+}
+
+/** A discovery card needs an artwork that can also be shown in its detail gallery. */
+private fun Artlist.withDiscoverCover(maxR18: Int): Artlist? {
+    if (workCount <= 0) return null
+    val visibleCover = (sequenceOf(cover).filterNotNull() + previewWorks.orEmpty())
+        .firstOrNull { work ->
+            (maxR18 > 0 || !IllustNovelFilter.hitsR18Filter(work)) &&
+                safeDiscoverWorkUrl(work) != null &&
+                !IllustNovelFilter.judgeTag(work)
+        } ?: return null
+    return if (visibleCover == cover) this else copy(cover = visibleCover)
+}
+
+internal fun safeDiscoverWorkUrl(work: Illust?): String? {
+    if (work == null || work.isUnavailable || IllustNovelFilter.judgeR18Filter(work) ||
+        IllustNovelFilter.judgeID(work) || IllustNovelFilter.judgeUserID(work)
+    ) return null
+    return work.image_urls?.let { it.medium?.takeIf(String::isNotBlank) ?: it.square_medium }
+        ?.takeIf(String::isNotBlank)
 }

@@ -40,7 +40,6 @@ import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.SkeletonBlock
-import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
@@ -157,8 +156,8 @@ internal fun filterAndMapCoverWorkCandidates(
     val result = ArrayList<ArtlistCoverWorkCandidate>(illusts.size)
     for (illust in illusts) {
         if (!seen.add(illust.id)) continue
-        if (IllustFeedItem.of(illust) == null) continue
-        if (artlistCoverUrl(illust) == null) continue
+        if (illust.toArtlistFeedItem() == null) continue
+        if (artlistCoverUrl(illust, skipAiFilter = true) == null) continue
         mapCoverWorkCandidate(illust)?.let(result::add)
     }
     return result

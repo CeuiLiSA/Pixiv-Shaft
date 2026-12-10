@@ -1,12 +1,15 @@
 package ceui.pixiv.ui.discovery
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import ceui.lisa.R
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
@@ -24,6 +27,7 @@ import ceui.pixiv.ui.artlist.ArtlistApi
 import ceui.pixiv.ui.artlist.ArtlistDiscoverStats
 import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.observeR18FilterChanges
 import ceui.pixiv.ui.prime.CorpusTopicCursor
 import ceui.pixiv.ui.prime.CorpusTopicMultiTagPager
 import ceui.pixiv.ui.prime.CorpusTopicSupport
@@ -197,9 +201,15 @@ class DiscoverViewModel @Inject constructor(
     private var topicFetchJob: Job? = null
     private var loadedTopicKey: String? = null
     private var inFlightTopicKey: String? = null
+    private data class ArtlistViewer(val uid: Long, val r18: Int)
+    private data class ArtlistLoadKey(val viewer: ArtlistViewer, val revision: Long)
+
+    private var artlistViewer: ArtlistViewer? = null
     private var artlistFetchJob: Job? = null
-    private var loadedArtlistKey: String? = null
-    private var inFlightArtlistKey: String? = null
+    private var loadedArtlistKey: ArtlistLoadKey? = null
+    private var artlistLoadedAtMs = 0L
+    private var inFlightArtlistKey: ArtlistLoadKey? = null
+    private val pendingArtlistSaves = mutableSetOf<Pair<Long, Long>>()
 
     /**
      * Java Fragment 友好的画单专区状态与一次性提示订阅入口，自动对齐 STARTED 且按引用去重。
@@ -210,8 +220,15 @@ class DiscoverViewModel @Inject constructor(
         onNotice: (String) -> Unit,
     ) {
         var lastState: ArtlistShowcaseState? = null
+        owner.observeR18FilterChanges(appContext, ::refreshArtlistShowcaseIfNeeded)
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                refreshArtlistShowcaseIfNeeded()
+                launch {
+                    SessionManager.loggedInAccount.asFlow().collect {
+                        refreshArtlistShowcaseIfNeeded()
+                    }
+                }
                 launch {
                     artlistShowcase.filterNotNull().collect { state ->
                         if (state !== lastState) {
@@ -227,9 +244,7 @@ class DiscoverViewModel @Inject constructor(
                 }
                 launch {
                     ArtlistRepository.revision.collect {
-                        if (started) {
-                            refreshArtlistShowcaseIfNeeded()
-                        }
+                        refreshArtlistShowcaseIfNeeded()
                     }
                 }
             }
@@ -258,7 +273,7 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
-    /** 回到发现页时检查账号、R-18 档位或画单变更版本有无变化；无变化时不重发请求。 */
+    /** 同账号和分级下短时间切回发现页时复用当前画单。 */
     fun refreshArtlistShowcaseIfNeeded() {
         if (!started) return
         loadArtlistShowcase(force = false)
@@ -269,86 +284,97 @@ class DiscoverViewModel @Inject constructor(
     }
 
     fun toggleArtlistSave(item: Artlist) {
-        val uid = SessionManager.loggedInUid
-        if (uid <= 0L || item.uid == uid) return
+        val viewer = currentArtlistViewer()
+        if (viewer.uid <= 0L || artlistViewer != viewer) return
         val current = _artlistShowcase.value ?: return
-        if (item.id in current.savingIds) return
+        val entry = current.findArtlist(item.id) ?: return
+        val saveKey = viewer.uid to entry.id
+        if (entry.uid == viewer.uid || !pendingArtlistSaves.add(saveKey)) return
 
-        _artlistShowcase.update { state ->
-            state?.copy(savingIds = state.savingIds + item.id)
-        }
-        val targetSaved = !item.saved
+        _artlistShowcase.value = current.copy(savingIds = current.savingIds + entry.id)
         viewModelScope.launch {
             try {
                 val updated = withContext(Dispatchers.IO) {
-                    ArtlistRepository.save(uid, item.id, targetSaved, artlistApiProvider.get())
+                    ArtlistRepository.save(viewer.uid, entry.id, !entry.saved, artlistApiProvider.get())
                 }
-                val r18 = ArtlistRepository.r18
-                loadedArtlistKey = artlistKey(uid, r18, ArtlistRepository.revision.value)
+                if (viewer.uid != SessionManager.loggedInUid || artlistViewer?.uid != viewer.uid) return@launch
                 _artlistShowcase.update { state ->
                     if (state == null) return@update null
-                    val patchLane: (List<Artlist>) -> List<Artlist> = { lane ->
-                        lane.map { entry ->
-                            if (entry.id == updated.id) mergeSavedArtlist(entry, updated) else entry
-                        }
+                    fun patchLane(lane: List<Artlist>): List<Artlist> = lane.map { list ->
+                        if (list.id == updated.id) list.copy(saved = updated.saved, saveCount = updated.saveCount) else list
                     }
-                    val delta = when {
-                        targetSaved && !item.saved -> 1
-                        !targetSaved && item.saved -> -1
-                        else -> 0
-                    }
-                    val nextSavedCount = (state.stats.viewerSavedCount + delta).coerceAtLeast(0)
+                    val previous = state.findArtlist(updated.id)
+                    // A concurrent discover response may already include the write. Legacy responses have no totals.
+                    val delta = if (state.stats.totalArtlists > 0 && previous != null && previous.saved != updated.saved) {
+                        if (updated.saved) 1 else -1
+                    } else 0
                     state.copy(
-                        stats = state.stats.copy(viewerSavedCount = nextSavedCount),
+                        stats = state.stats.copy(
+                            viewerSavedCount = (state.stats.viewerSavedCount + delta).coerceAtLeast(0),
+                        ),
                         featured = patchLane(state.featured),
                         recommended = patchLane(state.recommended),
                         fresh = patchLane(state.fresh),
-                        savingIds = state.savingIds - item.id,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (t: Throwable) {
-                _artlistShowcase.update { state ->
-                    state?.copy(savingIds = state.savingIds - item.id)
+            } catch (e: Exception) {
+                if (viewer == currentArtlistViewer()) {
+                    _artlistNotice.tryEmit(e.message?.takeIf { it.isNotBlank() }
+                        ?: appContext.getString(R.string.artlist_network_error))
                 }
-                t.message?.takeIf { it.isNotBlank() }?.let { _artlistNotice.tryEmit(it) }
+            } finally {
+                pendingArtlistSaves.remove(saveKey)
+                if (artlistViewer?.uid == viewer.uid) {
+                    _artlistShowcase.update { state ->
+                        state?.copy(savingIds = state.savingIds - entry.id)
+                    }
+                }
             }
         }
     }
 
-    private fun artlistKey(uid: Long, r18: Int, revision: Long): String =
-        "uid=$uid|r18=$r18|rev=$revision"
+    private fun ArtlistShowcaseState.findArtlist(id: Long): Artlist? =
+        sequenceOf(featured, recommended, fresh).flatten().firstOrNull { it.id == id }
 
-    private fun mergeSavedArtlist(existing: Artlist, updated: Artlist): Artlist = updated.copy(
-        overlapCount = existing.overlapCount,
-        ownerAvatarUrl = updated.ownerAvatarUrl ?: existing.ownerAvatarUrl,
-        previewWorks = existing.previewWorks,
-        topTags = existing.topTags,
-        distinctArtistCount = existing.distinctArtistCount,
-        highlightReason = existing.highlightReason,
-    )
+    private fun currentArtlistViewer() = ArtlistViewer(SessionManager.loggedInUid, ArtlistRepository.r18)
+
+    private fun savingArtlistIds(viewer: ArtlistViewer): Set<Long> =
+        pendingArtlistSaves.filter { it.first == viewer.uid }.mapTo(mutableSetOf()) { it.second }
 
     private fun loadArtlistShowcase(force: Boolean) {
-        val uid = SessionManager.loggedInUid
-        val r18 = ArtlistRepository.r18
-        val rev = ArtlistRepository.revision.value
-        val key = artlistKey(uid, r18, rev)
-        if (!force && (key == loadedArtlistKey || (key == inFlightArtlistKey && artlistFetchJob?.isActive == true))) {
+        val viewer = currentArtlistViewer()
+        if (viewer != artlistViewer) {
+            artlistViewer = viewer
+            loadedArtlistKey = null
+            _artlistShowcase.value = ArtlistShowcaseState(savingIds = savingArtlistIds(viewer))
+        }
+        val key = ArtlistLoadKey(viewer, ArtlistRepository.revision.value)
+        val fresh = key == loadedArtlistKey &&
+            SystemClock.elapsedRealtime() - artlistLoadedAtMs < ARTLIST_DISCOVER_TTL_MS
+        if (!force && (fresh || (key == inFlightArtlistKey && artlistFetchJob?.isActive == true))) {
             return
         }
         artlistFetchJob?.cancel()
         inFlightArtlistKey = key
         val existing = _artlistShowcase.value
         if (existing == null || !existing.hasAnyContent) {
-            _artlistShowcase.value = ArtlistShowcaseState(loading = true)
+            _artlistShowcase.value = ArtlistShowcaseState(savingIds = savingArtlistIds(viewer))
         }
         artlistFetchJob = viewModelScope.launch {
             try {
                 val payload = withContext(Dispatchers.IO) {
-                    ArtlistRepository.discover(uid, ARTLIST_DISCOVER_LIMIT, artlistApiProvider.get())
+                    ArtlistRepository.discover(
+                        viewer.uid, ARTLIST_DISCOVER_LIMIT, artlistApiProvider.get(), maxR18 = viewer.r18,
+                    )
                 }
-                loadedArtlistKey = artlistKey(uid, r18, ArtlistRepository.revision.value)
+                if (viewer != currentArtlistViewer() || key.revision != ArtlistRepository.revision.value) {
+                    loadArtlistShowcase(force = false)
+                    return@launch
+                }
+                loadedArtlistKey = key
+                artlistLoadedAtMs = SystemClock.elapsedRealtime()
                 _artlistShowcase.value = ArtlistShowcaseState(
                     loading = false,
                     error = null,
@@ -356,24 +382,25 @@ class DiscoverViewModel @Inject constructor(
                     featured = payload.featured,
                     recommended = payload.recommended,
                     fresh = payload.fresh,
-                    savingIds = _artlistShowcase.value?.savingIds.orEmpty(),
+                    savingIds = savingArtlistIds(viewer),
                 )
             } catch (e: CancellationException) {
                 throw e
-            } catch (t: Throwable) {
-                Timber.tag("Discover").d(t, "artlist showcase load failed")
+            } catch (e: Exception) {
+                if (viewer != currentArtlistViewer()) {
+                    loadArtlistShowcase(force = false)
+                    return@launch
+                }
+                Timber.tag("Discover").d(e, "artlist showcase load failed")
                 val prev = _artlistShowcase.value
                 if (prev != null && prev.hasAnyContent) {
                     _artlistShowcase.value = prev.copy(loading = false, error = null)
                 } else {
                     _artlistShowcase.value = ArtlistShowcaseState(
                         loading = false,
-                        error = t.message?.takeIf { it.isNotBlank() },
+                        error = appContext.getString(R.string.artlist_network_error),
+                        savingIds = savingArtlistIds(viewer),
                     )
-                }
-            } finally {
-                if (inFlightArtlistKey == key) {
-                    inFlightArtlistKey = null
                 }
             }
         }
@@ -672,5 +699,6 @@ class DiscoverViewModel @Inject constructor(
         private const val TOPIC_RAIL_BACKFILL_ROUNDS = 2
         private const val TAG_LIMIT = 15
         private const val ARTLIST_DISCOVER_LIMIT = 8
+        private const val ARTLIST_DISCOVER_TTL_MS = 60_000L
     }
 }

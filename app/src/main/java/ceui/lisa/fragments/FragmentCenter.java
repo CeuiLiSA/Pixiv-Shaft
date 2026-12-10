@@ -3,11 +3,13 @@ package ceui.lisa.fragments;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
@@ -250,6 +252,35 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleCatChip(baseBind.catCorpusLibrary, palette, R.drawable.ic_setcat_search);
 
         discoverVM = new ViewModelProvider(this).get(DiscoverViewModel.class);
+        discoverVM.observeShelves(
+                getViewLifecycleOwner(),
+                shelf -> {
+                    bindTopicUpdatesRail(shelf);
+                    return Unit.INSTANCE;
+                },
+                tags -> {
+                    bindTagRail(tags);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.latestSection, baseBind.latestRail, list);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.siteSection, baseBind.siteRail, list);
+                    return Unit.INSTANCE;
+                },
+                list -> {
+                    bindIllustRail(baseBind.recentSection, baseBind.recentRail, list);
+                    return Unit.INSTANCE;
+                });
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        if (discoverVM == null) return;
+
         baseBind.artlistSection.attachGlide(Glide.with(this));
         baseBind.artlistSection.setCallbacks(new DiscoverArtlistSection.Callbacks() {
             @Override
@@ -282,11 +313,6 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             }
 
             @Override
-            public void onOpenMine(@NonNull String scope) {
-                ArtlistNavigation.openScope(mContext, scope);
-            }
-
-            @Override
             public void onCreateArtlist() {
                 ArtlistNavigation.edit(mContext);
             }
@@ -315,28 +341,6 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                 baseBind.artlistSection.refreshVisibleMasks();
             }
         });
-        discoverVM.observeShelves(
-                getViewLifecycleOwner(),
-                shelf -> {
-                    bindTopicUpdatesRail(shelf);
-                    return Unit.INSTANCE;
-                },
-                tags -> {
-                    bindTagRail(tags);
-                    return Unit.INSTANCE;
-                },
-                list -> {
-                    bindIllustRail(baseBind.latestSection, baseBind.latestRail, list);
-                    return Unit.INSTANCE;
-                },
-                list -> {
-                    bindIllustRail(baseBind.siteSection, baseBind.siteRail, list);
-                    return Unit.INSTANCE;
-                },
-                list -> {
-                    bindIllustRail(baseBind.recentSection, baseBind.recentRail, list);
-                    return Unit.INSTANCE;
-                });
     }
 
     private void setupRail(RecyclerView rv, int skeletonCount, int itemWidthDp) {
@@ -503,6 +507,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         if (discoverVM != null) {
             discoverVM.refreshTopicUpdatesIfNeeded(includeServerShelves());
             discoverVM.refreshArtlistShowcaseIfNeeded();
+            baseBind.artlistSection.refreshVisibleMasks();
         }
     }
 

@@ -195,9 +195,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             if (cell.binding.root.getTag(R.id.tag_feed_thumbnail_load_failed) == true) {
                 FeedThumbnailFailureNotifier.checkAfterLayout(cell.binding.root)
             }
-            val spoilered = cell.itemOrNull?.let {
-                IllustMuteStore.isMuted(it.illust.id) || IllustNovelFilter.shouldBlurAi(it.illust)
-            }
+            val spoilered = cell.itemOrNull?.let { isIllustSpoilered(it.illust) }
             if (spoilered == true) {
                 cell.binding.spoilerParticles.setParticleAnimationRunning(true)
             }
@@ -232,8 +230,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                     val bean = cell.item.illust
                     // 一律用 illust.id（Long）当名单 key：legacy bean.id 是 int，
                     // 两边混着用早晚会在同一份名单里对不上号
-                    val spoilered = IllustMuteStore.isMuted(cell.item.illust.id) ||
-                        IllustNovelFilter.shouldBlurAi(cell.item.illust)
+                    val spoilered = isIllustSpoilered(bean)
                     loadIllustImage(cell.binding, bean, spoilered)
                     // 这条路径是用户刚点下「屏蔽 / 取消屏蔽」的那一下：粒子淡进淡出，
                     // 跟 Glide 换图的 crossfade 同步，不要硬切
@@ -252,8 +249,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                 } else if (payloads.any { it === PAYLOAD_ILLUST_LIKE_VISIBILITY_CHANGED }) {
                     applyIllustSpoilerMask(
                         cell.binding,
-                        IllustMuteStore.isMuted(cell.item.illust.id) ||
-                            IllustNovelFilter.shouldBlurAi(cell.item.illust),
+                        isIllustSpoilered(cell.item.illust),
                         SnapshotIndex.entryFor(cell.item.illust.id) != null,
                         followedMarked = isFollowedAuthorMarked(cell.item),
                     )
@@ -268,8 +264,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                     )
                     if (hasFollowMarkerPayload) {
                         boundShowFollowedAuthorMarker = shouldShowFollowedAuthorMarker
-                        val spoilered = IllustMuteStore.isMuted(bean.id) ||
-                            IllustNovelFilter.shouldBlurAi(bean, Shaft.sSettings.isDeleteAIIllust, aiWork)
+                        val spoilered = isIllustSpoilered(bean, aiWork)
                         applyFollowedCardBorder(cell.binding, show = followedMarked && !spoilered)
                     }
                 }
@@ -294,14 +289,12 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
         // 「这条算不算 AI」一次 bind 只问一次：标签规则要逐条规范化比较，是这条链路上最贵的一步。
         // 打码判定与 AI 角标都从这一份结果上取，别让同一张卡把标签匹配跑两遍。
         val aiWork = IllustNovelFilter.isAiWork(display)
-        val excludeAi = Shaft.sSettings.isDeleteAIIllust
         // 打码与否的真源是本地屏蔽名单 + AI 屏蔽强度，bind 时现读：别的页面改了屏蔽/设置，
         // 本页滑动复用一次就跟上（条目本身不带这个状态，见 PAYLOAD_ILLUST_SPOILER_CHANGED 的注释；
         // 没被回收的卡由 IllustFeedFragment.observeMuteRevision 补绑）
         // 伪装的卡不参与打码：封面只是一张占位图，糊它没有意义，反而会把快照标记一起藏掉，
         // 正好遮住这个调试开关要验的东西。
-        val spoilered = !fakeInvalid && (IllustMuteStore.isMuted(bean.id) ||
-                IllustNovelFilter.shouldBlurAi(display, excludeAi, aiWork))
+        val spoilered = !fakeInvalid && isIllustSpoilered(display, aiWork)
         // 粒子层只跟屏蔽态走：没被屏蔽的卡一律不画。之前首页推荐是「全员开」，
         // 整屏卡片都在跑逐帧粒子——既看不出是装饰还是屏蔽提示，也白烧一屏的帧。
         // View 本身不 clickable，不会截走卡片点击/长按。
@@ -411,8 +404,12 @@ private fun IllustFeedFragment.updateSnapshotButton(binding: RecyIllustStaggerBi
 }
 
 /** 卡片此刻是不是屏蔽态（本地屏蔽名单 + AI 屏蔽强度）。局部重绑路径共用，口径与全量绑定一致。 */
-private fun isIllustSpoilered(bean: Illust): Boolean =
-    IllustMuteStore.isMuted(bean.id) || IllustNovelFilter.shouldBlurAi(bean)
+private fun IllustFeedFragment.isIllustSpoilered(bean: Illust, aiWork: Boolean? = null): Boolean {
+    if (IllustMuteStore.isMuted(bean.id)) return true
+    if (skipAiFilter) return false
+    return if (aiWork == null) IllustNovelFilter.shouldBlurAi(bean)
+    else IllustNovelFilter.shouldBlurAi(bean, Shaft.sSettings.isDeleteAIIllust, aiWork)
+}
 
 /**
  * 只按元数据驱动宽高比（钳到宽的 0.6~2.0 倍，对齐 IAdapter），不等 Glide 量像素；

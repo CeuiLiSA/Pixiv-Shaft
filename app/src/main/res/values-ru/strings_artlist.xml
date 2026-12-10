@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">Популярное</string>
     <string name="artlist_discover_badge_fresh">Обновлено</string>
     <string name="artlist_discover_artists_count">Авторов: %1$d</string>
-    <string name="artlist_discover_mine_count">Мои подборки · %1$s</string>
     <string name="artlist_discover_more_title">Все подборки</string>
     <string name="artlist_discover_more_subtitle">Публичных подборок: %1$s</string>
     <string name="artlist_discover_more_fallback">Смотреть больше подборок</string>

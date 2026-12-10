@@ -8,12 +8,19 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.util.LruCache
 import android.view.View
+import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.core.view.allViews
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.MutableLiveData
+import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import ceui.loxia.ImageUrls
+import ceui.loxia.Tag
 import ceui.loxia.User
 import ceui.pixiv.api.API
 import ceui.pixiv.api.model.AccountResponse
@@ -24,13 +31,18 @@ import ceui.pixiv.db.discovery.ProfileManager
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.PixshaftApi
+import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.discovery.DiscoverViewModel
 import com.bumptech.glide.Glide
 import com.google.gson.Gson
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
 import javax.inject.Provider
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import kotlin.coroutines.resume
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -141,6 +153,7 @@ class DiscoverArtlistSectionTest {
         val configs = listOf(
             Triple(false, 320, 1.6f),
             Triple(true, 320, 1.6f),
+            Triple(true, 320, 2.0f),
             Triple(false, 412, 1.0f),
             Triple(true, 768, 1.0f),
         )
@@ -181,6 +194,11 @@ class DiscoverArtlistSectionTest {
             section.layout(0, 0, widthPx, section.measuredHeight)
             assertTrue("section height must be positive", section.measuredHeight > 0)
             assertFalse(section.isFallbackVisibleForTest())
+            val utilityLabels = setOf(
+                themed.getString(R.string.artlist_mine_title),
+                themed.getString(R.string.artlist_create),
+            )
+            assertTrue(section.allViews.filterIsInstance<TextView>().none { it.text.toString() in utilityLabels })
             // 3 featured items + 1 trailing portal card = 4
             assertEquals(4, section.visibleCardCountForTest())
 
@@ -201,8 +219,9 @@ class DiscoverArtlistSectionTest {
             val card = DiscoverArtlistCardView(themed, glide = glide, accentCache = accentCache)
             val cardW = (minOf(widthDp - 44, 282) * themed.resources.displayMetrics.density).toInt()
             card.setTargetWidthPx(cardW)
+            val item = sampleArtlist(99, overlapCount = 4)
             card.bind(
-                item = sampleArtlist(99, overlapCount = 4),
+                item = item,
                 isOwner = false,
                 saveBusy = false,
                 ownerAvatarUrl = null,
@@ -216,7 +235,12 @@ class DiscoverArtlistSectionTest {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             card.layout(0, 0, cardW, card.measuredHeight)
-            assertTrue("card height must be positive", card.measuredHeight > 0)
+            assertEquals((92 * themed.resources.displayMetrics.density).toInt(), card.measuredCoverWidth())
+            assertTrue(card.measuredStageHeight() >= (124 * themed.resources.displayMetrics.density).toInt())
+            val cardLabels = card.allViews.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(item.ownerName in cardLabels)
+            assertFalse(item.description in cardLabels)
+            assertTrue(cardLabels.none { it.startsWith("#") })
             val canvas = Canvas(Bitmap.createBitmap(cardW.coerceAtLeast(1), card.measuredHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888))
             card.draw(canvas)
             card.recycle()
@@ -225,7 +249,7 @@ class DiscoverArtlistSectionTest {
     }
 
     @Test
-    fun `resolveSafeDiscoverPreviews enforces mute and AI blur guards and skips redundant single-cover repeats`() {
+    fun `artlist covers and detail works allow AI while individual work mutes still apply to covers`() {
         val w1 = sampleWork(1001, aiType = 1)
         val w2 = sampleWork(1002, aiType = 2)
         val w3 = sampleWork(1003, aiType = 1)
@@ -233,26 +257,19 @@ class DiscoverArtlistSectionTest {
         Shaft.sSettings.aiBlockStrength = 1 // blur mode
         mutedIdsField.add(1001L)
 
-        val list = sampleArtlist(id = 77).copy(
-            cover = w1,
-            coverImage = null,
-            previewWorks = listOf(w1, w2, w3),
-        )
-        // w1 is muted, w2 is AI-blurred -> only w3 survives
-        assertEquals(listOf(1003L), resolveSafeDiscoverPreviews(list).map { it.first.id })
+        assertEquals(null, safeDiscoverWorkUrl(w1))
+        assertEquals(w2.image_urls?.medium, safeDiscoverWorkUrl(w2))
+        assertEquals(null, artlistCoverUrl(w2))
+        assertEquals(w2.image_urls?.medium, artlistCoverUrl(w2, skipAiFilter = true))
+        assertEquals(w3.image_urls?.medium, safeDiscoverWorkUrl(w3))
 
-        // Hide-completely AI mode (strength = 0) must also keep AI works out of preview filmstrips
         Shaft.sSettings.aiBlockStrength = 0
-        assertEquals(listOf(1003L), resolveSafeDiscoverPreviews(list).map { it.first.id })
+        assertEquals(w2.image_urls?.medium, safeDiscoverWorkUrl(w2))
+        assertEquals(null, IllustFeedItem.of(w2))
+        assertEquals(w2, w2.toArtlistFeedItem()?.illust)
 
-        // Single preview equal to non-custom cover is skipped to avoid repeating the cover thumbnail
         mutedIdsField.clear()
-        val singleCoverRepeat = sampleArtlist(id = 78).copy(
-            cover = w3,
-            coverImage = null,
-            previewWorks = listOf(w3),
-        )
-        assertTrue(resolveSafeDiscoverPreviews(singleCoverRepeat).isEmpty())
+        assertEquals(w1.image_urls?.medium, safeDiscoverWorkUrl(w1))
     }
 
     @Test
@@ -304,7 +321,7 @@ class DiscoverArtlistSectionTest {
         val expectedCardHeight = section.uniformCardHeightPxForTest()
         val expectedStageHeight = section.uniformStageHeightPxForTest()
         assertTrue("expectedCardHeight must be positive", expectedCardHeight > 150)
-        assertTrue("expectedStageHeight must be positive", expectedStageHeight >= 108)
+        assertTrue("stage reserves at least 124dp for the enlarged cover", expectedStageHeight >= 124)
 
         val rail = section.galleryRecyclerForTest()
         val adapter = rail.adapter!!
@@ -361,8 +378,17 @@ class DiscoverArtlistSectionTest {
         assertEquals("天空", parsed.featured.single().topTags?.single()?.translatedName)
 
         // Verify HTTP 400 (old backend `/v1/artlists/:id` capturing "discover") and 404 fallback to legacy scopes
+        Shaft.sSettings.setDeleteAIIllust(true)
+        Shaft.sSettings.setAiBlockStrength(0)
         val legacyItem = sampleArtlist(id = 55, workCount = 10, saveCount = 7).copy(highlightReason = null)
-        val emptyItem = sampleArtlist(id = 56, workCount = 0, saveCount = 0).copy(highlightReason = null)
+        val emptyItem = sampleArtlist(id = 56, workCount = 0, saveCount = 0).copy(cover = null)
+        val restrictedOnly = sampleArtlist(id = 57, workCount = 12).copy(cover = null, previewWorks = null)
+        val aiOnlyList = sampleArtlist(id = 58, workCount = 510, saveCount = 80).copy(
+            cover = sampleWork(201, aiType = 2),
+            previewWorks = null,
+            highlightReason = null,
+            updatedAt = legacyItem.updatedAt + 1,
+        )
         for (legacyCode in listOf(400, 404)) {
             val fakeLegacyApi = Proxy.newProxyInstance(
                 ArtlistApi::class.java.classLoader,
@@ -376,7 +402,7 @@ class DiscoverArtlistSectionTest {
                     "lists" -> {
                         val scope = args?.get(0) as? String
                         if (scope == "all") {
-                            Response.success(ArtlistPage(items = listOf(emptyItem, legacyItem), nextBefore = null))
+                            Response.success(ArtlistPage(listOf(emptyItem, restrictedOnly, aiOnlyList, legacyItem), 55L))
                         } else {
                             Response.success(ArtlistPage(items = emptyList(), nextBefore = null))
                         }
@@ -385,18 +411,134 @@ class DiscoverArtlistSectionTest {
                 }
             } as ArtlistApi
 
-            val fallback = ArtlistRepository.discover(uid = 0L, limit = 6, apiClient = fakeLegacyApi)
-            assertEquals(listOf(55L), fallback.featured.map { it.id })
+            val fallback = ArtlistRepository.discover(uid = 0L, limit = 1, apiClient = fakeLegacyApi)
+            assertEquals(listOf(58L), fallback.featured.map { it.id })
             assertEquals("trending", fallback.featured.single().highlightReason)
-            assertEquals(listOf(55L), fallback.fresh.map { it.id })
+            assertEquals(listOf(58L), fallback.fresh.map { it.id })
             assertEquals("fresh", fallback.fresh.single().highlightReason)
-            assertEquals(1, fallback.stats.totalArtlists)
+            assertEquals(0, fallback.stats.totalArtlists)
         }
     }
 
     @Test
-    fun `DiscoverViewModel toggleArtlistSave updates save state across all lanes while preserving previews and tags`() {
+    fun `discover can use an AI preview to replace an individually muted cover`() = runBlocking {
+        Shaft.sSettings.setDeleteAIIllust(true)
+        Shaft.sSettings.setAiBlockStrength(0)
+        val muted = sampleWork(101)
+        val visiblePreview = sampleWork(102, aiType = 2)
+        mutedIdsField.add(muted.id)
+        val allMuted = sampleArtlist(id = 10).copy(cover = muted, previewWorks = listOf(muted))
+        val mixed = sampleArtlist(id = 11).copy(cover = muted, previewWorks = listOf(muted, visiblePreview))
+        val api = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, _ ->
+            check(method.name == "discover")
+            val lane = listOf(allMuted, mixed)
+            Response.success(ArtlistDiscoverResponse(featured = lane, recommended = lane, fresh = lane))
+        } as ArtlistApi
+
+        val response = ArtlistRepository.discover(uid = 0L, apiClient = api)
+        for (lane in listOf(response.featured, response.recommended, response.fresh)) {
+            assertEquals(mixed.copy(cover = visiblePreview), lane.single())
+        }
+    }
+
+    @Test
+    fun `artlist keeps AI tags visible and still respects age restrictions`() {
+        Shaft.sSettings.setR18FilterTempEnable(true)
+        Shaft.sSettings.setDeleteAIIllust(true)
+        Shaft.sSettings.setAiBlockStrength(0)
+        val taggedAi = sampleWork(301).copy(tags = listOf(Tag(name = "AIイラスト")))
+        val adult = sampleWork(302).copy(x_restrict = 1)
+        val squareOnly = sampleWork(303).copy(image_urls = ImageUrls(square_medium = "https://i.pximg.net/square.jpg"))
+        assertEquals(taggedAi.image_urls?.medium, safeDiscoverWorkUrl(taggedAi))
+        assertEquals(null, safeDiscoverWorkUrl(adult))
+        assertEquals(null, adult.toArtlistFeedItem())
+        assertEquals("https://i.pximg.net/square.jpg", safeDiscoverWorkUrl(squareOnly))
+    }
+
+    @Test
+    fun `changing the cover rebinds the card while hidden metadata leaves it in place`() {
         val app = RuntimeEnvironment.getApplication()
+        val section = DiscoverArtlistSection(ContextThemeWrapper(app, R.style.AppTheme))
+        val item = sampleArtlist()
+        val initial = DiscoverViewModel.ArtlistShowcaseState(loading = false, featured = listOf(item))
+        section.render(initial)
+        var fullUpdates = 0
+        var quickUpdates = 0
+        section.galleryRecyclerForTest().adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onChanged() { fullUpdates++ }
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) { quickUpdates++ }
+        })
+        val saved = item.copy(saved = true, saveCount = item.saveCount + 1)
+        section.render(initial.copy(featured = listOf(saved)))
+        assertEquals(1, quickUpdates)
+        assertEquals(0, fullUpdates)
+
+        val metadataOnly = saved.copy(description = "Updated description", previewWorks = listOf(sampleWork(501)))
+        section.render(initial.copy(featured = listOf(metadataOnly)))
+        assertEquals(0, fullUpdates)
+
+        val changed = metadataOnly.copy(cover = sampleWork(501))
+        section.render(initial.copy(featured = listOf(changed)))
+        assertEquals(1, fullUpdates)
+        section.clearOnDestroyView()
+        section.attachGlide(Glide.with(app))
+        section.render(initial.copy(featured = listOf(changed)))
+        assertEquals(1, section.galleryRecyclerForTest().adapter?.itemCount)
+        section.clearOnDestroyView()
+    }
+
+    @Test
+    fun `account changes and stricter age filter clear the previous showcase even when reload fails`() {
+        Shaft.sSettings.setR18FilterTempEnable(false)
+        accountLive.value = AccountResponse(user = User(id = 777L, name = "Viewer"))
+        val original = sampleArtlist().copy(cover = sampleWork(400).copy(x_restrict = 1))
+        val requests = LinkedBlockingQueue<Int>()
+        val api = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, args ->
+            check(method.name == "discover")
+            val r18 = args[0] as Int
+            requests.add(r18)
+            if (r18 == 2 && SessionManager.loggedInUid > 0L) {
+                Response.success(ArtlistDiscoverResponse(recommended = listOf(original)))
+            } else {
+                Response.error<ArtlistDiscoverResponse>(503, "{}".toResponseBody())
+            }
+        } as ArtlistApi
+        val vm = newDiscoverViewModel(api)
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        vm.observeArtlistShowcase(owner, {}, {})
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        vm.start(includeServerShelves = false)
+        awaitCondition { vm.artlistShowcase.value?.recommended?.singleOrNull() == original }
+
+        Shaft.sSettings.setR18FilterTempEnable(true)
+        vm.refreshArtlistShowcaseIfNeeded()
+        assertFalse(vm.artlistShowcase.value!!.hasAnyContent)
+        awaitCondition { vm.artlistShowcase.value?.error != null }
+        assertFalse(vm.artlistShowcase.value!!.hasAnyContent)
+        assertEquals(listOf(2, 0), requests.toList())
+
+        Shaft.sSettings.setR18FilterTempEnable(false)
+        vm.refreshArtlistShowcaseIfNeeded()
+        awaitCondition { vm.artlistShowcase.value?.recommended?.singleOrNull() == original }
+        accountLive.value = AccountResponse()
+        awaitCondition { vm.artlistShowcase.value?.error != null }
+        assertFalse(vm.artlistShowcase.value!!.hasAnyContent)
+        assertEquals(listOf(2, 0, 2, 2), requests.toList())
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+    }
+
+    @Test
+    fun `DiscoverViewModel toggleArtlistSave updates save state across all lanes while preserving previews and tags`() {
         val viewer = User(id = 777L, name = "Viewer")
         accountLive.value = AccountResponse(user = viewer)
 
@@ -432,21 +574,7 @@ class DiscoverArtlistSectionTest {
             }
         } as ArtlistApi
 
-        val fakePixivApi = Proxy.newProxyInstance(
-            API::class.java.classLoader,
-            arrayOf(API::class.java),
-        ) { _, _, _ -> error("Unused") } as API
-
-        val vm = DiscoverViewModel(
-            appContext = app,
-            discoveryPool = DiscoveryPool(app, ProfileManager(app)),
-            settingsProvider = SettingsProvider { Settings() },
-            apiProvider = Provider { fakePixivApi },
-            pixshaftApiProvider = Provider { error("Unused") },
-            artlistApiProvider = Provider { fakeArtlistApi },
-            objectPool = ObjectPool,
-        )
-
+        val vm = newDiscoverViewModel(fakeArtlistApi)
         vm.retryArtlistShowcase()
         awaitCondition { vm.artlistShowcase.value?.loading == false }
         val before = vm.artlistShowcase.value!!
@@ -470,6 +598,62 @@ class DiscoverArtlistSectionTest {
             assertEquals(3, item.overlapCount)
             assertEquals("overlap", item.highlightReason)
         }
+    }
+
+    @Test
+    fun `discover response captured before a save cannot overwrite the saved state`() {
+        accountLive.value = AccountResponse(user = User(id = 777L, name = "Viewer"))
+        val original = sampleArtlist()
+        val saved = original.copy(saved = true, saveCount = original.saveCount + 1)
+        val reads = LinkedBlockingQueue<Continuation<Response<ArtlistDiscoverResponse>>>()
+        val api = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "discover" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    reads.add(args.last() as Continuation<Response<ArtlistDiscoverResponse>>)
+                    COROUTINE_SUSPENDED
+                }
+                "save" -> Response.success(saved.copy(workCount = saved.workCount + 5))
+                else -> error("Unused")
+            }
+        } as ArtlistApi
+        fun payload(item: Artlist) = Response.success(
+            ArtlistDiscoverResponse(stats = ArtlistDiscoverStats(totalArtlists = 1), featured = listOf(item)),
+        )
+        val vm = newDiscoverViewModel(api)
+        vm.retryArtlistShowcase()
+        awaitCondition { reads.isNotEmpty() }
+        reads.remove().resume(payload(original))
+        awaitCondition { vm.artlistShowcase.value?.featured?.singleOrNull() == original }
+
+        vm.retryArtlistShowcase()
+        awaitCondition { reads.isNotEmpty() }
+        val staleRead = reads.remove()
+        vm.toggleArtlistSave(original)
+        awaitCondition { vm.artlistShowcase.value?.featured?.singleOrNull() == saved }
+        staleRead.resume(payload(original))
+        awaitCondition { reads.isNotEmpty() }
+        assertEquals(saved, vm.artlistShowcase.value?.featured?.single())
+
+        val refreshed = saved.copy(previewWorks = listOf(sampleWork(999)))
+        reads.remove().resume(payload(refreshed))
+        awaitCondition { vm.artlistShowcase.value?.featured?.singleOrNull() == refreshed }
+    }
+
+    private fun newDiscoverViewModel(artlistApi: ArtlistApi): DiscoverViewModel {
+        val app = RuntimeEnvironment.getApplication()
+        return DiscoverViewModel(
+            appContext = app,
+            discoveryPool = DiscoveryPool(app, ProfileManager(app)),
+            settingsProvider = SettingsProvider { Settings() },
+            apiProvider = Provider { error("Unused") },
+            pixshaftApiProvider = Provider { error("Unused") },
+            artlistApiProvider = Provider { artlistApi },
+            objectPool = ObjectPool,
+        )
     }
 
     private fun awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {

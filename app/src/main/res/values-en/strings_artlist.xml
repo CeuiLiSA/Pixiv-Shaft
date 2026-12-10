@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">Popular</string>
     <string name="artlist_discover_badge_fresh">Active</string>
     <string name="artlist_discover_artists_count">%1$d artists</string>
-    <string name="artlist_discover_mine_count">My Artlists · %1$s</string>
     <string name="artlist_discover_more_title">All Artlists</string>
     <string name="artlist_discover_more_subtitle">%1$s public artlists</string>
     <string name="artlist_discover_more_fallback">Browse more curated lists</string>

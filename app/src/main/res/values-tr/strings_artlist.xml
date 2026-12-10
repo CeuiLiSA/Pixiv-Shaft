@@ -170,7 +170,6 @@
     <string name="artlist_discover_badge_trending">Popüler</string>
     <string name="artlist_discover_badge_fresh">Aktif</string>
     <string name="artlist_discover_artists_count">%1$d çizer</string>
-    <string name="artlist_discover_mine_count">Listelerim · %1$s</string>
     <string name="artlist_discover_more_title">Tüm Listeler</string>
     <string name="artlist_discover_more_subtitle">%1$s herkese açık liste</string>
     <string name="artlist_discover_more_fallback">Daha fazla koleksiyon keşfet</string>

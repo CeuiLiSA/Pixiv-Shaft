@@ -315,7 +315,7 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
                     tag = key.selectedTag,
                 )
                 var items = withContext(computeDispatcher) {
-                    page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+                    page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
                 }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>().distinctBy { it.illust.id }
                 var nextUrl = page.nextUrl
                 var emptyHops = 0
@@ -326,7 +326,7 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
                         cursor = nextUrl,
                     )
                     items = withContext(computeDispatcher) {
-                        page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+                        page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
                     }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>().distinctBy { it.illust.id }
                     nextUrl = page.nextUrl
                     emptyHops++
@@ -374,7 +374,7 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
                         cursor = cursorToLoad,
                     )
                     val fresh = withContext(computeDispatcher) {
-                        page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+                        page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
                     }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>()
                     collected.addAll(fresh)
                     cursorToLoad = page.nextUrl
@@ -718,7 +718,7 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
             }
         } while (revision != ArtlistRepository.revision.value)
         val items = withContext(Dispatchers.Default) {
-            page.illusts.orEmpty().mapNotNull { IllustFeedItem.of(it) }
+            page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
         }.withMirroredBookmarks()
         val header = detail?.let { raw ->
             val filtered = withContext(Dispatchers.Default) { raw.withFilteredCover() }
@@ -797,9 +797,9 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
     }
 }
 
-private fun Artlist.withFilteredCover(): Artlist = copy(cover = cover?.takeIf {
-    IllustFeedItem.of(it) != null
-})
+internal fun Illust.toArtlistFeedItem(): IllustFeedItem? = IllustFeedItem.of(this, skipAiFilter = true)
+
+private fun Artlist.withFilteredCover(): Artlist = copy(cover = cover?.takeIf { it.toArtlistFeedItem() != null })
 
 internal data class ArtlistEditorState(
     val loading: Boolean = false,
