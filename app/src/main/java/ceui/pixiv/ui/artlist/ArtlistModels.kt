@@ -29,7 +29,10 @@ import ceui.pixiv.shaftapi.MediaObject
 import ceui.pixiv.shaftapi.MediaUploadException
 import ceui.pixiv.shaftapi.MediaUploadResume
 import ceui.pixiv.shaftapi.MediaUploader
+import ceui.pixiv.ui.common.CursorPage
 import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.canLoadNextPage
+import ceui.pixiv.ui.common.fetchCursorBatch
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import com.google.gson.Gson
 import java.io.File
@@ -306,31 +309,28 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         mutableFilteredWorks.value = ArtlistFilteredWorksState(key = key, loading = true)
         filteredWorksJob = viewModelScope.launch {
             try {
-                var page = ArtlistRepository.works(
-                    uid = key.viewerUid,
-                    id = key.listId,
+                val batch = fetchCursorBatch(
                     cursor = null,
-                    artist = key.selectedArtistId,
-                    type = key.typeFilter.apiParam,
-                    tag = key.selectedTag,
-                )
-                var items = withContext(computeDispatcher) {
-                    page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
-                }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>().distinctBy { it.illust.id }
-                var nextUrl = page.nextUrl
-                var emptyHops = 0
-                while (items.isEmpty() && nextUrl != null && emptyHops < MAX_FILTER_EMPTY_PAGE_HOPS) {
-                    page = ArtlistRepository.works(
+                    minItems = 1,
+                    // 首次拉取也计数，保持原来「首页 + 最多 MAX_FILTER_EMPTY_PAGE_HOPS 次续拉」的上界。
+                    maxPages = MAX_FILTER_EMPTY_PAGE_HOPS + 1,
+                ) { cursor ->
+                    // 首页带筛选条件，续页只认游标。
+                    val page = ArtlistRepository.works(
                         uid = key.viewerUid,
                         id = key.listId,
-                        cursor = nextUrl,
+                        cursor = cursor,
+                        artist = key.selectedArtistId.takeIf { cursor == null },
+                        type = key.typeFilter.apiParam.takeIf { cursor == null },
+                        tag = key.selectedTag.takeIf { cursor == null },
                     )
-                    items = withContext(computeDispatcher) {
+                    val items = withContext(computeDispatcher) {
                         page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
                     }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>().distinctBy { it.illust.id }
-                    nextUrl = page.nextUrl
-                    emptyHops++
+                    CursorPage(items, page.nextUrl)
                 }
+                val items = batch.items
+                val nextUrl = batch.nextCursor
                 ArtlistRepository.checkAccount(key.viewerUid)
                 if (currentFilterKey(key.listId, key.refreshGeneration) == key) {
                     mutableFilteredWorks.value = ArtlistFilteredWorksState(
@@ -358,38 +358,35 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         val cur = mutableFilteredWorks.value
         val key = cur.key ?: return
         val cursor = cur.nextUrl ?: return
-        if (cur.loading || cur.loadingMore || (!retry && cur.error != null)) return
+        if (!canLoadNextPage(true, cur.loading, cur.loadingMore, cur.error != null, retry)) return
         if (currentFilterKey(key.listId, key.refreshGeneration) != key) return
         filteredWorksJob?.cancel()
         mutableFilteredWorks.value = cur.copy(loadingMore = true, error = null)
         filteredWorksJob = viewModelScope.launch {
             try {
-                var cursorToLoad: String? = cursor
-                val collected = ArrayList<IllustFeedItem>()
-                var emptyHops = 0
-                while (cursorToLoad != null) {
+                val batch = fetchCursorBatch(
+                    cursor = cursor,
+                    minItems = 1,
+                    maxPages = MAX_FILTER_EMPTY_PAGE_HOPS,
+                ) { pageCursor ->
                     val page = ArtlistRepository.works(
                         uid = key.viewerUid,
                         id = key.listId,
-                        cursor = cursorToLoad,
+                        cursor = pageCursor,
                     )
                     val fresh = withContext(computeDispatcher) {
                         page.illusts.orEmpty().mapNotNull { it.toArtlistFeedItem() }
                     }.withMirroredBookmarks().filterIsInstance<IllustFeedItem>()
-                    collected.addAll(fresh)
-                    cursorToLoad = page.nextUrl
-                    if (collected.isNotEmpty() || cursorToLoad == null || ++emptyHops >= MAX_FILTER_EMPTY_PAGE_HOPS) {
-                        break
-                    }
+                    CursorPage(fresh, page.nextUrl)
                 }
                 ArtlistRepository.checkAccount(key.viewerUid)
                 if (currentFilterKey(key.listId, key.refreshGeneration) == key) {
                     val latest = mutableFilteredWorks.value
                     if (latest.key == key) {
-                        val merged = (latest.items + collected).distinctBy { it.illust.id }
+                        val merged = (latest.items + batch.items).distinctBy { it.illust.id }
                         mutableFilteredWorks.value = latest.copy(
                             items = merged,
-                            nextUrl = cursorToLoad,
+                            nextUrl = batch.nextCursor,
                             loadingMore = false,
                             error = null,
                         )

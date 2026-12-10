@@ -8,6 +8,7 @@ import ceui.pixiv.login.LoginInviteRepository
 import ceui.pixiv.login.LoginInviteResult
 import ceui.pixiv.login.MyInviteState
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.common.canLoadNextPage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -106,7 +107,7 @@ class MyInviteCodeViewModel @Inject constructor(
     fun loadMore() {
         val current = _state.value
         val existing = current.data ?: return
-        if (current.loading || current.refreshing || current.loadingMore || !existing.hasMore) return
+        if (current.refreshing || !canLoadNextPage(existing.hasMore, current.loading, current.loadingMore)) return
         val uid = SessionManager.loggedInUid
         if (uid <= 0L || existing.uid != uid) return
 
