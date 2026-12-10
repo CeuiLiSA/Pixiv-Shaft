@@ -13,13 +13,13 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.databinding.CellItemSearchHistoryBinding
 import ceui.lisa.databinding.FragmentPinnedTabListBinding
 import ceui.lisa.utils.Common
+import ceui.pixiv.ui.common.customDiffCallback
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -227,20 +227,15 @@ class PinnedSearchHistoryFragment : Fragment(R.layout.fragment_pinned_tab_list) 
         }
 
         private companion object {
-            val DIFF = object : DiffUtil.ItemCallback<SearchHistoryItemHolder>() {
-                override fun areItemsTheSame(
-                    oldItem: SearchHistoryItemHolder,
-                    newItem: SearchHistoryItemHolder,
-                ): Boolean = oldItem.entity.id == newItem.entity.id
-
-                override fun areContentsTheSame(
-                    oldItem: SearchHistoryItemHolder,
-                    newItem: SearchHistoryItemHolder,
-                ): Boolean = oldItem.keyword == newItem.keyword &&
-                    oldItem.searchType == newItem.searchType &&
-                    oldItem.searchTime == newItem.searchTime &&
-                    oldItem.entity.isPinned == newItem.entity.isPinned
-            }
+            val DIFF = customDiffCallback<SearchHistoryItemHolder>(
+                areItemsSame = { oldItem, newItem -> oldItem.entity.id == newItem.entity.id },
+                areContentsSame = { oldItem, newItem ->
+                    oldItem.keyword == newItem.keyword &&
+                        oldItem.searchType == newItem.searchType &&
+                        oldItem.searchTime == newItem.searchTime &&
+                        oldItem.entity.isPinned == newItem.entity.isPinned
+                },
+            )
         }
     }
 }

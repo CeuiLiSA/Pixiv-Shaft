@@ -28,6 +28,7 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.chat.base.BaseListAdapter
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.SendState
+import ceui.pixiv.ui.common.keyedDiffCallback
 import java.text.BreakIterator
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -66,7 +67,7 @@ class ChatMessageAdapter(
     /** Tap on a bubble's quote block → the quoted message's `localKey` (= its client_msg_id). */
     private val onQuoteClick: ((quotedLocalKey: String) -> Unit)? = null,
 ) : BaseListAdapter<ChatMessageEntity, ChatMessageAdapter.BubbleHolder>(
-    diffCallback(keySelector = { it.localKey })
+    keyedDiffCallback(keySelector = { it.localKey })
 ) {
 
     /**

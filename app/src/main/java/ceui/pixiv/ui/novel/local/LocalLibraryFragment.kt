@@ -22,7 +22,6 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -31,6 +30,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.common.customDiffCallback
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.utils.SystemBars
@@ -263,12 +263,9 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
 /** 去扩展名的展示标题；没有点就原样返回。 */
 private fun titleOf(fileName: String): String = fileName.substringBeforeLast('.', fileName)
 
-private val LOCAL_DIFF = object : DiffUtil.ItemCallback<LocalLibraryViewModel.Entry>() {
-    override fun areItemsTheSame(a: LocalLibraryViewModel.Entry, b: LocalLibraryViewModel.Entry): Boolean =
-        a.docId == b.docId
-    override fun areContentsTheSame(a: LocalLibraryViewModel.Entry, b: LocalLibraryViewModel.Entry): Boolean =
-        a == b
-}
+private val LOCAL_DIFF = customDiffCallback<LocalLibraryViewModel.Entry>(
+    areItemsSame = { a, b -> a.docId == b.docId },
+)
 
 private class LocalAdapter(
     private val onClick: (LocalLibraryViewModel.Entry) -> Unit,
