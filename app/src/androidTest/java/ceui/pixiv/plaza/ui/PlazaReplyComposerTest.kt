@@ -42,8 +42,16 @@ class PlazaReplyComposerTest {
         )
         val network = CompletableDeferred<PlazaPage>()
         val api = object : PlazaApi by PlazaRepository.api {
-            override suspend fun feed(before: Long?, limit: Int, author: Long?, replyTo: Long?) =
-                network.await()
+            override suspend fun feed(
+                before: Long?,
+                limit: Int,
+                author: Long?,
+                replyTo: Long?,
+                topic: String?,
+                objectId: Long?,
+                objectType: String?,
+                scope: String?,
+            ) = network.await()
         }
         val models = ViewModelStore()
         lateinit var model: PlazaTimelineViewModel
