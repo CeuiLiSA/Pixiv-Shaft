@@ -12,8 +12,12 @@ import ceui.pixiv.ui.library.FollowingLibraryFragment
 import ceui.pixiv.ui.library.NovelBookmarkLibraryFragment
 import ceui.pixiv.ui.notification.CommunityNotificationFragment
 import ceui.pixiv.ui.prime.CorpusTopicAuthorsFragment
+import ceui.pixiv.ui.prime.CorpusTopicUpdatesFragment
+import ceui.pixiv.ui.prime.PrimeTagDetailFragment
+import ceui.pixiv.ui.prime.PrimeTagsFragment
 import ceui.pixiv.ui.search.SearchIllustFeedFragment
 import ceui.pixiv.ui.search.SearchNovelFeedFragment
+import ceui.pixiv.ui.search.SearchUserFeedFragment
 import ceui.pixiv.ui.user.UserCommunityArtlistsFragment
 import ceui.pixiv.ui.user.UserCommunityPlazaFragment
 import org.junit.Assert.assertNotNull
@@ -36,8 +40,12 @@ class HiltFeedFragmentConstructorTest {
         val instances: List<Fragment> = listOf(
             SearchNovelFeedFragment.newInstance(),
             SearchIllustFeedFragment.newInstance(),
+            SearchUserFeedFragment.newInstance(),
             FollowingLibraryFragment(),
             CorpusTopicAuthorsFragment(),
+            CorpusTopicUpdatesFragment(),
+            PrimeTagsFragment(),
+            PrimeTagDetailFragment(),
             NovelBookmarkLibraryFragment(),
             RecmdIllustFeedFragment(),
             RecmdMangaFeedFragment(),

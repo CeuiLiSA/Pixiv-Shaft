@@ -84,6 +84,19 @@ class PixshaftCorpusTopicApiTest {
             assertEquals("exclude", request.requestUrl!!.queryParameter("ai"))
             assertEquals(99L, page.illusts.single().id)
             assertEquals("abc", page.next_cursor)
+            assertEquals(null, page.preview)
+        }
+    }
+
+    @Test
+    fun corpusWorksDecodesPreviewFlagAndNullCursor() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(json("""{"illusts":[{"id":101}],"limit":20,"next_cursor":null,"preview":true}"""))
+            val page = api(server).corpusWorks(limit = 30, r18 = 0, tag = "miku")
+            assertEquals(101L, page.illusts.single().id)
+            assertEquals(20, page.limit)
+            assertEquals(null, page.next_cursor)
+            assertEquals(true, page.preview)
         }
     }
 

@@ -8,10 +8,14 @@ import java.net.Proxy
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.BufferedSink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,6 +40,10 @@ class RankTicketInterceptorTest {
             "https://pixshaft.com/v1/discover/tag-rank",
             "https://pixshaft.com/v1/discover/tag-rank?cursor=abc&r18=0",
             "https://pixshaft.com/v1/corpus/tags?limit=200&min_works=30",
+            "https://pixshaft.com/v1/corpus/works?tag=test",
+            "https://pixshaft.com/v1/corpus/works?tag=test&cursor=abc",
+            "https://pixshaft.com/v1/corpus/topic-authors?tag=test",
+            "https://pixshaft.com/v1/corpus/topic-updates",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&year=2020&offset=60",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&year=2020&month=2020-05",
             "http://36.138.103.18:30009/api/v1/discover/artists?sort=avg",
@@ -60,10 +68,9 @@ class RankTicketInterceptorTest {
 
         val unprotectedUrls = listOf(
             "https://pixshaft.com/v1/entitlement/rank-ticket",
-            "https://pixshaft.com/v1/corpus/works?tag=test",
-            "https://pixshaft.com/v1/corpus/topic-authors?tag=test",
             "https://pixshaft.com/v1/config",
             "http://pixshaft.com/v1/discover/tag-rank",
+            "http://pixshaft.com/v1/corpus/works?tag=test",
             "https://api.pixshaft.com/v1/discover/tag-rank",
             "https://pixshaft.com:8443/v1/discover/tag-rank",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust",
@@ -93,9 +100,12 @@ class RankTicketInterceptorTest {
             RankTicketRoutes.requiredTier("https://proxy.example/api/v1/discover/series".toHttpUrl(), prefixed),
         )
 
-        // Exact route mapping for all 10 server-protected endpoints
+        // Exact route mapping for all 13 server-protected endpoints
         assertEquals(TemplateRoute.TAG_RANK, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/tag-rank".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_LIBRARY, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/tags".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_TAG_DETAIL, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/works?tag=test".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_TOPIC_AUTHORS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/topic-authors?tag=test".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_TOPIC_UPDATES, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/topic-updates".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.YEAR_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?year=2020".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.MONTH_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?month=2026-11".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.UGOIRA_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?tag=ugoira".toHttpUrl(), v2Base))
@@ -379,6 +389,75 @@ class RankTicketInterceptorTest {
                 assertTrue(events.isEmpty())
                 assertEquals(0, renewCalls.get())
             }
+        }
+    }
+
+    @Test
+    fun `retries repeatable POST body intact and skips retry on one-shot POST body`() {
+        MockWebServer().use { server ->
+            val events = mutableListOf<RankTicketEvent>()
+            val renewCalls = AtomicInteger()
+            val source = object : RankTicketSource {
+                override fun currentTicket(required: MembershipTier): String = "rt1.stale.sig"
+                override fun renewAfterRejection(required: MembershipTier, rejected: String?): String {
+                    renewCalls.incrementAndGet()
+                    return "rt1.fresh.sig"
+                }
+            }
+            val http = client(
+                RankTicketInterceptor(
+                    requiredTier = { url ->
+                        if (url.encodedPath == "/v1/corpus/topic-updates") MembershipTier.MAX else null
+                    },
+                    ticketSource = { source },
+                    routeFor = { url ->
+                        if (url.encodedPath == "/v1/corpus/topic-updates") TemplateRoute.CORPUS_TOPIC_UPDATES else null
+                    },
+                    onEvent = { events += it },
+                ),
+            )
+            val jsonType = "application/json; charset=utf-8".toMediaType()
+            val payload = """{"tags":["miku"],"r18":0,"limit":20}"""
+
+            // 1) Repeatable POST body (same as Retrofit GsonRequestBodyConverter): renews and re-sends exact JSON
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"plan_required","requiredTier":"max"}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"illusts":[]}"""))
+            val repeatableReq = Request.Builder()
+                .url(server.url("/v1/corpus/topic-updates"))
+                .post(payload.toRequestBody(jsonType))
+                .build()
+            http.newCall(repeatableReq).execute().use { assertEquals(200, it.code) }
+            val first = server.takeRequest()
+            val retry = server.takeRequest()
+            assertEquals("rt1.stale.sig", first.getHeader(RankTicketRoutes.HEADER))
+            assertEquals(payload, first.body.readUtf8())
+            assertEquals("rt1.fresh.sig", retry.getHeader(RankTicketRoutes.HEADER))
+            assertEquals(payload, retry.body.readUtf8())
+            assertEquals(1, renewCalls.get())
+
+            // 2) One-shot POST body: does not retry or consume renew budget, emits PLAN_REQUIRED
+            val oneShotBody = object : RequestBody() {
+                override fun contentType() = jsonType
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) {
+                    sink.writeUtf8(payload)
+                }
+            }
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"plan_required","requiredTier":"max"}"""))
+            val oneShotReq = Request.Builder()
+                .url(server.url("/v1/corpus/topic-updates"))
+                .post(oneShotBody)
+                .build()
+            http.newCall(oneShotReq).execute().use { assertEquals(403, it.code) }
+            server.takeRequest()
+            assertEquals(1, renewCalls.get())
+            assertEquals(
+                listOf(
+                    RankTicketEvent(TemplateRoute.CORPUS_TOPIC_UPDATES, MembershipTier.MAX, Analytics.RankServerDenyResult.RENEWED_OK, true),
+                    RankTicketEvent(TemplateRoute.CORPUS_TOPIC_UPDATES, MembershipTier.MAX, Analytics.RankServerDenyResult.PLAN_REQUIRED, true),
+                ),
+                events,
+            )
         }
     }
 }

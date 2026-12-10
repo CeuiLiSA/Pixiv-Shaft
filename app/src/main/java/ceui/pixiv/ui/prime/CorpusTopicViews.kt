@@ -93,7 +93,7 @@ internal fun topicAuthorsStripRenderer(
             if (onSeeAll != null) {
                 onSeeAll(tag)
             } else {
-                CorpusTopicNavigation.openAuthors(b.root.context, tag)
+                CorpusTopicGate.openAuthorsFromContext(b.root.context, tag)
             }
         }
 

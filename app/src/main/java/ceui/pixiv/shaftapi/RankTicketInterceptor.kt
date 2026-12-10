@@ -31,6 +31,9 @@ object RankTicketRoutes {
     private val PIXSHAFT_MAX_PATHS = setOf(
         "/v1/discover/tag-rank",
         "/v1/corpus/tags",
+        "/v1/corpus/works",
+        "/v1/corpus/topic-authors",
+        "/v1/corpus/topic-updates",
     )
 
     /** 相对 v2 BASE_URL 路径前缀，整条路由都属于 PRO 付费榜单（无需看 query）。 */
@@ -58,6 +61,9 @@ object RankTicketRoutes {
             return when (url.encodedPath) {
                 "/v1/discover/tag-rank" -> TemplateRoute.TAG_RANK
                 "/v1/corpus/tags" -> TemplateRoute.CORPUS_LIBRARY
+                "/v1/corpus/works" -> TemplateRoute.CORPUS_TAG_DETAIL
+                "/v1/corpus/topic-authors" -> TemplateRoute.CORPUS_TOPIC_AUTHORS
+                "/v1/corpus/topic-updates" -> TemplateRoute.CORPUS_TOPIC_UPDATES
                 else -> null
             }
         }
@@ -179,7 +185,12 @@ class RankTicketInterceptor internal constructor(
         val rejected = isForbiddenPlan || isPreviewDowngrade
         if (!rejected) return response
 
-        val renewed = runCatching { source.renewAfterRejection(required, ticket) }.getOrNull()
+        val canRetry = request.body?.isOneShot() != true
+        val renewed = if (canRetry) {
+            runCatching { source.renewAfterRejection(required, ticket) }.getOrNull()
+        } else {
+            null
+        }
         if (renewed == null || renewed == ticket) {
             emitEvent(
                 url = request.url,

@@ -255,21 +255,25 @@ class DiscoverViewModel @Inject constructor(
     }
 
     /** 首次可见时懒加载;加载过就跳过(tab 来回切不重拉)。 */
-    fun start(includeServerShelves: Boolean) {
+    @JvmOverloads
+    fun start(includeServerShelves: Boolean, includeTopicUpdates: Boolean = includeServerShelves) {
         if (started) return
         started = true
-        reload(includeServerShelves)
+        reload(includeServerShelves, includeTopicUpdates)
     }
 
     /** 下拉刷新 / 双击 tab forceRefresh:重拉全部货架。 */
-    fun reload(includeServerShelves: Boolean) {
+    @JvmOverloads
+    fun reload(includeServerShelves: Boolean, includeTopicUpdates: Boolean = includeServerShelves) {
         loadTags()
         loadLatestRail()
         loadArtlistShowcase(force = true)
         // 本月收藏 / 当前最热 / 隐藏神作 三条 shaft-api-v2 货架合并成一个 /discover 请求;
-        // 个人标签精选走 pixshaft-api 本地语料库快照。Lite 渠道均不展示。
+        // 个人标签精选走 pixshaft-api 本地语料库快照（需 MAX 会员）。Lite 渠道均不展示。
         if (includeServerShelves) {
             loadDiscover()
+        }
+        if (includeServerShelves && includeTopicUpdates) {
             loadTopicUpdates(force = true)
         } else {
             clearTopicUpdatesState()
@@ -432,10 +436,10 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
-    /** 回到发现页时检查用户的置顶/常搜标签或 R-18 档位有无变化；无变化且上次已成功时不重发请求。 */
-    fun refreshTopicUpdatesIfNeeded(includeServerShelves: Boolean) {
+    /** 回到发现页或权益变化时检查标签精选是否可用；无权限或 Lite 立即收起，有变化才重拉。 */
+    fun refreshTopicUpdatesIfNeeded(includeTopicUpdates: Boolean) {
         if (!started) return
-        if (!includeServerShelves) {
+        if (!includeTopicUpdates) {
             clearTopicUpdatesState()
             return
         }

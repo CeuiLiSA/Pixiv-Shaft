@@ -23,11 +23,13 @@ import ceui.lisa.databinding.CellTopicUpdatesBannerBinding
 import ceui.lisa.databinding.FragmentPinnedTabListBinding
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.SearchTypeUtil
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.ui.common.viewBinding
-import ceui.pixiv.ui.prime.CorpusTopicNavigation
+import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.PersonalTopicSourceKind
 import ceui.pixiv.ui.prime.TopicUpdatesBannerBinder
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -37,6 +39,8 @@ import ceui.pixiv.witstudio.theme.cardSurface
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -45,7 +49,12 @@ import kotlinx.coroutines.launch
  *
  * 与宿主共享 [PinnedContentViewModel]，自动承接多语言关键词过滤、Tab 实时计数与跨 Tab 同步。
  */
+@AndroidEntryPoint
 class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentPinnedTabListBinding::bind)
     private val viewModel: PinnedContentViewModel by viewModels({ requireParentFragment() })
@@ -65,7 +74,7 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
                 val ctx = requireContext()
                 val title = CorpusTopicSupport.titleFor(ctx, PersonalTopicSourceKind.PINNED)
                 val summary = CorpusTopicSupport.formatTagSummary(ctx, tags)
-                CorpusTopicNavigation.openUpdates(ctx, tags, title, summary)
+                CorpusTopicGate.openUpdates(this, entitlements, analytics, tags, title, summary)
             },
         ).also { adapter = it }
 
@@ -136,11 +145,13 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
         ) {
             CorpusTopicSupport.extractSingleSearchTag(item.entity.keyword)?.let { tag ->
                 labels += ctx.getString(R.string.corpus_topic_authors)
-                actions += { CorpusTopicNavigation.openAuthors(ctx, tag) }
+                actions += { CorpusTopicGate.openAuthors(this, entitlements, analytics, tag) }
                 labels += ctx.getString(R.string.corpus_topic_updates)
                 actions += {
-                    CorpusTopicNavigation.openUpdates(
-                        ctx,
+                    CorpusTopicGate.openUpdates(
+                        this,
+                        entitlements,
+                        analytics,
                         listOf(tag),
                         ctx.getString(R.string.corpus_topic_updates),
                         CorpusTopicSupport.formatTagSummary(ctx, listOf(tag)),

@@ -134,7 +134,11 @@ object DiscoverRankPolicy {
     fun isAvailable(route: TemplateRoute): Boolean = isAvailable(route, BuildConfig.IS_LITE)
 
     internal fun isAvailable(route: TemplateRoute, isLite: Boolean): Boolean =
-        !isLite || requiredTierOf(route) == MembershipTier.FREE
+        !isLite || (
+            requiredTierOf(route) == MembershipTier.FREE &&
+                route != TemplateRoute.CORPUS_TOPIC_AUTHORS &&
+                route != TemplateRoute.CORPUS_TOPIC_UPDATES
+            )
 
     /** 返回所有需要 PRO 或 MAX 的路由配置（供单测与策略校验）。 */
     fun allGatedSpecs(): Collection<RankAccessSpec> = specsByRoute.values

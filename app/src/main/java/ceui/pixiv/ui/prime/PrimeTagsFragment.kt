@@ -13,6 +13,7 @@ import ceui.lisa.databinding.CellItemPrimeTagBinding
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.Common
 import ceui.lisa.view.LinearItemDecoration
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.Illust
 import ceui.loxia.ImageUrls
 import ceui.pixiv.feeds.FeedFragment
@@ -25,10 +26,13 @@ import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.ui.user.binding_loadSquareMedia
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.google.gson.reflect.TypeToken
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -40,7 +44,12 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  *
  * 点进某个标签之后的插画才走网络（见 [PrimeTagDetailFragment]）。
  */
+@AndroidEntryPoint
 class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -116,11 +125,13 @@ class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         val actions = mutableListOf<() -> Unit>()
         if (CorpusTopicSupport.isAvailable() && topicTag != null) {
             labels += ctx.getString(R.string.corpus_topic_authors)
-            actions += { CorpusTopicNavigation.openAuthors(ctx, topicTag) }
+            actions += { CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag) }
             labels += ctx.getString(R.string.corpus_topic_updates)
             actions += {
-                CorpusTopicNavigation.openUpdates(
-                    ctx,
+                CorpusTopicGate.openUpdates(
+                    this,
+                    entitlements,
+                    analytics,
                     listOf(topicTag),
                     ctx.getString(R.string.corpus_topic_updates),
                     "#$topicTag",

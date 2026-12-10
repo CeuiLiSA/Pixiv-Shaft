@@ -12,6 +12,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.Client
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedItem
@@ -26,6 +27,10 @@ import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.setUpToolbar
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
@@ -41,7 +46,12 @@ import kotlinx.coroutines.coroutineScope
  * 点击/收藏/长按菜单全部继承自 [IllustFeedFragment]：比旧版（单独发请求打开一张不带滑动的
  * 详情）多了同列表内的滑动翻页。
  */
+@AndroidEntryPoint
 class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
@@ -53,10 +63,12 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
     override val feedViewModel by feedViewModels<String> {
         val key = requireArguments().getString(ARG_KEY).orEmpty()
         val origTag = requireArguments().getString(ARG_ORIG_TAG)?.takeIf { it.isNotBlank() }
+        val planEntitlements = entitlements
         FeedSource { cursor ->
+            val hasMax = planEntitlements.hasAccess(MembershipTier.MAX)
             val (page, prefetchedAuthors) = coroutineScope {
-                val authorsDeferred = if (cursor == null && origTag != null) {
-                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(origTag) }
+                val authorsDeferred = if (cursor == null && origTag != null && hasMax) {
+                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(origTag, hasMaxAccess = true) }
                 } else {
                     null
                 }
@@ -65,8 +77,8 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
                 illustPage to authorsDeferred?.await()
             }
             val resolvedTag = CorpusTopicSupport.normalizeSingleTopicTagOffMain(origTag ?: page.tag?.name)
-            val stripAuthors = if (cursor == null && resolvedTag != null) {
-                prefetchedAuthors ?: CorpusTopicSupport.fetchTopicAuthorsForStrip(resolvedTag)
+            val stripAuthors = if (cursor == null && resolvedTag != null && hasMax) {
+                prefetchedAuthors ?: CorpusTopicSupport.fetchTopicAuthorsForStrip(resolvedTag, hasMaxAccess = true)
             } else {
                 emptyList()
             }
@@ -111,7 +123,9 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
     }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide)
+        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide) { topicTag ->
+            CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
+        }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -127,7 +141,7 @@ class PrimeTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed
                         setIcon(R.drawable.ic_setcat_person)
                         setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                         setOnMenuItemClickListener {
-                            CorpusTopicNavigation.openAuthors(requireContext(), origTag)
+                            CorpusTopicGate.openAuthors(this@PrimeTagDetailFragment, entitlements, analytics, origTag)
                             true
                         }
                     }

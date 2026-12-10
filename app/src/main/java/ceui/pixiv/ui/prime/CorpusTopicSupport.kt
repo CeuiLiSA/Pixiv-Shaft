@@ -16,6 +16,8 @@ import ceui.pixiv.services.appServices
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.pinned.splitSearchTerms
 import ceui.pixiv.ui.search.SearchRiskPolicy
+import ceui.pixiv.ui.usage.MembershipTier
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,18 @@ object CorpusTopicSupport {
 
     @JvmStatic
     fun isAvailable(): Boolean = !BuildConfig.IS_LITE
+
+    /** 当前是否具备调用 MAX 语料专题接口（`topic-authors` / `topic-updates`）的权限。 */
+    @JvmStatic
+    fun hasTopicAccess(context: Context? = runCatching { Shaft.getContext() }.getOrNull()): Boolean {
+        if (!isAvailable() || context == null) return false
+        return runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                CorpusTopicGate.CorpusTopicGateEntryPoint::class.java,
+            ).planEntitlements().hasAccess(MembershipTier.MAX)
+        }.getOrDefault(false)
+    }
 
     /** 校验单个 Pixiv 标签（作品详情 / 热度标签 / 热门搜索里的标签本身可含空格，如 `Blue Archive`）。 */
     @JvmStatic
@@ -281,8 +295,9 @@ object CorpusTopicSupport {
         tag: String?,
         r18: Int = corpusMaxRestrict(),
         timeoutMs: Long = STRIP_TIMEOUT_MS,
+        hasMaxAccess: Boolean = hasTopicAccess(),
     ): List<UserPreview> {
-        if (!isAvailable()) return emptyList()
+        if (!isAvailable() || !hasMaxAccess) return emptyList()
         val cleanTag = normalizeSingleTopicTagOffMain(tag) ?: return emptyList()
         return try {
             val page = withTimeoutOrNull(timeoutMs) {

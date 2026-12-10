@@ -1,12 +1,15 @@
 package ceui.pixiv.ui.prime
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
@@ -17,6 +20,7 @@ import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.Params
 import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.mirror.BookmarkMirrorService
@@ -42,7 +46,17 @@ import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.recommend.RankUpgradeSheet
+import ceui.pixiv.ui.recommend.observeRankEntitlement
+import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.recommend.trackRankGateActionBlock
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +123,124 @@ object CorpusTopicNavigation {
     }
 }
 
+/**
+ * 统一执行「题材作者 / 标签精选」的 MAX 门控：
+ * - 已拥有 MAX 权限（或远端急停关闭门控）：直接打开目标页；
+ * - 未解锁：弹出 [RankUpgradeSheet]（[RankUpgradeSheet.Trigger.TOPIC_ACTION]）并记 `rank_gate_block`。
+ */
+object CorpusTopicGate {
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    internal interface CorpusTopicGateEntryPoint {
+        fun planEntitlements(): PlanEntitlements
+        fun analytics(): Analytics
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun openAuthors(
+        fragment: Fragment,
+        entitlements: PlanEntitlements,
+        analytics: Analytics,
+        tag: String,
+        gateRoute: TemplateRoute = TemplateRoute.CORPUS_LIBRARY,
+    ) {
+        if (!fragment.isAdded) return
+        val ctx = fragment.context ?: return
+        if (!entitlements.hasAccess(MembershipTier.MAX)) {
+            if (fragment.showRankUpgradeSheet(gateRoute, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = gateRoute,
+                    trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                    method = Analytics.RankGateBlockMethod.TOPIC_AUTHORS,
+                )
+            }
+            return
+        }
+        CorpusTopicNavigation.openAuthors(ctx, tag)
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun openUpdates(
+        fragment: Fragment,
+        entitlements: PlanEntitlements,
+        analytics: Analytics,
+        tags: List<String>,
+        title: String? = null,
+        subtitle: String? = null,
+        gateRoute: TemplateRoute = TemplateRoute.CORPUS_LIBRARY,
+    ) {
+        if (!fragment.isAdded) return
+        val ctx = fragment.context ?: return
+        if (!entitlements.hasAccess(MembershipTier.MAX)) {
+            if (fragment.showRankUpgradeSheet(gateRoute, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = gateRoute,
+                    trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                    method = Analytics.RankGateBlockMethod.TOPIC_UPDATES,
+                )
+            }
+            return
+        }
+        CorpusTopicNavigation.openUpdates(ctx, tags, title, subtitle)
+    }
+
+    /** 供自定义 View（仅持有 Context，无 Fragment 实例）使用，通过 Hilt SingletonComponent EntryPoint 校验 MAX。 */
+    @JvmStatic
+    @JvmOverloads
+    fun openAuthorsFromContext(
+        context: Context,
+        tag: String,
+        gateRoute: TemplateRoute = TemplateRoute.CORPUS_LIBRARY,
+    ) {
+        val entry = runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                CorpusTopicGateEntryPoint::class.java,
+            )
+        }.getOrNull()
+        val entitlements = entry?.planEntitlements()
+        val analytics = entry?.analytics()
+        if (entitlements == null || !entitlements.hasAccess(MembershipTier.MAX)) {
+            val activity = context.findFragmentActivity()
+            if (activity != null &&
+                RankUpgradeSheet.show(
+                    activity.supportFragmentManager,
+                    gateRoute,
+                    RankUpgradeSheet.Trigger.TOPIC_ACTION,
+                ) &&
+                entitlements != null &&
+                analytics != null
+            ) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = gateRoute,
+                    trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                    method = Analytics.RankGateBlockMethod.TOPIC_AUTHORS,
+                )
+            }
+            return
+        }
+        CorpusTopicNavigation.openAuthors(context, tag)
+    }
+
+    private fun Context.findFragmentActivity(): FragmentActivity? {
+        var current: Context? = this
+        while (current is ContextWrapper) {
+            if (current is FragmentActivity) return current
+            current = current.baseContext
+        }
+        return current as? FragmentActivity
+    }
+}
+
 @AndroidEntryPoint
 class CorpusTopicAuthorsFragment : UserFeedFragment(
     R.layout.fragment_toolbar_feed,
@@ -117,16 +249,37 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
 ) {
     @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
+
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
     private val topicTag: String
         get() = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty().trim()
 
     override val emptyStateText: CharSequence
-        get() = getString(R.string.corpus_topic_authors_empty)
+        get() = if (!entitlements.hasAccess(MembershipTier.MAX)) {
+            getString(R.string.rank_gate_headline_max, getString(R.string.corpus_topic_authors))
+        } else {
+            getString(R.string.corpus_topic_authors_empty)
+        }
 
     override val emptyStateAction: Pair<CharSequence, () -> Unit>?
         get() {
+            if (!entitlements.hasAccess(MembershipTier.MAX)) {
+                return getString(R.string.rank_gate_footer_cta_max) to {
+                    if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                        trackRankGateActionBlock(
+                            analytics = analytics,
+                            entitlements = entitlements,
+                            route = TemplateRoute.CORPUS_LIBRARY,
+                            trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                            method = Analytics.RankGateBlockMethod.TOPIC_AUTHORS,
+                        )
+                    }
+                }
+            }
             val tag = CorpusTopicSupport.normalizeSingleTopicTag(topicTag) ?: return null
             return getString(R.string.corpus_topic_authors_empty_action) to { openTagSearch(tag) }
         }
@@ -134,7 +287,11 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
     override val feedViewModel by feedViewModels<String> {
         val rawTag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
         val mirror = bookmarkMirror
+        val planEntitlements = entitlements
         FeedSource {
+            if (!planEntitlements.hasAccess(MembershipTier.MAX)) {
+                return@FeedSource FeedPage(emptyList(), null)
+            }
             val tag = CorpusTopicSupport.normalizeSingleTopicTagOffMain(rawTag)
                 ?: return@FeedSource FeedPage(emptyList(), null)
             val r18 = corpusMaxRestrict()
@@ -184,6 +341,19 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
                 }
             }
         }
+        var wasLocked = !entitlements.hasAccess(MembershipTier.MAX)
+        if (wasLocked && savedInstanceState == null) {
+            showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)
+        }
+        observeRankEntitlement(entitlements) { snapshot ->
+            val nowLocked = !snapshot.hasRankAccess(MembershipTier.MAX)
+            if (wasLocked && !nowLocked) {
+                feedViewModel.refresh()
+            } else if (wasLocked != nowLocked) {
+                rerenderFeedState()
+            }
+            wasLocked = nowLocked
+        }
     }
 
     private fun openTagSearch(tag: String) {
@@ -201,16 +371,45 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
     }
 }
 
+@AndroidEntryPoint
 class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
+
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
 
     private val rawTags: List<String>
         get() = requireArguments().getStringArrayList(CorpusTopicNavigation.TAGS).orEmpty()
 
-    override val emptyStateText: String get() = getString(R.string.corpus_topic_updates_empty)
+    override val emptyStateText: CharSequence
+        get() = if (!entitlements.hasAccess(MembershipTier.MAX)) {
+            getString(R.string.rank_gate_headline_max, getString(R.string.corpus_topic_updates))
+        } else {
+            getString(R.string.corpus_topic_updates_empty)
+        }
+
+    override val emptyStateAction: Pair<CharSequence, () -> Unit>?
+        get() = if (!entitlements.hasAccess(MembershipTier.MAX)) {
+            getString(R.string.rank_gate_footer_cta_max) to {
+                if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                    trackRankGateActionBlock(
+                        analytics = analytics,
+                        entitlements = entitlements,
+                        route = TemplateRoute.CORPUS_LIBRARY,
+                        trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                        method = Analytics.RankGateBlockMethod.TOPIC_UPDATES,
+                    )
+                }
+            }
+        } else {
+            null
+        }
 
     override val feedViewModel by feedViewModels<String> {
         val raw = requireArguments().getStringArrayList(CorpusTopicNavigation.TAGS).orEmpty()
+        val planEntitlements = entitlements
         var generation = 0L
         var step = 0L
         var pendingHeader: List<FeedItem> = emptyList()
@@ -228,6 +427,9 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
         }
 
         FeedSource { cursorToken ->
+            if (!planEntitlements.hasAccess(MembershipTier.MAX)) {
+                return@FeedSource FeedPage(emptyList(), null)
+            }
             val r18 = corpusMaxRestrict()
             val excludeAi = CorpusTopicSupport.shouldExcludeAiOnServerForFeed()
             if (cursorToken == null) {
@@ -242,7 +444,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 val singleTag = cleanTags.singleOrNull()
                 val (updatesResult, stripAuthors) = coroutineScope {
                     val authorsDeferred = if (singleTag != null) {
-                        async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, r18) }
+                        async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, r18, hasMaxAccess = true) }
                     } else {
                         null
                     }
@@ -369,8 +571,22 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
 
     override val detailContinuationCursor: String? get() = null
 
-    override fun createDetailFeedPagination() =
-        IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && entitlements.hasAccess(MembershipTier.MAX)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        if (entitlements.hasAccess(MembershipTier.MAX)) {
+            visibleItems
+        } else {
+            visibleItems.filterNot { it.isCorpusContinueItem() }
+        }
+
+    override fun createDetailFeedPagination(): IllustDetailFeedPagination? =
+        if (entitlements.hasAccess(MembershipTier.MAX)) {
+            IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
+        } else {
+            null
+        }
 
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
 
@@ -386,7 +602,9 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
     }
 
     override fun onCreateRenderers() = super.onCreateRenderers() +
-        topicAuthorsStripRenderer(illustGlide) +
+        topicAuthorsStripRenderer(illustGlide) { topicTag ->
+            CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
+        } +
         topicTagsHeaderRenderer() +
         feedViewModel.corpusPagingContinuationRenderer() +
         feedRenderer<PartialTopicUpdates, ItemFeedAppendFooterBinding>(
@@ -403,7 +621,9 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        feedViewModel.offerCorpusPagingContinuation()
+        if (entitlements.hasAccess(MembershipTier.MAX)) {
+            feedViewModel.offerCorpusPagingContinuation()
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -433,12 +653,25 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                     setIcon(R.drawable.ic_setcat_person)
                     setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                     setOnMenuItemClickListener {
-                        CorpusTopicNavigation.openAuthors(requireContext(), singleTag)
+                        CorpusTopicGate.openAuthors(this@CorpusTopicUpdatesFragment, entitlements, analytics, singleTag)
                         true
                     }
                 }
                 binding.toolbar.tintMenuIconsWhite()
             }
+        }
+        var wasLocked = !entitlements.hasAccess(MembershipTier.MAX)
+        if (wasLocked && savedInstanceState == null) {
+            showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)
+        }
+        observeRankEntitlement(entitlements) { snapshot ->
+            val nowLocked = !snapshot.hasRankAccess(MembershipTier.MAX)
+            if (wasLocked && !nowLocked) {
+                feedViewModel.refresh()
+            } else if (wasLocked != nowLocked) {
+                rerenderFeedState()
+            }
+            wasLocked = nowLocked
         }
     }
 

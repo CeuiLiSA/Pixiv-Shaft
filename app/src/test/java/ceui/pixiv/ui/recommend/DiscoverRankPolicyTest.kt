@@ -162,6 +162,10 @@ class DiscoverRankPolicyTest {
             assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
         }
         assertEquals(11, DiscoverRankPolicy.allGatedSpecs().size)
+        listOf(TemplateRoute.CORPUS_TOPIC_AUTHORS, TemplateRoute.CORPUS_TOPIC_UPDATES).forEach { route ->
+            assertFalse("$route must be hidden in Lite", DiscoverRankPolicy.isAvailable(route, isLite = true))
+            assertTrue("$route must stay in full builds", DiscoverRankPolicy.isAvailable(route, isLite = false))
+        }
         listOf(TemplateRoute.BOOKMARK_RANK, TemplateRoute.ARTIST_RANK, TemplateRoute.SEARCH).forEach { route ->
             assertTrue("$route is free", DiscoverRankPolicy.isAvailable(route, isLite = true))
         }

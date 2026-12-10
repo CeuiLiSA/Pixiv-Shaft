@@ -613,6 +613,7 @@ data class CorpusWorkPage(
     val illusts: List<Illust> = emptyList(),
     val limit: Int = 0,
     val next_cursor: String? = null,
+    val preview: Boolean? = null,
 )
 
 data class CorpusTopicAuthors(

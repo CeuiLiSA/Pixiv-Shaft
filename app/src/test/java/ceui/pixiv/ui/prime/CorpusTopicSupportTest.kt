@@ -1,6 +1,5 @@
 package ceui.pixiv.ui.prime
 
-import android.app.Application
 import android.graphics.Rect
 import android.os.Looper
 import android.view.View
@@ -8,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
-import androidx.fragment.app.FragmentActivity
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.room.Room
@@ -23,17 +21,31 @@ import ceui.lisa.models.TagsBean
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.lisa.utils.Settings
 import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
+import ceui.loxia.User
+import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.config.RemoteAppConfigPlanTest
 import ceui.pixiv.feeds.FeedAdapter
 import ceui.pixiv.feeds.feedRenderer
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.Nana7miPlan
+import ceui.pixiv.shaftapi.PLAN_MAX
+import ceui.pixiv.testing.HiltRobolectricTestApplication
+import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.usage.EntitlementSnapshot
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.widgets.V3TagFlowView
 import com.google.gson.Gson
 import com.hjq.toast.Toaster
 import com.hjq.toast.config.IToastInterceptor
+import dagger.hilt.android.EntryPointAccessors
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,18 +65,24 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(
+    sdk = [35],
+    application = HiltRobolectricTestApplication::class,
+    shadows = [RemoteAppConfigPlanTest.MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"],
+)
 class CorpusTopicSupportTest {
 
     private var prevSettings: Settings? = null
     private var prevContext: android.content.Context? = null
     private var prevGson: Gson? = null
     private var prevToastInterceptor: IToastInterceptor? = null
-    private var hostController: ActivityController<FragmentActivity>? = null
+    private var hostController: ActivityController<HiltTestHostActivity>? = null
     private lateinit var db: AppDatabase
 
     @Before
     fun setUp() {
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         Toaster.init(app)
         prevToastInterceptor = Toaster.getInterceptor()
@@ -85,6 +103,16 @@ class CorpusTopicSupportTest {
     @After
     fun tearDown() {
         ShadowDialog.getLatestDialog()?.dismiss()
+        SessionManager.updateSession(null)
+        shadowOf(Looper.getMainLooper()).idle()
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
+        runCatching {
+            val entitlements = EntryPointAccessors.fromApplication(
+                RuntimeEnvironment.getApplication(),
+                CorpusTopicGate.CorpusTopicGateEntryPoint::class.java,
+            ).planEntitlements()
+            setEntitlementsForTest(entitlements, MembershipTier.FREE, rankGateEnabled = RemoteAppConfig.DEFAULT_RANK_GATE)
+        }
         hostController?.let {
             it.pause().stop().destroy()
             shadowOf(Looper.getMainLooper()).idle()
@@ -159,6 +187,7 @@ class CorpusTopicSupportTest {
     @Test
     fun `resolvePersonalTopicSource prefers pinned over recent history`() = runTest {
         if (!CorpusTopicSupport.isAvailable()) return@runTest
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         db.searchDao().insert(entity(1, "recent_only", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, false))
         val recentSource = CorpusTopicSupport.resolvePersonalTopicSource(app)
@@ -174,9 +203,9 @@ class CorpusTopicSupportTest {
     }
 
     @Test
-    fun `tag flow long press offers topic authors action and navigates cleanly`() {
+    fun `tag flow long press gates topic authors for non-MAX and navigates when MAX`() {
         if (!CorpusTopicSupport.isAvailable()) return
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup()
         hostController = controller
         val host = controller.get()
         host.setTheme(R.style.AppTheme)
@@ -184,17 +213,44 @@ class CorpusTopicSupportTest {
         val flow = V3TagFlowView(host).apply {
             setTagNames(listOf("フリーナ"))
         }
-        assertTrue(flow.getChildAt(0).performLongClick())
-        shadowOf(Looper.getMainLooper()).idle()
 
-        val dialog = ShadowDialog.getLatestDialog()
-        assertNotNull(dialog)
-        val actionRow = (dialog.window!!.decorView as ViewGroup).descendants
-            .filterIsInstance<TextView>()
-            .firstOrNull { it.text == host.getString(R.string.corpus_topic_authors) }
-            ?.let { tv -> generateSequence<View>(tv) { it.parent as? View }.firstOrNull { it.isClickable } }
-        assertNotNull("Expected corpus_topic_authors in V3TagFlowView menu", actionRow)
-        assertTrue(actionRow!!.performClick())
+        fun tapTopicAuthorsFromLongPress() {
+            assertTrue(flow.getChildAt(0).performLongClick())
+            shadowOf(Looper.getMainLooper()).idle()
+            val dialog = ShadowDialog.getLatestDialog()
+            assertNotNull(dialog)
+            val actionRow = (dialog.window!!.decorView as ViewGroup).descendants
+                .filterIsInstance<TextView>()
+                .firstOrNull { it.text == host.getString(R.string.corpus_topic_authors) }
+                ?.let { tv -> generateSequence<View>(tv) { it.parent as? View }.firstOrNull { it.isClickable } }
+            assertNotNull("Expected corpus_topic_authors in V3TagFlowView menu", actionRow)
+            assertTrue(actionRow!!.performClick())
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        val entitlements = EntryPointAccessors.fromApplication(
+            host.applicationContext,
+            CorpusTopicGate.CorpusTopicGateEntryPoint::class.java,
+        ).planEntitlements()
+
+        // FREE with rankGateEnabled=true: opens RankUpgradeSheet instead of navigating
+        setEntitlementsForTest(entitlements, MembershipTier.FREE, rankGateEnabled = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        tapTopicAuthorsFromLongPress()
+        assertNull(shadowOf(host).nextStartedActivity)
+        assertNotNull(host.supportFragmentManager.findFragmentByTag("RankUpgradeSheet"))
+
+        // With MAX entitlement (while gate stays enabled): navigates cleanly
+        SessionManager.updateSession(
+            AccountResponse().apply {
+                access_token = "tok"
+                user = User(id = 9527L, name = "MaxUser")
+            },
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        setEntitlementsForTest(entitlements, MembershipTier.MAX, rankGateEnabled = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        tapTopicAuthorsFromLongPress()
 
         val intent = shadowOf(host).nextStartedActivity
         assertNotNull(intent)
@@ -216,7 +272,7 @@ class CorpusTopicSupportTest {
             io.shutdown()
         }
 
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup()
         hostController = controller
         val host = controller.get()
         host.setTheme(R.style.AppTheme)
@@ -234,6 +290,18 @@ class CorpusTopicSupportTest {
         drainMainUntil { pinnedCard.visibility == View.VISIBLE }
         assertEquals(View.VISIBLE, pinnedCard.visibility)
         assertEquals(View.GONE, historyCard.visibility)
+
+        // Clicking banner without MAX while rank gate is enabled opens upgrade sheet rather than bypassing.
+        val entitlements = EntryPointAccessors.fromApplication(
+            host.applicationContext,
+            CorpusTopicGate.CorpusTopicGateEntryPoint::class.java,
+        ).planEntitlements()
+        setEntitlementsForTest(entitlements, MembershipTier.FREE, rankGateEnabled = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        pinnedCard.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(shadowOf(host).nextStartedActivity)
+        assertNotNull(host.supportFragmentManager.findFragmentByTag("RankUpgradeSheet"))
     }
 
     @Test
@@ -248,7 +316,7 @@ class CorpusTopicSupportTest {
             io.shutdown()
         }
 
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup()
         hostController = controller
         val host = controller.get()
         host.setTheme(R.style.AppTheme)
@@ -270,6 +338,7 @@ class CorpusTopicSupportTest {
 
     @Test
     fun `formatTagSummary adapts cleanly for 0 1 2 and 3+ tags`() {
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         assertEquals("", CorpusTopicSupport.formatTagSummary(app, emptyList()))
         assertEquals("#フリーナ", CorpusTopicSupport.formatTagSummary(app, listOf("フリーナ")))
@@ -280,7 +349,7 @@ class CorpusTopicSupportTest {
 
     @Test
     fun `optional head decoration does not double-space single-column list without fullSpan header`() {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(HiltTestHostActivity::class.java).setup()
         hostController = controller
         val host = controller.get()
         host.setTheme(R.style.AppTheme)
@@ -346,6 +415,23 @@ class CorpusTopicSupportTest {
         val withHeaderRect = Rect()
         decoration.getItemOffsets(withHeaderRect, withHeaderItem1, withHeaderRv, RecyclerView.State())
         assertEquals(space, withHeaderRect.top)
+    }
+
+    private fun setEntitlementsForTest(
+        entitlements: PlanEntitlements,
+        tier: MembershipTier,
+        rankGateEnabled: Boolean,
+    ) {
+        val remoteConfig = ReflectionHelpers.getField<Any>(entitlements, "remoteAppConfig")
+        ReflectionHelpers.setField(remoteConfig, "rankGate", rankGateEnabled)
+        ReflectionHelpers.setField(remoteConfig, "planForUid", SessionManager.loggedInUid)
+        ReflectionHelpers.setField(
+            remoteConfig,
+            "plan",
+            if (tier == MembershipTier.MAX) Nana7miPlan(key = PLAN_MAX, owned = PLAN_MAX) else null,
+        )
+        val state = ReflectionHelpers.getField<MutableStateFlow<EntitlementSnapshot>>(entitlements, "_snapshot")
+        state.value = EntitlementSnapshot(tier, rankGateEnabled)
     }
 
     private fun entity(id: Int, keyword: String, type: Int, pinned: Boolean) = SearchEntity().apply {

@@ -19,7 +19,7 @@ import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.loxia.Tag
-import ceui.pixiv.ui.prime.CorpusTopicNavigation
+import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.settings.CustomThemeColor
 import ceui.pixiv.ui.settings.ThemeColorCatalog
@@ -169,7 +169,7 @@ class V3TagFlowView @JvmOverloads constructor(
         if (allowTopicAuthors && CorpusTopicSupport.isAvailable()) {
             CorpusTopicSupport.normalizeSingleTopicTag(name)?.let { topicTag ->
                 labels.add(context.getString(R.string.corpus_topic_authors))
-                actions.add { CorpusTopicNavigation.openAuthors(context, topicTag) }
+                actions.add { CorpusTopicGate.openAuthorsFromContext(context, topicTag) }
             }
         }
 

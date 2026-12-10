@@ -15,6 +15,7 @@ import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.PixivSearchParamUtil
 import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
 import ceui.lisa.viewmodel.SearchModel
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.actions.Nana7miSearchTelemetry
 import ceui.pixiv.config.RemoteAppConfig
@@ -34,6 +35,7 @@ import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.JustifiedItemDecoration
 import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.observeR18FilterChanges
+import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.TopicAuthorsStripItem
 import ceui.pixiv.ui.prime.corpusMaxRestrict
@@ -48,6 +50,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.ui.usage.observeNana7miQuotaNotice
 
 /**
@@ -74,6 +78,10 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
 
     @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
+
     private var searchRefreshPending = false
     private var syncVisibilityJob: Job? = null
 
@@ -94,7 +102,12 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
         val config = remoteAppConfig
         val mirror = bookmarkMirror
         val loadedSpec = loadedSpec
-        SearchIllustFeedSource(searchModel, loadedSpec) {
+        val planEntitlements = entitlements
+        SearchIllustFeedSource(
+            searchModel = searchModel,
+            loadedSpec = loadedSpec,
+            hasTopicAccess = { planEntitlements.hasAccess(MembershipTier.MAX) },
+        ) {
             // 8 个必填参数先给 null，全部由 update(searchModel) 填；构造时 super 已建好 FilterMapper。
             SearchIllustRepo(
                 null, null, null, null, null, null, null, null,
@@ -159,7 +172,9 @@ class SearchIllustFeedFragment : IllustFeedFragment() {
     }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide)
+        super.onCreateRenderers() + topicAuthorsStripRenderer(illustGlide) { topicTag ->
+            CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
+        }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -358,6 +373,7 @@ class SearchIllustFeedSource(
     private val searchModel: SearchModel,
     /** 首页成功落地后记下本代网络入参，供 Fragment 判断条件变更要不要重新请求。 */
     private val loadedSpec: LoadedSearchSpec,
+    private val hasTopicAccess: () -> Boolean = CorpusTopicSupport::hasTopicAccess,
     /** 只在首页真正要发请求时才调；风险拦截命中的首页不会建 Repo。 */
     private val repoFactory: () -> SearchIllustRepo,
 ) : FeedSource<String> {
@@ -407,8 +423,8 @@ class SearchIllustFeedSource(
         }
         val stripR18 = if (searchModel.r18Restriction.value == 1) 0 else corpusMaxRestrict()
         val (list, stripAuthors) = coroutineScope {
-            val authorsDeferred = if (singleTag != null) {
-                async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, stripR18) }
+            val authorsDeferred = if (singleTag != null && hasTopicAccess()) {
+                async { CorpusTopicSupport.fetchTopicAuthorsForStrip(singleTag, stripR18, hasMaxAccess = true) }
             } else {
                 null
             }

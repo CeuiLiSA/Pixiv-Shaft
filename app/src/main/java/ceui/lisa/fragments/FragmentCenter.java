@@ -50,7 +50,7 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
 import ceui.lisa.view.HorizontalSpaceDecoration;
 import ceui.pixiv.ui.discovery.DiscoverViewModel;
 import com.bumptech.glide.Glide;
-import ceui.pixiv.ui.prime.CorpusTopicNavigation;
+import ceui.pixiv.ui.prime.CorpusTopicGate;
 import ceui.pixiv.ui.prime.CorpusTopicSupport;
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment;
 import ceui.pixiv.ui.prime.PrimeTagIndexItem;
@@ -58,6 +58,7 @@ import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.session.SessionManager;
 import ceui.pixiv.ui.recommend.DiscoverRankPolicy;
 import ceui.pixiv.ui.recommend.RankAccessSpec;
+import ceui.pixiv.ui.usage.MembershipTier;
 import ceui.pixiv.ui.usage.PlanEntitlements;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
@@ -93,6 +94,11 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
     /** Lite 渠道不展示自建后端的两条货架(本月收藏 / 当前最热),和侧边栏门控一致。 */
     private boolean includeServerShelves() {
         return !BuildConfig.IS_LITE;
+    }
+
+    /** 「我的标签精选」调用 MAX 鉴权的语料专题接口，仅在非 Lite 且具备 MAX 权限时拉取展示。 */
+    private boolean includeTopicUpdatesShelf() {
+        return includeServerShelves() && entitlements != null && entitlements.hasAccess(MembershipTier.MAX);
     }
 
     @Override
@@ -283,6 +289,15 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                     bindIllustRail(baseBind.recentSection, baseBind.recentRail, list);
                     return Unit.INSTANCE;
                 });
+        if (entitlements != null) {
+            entitlements.observeSnapshot(getViewLifecycleOwner(), snapshot -> {
+                if (discoverVM != null) {
+                    discoverVM.refreshTopicUpdatesIfNeeded(
+                            includeServerShelves() && snapshot.hasRankAccess(MembershipTier.MAX));
+                }
+                return Unit.INSTANCE;
+            });
+        }
     }
 
     @Override
@@ -413,8 +428,10 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         baseBind.topicUpdatesSubtitle.setText(summary);
         baseBind.topicUpdatesSubtitle.setVisibility(summary.isEmpty() ? View.GONE : View.VISIBLE);
         baseBind.topicUpdatesMore.setOnClickListener(v ->
-                CorpusTopicNavigation.INSTANCE.openUpdates(
-                        mContext,
+                CorpusTopicGate.openUpdates(
+                        this,
+                        entitlements,
+                        analytics,
                         shelf.getSource().getTags(),
                         title,
                         summary));
@@ -540,7 +557,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         syncGlassQuality();
         DrawerAvatarHelper.applyToImageView(baseBind.drawerButton);
         if (discoverVM != null) {
-            discoverVM.refreshTopicUpdatesIfNeeded(includeServerShelves());
+            discoverVM.refreshTopicUpdatesIfNeeded(includeTopicUpdatesShelf());
             discoverVM.refreshArtlistShowcaseIfNeeded();
         }
     }
@@ -586,14 +603,14 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         transaction.commitNowAllowingStateLoss();
 
         if (discoverVM != null) {
-            discoverVM.start(includeServerShelves());
+            discoverVM.start(includeServerShelves(), includeTopicUpdatesShelf());
         }
     }
 
 
     public void forceRefresh() {
         if (discoverVM != null) {
-            discoverVM.reload(includeServerShelves());
+            discoverVM.reload(includeServerShelves(), includeTopicUpdatesShelf());
         }
         if (pivisionFragment != null) {
             pivisionFragment.forceRefresh();

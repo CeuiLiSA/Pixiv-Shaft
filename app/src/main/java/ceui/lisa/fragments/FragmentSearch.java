@@ -57,20 +57,28 @@ import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
 import ceui.lisa.utils.SearchTypeUtil;
 import ceui.loxia.User;
+import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.services.ServiceProviderKt;
 import ceui.pixiv.ui.pinned.PinnedSearchTermsKt;
 import ceui.pixiv.ui.pinned.PinnedUsers;
-import ceui.pixiv.ui.prime.CorpusTopicNavigation;
+import ceui.pixiv.ui.prime.CorpusTopicGate;
 import ceui.pixiv.ui.prime.CorpusTopicSupport;
 import ceui.pixiv.ui.prime.PersonalTopicSourceKind;
 import ceui.pixiv.ui.prime.TopicUpdatesBannerBinder;
 import ceui.pixiv.ui.search.SearchHintViewModel;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.usage.PlanEntitlements;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 import timber.log.Timber;
 
 
+@AndroidEntryPoint
 public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
+
+    @Inject PlanEntitlements entitlements;
+    @Inject Analytics analytics;
 
     private SearchHintViewModel hintViewModel;
     /** 当前这一排置顶作者。取消置顶要就地摘掉一条重绑（异步落库赶不上立刻重查 DB）。 */
@@ -554,7 +562,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     baseBind.pinnedTopicUpdatesCard,
                     title,
                     summary,
-                    v -> CorpusTopicNavigation.INSTANCE.openUpdates(mContext, topicTags, title, summary));
+                    v -> CorpusTopicGate.openUpdates(this, entitlements, analytics, topicTags, title, summary));
         } else {
             baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.GONE);
         }
@@ -604,7 +612,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     baseBind.historyTopicUpdatesCard,
                     title,
                     summary,
-                    v -> CorpusTopicNavigation.INSTANCE.openUpdates(mContext, recentTopicTags, title, summary));
+                    v -> CorpusTopicGate.openUpdates(this, entitlements, analytics, recentTopicTags, title, summary));
         } else {
             baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.GONE);
         }
