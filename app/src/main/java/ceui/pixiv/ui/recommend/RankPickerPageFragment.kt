@@ -267,6 +267,7 @@ abstract class RankPickerPageFragment : Fragment(R.layout.fragment_rank_picker_p
 class YearRankPageFragment : RankPickerPageFragment() {
 
     @Inject override lateinit var entitlements: PlanEntitlements
+
     @Inject override lateinit var analytics: Analytics
 
     override val pickTitleRes: Int get() = R.string.year_rank_pick

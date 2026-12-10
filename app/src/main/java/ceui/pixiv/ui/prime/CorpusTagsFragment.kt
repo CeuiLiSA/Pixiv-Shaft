@@ -63,6 +63,7 @@ import javax.inject.Inject
 class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)

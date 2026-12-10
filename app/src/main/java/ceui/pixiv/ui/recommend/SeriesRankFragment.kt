@@ -111,6 +111,7 @@ data class RankNoticeItem(val textRes: Int) : FeedItem {
 class SeriesRankFeedFragment : FeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val type: String by lazy(LazyThreadSafetyMode.NONE) {

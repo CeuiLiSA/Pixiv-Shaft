@@ -35,6 +35,7 @@ import timber.log.Timber
 class WallpaperIllustFeedFragment : IllustFeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val screen: String by lazy(LazyThreadSafetyMode.NONE) {

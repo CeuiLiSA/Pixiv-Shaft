@@ -112,6 +112,7 @@ class BookmarkRankFragment : TypeTabsRankFragment() {
 class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val gateRoute: TemplateRoute? by lazy(LazyThreadSafetyMode.NONE) {
@@ -204,6 +205,7 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
 class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val gateRoute: TemplateRoute? by lazy(LazyThreadSafetyMode.NONE) {

@@ -84,6 +84,7 @@ class RankUpgradeSheet : V3BottomSheetBase() {
     }
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     override val maxHeightFraction: Float = 0.88f

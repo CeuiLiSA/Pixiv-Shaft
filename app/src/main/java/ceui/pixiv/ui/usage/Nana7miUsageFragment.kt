@@ -75,7 +75,9 @@ import javax.inject.Inject
 class Nana7miUsageFragment : BaseFragment<FragmentNana7miUsageBinding>() {
 
     @Inject lateinit var remoteAppConfig: RemoteAppConfig
+
     @Inject lateinit var analytics: Analytics
+
     @Inject lateinit var entitlements: PlanEntitlements
 
     companion object {

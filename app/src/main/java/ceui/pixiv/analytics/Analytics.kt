@@ -160,7 +160,13 @@ class Analytics internal constructor(
         const val APP_LOCALE = "app_locale"
 
         internal val ALL = listOf(
-            LOGIN_STATE, PIXIV_PREMIUM, MEMBERSHIP_TIER, APP_CHANNEL, THEME_MODE, DETAIL_UI, APP_LOCALE,
+            LOGIN_STATE,
+            PIXIV_PREMIUM,
+            MEMBERSHIP_TIER,
+            APP_CHANNEL,
+            THEME_MODE,
+            DETAIL_UI,
+            APP_LOCALE,
         )
     }
 

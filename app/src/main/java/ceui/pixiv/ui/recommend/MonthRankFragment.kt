@@ -37,6 +37,7 @@ import timber.log.Timber
 class MonthRankFragment : Fragment(R.layout.fragment_rank_with_picker), RankPickerSheet.Host {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentRankWithPickerBinding::bind)

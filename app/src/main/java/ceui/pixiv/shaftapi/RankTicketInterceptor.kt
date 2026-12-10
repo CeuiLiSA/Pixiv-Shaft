@@ -130,6 +130,14 @@ object RankTicketRoutes {
         this?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
 }
 
+/** 拦截器上报给产品/运维埋点的服务端榜单鉴权事件。 */
+data class RankTicketEvent(
+    val route: TemplateRoute,
+    val requiredTier: MembershipTier,
+    val result: Analytics.RankServerDenyResult,
+    val hadTicket: Boolean,
+)
+
 /**
  * 给受保护的付费榜单请求附 `X-Shaft-Entitlement` 票据。
  *
@@ -143,14 +151,6 @@ object RankTicketRoutes {
  * 签发接口本身不在受保护路由表里，取票请求不会再进本拦截器，无递归。取票异常一律降级为不附头：
  * 鉴权失败最多拿到预览页，不能让一张票把整个请求炸掉。
  */
-/** 拦截器上报给产品/运维埋点的服务端榜单鉴权事件。 */
-data class RankTicketEvent(
-    val route: TemplateRoute,
-    val requiredTier: MembershipTier,
-    val result: Analytics.RankServerDenyResult,
-    val hadTicket: Boolean,
-)
-
 class RankTicketInterceptor internal constructor(
     private val requiredTier: (HttpUrl) -> MembershipTier?,
     /** 懒解析：OkHttpClient 可能先于 Application 注入完成被构造。 */

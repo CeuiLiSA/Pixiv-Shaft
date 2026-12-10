@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 class Nana7miClaimSheet : V3BottomSheetBase() {
 
     @Inject lateinit var analytics: Analytics
+
     @Inject lateinit var entitlements: PlanEntitlements
 
     private var _binding: DialogNana7miClaimBinding? = null

@@ -102,6 +102,7 @@ private val PAYLOAD_FOLLOW = Any()
 class TrendingArtistFeedFragment : FeedFragment() {
 
     @Inject lateinit var entitlements: PlanEntitlements
+
     @Inject lateinit var analytics: Analytics
 
     private val window: String by lazy(LazyThreadSafetyMode.NONE) {
