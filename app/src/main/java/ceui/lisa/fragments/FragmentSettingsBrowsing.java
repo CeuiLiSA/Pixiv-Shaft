@@ -6,7 +6,6 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.widget.CompoundButton;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -37,6 +36,7 @@ import ceui.pixiv.ui.home.HomeR18Prefs;
 import ceui.pixiv.ui.settings.ChromeTabsPrefs;
 
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.widgets.M3SetRowView;
 
 /** 设置 · 浏览与搜索 */
 public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSettingsBrowsingBinding> {
@@ -74,7 +74,7 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
     @Override
     public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
         super.onViewStateRestored(savedInstanceState);
-        CloudHistoryConsent.bindSwitch(this, baseBind.cloudHistorySyncRela, baseBind.cloudHistorySync);
+        CloudHistoryConsent.bindSwitch(this, baseBind.cloudHistorySync, baseBind.cloudHistorySync.toggleButton());
     }
 
     @Override
@@ -90,15 +90,13 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.autoRefreshHomeFeedRela.setOnClickListener(v ->
-                baseBind.autoRefreshHomeFeed.performClick());
 
         if (ceui.lisa.BuildConfig.IS_LITE) {
-            baseBind.includeR18InHomeFeedRela.setVisibility(View.GONE);
-            baseBind.autoRefreshHomeFeedRela.setBackgroundResource(ceui.pixiv.witstudio.R.drawable.wit_row_single);
+            baseBind.includeR18InHomeFeed.setVisibility(View.GONE);
+            baseBind.autoRefreshHomeFeed.setBackgroundResource(ceui.pixiv.witstudio.R.drawable.wit_row_single);
         } else {
-            baseBind.includeR18InHomeFeedRela.setVisibility(View.VISIBLE);
-            baseBind.autoRefreshHomeFeedRela.setBackgroundResource(ceui.pixiv.witstudio.R.drawable.wit_row_top);
+            baseBind.includeR18InHomeFeed.setVisibility(View.VISIBLE);
+            baseBind.autoRefreshHomeFeed.setBackgroundResource(ceui.pixiv.witstudio.R.drawable.wit_row_top);
             if (HomeR18Prefs.isEnabled() && !SessionManager.hasValidWebSession()) {
                 HomeR18Prefs.setEnabled(false);
             }
@@ -118,8 +116,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 HomeR18Prefs.setEnabled(isChecked);
                 Common.showToast(getString(R.string.string_428), 2);
             });
-            baseBind.includeR18InHomeFeedRela.setOnClickListener(v ->
-                    baseBind.includeR18InHomeFeed.performClick());
         }
 
         baseBind.saveHistory.setChecked(Shaft.sSettings.isSaveViewHistory());
@@ -131,7 +127,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.saveHistoryRela.setOnClickListener(v -> baseBind.saveHistory.performClick());
 
         // 浏览记录云同步开关 + 清除云端记录 (issue #889)
         baseBind.clearCloudHistoryRela.setOnClickListener(v ->
@@ -147,7 +142,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.filterCommentRela.setOnClickListener(v -> baseBind.filterComment.performClick());
 
         // 默认开启R18内容过滤
         baseBind.r18FilterDefaultEnable.setChecked(Shaft.sSettings.isR18FilterDefaultEnable());
@@ -173,10 +167,9 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 renderAiBlockSubOptions();
             }
         });
-        baseBind.deleteAiIllustRela.setOnClickListener(v -> baseBind.deleteAiIllust.performClick());
-        baseBind.aiBlockStrengthRela.setOnClickListener(v -> showAiBlockStrengthPicker());
-        baseBind.aiBlockExemptRela.setOnClickListener(v -> showAiBlockExemptAuthorEditor());
-        baseBind.aiTagRulesRela.setOnClickListener(v -> showAiTagRuleEditor());
+        baseBind.aiBlockStrength.setOnClickListener(v -> showAiBlockStrengthPicker());
+        baseBind.aiBlockExempt.setOnClickListener(v -> showAiBlockExemptAuthorEditor());
+        baseBind.aiTagRules.setOnClickListener(v -> showAiTagRuleEditor());
         getChildFragmentManager().setFragmentResultListener(
                 AiBlockExemptAuthorsSheet.REQUEST_KEY,
                 this,
@@ -187,13 +180,12 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 (requestKey, result) -> renderAiBlockSubOptions());
 
         renderFilterBookmarkedSummary();
-        baseBind.filterBookmarkedRela.setOnClickListener(v ->
+        baseBind.filterBookmarked.setOnClickListener(v ->
                 FilterBookmarkedDialog.show(mContext, this::onFilterBookmarkedChanged));
 
         // 小说列表自动屏蔽：正文字数下限/上限 + 超长标签名（issue #743）。
         // 三项默认 0（关闭）——升级上来的用户列表不会无声变短；点开时按建议值预填。
         bindNovelFilterRow(
-                baseBind.novelFilterMinTextLengthRela,
                 baseBind.novelFilterMinTextLength,
                 R.string.novel_filter_min_text_length,
                 NOVEL_FILTER_SUGGESTED_MIN_TEXT_LENGTH,
@@ -205,7 +197,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                             ? getString(R.string.novel_filter_range_invalid) : null;
                 });
         bindNovelFilterRow(
-                baseBind.novelFilterMaxTextLengthRela,
                 baseBind.novelFilterMaxTextLength,
                 R.string.novel_filter_max_text_length,
                 0,
@@ -217,7 +208,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                             ? getString(R.string.novel_filter_range_invalid) : null;
                 });
         bindNovelFilterRow(
-                baseBind.novelFilterMaxTagNameLengthRela,
                 baseBind.novelFilterMaxTagNameLength,
                 R.string.novel_filter_max_tag_name_length,
                 NOVEL_FILTER_SUGGESTED_MAX_TAG_NAME_LENGTH,
@@ -228,7 +218,7 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
         // 搜索结果收藏量筛选
         final String searchFilter = Shaft.sSettings.getSearchFilter();
         baseBind.searchFilter.setText(PixivSearchParamUtil.getSizeName(searchFilter));
-        baseBind.searchFilterRela.setOnClickListener(v ->
+        baseBind.searchFilter.setOnClickListener(v ->
                 new WitDialog.CheckableDialogBuilder(mContext)
                         .setCheckedIndex(PixivSearchParamUtil.getSizeIndex(Shaft.sSettings.getSearchFilter()))
                         .addItems(PixivSearchParamUtil.ALL_SIZE_NAME, new DialogInterface.OnClickListener() {
@@ -260,13 +250,11 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
             baseBind.searchDefaultSortType.setText(
                     PixivSearchParamUtil.getSortTypeName(Shaft.sSettings.getSearchDefaultSortType()));
         });
-        baseBind.searchPopularDefaultRela.setOnClickListener(v ->
-                baseBind.searchPopularDefault.performClick());
 
         // 搜索结果默认排序方式
         final String searchDefaultSortType = Shaft.sSettings.getSearchDefaultSortType();
         baseBind.searchDefaultSortType.setText(PixivSearchParamUtil.getSortTypeName(searchDefaultSortType));
-        baseBind.searchDefaultSortTypeRela.setOnClickListener(v ->
+        baseBind.searchDefaultSortType.setOnClickListener(v ->
                 new WitDialog.CheckableDialogBuilder(mContext)
                         .setCheckedIndex(PixivSearchParamUtil.getSortTypeIndex(Shaft.sSettings.getSearchDefaultSortType()))
                         .addItems(PixivSearchParamUtil.SORT_TYPE_NAME, new DialogInterface.OnClickListener() {
@@ -293,8 +281,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.searchExitConfirmRela.setOnClickListener(v ->
-                baseBind.searchExitConfirm.performClick());
 
         // 搜索结果页 / 画师主页列表右下角「回顶」悬浮钮（issue #1040），默认关闭
         baseBind.feedBackToTopFab.setChecked(Shaft.sSettings.isFeedBackToTopFab());
@@ -306,8 +292,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.feedBackToTopFabRela.setOnClickListener(v ->
-                baseBind.feedBackToTopFab.performClick());
 
         // 列表滑到边缘振动反馈（#1193），默认开启，即时生效
         baseBind.scrollEdgeHaptic.setChecked(Shaft.sSettings.isScrollEdgeHapticEnable());
@@ -319,8 +303,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.scrollEdgeHapticRela.setOnClickListener(v ->
-                baseBind.scrollEdgeHaptic.performClick());
 
         // 同义词词典功能总开关（issue #904），默认关闭。
         // 关闭时所有相关 UI（详情页匹配框/长按菜单项/管理页入口/自动导入/自动勾选）完全隐藏。
@@ -342,8 +324,6 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                 }
             }
         });
-        baseBind.synonymDictEnableRela.setOnClickListener(v ->
-                baseBind.synonymDictEnable.performClick());
 
         // 同义词词典管理入口（仅开关打开时可见）
         baseBind.synonymDictRela.setOnClickListener(v -> {
@@ -379,8 +359,8 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
 
     private void renderAiBlockSubOptions() {
         boolean enabled = Shaft.sSettings.isDeleteAIIllust();
-        baseBind.aiBlockStrengthRela.setVisibility(enabled ? View.VISIBLE : View.GONE);
-        baseBind.aiBlockExemptRela.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        baseBind.aiBlockStrength.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        baseBind.aiBlockExempt.setVisibility(enabled ? View.VISIBLE : View.GONE);
         // 标签辅助识别（issue #1252）不跟开关隐藏：它定的是「什么算 AI」，而 AI 判定在开关
         // 关着时照样在跑（列表 AI 角标、详情页 AI 卡都要问它），所以任何时候都得能改。
         // 摘要只说「当前有多少条在生效」：内置 24 条默认全开，罗列总数没有信息量。
@@ -439,10 +419,10 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
      * [validator] 返回非 null 的错误文案时 toast 并留在对话框里不落盘——用来挡「下限 > 上限」
      * 这种不可能区间（那会把每个小说列表都清空，而用户完全看不出是自己设出来的）。
      */
-    private void bindNovelFilterRow(View row, TextView valueText, int titleRes,
+    private void bindNovelFilterRow(M3SetRowView row, int titleRes,
                                     int suggested, IntSupplier getter, IntConsumer setter,
                                     IntFunction<String> validator) {
-        valueText.setText(formatNovelFilterValue(getter.getAsInt()));
+        row.setText(formatNovelFilterValue(getter.getAsInt()));
         row.setOnClickListener(v -> {
             WitDialog.EditTextDialogBuilder builder =
                     new WitDialog.EditTextDialogBuilder(mContext);
@@ -472,7 +452,7 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
                         }
                         setter.accept(parsed);
                         Local.setSettings(Shaft.sSettings);
-                        valueText.setText(formatNovelFilterValue(parsed));
+                        row.setText(formatNovelFilterValue(parsed));
                         Common.showToast(getString(R.string.string_428), 2);
                         dialog.dismiss();
                     })

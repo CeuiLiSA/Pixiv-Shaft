@@ -45,7 +45,7 @@ class FragmentAboutApp : BaseLazyFragment<FragmentAboutBinding>() {
 
         if (BuildConfig.IS_LITE) {
             // lite 版没有更新/版本历史两行，版本行独立成单行圆角卡
-            baseBind.versionRela.setBackgroundResource(WitRowStyle.rowBackground(0, 1))
+            baseBind.appVersion.setBackgroundResource(WitRowStyle.rowBackground(0, 1))
         }
         val palette = V3Palette.from(mContext)
         val iconCircle = ColorUtils.blendARGB(

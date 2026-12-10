@@ -41,7 +41,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.showLikeButtonRela.setOnClickListener(v -> baseBind.showLikeButton.performClick());
 
         baseBind.privateFollow.setChecked(Shaft.sSettings.isPrivateFollow());
         baseBind.privateFollow.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -52,7 +51,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.privateFollowRela.setOnClickListener(v -> baseBind.privateFollow.performClick());
 
         baseBind.hideStarBar.setChecked(Shaft.sSettings.isHideStarButtonAtMyCollection());
         baseBind.hideStarBar.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -63,7 +61,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.hideStarBarRela.setOnClickListener(v -> baseBind.hideStarBar.performClick());
 
         baseBind.likeHaptic.setChecked(Shaft.sSettings.isLikeHapticEnable());
         baseBind.likeHaptic.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -74,7 +71,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.likeHapticRela.setOnClickListener(v -> baseBind.likeHaptic.performClick());
 
         baseBind.filterInvalidBookmarks.setChecked(Shaft.sSettings.isFilterInvalidBookmarks());
         baseBind.filterInvalidBookmarks.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -85,8 +81,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.filterInvalidBookmarksRela.setOnClickListener(v ->
-                baseBind.filterInvalidBookmarks.performClick());
 
         // 收藏库本地镜像。关掉是立即生效的：引擎每次 tick 都现读这个开关，
         // 不必重启 app（正在飞的那一页会跑完，之后不再发新请求）。
@@ -103,7 +97,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 }
             }
         });
-        baseBind.bookmarkMirrorRela.setOnClickListener(v -> baseBind.bookmarkMirror.performClick());
 
         baseBind.selectAllTag.setChecked(Shaft.sSettings.isStarWithTagSelectAll());
         baseBind.selectAllTag.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -114,7 +107,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.selectAllTagRela.setOnClickListener(v -> baseBind.selectAllTag.performClick());
 
         baseBind.showRelatedWhenStar.setChecked(Shaft.sSettings.isShowRelatedWhenStar());
         baseBind.showRelatedWhenStar.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -125,8 +117,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.showRelatedWhenStarRela.setOnClickListener(v ->
-                baseBind.showRelatedWhenStar.performClick());
 
         baseBind.autoFollowAfterStar.setChecked(Shaft.sSettings.isAutoFollowAfterStar());
         baseBind.autoFollowAfterStar.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -137,8 +127,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.autoFollowAfterStarRela.setOnClickListener(v ->
-                baseBind.autoFollowAfterStar.performClick());
 
         baseBind.autoDownloadAfterStar.setChecked(Shaft.sSettings.isAutoDownloadAfterStar());
         baseBind.autoDownloadAfterStar.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -149,8 +137,6 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.autoDownloadAfterStarRela.setOnClickListener(v ->
-                baseBind.autoDownloadAfterStar.performClick());
 
         baseBind.downloadAutoPostLike.setChecked(Shaft.sSettings.isAutoPostLikeWhenDownload());
         baseBind.downloadAutoPostLike.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -161,7 +147,5 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.downloadAutoPostLikeRela.setOnClickListener(v ->
-                baseBind.downloadAutoPostLike.performClick());
     }
 }

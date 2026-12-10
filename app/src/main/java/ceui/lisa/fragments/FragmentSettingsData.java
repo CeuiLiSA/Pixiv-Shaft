@@ -49,6 +49,7 @@ import ceui.pixiv.api.model.AccountResponse;
 import ceui.lisa.utils.BackupUtils;
 import ceui.lisa.utils.BackupUtils.BackupEntity;
 import ceui.lisa.utils.Common;
+import ceui.pixiv.widgets.M3SetRowView;
 import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.Settings;
@@ -216,16 +217,16 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
 
         // 缓存
         loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
-        baseBind.clearImageCache.setOnClickListener(v -> {
+        baseBind.imageCacheSize.setOnClickListener(v -> {
             AppFileUtils.deleteAllInDir(LegacyFile.imageCacheFolder(mContext));
             Common.showToast(getString(R.string.success_clearImageCache));
             loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
         });
 
         loadCacheSizeAsync(baseBind.originalCacheSize, LegacyFile.originalImageCacheFolder(mContext));
-        baseBind.clearOriginalCache.setOnClickListener(v -> {
+        baseBind.originalCacheSize.setOnClickListener(v -> {
             final File originalCache = LegacyFile.originalImageCacheFolder(mContext);
-            final TextView sizeText = baseBind.originalCacheSize;
+            final M3SetRowView sizeText = baseBind.originalCacheSize;
             sizeText.setText("…");
             new Thread(() -> {
                 OriginalImageCacheManager.clearAll(mContext);
@@ -240,11 +241,11 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         });
 
         loadCacheSizeAsync(baseBind.gifCacheSize, LegacyFile.gifCacheFolder(mContext));
-        baseBind.clearGifCache.setOnClickListener(v -> {
+        baseBind.gifCacheSize.setOnClickListener(v -> {
             // 删除走子线程:gif 缓存一条动图就是 zip + 上百张解压帧 + 成品 gif 三份,
             // 重度用户上 GB,在点击回调里同步 deleteAllInDir 会直接 ANR。
             final File gifCache = LegacyFile.gifCacheFolder(mContext);
-            final TextView sizeText = baseBind.gifCacheSize;
+            final M3SetRowView sizeText = baseBind.gifCacheSize;
             sizeText.setText("…");
             new Thread(() -> {
                 AppFileUtils.deleteAllInDir(gifCache);
@@ -266,7 +267,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         // 加这一行让用户能把"下载管理"reset 回初始状态。落盘的图不会被删,
         // 已下载的内容仍能在系统相册看到。
         loadBulkDownloadCacheSizeAsync(baseBind.bulkDownloadCacheSize);
-        baseBind.clearBulkDownloadCache.setOnClickListener(v -> showManageBulkDownloadDialog());
+        baseBind.bulkDownloadCacheSize.setOnClickListener(v -> showManageBulkDownloadDialog());
         baseBind.clearAiResults.setOnClickListener(v -> showManageAiResultsDialog());
 
         // 图片缓存「预期上限」（issue #1120）。只写设置：Glide 的 maxSize 只在初始化时读一次，
@@ -714,7 +715,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         }, "ai-results-clear").start();
     }
 
-    private void loadCacheSizeAsync(TextView target, File folder) {
+    private void loadCacheSizeAsync(M3SetRowView target, File folder) {
         target.setText("…");
         new Thread(() -> {
             String size = AppFileUtils.formatSize(folder);
@@ -730,7 +731,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
      * "清除批量下载关联数据"那一行的大小估算 —— 采用双端极速采样估算，
      * 避免大表触发全盘扫描。数值前加“约”。
      */
-    private void loadBulkDownloadCacheSizeAsync(TextView target) {
+    private void loadBulkDownloadCacheSizeAsync(M3SetRowView target) {
         if (target == null) return;
         if (bulkSizeSignal != null) {
             bulkSizeSignal.cancel();

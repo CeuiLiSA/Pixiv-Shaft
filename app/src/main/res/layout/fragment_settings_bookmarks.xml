@@ -47,210 +47,86 @@
             android:paddingTop="10dp"
             android:paddingEnd="16dp">
 
-            <RelativeLayout
-                android:id="@+id/show_like_button_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/show_like_button"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_top">
+                android:background="@drawable/wit_row_top"
+                app:m3Title="@string/string_335"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_335" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/show_like_button"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/private_follow_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/private_follow"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/private_follow_by_default"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/private_follow_by_default" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/private_follow"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/hide_star_bar_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/hide_star_bar"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_371" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/hide_star_bar"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_371"
+                app:m3Accessory="toggle" />
 
             <!-- 收藏和取消收藏共用的触感反馈开关。 -->
-            <RelativeLayout
-                android:id="@+id/like_haptic_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/like_haptic"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/settings_like_haptic"
+                app:m3Desc="@string/settings_like_haptic_desc"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/settings_like_haptic" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/settings_like_haptic_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/like_haptic"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/filter_invalid_bookmarks_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/filter_invalid_bookmarks"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/filter_invalid_bookmarks" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/filter_invalid_bookmarks"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/filter_invalid_bookmarks"
+                app:m3Accessory="toggle" />
 
             <!-- 收藏库本地镜像总开关。关掉后后台引擎立即停工（已镜像的数据保留，
                  可以在收藏库页的「重建本地镜像」里自己处理）。 -->
-            <RelativeLayout
-                android:id="@+id/bookmark_mirror_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/bookmark_mirror"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/settings_bookmark_mirror"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/settings_bookmark_mirror" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/bookmark_mirror"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/select_all_tag_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/select_all_tag"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_372"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_372" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/select_all_tag"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/show_related_when_star_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/show_related_when_star"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_396"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_396" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/show_related_when_star"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_follow_after_star_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_follow_after_star"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_456"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_456" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_follow_after_star"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_download_after_star_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_download_after_star"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/auto_download_after_star"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/auto_download_after_star" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_download_after_star"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/download_auto_post_like_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/download_auto_post_like"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_409" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/download_auto_post_like"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_bottom"
+                app:m3Title="@string/string_409"
+                app:m3Accessory="toggle" />
 
         </LinearLayout>
 

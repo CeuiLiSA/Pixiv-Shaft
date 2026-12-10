@@ -66,7 +66,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 applyArtworkV3FabOrderRowVisibility(isChecked, true);
             }
         });
-        baseBind.illustDetailV3Rela.setOnClickListener(v -> baseBind.illustDetailV3.performClick());
 
         // 小说列表点击 item 直接进 V3 正文（略过详情页），默认关闭
         baseBind.novelDirectReader.setChecked(Shaft.sSettings.isNovelListDirectToReader());
@@ -78,7 +77,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.novelDirectReaderRela.setOnClickListener(v -> baseBind.novelDirectReader.performClick());
 
         // 详情页「作品详情 / 作品档案」面板默认折叠（#1044），默认关闭
         baseBind.detailPanelCollapsed.setChecked(Shaft.sSettings.isDetailPanelCollapsedByDefault());
@@ -90,7 +88,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.detailPanelCollapsedRela.setOnClickListener(v -> baseBind.detailPanelCollapsed.performClick());
 
         // V3详情页 悬浮胶囊位置（issue #1090）：居中 / 靠左 / 靠右
         updateArtworkV3FabPositionLabel();
@@ -117,8 +114,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                     })
                     .show();
         });
-        baseBind.artworkV3FabPositionRela.setOnClickListener(v ->
-                baseBind.artworkV3FabPositionSelect.performClick());
 
         // V3详情页 下载/收藏按钮顺序
         updateArtworkV3FabOrderLabel();
@@ -143,8 +138,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                     })
                     .show();
         });
-        baseBind.artworkV3FabOrderRela.setOnClickListener(v ->
-                baseBind.artworkV3FabOrderSelect.performClick());
 
         // V3详情页 评论预览区块，默认开启；关掉后「跳转评论区」无处可跳，该行随之隐藏
         baseBind.artworkV3ShowComments.setChecked(Shaft.sSettings.isArtworkV3ShowComments());
@@ -157,8 +150,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 applyArtworkV3FabOrderRowVisibility(Shaft.sSettings.isUseArtworkV3(), true);
             }
         });
-        baseBind.artworkV3ShowCommentsRela.setOnClickListener(v ->
-                baseBind.artworkV3ShowComments.performClick());
 
         // V3详情页 悬浮胶囊「跳转评论区」按钮（issue #970），默认关闭
         baseBind.artworkV3CommentJump.setChecked(Shaft.sSettings.isArtworkV3ShowCommentJumpFab());
@@ -170,8 +161,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.artworkV3CommentJumpRela.setOnClickListener(v ->
-                baseBind.artworkV3CommentJump.performClick());
 
         // V3详情页 多图作品自动展开剩余页（issue #1090），默认关闭
         baseBind.artworkV3AutoExpand.setChecked(Shaft.sSettings.isArtworkV3AutoExpandMultiPage());
@@ -183,13 +172,11 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.artworkV3AutoExpandRela.setOnClickListener(v ->
-                baseBind.artworkV3AutoExpand.performClick());
 
         // 作品二级详情翻页模式
         String[] transformerNames = PageTransformerHelper.getTransformerNames();
         baseBind.transformType.setText(transformerNames[PageTransformerHelper.getCurrentTransformerIndex()]);
-        baseBind.transformTypeRela.setOnClickListener(v ->
+        baseBind.transformType.setOnClickListener(v ->
                 new WitDialog.CheckableDialogBuilder(mActivity)
                         .setCheckedIndex(PageTransformerHelper.getCurrentTransformerIndex())
                         .addItems(transformerNames, new DialogInterface.OnClickListener() {
@@ -252,7 +239,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 applyUgoiraPlayButtonPositionVisibility(!isChecked, true);
             }
         });
-        baseBind.ugoiraAutoPlayRela.setOnClickListener(v -> baseBind.ugoiraAutoPlay.performClick());
 
         // 关闭动图自动播放时「开始播放（下载）」按钮位置：居中 / 靠下
         updateUgoiraPlayButtonPositionLabel();
@@ -278,8 +264,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                     })
                     .show();
         });
-        baseBind.ugoiraPlayButtonPositionRela.setOnClickListener(v ->
-                baseBind.ugoiraPlayButtonPositionSelect.performClick());
 
         // 看图时保留状态栏(刘海/挖孔)区域（issue #724），默认关闭。
         baseBind.keepStatusBarWhenViewImage.setChecked(Shaft.sSettings.isKeepStatusBarWhenViewImage());
@@ -291,8 +275,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.keepStatusBarWhenViewImageRela.setOnClickListener(v ->
-                baseBind.keepStatusBarWhenViewImage.performClick());
 
         // 二级详情大图默认以沉浸态进场（issue #1242），默认关闭。
         baseBind.immersiveWhenViewImage.setChecked(Shaft.sSettings.isImmersiveWhenViewImage());
@@ -304,8 +286,6 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.immersiveWhenViewImageRela.setOnClickListener(v ->
-                baseBind.immersiveWhenViewImage.performClick());
 
         //插画二级详情保持屏幕常亮
         baseBind.illustDetailKeepScreenOn.setChecked(Shaft.sSettings.isIllustDetailKeepScreenOn());
@@ -317,14 +297,10 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.illustDetailKeepScreenOnRela.setOnClickListener(v ->
-                baseBind.illustDetailKeepScreenOn.performClick());
 
         baseBind.comicReaderAutoRotateImage.setChecked(ComicReaderSettings.INSTANCE.getAutoRotateImage());
         baseBind.comicReaderAutoRotateImage.setOnCheckedChangeListener((buttonView, isChecked) ->
                 ComicReaderSettings.INSTANCE.setAutoRotateImage(isChecked));
-        baseBind.comicReaderAutoRotateImageRela.setOnClickListener(v ->
-                baseBind.comicReaderAutoRotateImage.performClick());
 
         // 大图拖动退出控制：点进测试页实时调节三个灵敏度阈值（距离 / 甩速 / 缩放反馈）。
         baseBind.viewerDismissTuningRela.setOnClickListener(v -> {
@@ -335,7 +311,7 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
 
         // 大图 ↔ 详情页视口联动：不跟随 / 仅已展开时 / 自动展开并跟随（默认不跟随）
         updateViewerViewportLinkLabel();
-        baseBind.viewerViewportLinkRela.setOnClickListener(v -> {
+        baseBind.viewerViewportLinkValue.setOnClickListener(v -> {
             final int current = Shaft.sSettings.getViewerViewportLinkMode();
             // 选项顺序必须与 Settings.VIEWER_VIEWPORT_LINK_* 的取值一致：which 直接当模式值用
             String[] modeNames = new String[]{
@@ -464,22 +440,22 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
     private void applyArtworkV3FabOrderRowVisibility(boolean v3Enabled, boolean animate) {
         int visibility = v3Enabled ? View.VISIBLE : View.GONE;
         if (animate) {
-            View parent = (View) baseBind.artworkV3FabOrderRela.getParent();
+            View parent = (View) baseBind.artworkV3FabOrderSelect.getParent();
             if (parent instanceof ViewGroup) {
                 AutoTransition transition = new AutoTransition();
                 transition.setDuration(220);
                 TransitionManager.beginDelayedTransition((ViewGroup) parent, transition);
             }
         }
-        baseBind.artworkV3FabPositionRela.setVisibility(visibility);
+        baseBind.artworkV3FabPositionSelect.setVisibility(visibility);
         // 胶囊靠边时收藏心固定在外侧，顺序设置不生效，只在居中时露出（#1090）
         boolean centered = Shaft.sSettings.getArtworkV3FabPosition() == Settings.ARTWORK_V3_FAB_POSITION_CENTER;
-        baseBind.artworkV3FabOrderRela.setVisibility(v3Enabled && centered ? View.VISIBLE : View.GONE);
+        baseBind.artworkV3FabOrderSelect.setVisibility(v3Enabled && centered ? View.VISIBLE : View.GONE);
         baseBind.artworkV3FabOrderDivider.setVisibility(visibility);
-        baseBind.artworkV3ShowCommentsRela.setVisibility(visibility);
-        baseBind.artworkV3CommentJumpRela.setVisibility(
+        baseBind.artworkV3ShowComments.setVisibility(visibility);
+        baseBind.artworkV3CommentJump.setVisibility(
                 v3Enabled && Shaft.sSettings.isArtworkV3ShowComments() ? View.VISIBLE : View.GONE);
-        baseBind.artworkV3AutoExpandRela.setVisibility(visibility);
+        baseBind.artworkV3AutoExpand.setVisibility(visibility);
     }
 
     private void updateUgoiraPlayButtonPositionLabel() {
@@ -497,14 +473,14 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
 
     private void applyUgoiraPlayButtonPositionVisibility(boolean show, boolean animate) {
         if (animate) {
-            View parent = (View) baseBind.ugoiraPlayButtonPositionRela.getParent();
+            View parent = (View) baseBind.ugoiraPlayButtonPositionSelect.getParent();
             if (parent instanceof ViewGroup) {
                 AutoTransition transition = new AutoTransition();
                 transition.setDuration(220);
                 TransitionManager.beginDelayedTransition((ViewGroup) parent, transition);
             }
         }
-        baseBind.ugoiraPlayButtonPositionRela.setVisibility(show ? View.VISIBLE : View.GONE);
+        baseBind.ugoiraPlayButtonPositionSelect.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private void updateDoubleTapZoomModeLabel() {

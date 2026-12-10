@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  每一行都 inflate 一份，所以这里的 id 在整页里是重复的。视图状态保存是按 id 存取的，
+  重复 id 会让同页所有开关互相覆盖、恢复时还会经 setChecked 回调把错值写进设置。
+  这些值每次都由页面从 prefs 重新 bind，不需要恢复 —— 全部 saveEnabled=false。
+-->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <LinearLayout
+        android:id="@+id/m3_texts"
+        style="@style/M3SetTexts"
+        android:saveEnabled="false">
+
+        <TextView
+            android:id="@+id/m3_title"
+            style="@style/M3SetTitle"
+            android:saveEnabled="false" />
+
+        <TextView
+            android:id="@+id/m3_desc"
+            style="@style/M3SetDesc"
+            android:saveEnabled="false"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/m3_value"
+        style="@style/M3SetValue"
+        android:saveEnabled="false"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/m3_arrow"
+        style="@style/M3SetArrow"
+        android:saveEnabled="false"
+        android:visibility="gone" />
+
+    <androidx.appcompat.widget.SwitchCompat
+        android:id="@+id/m3_switch"
+        style="@style/M3SetSwitch"
+        android:saveEnabled="false"
+        android:visibility="gone" />
+
+</merge>

@@ -67,56 +67,27 @@
                 <TextView style="@style/M3SetArrow" />
             </RelativeLayout>
 
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/device_transfer_rela"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/transfer_title"
+                app:m3Desc="@string/transfer_settings_summary"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/transfer_title" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/transfer_settings_summary" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/backup_rela"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_420"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_420" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/restore_rela"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_421" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_421"
+                app:m3Accessory="arrow" />
 
             <RelativeLayout
                 android:id="@+id/webdav_rela"
@@ -139,118 +110,52 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/moon_upload_rela"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/moon_upload_title"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/moon_upload_title" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/moon_sync_rela"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
+                android:background="@drawable/wit_row_bottom"
+                app:m3Title="@string/moon_manual_sync_title"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/moon_manual_sync_title" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/clear_image_cache"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/image_cache_size"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_top"
-                android:layout_marginTop="14dp">
+                android:layout_marginTop="14dp"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_101"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_101" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/image_cache_size"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/clear_original_cache"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/original_cache_size"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/clear_original_cache"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/clear_original_cache" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/original_cache_size"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/clear_gif_cache"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/gif_cache_size"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_102"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_102" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/gif_cache_size"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/clear_bulk_download_cache"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/bulk_download_cache_size"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/clear_bulk_download_cache" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/bulk_download_cache_size"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/clear_bulk_download_cache"
+                app:m3Accessory="value" />
 
             <RelativeLayout
                 android:id="@+id/clear_ai_results"
