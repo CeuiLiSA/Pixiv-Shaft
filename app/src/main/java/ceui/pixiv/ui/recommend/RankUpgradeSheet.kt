@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
  * 统一在同一张弹窗内并列展示 PRO 与 MAX 两档方案及各自选中态，避免用户只看单档介绍开通 PRO 后
  * 才发现部分深度榜单仍需 MAX：
  * 顶行（本榜所需档位）→ 标题 → 当前方案状态 → PRO / MAX 可选方案卡（带明确选中态与价格）
- * → 分层权益对比卡（22dp，始终列明 PRO 6 项与 MAX 4 项边界）→ 唯一实色主操作 → 可选推介计划入口。
+ * → 分层权益对比卡（22dp，始终列明 PRO 6 项与 MAX 8 项深度榜单及标签专题边界）→ 唯一实色主操作 → 可选推介计划入口。
  */
 @AndroidEntryPoint
 class RankUpgradeSheet : V3BottomSheetBase() {
@@ -376,7 +376,7 @@ class RankUpgradeSheet : V3BottomSheetBase() {
 internal class RankUpgradeSheetView(
     context: Context,
     private val spec: RankAccessSpec,
-    trigger: RankUpgradeSheet.Trigger,
+    private val trigger: RankUpgradeSheet.Trigger,
     private val currentTier: MembershipTier,
     isGuest: Boolean,
     previewCount: Int,
@@ -472,12 +472,18 @@ internal class RankUpgradeSheetView(
             ),
             LinearLayout.LayoutParams(context.dp(40), context.dp(40)),
         )
+        val isTopicTrigger = trigger == RankUpgradeSheet.Trigger.TOPIC_ACTION
+        val requiredPillRes = if (isTopicTrigger) {
+            R.string.rank_gate_sheet_required_pill_topic
+        } else {
+            R.string.rank_gate_sheet_required_pill
+        }
         val requiredPillFill = requiredBrand.tonalBadgeFill(v3.isDark)
         val requiredPillBg = ColorUtils.compositeColors(requiredPillFill, sheetBg)
         headerRow.addView(
             TextView(context).apply {
                 tag = TAG_REQUIRED_PILL
-                text = context.getString(R.string.rank_gate_sheet_required_pill, requiredTierLabel)
+                text = context.getString(requiredPillRes, requiredTierLabel)
                 typeface = context.v3Font(700)
                 textSize = 11.5f
                 letterSpacing = 0.04f
@@ -528,6 +534,7 @@ internal class RankUpgradeSheetView(
         }
         column.addView(
             context.label(titleText, size = 21f, weight = 700, color = context.color(R.color.v3_text_1)).apply {
+                tag = TAG_TITLE
                 lineHeightRatio(1.3f)
                 ViewCompat.setAccessibilityHeading(this, true)
             },
@@ -539,15 +546,20 @@ internal class RankUpgradeSheetView(
             },
         )
 
-        // 当前状态说明
+        // 当前状态说明（标签专题页本身无首屏预览，不误报「前 N 项预览」）
         val statusText = when {
+            isGuest && isTopicTrigger ->
+                context.getString(R.string.rank_gate_sheet_status_guest_topic, requiredTierLabel)
             isGuest -> context.getString(R.string.rank_gate_sheet_status_guest, previewCount)
             currentTier == MembershipTier.PRO && required == MembershipTier.MAX ->
                 context.getString(R.string.rank_gate_sheet_status_pro_to_max)
+            isTopicTrigger ->
+                context.getString(R.string.rank_gate_sheet_status_free_topic, requiredTierLabel)
             else -> context.getString(R.string.rank_gate_sheet_status_free, previewCount)
         }
         column.addView(
             context.label(statusText, size = 13f, weight = 400, color = context.color(R.color.v3_text_2)).apply {
+                tag = TAG_STATUS
                 lineHeightRatio(1.5f)
             },
             LinearLayout.LayoutParams(
@@ -936,12 +948,23 @@ internal class RankUpgradeSheetView(
         val textPrimary = context.color(R.color.v3_text_1)
         val textSecondary = context.color(R.color.v3_text_2)
 
-        // 第 1 行：当前榜单权益（若在 MAX 榜单下点了 PRO 对比，明确提示 PRO 不含本榜）
+        // 第 1 行：当前榜单 / 标签专题权益（若在 MAX 项下点了 PRO 对比，明确提示 PRO 不含此项）
+        val isTopicTrigger = trigger == RankUpgradeSheet.Trigger.TOPIC_ACTION
+        val currentBenefitRes = if (isTopicTrigger) {
+            R.string.rank_gate_sheet_perk_topic_benefit
+        } else {
+            spec.benefitLineRes
+        }
+        val currentItemTitle = if (isTopicTrigger) {
+            context.getString(R.string.rank_gate_sheet_topic_name)
+        } else {
+            rankTitle
+        }
         if (activeTier.satisfies(spec.requiredTier)) {
             currentRankRow.bind(
                 symbol = checkGlyph,
                 symbolColor = activeAccentOnCard,
-                text = context.getString(spec.benefitLineRes),
+                text = context.getString(currentBenefitRes),
                 textColor = textPrimary,
                 weight = 400,
             )
@@ -949,7 +972,7 @@ internal class RankUpgradeSheetView(
             currentRankRow.bind(
                 symbol = EXCLUDE_GLYPH,
                 symbolColor = maxAccentOnCard,
-                text = context.getString(R.string.rank_gate_sheet_perk_current_excluded, rankTitle),
+                text = context.getString(R.string.rank_gate_sheet_perk_current_excluded, currentItemTitle),
                 textColor = maxAccentOnCard,
                 weight = 600,
             )
@@ -979,7 +1002,7 @@ internal class RankUpgradeSheetView(
             weight = 400,
         )
 
-        // 第 4 行：MAX 4 项深度榜单（选中 PRO 时以分割线 + 灰态 × 明确标注不含；选中 MAX 时点亮为金色 ✓）
+        // 第 4 行：MAX 8 项深度榜单及题材作者、精选更新（选中 PRO 时以分割线 + 灰态 × 明确标注不含；选中 MAX 时点亮为金色 ✓）
         if (activeTier == MembershipTier.MAX) {
             exclusionDivider.alpha = 0f
             maxRanksRow.bind(
@@ -1134,13 +1157,21 @@ internal class RankUpgradeSheetView(
         tier: MembershipTier,
         requiredTier: MembershipTier,
         currentTier: MembershipTier,
-    ): PlanTagStyle = when {
-        currentTier == tier -> PlanTagStyle(R.string.nana7mi_usage_plan_current, TagTone.BRAND)
-        tier == MembershipTier.PRO && requiredTier == MembershipTier.MAX ->
-            PlanTagStyle(R.string.rank_gate_sheet_plan_tag_excludes_this, TagTone.MUTED_EXCLUDED)
-        tier == MembershipTier.MAX && requiredTier == MembershipTier.PRO ->
-            PlanTagStyle(R.string.rank_gate_sheet_plan_tag_all_ranks, TagTone.BRAND)
-        else -> PlanTagStyle(R.string.rank_gate_sheet_plan_tag_unlocks_this, TagTone.BRAND)
+    ): PlanTagStyle {
+        val isTopic = trigger == RankUpgradeSheet.Trigger.TOPIC_ACTION
+        return when {
+            currentTier == tier -> PlanTagStyle(R.string.nana7mi_usage_plan_current, TagTone.BRAND)
+            tier == MembershipTier.PRO && requiredTier == MembershipTier.MAX -> PlanTagStyle(
+                if (isTopic) R.string.rank_gate_sheet_plan_tag_excludes_topic else R.string.rank_gate_sheet_plan_tag_excludes_this,
+                TagTone.MUTED_EXCLUDED,
+            )
+            tier == MembershipTier.MAX && requiredTier == MembershipTier.PRO ->
+                PlanTagStyle(R.string.rank_gate_sheet_plan_tag_all_ranks, TagTone.BRAND)
+            else -> PlanTagStyle(
+                if (isTopic) R.string.rank_gate_sheet_plan_tag_unlocks_topic else R.string.rank_gate_sheet_plan_tag_unlocks_this,
+                TagTone.BRAND,
+            )
+        }
     }
 
     private class PlanCardHolder(
@@ -1180,6 +1211,8 @@ internal class RankUpgradeSheetView(
         private const val EXCLUDE_GLYPH = "×"
 
         internal const val TAG_REQUIRED_PILL = "rank_upgrade_required_pill"
+        internal const val TAG_TITLE = "rank_upgrade_title"
+        internal const val TAG_STATUS = "rank_upgrade_status"
         internal const val TAG_PLAN_CONTAINER = "rank_upgrade_plan_container"
         internal const val TAG_PLAN_PRO = "rank_upgrade_plan_pro"
         internal const val TAG_PLAN_MAX = "rank_upgrade_plan_max"

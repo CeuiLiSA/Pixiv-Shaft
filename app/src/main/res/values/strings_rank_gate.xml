@@ -23,21 +23,28 @@
     <string name="rank_gate_benefit_gallery_works">无限翻页并切换 8–14P 图集、15P+ 长图集与独立短漫三榜，集中浏览高质量多图合集。</string>
     <string name="rank_gate_sheet_close">关闭</string>
     <string name="rank_gate_sheet_title_pagination">解锁完整「%1$s」</string>
-    <string name="rank_gate_sheet_title_picker">切换历史筛选需要 %1$s</string>
+    <string name="rank_gate_sheet_title_picker">切换分榜与筛选需要 %1$s</string>
     <string name="rank_gate_sheet_title_topic">查看标签专题需要 %1$s</string>
     <string name="rank_gate_sheet_status_guest">当前未登录 · 可先预览前 %1$d 项，登录后开通订阅即可解锁全部内容</string>
+    <string name="rank_gate_sheet_status_guest_topic">当前未登录 · 登录后开通 %1$s 即可查看题材作者与精选更新</string>
     <string name="rank_gate_sheet_status_free">当前方案：免费版 · 已为你开放前 %1$d 项预览</string>
-    <string name="rank_gate_sheet_status_pro_to_max">当前方案：PRO · 升级 MAX 即可解锁全部深度榜单</string>
+    <string name="rank_gate_sheet_status_free_topic">当前方案：免费版 · 题材作者与精选更新为 %1$s 专享</string>
+    <string name="rank_gate_sheet_status_pro_to_max">当前方案：PRO · 升级 MAX 即可解锁全部深度榜单与标签专题</string>
     <string name="rank_gate_sheet_required_pill">本榜需 %1$s</string>
+    <string name="rank_gate_sheet_required_pill_topic">专题需 %1$s</string>
     <string name="rank_gate_sheet_plan_summary_pro">6 项榜单 · 5× 额度</string>
-    <string name="rank_gate_sheet_plan_summary_max">全部榜单 · 20× 额度</string>
+    <string name="rank_gate_sheet_plan_summary_max">全部榜单与专题 · 20× 额度</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_this">可解锁本榜</string>
+    <string name="rank_gate_sheet_plan_tag_unlocks_topic">可解锁此项</string>
     <string name="rank_gate_sheet_plan_tag_all_ranks">含全部榜单</string>
     <string name="rank_gate_sheet_plan_tag_excludes_this">不含本榜</string>
+    <string name="rank_gate_sheet_plan_tag_excludes_topic">不含此项</string>
+    <string name="rank_gate_sheet_topic_name">题材作者与精选更新</string>
+    <string name="rank_gate_sheet_perk_topic_benefit">解锁全部标签的「题材作者」与「精选更新」，直达同题材高产画师与个人标签精选流。</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」为 MAX 专享，PRO 不含此项</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 项 PRO 榜单：新作榜、系列榜、壁纸榜、动图榜、长篇小说、人气画师</string>
-    <string name="rank_gate_sheet_perk_ranks_max">8 项 MAX 深度榜单：标签榜、热门搜索、画师均分、年代榜、稳定画师、高收藏率、单图插画、多图合集</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 项 MAX 深度榜单：标签榜、热门搜索、画师均分、年代榜、稳定画师、高收藏率、单图插画、多图合集</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 项 MAX 深度榜单：标签榜、热门搜索、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜，及题材作者、精选更新</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 项 MAX 深度榜单（标签榜、热门搜索、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜）及题材作者、精选更新</string>
     <string name="rank_gate_sheet_perk_quota_pro">5× 搜索热度排序与云翻译额度（MAX 享 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">20× 搜索热度排序与云翻译额度（PRO 为 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">前往开通 %1$s</string>
@@ -45,7 +52,7 @@
     <string name="rank_gate_sheet_cta_with_price" translatable="false">%1$s · %2$s %3$s</string>
     <string name="rank_gate_sheet_cta_referral">或通过推介计划免费领体验卡</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">解锁 6 项 PRO 榜单（新作 / 系列 / 壁纸 / 动图 / 长篇小说 / 人气画师）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含标签榜 / 热门搜索 / 均分 / 年代 / 稳定画师 / 收藏率 / 单图 / 多图）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含 PRO 6 项及标签榜 / 热门搜索 / 画师均分 / 年代 / 稳定画师 / 高收藏率 / 单图 / 多图）与题材作者、精选更新</string>
     <string name="rank_plan_required_tier_message">继续浏览完整榜单需要 %1$s 方案；如已开通，请稍后下拉刷新重试</string>
     <string name="rank_plan_required_message">继续浏览完整榜单需要订阅方案；如已开通，请稍后下拉刷新重试</string>
 </resources>

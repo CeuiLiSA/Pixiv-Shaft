@@ -72,23 +72,23 @@ class DiscoverRankPolicyTest {
         val slice = DiscoverRankPolicy.sliceForPreview(
             visibleItems = all200,
             reachedEnd = true,
-            previewLimit = 20,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
         )
-        assertEquals(20, slice.items.size)
-        assertEquals(20, slice.previewContentCount)
+        assertEquals(30, slice.items.size)
+        assertEquals(30, slice.previewContentCount)
         assertTrue(slice.hasMoreBehindGate)
     }
 
     @Test
-    fun `sliceForPreview caps 30-item first page to 20 and flags gate when next page exists`() {
+    fun `sliceForPreview keeps full 30-item first page and flags gate when next page exists`() {
         val page1 = (1..30).map(::DummyItem)
         val slice = DiscoverRankPolicy.sliceForPreview(
             visibleItems = page1,
             reachedEnd = false,
-            previewLimit = 20,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
         )
-        assertEquals(20, slice.items.size)
-        assertEquals(20, slice.previewContentCount)
+        assertEquals(30, slice.items.size)
+        assertEquals(30, slice.previewContentCount)
         assertTrue(slice.hasMoreBehindGate)
     }
 
@@ -98,7 +98,7 @@ class DiscoverRankPolicyTest {
         val slice = DiscoverRankPolicy.sliceForPreview(
             visibleItems = sparse,
             reachedEnd = true,
-            previewLimit = 20,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
         )
         assertEquals(8, slice.items.size)
         assertEquals(8, slice.previewContentCount)
@@ -106,12 +106,12 @@ class DiscoverRankPolicyTest {
     }
 
     @Test
-    fun `sliceForPreview keeps gate when filtered page has fewer than 20 items but more pages exist`() {
+    fun `sliceForPreview keeps gate when filtered page has fewer than 30 items but more pages exist`() {
         val filtered = (1..12).map(::DummyItem)
         val slice = DiscoverRankPolicy.sliceForPreview(
             visibleItems = filtered,
             reachedEnd = false,
-            previewLimit = 20,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
         )
         assertEquals(12, slice.items.size)
         assertEquals(12, slice.previewContentCount)
@@ -120,43 +120,29 @@ class DiscoverRankPolicyTest {
 
     @Test
     fun `sliceForPreview excludes auxiliary headers from preview content count`() {
-        val items: List<FeedItem> = listOf(DummyHeader("notice")) + (1..25).map(::DummyItem)
+        val items: List<FeedItem> = listOf(DummyHeader("notice")) + (1..35).map(::DummyItem)
         val slice = DiscoverRankPolicy.sliceForPreview(
             visibleItems = items,
             reachedEnd = false,
-            previewLimit = 20,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
             isAuxiliaryItem = { it is DummyHeader },
         )
-        assertEquals(21, slice.items.size)
-        assertEquals(20, slice.previewContentCount)
+        assertEquals(31, slice.items.size)
+        assertEquals(30, slice.previewContentCount)
         assertTrue(slice.items.first() is DummyHeader)
         assertTrue(slice.hasMoreBehindGate)
     }
 
     @Test
-    fun `tag rank and consistent artists preview limits match pixshaft-api default limit 15`() {
-        assertEquals(
-            DiscoverRankPolicy.TAG_RANK_PREVIEW_LIMIT,
-            DiscoverRankPolicy.specOf(TemplateRoute.TAG_RANK)?.previewLimit,
-        )
-        assertEquals(15, DiscoverRankPolicy.TAG_RANK_PREVIEW_LIMIT)
-        assertEquals(
-            DiscoverRankPolicy.CONSISTENT_ARTISTS_PREVIEW_LIMIT,
-            DiscoverRankPolicy.specOf(TemplateRoute.CONSISTENT_ARTISTS)?.previewLimit,
-        )
-        assertEquals(15, DiscoverRankPolicy.CONSISTENT_ARTISTS_PREVIEW_LIMIT)
-        DiscoverRankPolicy.allGatedSpecs()
-            .filter {
-                it.route != TemplateRoute.TAG_RANK &&
-                    it.route != TemplateRoute.CONSISTENT_ARTISTS
-            }
-            .forEach { spec ->
-                assertEquals(
-                    "${spec.route} should use default preview limit",
-                    DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
-                    spec.previewLimit,
-                )
-            }
+    fun `all gated rankings share uniform 30-item first-page preview limit`() {
+        assertEquals(30, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT)
+        DiscoverRankPolicy.allGatedSpecs().forEach { spec ->
+            assertEquals(
+                "${spec.route} should use uniform 30-item preview limit",
+                DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+                spec.previewLimit,
+            )
+        }
     }
 
     @Test

@@ -51,11 +51,15 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     override val feedViewModel by feedViewModels<String> {
         FeedSource { cursor ->
             val resumed = RankPreviewPaging.isResume(cursor)
-            val page = Client.pixshaft.tagRank(r18 = corpusMaxRestrict(), cursor = cursor.takeUnless { resumed })
+            val page = Client.pixshaft.tagRank(
+                r18 = corpusMaxRestrict(),
+                cursor = cursor.takeUnless { resumed },
+                limit = PAGE_SIZE,
+            )
             FeedPage(
                 page.tags.map(::TagRankItem),
                 RankPreviewPaging.nextCursor(
-                    page.next_cursor, page.preview, page.tags.size, DiscoverRankPolicy.TAG_RANK_PREVIEW_LIMIT, resumed),
+                    page.next_cursor, page.preview, page.tags.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
             )
         }
     }
@@ -163,6 +167,8 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
     }
 
     companion object {
+        private const val PAGE_SIZE = 30
+
         @JvmStatic
         fun newInstance(): TagRankFragment = TagRankFragment()
     }

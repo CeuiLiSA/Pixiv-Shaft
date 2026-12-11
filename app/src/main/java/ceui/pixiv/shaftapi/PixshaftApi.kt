@@ -130,6 +130,7 @@ interface PixshaftApi {
     suspend fun tagRank(
         @Query("r18") r18: Int,
         @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int = 30,
     ): TagRankPage
 
     @GET("v1/discover/consistent-artists")

@@ -216,7 +216,7 @@ class ConsistentArtistsFeedSource(
                 page.next_cursor,
                 page.preview,
                 page.user_previews.size,
-                DiscoverRankPolicy.CONSISTENT_ARTISTS_PREVIEW_LIMIT,
+                DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
                 resumed,
             ),
         )

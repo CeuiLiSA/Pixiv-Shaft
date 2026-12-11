@@ -18,6 +18,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.PlanBrand
 import ceui.pixiv.witstudio.theme.V3Palette
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,6 +38,7 @@ class RankUpgradeSheetTest {
         themeRes: Int = R.style.AppTheme_Index0,
         screenWidthDp: Int = 411,
         fontScale: Float = 1f,
+        locale: Locale? = null,
     ): Context {
         val app = RuntimeEnvironment.getApplication()
         val config = Configuration(app.resources.configuration).apply {
@@ -44,6 +46,9 @@ class RankUpgradeSheetTest {
                 if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
             this.screenWidthDp = screenWidthDp
             this.fontScale = fontScale
+            if (locale != null) {
+                setLocale(locale)
+            }
         }
         return ContextThemeWrapper(app.createConfigurationContext(config), themeRes)
     }
@@ -385,5 +390,139 @@ class RankUpgradeSheetTest {
         assertFalse(ctx.getString(R.string.rank_gate_sheet_perk_ranks_max).contains("每日推荐"))
         assertFalse(ctx.getString(R.string.rank_gate_sheet_perk_ranks_max_excluded).contains("每日推荐"))
         assertFalse(ctx.getString(R.string.nana7mi_usage_plan_feature_ranks_max).contains("每日推荐"))
+    }
+
+    @Test
+    fun `upgrade sheet perks copy covers every PRO ranking, MAX ranking, and MAX tag topic without omission`() {
+        for (locale in listOf(Locale.SIMPLIFIED_CHINESE, Locale.TRADITIONAL_CHINESE, Locale.ENGLISH)) {
+            val ctx = themedContext(dark = false, locale = locale)
+            val proPerk = ctx.getString(R.string.rank_gate_sheet_perk_ranks_pro)
+            val expectedProChips = listOf(
+                R.string.month_rank,
+                R.string.series_rank,
+                R.string.wallpaper_rank,
+                R.string.ugoira_rank,
+                R.string.novel_length_rank,
+                R.string.trending_artists,
+            ).map(ctx::getString)
+            expectedProChips.forEach { name ->
+                assertTrue("[$locale] PRO perks copy missing '$name': $proPerk", proPerk.contains(name))
+            }
+
+            val expectedMaxChips = listOf(
+                R.string.tag_rank,
+                R.string.corpus_library,
+                R.string.artist_avg_rank,
+                R.string.year_rank,
+                R.string.consistent_artists_rank,
+                R.string.conversion_works_rank,
+                R.string.single_works_rank,
+                R.string.gallery_works_rank,
+            ).map(ctx::getString)
+            val expectedTopics = listOf(
+                R.string.corpus_topic_authors,
+                R.string.corpus_topic_updates,
+            ).map(ctx::getString)
+
+            val maxPerk = ctx.getString(R.string.rank_gate_sheet_perk_ranks_max)
+            val maxExcluded = ctx.getString(R.string.rank_gate_sheet_perk_ranks_max_excluded)
+            (expectedMaxChips + expectedTopics).forEach { name ->
+                assertTrue("[$locale] MAX perks copy missing '$name': $maxPerk", maxPerk.contains(name))
+                assertTrue("[$locale] MAX excluded copy missing '$name': $maxExcluded", maxExcluded.contains(name))
+            }
+
+            val usageMax = ctx.getString(R.string.nana7mi_usage_plan_feature_ranks_max)
+            expectedTopics.forEach { name ->
+                assertTrue("[$locale] Usage MAX feature copy missing '$name': $usageMax", usageMax.contains(name))
+            }
+        }
+    }
+
+    @Test
+    fun `topic action trigger uses topic-accurate pill, status without fake preview count, and topic benefit`() {
+        val ctx = themedContext(dark = false)
+        val spec = requireNotNull(DiscoverRankPolicy.specOf(TemplateRoute.CORPUS_LIBRARY))
+
+        val freeView = RankUpgradeSheetView(
+            context = ctx,
+            spec = spec,
+            trigger = RankUpgradeSheet.Trigger.TOPIC_ACTION,
+            currentTier = MembershipTier.FREE,
+            isGuest = false,
+            previewCount = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+            referralAvailable = true,
+            initialSelectedTier = MembershipTier.MAX,
+            onSelectionChanged = {},
+            onCheckout = {},
+            onOpenReferral = {},
+            onClose = {},
+        )
+
+        val requiredPill = freeView.findByTag(RankUpgradeSheetView.TAG_REQUIRED_PILL) as TextView
+        val title = freeView.findByTag(RankUpgradeSheetView.TAG_TITLE) as TextView
+        val status = freeView.findByTag(RankUpgradeSheetView.TAG_STATUS) as TextView
+        val proCard = freeView.findByTag(RankUpgradeSheetView.TAG_PLAN_PRO)
+        val maxCard = freeView.findByTag(RankUpgradeSheetView.TAG_PLAN_MAX)
+        val currentPerk = freeView.findByTag(RankUpgradeSheetView.TAG_PERK_CURRENT)
+
+        assertEquals(ctx.getString(R.string.rank_gate_sheet_required_pill_topic, "MAX"), requiredPill.text.toString())
+        assertEquals(ctx.getString(R.string.rank_gate_sheet_title_topic, "MAX"), title.text.toString())
+        assertEquals(ctx.getString(R.string.rank_gate_sheet_status_free_topic, "MAX"), status.text.toString())
+        assertFalse("Topic sheet should not claim a 30-item preview", status.text.toString().contains("30"))
+        assertTrue(proCard.allTexts().contains(ctx.getString(R.string.rank_gate_sheet_plan_tag_excludes_topic)))
+        assertTrue(maxCard.allTexts().contains(ctx.getString(R.string.rank_gate_sheet_plan_tag_unlocks_topic)))
+        assertEquals(ctx.getString(R.string.rank_gate_sheet_perk_topic_benefit), currentPerk.perkText())
+
+        // 免费用户点击 PRO 对比：告警指向「题材作者与精选更新」而非误导成「热门搜索」
+        proCard.performClick()
+        assertEquals("×", currentPerk.perkSymbol())
+        assertEquals(
+            ctx.getString(
+                R.string.rank_gate_sheet_perk_current_excluded,
+                ctx.getString(R.string.rank_gate_sheet_topic_name),
+            ),
+            currentPerk.perkText(),
+        )
+
+        val guestView = RankUpgradeSheetView(
+            context = ctx,
+            spec = spec,
+            trigger = RankUpgradeSheet.Trigger.TOPIC_ACTION,
+            currentTier = MembershipTier.FREE,
+            isGuest = true,
+            previewCount = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+            referralAvailable = false,
+            initialSelectedTier = MembershipTier.MAX,
+            onSelectionChanged = {},
+            onCheckout = {},
+            onOpenReferral = {},
+            onClose = {},
+        )
+        val guestStatus = guestView.findByTag(RankUpgradeSheetView.TAG_STATUS) as TextView
+        assertEquals(ctx.getString(R.string.rank_gate_sheet_status_guest_topic, "MAX"), guestStatus.text.toString())
+        assertFalse(guestStatus.text.toString().contains("30"))
+    }
+
+    @Test
+    fun `picker trigger on tab-based MAX ranking uses general tab-and-filter title`() {
+        val ctx = themedContext(dark = false, locale = Locale.SIMPLIFIED_CHINESE)
+        val spec = requireNotNull(DiscoverRankPolicy.specOf(TemplateRoute.CONSISTENT_ARTISTS))
+        val view = RankUpgradeSheetView(
+            context = ctx,
+            spec = spec,
+            trigger = RankUpgradeSheet.Trigger.PICKER,
+            currentTier = MembershipTier.FREE,
+            isGuest = false,
+            previewCount = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+            referralAvailable = false,
+            initialSelectedTier = MembershipTier.MAX,
+            onSelectionChanged = {},
+            onCheckout = {},
+            onOpenReferral = {},
+            onClose = {},
+        )
+        val title = view.findByTag(RankUpgradeSheetView.TAG_TITLE) as TextView
+        assertEquals(ctx.getString(R.string.rank_gate_sheet_title_picker, "MAX"), title.text.toString())
+        assertFalse(title.text.toString().contains("历史"))
     }
 }

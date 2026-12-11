@@ -13,7 +13,8 @@ import ceui.pixiv.ui.usage.MembershipTier
  * 三档划分原则：
  * - **FREE**：每日推荐、全站收藏榜、浏览量榜、画师总榜、全年龄榜、AI 榜、当前最热、本月收藏（引流门面与安全红线）；
  * - **PRO**：新作榜、系列榜、壁纸榜、动图榜、长篇小说榜、人气画师（高频垂类筛选）；
- * - **MAX**：标签榜、热门搜索（含标签详情页）、画师均分榜、年代榜（语料高赞墙 / 质量淘金 / 历史考古）。
+ * - **MAX**：标签榜、热门搜索（含标签详情页）、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜
+ *   （语料高赞墙 / 质量淘金 / 历史考古），以及语料标签专题（题材作者、精选更新）。
  *
  * 所有付费档榜单均采用「首屏预览（前 [DEFAULT_PREVIEW_LIMIT] 项）+ 翻页 / 筛选器拦截」策略，
  * 不在发现页入口一刀切阻断。
@@ -29,14 +30,8 @@ data class RankAccessSpec(
 
 object DiscoverRankPolicy {
 
-    /** 免费预览条目上限：覆盖约一屏半至两屏的精华内容，既能充分验证榜单价值又防整页白嫖（如 200 条热门搜索目录）。 */
-    const val DEFAULT_PREVIEW_LIMIT = 20
-
-    /** 标签榜首屏上限：对齐 pixshaft-api `/v1/discover/tag-rank` 默认 `limit = 15`，避免弹窗文案与实际预览条数不符。 */
-    const val TAG_RANK_PREVIEW_LIMIT = 15
-
-    /** 无废片画师榜首屏上限：对齐 pixshaft-api `/v1/discover/consistent-artists` 服务端预览上限 15。 */
-    const val CONSISTENT_ARTISTS_PREVIEW_LIMIT = 15
+    /** 免费预览条目上限：统一对齐各付费榜单首屏分页（30 项），既能充分验证榜单价值又防整页白嫖（如 200 条热门搜索目录）。 */
+    const val DEFAULT_PREVIEW_LIMIT = 30
 
     private val specsByRoute: Map<TemplateRoute, RankAccessSpec> = listOf(
         // ── PRO 档（6 项）──
@@ -90,7 +85,6 @@ object DiscoverRankPolicy {
             titleRes = R.string.tag_rank,
             unlockHeadlineRes = R.string.rank_gate_headline_max,
             benefitLineRes = R.string.rank_gate_benefit_tag,
-            previewLimit = TAG_RANK_PREVIEW_LIMIT,
         ),
         RankAccessSpec(
             route = TemplateRoute.CORPUS_LIBRARY,
@@ -126,7 +120,6 @@ object DiscoverRankPolicy {
             titleRes = R.string.consistent_artists_rank_title,
             unlockHeadlineRes = R.string.rank_gate_headline_max,
             benefitLineRes = R.string.rank_gate_benefit_consistent_artists,
-            previewLimit = CONSISTENT_ARTISTS_PREVIEW_LIMIT,
         ),
         RankAccessSpec(
             route = TemplateRoute.CONVERSION_WORKS,
@@ -178,7 +171,7 @@ object DiscoverRankPolicy {
     /**
      * 预览态裁剪纯函数：
      * - 仅对真正的榜单内容项计数（跳过 [isAuxiliaryItem] 为 true 的页头提示/作者条等装饰条目），
-     *   确保「前 20 项」实打实是 20 条内容，不被页头占走名额；
+     *   确保「前 30 项」实打实是 30 条内容，不被页头占走名额；
      * - 只有在「列表非空 且（仍有下一页 或 内容条数超过预览上限）」时才报告 [hasMoreBehindGate]=true，
      *   避免给只有几条数据的稀疏榜单（例如 2007 年仅 8 件作品）误挂升级卡。
      */
