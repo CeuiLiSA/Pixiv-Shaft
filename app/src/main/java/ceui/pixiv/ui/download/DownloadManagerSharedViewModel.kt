@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -62,6 +63,8 @@ class DownloadManagerSharedViewModel @Inject constructor(
         ManagerReactive.contentFlow
             .map { content -> content.count { it.state == DownloadItem.DownloadState.DOWNLOADING } }
             .distinctUntilChanged()
+            .conflate()
+            .flowOn(Dispatchers.Default)
 
     /**
      * 队列计数 Flow：每次 [QueueDownloadManager.queueListInvalidations] tick

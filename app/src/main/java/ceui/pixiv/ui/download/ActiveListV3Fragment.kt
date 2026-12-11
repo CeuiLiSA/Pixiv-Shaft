@@ -46,6 +46,8 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import timber.log.Timber
 import ceui.pixiv.ui.bulk.QueueDownloadManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -268,7 +270,6 @@ class ActiveListV3Fragment : Fragment() {
                         }
                         statusHeader?.text = if (parts.isEmpty()) "—" else parts.joinToString(" · ")
 
-                        adapter.submit(snapshot, ugoiras, frame.stalledSeconds, singlePages)
                         val anyWork = snapshot.isNotEmpty() || ugoiras.isNotEmpty() || singlePages.isNotEmpty()
                         empty.visibility = if (anyWork) View.GONE else View.VISIBLE
                         // 没有任何活跃任务时把"清空"按钮置灰,避免用户在空列表上反复点。
@@ -276,6 +277,9 @@ class ActiveListV3Fragment : Fragment() {
                         val hasActiveBulk = snapshot.isNotEmpty() || ugoiras.isNotEmpty()
                         btnClear.isEnabled = hasActiveBulk
                         btnClear.alpha = if (hasActiveBulk) 1f else 0.4f
+                        // 挂起到本轮 DiffUtil 真正 latch 完再收下一帧，让上游 conflate() 对 AsyncListDiffer
+                        // 形成背压：高频进度流下后台无界队列不再堆积全量 ActiveSnapshot 导致 OOM。
+                        adapter.submitAndAwait(snapshot, ugoiras, frame.stalledSeconds, singlePages)
                     }
             }
         }
@@ -556,10 +560,7 @@ internal fun formatActiveStallText(
  *   - [UgoiraEntry]：来自 [QueueDownloadManager.ugoiraInFlightFlow] 的 ugoira 全
  *     链路任务（无字节级 % 进度，按 phase 显示当前在哪一步）
  */
-private sealed class ActiveSnapshot {
-    /** DiffUtil 用的稳定标识。illust 用 uuid；ugoira 用 row.id 拼前缀避免命名空间撞 */
-    abstract val key: String
-
+internal sealed class ActiveSnapshot {
     data class IllustEntry(
         /** 持有原 DownloadItem 引用，让 click handler 能拿到 uuid 给 Manager 调命令 */
         val item: DownloadItem,
@@ -573,8 +574,6 @@ private sealed class ActiveSnapshot {
         /** 已连续无字节进展的秒数；0 = 正常。>0 时 sizeText 换成「已断流N/10s」。 */
         val stalledSeconds: Int,
     ) : ActiveSnapshot() {
-        override val key: String get() = "i:" + item.uuid
-
         companion object {
             fun of(d: DownloadItem, stalledSeconds: Int) = IllustEntry(
                 item = d,
@@ -598,8 +597,6 @@ private sealed class ActiveSnapshot {
         val showUrl: String?,
         val phase: UgoiraPhase,
     ) : ActiveSnapshot() {
-        override val key: String get() = "u:" + rowId
-
         companion object {
             fun of(u: UgoiraInFlight) = UgoiraEntry(
                 rowId = u.rowId,
@@ -621,9 +618,7 @@ private sealed class ActiveSnapshot {
         val illust: Illust,
         val page: Int,
         val state: ceui.pixiv.download.ImagePageSaver.PageState,
-    ) : ActiveSnapshot() {
-        override val key: String get() = "s:" + pageKey.illustId + "_" + pageKey.page
-    }
+    ) : ActiveSnapshot()
 }
 
 /**
@@ -631,11 +626,40 @@ private sealed class ActiveSnapshot {
  *  - 标识相同 + 内容完全一致 → 不 bind
  *  - 仅进度/状态变化 → 走 payload，仅刷新进度条/百分比/大小/徽章
  *  - 缩略图 URL 没变就根本不调 Glide.load
+ *
+ * 直接按具体子类字段判等，不在高频 Myers Diff 循环里拼接 `"i:" + uuid` 临时字符串。
  */
-private object ActiveDiff : DiffUtil.ItemCallback<ActiveSnapshot>() {
-    override fun areItemsTheSame(a: ActiveSnapshot, b: ActiveSnapshot): Boolean = a.key == b.key
+internal object ActiveDiff : DiffUtil.ItemCallback<ActiveSnapshot>() {
+    override fun areItemsTheSame(a: ActiveSnapshot, b: ActiveSnapshot): Boolean =
+        when {
+            a is ActiveSnapshot.IllustEntry && b is ActiveSnapshot.IllustEntry ->
+                a.item.uuid == b.item.uuid
+            a is ActiveSnapshot.UgoiraEntry && b is ActiveSnapshot.UgoiraEntry ->
+                a.rowId == b.rowId
+            a is ActiveSnapshot.SinglePageEntry && b is ActiveSnapshot.SinglePageEntry ->
+                a.pageKey == b.pageKey
+            else -> false
+        }
     override fun areContentsTheSame(a: ActiveSnapshot, b: ActiveSnapshot): Boolean = a == b
     override fun getChangePayload(oldItem: ActiveSnapshot, newItem: ActiveSnapshot): Any = PROGRESS_PAYLOAD
+}
+
+/**
+ * 提交列表并挂起到本轮 [androidx.recyclerview.widget.AsyncListDiffer] diff 完成并 latch。
+ *
+ * [ListAdapter.submitList] 默认 fire-and-forget：高频进度更新下每次调用都会把新的全量列表快照
+ * 塞进共享 2 线程无界队列并递增 generation，前序 diff 来不及 latch 就被淘汰，导致 `mList` 停滞、
+ * 编辑距离膨胀、快照堆积直至 OOM。挂起等 commitCallback 后上游 [conflate] 才能真正施加背压：
+ * 任意时刻最多 1 轮 diff 在飞，期间到达的新帧自动合并。
+ */
+internal suspend fun <T> ListAdapter<T, *>.submitListAndAwait(list: List<T>) {
+    suspendCancellableCoroutine { cont ->
+        submitList(list) {
+            if (cont.isActive) {
+                cont.resume(Unit)
+            }
+        }
+    }
 }
 
 private const val PROGRESS_PAYLOAD = "progress"
@@ -670,7 +694,7 @@ private class ActiveAdapterV3 : ListAdapter<ActiveSnapshot, ActiveAdapterV3.VH>(
         }
 
     /** 单图保存排在整个正在下载的列尾；平时无任务时不可见（#1316） */
-    fun submit(
+    suspend fun submitAndAwait(
         illusts: List<DownloadItem>,
         ugoiras: List<UgoiraInFlight>,
         stalledSeconds: Map<String, Int>,
@@ -687,7 +711,7 @@ private class ActiveAdapterV3 : ListAdapter<ActiveSnapshot, ActiveAdapterV3.VH>(
                 state = it,
             )
         }
-        submitList(combined)
+        submitListAndAwait(combined)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
