@@ -4,8 +4,14 @@ import ceui.loxia.Novel
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.NovelSeriesDetail
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import timber.log.Timber
 
 /**
  * 系列（漫画 illust-series / 小说 novel-series）的进程内缓存。
@@ -21,6 +27,10 @@ import kotlinx.coroutines.sync.withLock
  *
  * 语义对齐 ObjectPool：进程存活期缓存，不做过期失效；只在 [invalidate] / forceRefresh 时
  * 重建。系列详情页下拉刷新会 invalidate 本系列。
+ *
+ * 小说系列支持增量观察：[observeNovelSeries] 每翻完一页就发出当前前缀；共享 novel 存储
+ * 只在整次拉取结束（next_url 耗尽或撞页上限）后写入，避免左右翻页 / 下载序号把半截列表
+ * 当成完整结果。[loadNovelSeries] 会等待同一次拉取结束。
  */
 object SeriesCache {
 
@@ -39,18 +49,25 @@ object SeriesCache {
         val fullyLoaded: Boolean,
     )
 
-    private const val DEFAULT_MAX_PAGES = 10
+    internal const val DEFAULT_MAX_PAGES = 10
 
     private val illustStore = HashMap<Long, SeriesData<Illust>>()
-    private val novelStore = HashMap<Long, SeriesData<Novel>>()
     private val illustMutex = Mutex()
-    private val novelMutex = Mutex()
+
+    private val novelLoader = NovelSeriesLoader(
+        scope = CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.IO +
+                CoroutineExceptionHandler { _, t -> Timber.w(t, "SeriesCache background load failed") },
+        ),
+        fetchPage = { seriesId, lastOrder -> Client.appApi.getNovelSeries(seriesId, lastOrder) },
+    )
 
     fun peekIllustSeries(seriesId: Long): SeriesData<Illust>? =
         synchronized(illustStore) { illustStore[seriesId] }
 
     fun peekNovelSeries(seriesId: Long): SeriesData<Novel>? =
-        synchronized(novelStore) { novelStore[seriesId] }
+        novelLoader.peek(seriesId)
 
     /**
      * 拿漫画系列。命中缓存直接返回；否则接力翻页拉全，缓存后返回。mutex 让并发调用（翻页 +
@@ -90,40 +107,25 @@ object SeriesCache {
         }
     }
 
-    /** 小说系列同 [loadIllustSeries]；总话数取 content_count，第1话取 novel_series_first_novel。 */
+    /** 等待小说系列拉完（或撞页上限）后返回；半截进度不会经此接口提前返回。 */
     suspend fun loadNovelSeries(
         seriesId: Long,
         maxPages: Int = DEFAULT_MAX_PAGES,
         forceRefresh: Boolean = false,
     ): SeriesData<Novel> {
         if (!forceRefresh) peekNovelSeries(seriesId)?.let { return it }
-        return novelMutex.withLock {
-            if (!forceRefresh) peekNovelSeries(seriesId)?.let { return@withLock it }
-            val items = mutableListOf<Novel>()
-            var detail: NovelSeriesDetail? = null
-            var firstId: Long? = null
-            var total = 0
-            var fully = false
-            var lastOrder: Int? = null
-            for (page in 0 until maxPages) {
-                val resp = Client.appApi.getNovelSeries(seriesId, lastOrder)
-                if (page == 0) {
-                    detail = resp.novel_series_detail
-                    total = detail?.content_count ?: 0
-                    firstId = resp.novel_series_first_novel?.id
-                }
-                resp.novels?.let { items.addAll(it) }
-                if (resp.next_url == null) {
-                    fully = true
-                    break
-                }
-                lastOrder = items.size
-            }
-            val entry = SeriesData(seriesId, detail, items.toList(), total, firstId, fully)
-            synchronized(novelStore) { novelStore[seriesId] = entry }
-            entry
-        }
+        return novelLoader.load(seriesId, maxPages, forceRefresh)
     }
+
+    /**
+     * 观察小说系列拉取进度：每页到达发出当前已加载前缀；共享缓存仍只在整次结束后写入。
+     * 收集方可随 UI 取消，后台会话继续填满缓存。
+     */
+    fun observeNovelSeries(
+        seriesId: Long,
+        maxPages: Int = DEFAULT_MAX_PAGES,
+        forceRefresh: Boolean = false,
+    ): Flow<SeriesData<Novel>> = novelLoader.observe(seriesId, maxPages, forceRefresh)
 
     /**
      * 本篇在系列列表里的 1-based 位置，下载文件名的 `{series_order}` 用
@@ -144,6 +146,6 @@ object SeriesCache {
 
     fun invalidate(seriesId: Long) {
         synchronized(illustStore) { illustStore.remove(seriesId) }
-        synchronized(novelStore) { novelStore.remove(seriesId) }
+        novelLoader.invalidate(seriesId)
     }
 }
