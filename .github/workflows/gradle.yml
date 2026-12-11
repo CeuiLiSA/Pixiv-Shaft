@@ -741,20 +741,6 @@ jobs:
         if: steps.check_run.outputs.should_run == 'true'
         run: chmod +x gradlew
 
-      # Linux 官方 runner 启动 x86_64 模拟器较慢，先预编译再起模拟器减少虚拟机空转；
-      # Mac Studio 原生 arm64-v8a 模拟器冷启仅 ~8s，直接进下一步一次编完并执行，避免
-      # generateShaftSecretsHeader(upToDateWhen=false) 触发二次 R8 与二次打包。
-      - name: Prebuild androidTest and app APKs (Linux)
-        if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
-        shell: bash
-        env:
-          SHAFT_EVENTS_HMAC: ci-instrumentation-only-not-a-secret
-        run: |
-          ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest :actionqueue:assembleDebugAndroidTest \
-            -Pandroid.testInstrumentationRunnerArguments.class="$DEBUG_TEST_CLASS" -PSHAFT_TEST_ABI=x86_64 --stacktrace
-          ./gradlew :app:assembleGithubRelease :app:assembleGithubReleaseAndroidTest \
-            -Pandroid.testInstrumentationRunnerArguments.class="$RELEASE_TEST_CLASSES" -PSHAFT_TEST_BUILD_TYPE=release -PSHAFT_TEST_ABI=x86_64 --stacktrace
-
       - name: Enable KVM (Linux)
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
         run: |
@@ -765,6 +751,7 @@ jobs:
       # MigrationTestHelper 必须对未混淆的目标 APK 跑，避免测试夹具跨 APK 调用被 R8
       # 重命名的 Kotlin stdlib；真正依赖混淆结果的契约测试则单独对 Release 跑。
       # Linux 官方 runner 使用 x86_64 模拟器；Mac Studio 自托管 runner 原生跑 arm64-v8a（与正式 APK 同 ABI）。
+      # 由 connectedAndroidTest 构建并安装 APK，省去独立预构建造成的二次 Release R8 和打包。
       - name: Run critical instrumented tests (Linux)
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
         uses: reactivecircus/android-emulator-runner@v2
