@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dp_hero_title">Kayıt önizlemesi</string>
+    <string name="dp_hero_subtitle">İndirilen klasörler ve dosya adları aşağıdaki düzene göre oluşturulur</string>
+    <string name="dp_hero_edit_this">Düzenle ›</string>
+    <string name="dp_preset_custom_badge">Özel kural</string>
+    <string name="dp_tree_more_pages">… %1$d sayfa</string>
+
+    <string name="dp_storage_short_pictures">Resimler</string>
+    <string name="dp_storage_short_downloads">İndirilenler</string>
+    <string name="dp_storage_short_saf">Özel klasör</string>
+
+    <string name="dp_bucket_short_illust">Çizim</string>
+    <string name="dp_bucket_short_ugoira">Ugoira</string>
+    <string name="dp_bucket_short_novel">Roman</string>
+    <string name="dp_bucket_short_novel_series">Paket</string>
+    <string name="dp_bucket_short_caption">Açıklama</string>
+    <string name="dp_bucket_short_backup">Yedek</string>
+    <string name="dp_bucket_short_log">Günlük</string>
+
+    <string name="dp_scenario_multi_r18">4S · R-18</string>
+    <string name="dp_scenario_single_sfw">Tek · SFW</string>
+    <string name="dp_scenario_multi_ai">Çoklu · AI</string>
+    <string name="dp_scenario_novel_series">Seri 3. Bölüm</string>
+    <string name="dp_scenario_novel_standalone">Tekil</string>
+
+    <string name="dp_rename_banner_title">Yol ve adlandırma kuralları güncellendi</string>
+    <string name="dp_rename_banner_body">Yeni kurallar sonraki indirmeler için geçerlidir. Mevcut dosyaları topluca düzenleyip taşıyabilir ve kayıtları eşitleyebilirsiniz.</string>
+
+    <string name="dp_section_presets_title">Hazır düzenler</string>
+    <string name="dp_presets_view_all">Tümü (%1$d) ›</string>
+    <string name="dp_presets_sheet_title">Düzen seçin</string>
+    <string name="dp_presets_sheet_subtitle">Tüm türlere uygulanır; sonrasında her türü tek tek özelleştirebilirsiniz</string>
+    <string name="dp_preset_group_recommended">Önerilen</string>
+    <string name="dp_preset_group_organized">Kategori ve tarih</string>
+    <string name="dp_preset_group_specialized">Minimal ve ayrıntılı</string>
+
+    <string name="dp_section_buckets_title">Türe göre özelleştir</string>
+    <string name="dp_section_buckets_subtitle">Bloklarla veya şablonla düzenlemek için bir türe dokunun</string>
+    <string name="dp_section_other_buckets">Diğer dosyalar</string>
+
+    <string name="dp_section_numbering_title">Çok sayfalı numaralandırma</string>
+    <string name="dp_section_numbering_subtitle">Başlangıç sayfasını ve galeri sıralamasını ayarlayın</string>
+    <string name="dp_page_index_from_1_short">1\'den başla (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">0\'dan başla (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">Galeriler alfabetik sıraladığı için p10, p2\'den önce gelir. Sıfır doldurma sırayı korur.</string>
+    <string name="dp_pad_compare_off_badge">Kapalı · karışık</string>
+    <string name="dp_pad_compare_on_badge">Açık · sıralı ✓</string>
+
+    <string name="dp_section_tools_title">Depolama ve bakım</string>
+    <string name="dp_tool_storage_summary">Görseller → %1$s · Belgeler → %2$s</string>
+    <string name="dp_tool_rename_subtitle">İndirilen çizim, manga, ugoira ve romanları mevcut ayarlara göre düzenle ve taşı</string>
+    <string name="dp_tool_reset_subtitle">Tüm şablonları varsayılana döndürür; depolama ve numaralandırma korunur</string>
+    <string name="dp_reset_confirm_title">Tüm kurallar sıfırlansın mı?</string>
+    <string name="dp_reset_confirm_message">Tüm türlerin klasör ve dosya adı kuralları varsayılana döner. Depolama konumu ve sayfa ayarları korunur.</string>
+
+    <string name="dp_preset_classic_title">Shaft Klasik</string>
+    <string name="dp_preset_classic_desc">Eski sürümlerle uyumlu; önceki indirmeler tanınmaya devam eder</string>
+    <string name="dp_preset_by_author_title">Sanatçıya göre</string>
+    <string name="dp_preset_by_author_desc">Her sanatçı için ayrı klasör</string>
+    <string name="dp_preset_multipage_title">Sanatçı + çok sayfalı klasör</string>
+    <string name="dp_preset_multipage_desc">Çok sayfalı işler alt klasörde toplanır, tek görseller düz kalır</string>
+    <string name="dp_preset_modern_title">Modern düzen</string>
+    <string name="dp_preset_modern_desc">Türlere ayırır; R-18 ve AI için otomatik alt klasör oluşturur</string>
+    <string name="dp_preset_by_date_title">Tarihe göre</string>
+    <string name="dp_preset_by_date_desc">Yıl / Yıl-Ay klasörleri oluşturur</string>
+    <string name="dp_preset_author_date_title">Sanatçı + ay</string>
+    <string name="dp_preset_author_date_desc">Önce sanatçıya, sonra yıla ve aya göre ayırır</string>
+    <string name="dp_preset_r_filter_title">Sıkı R-18 / AI ayrımı</string>
+    <string name="dp_preset_r_filter_desc">R-18 ile SFW ve AI ile normal içerikleri net biçimde ayırır</string>
+    <string name="dp_preset_by_series_title">Seriye göre roman</string>
+    <string name="dp_preset_by_series_desc">Romanlar seri klasöründe bölüm sırasıyla; görseller sanatçıya göre</string>
+    <string name="dp_preset_flat_title">Düz klasör</string>
+    <string name="dp_preset_flat_desc">Alt klasör olmadan tüm dosyalar tek klasörde</string>
+    <string name="dp_preset_minimal_title">Minimal (yalnızca ID)</string>
+    <string name="dp_preset_minimal_desc">Sadece çalışma ID\'si ve sayfa numarasıyla en kısa yol</string>
+    <string name="dp_preset_detailed_title">Tam üstveri</string>
+    <string name="dp_preset_detailed_desc">Başlık, ID, sanatçı, boyut ve tam tarih bilgisi içerir</string>
+
+    <string name="dp_editor_save">Kuralı kaydet</string>
+    <string name="dp_mode_visual">Görsel oluşturucu</string>
+    <string name="dp_mode_advanced">Şablon</string>
+    <string name="dp_visual_detached_notice">Bu kural özel sözdizimi içeriyor. Aşağıdaki blokları değiştirmek şablonu yeniden oluşturur.</string>
+
+    <string name="dp_section_quick_presets">Hızlı şablonlar</string>
+    <string name="dp_section_root_folder">Kök klasör</string>
+    <string name="dp_root_none">Kök klasör yok</string>
+    <string name="dp_root_custom">Özel…</string>
+    <string name="dp_root_custom_title">Özel kök klasör</string>
+    <string name="dp_root_custom_hint">Örn. Shaft veya Pixiv/Images; boş bırakılabilir</string>
+    <string name="dp_root_custom_invalid">Kök klasör { } [ ] içeremez; dinamik koşullar için Şablon modunu kullanın</string>
+    <string name="dp_copy_preview">Yolu kopyala</string>
+    <string name="dp_preview_copied">Önizleme yolu kopyalandı</string>
+
+    <string name="dp_section_folder_rules">Klasör gruplama</string>
+    <string name="dp_folder_multipage">Çok sayfalı alt klasör</string>
+    <string name="dp_folder_multipage_hint">2+ sayfalık işler için alt klasör oluşturur</string>
+    <string name="dp_folder_series">Roman serisi alt klasörü</string>
+    <string name="dp_folder_series_hint">Seri bölümlerini seri klasörüne kaydeder</string>
+    <string name="dp_folder_author">Sanatçıya göre</string>
+    <string name="dp_folder_r18">R-18 klasörü</string>
+    <string name="dp_folder_ai">AI klasörü</string>
+    <string name="dp_folder_date">Yayın tarihine göre</string>
+
+    <string name="dp_opt_none">Kapalı</string>
+    <string name="dp_author_with_id">Ad (ID)</string>
+    <string name="dp_author_name_only">Yalnızca ad</string>
+    <string name="dp_r18_only">Sadece R-18</string>
+    <string name="dp_r18_and_sfw">R-18 ve SFW</string>
+    <string name="dp_ai_only">Sadece AI</string>
+    <string name="dp_ai_and_human">AI ve Normal</string>
+    <string name="dp_date_ym">YYYY-AA</string>
+    <string name="dp_date_y_ym">YYYY / YYYY-AA</string>
+
+    <string name="dp_section_filename_blocks">Dosya adı alanları</string>
+    <string name="dp_section_filename_blocks_hint">Sıralamak veya kaldırmak için üsttekine, eklemek için alttakine dokunun</string>
+    <string name="dp_add_more_blocks">Alan ekle</string>
+    <string name="dp_all_blocks_added">Tüm kullanılabilir alanlar eklendi</string>
+    <string name="dp_block_move_left">← Sol</string>
+    <string name="dp_block_move_right">Sağ →</string>
+    <string name="dp_block_remove">Kaldır</string>
+
+    <string name="dp_section_separator">Ayırıcı</string>
+    <string name="dp_sep_space">Boşluk</string>
+    <string name="dp_sep_underscore">Alt çizgi _</string>
+    <string name="dp_sep_hyphen">Tire -</string>
+
+    <string name="dp_block_title">Başlık</string>
+    <string name="dp_block_id">Çalışma ID</string>
+    <string name="dp_block_id_prefixed">ID+No</string>
+    <string name="dp_block_author">Sanatçı</string>
+    <string name="dp_block_author_id">Sanatçı ID</string>
+    <string name="dp_block_page">Sayfa</string>
+    <string name="dp_block_page_multi">Sayfa (çoklu)</string>
+    <string name="dp_block_page_always">Sayfa (her zaman)</string>
+    <string name="dp_block_pages">Toplam sayfa</string>
+    <string name="dp_block_width">Genişlik</string>
+    <string name="dp_block_height">Yükseklik</string>
+    <string name="dp_block_dimensions">Boyut</string>
+    <string name="dp_block_date">Tarih</string>
+    <string name="dp_block_created_date">Tarih</string>
+    <string name="dp_block_created_datetime">Zaman damgası</string>
+    <string name="dp_block_series">Seri</string>
+    <string name="dp_block_series_order">Bölüm #</string>
+    <string name="dp_block_chapters">Bölüm sayısı</string>
+    <string name="dp_block_ext">Uzantı</string>
+
+    <string name="dp_cond_multipage">Yalnızca çoklu</string>
+    <string name="dp_cond_singlepage">Yalnızca tek</string>
+    <string name="dp_cond_r18">R-18 klasörü</string>
+    <string name="dp_cond_sfw">R-18 dışı klasör</string>
+    <string name="dp_cond_ai">AI klasörü</string>
+    <string name="dp_cond_series">Seri klasörü</string>
+
+    <string name="dp_template_input_hint">Yol ve dosya adı şablonu girin; alt klasör için / kullanın</string>
+    <string name="dp_insert_at_cursor">İmleç konumuna eklemek için dokunun</string>
+    <string name="dp_tab_variables">Değişkenler</string>
+    <string name="dp_tab_conditions">Koşullar</string>
+    <string name="dp_syntax_guide_title">Şablon sözdizimi rehberi</string>
+    <string name="dp_syntax_guide_intro">• Alt klasörler için / kullanın\n• {değişken} gerçek çalışma bilgisini ekler\n• [?koşul:içerik] yalnızca koşul sağlandığında çıkar\n• Geçersiz karakterler otomatik temizlenir</string>
+
+    <string name="dp_unsaved_title">Değişiklikler silinsin mi?</string>
+    <string name="dp_unsaved_message">Bu kuraldaki değişiklikler henüz kaydedilmedi.</string>
+    <string name="dp_unsaved_keep_editing">Düzenlemeye devam</string>
+    <string name="dp_unsaved_discard">Vazgeç</string>
+
+    <string name="dp_val_empty">Şablon boş olamaz</string>
+    <string name="dp_val_ends_with_slash">Şablon / ile değil dosya adıyla bitmelidir</string>
+    <string name="dp_val_backup_no_ext">Yedekler her zaman .json\'dur; {ext} yerine .json yazın</string>
+    <string name="dp_val_backup_json">Yedek dosya adı .json ile bitmelidir</string>
+    <string name="dp_val_log_no_ext">Günlükler her zaman .txt\'dir; {ext} yerine .txt yazın</string>
+    <string name="dp_val_log_txt">Günlük dosya adı .txt ile bitmelidir</string>
+    <string name="dp_val_warn_no_ext">Uyarı: {ext} veya uzantı eksik; galeri dosyayı tanımayabilir</string>
+    <string name="dp_val_warn_no_id">Aynı başlıktaki çakışmaları önlemek için {id} ekleyin</string>
+    <string name="dp_val_invalid_page_mask">Geçersiz sıfır genişliği; {page:000} gibi 1–6 sıfır kullanın</string>
+</resources>

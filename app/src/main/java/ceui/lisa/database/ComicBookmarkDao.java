@@ -22,4 +22,10 @@ public interface ComicBookmarkDao {
 
     @Query("SELECT * FROM comic_bookmark_table WHERE illustId = :illustId ORDER BY createdTime DESC")
     LiveData<List<ComicBookmarkEntity>> observeForIllust(long illustId);
+
+    @Query("SELECT * FROM comic_bookmark_table ORDER BY createdTime ASC")
+    List<ComicBookmarkEntity> getAll();
+
+    @Query("DELETE FROM comic_bookmark_table WHERE illustId = :illustId AND pageIndex = :pageIndex")
+    int deleteByIllustAndPage(long illustId, int pageIndex);
 }

@@ -126,7 +126,7 @@ jobs:
         shell: bash
         env:
           ANDROID_LIBRARY_LINT_TASKS: &android_library_lint_tasks >-
-            :actionqueue:lintDebug :applock:lintDebug :feeds:lintDebug :websocket:lintDebug
+            :actionqueue:lintDebug :sync:lintDebug :applock:lintDebug :feeds:lintDebug :websocket:lintDebug
             :banner:lintDebug :panel:lintDebug :models:lintDebug :progressmanager:lintDebug
             :safe:lintDebug :witstudio:lintDebug
         run: |
@@ -159,6 +159,7 @@ jobs:
           ./gradlew "${gradle_flags[@]}" \
             :app:testGithubDebugUnitTest \
             :actionqueue:testDebugUnitTest \
+            :sync:testDebugUnitTest \
             :applock:testDebugUnitTest \
             :communication:test \
             :feeds:testDebugUnitTest \
@@ -193,9 +194,9 @@ jobs:
       # 文件并照样通过，最终却丢失可供未来迁移使用的版本历史。
       - name: Verify Room schemas are committed
         run: |
-          changes="$(git status --porcelain --untracked-files=all -- app/schemas actionqueue/schemas)"
+          changes="$(git status --porcelain --untracked-files=all -- app/schemas actionqueue/schemas sync/schemas)"
           if [ -n "$changes" ]; then
-            echo "::error::Room schemas changed during compilation; regenerate and commit app/schemas and actionqueue/schemas"
+            echo "::error::Room schemas changed during compilation; regenerate and commit app/schemas, actionqueue/schemas, and sync/schemas"
             printf '%s\n' "$changes"
             exit 1
           fi
@@ -210,6 +211,7 @@ jobs:
             app/build/reports/lint-results-githubDebug.xml
             app/build/reports/lint-results-googleDebug.xml
             actionqueue/build/reports/lint-results-debug.xml
+            sync/build/reports/lint-results-debug.xml
             applock/build/reports/lint-results-debug.xml
             feeds/build/reports/lint-results-debug.xml
             websocket/build/reports/lint-results-debug.xml
@@ -640,22 +642,21 @@ jobs:
         run: |
           rm -f keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/tag_message.txt" app-release.apk release_notes.md PixShaft_*.apk
 
-  # 从 t=0 直接与单测 / Lint 并行执行，不再被前面的串行长链阻塞。
+  # 托管 runner 等验证 job 通过并保存 Gradle 产物后再启动模拟器回归。
   instrumentation:
     name: Critical androidTest (API 35)
-    runs-on: >-
-      ${{ (github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
-        && fromJSON('["self-hosted", "macOS", "ARM64", "pixiv-shaft-emu", "android-arm64"]')
-        || fromJSON('["ubuntu-24.04"]') }}
+    needs: verify_github_tests
+    if: github.repository != 'CeuiLiSA/Pixiv-Shaft' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions:
+    permissions: &instrumentation_permissions
       contents: read
       pull-requests: read
-    env:
+    env: &instrumentation_env
       DEBUG_TEST_CLASS: ceui.lisa.database.AppDatabaseMigrationTest
       RELEASE_TEST_CLASSES: ceui.lisa.model.AppApiGsonR8InstrumentedTest,ceui.pixiv.shaftapi.ShaftHmacInstrumentedTest,ceui.pixiv.ui.search.SearchRiskPolicyInstrumentedTest
 
-    steps:
+    steps: &instrumentation_steps
       - name: Clone repo
         uses: actions/checkout@v4
         with:
@@ -743,6 +744,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-instrumentation-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-instrumentation-
+            ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v3-verify-
             ${{ runner.os }}-${{ runner.arch }}-gradle-deps-v2-build-
 
       - name: Restore Gradle task outputs
@@ -828,3 +830,13 @@ jobs:
             **/build/reports/androidTests/
             **/build/outputs/androidTest-results/
           if-no-files-found: ignore
+
+  # 专用 Mac Studio 模拟器仍从工作流开始时并行运行。
+  instrumentation_macos:
+    name: Critical androidTest (API 35, macOS)
+    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, macOS, ARM64, pixiv-shaft-emu, android-arm64]
+    timeout-minutes: 45
+    permissions: *instrumentation_permissions
+    env: *instrumentation_env
+    steps: *instrumentation_steps

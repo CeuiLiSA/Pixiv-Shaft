@@ -1,0 +1,58 @@
+apply plugin: 'com.android.library'
+apply plugin: 'com.google.devtools.ksp'
+
+android {
+    compileSdk 36
+
+    defaultConfig {
+        minSdkVersion 24
+        targetSdkVersion 36
+        consumerProguardFiles 'consumer-rules.pro'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    sourceSets {
+        androidTest.assets.srcDirs += files("$projectDir/schemas")
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    namespace = 'ceui.pixiv.sync'
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+kotlin {
+    explicitApi()
+}
+
+ksp {
+    // 独立同步库不允许破坏式迁移；导出 schema JSON 以便后续手写并校验 Migration。
+    arg('room.schemaLocation', "$projectDir/schemas")
+}
+
+dependencies {
+    implementation libs.androidxRoomRuntime
+    implementation libs.androidxRoomKtx
+    ksp libs.androidxRoomCompiler
+
+    api libs.coroutinesAndroid
+
+    testImplementation libs.junit4
+    testImplementation libs.coroutinesTest
+
+    androidTestImplementation libs.androidxRoomTesting
+    androidTestImplementation libs.androidxTestJunit
+    androidTestImplementation libs.androidxTestRunner
+}

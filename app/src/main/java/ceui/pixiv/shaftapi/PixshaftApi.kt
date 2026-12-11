@@ -122,6 +122,7 @@ interface PixshaftApi {
     suspend fun corpusTags(
         @Query("limit") limit: Int,
         @Query("min_works") minWorks: Int? = null,
+        @Query("r18") r18: Int = 0,
     ): CorpusTagList
 
     @GET("v1/discover/tag-rank")

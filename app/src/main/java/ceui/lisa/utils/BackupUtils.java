@@ -67,8 +67,16 @@ public class BackupUtils {
     private static final Type PINNED_USER_LIST_TYPE = new TypeToken<List<GeneralEntity>>() {}.getType();
 
     public static class BackupEntity {
-        /** WebDAV 导出不携带凭据，恢复时保留本机密钥及设备状态。旧文件默认为 false。 */
+        /** WebDAV / MoonSync 导出不携带凭据，恢复时保留本机密钥及设备状态。旧文件默认为 false。 */
         private boolean deviceLocalSettings;
+
+        public boolean isDeviceLocalSettings() {
+            return deviceLocalSettings;
+        }
+
+        public void setDeviceLocalSettings(boolean deviceLocalSettings) {
+            this.deviceLocalSettings = deviceLocalSettings;
+        }
         private Settings settings;
         private List<MuteEntity> muteEntityList;
         private List<FeatureEntity> featureEntityList;
@@ -259,10 +267,18 @@ public class BackupUtils {
     }
 
     /** 当前 Settings 的深拷贝，第三方密钥置空；不动 {@link Shaft#sSettings} 本体。 */
-    private static Settings settingsWithoutSecrets() {
-        Settings copy = Shaft.sGson.fromJson(Shaft.sGson.toJsonTree(Shaft.sSettings, Settings.class), Settings.class);
-        copy.setAiTranslateApiKey("");
-        copy.setAria2RpcSecret("");
+    public static Settings settingsWithoutSecrets() {
+        return settingsWithoutSecrets(Shaft.sSettings);
+    }
+
+    /** 指定 Settings 的深拷贝，第三方密钥置空；不动原对象。 */
+    public static Settings settingsWithoutSecrets(Settings source) {
+        com.google.gson.Gson gson = Shaft.sGson != null ? Shaft.sGson : new com.google.gson.Gson();
+        Settings copy = gson.fromJson(gson.toJsonTree(source, Settings.class), Settings.class);
+        if (copy != null) {
+            copy.setAiTranslateApiKey("");
+            copy.setAria2RpcSecret("");
+        }
         return copy;
     }
 

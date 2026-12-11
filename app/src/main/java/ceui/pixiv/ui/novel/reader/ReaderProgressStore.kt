@@ -57,6 +57,8 @@ object ReaderProgressStore {
 
     private val revisionCounter = AtomicInteger()
     private val revisionLiveData = MutableLiveData(0)
+    private val localMutationCounter = AtomicInteger()
+    private val localMutationRevisionLiveData = MutableLiveData(0)
 
     val revision: Int
         get() = revisionCounter.get()
@@ -69,8 +71,16 @@ object ReaderProgressStore {
     val revisionLive: LiveData<Int>
         get() = revisionLiveData
 
+    /** 仅在本地用户写入（[saveProgress] / [clear]）时递增，冷启预热与云同步远端回写不触发。 */
+    val localMutationRevisionLive: LiveData<Int>
+        get() = localMutationRevisionLiveData
+
     private fun bumpRevision() {
         revisionLiveData.postValue(revisionCounter.incrementAndGet())
+    }
+
+    private fun bumpLocalMutationRevision() {
+        localMutationRevisionLiveData.postValue(localMutationCounter.incrementAndGet())
     }
 
     /** 应用启动或列表建视图时调用：把持久化进度一次性预热进内存 Map，不阻塞主线程。 */
@@ -161,6 +171,7 @@ object ReaderProgressStore {
             prev.scrollPercent != normalizedScrollPercent
         ) {
             bumpRevision()
+            bumpLocalMutationRevision()
         }
     }
 
@@ -215,7 +226,61 @@ object ReaderProgressStore {
         mmkv.removeValueForKey("scroll_pct_$novelId")
         if (removed != null || !loaded) {
             bumpRevision()
+            bumpLocalMutationRevision()
         }
+    }
+
+    /** 跨端云同步读取全部已持久化的小说阅读进度快照（仅 IO 线程调用）。 */
+    fun allProgress(): Map<Long, Progress> {
+        if (!loaded) {
+            loadFromDisk()
+        }
+        return HashMap(progressByNovel)
+    }
+
+    /** 跨端云同步写回远端进度（保留远端 lastReadTime，避免覆盖更新的本地阅读记录）。 */
+    fun applyRemoteProgress(
+        novelId: Long,
+        charIndex: Int,
+        scrollPercent: Int,
+        lastReadTime: Long,
+    ): Boolean {
+        if (novelId <= 0L) return false
+        if (!loaded) loadFromDisk()
+        val existing = progressByNovel[novelId]
+        if (existing != null && existing.lastReadTime > lastReadTime) return false
+        val normalizedScroll = if (scrollPercent >= 0) scrollPercent.coerceIn(0, 100) else NO_SCROLL_PERCENT
+        val nextChar = charIndex.coerceAtLeast(0)
+        // Clear device-local pagination when remote position advances so novelReadingPercent()
+        // doesn't stay stuck on stale Android pageIndex/totalPages (reader resumes by charIndex).
+        val clearStalePages = existing == null ||
+            existing.charIndex != nextChar ||
+            (normalizedScroll >= 0 && existing.scrollPercent != normalizedScroll)
+        val next = Progress(
+            charIndex = nextChar,
+            pageIndex = if (clearStalePages) 0 else existing.pageIndex,
+            totalPages = if (clearStalePages) 0 else existing.totalPages,
+            lastReadTime = lastReadTime,
+            scrollPercent = normalizedScroll,
+        )
+        synchronized(loadLock) {
+            if (!loaded) touchedBeforeLoad.add(novelId)
+            progressByNovel[novelId] = next
+        }
+        val mmkv = store()
+        mmkv.encode("char_$novelId", next.charIndex)
+        mmkv.encode("time_$novelId", next.lastReadTime)
+        if (clearStalePages) {
+            mmkv.removeValueForKey("page_$novelId")
+            mmkv.removeValueForKey("total_$novelId")
+        }
+        if (normalizedScroll >= 0) {
+            mmkv.encode("scroll_pct_$novelId", normalizedScroll)
+        } else {
+            mmkv.removeValueForKey("scroll_pct_$novelId")
+        }
+        bumpRevision()
+        return true
     }
 
     private fun scanPersisted(mmkv: MMKV): HashMap<Long, Progress> {

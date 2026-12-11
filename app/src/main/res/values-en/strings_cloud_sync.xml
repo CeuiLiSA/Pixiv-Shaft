@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">Cross-Platform Cloud Sync</string>
+    <string name="cloud_sync_entry_desc">Free incremental sync across Android &amp; iOS for mutes, synonyms, pins, watch later, and reading progress</string>
+    <string name="cloud_sync_entry_enabled">Enabled · Waiting for first sync</string>
+    <string name="cloud_sync_entry_synced_at">Synced · %1$s</string>
+    <string name="cloud_sync_master_title">Enable Cloud Sync</string>
+    <string name="cloud_sync_intro_body">Free for all users. Incrementally syncs with pixshaft.com under your signed-in account and applies live across Android and iOS without restarting. Browse history remains managed on the History page.</string>
+    <string name="cloud_sync_switch_owner_btn">Bind to Current Account</string>
+    <string name="cloud_sync_btn_now">Sync Now</string>
+    <string name="cloud_sync_btn_import_legacy">Import Legacy Cloud Config</string>
+    <string name="cloud_sync_scope_section">Synced Data</string>
+    <string name="cloud_sync_scope_desc">Toggle categories individually. Changes are coalesced and uploaded automatically, with offline queueing and retry.</string>
+    <string name="cloud_sync_privacy_title">Security &amp; Local-Only Boundaries</string>
+    <string name="cloud_sync_privacy_body">Pixiv login tokens, custom AI translation API keys, aria2 secrets, WebDAV passwords, local download paths, and offline snapshots never leave this device.</string>
+
+    <string name="cloud_sync_col_mutes">Mutes &amp; AI Filters</string>
+    <string name="cloud_sync_col_mutes_desc">Muted tags (including regex), muted artists, muted works, AI-exempt authors, and AI tag rules</string>
+    <string name="cloud_sync_col_synonyms">Synonym Dictionary</string>
+    <string name="cloud_sync_col_synonyms_desc">Target bookmark tags together with all synonyms and notes</string>
+    <string name="cloud_sync_col_pinned">Pinned Authors &amp; Tags</string>
+    <string name="cloud_sync_col_pinned_desc">Pinned artists and pinned tag combinations on Search</string>
+    <string name="cloud_sync_col_watch_later">Watch Later</string>
+    <string name="cloud_sync_col_watch_later_desc">Illust and novel Watch Later lists using compact cross-platform metadata</string>
+    <string name="cloud_sync_col_reading_progress">Reading Progress</string>
+    <string name="cloud_sync_col_reading_progress_desc">Novel character offsets and comic page positions (completed status merged)</string>
+    <string name="cloud_sync_col_reading_marks">Bookmarks &amp; Annotations</string>
+    <string name="cloud_sync_col_reading_marks_desc">Novel position bookmarks, highlights, reading notes, and comic bookmarks</string>
+    <string name="cloud_sync_col_preferences">Portable Preferences</string>
+    <string name="cloud_sync_col_preferences_desc">Default R-18 filter, AI filter mode, translation target language, and common display options</string>
+
+    <string name="cloud_sync_mismatch_desc">Local data is bound to UID %1$d, while the active account is UID %2$d. Auto-sync is paused to prevent cross-account mixing.</string>
+    <string name="cloud_sync_local_count">%1$d local</string>
+
+    <string name="cloud_sync_status_logged_out">Sign in required</string>
+    <string name="cloud_sync_status_off">Off</string>
+    <string name="cloud_sync_status_checking">Checking cloud status…</string>
+    <string name="cloud_sync_status_pulling">Pulling remote updates…</string>
+    <string name="cloud_sync_status_pushing">Uploading local changes…</string>
+    <string name="cloud_sync_status_pending">%1$d pending</string>
+    <string name="cloud_sync_status_synced">Up to date</string>
+    <string name="cloud_sync_status_server_unavailable">Sync endpoint not yet enabled on server (local edits kept)</string>
+    <string name="cloud_sync_status_mismatch">Paused · Account mismatch</string>
+    <string name="cloud_sync_status_error">Sync failed (%1$s) · Retrying automatically</string>
+    <string name="cloud_sync_status_ready">Ready</string>
+
+    <string name="cloud_sync_login_required">Please sign in to your Pixiv account before using Cloud Sync</string>
+    <string name="cloud_sync_account_uid">Account UID %1$d</string>
+    <string name="cloud_sync_last_time">Last sync %1$s</string>
+    <string name="cloud_sync_never_synced">Never synced</string>
+    <string name="cloud_sync_pending_short">%1$d pending</string>
+
+    <string name="cloud_sync_import_legacy_title">Import Legacy Cloud Config</string>
+    <string name="cloud_sync_import_legacy_message">Imports mutes, pinned artists, and portable preferences from legacy MoonSync into this device without overwriting API keys or download paths, and without restarting.</string>
+    <string name="cloud_sync_import_legacy_success">Imported legacy config v%1$d (%2$d mutes, %3$d pinned artists)</string>
+    <string name="cloud_sync_import_legacy_failed">Legacy import failed: %1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">Switch Sync Account</string>
+    <string name="cloud_sync_switch_owner_message">Bind Cloud Sync on this device to current account UID %1$d. Existing local data will be kept and merged with that account.</string>
+</resources>

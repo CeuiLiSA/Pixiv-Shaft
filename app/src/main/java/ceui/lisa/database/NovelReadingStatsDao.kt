@@ -28,6 +28,9 @@ interface NovelReadingStatsDao {
 
     @Query("SELECT COUNT(*) FROM novel_reading_stats_table WHERE lastReadTime > 0")
     suspend fun totalNovelsOpened(): Int
+
+    @Query("SELECT * FROM novel_reading_stats_table")
+    suspend fun getAll(): List<NovelReadingStatsEntity>
 }
 
 @Dao

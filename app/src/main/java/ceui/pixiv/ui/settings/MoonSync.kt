@@ -205,7 +205,10 @@ object MoonSync {
                     val payload =
                         withContext(Dispatchers.IO) {
                             val entity = BackupUtils.BackupEntity()
-                            entity.settings = Shaft.sSettings
+                            // 云端设置快照绝不携带第三方明文密钥（aiTranslateApiKey / aria2RpcSecret），
+                            // 同时标明 deviceLocalSettings=true 避免还原端把本机已有密钥抹空。
+                            entity.setDeviceLocalSettings(true)
+                            entity.settings = BackupUtils.settingsWithoutSecrets()
                             val mutes = AppDatabase.getAppDatabase(activity).searchDao().allMuteEntities
                             entity.muteEntityList = mutes
                             entity.pinnedUserEntityList = AppDatabase.getAppDatabase(activity).generalDao()

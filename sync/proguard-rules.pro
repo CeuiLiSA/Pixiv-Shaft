@@ -1,0 +1,1 @@
+# Module-local proguard rules.

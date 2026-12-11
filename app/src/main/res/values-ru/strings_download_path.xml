@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dp_hero_title">Предпросмотр пути</string>
+    <string name="dp_hero_subtitle">Папки и имена файлов на устройстве будут создаваться по этой схеме</string>
+    <string name="dp_hero_edit_this">Изменить ›</string>
+    <string name="dp_preset_custom_badge">Свои правила</string>
+    <string name="dp_tree_more_pages">…всего %1$d стр.</string>
+
+    <string name="dp_storage_short_pictures">Галерея</string>
+    <string name="dp_storage_short_downloads">Загрузки</string>
+    <string name="dp_storage_short_saf">Своя папка</string>
+
+    <string name="dp_bucket_short_illust">Арты</string>
+    <string name="dp_bucket_short_ugoira">Угойра</string>
+    <string name="dp_bucket_short_novel">Новеллы</string>
+    <string name="dp_bucket_short_novel_series">Сборник</string>
+    <string name="dp_bucket_short_caption">Описание</string>
+    <string name="dp_bucket_short_backup">Бэкап</string>
+    <string name="dp_bucket_short_log">Логи</string>
+
+    <string name="dp_scenario_multi_r18">4 стр. · R-18</string>
+    <string name="dp_scenario_single_sfw">1 стр. · SFW</string>
+    <string name="dp_scenario_multi_ai">Неск. · AI</string>
+    <string name="dp_scenario_novel_series">Серия, гл. 3</string>
+    <string name="dp_scenario_novel_standalone">Одиночная</string>
+
+    <string name="dp_rename_banner_title">Правила путей и имён обновлены</string>
+    <string name="dp_rename_banner_body">Новые правила действуют для будущих загрузок. Уже скачанные файлы можно пакетно упорядочить и перенести с обновлением записей.</string>
+
+    <string name="dp_section_presets_title">Готовые схемы</string>
+    <string name="dp_presets_view_all">Все %1$d ›</string>
+    <string name="dp_presets_sheet_title">Выбор схемы</string>
+    <string name="dp_presets_sheet_subtitle">Применяется ко всем типам файлов; позже можно настроить каждый отдельно</string>
+    <string name="dp_preset_group_recommended">Рекомендуемые</string>
+    <string name="dp_preset_group_organized">По категориям и дате</string>
+    <string name="dp_preset_group_specialized">Минимальные и подробные</string>
+
+    <string name="dp_section_buckets_title">Настройка по типам</string>
+    <string name="dp_section_buckets_subtitle">Нажмите на тип, чтобы собрать структуру блоками или отредактировать шаблон</string>
+    <string name="dp_section_other_buckets">Прочие файлы</string>
+
+    <string name="dp_section_numbering_title">Нумерация страниц</string>
+    <string name="dp_section_numbering_subtitle">Начальный номер и корректная сортировка в галерее</string>
+    <string name="dp_page_index_from_1_short">С 1 (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">С 0 (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">Галерея сортирует имена посимвольно, поэтому p10 идёт раньше p2. Дополнение нулями сохраняет порядок.</string>
+    <string name="dp_pad_compare_off_badge">Выкл · сбой порядка</string>
+    <string name="dp_pad_compare_on_badge">Вкл · по порядку ✓</string>
+
+    <string name="dp_section_tools_title">Хранилище и обслуживание</string>
+    <string name="dp_tool_storage_summary">Изображения → %1$s · Документы → %2$s</string>
+    <string name="dp_tool_rename_subtitle">Упорядочить и перенести загруженные арты, мангу, угойру и новеллы по текущим настройкам</string>
+    <string name="dp_tool_reset_subtitle">Сбросить все шаблоны к классическим (хранилище и нумерация сохранятся)</string>
+    <string name="dp_reset_confirm_title">Сбросить все правила?</string>
+    <string name="dp_reset_confirm_message">Шаблоны всех типов вернутся к классическим значениям по умолчанию. Папки хранения и нумерация страниц не изменятся.</string>
+
+    <string name="dp_preset_classic_title">Shaft классика</string>
+    <string name="dp_preset_classic_desc">Полная совместимость со старыми версиями и распознавание прошлых загрузок</string>
+    <string name="dp_preset_by_author_title">По авторам</string>
+    <string name="dp_preset_by_author_desc">Отдельная папка для каждого художника</string>
+    <string name="dp_preset_multipage_title">Автор + папки для многостраничных</string>
+    <string name="dp_preset_multipage_desc">Многостраничные работы складываются в подпапку, одиночные — напрямую</string>
+    <string name="dp_preset_modern_title">Современная структура</string>
+    <string name="dp_preset_modern_desc">Разделение по типам, авторам и подпапкам R-18 / AI</string>
+    <string name="dp_preset_by_date_title">По году и месяцу</string>
+    <string name="dp_preset_by_date_desc">Хронологические папки «Год / Год-Месяц»</string>
+    <string name="dp_preset_author_date_title">Автор + месяц</string>
+    <string name="dp_preset_author_date_desc">Сначала по автору, внутри — по дате публикации</string>
+    <string name="dp_preset_r_filter_title">Строгое разделение R-18 / AI</string>
+    <string name="dp_preset_r_filter_desc">Отдельные ветки для R-18 / SFW и AI / обычных работ</string>
+    <string name="dp_preset_by_series_title">Новеллы по сериям</string>
+    <string name="dp_preset_by_series_desc">Папки по сериям с номерами глав; изображения — по авторам</string>
+    <string name="dp_preset_flat_title">Одна папка</string>
+    <string name="dp_preset_flat_desc">Все работы в общем каталоге без вложенных папок</string>
+    <string name="dp_preset_minimal_title">Минимум (только ID)</string>
+    <string name="dp_preset_minimal_desc">Самые короткие имена: только ID и номер страницы</string>
+    <string name="dp_preset_detailed_title">Полные метаданные</string>
+    <string name="dp_preset_detailed_desc">Название, ID, автор, размеры и точное время публикации</string>
+
+    <string name="dp_editor_save">Сохранить правило</string>
+    <string name="dp_mode_visual">Конструктор</string>
+    <string name="dp_mode_advanced">Шаблон</string>
+    <string name="dp_visual_detached_notice">Правило содержит ручной синтаксис. Изменение блоков ниже пересоберёт шаблон.</string>
+
+    <string name="dp_section_quick_presets">Быстрые варианты</string>
+    <string name="dp_section_root_folder">Корневая папка</string>
+    <string name="dp_root_none">Без корня</string>
+    <string name="dp_root_custom">Своя…</string>
+    <string name="dp_root_custom_title">Своя корневая папка</string>
+    <string name="dp_root_custom_hint">Напр. Shaft или Pixiv/Images; пусто — без корня</string>
+    <string name="dp_root_custom_invalid">Корневая папка не может содержать { } [ ]; для условий используйте режим «Шаблон»</string>
+    <string name="dp_copy_preview">Копировать путь</string>
+    <string name="dp_preview_copied">Путь предпросмотра скопирован</string>
+
+    <string name="dp_section_folder_rules">Подпапки</string>
+    <string name="dp_folder_multipage">Подпапка для многостраничных</string>
+    <string name="dp_folder_multipage_hint">Создаёт папку для работ от 2 стр.; одиночные остаются в корне</string>
+    <string name="dp_folder_series">Подпапка для серий новелл</string>
+    <string name="dp_folder_series_hint">Складывает главы серии в отдельную папку</string>
+    <string name="dp_folder_author">По автору</string>
+    <string name="dp_folder_r18">Папка R-18</string>
+    <string name="dp_folder_ai">Папка AI</string>
+    <string name="dp_folder_date">По дате публикации</string>
+
+    <string name="dp_opt_none">Нет</string>
+    <string name="dp_author_with_id">Имя (ID)</string>
+    <string name="dp_author_name_only">Только имя</string>
+    <string name="dp_r18_only">Только R-18</string>
+    <string name="dp_r18_and_sfw">R-18 и SFW</string>
+    <string name="dp_ai_only">Только AI</string>
+    <string name="dp_ai_and_human">AI и люди</string>
+    <string name="dp_date_ym">ГГГГ-ММ</string>
+    <string name="dp_date_y_ym">ГГГГ / ГГГГ-ММ</string>
+
+    <string name="dp_section_filename_blocks">Поля имени файла</string>
+    <string name="dp_section_filename_blocks_hint">Нажмите на блок выше для перемещения или удаления; ниже — для добавления</string>
+    <string name="dp_add_more_blocks">Добавить поля</string>
+    <string name="dp_all_blocks_added">Все доступные поля добавлены</string>
+    <string name="dp_block_move_left">← Влево</string>
+    <string name="dp_block_move_right">Вправо →</string>
+    <string name="dp_block_remove">Удалить</string>
+
+    <string name="dp_section_separator">Разделитель</string>
+    <string name="dp_sep_space">Пробел</string>
+    <string name="dp_sep_underscore">Подчёркивание _</string>
+    <string name="dp_sep_hyphen">Дефис -</string>
+
+    <string name="dp_block_title">Название</string>
+    <string name="dp_block_id">ID работы</string>
+    <string name="dp_block_id_prefixed">ID+номер</string>
+    <string name="dp_block_author">Автор</string>
+    <string name="dp_block_author_id">ID автора</string>
+    <string name="dp_block_page">Страница</string>
+    <string name="dp_block_page_multi">Стр. (многостр.)</string>
+    <string name="dp_block_page_always">Стр. (всегда)</string>
+    <string name="dp_block_pages">Всего стр.</string>
+    <string name="dp_block_width">Ширина</string>
+    <string name="dp_block_height">Высота</string>
+    <string name="dp_block_dimensions">Размер</string>
+    <string name="dp_block_date">Дата</string>
+    <string name="dp_block_created_date">Дата</string>
+    <string name="dp_block_created_datetime">Дата и время</string>
+    <string name="dp_block_series">Серия</string>
+    <string name="dp_block_series_order">№ главы</string>
+    <string name="dp_block_chapters">Глав</string>
+    <string name="dp_block_ext">Расширение</string>
+
+    <string name="dp_cond_multipage">Только многостр.</string>
+    <string name="dp_cond_singlepage">Только 1 стр.</string>
+    <string name="dp_cond_r18">Папка R-18</string>
+    <string name="dp_cond_sfw">Папка без R-18</string>
+    <string name="dp_cond_ai">Папка AI</string>
+    <string name="dp_cond_series">Папка серии</string>
+
+    <string name="dp_template_input_hint">Введите шаблон пути и имени; / создаёт подпапку</string>
+    <string name="dp_insert_at_cursor">Нажмите, чтобы вставить в позицию курсора</string>
+    <string name="dp_tab_variables">Переменные</string>
+    <string name="dp_tab_conditions">Условия</string>
+    <string name="dp_syntax_guide_title">Справочник синтаксиса</string>
+    <string name="dp_syntax_guide_intro">• / разделяет подпапки\n• {переменная} подставляет данные работы\n• [?условие:текст] выводится только при совпадении\n• Запрещённые символы очищаются автоматически</string>
+
+    <string name="dp_unsaved_title">Отменить изменения?</string>
+    <string name="dp_unsaved_message">Изменения в этом правиле ещё не сохранены.</string>
+    <string name="dp_unsaved_keep_editing">Продолжить</string>
+    <string name="dp_unsaved_discard">Сбросить</string>
+
+    <string name="dp_val_empty">Шаблон не может быть пустым</string>
+    <string name="dp_val_ends_with_slash">Шаблон должен заканчиваться именем файла, а не /</string>
+    <string name="dp_val_backup_no_ext">Резервные копии всегда .json — укажите .json вместо {ext}</string>
+    <string name="dp_val_backup_json">Имя резервной копии должно заканчиваться на .json</string>
+    <string name="dp_val_log_no_ext">Логи всегда .txt — укажите .txt вместо {ext}</string>
+    <string name="dp_val_log_txt">Имя файла лога должно заканчиваться на .txt</string>
+    <string name="dp_val_warn_no_ext">Внимание: нет {ext} или расширения, галерея может не распознать файл</string>
+    <string name="dp_val_warn_no_id">Добавьте {id}, чтобы работы с одинаковым названием не перезаписывали друг друга</string>
+    <string name="dp_val_invalid_page_mask">Неверная ширина нулей: укажите от 1 до 6 нулей, например {page:000}</string>
+</resources>

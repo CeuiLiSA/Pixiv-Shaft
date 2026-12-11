@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">Sinkronisasi Cloud Lintas Platform</string>
+    <string name="cloud_sync_entry_desc">Sinkronisasi inkremental gratis antara Android &amp; iOS untuk bisu, sinonim, sematan, tonton nanti, dan progres baca</string>
+    <string name="cloud_sync_entry_enabled">Aktif · Menunggu sinkronisasi pertama</string>
+    <string name="cloud_sync_entry_synced_at">Tersinkronisasi · %1$s</string>
+    <string name="cloud_sync_master_title">Aktifkan Sinkronisasi Cloud</string>
+    <string name="cloud_sync_intro_body">Gratis untuk semua pengguna. Tersinkronisasi secara inkremental ke pixshaft.com dengan akun Anda dan langsung aktif di Android dan iOS tanpa memulai ulang. Riwayat jelajah tetap dikelola di halaman Riwayat.</string>
+    <string name="cloud_sync_switch_owner_btn">Ikat ke Akun Saat Ini</string>
+    <string name="cloud_sync_btn_now">Sinkronkan Sekarang</string>
+    <string name="cloud_sync_btn_import_legacy">Impor Konfigurasi Cloud Lama</string>
+    <string name="cloud_sync_scope_section">Data yang Disinkronkan</string>
+    <string name="cloud_sync_scope_desc">Aktifkan atau nonaktifkan per kategori. Perubahan digabung dan diunggah otomatis, dengan antrean offline dan coba ulang.</string>
+    <string name="cloud_sync_privacy_title">Keamanan &amp; Data Khusus Perangkat</string>
+    <string name="cloud_sync_privacy_body">Token masuk Pixiv, kunci API terjemahan AI kustom, rahasia aria2, kata sandi WebDAV, folder unduhan lokal, dan snapshot offline tidak pernah meninggalkan perangkat ini.</string>
+
+    <string name="cloud_sync_col_mutes">Bisu &amp; Filter AI</string>
+    <string name="cloud_sync_col_mutes_desc">Tag dibisukan (termasuk regex), kreator, karya, pengecualian kreator AI, dan aturan tag AI</string>
+    <string name="cloud_sync_col_synonyms">Kamus Sinonim</string>
+    <string name="cloud_sync_col_synonyms_desc">Tag marka target beserta semua sinonim dan catatan</string>
+    <string name="cloud_sync_col_pinned">Kreator &amp; Tag Disematkan</string>
+    <string name="cloud_sync_col_pinned_desc">Kreator dan kombinasi tag yang disematkan di Pencarian</string>
+    <string name="cloud_sync_col_watch_later">Tonton Nanti</string>
+    <string name="cloud_sync_col_watch_later_desc">Daftar Tonton Nanti ilustrasi dan novel (metadata ringkas lintas platform)</string>
+    <string name="cloud_sync_col_reading_progress">Progres Baca</string>
+    <string name="cloud_sync_col_reading_progress_desc">Posisi karakter novel dan halaman komik (status selesai digabung)</string>
+    <string name="cloud_sync_col_reading_marks">Marka &amp; Catatan</string>
+    <string name="cloud_sync_col_reading_marks_desc">Marka posisi novel, sorotan, catatan baca, dan marka komik</string>
+    <string name="cloud_sync_col_preferences">Preferensi Umum</string>
+    <string name="cloud_sync_col_preferences_desc">Filter R-18 bawaan, mode filter AI, bahasa target terjemahan, dan opsi tampilan umum</string>
+
+    <string name="cloud_sync_mismatch_desc">Data lokal terikat ke UID %1$d, sedangkan akun aktif adalah UID %2$d. Sinkronisasi otomatis dijeda agar akun tidak tercampur.</string>
+    <string name="cloud_sync_local_count">%1$d lokal</string>
+
+    <string name="cloud_sync_status_logged_out">Perlu masuk akun</string>
+    <string name="cloud_sync_status_off">Nonaktif</string>
+    <string name="cloud_sync_status_checking">Memeriksa status cloud…</string>
+    <string name="cloud_sync_status_pulling">Mengambil pembaruan jarak jauh…</string>
+    <string name="cloud_sync_status_pushing">Mengunggah perubahan lokal…</string>
+    <string name="cloud_sync_status_pending">%1$d tertunda</string>
+    <string name="cloud_sync_status_synced">Sudah terbaru</string>
+    <string name="cloud_sync_status_server_unavailable">Endpoint sinkronisasi server belum aktif (perubahan lokal disimpan)</string>
+    <string name="cloud_sync_status_mismatch">Dijeda · Akun tidak cocok</string>
+    <string name="cloud_sync_status_error">Sinkronisasi gagal (%1$s) · Mencoba ulang otomatis</string>
+    <string name="cloud_sync_status_ready">Siap</string>
+
+    <string name="cloud_sync_login_required">Silakan masuk ke akun Pixiv sebelum menggunakan Sinkronisasi Cloud</string>
+    <string name="cloud_sync_account_uid">Akun UID %1$d</string>
+    <string name="cloud_sync_last_time">Terakhir sinkron %1$s</string>
+    <string name="cloud_sync_never_synced">Belum pernah disinkronkan</string>
+    <string name="cloud_sync_pending_short">%1$d tertunda</string>
+
+    <string name="cloud_sync_import_legacy_title">Impor Konfigurasi Cloud Lama</string>
+    <string name="cloud_sync_import_legacy_message">Mengimpor daftar bisu, kreator disematkan, dan preferensi umum dari MoonSync lama tanpa menimpa kunci API atau folder unduhan, dan tanpa memulai ulang.</string>
+    <string name="cloud_sync_import_legacy_success">Berhasil mengimpor konfigurasi lama v%1$d (%2$d bisu, %3$d kreator disematkan)</string>
+    <string name="cloud_sync_import_legacy_failed">Gagal mengimpor konfigurasi lama: %1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">Ganti Akun Sinkronisasi</string>
+    <string name="cloud_sync_switch_owner_message">Ikat Sinkronisasi Cloud di perangkat ini ke UID %1$d. Data lokal yang ada tetap disimpan dan digabung dengan akun tersebut.</string>
+</resources>

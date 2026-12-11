@@ -44,6 +44,9 @@ class BearerInterceptorTest {
                 "/v2/history/search",
                 "/v2/history/details",
                 "/v2/history/mutations",
+                "/v2/sync/meta",
+                "/v2/sync/changes",
+                "/v2/sync/mutations",
             )
         val server = MockWebServer()
         paths.forEach { _ -> server.enqueue(MockResponse().setResponseCode(200)) }

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">跨端云同步</string>
+    <string name="cloud_sync_entry_desc">Android 与 iOS 免费增量同步屏蔽、同义词、置顶、稍后再看与阅读进度</string>
+    <string name="cloud_sync_entry_enabled">已开启 · 等待首次同步</string>
+    <string name="cloud_sync_entry_synced_at">已同步 · %1$s</string>
+    <string name="cloud_sync_master_title">开启跨端云同步</string>
+    <string name="cloud_sync_intro_body">免费全量开放，使用当前账号自动增量同步至 pixshaft.com，跨 Android 与 iOS 实时生效无需重启。浏览历史请继续在历史记录页管理。</string>
+    <string name="cloud_sync_switch_owner_btn">切换为当前账号同步</string>
+    <string name="cloud_sync_btn_now">立即同步</string>
+    <string name="cloud_sync_btn_import_legacy">导入旧版云配置</string>
+    <string name="cloud_sync_scope_section">同步内容</string>
+    <string name="cloud_sync_scope_desc">可按需单项开关；变更会自动防抖合并上传，离线修改在联网后自动补发。</string>
+    <string name="cloud_sync_privacy_title">安全与不同步边界</string>
+    <string name="cloud_sync_privacy_body">Pixiv 登录凭据、自定义 AI 翻译 API 密钥、aria2 密钥、WebDAV 密码与本机下载目录、离线快照文件均不会离开本机。</string>
+
+    <string name="cloud_sync_col_mutes">屏蔽规则与 AI 过滤</string>
+    <string name="cloud_sync_col_mutes_desc">屏蔽标签（含正则）、屏蔽画师、屏蔽作品、AI 豁免作者与 AI 标签规则</string>
+    <string name="cloud_sync_col_synonyms">同义词词典</string>
+    <string name="cloud_sync_col_synonyms_desc">目标收藏标签及其全部同义词与备注</string>
+    <string name="cloud_sync_col_pinned">置顶作者与标签</string>
+    <string name="cloud_sync_col_pinned_desc">搜索首页置顶画师与固定搜索词组合</string>
+    <string name="cloud_sync_col_watch_later">稍后再看</string>
+    <string name="cloud_sync_col_watch_later_desc">插画与小说稍后再看清单（轻量元数据跨端同步）</string>
+    <string name="cloud_sync_col_reading_progress">阅读进度</string>
+    <string name="cloud_sync_col_reading_progress_desc">小说字符位置与漫画页码进度（已读完状态跨端合并）</string>
+    <string name="cloud_sync_col_reading_marks">书签与划线笔记</string>
+    <string name="cloud_sync_col_reading_marks_desc">小说位置书签、高亮划线、阅读笔记与漫画书签</string>
+    <string name="cloud_sync_col_preferences">通用偏好设置</string>
+    <string name="cloud_sync_col_preferences_desc">R-18 默认过滤、AI 过滤档位、翻译目标语言与常用显示选项</string>
+
+    <string name="cloud_sync_mismatch_desc">本机数据当前绑定至 UID %1$d，而当前登录为 UID %2$d。为避免串号污染，自动同步已暂停。</string>
+    <string name="cloud_sync_local_count">本机 %1$d 项</string>
+
+    <string name="cloud_sync_status_logged_out">请先登录账号</string>
+    <string name="cloud_sync_status_off">未开启</string>
+    <string name="cloud_sync_status_checking">正在检查云端状态…</string>
+    <string name="cloud_sync_status_pulling">正在拉取远端更新…</string>
+    <string name="cloud_sync_status_pushing">正在上传本地变更…</string>
+    <string name="cloud_sync_status_pending">待同步 %1$d 项</string>
+    <string name="cloud_sync_status_synced">已与云端保持同步</string>
+    <string name="cloud_sync_status_server_unavailable">服务端暂未开放同步接口（本地修改已保留）</string>
+    <string name="cloud_sync_status_mismatch">同步已暂停 · 账号不一致</string>
+    <string name="cloud_sync_status_error">同步失败（%1$s）· 将自动重试</string>
+    <string name="cloud_sync_status_ready">已就绪</string>
+
+    <string name="cloud_sync_login_required">请先登录 Pixiv 账号后再使用跨端云同步</string>
+    <string name="cloud_sync_account_uid">账号 UID %1$d</string>
+    <string name="cloud_sync_last_time">上次同步 %1$s</string>
+    <string name="cloud_sync_never_synced">尚未同步</string>
+    <string name="cloud_sync_pending_short">待上传 %1$d 项</string>
+
+    <string name="cloud_sync_import_legacy_title">导入旧版云配置</string>
+    <string name="cloud_sync_import_legacy_message">将从旧版「云端配置（MoonSync）」拉取屏蔽规则、置顶作者与通用偏好并合并到本机，不覆盖第三方密钥与下载路径，也无需重启应用。</string>
+    <string name="cloud_sync_import_legacy_success">已导入旧版配置 v%1$d（屏蔽 %2$d 项、置顶作者 %3$d 位）</string>
+    <string name="cloud_sync_import_legacy_failed">导入旧版配置失败：%1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">切换同步绑定账号</string>
+    <string name="cloud_sync_switch_owner_message">将本机跨端云同步切换绑定至当前账号 UID %1$d。现有本机数据不会被清空，并与该账号云端数据合并同步。</string>
+</resources>

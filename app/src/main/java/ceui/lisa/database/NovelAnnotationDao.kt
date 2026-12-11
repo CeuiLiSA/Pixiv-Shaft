@@ -54,4 +54,31 @@ interface NovelAnnotationDao {
 
     @Query("SELECT COUNT(*) FROM novel_annotation_table WHERE novelId = :novelId")
     suspend fun countForNovel(novelId: Long): Int
+
+    @Query("SELECT * FROM novel_annotation_table ORDER BY createdTime ASC")
+    suspend fun getAll(): List<NovelAnnotationEntity>
+
+    @Query(
+        "DELETE FROM novel_annotation_table " +
+            "WHERE novelId = :novelId AND charStart = :charStart AND charEnd = :charEnd AND kind = :kind",
+    )
+    suspend fun deleteExactRange(
+        novelId: Long,
+        charStart: Int,
+        charEnd: Int,
+        kind: Int,
+    ): Int
+
+    @Query(
+        "DELETE FROM novel_annotation_table " +
+            "WHERE novelId = :novelId AND charStart = :charStart AND charEnd = :charEnd " +
+            "AND kind = :kind AND createdTime = :createdTime",
+    )
+    suspend fun deleteExactNote(
+        novelId: Long,
+        charStart: Int,
+        charEnd: Int,
+        kind: Int,
+        createdTime: Long,
+    ): Int
 }

@@ -187,6 +187,7 @@ class EntityWrapper @JvmOverloads constructor(
         scope.launch {
             if (insertEntity(context, GeneralEntity(illust.id, json, EntityType.ILLUST, RecordType.WATCH_LATER))) {
                 notifyWatchLaterChanged(EntityType.ILLUST)
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
         }
     }
@@ -196,6 +197,7 @@ class EntityWrapper @JvmOverloads constructor(
         scope.launch {
             if (insertEntity(context, GeneralEntity(novel.id, json, EntityType.NOVEL, RecordType.WATCH_LATER_NOVEL))) {
                 notifyWatchLaterChanged(EntityType.NOVEL)
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
         }
     }
@@ -204,6 +206,7 @@ class EntityWrapper @JvmOverloads constructor(
         scope.launch {
             if (deleteEntity(context, RecordType.WATCH_LATER, illustId)) {
                 notifyWatchLaterChanged(EntityType.ILLUST)
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
         }
     }
@@ -212,6 +215,7 @@ class EntityWrapper @JvmOverloads constructor(
         scope.launch {
             if (deleteEntity(context, RecordType.WATCH_LATER_NOVEL, novelId)) {
                 notifyWatchLaterChanged(EntityType.NOVEL)
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
         }
     }
@@ -221,6 +225,7 @@ class EntityWrapper @JvmOverloads constructor(
             AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(RecordType.WATCH_LATER)
             _watchLaterIllustIds.set(emptySet())
             notifyWatchLaterChanged(EntityType.ILLUST)
+            ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
         }
     }
 
@@ -229,6 +234,7 @@ class EntityWrapper @JvmOverloads constructor(
             AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(RecordType.WATCH_LATER_NOVEL)
             _watchLaterNovelIds.set(emptySet())
             notifyWatchLaterChanged(EntityType.NOVEL)
+            ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
         }
     }
 
@@ -252,13 +258,17 @@ class EntityWrapper @JvmOverloads constructor(
     fun pinUser(context: Context, user: User) {
         val json = Shaft.sGson.toJson(user)
         scope.launch {
-            insertEntity(context, GeneralEntity(user.id, json, EntityType.USER, RecordType.PINNED_USER))
+            if (insertEntity(context, GeneralEntity(user.id, json, EntityType.USER, RecordType.PINNED_USER))) {
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.PINNED)
+            }
         }
     }
 
     fun unpinUser(context: Context, userId: Long) {
         scope.launch {
-            deleteEntity(context, RecordType.PINNED_USER, userId)
+            if (deleteEntity(context, RecordType.PINNED_USER, userId)) {
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.PINNED)
+            }
         }
     }
 
@@ -273,7 +283,9 @@ class EntityWrapper @JvmOverloads constructor(
      */
     suspend fun deletePinnedUser(context: Context, userId: Long) {
         withContext(serialDispatcher) {
-            deleteEntity(context, RecordType.PINNED_USER, userId)
+            if (deleteEntity(context, RecordType.PINNED_USER, userId)) {
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.PINNED)
+            }
         }
     }
 
@@ -284,6 +296,7 @@ class EntityWrapper @JvmOverloads constructor(
                 AppDatabase.getAppDatabase(context).generalDao()
                     .deleteAllByRecordType(RecordType.PINNED_USER)
                 _pinnedUserIds.set(emptySet())
+                ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.PINNED)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (ex: Exception) {
@@ -301,6 +314,15 @@ class EntityWrapper @JvmOverloads constructor(
             val ids = AppDatabase.getAppDatabase(context).generalDao()
                 .getAllIdsByRecordType(RecordType.PINNED_USER)
             _pinnedUserIds.set(ids.toImmutableSnapshot())
+        }
+    }
+
+    /** 跨端云同步回写稍后再看后重刷内存集合，保证长按菜单与卡片态实时一致。 */
+    fun refreshWatchLater(context: Context) {
+        scope.launch {
+            val dao = AppDatabase.getAppDatabase(context).generalDao()
+            _watchLaterIllustIds.set(dao.getAllIdsByRecordType(RecordType.WATCH_LATER).toImmutableSnapshot())
+            _watchLaterNovelIds.set(dao.getAllIdsByRecordType(RecordType.WATCH_LATER_NOVEL).toImmutableSnapshot())
         }
     }
 
