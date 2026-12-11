@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dp_hero_title">File save preview</string>
+    <string name="dp_hero_subtitle">Folders and filenames on your device will follow this structure</string>
+    <string name="dp_hero_edit_this">Edit rule ›</string>
+    <string name="dp_preset_custom_badge">Custom rules</string>
+    <string name="dp_tree_more_pages">… %1$d pages</string>
+
+    <string name="dp_storage_short_pictures">Pictures</string>
+    <string name="dp_storage_short_downloads">Downloads</string>
+    <string name="dp_storage_short_saf">Custom folder</string>
+
+    <string name="dp_bucket_short_illust">Illust</string>
+    <string name="dp_bucket_short_ugoira">Ugoira</string>
+    <string name="dp_bucket_short_novel">Novel</string>
+    <string name="dp_bucket_short_novel_series">Bundle</string>
+    <string name="dp_bucket_short_caption">Caption</string>
+    <string name="dp_bucket_short_backup">Backup</string>
+    <string name="dp_bucket_short_log">Log</string>
+
+    <string name="dp_scenario_multi_r18">4P · R-18</string>
+    <string name="dp_scenario_single_sfw">Single · SFW</string>
+    <string name="dp_scenario_multi_ai">Multi · AI</string>
+    <string name="dp_scenario_novel_series">Series Ch.3</string>
+    <string name="dp_scenario_novel_standalone">Standalone</string>
+
+    <string name="dp_rename_banner_title">Path &amp; naming rules updated</string>
+    <string name="dp_rename_banner_body">New rules apply to future downloads. You can batch organize and migrate existing files while syncing download records.</string>
+
+    <string name="dp_section_presets_title">Quick presets</string>
+    <string name="dp_presets_view_all">All %1$d ›</string>
+    <string name="dp_presets_sheet_title">Choose a preset</string>
+    <string name="dp_presets_sheet_subtitle">Applies across all artwork types; you can customize each type afterward</string>
+    <string name="dp_preset_group_recommended">Recommended</string>
+    <string name="dp_preset_group_organized">By category &amp; date</string>
+    <string name="dp_preset_group_specialized">Minimal &amp; detailed</string>
+
+    <string name="dp_section_buckets_title">Customize by type</string>
+    <string name="dp_section_buckets_subtitle">Tap any type to build folders and filenames visually or edit the template</string>
+    <string name="dp_section_other_buckets">Other files</string>
+
+    <string name="dp_section_numbering_title">Multi-page numbering</string>
+    <string name="dp_section_numbering_subtitle">Control starting page numbers and gallery sort order</string>
+    <string name="dp_page_index_from_1_short">Start at 1 (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">Start at 0 (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">Galleries sort alphabetically, so p10 appears before p2. Zero-padding aligns digits to each work\'s page count.</string>
+    <string name="dp_pad_compare_off_badge">Off · Out of order</string>
+    <string name="dp_pad_compare_on_badge">On · Sorted ✓</string>
+
+    <string name="dp_section_tools_title">Storage &amp; maintenance</string>
+    <string name="dp_tool_storage_summary">Images → %1$s · Docs → %2$s</string>
+    <string name="dp_tool_rename_subtitle">Organize and migrate downloaded illustrations, manga, ugoira, and novels to match current settings</string>
+    <string name="dp_tool_reset_subtitle">Restore all templates to classic defaults while keeping storage and numbering settings</string>
+    <string name="dp_reset_confirm_title">Reset all naming rules?</string>
+    <string name="dp_reset_confirm_message">Templates for every file type will return to classic defaults. Your storage locations and page numbering preferences will be kept.</string>
+
+    <string name="dp_preset_classic_title">Shaft Classic</string>
+    <string name="dp_preset_classic_desc">Matches legacy paths so previously downloaded images stay recognized</string>
+    <string name="dp_preset_by_author_title">By artist</string>
+    <string name="dp_preset_by_author_desc">One folder per artist for easy browsing</string>
+    <string name="dp_preset_multipage_title">Artist + multi-page folders</string>
+    <string name="dp_preset_multipage_desc">Groups multi-page sets into subfolders while keeping single images flat</string>
+    <string name="dp_preset_modern_title">Modern organized</string>
+    <string name="dp_preset_modern_desc">Separates illusts, ugoira, and novels with R-18 and AI subfolders</string>
+    <string name="dp_preset_by_date_title">By date</string>
+    <string name="dp_preset_by_date_desc">Organizes into Year / Year-Month timeline folders</string>
+    <string name="dp_preset_author_date_title">Artist + month</string>
+    <string name="dp_preset_author_date_desc">Groups by artist first, then splits by year-month</string>
+    <string name="dp_preset_r_filter_title">Strict R-18 / AI split</string>
+    <string name="dp_preset_r_filter_desc">Separates R-18 from SFW and AI from human works</string>
+    <string name="dp_preset_by_series_title">Novels by series</string>
+    <string name="dp_preset_by_series_desc">Folders per novel series with chapter numbers; images by artist</string>
+    <string name="dp_preset_flat_title">Flat folder</string>
+    <string name="dp_preset_flat_desc">All works in one directory with no nested subfolders</string>
+    <string name="dp_preset_minimal_title">Minimal ID only</string>
+    <string name="dp_preset_minimal_desc">Shortest path using only work ID and page number</string>
+    <string name="dp_preset_detailed_title">Full metadata</string>
+    <string name="dp_preset_detailed_desc">Includes title, ID, artist, dimensions, and exact timestamp</string>
+
+    <string name="dp_editor_save">Save rule</string>
+    <string name="dp_mode_visual">Visual builder</string>
+    <string name="dp_mode_advanced">Template</string>
+    <string name="dp_visual_detached_notice">This rule uses custom syntax. Editing blocks below will rebuild the template; switch to Template to tweak it directly.</string>
+
+    <string name="dp_section_quick_presets">Quick templates</string>
+    <string name="dp_section_root_folder">Root folder</string>
+    <string name="dp_root_none">No root folder</string>
+    <string name="dp_root_custom">Custom…</string>
+    <string name="dp_root_custom_title">Custom root folder</string>
+    <string name="dp_root_custom_hint">e.g. Shaft or Pixiv/Images; leave empty for none</string>
+    <string name="dp_root_custom_invalid">Root folder cannot contain { } [ ]; use Template mode for dynamic conditions</string>
+    <string name="dp_copy_preview">Copy path</string>
+    <string name="dp_preview_copied">Preview path copied</string>
+
+    <string name="dp_section_folder_rules">Folder grouping</string>
+    <string name="dp_folder_multipage">Subfolder for multi-page works</string>
+    <string name="dp_folder_multipage_hint">Creates a work subfolder when there are 2+ pages; single images stay flat</string>
+    <string name="dp_folder_series">Subfolder for novel series</string>
+    <string name="dp_folder_series_hint">Places series chapters into their own series folder</string>
+    <string name="dp_folder_author">Group by artist</string>
+    <string name="dp_folder_r18">R-18 folder</string>
+    <string name="dp_folder_ai">AI artwork folder</string>
+    <string name="dp_folder_date">Group by publish date</string>
+
+    <string name="dp_opt_none">Off</string>
+    <string name="dp_author_with_id">Name (ID)</string>
+    <string name="dp_author_name_only">Name only</string>
+    <string name="dp_r18_only">R-18 only</string>
+    <string name="dp_r18_and_sfw">R-18 &amp; SFW</string>
+    <string name="dp_ai_only">AI only</string>
+    <string name="dp_ai_and_human">AI &amp; Human</string>
+    <string name="dp_date_ym">YYYY-MM</string>
+    <string name="dp_date_y_ym">YYYY / YYYY-MM</string>
+
+    <string name="dp_section_filename_blocks">Filename fields</string>
+    <string name="dp_section_filename_blocks_hint">Tap a field above to reorder or remove it; tap below to add</string>
+    <string name="dp_add_more_blocks">Add fields</string>
+    <string name="dp_all_blocks_added">All available fields added</string>
+    <string name="dp_block_move_left">← Left</string>
+    <string name="dp_block_move_right">Right →</string>
+    <string name="dp_block_remove">Remove</string>
+
+    <string name="dp_section_separator">Separator</string>
+    <string name="dp_sep_space">Space</string>
+    <string name="dp_sep_underscore">Underscore _</string>
+    <string name="dp_sep_hyphen">Hyphen -</string>
+
+    <string name="dp_block_title">Title</string>
+    <string name="dp_block_id">Work ID</string>
+    <string name="dp_block_id_prefixed">ID+Num</string>
+    <string name="dp_block_author">Artist</string>
+    <string name="dp_block_author_id">Artist ID</string>
+    <string name="dp_block_page">Page</string>
+    <string name="dp_block_page_multi">Page (multi-page)</string>
+    <string name="dp_block_page_always">Page (always)</string>
+    <string name="dp_block_pages">Total pages</string>
+    <string name="dp_block_width">Width</string>
+    <string name="dp_block_height">Height</string>
+    <string name="dp_block_dimensions">Dimensions</string>
+    <string name="dp_block_date">Date</string>
+    <string name="dp_block_created_date">Date</string>
+    <string name="dp_block_created_datetime">Timestamp</string>
+    <string name="dp_block_series">Series</string>
+    <string name="dp_block_series_order">Chapter #</string>
+    <string name="dp_block_chapters">Chapters</string>
+    <string name="dp_block_ext">Extension</string>
+
+    <string name="dp_cond_multipage">Multi-page only</string>
+    <string name="dp_cond_singlepage">Single-page only</string>
+    <string name="dp_cond_r18">R-18 folder</string>
+    <string name="dp_cond_sfw">Non-R-18 folder</string>
+    <string name="dp_cond_ai">AI folder</string>
+    <string name="dp_cond_series">Series folder</string>
+
+    <string name="dp_template_input_hint">Enter path and filename template; use / for subfolders</string>
+    <string name="dp_insert_at_cursor">Tap to insert at cursor</string>
+    <string name="dp_tab_variables">Variables</string>
+    <string name="dp_tab_conditions">Conditions</string>
+    <string name="dp_syntax_guide_title">Template syntax reference</string>
+    <string name="dp_syntax_guide_intro">• Use / to create subfolders\n• {variable} inserts artwork metadata\n• [?cond:content] outputs only when matched (may include /)\n• Illegal filename characters are cleaned automatically</string>
+
+    <string name="dp_unsaved_title">Discard unsaved changes?</string>
+    <string name="dp_unsaved_message">Your changes to this rule haven\'t been saved yet.</string>
+    <string name="dp_unsaved_keep_editing">Keep editing</string>
+    <string name="dp_unsaved_discard">Discard</string>
+
+    <string name="dp_val_empty">Template cannot be empty</string>
+    <string name="dp_val_ends_with_slash">Template must end with a filename, not /</string>
+    <string name="dp_val_backup_no_ext">Backups are always .json; write .json instead of {ext}</string>
+    <string name="dp_val_backup_json">Backup filename must end with .json</string>
+    <string name="dp_val_log_no_ext">Logs are always .txt; write .txt instead of {ext}</string>
+    <string name="dp_val_log_txt">Log filename must end with .txt</string>
+    <string name="dp_val_warn_no_ext">Warning: missing {ext} or file extension; gallery apps may not recognize saved files</string>
+    <string name="dp_val_warn_no_id">Include {id} to avoid filename collisions between works with the same title</string>
+    <string name="dp_val_invalid_page_mask">Invalid zero-padding width; use 1–6 zeros such as {page:000}</string>
+</resources>

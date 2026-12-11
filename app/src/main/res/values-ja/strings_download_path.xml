@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dp_hero_title">保存プレビュー</string>
+    <string name="dp_hero_subtitle">ダウンロード後のフォルダ階層とファイル名はこの構成になります</string>
+    <string name="dp_hero_edit_this">ルールを編集 ›</string>
+    <string name="dp_preset_custom_badge">カスタム設定</string>
+    <string name="dp_tree_more_pages">…全 %1$d 枚</string>
+
+    <string name="dp_storage_short_pictures">ピクチャ</string>
+    <string name="dp_storage_short_downloads">ダウンロード</string>
+    <string name="dp_storage_short_saf">指定フォルダ</string>
+
+    <string name="dp_bucket_short_illust">イラスト</string>
+    <string name="dp_bucket_short_ugoira">うごイラ</string>
+    <string name="dp_bucket_short_novel">小説</string>
+    <string name="dp_bucket_short_novel_series">まとめ</string>
+    <string name="dp_bucket_short_caption">キャプション</string>
+    <string name="dp_bucket_short_backup">バックアップ</string>
+    <string name="dp_bucket_short_log">ログ</string>
+
+    <string name="dp_scenario_multi_r18">複数 4P · R-18</string>
+    <string name="dp_scenario_single_sfw">単枚 · 全年齢</string>
+    <string name="dp_scenario_multi_ai">複数 · AI作品</string>
+    <string name="dp_scenario_novel_series">シリーズ第3話</string>
+    <string name="dp_scenario_novel_standalone">単発小説</string>
+
+    <string name="dp_rename_banner_title">パス・命名ルールを更新しました</string>
+    <string name="dp_rename_banner_body">新しいルールは今後の保存に適用されます。保存済みファイルも一括整理・移行し、履歴を同期できます。</string>
+
+    <string name="dp_section_presets_title">ワンタップ整理プリセット</string>
+    <string name="dp_presets_view_all">全 %1$d 種 ›</string>
+    <string name="dp_presets_sheet_title">整理プリセットを選択</string>
+    <string name="dp_presets_sheet_subtitle">すべての作品種別に一括適用されます。後から種別ごとに調整できます</string>
+    <string name="dp_preset_group_recommended">おすすめ</string>
+    <string name="dp_preset_group_organized">分類・日付別</string>
+    <string name="dp_preset_group_specialized">シンプル・詳細</string>
+
+    <string name="dp_section_buckets_title">種別ごとにカスタマイズ</string>
+    <string name="dp_section_buckets_subtitle">種別をタップして、ブロック操作やテンプレートで詳細設定</string>
+    <string name="dp_section_other_buckets">その他のファイル</string>
+
+    <string name="dp_section_numbering_title">複数ページの番号設定</string>
+    <string name="dp_section_numbering_subtitle">開始番号とギャラリーでの並び順を調整します</string>
+    <string name="dp_page_index_from_1_short">1 から開始 (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">0 から開始 (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">ギャラリーは文字順で並べるため p10 が p2 より前に来ます。オンにすると総ページ数に合わせて自動で 0 埋めします。</string>
+    <string name="dp_pad_compare_off_badge">オフ · 順序ずれ</string>
+    <string name="dp_pad_compare_on_badge">オン · 正しい順 ✓</string>
+
+    <string name="dp_section_tools_title">保存先とメンテナンス</string>
+    <string name="dp_tool_storage_summary">画像 → %1$s · 文書 → %2$s</string>
+    <string name="dp_tool_rename_subtitle">保存済みのイラスト・マンガ・うごイラ・小説を現在の設定で一括整理・移行</string>
+    <string name="dp_tool_reset_subtitle">すべてのテンプレートを初期値に戻します（保存先と番号設定は維持）</string>
+    <string name="dp_reset_confirm_title">すべてのルールをリセットしますか？</string>
+    <string name="dp_reset_confirm_message">全種別のフォルダ・ファイル名ルールがクラシック既定に戻ります。保存先とページ番号設定は保持されます。</string>
+
+    <string name="dp_preset_classic_title">Shaft クラシック</string>
+    <string name="dp_preset_classic_desc">旧バージョンと完全互換。既存の保存済み画像をそのまま認識</string>
+    <string name="dp_preset_by_author_title">作者別フォルダ</string>
+    <string name="dp_preset_by_author_desc">作者ごとにフォルダを分けて探しやすい構成</string>
+    <string name="dp_preset_multipage_title">作者別 + 複数Pサブフォルダ</string>
+    <string name="dp_preset_multipage_desc">複数ページ作品だけ作品フォルダにまとめ、単枚はそのまま配置</string>
+    <string name="dp_preset_modern_title">モダン階層整理</string>
+    <string name="dp_preset_modern_desc">種別ごとに整理し、R-18 や AI 作品を自動でサブフォルダ分け</string>
+    <string name="dp_preset_by_date_title">投稿年月別</string>
+    <string name="dp_preset_by_date_desc">「年 / 年-月」のタイムライン構成で整理</string>
+    <string name="dp_preset_author_date_title">作者 + 年月</string>
+    <string name="dp_preset_author_date_desc">作者フォルダ内をさらに年月ごとに整理</string>
+    <string name="dp_preset_r_filter_title">R-18 / AI 厳格分離</string>
+    <string name="dp_preset_r_filter_desc">R-18 と全年齢、AI と通常作品を明確に分離</string>
+    <string name="dp_preset_by_series_title">小説シリーズ別</string>
+    <string name="dp_preset_by_series_desc">小説はシリーズフォルダ＋話数順、画像は作者別で整理</string>
+    <string name="dp_preset_flat_title">フラット保存</string>
+    <string name="dp_preset_flat_desc">サブフォルダを作らず単一フォルダにまとめて保存</string>
+    <string name="dp_preset_minimal_title">ミニマル（ID のみ）</string>
+    <string name="dp_preset_minimal_desc">作品 ID とページ番号だけの最短ファイル名</string>
+    <string name="dp_preset_detailed_title">詳細メタデータ</string>
+    <string name="dp_preset_detailed_desc">タイトル・ID・作者・解像度・投稿日時をすべて記録</string>
+
+    <string name="dp_editor_save">ルールを保存</string>
+    <string name="dp_mode_visual">ビジュアル構成</string>
+    <string name="dp_mode_advanced">詳細テンプレート</string>
+    <string name="dp_visual_detached_notice">高度なカスタム構文が含まれています。下のブロックを変更すると新しい構成で作り直されます。</string>
+
+    <string name="dp_section_quick_presets">よく使う構成</string>
+    <string name="dp_section_root_folder">ルートフォルダ</string>
+    <string name="dp_root_none">作成しない</string>
+    <string name="dp_root_custom">カスタム…</string>
+    <string name="dp_root_custom_title">ルートフォルダを指定</string>
+    <string name="dp_root_custom_hint">例: Shaft または Pixiv/Images（空欄でルートなし）</string>
+    <string name="dp_root_custom_invalid">ルートフォルダに { } [ ] は使えません。条件分岐は詳細テンプレートをご利用ください</string>
+    <string name="dp_copy_preview">パスをコピー</string>
+    <string name="dp_preview_copied">プレビューパスをコピーしました</string>
+
+    <string name="dp_section_folder_rules">フォルダ分け</string>
+    <string name="dp_folder_multipage">複数ページはサブフォルダを作成</string>
+    <string name="dp_folder_multipage_hint">2 ページ以上の作品は「タイトル ID」フォルダにまとめます</string>
+    <string name="dp_folder_series">シリーズごとにフォルダを作成</string>
+    <string name="dp_folder_series_hint">シリーズ小説を自動的にシリーズフォルダへ保存します</string>
+    <string name="dp_folder_author">作者別フォルダ</string>
+    <string name="dp_folder_r18">R-18 フォルダ分け</string>
+    <string name="dp_folder_ai">AI 作品フォルダ分け</string>
+    <string name="dp_folder_date">投稿日時フォルダ分け</string>
+
+    <string name="dp_opt_none">なし</string>
+    <string name="dp_author_with_id">作者名 (ID)</string>
+    <string name="dp_author_name_only">作者名のみ</string>
+    <string name="dp_r18_only">R-18 のみ</string>
+    <string name="dp_r18_and_sfw">R-18 / 全年齢</string>
+    <string name="dp_ai_only">AI のみ</string>
+    <string name="dp_ai_and_human">AI / 通常</string>
+    <string name="dp_date_ym">年-月</string>
+    <string name="dp_date_y_ym">年 / 年-月</string>
+
+    <string name="dp_section_filename_blocks">ファイル名に含める項目</string>
+    <string name="dp_section_filename_blocks_hint">上の項目をタップして順番変更・削除、下から項目を追加できます</string>
+    <string name="dp_add_more_blocks">項目を追加</string>
+    <string name="dp_all_blocks_added">利用可能な項目をすべて追加済みです</string>
+    <string name="dp_block_move_left">← 左へ</string>
+    <string name="dp_block_move_right">右へ →</string>
+    <string name="dp_block_remove">削除</string>
+
+    <string name="dp_section_separator">区切り文字</string>
+    <string name="dp_sep_space">スペース</string>
+    <string name="dp_sep_underscore">アンダースコア _</string>
+    <string name="dp_sep_hyphen">ハイフン -</string>
+
+    <string name="dp_block_title">タイトル</string>
+    <string name="dp_block_id">作品 ID</string>
+    <string name="dp_block_id_prefixed">ID+番号</string>
+    <string name="dp_block_author">作者名</string>
+    <string name="dp_block_author_id">作者 ID</string>
+    <string name="dp_block_page">ページ番号</string>
+    <string name="dp_block_page_multi">ページ（複数時）</string>
+    <string name="dp_block_page_always">ページ（常に）</string>
+    <string name="dp_block_pages">総ページ数</string>
+    <string name="dp_block_width">幅</string>
+    <string name="dp_block_height">高さ</string>
+    <string name="dp_block_dimensions">解像度</string>
+    <string name="dp_block_date">投稿日時</string>
+    <string name="dp_block_created_date">投稿日</string>
+    <string name="dp_block_created_datetime">日時スタンプ</string>
+    <string name="dp_block_series">シリーズ名</string>
+    <string name="dp_block_series_order">話数</string>
+    <string name="dp_block_chapters">収録話数</string>
+    <string name="dp_block_ext">拡張子</string>
+
+    <string name="dp_cond_multipage">複数ページのみ</string>
+    <string name="dp_cond_singlepage">単ページのみ</string>
+    <string name="dp_cond_r18">R-18 フォルダ</string>
+    <string name="dp_cond_sfw">全年齢フォルダ</string>
+    <string name="dp_cond_ai">AI フォルダ</string>
+    <string name="dp_cond_series">シリーズフォルダ</string>
+
+    <string name="dp_template_input_hint">パスとファイル名のテンプレートを入力（/ でサブフォルダ）</string>
+    <string name="dp_insert_at_cursor">タップでカーソル位置に挿入</string>
+    <string name="dp_tab_variables">変数</string>
+    <string name="dp_tab_conditions">条件ブロック</string>
+    <string name="dp_syntax_guide_title">テンプレート構文ガイド</string>
+    <string name="dp_syntax_guide_intro">• / でサブフォルダを作成します\n• {変数名} は作品の情報に置き換わります\n• [?条件:内容] は条件を満たすときのみ出力されます\n• 使用できない文字は自動で置換されます</string>
+
+    <string name="dp_unsaved_title">変更を破棄しますか？</string>
+    <string name="dp_unsaved_message">編集中のルールはまだ保存されていません。</string>
+    <string name="dp_unsaved_keep_editing">編集を続ける</string>
+    <string name="dp_unsaved_discard">破棄</string>
+
+    <string name="dp_val_empty">テンプレートが空です</string>
+    <string name="dp_val_ends_with_slash">テンプレートの末尾は / ではなくファイル名にしてください</string>
+    <string name="dp_val_backup_no_ext">バックアップは常に .json のため {ext} は使えません</string>
+    <string name="dp_val_backup_json">バックアップは .json で終わる必要があります</string>
+    <string name="dp_val_log_no_ext">ログは常に .txt のため {ext} は使えません</string>
+    <string name="dp_val_log_txt">ログは .txt で終わる必要があります</string>
+    <string name="dp_val_warn_no_ext">注意: {ext} や拡張子がなく、ギャラリーで認識されない可能性があります</string>
+    <string name="dp_val_warn_no_id">同名作品の衝突を防ぐため {id} の追加をおすすめします</string>
+    <string name="dp_val_invalid_page_mask">0 埋め桁数が無効です。{page:000} のように 1〜6 個の 0 を指定してください</string>
+</resources>

@@ -1,770 +1,1267 @@
 package ceui.pixiv.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
-import android.text.Editable
-import android.view.LayoutInflater
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
-import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.widget.addTextChangedListener
+import androidx.annotation.DrawableRes
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
-import ceui.lisa.databinding.FragmentDownloadPathSettingsBinding
-import ceui.pixiv.download.DownloadsRegistry
-import ceui.pixiv.download.config.BucketConfig
+import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.download.config.ConfigPresets
 import ceui.pixiv.download.config.DownloadConfig
 import ceui.pixiv.download.config.OverwritePolicy
 import ceui.pixiv.download.config.StorageChoice
 import ceui.pixiv.download.model.Bucket
-import ceui.pixiv.download.template.DefaultTemplates
+import ceui.pixiv.download.template.PageNumbering
 import ceui.pixiv.download.template.TemplateSamples
-import ceui.pixiv.download.template.TemplateValidator
-import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.library.LibraryFilterViews
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.settings.downloadpath.BucketTemplateEditorSheet
+import ceui.pixiv.ui.settings.downloadpath.DownloadPathCatalog
+import ceui.pixiv.ui.settings.downloadpath.DownloadPathSettingsViewModel
+import ceui.pixiv.ui.settings.downloadpath.DownloadPathUiState
+import ceui.pixiv.ui.settings.downloadpath.PathTreePreviewView
+import ceui.pixiv.ui.settings.downloadpath.PresetGallerySheet
+import ceui.pixiv.ui.settings.downloadpath.PresetMeta
+import ceui.pixiv.ui.settings.downloadpath.PresetTopologyIconView
+import ceui.pixiv.ui.settings.downloadpath.formatStyledPath
+import ceui.pixiv.ui.v3.setupV3Toolbar
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.card
+import ceui.pixiv.witstudio.theme.color
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.iconTile
+import ceui.pixiv.witstudio.theme.label
+import ceui.pixiv.witstudio.theme.lineHeightRatio
+import ceui.pixiv.witstudio.theme.pillButton
+import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.ripple
+import ceui.pixiv.witstudio.theme.rowShape
+import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.theme.v3Font
+import com.google.android.flexbox.FlexWrap
+import com.google.android.flexbox.FlexboxLayout
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.hjq.toast.Toaster
+import kotlinx.coroutines.launch
 
 /**
- * Download path / filename settings, styled to the V3 design language used by
- * [ceui.pixiv.ui.detail.ArtworkV3Fragment] and [ceui.pixiv.ui.user.MineProfileFragment]:
- * soft rounded 28dp cards on an off-white background, hairline borders, pill
- * chips and pills for interactive controls, Montserrat bold titles.
- *
- * Layout roles:
- *   - Preset section (4 cards, each shows a sample rendered path + "套用" pill)
- *   - Teaching card (intro + tappable variable / condition chips + ready-made examples)
- *   - Per-bucket card (storage + policy chips, template editor, live preview,
- *     save / reset pills)
- *   - Reset-all pill at the bottom
+ * 「下载路径 / 文件名」现代化 V3 页面：
+ * - **所见即所得 Hero 舞台**：顶部实时目录树预览（支持多类型快切与多图/单图/R18/AI 场景切换），直达存储管理与单类型编辑；
+ * - **一键整理方案**：横滑精选拓扑卡片画廊 +「全部 11 套」分类 Bento 画廊 Sheet，点选即刻联动预览树；
+ * - **按类型微调**：20/5 连通分段行，点击进入「可视化积木 + 语法高亮高级模板」双模编辑工作台；
+ * - **多图页码与维护**：整合页码起始（0/1）与补零可视化对比、直达存储管理、批量重命名旧文件与二次确认重置。
  */
 class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_settings) {
 
-    private val binding by viewBinding(FragmentDownloadPathSettingsBinding::bind)
-
-    /** Currently focused template EditText — target for variable / condition chips. */
-    private var focusedEditor: EditText? = null
+    private val viewModel: DownloadPathSettingsViewModel by viewModels()
 
     /** 「把已下载文件重命名成当前格式」流程（issue #567）。 */
     private val renameFlow by lazy(LazyThreadSafetyMode.NONE) { RenameDownloadedFilesFlow(this) }
 
-    /**
-     * One entry per bucket card, re-running that card's live preview. Lets the
-     * page-padding switch refresh every preview in place instead of calling
-     * [render], which would rebuild the editors and discard unsaved edits.
-     */
-    private val previewRefreshers = mutableListOf<() -> Unit>()
+    // Hero 舞台句柄
+    private lateinit var pageScrollView: NestedScrollView
+    private lateinit var heroPresetBadge: TextView
+    private lateinit var heroStorageChip: TextView
+    private val heroBucketButtons = LinkedHashMap<Bucket, TextView>()
+    private lateinit var heroTreeView: PathTreePreviewView
+    private lateinit var heroScenarioStrip: LinearLayout
+    private lateinit var heroScenarioScroll: HorizontalScrollView
+    private lateinit var heroEditBtn: TextView
 
-    private val USER_BUCKETS = listOf(
-        Bucket.Illust to R.string.download_path_bucket_illust,
-        Bucket.Ugoira to R.string.download_path_bucket_ugoira,
-        Bucket.Novel  to R.string.download_path_bucket_novel,
-        // 合并下载的合集单独一张卡：它的目录 / 文件名和单篇小说互不牵连（issue #964）。
-        Bucket.NovelSeries to R.string.download_path_bucket_novel_series,
-        // 插画/漫画简介 txt 单独一张卡：默认目录不与图片混放。
-        Bucket.Caption to R.string.download_path_bucket_caption,
-        Bucket.Backup to R.string.download_path_bucket_backup,
-        Bucket.Log    to R.string.download_path_bucket_log,
+    // 重命名提醒横幅
+    private lateinit var renameBanner: LinearLayout
+
+    // 精选方案横滑画廊
+    private lateinit var presetRail: LinearLayout
+    private lateinit var presetScroll: HorizontalScrollView
+    private var lastPresetRailSignature: String? = null
+
+    // 分类型自定义列表行句柄
+    private data class BucketRowHandles(
+        val storageTag: TextView,
+        val pathPreview: TextView,
     )
+    private val bucketRowHandles = LinkedHashMap<Bucket, BucketRowHandles>()
+
+    // 页码规则句柄
+    private lateinit var pageIndexGroup: LibraryFilterViews.ChoiceGroup
+    private lateinit var padPageSwitch: MaterialSwitch
+    private lateinit var padCompareOffBox: LinearLayout
+    private lateinit var padCompareOnBox: LinearLayout
+    private lateinit var padCompareOffLines: TextView
+    private lateinit var padCompareOnLines: TextView
+    private var isBindingNumbering = false
+
+    // 底部维护区句柄
+    private lateinit var storageSummaryView: TextView
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val ctx = requireContext()
+        val scroll = view.findViewById<NestedScrollView>(R.id.scroll_view)
+        pageScrollView = scroll
+        setupV3Toolbar(view, getString(R.string.download_path_title), scroll)
 
-        // 全 app 统一的 toolbar_layout(同设置页 / 榜单页):品牌色 + 白字,标题 / 返回在这里接线。
-        binding.toolbarLayout.toolbarTitle.setText(R.string.download_path_title)
-        binding.toolbarLayout.toolbar.setNavigationOnClickListener {
-            requireActivity().onBackPressedDispatcher.onBackPressed()
+        val host = view.findViewById<FrameLayout>(R.id.content_host)
+        val column = buildPageColumn(ctx)
+        host.addView(column, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
+        // 宽屏与平板收到 720dp 内容列居中，保持舒服的阅读行宽。
+        host.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val width = minOf(right - left, ctx.dp(MAX_CONTENT_WIDTH_DP))
+            if (column.layoutParams.width != width) {
+                column.layoutParams = FrameLayout.LayoutParams(width, -2, Gravity.CENTER_HORIZONTAL)
+            }
         }
 
-        render()
+        registerSheetResultListeners()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.state.collect(::renderState)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 用户可能从「管理存储位置」或系统设置页返回，刷新最新存储卷配置。
+        viewModel.reloadFromStore()
     }
 
     override fun onDestroyView() {
-        // Refreshers close over the bucket cards; without this they would keep
-        // a dead view hierarchy alive until the next render().
-        previewRefreshers.clear()
-        focusedEditor = null
+        heroBucketButtons.clear()
+        bucketRowHandles.clear()
+        lastPresetRailSignature = null
         super.onDestroyView()
     }
 
-    private fun render() {
-        val root = binding.contentRoot
-        root.removeAllViews()
-        focusedEditor = null
-        previewRefreshers.clear()
-
-        addSectionTitle(root, getString(R.string.download_path_presets_title), topMarginDp = 2)
-        addPresetCards(root)
-
-        addSectionTitle(root, getString(R.string.download_path_teach_section_intro), topMarginDp = 18)
-        addTeachingCard(root)
-
-        addSectionTitle(root, getString(R.string.download_path_pad_page_title), topMarginDp = 18)
-        addPadPageCard(root)
-
-        addSectionTitle(root, getString(R.string.rename_dl_title), topMarginDp = 18)
-        addRenameCard(root)
-
-        USER_BUCKETS.forEach { (bucket, labelRes) ->
-            addSectionTitle(root, getString(labelRes), topMarginDp = 18)
-            addBucketSection(root, bucket)
-        }
-
-        addResetAll(root)
-    }
-
-    // ---------------- Presets ----------------
-
-    private data class PresetInfo(
-        val id: ConfigPresets.Id,
-        val labelRes: Int,
-        /** 预览行展示哪个 bucket 的模板；默认插画（对大多数预设最有信息量）。 */
-        val previewBucket: Bucket = Bucket.Illust,
-    )
-
-    private val PRESETS = listOf(
-        PresetInfo(ConfigPresets.Id.ShaftClassic,    R.string.download_path_preset_classic),
-        PresetInfo(ConfigPresets.Id.Modern,          R.string.download_path_preset_modern),
-        PresetInfo(ConfigPresets.Id.Flat,            R.string.download_path_preset_flat),
-        PresetInfo(ConfigPresets.Id.ByDate,          R.string.download_path_preset_by_date),
-        PresetInfo(ConfigPresets.Id.ByAuthor,        R.string.download_path_preset_by_author),
-        PresetInfo(ConfigPresets.Id.ByAuthorAndDate, R.string.download_path_preset_by_author_and_date),
-        PresetInfo(ConfigPresets.Id.ByAuthorMultiPageGroup, R.string.download_path_preset_by_author_multi_page_group),
-        // 卖点在小说 bucket，预览也展示小说路径——展示插画路径的话和 ByAuthor 看不出区别。
-        PresetInfo(ConfigPresets.Id.BySeries,        R.string.download_path_preset_by_series, previewBucket = Bucket.Novel),
-        PresetInfo(ConfigPresets.Id.Minimal,         R.string.download_path_preset_minimal),
-        PresetInfo(ConfigPresets.Id.RFilter,         R.string.download_path_preset_r_filter),
-        PresetInfo(ConfigPresets.Id.Detailed,        R.string.download_path_preset_detailed),
-    )
-
-    private fun addPresetCards(root: LinearLayout) {
-        val inflater = LayoutInflater.from(requireContext())
-        PRESETS.forEach { preset ->
-            val cell = inflater.inflate(R.layout.cell_download_preset, root, false)
-            (cell.layoutParams as LinearLayout.LayoutParams).apply {
-                topMargin = dp(6); bottomMargin = dp(6)
-            }.also { cell.layoutParams = it }
-
-            cell.findViewById<TextView>(R.id.preset_name).text = getString(preset.labelRes)
-            val previewView = cell.findViewById<TextView>(R.id.preset_preview)
-            previewView.text = previewFor(preset)
-
-            val onApply = View.OnClickListener { applyPreset(preset.id) }
-            cell.findViewById<TextView>(R.id.preset_apply).setOnClickListener(onApply)
-            cell.setOnClickListener(onApply)
-
-            root.addView(cell)
-        }
-    }
-
-    /**
-     * Produces a 1-line illustration of what the preset would produce for its
-     * [PresetInfo.previewBucket] — Illust for most presets, Novel for the
-     * novel-focused ones.
-     */
-    private fun previewFor(preset: PresetInfo): CharSequence {
-        val config = ConfigPresets.of(preset.id, placeholderImages(), placeholderDownloads())
-        val template = config.resolve(preset.previewBucket).template
-        return getString(R.string.download_path_preset_preview_prefix) + " " +
-            when (val r = TemplateSamples.preview(template, preset.previewBucket)) {
-                is TemplateSamples.Preview.Ok      -> r.cleaned.joinTo()
-                is TemplateSamples.Preview.Failure -> "⚠"
+    private fun registerSheetResultListeners() {
+        childFragmentManager.setFragmentResultListener(
+            PresetGallerySheet.REQUEST_KEY,
+            viewLifecycleOwner,
+        ) { _, bundle ->
+            val idName = bundle.getString(PresetGallerySheet.RESULT_PRESET_ID) ?: return@setFragmentResultListener
+            val presetId = runCatching { ConfigPresets.Id.valueOf(idName) }.getOrNull() ?: return@setFragmentResultListener
+            val renameChanged = viewModel.applyPreset(presetId)
+            Toaster.show(getString(R.string.download_path_preset_applied))
+            if (renameChanged) {
+                // 从全部方案 Sheet 返回后滚回顶部，让用户立即可见 Hero 新文件树与重命名引导横幅。
+                pageScrollView.smoothScrollTo(0, 0)
             }
-    }
-
-    private fun placeholderImages(): StorageChoice =
-        StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Images)
-
-    private fun placeholderDownloads(): StorageChoice =
-        StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Downloads)
-
-    private fun applyPreset(id: ConfigPresets.Id) {
-        val current = DownloadsRegistry.store.loadOrFallback()
-        val images = current.defaults.storage
-        // 走 resolve 而不是 `perBucket[Novel] ?: images`：「全部恢复默认」清空 perBucket 后
-        // 后者会把相册卷写成小说 / 备份 / 日志的存储，MediaStore 拒收 text/plain。
-        val downloads = current.resolve(Bucket.Novel).storage
-        // Presets define paths only — carry the user's numbering preferences over.
-        val next = ConfigPresets.of(id, images, downloads).copy(
-            pageIndexFrom1 = current.pageIndexFrom1,
-            padPageNumber = current.padPageNumber,
-        )
-        DownloadsRegistry.store.save(next)
-        DownloadsRegistry.invalidateBackends()
-        Toaster.show(getString(R.string.download_path_preset_applied))
-        render()
-        if (renameableTemplatesChanged(current, next)) renameFlow.promptAfterTemplateChange()
-    }
-
-    /**
-     * 插画 / 动图 / 小说 bucket 的模板是否变了 —— 这三个 bucket 的记录在下载记录表里,
-     * 批量整理与迁移（issue #567 / #1363）只对它们有意义;合并合集 / 简介 / 备份 / 日志的模板变动不触发追问。
-     */
-    private fun renameableTemplatesChanged(before: DownloadConfig, after: DownloadConfig): Boolean =
-        listOf(Bucket.Illust, Bucket.Ugoira, Bucket.Novel).any { bucket ->
-            before.resolve(bucket).template != after.resolve(bucket).template
         }
 
-    // ---------------- Teaching card ----------------
-
-    private data class Token(val insert: String, val chipLabel: String, val explainRes: Int)
-
-    private val VARIABLE_TOKENS = listOf(
-        Token("{id}", "{id}", R.string.download_path_teach_var_id),
-        Token("{title}", "{title}", R.string.download_path_teach_var_title),
-        Token("{page}", "{page}", R.string.download_path_teach_var_page),
-        Token("{pages}", "{pages}", R.string.download_path_teach_var_pages),
-        Token("{ext}", "{ext}", R.string.download_path_teach_var_ext),
-        Token("{author}", "{author}", R.string.download_path_teach_var_author),
-        Token("{author_id}", "{author_id}", R.string.download_path_teach_var_author_id),
-        Token("{w}", "{w}", R.string.download_path_teach_var_w),
-        Token("{h}", "{h}", R.string.download_path_teach_var_h),
-        Token("{created:yyyyMMdd_HHmmss}", "{created:…}", R.string.download_path_teach_var_created),
-        Token("{series}", "{series}", R.string.download_path_teach_var_series),
-        Token("{series_order}", "{series_order}", R.string.download_path_teach_var_series_order),
-        Token("{chapters}", "{chapters}", R.string.download_path_teach_var_chapters),
-    )
-
-    private val CONDITION_TOKENS = listOf(
-        Token("[?R18:R18/]", "[?R18:R18/]", R.string.download_path_teach_cond_r18),
-        Token("[?AI:AI/]", "[?AI:AI/]", R.string.download_path_teach_cond_ai),
-        Token("[?p>1: p{page}]", "[?p>1:…]", R.string.download_path_teach_cond_multipage),
-        Token("[?!p>1:]", "[?!p>1:…]", R.string.download_path_teach_cond_singlepage),
-        Token("[?!R18:safe/]", "[?!R18:safe/]", R.string.download_path_teach_cond_not_r18),
-        Token("[?series:{series}/]", "[?series:…]", R.string.download_path_teach_cond_series),
-    )
-
-    private data class Example(val template: String, val labelRes: Int)
-
-    private val EXAMPLES = listOf(
-        Example(DefaultTemplates.ILLUST, R.string.download_path_teach_example_classic_label),
-        Example("Shaft/{title} {id}[?p>1: p{page}].{ext}", R.string.download_path_teach_example_flat_label),
-        Example("Shaft/{author} ({author_id})/{title} {id}[?p>1: p{page}].{ext}", R.string.download_path_teach_example_by_author_label),
-        Example("Shaft/{author} ({author_id})/[?p>1:{title} {id}/]{title} {id}[?p>1: p{page}].{ext}", R.string.download_path_teach_example_multi_page_group_label),
-        Example("Shaft/{created:yyyy}/{created:yyyy-MM}/{title} {id}[?p>1: p{page}].{ext}", R.string.download_path_teach_example_date_label),
-        Example("Shaft/[?R18:R18/][?AI:AI/]{author} ({author_id})/{title} {id}[?p>1: p{page}].{ext}", R.string.download_path_teach_example_r18_label),
-        Example("Shaft/Novels/{author}/[?series:{series}/{series_order} ]{title} {id}.txt", R.string.download_path_teach_example_novel_series_label),
-        Example("Shaft/Novels/[?series:{series}/{series_order} ]{title} {id}.txt", R.string.download_path_teach_example_novel_series_flat_label),
-        // 合并下载专用：合集不进系列子目录，直接落作者目录（issue #964 的诉求）。
-        Example("Shaft/Novels/{author} ({author_id})/{series} 合集 1~{chapters} {id}.{ext}", R.string.download_path_teach_example_novel_merge_label),
-    )
-
-    private fun addTeachingCard(root: LinearLayout) {
-        val card = cardContainer()
-        card.addView(bodyText(getString(R.string.download_path_teach_intro_body)))
-
-        card.addView(subHeader(getString(R.string.download_path_teach_section_vars), topDp = 16))
-        card.addView(chipScrollRow(VARIABLE_TOKENS))
-        card.addView(explainList(VARIABLE_TOKENS))
-
-        card.addView(subHeader(getString(R.string.download_path_teach_section_cond), topDp = 14))
-        card.addView(chipScrollRow(CONDITION_TOKENS))
-        card.addView(explainList(CONDITION_TOKENS))
-
-        card.addView(subHeader(getString(R.string.download_path_teach_section_examples), topDp = 14))
-        card.addView(exampleScrollRow())
-
-        root.addView(card)
-    }
-
-    private fun chipScrollRow(tokens: List<Token>): View {
-        val scroll = HorizontalScrollView(requireContext()).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(6) }
-        }
-        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        tokens.forEach { token ->
-            val chip = TextView(requireContext()).apply {
-                text = token.chipLabel
-                textSize = 13f
-                typeface = Typeface.MONOSPACE
-                setTextColor(resources.getColor(R.color.v3_text_1, null))
-                setBackgroundResource(R.drawable.bg_v3_chip)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                isClickable = true
-                isFocusable = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { setMargins(0, 0, dp(6), 0) }
-                setOnClickListener { insertIntoFocused(token.insert) }
+        childFragmentManager.setFragmentResultListener(
+            BucketTemplateEditorSheet.REQUEST_KEY,
+            viewLifecycleOwner,
+        ) { _, bundle ->
+            val bucketName = bundle.getString(BucketTemplateEditorSheet.RESULT_BUCKET) ?: return@setFragmentResultListener
+            val template = bundle.getString(BucketTemplateEditorSheet.RESULT_TEMPLATE) ?: return@setFragmentResultListener
+            val bucket = runCatching { Bucket.valueOf(bucketName) }.getOrNull() ?: return@setFragmentResultListener
+            val renameChanged = viewModel.saveBucketTemplate(bucket, template)
+            Toaster.show(getString(R.string.download_path_saved))
+            if (renameChanged) {
+                renameFlow.promptAfterTemplateChange()
             }
-            row.addView(chip)
         }
-        scroll.addView(row)
-        return scroll
     }
 
-    private fun explainList(tokens: List<Token>): View {
-        val col = LinearLayout(requireContext()).apply {
+    // ─────────────────────────── 页面骨架搭建 ───────────────────────────
+
+    private fun buildPageColumn(ctx: Context): LinearLayout {
+        val v3 = V3Palette.from(ctx)
+        val parts = LibraryFilterViews(ctx)
+
+        return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(10) }
-        }
-        tokens.forEach { token ->
-            val line = TextView(requireContext()).apply {
-                textSize = 12f
-                text = "${token.chipLabel}  —  ${getString(token.explainRes)}"
-                setTextColor(resources.getColor(R.color.v3_text_3, null))
-                setPadding(dp(2), dp(2), 0, dp(2))
-            }
-            col.addView(line)
-        }
-        return col
-    }
+            setPadding(0, ctx.dp(14), 0, ctx.dp(32))
 
-    private fun exampleScrollRow(): View {
-        val scroll = HorizontalScrollView(requireContext()).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(6) }
-        }
-        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        EXAMPLES.forEach { example ->
-            val btn = TextView(requireContext()).apply {
-                text = getString(example.labelRes)
-                textSize = 13f
-                setTextColor(0xFF6C5CE7.toInt())
-                setBackgroundResource(R.drawable.bg_v3_pill_secondary)
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                isClickable = true
-                isFocusable = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { setMargins(0, 0, dp(6), 0) }
-                setOnClickListener { replaceFocused(example.template) }
-            }
-            row.addView(btn)
-        }
-        scroll.addView(row)
-        return scroll
-    }
+            // 1. Hero 实时文件树舞台
+            addView(buildHeroStage(ctx, v3), insetMatchWidth(ctx))
 
-    private fun insertIntoFocused(snippet: String) {
-        val editor = focusedEditor
-        if (editor == null) {
-            Toaster.show(getString(R.string.download_path_teach_tip_focus))
-            return
-        }
-        val editable: Editable = editor.editableText
-        val start = editor.selectionStart.coerceAtLeast(0)
-        val end = editor.selectionEnd.coerceAtLeast(start)
-        editable.replace(start, end, snippet)
-        editor.setSelection(start + snippet.length)
-    }
+            // 2. 条件出现：已修改命名规则时的批量重命名引导横幅
+            renameBanner = buildRenameBanner(ctx, v3)
+            addView(renameBanner, insetMatchWidth(ctx, top = 14))
 
-    private fun replaceFocused(template: String) {
-        val editor = focusedEditor
-        if (editor == null) {
-            Toaster.show(getString(R.string.download_path_teach_tip_focus))
-            return
-        }
-        editor.setText(template)
-        editor.setSelection(template.length)
-    }
+            // 3. 一键整理方案横滑画廊
+            addView(buildPresetsHeader(ctx, v3), insetMatchWidth(ctx, top = 26))
+            presetScroll = buildPresetRail(ctx)
+            addView(presetScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
 
-    // ---------------- Page-number padding switch (#721) ----------------
-
-    /**
-     * Sample filenames for the on / off comparison. Deliberately literal rather
-     * than rendered from the user's template: the point being made is about
-     * *sort order*, which only shows up across several files at once, and these
-     * are listed in the order a gallery app would actually display them.
-     */
-    private val PAD_OFF_SAMPLE = listOf("夏日祭_123456789_p1.jpg", "夏日祭_123456789_p10.jpg", "夏日祭_123456789_p2.jpg")
-    private val PAD_ON_SAMPLE = listOf("夏日祭_123456789_p01.jpg", "夏日祭_123456789_p02.jpg", "夏日祭_123456789_p10.jpg")
-
-    private fun addPadPageCard(root: LinearLayout) {
-        val card = cardContainer()
-
-        val header = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        header.addView(
-            TextView(requireContext()).apply {
-                text = getString(R.string.download_path_pad_page_switch_label)
-                textSize = 14f
-                setTextColor(resources.getColor(R.color.v3_text_1, null))
-                setTypeface(typeface, Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            },
-        )
-        val toggle = TextView(requireContext()).apply {
-            textSize = 13f
-            gravity = android.view.Gravity.CENTER
-            setPadding(dp(20), dp(9), dp(20), dp(9))
-            isClickable = true
-            isFocusable = true
-        }
-        header.addView(toggle)
-        card.addView(header)
-
-        fun paint(on: Boolean) {
-            toggle.text = getString(
-                if (on) R.string.download_path_pad_page_on else R.string.download_path_pad_page_off,
-            )
-            toggle.setBackgroundResource(
-                if (on) R.drawable.bg_v3_pill_primary else R.drawable.bg_v3_pill_secondary,
-            )
-            toggle.setTextColor(if (on) resources.getColor(R.color.white, null) else 0xFF6C5CE7.toInt())
-        }
-        paint(DownloadsRegistry.store.loadOrFallback().padPageNumber)
-
-        toggle.setOnClickListener {
-            val next = DownloadsRegistry.store
-                .update { it.copy(padPageNumber = !it.padPageNumber) }
-                .padPageNumber
-            paint(next)
-            // Previews below render through the store, so they only pick this up
-            // once explicitly refreshed.
-            previewRefreshers.forEach { refresh -> refresh() }
-            Toaster.show(
-                getString(
-                    if (next) R.string.download_path_pad_page_toast_on
-                    else R.string.download_path_pad_page_toast_off,
+            // 4. 按类型自定义（常用内容 + 其他产物两组连通分段行）
+            addView(
+                buildSectionTitleWithSubtitle(
+                    ctx,
+                    getString(R.string.dp_section_buckets_title),
+                    getString(R.string.dp_section_buckets_subtitle),
                 ),
+                insetMatchWidth(ctx, top = 26),
             )
-            renameFlow.promptAfterRuleChange()
+            addView(
+                buildBucketGroup(ctx, v3, DownloadPathCatalog.PRIMARY_BUCKETS),
+                insetMatchWidth(ctx, top = 12),
+            )
+            addView(
+                ctx.label(getString(R.string.dp_section_other_buckets), 12.5f, 600, ctx.color(R.color.v3_text_2)),
+                insetMatchWidth(ctx, top = 16),
+            )
+            addView(
+                buildBucketGroup(ctx, v3, DownloadPathCatalog.SECONDARY_BUCKETS),
+                insetMatchWidth(ctx, top = 8),
+            )
+
+            // 5. 多图页码规则（起始页码 + 自动补零可视对比）
+            addView(
+                buildSectionTitleWithSubtitle(
+                    ctx,
+                    getString(R.string.dp_section_numbering_title),
+                    getString(R.string.dp_section_numbering_subtitle),
+                ),
+                insetMatchWidth(ctx, top = 28),
+            )
+            addView(buildNumberingSection(ctx, v3, parts), insetMatchWidth(ctx, top = 12))
+
+            // 6. 存储与维护工具
+            addView(
+                ctx.label(getString(R.string.dp_section_tools_title), 18f, 700, ctx.color(R.color.v3_text_1)).apply {
+                    ViewCompat.setAccessibilityHeading(this, true)
+                },
+                insetMatchWidth(ctx, top = 28),
+            )
+            addView(buildToolsGroup(ctx, v3), insetMatchWidth(ctx, top = 12))
+        }
+    }
+
+    // ── 1. Hero 实时文件树舞台 ──
+
+    private fun buildHeroStage(ctx: Context, v3: V3Palette): LinearLayout {
+        val heroBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                ColorUtils.compositeColors(v3.alpha15, v3.cardFill),
+                v3.cardFill,
+            ),
+        ).apply {
+            cornerRadius = ctx.dpF(30f)
+            setStroke(ctx.hairlinePx(), v3.cardHairline)
         }
 
-        card.addView(
-            bodyText(getString(R.string.download_path_pad_page_body)).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(12) }
-            },
-        )
+        val hero = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = heroBg
+            setPadding(ctx.dp(18), ctx.dp(18), ctx.dp(18), ctx.dp(14))
+        }
 
-        card.addView(subHeader(getString(R.string.download_path_pad_page_example_off), topDp = 14))
-        card.addView(sampleBlock(PAD_OFF_SAMPLE))
-        card.addView(subHeader(getString(R.string.download_path_pad_page_example_on), topDp = 12))
-        card.addView(sampleBlock(PAD_ON_SAMPLE))
-
-        card.addView(
-            TextView(requireContext()).apply {
-                text = getString(R.string.download_path_pad_page_hint)
-                textSize = 12f
-                setTextColor(resources.getColor(R.color.v3_text_3, null))
-                setLineSpacing(0f, 1.3f)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(14) }
-            },
-        )
-
-        root.addView(card)
-    }
-
-    private fun sampleBlock(lines: List<String>): View = TextView(requireContext()).apply {
-        text = lines.joinToString("\n")
-        textSize = 12f
-        typeface = Typeface.MONOSPACE
-        setTextColor(resources.getColor(R.color.v3_text_2, null))
-        setBackgroundResource(R.drawable.bg_v3_chip)
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        setLineSpacing(0f, 1.25f)
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        )
-    }
-
-    // ---------------- Rename existing downloads (#567) ----------------
-
-    private fun addRenameCard(root: LinearLayout) {
-        val card = cardContainer()
-        card.addView(bodyText(getString(R.string.rename_dl_card_body)))
-        val btn = TextView(requireContext()).apply {
-            text = getString(R.string.rename_dl_entry)
-            setTextColor(0xFF6C5CE7.toInt())
-            setBackgroundResource(R.drawable.bg_v3_pill_secondary)
-            gravity = android.view.Gravity.CENTER
+        // 顶行：当前方案徽标 + 可直达存储管理的卷胶囊（使用 Flexbox 防止大字体互相挤压）
+        val topMeta = FlexboxLayout(ctx).apply {
+            flexWrap = FlexWrap.WRAP
+            alignItems = com.google.android.flexbox.AlignItems.CENTER
+        }
+        heroPresetBadge = ctx.label("", 12.5f, 700, v3.textAccent).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = shape(ctx.dpF(999f), v3.alpha20, v3.alpha30, ctx.hairlinePx())
+            setPadding(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
+        }
+        heroStorageChip = ctx.label("", 12f, 600, ctx.color(R.color.v3_text_2)).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = ctx.dp(48)
+            val pill = shape(
+                ctx.dpF(999f),
+                ColorUtils.compositeColors(ctx.color(R.color.v3_surface_2), v3.cardFill),
+                v3.cardHairline,
+                ctx.hairlinePx(),
+            )
+            val insetY = ctx.dp(8)
+            background = InsetDrawable(
+                ctx.ripple(pill, shape(ctx.dpF(999f), Color.WHITE)),
+                0,
+                insetY,
+                0,
+                insetY,
+            )
+            setPadding(ctx.dp(12), ctx.dp(5) + insetY, ctx.dp(12), ctx.dp(5) + insetY)
             isClickable = true
             isFocusable = true
-            setPadding(dp(24), dp(11), dp(24), dp(11))
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(14) }
-            setOnClickListener { renameFlow.start() }
+            pressScale()
+            setOnClickListener {
+                WitHaptics.selection(it)
+                openManageStorage()
+            }
         }
-        card.addView(btn)
-        root.addView(card)
+        topMeta.addView(
+            heroPresetBadge,
+            FlexboxLayout.LayoutParams(-2, -2).apply { marginEnd = ctx.dp(8) },
+        )
+        topMeta.addView(heroStorageChip, FlexboxLayout.LayoutParams(-2, -2))
+        hero.addView(topMeta, LinearLayout.LayoutParams(-1, -2))
+
+        // 标题与一句话定位
+        hero.addView(
+            ctx.label(getString(R.string.dp_hero_title), 20f, 700, ctx.color(R.color.v3_text_1)).apply {
+                ViewCompat.setAccessibilityHeading(this, true)
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) },
+        )
+        hero.addView(
+            ctx.label(getString(R.string.dp_hero_subtitle), 13f, 400, ctx.color(R.color.v3_text_2)).apply {
+                lineHeightRatio(1.45f)
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) },
+        )
+
+        // 作品类型快切胶囊条
+        val bucketStrip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        heroBucketButtons.clear()
+        DownloadPathCatalog.PRIMARY_BUCKETS.forEachIndexed { idx, bucket ->
+            val btn = ctx.label(getString(DownloadPathCatalog.bucketShortLabelRes(bucket)), 13f, 500, ctx.color(R.color.v3_text_2)).apply {
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                minHeight = ctx.dp(48)
+                isClickable = true
+                isFocusable = true
+                pressScale()
+                setOnClickListener {
+                    WitHaptics.selection(it)
+                    viewModel.selectHeroBucket(bucket)
+                }
+            }
+            heroBucketButtons[bucket] = btn
+            bucketStrip.addView(
+                btn,
+                LinearLayout.LayoutParams(-2, -2).apply { if (idx > 0) marginStart = ctx.dp(8) },
+            )
+        }
+        hero.addView(
+            HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(bucketStrip)
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) },
+        )
+
+        // 核心文件树预览槽（长按一键复制完整渲染路径，保留旧版预览可复制能力）
+        heroTreeView = PathTreePreviewView(ctx)
+        val treeContainerBg = ColorUtils.compositeColors(ctx.color(R.color.v3_surface_2), v3.cardFill)
+        val treeContainer = FrameLayout(ctx).apply {
+            background = shape(ctx.dpF(18f), treeContainerBg, v3.cardHairline, ctx.hairlinePx())
+            setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(12))
+            isLongClickable = true
+            setOnLongClickListener {
+                copyHeroPreviewPath(it)
+                true
+            }
+            addView(heroTreeView, FrameLayout.LayoutParams(-1, -2))
+        }
+        hero.addView(treeContainer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) })
+
+        // 预览底栏：左侧场景快切胶囊 + 右侧「编辑此规则 ›」直达入口
+        val bottomRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heroScenarioStrip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        heroScenarioScroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(heroScenarioStrip)
+        }
+        heroEditBtn = ctx.label(getString(R.string.dp_hero_edit_this), 13f, 600, v3.textAccent).apply {
+            gravity = Gravity.CENTER
+            minHeight = ctx.dp(48)
+            setPadding(ctx.dp(12), 0, ctx.dp(4), 0)
+            background = ctx.ripple(null, shape(ctx.dpF(999f), Color.WHITE))
+            isClickable = true
+            isFocusable = true
+            pressScale()
+            setOnClickListener {
+                WitHaptics.selection(it)
+                openBucketEditor(viewModel.state.value.heroBucket)
+            }
+        }
+        bottomRow.addView(heroScenarioScroll, LinearLayout.LayoutParams(0, -2, 1f))
+        bottomRow.addView(heroEditBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dp(6) })
+        hero.addView(bottomRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(6) })
+
+        return hero
     }
 
-    // ---------------- Per-bucket card ----------------
+    // ── 2. 批量重命名提醒横幅 ──
 
-    /**
-     * 「点一下直接套用」的现成模板，挂在具体某张 bucket 卡片上。目前只有合并下载
-     * 这张需要：它的模板最不好手写（`{chapters}` / `{series}` 都是合集专属），而
-     * 教学卡里的范例按钮要先点中输入框才认，用户嫌绕（issue #964）。
-     */
-    private data class QuickTemplate(val labelRes: Int, val template: String)
-
-    private val QUICK_TEMPLATES: Map<Bucket, List<QuickTemplate>> = mapOf(
-        Bucket.NovelSeries to listOf(
-            QuickTemplate(
-                R.string.download_path_quick_merge_default,
-                DefaultTemplates.NOVEL_SERIES,
-            ),
-            QuickTemplate(
-                R.string.download_path_quick_merge_by_author,
-                "Shaft/Novels/{author} ({author_id})/{series} 合集 1~{chapters} {id}.{ext}",
-            ),
-            QuickTemplate(
-                R.string.download_path_quick_merge_by_series,
-                "Shaft/Novels/{series}/{series} 合集 1~{chapters} {id}.{ext}",
-            ),
-            QuickTemplate(
-                R.string.download_path_quick_merge_author_date,
-                "Shaft/Novels/{author} ({author_id})/{created:yyyy-MM}/{series} 合集 1~{chapters} {id}.{ext}",
-            ),
-        ),
-    )
-
-    /**
-     * 标题 + 一排 chip。点 chip = 填进 [editor] 并立即保存（和顶部预设卡「套用」
-     * 一样是一步到位），预览由 editor 的 TextWatcher 自己刷新。
-     */
-    private fun quickTemplateRow(
-        quick: List<QuickTemplate>,
-        editor: EditText,
-        bucket: Bucket,
-    ): View {
-        val col = LinearLayout(requireContext()).apply {
+    private fun buildRenameBanner(ctx: Context, v3: V3Palette): LinearLayout {
+        val fill = ColorUtils.compositeColors(v3.alpha15, v3.cardFill)
+        return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(14) }
+            background = shape(ctx.dpF(22f), fill, v3.alpha30, ctx.hairlinePx())
+            setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(14))
+            isVisible = false
+
+            val top = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    ctx.iconTile(R.drawable.ic_v3_restart, size = 38),
+                    LinearLayout.LayoutParams(ctx.dp(38), ctx.dp(38)),
+                )
+                addView(
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(ctx.label(getString(R.string.dp_rename_banner_title), 14.5f, 700, ctx.color(R.color.v3_text_1)))
+                        addView(
+                            ctx.label(getString(R.string.dp_rename_banner_body), 12.5f, 400, ctx.color(R.color.v3_text_2))
+                                .apply { lineHeightRatio(1.4f) },
+                            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(2) },
+                        )
+                    },
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(12) },
+                )
+            }
+            addView(top, LinearLayout.LayoutParams(-1, -2))
+
+            val actions = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    ctx.pillButton(getString(R.string.rename_dl_go), primary = true) {
+                        WitHaptics.selection(this)
+                        viewModel.dismissRenameBanner()
+                        renameFlow.start()
+                    },
+                )
+                addView(
+                    ctx.label(getString(R.string.rename_dl_later), 13.5f, 600, ctx.color(R.color.v3_text_2)).apply {
+                        gravity = Gravity.CENTER
+                        minHeight = ctx.dp(48)
+                        setPadding(ctx.dp(16), 0, ctx.dp(16), 0)
+                        background = ctx.ripple(null, shape(ctx.dpF(999f), Color.WHITE))
+                        isClickable = true
+                        isFocusable = true
+                        pressScale()
+                        setOnClickListener {
+                            WitHaptics.tick(it)
+                            viewModel.dismissRenameBanner()
+                        }
+                    },
+                    LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dp(8) },
+                )
+            }
+            addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
         }
-        col.addView(
-            TextView(requireContext()).apply {
-                text = getString(R.string.download_path_quick_template_label)
-                textSize = 13f
-                setTextColor(resources.getColor(R.color.v3_text_3, null))
-            },
-        )
-        val scroll = HorizontalScrollView(requireContext()).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(6) }
-        }
-        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        quick.forEach { item ->
-            row.addView(
-                TextView(requireContext()).apply {
-                    text = getString(item.labelRes)
-                    textSize = 13f
-                    setTextColor(0xFF6C5CE7.toInt())
-                    setBackgroundResource(R.drawable.bg_v3_pill_secondary)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
+    }
+
+    // ── 3. 一键整理方案横滑画廊 ──
+
+    private fun buildPresetsHeader(ctx: Context, v3: V3Palette): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                ctx.label(getString(R.string.dp_section_presets_title), 18f, 700, ctx.color(R.color.v3_text_1)).apply {
+                    ViewCompat.setAccessibilityHeading(this, true)
+                },
+                LinearLayout.LayoutParams(0, -2, 1f),
+            )
+            addView(
+                ctx.label(
+                    getString(R.string.dp_presets_view_all, DownloadPathCatalog.PRESETS.size),
+                    13.5f,
+                    600,
+                    v3.textAccent,
+                ).apply {
+                    gravity = Gravity.CENTER
+                    minHeight = ctx.dp(48)
+                    setPadding(ctx.dp(12), 0, ctx.dp(4), 0)
+                    background = ctx.ripple(null, shape(ctx.dpF(999f), Color.WHITE))
                     isClickable = true
                     isFocusable = true
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { setMargins(0, 0, dp(6), 0) }
+                    pressScale()
                     setOnClickListener {
-                        editor.setText(item.template)
-                        editor.setSelection(item.template.length)
-                        saveBucketTemplate(bucket, item.template)
+                        WitHaptics.selection(it)
+                        PresetGallerySheet.show(childFragmentManager, viewModel.state.value.activePresetId)
                     }
+                },
+                LinearLayout.LayoutParams(-2, -2),
+            )
+        }
+
+    private fun buildPresetRail(ctx: Context): HorizontalScrollView {
+        presetRail = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+            setPadding(ctx.dp(16), ctx.dp(2), ctx.dp(16), ctx.dp(4))
+        }
+        return HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            addView(presetRail)
+        }
+    }
+
+    private fun renderPresetRail(ctx: Context, v3: V3Palette, activeId: ConfigPresets.Id?, numbering: PageNumbering) {
+        val sig = "$activeId|${numbering.indexFrom1}|${numbering.padded}"
+        if (lastPresetRailSignature == sig) return
+        lastPresetRailSignature = sig
+
+        val featured = DownloadPathCatalog.featuredPresets(activeId)
+        val cardWidthPx = ctx.dp(if (resources.configuration.fontScale >= 1.2f) 256 else 224)
+        val previewBoxBg = ColorUtils.compositeColors(ctx.color(R.color.v3_surface_2), v3.cardFill)
+
+        presetRail.removeAllViews()
+        featured.forEachIndexed { idx, meta ->
+            val selected = meta.id == activeId
+            val cardBg = if (selected) {
+                val fill = ColorUtils.compositeColors(v3.alpha15, v3.cardFill)
+                shape(ctx.dpF(22f), fill, v3.textAccent, ctx.dpF(1.5f).toInt().coerceAtLeast(1))
+            } else {
+                ctx.card(22)
+            }
+
+            val topRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    PresetTopologyIconView(ctx, meta.topology).apply { setSelectedStyle(selected) },
+                    LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)),
+                )
+                addView(View(ctx), LinearLayout.LayoutParams(0, 0, 1f))
+                if (selected) {
+                    val badge = FrameLayout(ctx).apply {
+                        background = shape(ctx.dpF(999f), v3.primary)
+                        addView(
+                            ImageView(ctx).apply {
+                                setImageResource(R.drawable.ic_check_24dp)
+                                imageTintList = ColorStateList.valueOf(v3.onPrimary)
+                            },
+                            FrameLayout.LayoutParams(ctx.dp(14), ctx.dp(14), Gravity.CENTER),
+                        )
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                    addView(badge, LinearLayout.LayoutParams(ctx.dp(22), ctx.dp(22)))
+                }
+            }
+
+            val sampleText = previewForPreset(ctx, v3, meta, numbering)
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ctx.ripple(cardBg, shape(ctx.dpF(22f), Color.WHITE))
+                setPadding(ctx.dp(15), ctx.dp(14), ctx.dp(15), ctx.dp(14))
+                isClickable = true
+                isFocusable = true
+                isSelected = selected
+                contentDescription = "${getString(meta.titleRes)}, ${getString(meta.descRes)}"
+                pressScale(0.97f)
+
+                addView(topRow, LinearLayout.LayoutParams(-1, -2))
+                addView(
+                    ctx.label(getString(meta.titleRes), 15f, 600, ctx.color(R.color.v3_text_1)).apply {
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(11) },
+                )
+                addView(
+                    ctx.label(getString(meta.descRes), 12f, 400, ctx.color(R.color.v3_text_2)).apply {
+                        lineHeightRatio(1.4f)
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) },
+                )
+                addView(
+                    ctx.label(sampleText, 11.5f, 500, ctx.color(R.color.v3_text_2)).apply {
+                        fontFeatureSettings = "tnum"
+                        lineHeightRatio(1.35f)
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.MIDDLE
+                        background = shape(ctx.dpF(11f), previewBoxBg)
+                        setPadding(ctx.dp(10), ctx.dp(7), ctx.dp(10), ctx.dp(7))
+                    },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) },
+                )
+
+                setOnClickListener {
+                    if (meta.id != viewModel.state.value.activePresetId) {
+                        WitHaptics.selection(it)
+                        viewModel.applyPreset(meta.id)
+                        Toaster.show(getString(R.string.download_path_preset_applied))
+                    } else {
+                        WitHaptics.tick(it)
+                    }
+                }
+            }
+
+            presetRail.addView(
+                card,
+                LinearLayout.LayoutParams(cardWidthPx, -1).apply {
+                    if (idx > 0) marginStart = ctx.dp(12)
                 },
             )
         }
-        scroll.addView(row)
-        col.addView(scroll)
-        return col
     }
 
-    private fun addBucketSection(root: LinearLayout, bucket: Bucket) {
-        val inflater = LayoutInflater.from(requireContext())
-        val cell = inflater.inflate(R.layout.cell_download_bucket, root, false) as LinearLayout
-        (cell.layoutParams as LinearLayout.LayoutParams).apply {
-            bottomMargin = dp(4)
-        }.also { cell.layoutParams = it }
-
-        val config = DownloadsRegistry.store.loadOrFallback()
-        val resolved = config.resolve(bucket)
-        val bucketLabel = USER_BUCKETS.first { it.first == bucket }.second
-
-        cell.findViewById<TextView>(R.id.bucket_name).text = getString(bucketLabel)
-
-        cell.findViewById<TextView>(R.id.bucket_storage).text = storageLabel(resolved.storage)
-
-        val policyView = cell.findViewById<TextView>(R.id.bucket_policy)
-        // 备份桶的「已存在则重命名」由 DownloadConfig.resolve 强制，这里只照实显示，不再写第二份规则。
-        policyView.text = policyLabel(resolved.overwrite)
-
-        val templateEdit = cell.findViewById<EditText>(R.id.bucket_template)
-        val previewView = cell.findViewById<TextView>(R.id.bucket_preview)
-
-        templateEdit.setText(resolved.template)
-        refreshPreview(templateEdit.text.toString(), bucket, previewView)
-        templateEdit.addTextChangedListener {
-            refreshPreview(it?.toString().orEmpty(), bucket, previewView)
-        }
-        previewRefreshers += { refreshPreview(templateEdit.text.toString(), bucket, previewView) }
-        templateEdit.setOnFocusChangeListener { v, hasFocus ->
-            if (hasFocus) focusedEditor = v as EditText
-        }
-
-        // 快捷模板排在这张卡自己的输入框正下方（不是页面顶部那堆预设 / 教学 chip
-        // 里），紧挨着它要改的那个框，也不跟别的桶抢位置。
-        QUICK_TEMPLATES[bucket]?.let { quick ->
-            cell.addView(
-                quickTemplateRow(quick, templateEdit, bucket),
-                cell.indexOfChild(templateEdit) + 1,
-            )
-        }
-
-        cell.findViewById<TextView>(R.id.bucket_save).setOnClickListener {
-            saveBucketTemplate(bucket, templateEdit.text.toString())
-        }
-        cell.findViewById<TextView>(R.id.bucket_reset).setOnClickListener {
-            val defaultSrc = DefaultTemplates.SOURCES.getValue(bucket)
-            templateEdit.setText(defaultSrc)
-            saveBucketTemplate(bucket, defaultSrc)
-        }
-        root.addView(cell)
-    }
-
-    private fun saveBucketTemplate(bucket: Bucket, source: String) {
-        val result = TemplateValidator.validate(source, bucket)
-        if (!result.ok) {
-            Toaster.show(
-                getString(R.string.download_path_invalid_template) +
-                    "\n" + result.errors.joinToString("\n") { it.message },
-            )
-            return
-        }
-        val before = DownloadsRegistry.store.loadOrFallback()
-        val after = DownloadsRegistry.store.update { cfg ->
-            val existing = cfg.perBucket[bucket] ?: BucketConfig()
-            cfg.withBucket(bucket, existing.copy(template = source))
-        }
-        Toaster.show(getString(R.string.download_path_saved))
-        if (renameableTemplatesChanged(before, after)) renameFlow.promptAfterTemplateChange()
-    }
-
-    private fun refreshPreview(source: String, bucket: Bucket, out: TextView) {
-        out.text = when (val r = TemplateSamples.preview(source, bucket)) {
-            is TemplateSamples.Preview.Ok      -> r.cleaned.joinTo()
-            is TemplateSamples.Preview.Failure -> "⚠ ${r.message}"
+    private fun previewForPreset(
+        ctx: Context,
+        v3: V3Palette,
+        meta: PresetMeta,
+        numbering: PageNumbering,
+    ): CharSequence {
+        val cfg = ConfigPresets.of(
+            meta.id,
+            StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Images),
+            StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Downloads),
+        )
+        val template = cfg.resolve(meta.previewBucket).template
+        return when (val r = TemplateSamples.preview(template, meta.previewBucket, TemplateSamples.PreviewScenario.DEFAULT, numbering)) {
+            is TemplateSamples.Preview.Ok -> ctx.formatStyledPath(r.cleaned, v3)
+            is TemplateSamples.Preview.Failure -> "⚠"
         }
     }
 
-    // ---------------- Reset all ----------------
+    // ── 4. 按文件类型微调（20/5 连通分段行） ──
 
-    private fun addResetAll(root: LinearLayout) {
-        val btn = TextView(requireContext()).apply {
-            text = getString(R.string.download_path_btn_reset_all)
-            setTextColor(0xFF6C5CE7.toInt())
-            setBackgroundResource(R.drawable.bg_v3_pill_secondary)
-            gravity = android.view.Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(28), dp(14), dp(28), dp(14))
-            textSize = 14f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(22); gravity = android.view.Gravity.CENTER_HORIZONTAL }
-            setOnClickListener {
-                val current = DownloadsRegistry.store.loadOrFallback()
-                // Reset clears *templates*; the numbering preferences are a
-                // separate user choice and survive it.
-                val cleared = DownloadConfig(
-                    defaults = current.defaults,
-                    perBucket = emptyMap(),
-                    wifiOnly = current.wifiOnly,
-                    pageIndexFrom1 = current.pageIndexFrom1,
-                    padPageNumber = current.padPageNumber,
+    private fun buildBucketGroup(
+        ctx: Context,
+        v3: V3Palette,
+        buckets: List<Bucket>,
+    ): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        buckets.forEachIndexed { idx, bucket ->
+            val shapeDrawable = ctx.rowShape(idx, buckets.size)
+            val mask = ctx.rowShape(idx, buckets.size, Color.WHITE)
+
+            val storageTag = ctx.label("", 11f, 600, v3.textAccent).apply {
+                background = shape(ctx.dpF(999f), v3.alpha15)
+                setPadding(ctx.dp(8), ctx.dp(2), ctx.dp(8), ctx.dp(2))
+            }
+            val pathPreview = ctx.label("", 12.5f, 500, ctx.color(R.color.v3_text_2)).apply {
+                fontFeatureSettings = "tnum"
+                lineHeightRatio(1.4f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+            }
+            bucketRowHandles[bucket] = BucketRowHandles(storageTag, pathPreview)
+
+            val titleRow = FlexboxLayout(ctx).apply {
+                flexWrap = FlexWrap.WRAP
+                alignItems = com.google.android.flexbox.AlignItems.CENTER
+                addView(
+                    ctx.label(getString(DownloadPathCatalog.bucketTitleRes(bucket)), 15f, 600, ctx.color(R.color.v3_text_1)),
+                    FlexboxLayout.LayoutParams(-2, -2).apply { marginEnd = ctx.dp(8) },
                 )
-                DownloadsRegistry.store.save(cleared)
-                DownloadsRegistry.invalidateBackends()
-                Toaster.show(getString(R.string.download_path_reset_done))
-                render()
-                if (renameableTemplatesChanged(current, cleared)) renameFlow.promptAfterTemplateChange()
+                addView(storageTag, FlexboxLayout.LayoutParams(-2, -2))
+            }
+
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = ctx.dp(68)
+                background = ctx.ripple(shapeDrawable, mask)
+                setPadding(ctx.dp(16), ctx.dp(13), ctx.dp(14), ctx.dp(13))
+                isClickable = true
+                isFocusable = true
+                pressScale(0.985f)
+
+                addView(
+                    ctx.iconTile(bucketIconRes(bucket), size = 40),
+                    LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)),
+                )
+                addView(
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(titleRow, LinearLayout.LayoutParams(-1, -2))
+                        addView(pathPreview, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) })
+                    },
+                    LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        marginStart = ctx.dp(12)
+                        marginEnd = ctx.dp(8)
+                    },
+                )
+                addView(
+                    ImageView(ctx).apply {
+                        setImageResource(R.drawable.ic_v3_chevron_24)
+                        imageTintList = ColorStateList.valueOf(ctx.color(R.color.v3_text_2))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)),
+                )
+                setOnClickListener {
+                    WitHaptics.selection(it)
+                    openBucketEditor(bucket)
+                }
+            }
+            addView(
+                row,
+                LinearLayout.LayoutParams(-1, -2).apply { if (idx > 0) topMargin = ctx.dp(2) },
+            )
+        }
+    }
+
+    // ── 5. 多图页码规则 ──
+
+    private fun buildNumberingSection(
+        ctx: Context,
+        v3: V3Palette,
+        parts: LibraryFilterViews,
+    ): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+
+        // 5a. 起始页码（直接铺在 v3_bg 底上的连通按钮组）
+        addView(ctx.label(getString(R.string.setting_page_index), 14f, 600, ctx.color(R.color.v3_text_1)))
+        pageIndexGroup = parts.connectedGroup(
+            listOf(
+                getString(R.string.dp_page_index_from_1_short),
+                getString(R.string.dp_page_index_from_0_short),
+            ),
+        ) { idx ->
+            if (!isBindingNumbering) {
+                val target = idx == 0
+                if (viewModel.state.value.config.pageIndexFrom1 != target) {
+                    viewModel.setPageIndexFrom1(target)
+                    viewModel.dismissRenameBanner()
+                    renameFlow.promptAfterRuleChange()
+                }
             }
         }
-        root.addView(btn)
-    }
+        addView(pageIndexGroup.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) })
 
-    // ---------------- Helpers ----------------
-
-    private fun addSectionTitle(root: LinearLayout, text: String, topMarginDp: Int) {
-        val title = TextView(requireContext()).apply {
-            this.text = text
-            setTextAppearance(R.style.textMontserratBold)
-            textSize = 15f
-            setTextColor(resources.getColor(R.color.v3_text_1, null))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(topMarginDp); bottomMargin = dp(10); leftMargin = dp(4) }
-            letterSpacing = 0.02f
-            isAllCaps = false
+        // 5b. 自动补零卡片（开关 + 双列可视化排序对比）
+        val padCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ctx.card(22)
+            setPadding(ctx.dp(16), ctx.dp(6), ctx.dp(16), ctx.dp(16))
         }
-        root.addView(title)
+        val (swRow, sw) = parts.switchRow(getString(R.string.download_path_pad_page_switch_label)) { target ->
+            if (!isBindingNumbering && viewModel.state.value.config.padPageNumber != target) {
+                viewModel.setPadPageNumber(target)
+                viewModel.dismissRenameBanner()
+                Toaster.show(
+                    getString(
+                        if (target) {
+                            R.string.download_path_pad_page_toast_on
+                        } else {
+                            R.string.download_path_pad_page_toast_off
+                        },
+                    ),
+                )
+                renameFlow.promptAfterRuleChange()
+            }
+        }
+        padPageSwitch = sw
+        padCard.addView(swRow, LinearLayout.LayoutParams(-1, -2))
+
+        padCard.addView(
+            ctx.label(getString(R.string.dp_pad_page_short_desc), 12.5f, 400, ctx.color(R.color.v3_text_2)).apply {
+                lineHeightRatio(1.45f)
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(2) },
+        )
+
+        val stackVertically = resources.configuration.screenWidthDp < 360 ||
+            resources.configuration.fontScale >= 1.25f
+        val compareContainer = LinearLayout(ctx).apply {
+            orientation = if (stackVertically) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+        }
+
+        val (offBox, offLines) = buildPadCompareCard(
+            ctx = ctx,
+            badgeText = getString(R.string.dp_pad_compare_off_badge),
+            badgeColor = ctx.color(R.color.v3_text_2),
+        )
+        val (onBox, onLines) = buildPadCompareCard(
+            ctx = ctx,
+            badgeText = getString(R.string.dp_pad_compare_on_badge),
+            badgeColor = ctx.color(R.color.v3_green),
+        )
+        padCompareOffBox = offBox
+        padCompareOffLines = offLines
+        padCompareOnBox = onBox
+        padCompareOnLines = onLines
+
+        if (stackVertically) {
+            compareContainer.addView(offBox, LinearLayout.LayoutParams(-1, -2))
+            compareContainer.addView(onBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) })
+        } else {
+            compareContainer.addView(offBox, LinearLayout.LayoutParams(0, -1, 1f))
+            compareContainer.addView(onBox, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = ctx.dp(8) })
+        }
+        padCard.addView(compareContainer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
+
+        padCard.addView(
+            ctx.label(getString(R.string.download_path_pad_page_hint), 12f, 400, ctx.color(R.color.v3_text_2)).apply {
+                lineHeightRatio(1.45f)
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) },
+        )
+
+        addView(padCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(14) })
     }
 
-    private fun cardContainer(): LinearLayout = LinearLayout(requireContext()).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundResource(R.drawable.bg_v3_card)
-        setPadding(dp(20), dp(18), dp(20), dp(18))
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(4) }
+    private fun buildPadCompareCard(
+        ctx: Context,
+        badgeText: String,
+        badgeColor: Int,
+    ): Pair<LinearLayout, TextView> {
+        val linesView = ctx.label("", 12f, 500, ctx.color(R.color.v3_text_1)).apply {
+            typeface = Typeface.MONOSPACE
+            lineHeightRatio(1.4f)
+        }
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+            addView(ctx.label(badgeText, 11.5f, 700, badgeColor))
+            addView(linesView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(6) })
+        }
+        return box to linesView
     }
 
-    private fun bodyText(text: String) = TextView(requireContext()).apply {
-        this.text = text
-        textSize = 13f
-        setTextColor(resources.getColor(R.color.v3_text_2, null))
-        setLineSpacing(0f, 1.35f)
+    // ── 6. 存储与维护工具（3 条连通分段行） ──
+
+    private fun buildToolsGroup(ctx: Context, v3: V3Palette): LinearLayout {
+        val danger = ctx.color(R.color.v3_danger)
+        val storageRow = buildToolRow(
+            ctx = ctx,
+            index = 0,
+            total = 3,
+            iconRes = R.drawable.ic_local_folder,
+            iconTint = v3.textAccent,
+            iconFill = v3.alpha15,
+            title = getString(R.string.setting_storage_choice),
+            titleColor = ctx.color(R.color.v3_text_1),
+            subtitle = "",
+            showChevron = true,
+        ) {
+            openManageStorage()
+        }
+        storageSummaryView = storageRow.second
+
+        val renameRow = buildToolRow(
+            ctx = ctx,
+            index = 1,
+            total = 3,
+            iconRes = R.drawable.ic_v3_restart,
+            iconTint = v3.textAccent,
+            iconFill = v3.alpha15,
+            title = getString(R.string.rename_dl_title),
+            titleColor = ctx.color(R.color.v3_text_1),
+            subtitle = getString(R.string.dp_tool_rename_subtitle),
+            showChevron = true,
+        ) {
+            viewModel.dismissRenameBanner()
+            renameFlow.start()
+        }
+
+        val resetRow = buildToolRow(
+            ctx = ctx,
+            index = 2,
+            total = 3,
+            iconRes = R.drawable.ic_delete_black_24dp,
+            iconTint = danger,
+            iconFill = ColorUtils.setAlphaComponent(danger, 0x1E),
+            title = getString(R.string.download_path_btn_reset_all),
+            titleColor = danger,
+            subtitle = getString(R.string.dp_tool_reset_subtitle),
+            showChevron = false,
+        ) {
+            confirmResetAll()
+        }
+
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(storageRow.first, LinearLayout.LayoutParams(-1, -2))
+            addView(renameRow.first, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(2) })
+            addView(resetRow.first, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(2) })
+        }
     }
 
-    private fun subHeader(text: String, topDp: Int) = TextView(requireContext()).apply {
-        this.text = text
-        textSize = 13f
-        setTextColor(resources.getColor(R.color.v3_text_1, null))
-        setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, dp(topDp), 0, dp(6))
+    private fun buildToolRow(
+        ctx: Context,
+        index: Int,
+        total: Int,
+        @DrawableRes iconRes: Int,
+        iconTint: Int,
+        iconFill: Int,
+        title: String,
+        titleColor: Int,
+        subtitle: String,
+        showChevron: Boolean,
+        onClick: () -> Unit,
+    ): Pair<LinearLayout, TextView> {
+        val subView = ctx.label(subtitle, 12.5f, 400, ctx.color(R.color.v3_text_2)).apply {
+            lineHeightRatio(1.4f)
+        }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = ctx.dp(66)
+            background = ctx.ripple(ctx.rowShape(index, total), ctx.rowShape(index, total, Color.WHITE))
+            setPadding(ctx.dp(16), ctx.dp(13), ctx.dp(14), ctx.dp(13))
+            isClickable = true
+            isFocusable = true
+            pressScale(0.985f)
+
+            addView(
+                ctx.iconTile(iconRes, size = 40, tint = iconTint, fill = iconFill),
+                LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)),
+            )
+            addView(
+                LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(ctx.label(title, 15f, 600, titleColor))
+                    addView(subView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(3) })
+                },
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    marginStart = ctx.dp(12)
+                    marginEnd = ctx.dp(8)
+                },
+            )
+            if (showChevron) {
+                addView(
+                    ImageView(ctx).apply {
+                        setImageResource(R.drawable.ic_v3_chevron_24)
+                        imageTintList = ColorStateList.valueOf(ctx.color(R.color.v3_text_2))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)),
+                )
+            }
+            setOnClickListener {
+                WitHaptics.selection(it)
+                onClick()
+            }
+        }
+        return row to subView
     }
 
-    private fun storageLabel(choice: StorageChoice): String = when (choice) {
+    // ─────────────────────────── 响应式状态渲染 ───────────────────────────
+
+    private fun renderState(state: DownloadPathUiState) {
+        val ctx = context ?: return
+        val v3 = V3Palette.from(ctx)
+        val config = state.config
+        val numbering = config.pageNumbering
+
+        // 1. Hero 舞台
+        renderHero(ctx, v3, state)
+
+        // 2. 重命名提醒横幅
+        renameBanner.isVisible = state.showRenameBanner
+
+        // 3. 精选方案画廊
+        renderPresetRail(ctx, v3, state.activePresetId, numbering)
+
+        // 4. 分类型概览行
+        DownloadPathCatalog.USER_BUCKETS.forEach { bucket ->
+            val handles = bucketRowHandles[bucket] ?: return@forEach
+            val resolved = config.resolve(bucket)
+            handles.storageTag.text = storageShortLabel(resolved.storage)
+            handles.pathPreview.text = when (
+                val r = TemplateSamples.preview(resolved.template, bucket, TemplateSamples.PreviewScenario.DEFAULT, numbering)
+            ) {
+                is TemplateSamples.Preview.Ok -> ctx.formatStyledPath(r.cleaned, v3)
+                is TemplateSamples.Preview.Failure -> "⚠ ${r.message}"
+            }
+        }
+
+        // 5. 多图页码规则与实时补零对比
+        isBindingNumbering = true
+        try {
+            pageIndexGroup.select(if (config.pageIndexFrom1) 0 else 1)
+            padPageSwitch.isChecked = config.padPageNumber
+        } finally {
+            isBindingNumbering = false
+        }
+        renderPadComparison(ctx, v3, config)
+
+        // 6. 存储位置概况
+        val imgLabel = storageShortLabel(config.resolve(Bucket.Illust).storage)
+        val docLabel = storageShortLabel(config.resolve(Bucket.Novel).storage)
+        storageSummaryView.text = getString(R.string.dp_tool_storage_summary, imgLabel, docLabel)
+    }
+
+    private fun renderHero(ctx: Context, v3: V3Palette, state: DownloadPathUiState) {
+        val config = state.config
+        val presetName = state.activePresetId?.let { getString(DownloadPathCatalog.presetMeta(it).titleRes) }
+            ?: getString(R.string.dp_preset_custom_badge)
+        heroPresetBadge.text = "✦ $presetName"
+
+        val resolved = config.resolve(state.heroBucket)
+        heroStorageChip.text = "${storageShortLabel(resolved.storage)} ›"
+
+        // 更新桶切换胶囊态
+        val insetY = ctx.dp(7)
+        heroBucketButtons.forEach { (bucket, btn) ->
+            val selected = bucket == state.heroBucket
+            val bg = if (selected) {
+                shape(ctx.dpF(999f), v3.alpha20, v3.alpha30, ctx.hairlinePx())
+            } else {
+                shape(ctx.dpF(999f), v3.alpha08, v3.alpha15, ctx.hairlinePx())
+            }
+            btn.isSelected = selected
+            btn.typeface = ctx.v3Font(if (selected) 600 else 500)
+            btn.setTextColor(if (selected) v3.textAccent else ctx.color(R.color.v3_text_2))
+            btn.background = InsetDrawable(
+                ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE)),
+                0,
+                insetY,
+                0,
+                insetY,
+            )
+            btn.setPadding(ctx.dp(14), ctx.dp(6) + insetY, ctx.dp(14), ctx.dp(6) + insetY)
+        }
+
+        // 更新文件树内容
+        val pages = TemplateSamples.previewPages(
+            templateSource = resolved.template,
+            bucket = state.heroBucket,
+            scenario = state.heroScenario,
+            numbering = config.pageNumbering,
+            maxPages = 2,
+        )
+        when (pages) {
+            is TemplateSamples.PagesPreview.Ok -> heroTreeView.renderPaths(
+                storageLabel = storageTreeRootLabel(resolved.storage),
+                pages = pages.pages,
+                totalPages = pages.totalPages,
+                morePagesText = if (pages.totalPages > pages.pages.size) {
+                    getString(R.string.dp_tree_more_pages, pages.totalPages)
+                } else {
+                    null
+                },
+                compact = false,
+            )
+            is TemplateSamples.PagesPreview.Failure -> heroTreeView.renderError(pages.message)
+        }
+
+        // 更新场景切换微胶囊
+        val scenarios = TemplateSamples.scenariosFor(state.heroBucket)
+        heroScenarioStrip.removeAllViews()
+        heroScenarioScroll.isVisible = scenarios.size > 1
+        if (scenarios.size > 1) {
+            val sInset = ctx.dp(9)
+            scenarios.forEachIndexed { idx, scenario ->
+                val selected = scenario == state.heroScenario
+                val bg = if (selected) {
+                    shape(ctx.dpF(999f), v3.alpha20, v3.alpha30, ctx.hairlinePx())
+                } else {
+                    shape(ctx.dpF(999f), v3.alpha08, v3.alpha15, ctx.hairlinePx())
+                }
+                val chip = ctx.label(
+                    scenarioLabel(state.heroBucket, scenario),
+                    11.5f,
+                    if (selected) 600 else 500,
+                    if (selected) v3.textAccent else ctx.color(R.color.v3_text_2),
+                ).apply {
+                    gravity = Gravity.CENTER
+                    isSingleLine = true
+                    minHeight = ctx.dp(48)
+                    background = InsetDrawable(
+                        ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE)),
+                        0,
+                        sInset,
+                        0,
+                        sInset,
+                    )
+                    setPadding(ctx.dp(11), ctx.dp(4) + sInset, ctx.dp(11), ctx.dp(4) + sInset)
+                    isClickable = true
+                    isFocusable = true
+                    isSelected = selected
+                    pressScale()
+                    setOnClickListener {
+                        if (state.heroScenario != scenario) {
+                            WitHaptics.selection(it)
+                            viewModel.selectHeroScenario(scenario)
+                        }
+                    }
+                }
+                heroScenarioStrip.addView(
+                    chip,
+                    LinearLayout.LayoutParams(-2, -2).apply { if (idx > 0) marginStart = ctx.dp(6) },
+                )
+            }
+        }
+    }
+
+    private fun renderPadComparison(ctx: Context, v3: V3Palette, config: DownloadConfig) {
+        val first = if (config.pageIndexFrom1) 1 else 0
+        val second = 2
+        val tenth = 10
+        padCompareOffLines.text = "p$first.jpg\np$tenth.jpg  ←\np$second.jpg"
+        padCompareOnLines.text = "p${first.toString().padStart(2, '0')}.jpg\n" +
+            "p${second.toString().padStart(2, '0')}.jpg\n" +
+            "p${tenth.toString().padStart(2, '0')}.jpg"
+
+        val baseSurface = ColorUtils.compositeColors(ctx.color(R.color.v3_surface_2), v3.cardFill)
+        val green = ctx.color(R.color.v3_green)
+        val activeOffBg = shape(ctx.dpF(14f), baseSurface, v3.textAccent, ctx.hairlinePx())
+        val idleBg = shape(ctx.dpF(14f), baseSurface)
+        val activeOnBg = shape(
+            ctx.dpF(14f),
+            ColorUtils.compositeColors(ColorUtils.setAlphaComponent(green, 0x1A), v3.cardFill),
+            ColorUtils.setAlphaComponent(green, 0x77),
+            ctx.dpF(1.25f).toInt().coerceAtLeast(1),
+        )
+
+        if (config.padPageNumber) {
+            padCompareOffBox.background = idleBg
+            padCompareOffBox.alpha = 0.58f
+            padCompareOnBox.background = activeOnBg
+            padCompareOnBox.alpha = 1f
+        } else {
+            padCompareOffBox.background = activeOffBg
+            padCompareOffBox.alpha = 1f
+            padCompareOnBox.background = idleBg
+            padCompareOnBox.alpha = 0.62f
+        }
+    }
+
+    // ─────────────────────────── 交互动作 ───────────────────────────
+
+    private fun openBucketEditor(bucket: Bucket) {
+        val cfg = viewModel.state.value.config
+        val resolved = cfg.resolve(bucket)
+        BucketTemplateEditorSheet.show(
+            fm = childFragmentManager,
+            bucket = bucket,
+            currentTemplate = resolved.template,
+            storageLabel = storageShortLabel(resolved.storage),
+            policyLabel = policyLabel(resolved.overwrite),
+        )
+    }
+
+    private fun copyHeroPreviewPath(anchor: View) {
+        val path = heroTreeView.copyablePath() ?: return
+        val cm = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("download_path_preview", path))
+        WitHaptics.confirm(anchor)
+        Toaster.show(getString(R.string.dp_preview_copied))
+    }
+
+    private fun openManageStorage() {
+        val intent = Intent(requireContext(), TemplateActivity::class.java).apply {
+            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MANAGE_STORAGE_SETTINGS.key)
+        }
+        startActivity(intent)
+    }
+
+    private fun confirmResetAll() {
+        WitDialog.MessageDialogBuilder(requireContext())
+            .setTitle(R.string.dp_reset_confirm_title)
+            .setMessage(R.string.dp_reset_confirm_message)
+            .addAction(R.string.cancel) { d, _ -> d.dismiss() }
+            .addAction(0, R.string.download_path_btn_reset_all, WitDialogAction.ACTION_PROP_NEGATIVE) { d, _ ->
+                d.dismiss()
+                val renameChanged = viewModel.resetAllTemplates()
+                Toaster.show(getString(R.string.download_path_reset_done))
+                if (renameChanged) {
+                    renameFlow.promptAfterTemplateChange()
+                }
+            }
+            .show()
+    }
+
+    // ─────────────────────────── 辅助方法 ───────────────────────────
+
+    private fun buildSectionTitleWithSubtitle(ctx: Context, title: String, subtitle: String): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(
+                ctx.label(title, 18f, 700, ctx.color(R.color.v3_text_1)).apply {
+                    ViewCompat.setAccessibilityHeading(this, true)
+                },
+            )
+            addView(
+                ctx.label(subtitle, 12.5f, 400, ctx.color(R.color.v3_text_2)).apply {
+                    lineHeightRatio(1.4f)
+                },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(3) },
+            )
+        }
+
+    private fun insetMatchWidth(ctx: Context, top: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(-1, -2).apply {
+            val edge = ctx.dp(16)
+            marginStart = edge
+            marginEnd = edge
+            topMargin = ctx.dp(top)
+        }
+
+    private fun scenarioLabel(bucket: Bucket, scenario: TemplateSamples.PreviewScenario): String = when (scenario) {
+        TemplateSamples.PreviewScenario.DEFAULT -> when (bucket) {
+            Bucket.Novel -> getString(R.string.dp_scenario_novel_series)
+            else -> getString(R.string.dp_scenario_multi_r18)
+        }
+        TemplateSamples.PreviewScenario.ILLUST_SINGLE_SFW -> getString(R.string.dp_scenario_single_sfw)
+        TemplateSamples.PreviewScenario.ILLUST_MULTI_AI -> getString(R.string.dp_scenario_multi_ai)
+        TemplateSamples.PreviewScenario.NOVEL_STANDALONE -> getString(R.string.dp_scenario_novel_standalone)
+    }
+
+    private fun storageShortLabel(choice: StorageChoice): String = when (choice) {
         is StorageChoice.MediaStore -> when (choice.collection) {
-            StorageChoice.MediaStore.Collection.Images    -> getString(R.string.download_path_storage_mediastore_images)
-            StorageChoice.MediaStore.Collection.Downloads -> getString(R.string.download_path_storage_mediastore_downloads)
+            StorageChoice.MediaStore.Collection.Images -> getString(R.string.dp_storage_short_pictures)
+            StorageChoice.MediaStore.Collection.Downloads -> getString(R.string.dp_storage_short_downloads)
         }
-        is StorageChoice.Saf        -> getString(R.string.download_path_storage_saf)
-        StorageChoice.AppCache      -> getString(R.string.download_path_storage_app_cache)
+        is StorageChoice.Saf -> getString(R.string.dp_storage_short_saf)
+        StorageChoice.AppCache -> getString(R.string.download_path_storage_app_cache)
+    }
+
+    private fun storageTreeRootLabel(choice: StorageChoice): String = when (choice) {
+        is StorageChoice.MediaStore -> when (choice.collection) {
+            StorageChoice.MediaStore.Collection.Images -> getString(R.string.setting_storage_pictures)
+            StorageChoice.MediaStore.Collection.Downloads -> getString(R.string.setting_storage_downloads)
+        }
+        is StorageChoice.Saf -> getString(R.string.setting_storage_saf)
+        StorageChoice.AppCache -> getString(R.string.download_path_storage_app_cache)
     }
 
     private fun policyLabel(p: OverwritePolicy): String = when (p) {
-        OverwritePolicy.Skip    -> getString(R.string.download_path_policy_skip)
+        OverwritePolicy.Skip -> getString(R.string.download_path_policy_skip)
         OverwritePolicy.Replace -> getString(R.string.download_path_policy_replace)
-        OverwritePolicy.Rename  -> getString(R.string.download_path_policy_rename)
+        OverwritePolicy.Rename -> getString(R.string.download_path_policy_rename)
     }
 
-    private fun dp(v: Int): Int =
-        (v * resources.displayMetrics.density).toInt()
+    @DrawableRes
+    private fun bucketIconRes(bucket: Bucket): Int = when (bucket) {
+        Bucket.Illust -> R.drawable.ic_setcat_photo
+        Bucket.Ugoira -> R.drawable.ic_baseline_play_arrow_24
+        Bucket.Novel -> R.drawable.ic_baseline_menu_book_24
+        Bucket.NovelSeries -> R.drawable.ic_baseline_list_24
+        Bucket.Caption -> R.drawable.ic_baseline_comment_24
+        Bucket.Backup -> R.drawable.ic_setcat_backup
+        Bucket.Log -> R.drawable.ic_v3_info_outline_24
+        Bucket.TempCache -> R.drawable.ic_v3_info_outline_24
+    }
+
+    companion object {
+        private const val MAX_CONTENT_WIDTH_DP = 720
+    }
 }

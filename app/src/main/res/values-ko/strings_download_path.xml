@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dp_hero_title">파일 저장 미리보기</string>
+    <string name="dp_hero_subtitle">다운로드된 파일의 폴더 구조와 이름이 아래와 같이 생성됩니다</string>
+    <string name="dp_hero_edit_this">규칙 편집 ›</string>
+    <string name="dp_preset_custom_badge">사용자 지정</string>
+    <string name="dp_tree_more_pages">…총 %1$d장</string>
+
+    <string name="dp_storage_short_pictures">사진</string>
+    <string name="dp_storage_short_downloads">다운로드</string>
+    <string name="dp_storage_short_saf">사용자 폴더</string>
+
+    <string name="dp_bucket_short_illust">일러스트</string>
+    <string name="dp_bucket_short_ugoira">움짤</string>
+    <string name="dp_bucket_short_novel">소설</string>
+    <string name="dp_bucket_short_novel_series">합본</string>
+    <string name="dp_bucket_short_caption">설명</string>
+    <string name="dp_bucket_short_backup">백업</string>
+    <string name="dp_bucket_short_log">로그</string>
+
+    <string name="dp_scenario_multi_r18">4P · R-18</string>
+    <string name="dp_scenario_single_sfw">단일 · 전체</string>
+    <string name="dp_scenario_multi_ai">여러 장 · AI</string>
+    <string name="dp_scenario_novel_series">시리즈 3화</string>
+    <string name="dp_scenario_novel_standalone">단편 소설</string>
+
+    <string name="dp_rename_banner_title">경로 및 파일명 규칙이 변경되었습니다</string>
+    <string name="dp_rename_banner_body">새 규칙은 이후 다운로드에 적용됩니다. 기존 파일도 현재 설정에 맞춰 일괄 정리·이동하고 기록을 동기화할 수 있습니다.</string>
+
+    <string name="dp_section_presets_title">원탭 정리 프리셋</string>
+    <string name="dp_presets_view_all">전체 %1$d개 ›</string>
+    <string name="dp_presets_sheet_title">정리 프리셋 선택</string>
+    <string name="dp_presets_sheet_subtitle">모든 작품 유형에 일괄 적용되며 이후 유형별로 세부 조정할 수 있습니다</string>
+    <string name="dp_preset_group_recommended">추천</string>
+    <string name="dp_preset_group_organized">분류 및 날짜별</string>
+    <string name="dp_preset_group_specialized">간결 및 상세</string>
+
+    <string name="dp_section_buckets_title">유형별 세부 설정</string>
+    <string name="dp_section_buckets_subtitle">유형을 눌러 블록 빌더나 템플릿으로 폴더와 파일명을 설정하세요</string>
+    <string name="dp_section_other_buckets">기타 파일</string>
+
+    <string name="dp_section_numbering_title">다중 페이지 번호 규칙</string>
+    <string name="dp_section_numbering_subtitle">시작 페이지 번호와 갤러리 정렬 순서를 제어합니다</string>
+    <string name="dp_page_index_from_1_short">1부터 시작 (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">0부터 시작 (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">갤러리는 문자 순으로 정렬해 p10이 p2보다 앞에 표시됩니다. 켜면 총 페이지 수에 맞춰 자동으로 0을 채웁니다.</string>
+    <string name="dp_pad_compare_off_badge">꺼짐 · 순서 꼬임</string>
+    <string name="dp_pad_compare_on_badge">켜짐 · 순서 정렬 ✓</string>
+
+    <string name="dp_section_tools_title">저장소 및 관리</string>
+    <string name="dp_tool_storage_summary">이미지 → %1$s · 문서 → %2$s</string>
+    <string name="dp_tool_rename_subtitle">이미 다운로드한 일러스트, 만화, 움짤, 소설을 현재 설정에 맞춰 일괄 정리 및 이동</string>
+    <string name="dp_tool_reset_subtitle">모든 템플릿을 기본값으로 복원합니다 (저장 위치와 번호 설정 유지)</string>
+    <string name="dp_reset_confirm_title">모든 규칙을 초기화할까요?</string>
+    <string name="dp_reset_confirm_message">모든 유형의 폴더 및 파일명 규칙이 기본 설정으로 돌아갑니다. 저장 위치와 페이지 번호 설정은 유지됩니다.</string>
+
+    <string name="dp_preset_classic_title">Shaft 클래식</string>
+    <string name="dp_preset_classic_desc">구버전과 동일한 경로로 기존 다운로드 파일을 그대로 인식</string>
+    <string name="dp_preset_by_author_title">작가별 분류</string>
+    <string name="dp_preset_by_author_desc">작가마다 별도 폴더를 만들어 찾기 편리함</string>
+    <string name="dp_preset_multipage_title">작가별 + 다중 페이지 폴더</string>
+    <string name="dp_preset_multipage_desc">여러 장 작품만 하위 폴더로 묶고 단일 이미지는 바로 저장</string>
+    <string name="dp_preset_modern_title">모던 계층 분류</string>
+    <string name="dp_preset_modern_desc">유형별로 나누고 R-18 및 AI 작품을 하위 폴더로 자동 분류</string>
+    <string name="dp_preset_by_date_title">게시 연월별</string>
+    <string name="dp_preset_by_date_desc">연도 / 연-월 폴더 구조로 시간순 정리</string>
+    <string name="dp_preset_author_date_title">작가 + 연월</string>
+    <string name="dp_preset_author_date_desc">작가 폴더 내부를 연월별로 다시 분류</string>
+    <string name="dp_preset_r_filter_title">R-18 / AI 엄격 분리</string>
+    <string name="dp_preset_r_filter_desc">R-18과 전체이용가, AI와 일반 작품을 명확히 분리</string>
+    <string name="dp_preset_by_series_title">소설 시리즈별</string>
+    <string name="dp_preset_by_series_desc">연재 소설은 시리즈 폴더 및 화수 순으로, 이미지는 작가별로 정리</string>
+    <string name="dp_preset_flat_title">단일 폴더</string>
+    <string name="dp_preset_flat_desc">하위 폴더 없이 하나의 폴더에 모두 저장</string>
+    <string name="dp_preset_minimal_title">미니멀 (ID만)</string>
+    <string name="dp_preset_minimal_desc">작품 ID와 페이지 번호만 사용하는 가장 짧은 이름</string>
+    <string name="dp_preset_detailed_title">상세 메타데이터</string>
+    <string name="dp_preset_detailed_desc">제목, ID, 작가, 해상도, 정확한 게시 시각을 모두 포함</string>
+
+    <string name="dp_editor_save">규칙 저장</string>
+    <string name="dp_mode_visual">블록 빌더</string>
+    <string name="dp_mode_advanced">고급 템플릿</string>
+    <string name="dp_visual_detached_notice">고급 사용자 구문이 포함되어 있습니다. 아래 블록을 변경하면 새 조합으로 다시 생성됩니다.</string>
+
+    <string name="dp_section_quick_presets">빠른 예시</string>
+    <string name="dp_section_root_folder">루트 폴더</string>
+    <string name="dp_root_none">루트 없음</string>
+    <string name="dp_root_custom">직접 입력…</string>
+    <string name="dp_root_custom_title">루트 폴더 입력</string>
+    <string name="dp_root_custom_hint">예: Shaft 또는 Pixiv/Images (비우면 루트 없음)</string>
+    <string name="dp_root_custom_invalid">루트 폴더에는 { } [ ] 를 사용할 수 없습니다. 조건식은 고급 템플릿을 이용하세요</string>
+    <string name="dp_copy_preview">경로 복사</string>
+    <string name="dp_preview_copied">미리보기 경로를 복사했습니다</string>
+
+    <string name="dp_section_folder_rules">폴더 분류</string>
+    <string name="dp_folder_multipage">다중 페이지 하위 폴더 생성</string>
+    <string name="dp_folder_multipage_hint">2장 이상 작품은 작품 폴더를 만들고 단일 이미지는 바로 저장</string>
+    <string name="dp_folder_series">시리즈별 폴더 생성</string>
+    <string name="dp_folder_series_hint">시리즈 소속 소설을 자동으로 시리즈 폴더에 정리</string>
+    <string name="dp_folder_author">작가별 폴더</string>
+    <string name="dp_folder_r18">R-18 폴더</string>
+    <string name="dp_folder_ai">AI 작품 폴더</string>
+    <string name="dp_folder_date">게시 날짜 폴더</string>
+
+    <string name="dp_opt_none">사용 안 함</string>
+    <string name="dp_author_with_id">작가명 (ID)</string>
+    <string name="dp_author_name_only">작가명만</string>
+    <string name="dp_r18_only">R-18만</string>
+    <string name="dp_r18_and_sfw">R-18 / 전체</string>
+    <string name="dp_ai_only">AI만</string>
+    <string name="dp_ai_and_human">AI / 일반</string>
+    <string name="dp_date_ym">연-월</string>
+    <string name="dp_date_y_ym">연 / 연-월</string>
+
+    <string name="dp_section_filename_blocks">파일명 구성 항목</string>
+    <string name="dp_section_filename_blocks_hint">위 항목을 눌러 순서를 바꾸거나 제거하고, 아래에서 추가하세요</string>
+    <string name="dp_add_more_blocks">항목 추가</string>
+    <string name="dp_all_blocks_added">사용 가능한 항목을 모두 추가했습니다</string>
+    <string name="dp_block_move_left">← 왼쪽</string>
+    <string name="dp_block_move_right">오른쪽 →</string>
+    <string name="dp_block_remove">제거</string>
+
+    <string name="dp_section_separator">구분자</string>
+    <string name="dp_sep_space">공백</string>
+    <string name="dp_sep_underscore">밑줄 _</string>
+    <string name="dp_sep_hyphen">하이픈 -</string>
+
+    <string name="dp_block_title">제목</string>
+    <string name="dp_block_id">작품 ID</string>
+    <string name="dp_block_id_prefixed">ID+번호</string>
+    <string name="dp_block_author">작가명</string>
+    <string name="dp_block_author_id">작가 ID</string>
+    <string name="dp_block_page">페이지</string>
+    <string name="dp_block_page_multi">페이지(여러 장)</string>
+    <string name="dp_block_page_always">페이지(항상)</string>
+    <string name="dp_block_pages">총 페이지</string>
+    <string name="dp_block_width">너비</string>
+    <string name="dp_block_height">높이</string>
+    <string name="dp_block_dimensions">해상도</string>
+    <string name="dp_block_date">게시 시각</string>
+    <string name="dp_block_created_date">게시 날짜</string>
+    <string name="dp_block_created_datetime">타임스탬프</string>
+    <string name="dp_block_series">시리즈명</string>
+    <string name="dp_block_series_order">화수 번호</string>
+    <string name="dp_block_chapters">총 화수</string>
+    <string name="dp_block_ext">확장자</string>
+
+    <string name="dp_cond_multipage">여러 장일 때만</string>
+    <string name="dp_cond_singlepage">단일 이미지일 때만</string>
+    <string name="dp_cond_r18">R-18 폴더</string>
+    <string name="dp_cond_sfw">비 R-18 폴더</string>
+    <string name="dp_cond_ai">AI 폴더</string>
+    <string name="dp_cond_series">시리즈 폴더</string>
+
+    <string name="dp_template_input_hint">경로 및 파일명 템플릿 입력 (/로 하위 폴더 구분)</string>
+    <string name="dp_insert_at_cursor">탭하여 커서 위치에 삽입</string>
+    <string name="dp_tab_variables">변수</string>
+    <string name="dp_tab_conditions">조건 블록</string>
+    <string name="dp_syntax_guide_title">템플릿 문법 안내</string>
+    <string name="dp_syntax_guide_intro">• / 는 하위 폴더를 뜻합니다\n• {변수} 는 실제 작품 정보로 치환됩니다\n• [?조건:내용] 은 조건을 만족할 때만 출력됩니다\n• 파일명에 쓸 수 없는 문자는 자동 정리됩니다</string>
+
+    <string name="dp_unsaved_title">변경 사항을 버릴까요?</string>
+    <string name="dp_unsaved_message">수정된 규칙이 아직 저장되지 않았습니다.</string>
+    <string name="dp_unsaved_keep_editing">계속 편집</string>
+    <string name="dp_unsaved_discard">버리기</string>
+
+    <string name="dp_val_empty">템플릿을 비워둘 수 없습니다</string>
+    <string name="dp_val_ends_with_slash">템플릿은 / 로 끝날 수 없으며 파일명이 필요합니다</string>
+    <string name="dp_val_backup_no_ext">백업 파일은 항상 .json 이므로 {ext} 를 사용할 수 없습니다</string>
+    <string name="dp_val_backup_json">백업 파일명은 .json 으로 끝나야 합니다</string>
+    <string name="dp_val_log_no_ext">로그 파일은 항상 .txt 이므로 {ext} 를 사용할 수 없습니다</string>
+    <string name="dp_val_log_txt">로그 파일명은 .txt 로 끝나야 합니다</string>
+    <string name="dp_val_warn_no_ext">주의: {ext} 또는 확장자가 없어 갤러리에서 인식되지 않을 수 있습니다</string>
+    <string name="dp_val_warn_no_id">같은 제목의 작품 충돌을 피하려면 {id} 추가를 권장합니다</string>
+    <string name="dp_val_invalid_page_mask">0 채우기 형식이 잘못되었습니다. {page:000} 처럼 0을 1~6개 입력하세요</string>
+</resources>

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hero 实时文件树舞台 -->
+    <string name="dp_hero_title">文件保存预览</string>
+    <string name="dp_hero_subtitle">下载到设备后的目录与文件名将按如下结构生成</string>
+    <string name="dp_hero_edit_this">编辑此规则 ›</string>
+    <string name="dp_preset_custom_badge">自定义规则</string>
+    <string name="dp_tree_more_pages">…共 %1$d 张</string>
+
+    <!-- 存储位置简称 -->
+    <string name="dp_storage_short_pictures">相册</string>
+    <string name="dp_storage_short_downloads">下载目录</string>
+    <string name="dp_storage_short_saf">自选目录</string>
+
+    <!-- 作品类型简称（Hero 胶囊） -->
+    <string name="dp_bucket_short_illust">插画</string>
+    <string name="dp_bucket_short_ugoira">动图</string>
+    <string name="dp_bucket_short_novel">小说</string>
+    <string name="dp_bucket_short_novel_series">合集</string>
+    <string name="dp_bucket_short_caption">简介</string>
+    <string name="dp_bucket_short_backup">备份</string>
+    <string name="dp_bucket_short_log">日志</string>
+
+    <!-- 预览样本场景 -->
+    <string name="dp_scenario_multi_r18">多图 4P · R18</string>
+    <string name="dp_scenario_single_sfw">单图 · 全年龄</string>
+    <string name="dp_scenario_multi_ai">多图 · AI 作品</string>
+    <string name="dp_scenario_novel_series">系列第 3 章</string>
+    <string name="dp_scenario_novel_standalone">单篇小说</string>
+
+    <!-- 重命名引导横幅 -->
+    <string name="dp_rename_banner_title">路径与命名规则已更新</string>
+    <string name="dp_rename_banner_body">新规则对之后的下载生效。可按新规则批量整理并迁移已下载文件，同时同步更新下载记录。</string>
+
+    <!-- 分区标题 -->
+    <string name="dp_section_presets_title">一键整理方案</string>
+    <string name="dp_presets_view_all">全部 %1$d 套 ›</string>
+    <string name="dp_presets_sheet_title">选择整理方案</string>
+    <string name="dp_presets_sheet_subtitle">一键应用到全部作品类型，之后仍可按类型单独微调</string>
+    <string name="dp_preset_group_recommended">推荐常用</string>
+    <string name="dp_preset_group_organized">按分类与时间</string>
+    <string name="dp_preset_group_specialized">极简与详尽</string>
+
+    <string name="dp_section_buckets_title">按类型微调</string>
+    <string name="dp_section_buckets_subtitle">点击任意类型，用可视化积木或模板自定义目录与文件名</string>
+    <string name="dp_section_other_buckets">其他产物</string>
+
+    <string name="dp_section_numbering_title">多图页码规则</string>
+    <string name="dp_section_numbering_subtitle">控制多图作品的页码编号与相册排序方式</string>
+    <string name="dp_page_index_from_1_short">从 1 开始 (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">从 0 开始 (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">相册按字符顺序排列，未补零时 p10 会排在 p2 前面。开启后自动按本作品总页数补齐位数。</string>
+    <string name="dp_pad_compare_off_badge">关闭 · 顺序错乱</string>
+    <string name="dp_pad_compare_on_badge">开启 · 按序排列 ✓</string>
+
+    <string name="dp_section_tools_title">存储与维护</string>
+    <string name="dp_tool_storage_summary">图片 → %1$s · 文档 → %2$s</string>
+    <string name="dp_tool_rename_subtitle">按当前设置批量整理并迁移已下载的插画、漫画、动图与小说</string>
+    <string name="dp_tool_reset_subtitle">将全部类型恢复为经典默认模板，保留存储位置与页码偏好</string>
+    <string name="dp_reset_confirm_title">恢复全部默认规则？</string>
+    <string name="dp_reset_confirm_message">所有类型的目录和文件名规则都将恢复为经典默认设置。已选择的存储位置和页码偏好不会改变。</string>
+
+    <!-- 11 套整理方案的通俗标题与白话说明 -->
+    <string name="dp_preset_classic_title">Shaft 经典</string>
+    <string name="dp_preset_classic_desc">与旧版路径完全一致，重装或升级后无缝识别已下载图片</string>
+    <string name="dp_preset_by_author_title">按作者归类</string>
+    <string name="dp_preset_by_author_desc">每位画师一个文件夹，按作者找图最顺手</string>
+    <string name="dp_preset_multipage_title">作者 + 多图建子文件夹</string>
+    <string name="dp_preset_multipage_desc">多图漫画自动收进独立子文件夹，单图平铺在作者目录下</string>
+    <string name="dp_preset_modern_title">现代分级归档</string>
+    <string name="dp_preset_modern_desc">自动区分插画/动图/小说，R18 与 AI 作品分别入子目录</string>
+    <string name="dp_preset_by_date_title">按投稿年月</string>
+    <string name="dp_preset_by_date_desc">按「年份 / 年-月」双层时间线自动整理</string>
+    <string name="dp_preset_author_date_title">作者 + 年月</string>
+    <string name="dp_preset_author_date_desc">先按作者归档，内部再按年月细分，适合高产画师</string>
+    <string name="dp_preset_r_filter_title">R18 / AI 严格隔离</string>
+    <string name="dp_preset_r_filter_desc">R18 与全年龄、AI 与人工作品全部明确分桶</string>
+    <string name="dp_preset_by_series_title">小说按系列归档</string>
+    <string name="dp_preset_by_series_desc">连载小说自动建系列文件夹并按章节序号排列，图片按作者分</string>
+    <string name="dp_preset_flat_title">单层平铺</string>
+    <string name="dp_preset_flat_desc">全部作品放在同一目录，不建多层子文件夹</string>
+    <string name="dp_preset_minimal_title">极简纯 ID</string>
+    <string name="dp_preset_minimal_desc">仅保留作品 ID 与页码，路径最短最干净</string>
+    <string name="dp_preset_detailed_title">详尽元数据</string>
+    <string name="dp_preset_detailed_desc">文件名包含标题、ID、画师、像素尺寸与精确投稿时间</string>
+
+    <!-- 单类型编辑器（可视化积木 + 高级模板） -->
+    <string name="dp_editor_save">保存规则</string>
+    <string name="dp_mode_visual">可视化积木</string>
+    <string name="dp_mode_advanced">高级模板</string>
+    <string name="dp_visual_detached_notice">当前规则包含高级自定义语法。调整下方积木将按新组合生成规则；若只微调原文，请切回「高级模板」。</string>
+
+    <string name="dp_section_quick_presets">常用写法</string>
+    <string name="dp_section_root_folder">根文件夹</string>
+    <string name="dp_root_none">不建根目录</string>
+    <string name="dp_root_custom">自定义…</string>
+    <string name="dp_root_custom_title">自定义根文件夹</string>
+    <string name="dp_root_custom_hint">例如 Shaft 或 Pixiv/Images，留空表示不建根目录</string>
+    <string name="dp_root_custom_invalid">根文件夹不能包含 { } [ ]，如需动态条件请切到「高级模板」</string>
+    <string name="dp_copy_preview">复制路径</string>
+    <string name="dp_preview_copied">已复制预览路径</string>
+
+    <string name="dp_section_folder_rules">文件夹分类</string>
+    <string name="dp_folder_multipage">多图自动建子文件夹</string>
+    <string name="dp_folder_multipage_hint">超过 1 页的作品自动以「标题 ID」建子目录，单图不建</string>
+    <string name="dp_folder_series">连载按系列建文件夹</string>
+    <string name="dp_folder_series_hint">属于系列的小说自动放进对应系列文件夹</string>
+    <string name="dp_folder_author">按作者分目录</string>
+    <string name="dp_folder_r18">R18 分目录</string>
+    <string name="dp_folder_ai">AI 作品分目录</string>
+    <string name="dp_folder_date">按投稿时间分目录</string>
+
+    <string name="dp_opt_none">不区分</string>
+    <string name="dp_author_with_id">作者 (ID)</string>
+    <string name="dp_author_name_only">仅作者名</string>
+    <string name="dp_r18_only">仅 R18 建目录</string>
+    <string name="dp_r18_and_sfw">R18 / 全年龄分流</string>
+    <string name="dp_ai_only">仅 AI 建目录</string>
+    <string name="dp_ai_and_human">AI / 人工分流</string>
+    <string name="dp_date_ym">年-月</string>
+    <string name="dp_date_y_ym">年 / 年-月</string>
+
+    <string name="dp_section_filename_blocks">文件名包含内容</string>
+    <string name="dp_section_filename_blocks_hint">点击上方积木可调整顺序或移除，点击下方可继续添加</string>
+    <string name="dp_add_more_blocks">点击添加字段</string>
+    <string name="dp_all_blocks_added">已添加全部可用字段</string>
+    <string name="dp_block_move_left">← 左移</string>
+    <string name="dp_block_move_right">右移 →</string>
+    <string name="dp_block_remove">移除</string>
+
+    <string name="dp_section_separator">字段连接符</string>
+    <string name="dp_sep_space">空格</string>
+    <string name="dp_sep_underscore">下划线 _</string>
+    <string name="dp_sep_hyphen">短横线 -</string>
+
+    <!-- 积木与变量名称 -->
+    <string name="dp_block_title">作品标题</string>
+    <string name="dp_block_id">作品 ID</string>
+    <string name="dp_block_id_prefixed">ID+编号</string>
+    <string name="dp_block_author">作者名</string>
+    <string name="dp_block_author_id">作者 ID</string>
+    <string name="dp_block_page">当前页码</string>
+    <string name="dp_block_page_multi">页码（仅多图）</string>
+    <string name="dp_block_page_always">页码（始终显示）</string>
+    <string name="dp_block_pages">总页数</string>
+    <string name="dp_block_width">图片宽度</string>
+    <string name="dp_block_height">图片高度</string>
+    <string name="dp_block_dimensions">宽高尺寸</string>
+    <string name="dp_block_date">投稿时间</string>
+    <string name="dp_block_created_date">投稿日期</string>
+    <string name="dp_block_created_datetime">精确时间戳</string>
+    <string name="dp_block_series">系列名称</string>
+    <string name="dp_block_series_order">章节序号</string>
+    <string name="dp_block_chapters">章节数</string>
+    <string name="dp_block_ext">扩展名</string>
+
+    <!-- 条件分支简称 -->
+    <string name="dp_cond_multipage">多图时才加</string>
+    <string name="dp_cond_singlepage">单图时才加</string>
+    <string name="dp_cond_r18">仅 R18 目录</string>
+    <string name="dp_cond_sfw">非 R18 目录</string>
+    <string name="dp_cond_ai">仅 AI 目录</string>
+    <string name="dp_cond_series">系列子目录</string>
+
+    <!-- 高级模板模式 -->
+    <string name="dp_template_input_hint">输入路径与文件名模板，使用 / 分隔子目录</string>
+    <string name="dp_insert_at_cursor">点按插入到光标处</string>
+    <string name="dp_tab_variables">常用变量</string>
+    <string name="dp_tab_conditions">条件分支</string>
+    <string name="dp_syntax_guide_title">模板语法速查</string>
+    <string name="dp_syntax_guide_intro">• 用 / 表示下一级子目录\n• {变量名} 会替换为作品真实信息\n• [?条件:内容] 仅在满足条件时输出（可包含 / 建子目录）\n• 系统会自动清理文件名中的非法符号</string>
+
+    <!-- 未保存退出确认 -->
+    <string name="dp_unsaved_title">放弃未保存的修改？</string>
+    <string name="dp_unsaved_message">当前规则尚未保存，关闭后修改将丢失。</string>
+    <string name="dp_unsaved_keep_editing">继续编辑</string>
+    <string name="dp_unsaved_discard">放弃修改</string>
+
+    <!-- 校验提示人话本地化 -->
+    <string name="dp_val_empty">模板不能为空，请至少填写一个文件名字段</string>
+    <string name="dp_val_ends_with_slash">模板不能以 / 结尾，请在末尾写上文件名</string>
+    <string name="dp_val_backup_no_ext">备份文件固定为 .json，请直接写 .json 而不要使用 {ext}</string>
+    <string name="dp_val_backup_json">备份文件名必须以 .json 结尾</string>
+    <string name="dp_val_log_no_ext">日志文件固定为 .txt，请直接写 .txt 而不要使用 {ext}</string>
+    <string name="dp_val_log_txt">日志文件名必须以 .txt 结尾</string>
+    <string name="dp_val_warn_no_ext">提醒：末尾未包含 {ext} 或文件扩展名，下载的文件可能无法被相册直接识别</string>
+    <string name="dp_val_warn_no_id">建议加入 {id}（作品 ID），否则同名作品会相互冲突或覆盖</string>
+    <string name="dp_val_invalid_page_mask">页码补零格式无效，请使用 1～6 个 0，例如 {page:000}</string>
+</resources>

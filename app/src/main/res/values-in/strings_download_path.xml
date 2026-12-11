@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dp_hero_title">Pratinjau penyimpanan</string>
+    <string name="dp_hero_subtitle">Folder dan nama file di perangkat akan mengikuti struktur berikut</string>
+    <string name="dp_hero_edit_this">Ubah aturan ›</string>
+    <string name="dp_preset_custom_badge">Aturan kustom</string>
+    <string name="dp_tree_more_pages">… %1$d halaman</string>
+
+    <string name="dp_storage_short_pictures">Gambar</string>
+    <string name="dp_storage_short_downloads">Unduhan</string>
+    <string name="dp_storage_short_saf">Folder khusus</string>
+
+    <string name="dp_bucket_short_illust">Ilustrasi</string>
+    <string name="dp_bucket_short_ugoira">Ugoira</string>
+    <string name="dp_bucket_short_novel">Novel</string>
+    <string name="dp_bucket_short_novel_series">Bundel</string>
+    <string name="dp_bucket_short_caption">Deskripsi</string>
+    <string name="dp_bucket_short_backup">Cadangan</string>
+    <string name="dp_bucket_short_log">Log</string>
+
+    <string name="dp_scenario_multi_r18">4H · R-18</string>
+    <string name="dp_scenario_single_sfw">Tunggal · SFW</string>
+    <string name="dp_scenario_multi_ai">Multi · AI</string>
+    <string name="dp_scenario_novel_series">Seri Bab 3</string>
+    <string name="dp_scenario_novel_standalone">Mandiri</string>
+
+    <string name="dp_rename_banner_title">Aturan jalur &amp; penamaan diperbarui</string>
+    <string name="dp_rename_banner_body">Aturan baru berlaku untuk unduhan berikutnya. File yang sudah diunduh dapat dirapikan dan dipindahkan secara massal dengan menyinkronkan riwayat.</string>
+
+    <string name="dp_section_presets_title">Preset cepat</string>
+    <string name="dp_presets_view_all">Semua %1$d ›</string>
+    <string name="dp_presets_sheet_title">Pilih preset</string>
+    <string name="dp_presets_sheet_subtitle">Diterapkan ke semua jenis karya; Anda tetap bisa menyesuaikan tiap jenis nanti</string>
+    <string name="dp_preset_group_recommended">Disarankan</string>
+    <string name="dp_preset_group_organized">Kategori &amp; tanggal</string>
+    <string name="dp_preset_group_specialized">Minimal &amp; lengkap</string>
+
+    <string name="dp_section_buckets_title">Sesuaikan per jenis</string>
+    <string name="dp_section_buckets_subtitle">Ketuk jenis mana saja untuk menyusun folder dan nama file secara visual atau lewat templat</string>
+    <string name="dp_section_other_buckets">File lainnya</string>
+
+    <string name="dp_section_numbering_title">Penomoran multi-halaman</string>
+    <string name="dp_section_numbering_subtitle">Atur nomor halaman awal dan urutan tampil di galeri</string>
+    <string name="dp_page_index_from_1_short">Mulai dari 1 (p1, p2)</string>
+    <string name="dp_page_index_from_0_short">Mulai dari 0 (p0, p1)</string>
+    <string name="dp_pad_page_short_desc">Galeri mengurutkan secara alfabet, sehingga p10 muncul sebelum p2. Tambah nol menjaga urutan tetap benar.</string>
+    <string name="dp_pad_compare_off_badge">Nonaktif · acak</string>
+    <string name="dp_pad_compare_on_badge">Aktif · urut ✓</string>
+
+    <string name="dp_section_tools_title">Penyimpanan &amp; perawatan</string>
+    <string name="dp_tool_storage_summary">Gambar → %1$s · Dokumen → %2$s</string>
+    <string name="dp_tool_rename_subtitle">Rapikan dan pindahkan ilustrasi, manga, ugoira, serta novel yang sudah diunduh sesuai pengaturan saat ini</string>
+    <string name="dp_tool_reset_subtitle">Kembalikan semua templat ke bawaan klasik tanpa mengubah lokasi simpan dan penomoran</string>
+    <string name="dp_reset_confirm_title">Reset semua aturan?</string>
+    <string name="dp_reset_confirm_message">Templat untuk semua jenis file akan kembali ke bawaan klasik. Lokasi penyimpanan dan preferensi penomoran tetap disimpan.</string>
+
+    <string name="dp_preset_classic_title">Shaft Klasik</string>
+    <string name="dp_preset_classic_desc">Sama dengan versi lama agar gambar yang sudah diunduh tetap dikenali</string>
+    <string name="dp_preset_by_author_title">Per ilustrator</string>
+    <string name="dp_preset_by_author_desc">Satu folder untuk setiap ilustrator</string>
+    <string name="dp_preset_multipage_title">Ilustrator + subfolder multi-halaman</string>
+    <string name="dp_preset_multipage_desc">Karya multi-halaman masuk subfolder sendiri; gambar tunggal tetap datar</string>
+    <string name="dp_preset_modern_title">Modern terstruktur</string>
+    <string name="dp_preset_modern_desc">Memisahkan jenis karya dengan subfolder R-18 dan AI</string>
+    <string name="dp_preset_by_date_title">Per tanggal</string>
+    <string name="dp_preset_by_date_desc">Folder linimasa Tahun / Tahun-Bulan</string>
+    <string name="dp_preset_author_date_title">Ilustrator + bulan</string>
+    <string name="dp_preset_author_date_desc">Kelompokkan per ilustrator lalu bagi per bulan</string>
+    <string name="dp_preset_r_filter_title">Pemisahan ketat R-18 / AI</string>
+    <string name="dp_preset_r_filter_desc">Memisahkan R-18 dari SFW serta AI dari karya biasa</string>
+    <string name="dp_preset_by_series_title">Novel per seri</string>
+    <string name="dp_preset_by_series_desc">Folder khusus seri novel dengan nomor bab; gambar per ilustrator</string>
+    <string name="dp_preset_flat_title">Satu folder datar</string>
+    <string name="dp_preset_flat_desc">Semua karya dalam satu direktori tanpa subfolder</string>
+    <string name="dp_preset_minimal_title">Minimal (ID saja)</string>
+    <string name="dp_preset_minimal_desc">Nama terpendek hanya memakai ID karya dan nomor halaman</string>
+    <string name="dp_preset_detailed_title">Metadata lengkap</string>
+    <string name="dp_preset_detailed_desc">Mencantumkan judul, ID, ilustrator, resolusi, dan waktu unggah</string>
+
+    <string name="dp_editor_save">Simpan aturan</string>
+    <string name="dp_mode_visual">Susun visual</string>
+    <string name="dp_mode_advanced">Templat</string>
+    <string name="dp_visual_detached_notice">Aturan ini memakai sintaks kustom. Mengubah blok di bawah akan menyusun ulang templat.</string>
+
+    <string name="dp_section_quick_presets">Templat cepat</string>
+    <string name="dp_section_root_folder">Folder utama</string>
+    <string name="dp_root_none">Tanpa folder utama</string>
+    <string name="dp_root_custom">Kustom…</string>
+    <string name="dp_root_custom_title">Folder utama kustom</string>
+    <string name="dp_root_custom_hint">Mis. Shaft atau Pixiv/Images; kosongkan jika tidak perlu</string>
+    <string name="dp_root_custom_invalid">Folder utama tidak boleh memuat { } [ ]; gunakan mode Templat untuk kondisi dinamis</string>
+    <string name="dp_copy_preview">Salin jalur</string>
+    <string name="dp_preview_copied">Jalur pratinjau disalin</string>
+
+    <string name="dp_section_folder_rules">Pengelompokan folder</string>
+    <string name="dp_folder_multipage">Subfolder karya multi-halaman</string>
+    <string name="dp_folder_multipage_hint">Membuat subfolder khusus untuk karya 2+ halaman</string>
+    <string name="dp_folder_series">Subfolder seri novel</string>
+    <string name="dp_folder_series_hint">Menyimpan bab seri ke folder serinya</string>
+    <string name="dp_folder_author">Kelompokkan per ilustrator</string>
+    <string name="dp_folder_r18">Folder R-18</string>
+    <string name="dp_folder_ai">Folder karya AI</string>
+    <string name="dp_folder_date">Kelompokkan per tanggal</string>
+
+    <string name="dp_opt_none">Mati</string>
+    <string name="dp_author_with_id">Nama (ID)</string>
+    <string name="dp_author_name_only">Nama saja</string>
+    <string name="dp_r18_only">R-18 saja</string>
+    <string name="dp_r18_and_sfw">R-18 &amp; SFW</string>
+    <string name="dp_ai_only">AI saja</string>
+    <string name="dp_ai_and_human">AI &amp; Normal</string>
+    <string name="dp_date_ym">TTTT-BB</string>
+    <string name="dp_date_y_ym">TTTT / TTTT-BB</string>
+
+    <string name="dp_section_filename_blocks">Komponen nama file</string>
+    <string name="dp_section_filename_blocks_hint">Ketuk blok di atas untuk mengubah urutan atau menghapus; ketuk di bawah untuk menambah</string>
+    <string name="dp_add_more_blocks">Tambah komponen</string>
+    <string name="dp_all_blocks_added">Semua komponen telah ditambahkan</string>
+    <string name="dp_block_move_left">← Kiri</string>
+    <string name="dp_block_move_right">Kanan →</string>
+    <string name="dp_block_remove">Hapus</string>
+
+    <string name="dp_section_separator">Pemisah</string>
+    <string name="dp_sep_space">Spasi</string>
+    <string name="dp_sep_underscore">Garis bawah _</string>
+    <string name="dp_sep_hyphen">Tanda hubung -</string>
+
+    <string name="dp_block_title">Judul</string>
+    <string name="dp_block_id">ID karya</string>
+    <string name="dp_block_id_prefixed">ID+Nomor</string>
+    <string name="dp_block_author">Ilustrator</string>
+    <string name="dp_block_author_id">ID ilustrator</string>
+    <string name="dp_block_page">Halaman</string>
+    <string name="dp_block_page_multi">Halaman (multi)</string>
+    <string name="dp_block_page_always">Halaman (selalu)</string>
+    <string name="dp_block_pages">Total halaman</string>
+    <string name="dp_block_width">Lebar</string>
+    <string name="dp_block_height">Tinggi</string>
+    <string name="dp_block_dimensions">Dimensi</string>
+    <string name="dp_block_date">Tanggal</string>
+    <string name="dp_block_created_date">Tanggal</string>
+    <string name="dp_block_created_datetime">Stempel waktu</string>
+    <string name="dp_block_series">Seri</string>
+    <string name="dp_block_series_order">No. bab</string>
+    <string name="dp_block_chapters">Jumlah bab</string>
+    <string name="dp_block_ext">Ekstensi</string>
+
+    <string name="dp_cond_multipage">Hanya multi-halaman</string>
+    <string name="dp_cond_singlepage">Hanya 1 halaman</string>
+    <string name="dp_cond_r18">Folder R-18</string>
+    <string name="dp_cond_sfw">Folder non-R-18</string>
+    <string name="dp_cond_ai">Folder AI</string>
+    <string name="dp_cond_series">Folder seri</string>
+
+    <string name="dp_template_input_hint">Masukkan templat jalur &amp; nama file; pakai / untuk subfolder</string>
+    <string name="dp_insert_at_cursor">Ketuk untuk menyisipkan di posisi kursor</string>
+    <string name="dp_tab_variables">Variabel</string>
+    <string name="dp_tab_conditions">Kondisi</string>
+    <string name="dp_syntax_guide_title">Panduan sintaks templat</string>
+    <string name="dp_syntax_guide_intro">• Pakai / untuk membuat subfolder\n• {variabel} diganti data asli karya\n• [?kondisi:isi] hanya tampil saat kondisi terpenuhi\n• Karakter terlarang dibersihkan otomatis</string>
+
+    <string name="dp_unsaved_title">Buang perubahan?</string>
+    <string name="dp_unsaved_message">Perubahan pada aturan ini belum disimpan.</string>
+    <string name="dp_unsaved_keep_editing">Lanjut ubah</string>
+    <string name="dp_unsaved_discard">Buang</string>
+
+    <string name="dp_val_empty">Templat tidak boleh kosong</string>
+    <string name="dp_val_ends_with_slash">Templat harus diakhiri nama file, bukan /</string>
+    <string name="dp_val_backup_no_ext">Cadangan selalu .json; tulis .json alih-alih {ext}</string>
+    <string name="dp_val_backup_json">Nama file cadangan harus diakhiri .json</string>
+    <string name="dp_val_log_no_ext">Log selalu .txt; tulis .txt alih-alih {ext}</string>
+    <string name="dp_val_log_txt">Nama file log harus diakhiri .txt</string>
+    <string name="dp_val_warn_no_ext">Peringatan: tidak ada {ext} atau ekstensi; galeri mungkin tidak mengenali file</string>
+    <string name="dp_val_warn_no_id">Disarankan menambah {id} agar karya berjudul sama tidak saling menimpa</string>
+    <string name="dp_val_invalid_page_mask">Lebar nol tidak valid; gunakan 1–6 nol seperti {page:000}</string>
+</resources>
