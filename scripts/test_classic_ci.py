@@ -155,5 +155,64 @@ class MergeDeduplicationTests(unittest.TestCase):
         self.assertIsNone(classic_ci.reusable_pr_run(HEAD, TREE))
 
 
+class ReleaseCacheTests(unittest.TestCase):
+    @patch.object(classic_ci, "release_task_keys")
+    @patch.object(classic_ci, "reusable_pr_run")
+    @patch.object(classic_ci, "outputs")
+    @patch.object(classic_ci, "running_refresh")
+    @patch.object(classic_ci, "current_snapshot")
+    @patch.object(classic_ci, "gh_api")
+    def test_release_evaluates_independently_of_debug_and_checks_existing_tree(
+            self, api, snapshot, active, output, pr_ci, release_keys):
+        key = classic_ci.RELEASE_SNAPSHOT_PREFIX + TREE
+        pr_ci.return_value = 700
+        release_keys.return_value = ["f" * 32]
+
+        def evaluate(run, caches):
+            api.side_effect = [{"object": {"sha": HEAD}}, run,
+                               {"tree": {"sha": TREE}}, {"actions_caches": caches}]
+            classic_ci.evaluate_release("900")
+
+        with patch.dict(classic_ci.os.environ, RELEASE_CHECKOUT=HEAD):
+            evaluate(ci_run(), [])
+            output.assert_called_once_with(refresh="true", commit=HEAD, ci_run_id=900, key=key,
+                                           task_keys='["' + "f" * 32 + '"]')
+            pr_ci.assert_called_once_with(HEAD, TREE)
+            release_keys.assert_called_once_with(700, TREE)
+            output.reset_mock()
+            pr_ci.reset_mock()
+            evaluate(ci_run(), [{"key": key, "size_in_bytes": 1000}])
+            evaluate(ci_run(conclusion="failure"), [])
+            output.assert_not_called()
+            pr_ci.assert_not_called()
+
+        snapshot.assert_not_called()
+        active.assert_not_called()
+
+    @patch.object(classic_ci, "read_json_artifact")
+    @patch.object(classic_ci, "gh_api")
+    def test_release_manifest_requires_a_real_successful_linux_test_in_the_same_attempt(self, api, read):
+        steps = [{"name": name, "conclusion": "success"} for name in (
+            "Run critical instrumented tests (Linux)", "Upload Release task cache manifest")]
+        job = {"name": "GitHub | Critical androidTest (API 35)", "conclusion": "success", "steps": steps}
+
+        def read_keys():
+            api.side_effect = [{"run_attempt": 2}, {"jobs": [job]}]
+            return classic_ci.release_task_keys(700, TREE)
+
+        read.return_value = {"tree": TREE, "task_keys": ["a" * 32]}
+        self.assertEqual(read_keys(), ["a" * 32])
+        read.assert_called_once_with(700, "hosted-release-task-keys-2", "release-task-keys.json",
+                                     max_entry_size=16384)
+        read.return_value = {"tree": BASE, "task_keys": ["a" * 32]}
+        self.assertIsNone(read_keys())
+        read.return_value = {"tree": TREE, "task_keys": ["../../unsafe"]}
+        self.assertIsNone(read_keys())
+        read.reset_mock()
+        steps[0]["conclusion"] = "skipped"
+        self.assertIsNone(read_keys())
+        read.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

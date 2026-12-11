@@ -16,6 +16,8 @@ CLASSIC_REF = "refs/heads/classic"
 SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-v2-"
 PREVIOUS_SNAPSHOT = "Linux-X64-gradle-classic-v1"
 PROOF_ARTIFACT = "ci-tested-tree"
+RELEASE_SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-release-v1-"
+RELEASE_MANIFEST_STEP = "Upload Release task cache manifest"
 BEIJING = ZoneInfo("Asia/Shanghai")
 
 
@@ -37,18 +39,26 @@ def merged_pr(commit):
 
 
 def read_tree_proof(run_id):
-    artifacts = gh_api(f"actions/runs/{run_id}/artifacts", name=PROOF_ARTIFACT)["artifacts"]
+    return read_json_artifact(run_id, PROOF_ARTIFACT, "ci-tested-tree.json", max_entry_size=4096)
+
+
+def read_json_artifact(run_id, name, filename, max_entry_size):
+    artifacts = gh_api(f"actions/runs/{run_id}/artifacts", name=name)["artifacts"]
     for artifact in artifacts:
-        if artifact["expired"] or not 0 < artifact["size_in_bytes"] <= 32768:
+        if (artifact["name"] != name or artifact["expired"]
+                or not 0 < artifact["size_in_bytes"] <= 32768):
             continue
         data = subprocess.check_output([
             "gh", "api", "--allow-escape-sequences",
             f"repos/{REPOSITORY}/actions/artifacts/{int(artifact['id'])}/zip",
         ], timeout=30)
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            entry = archive.getinfo("ci-tested-tree.json")
-            if entry.file_size <= 4096:
-                return json.loads(archive.read(entry))
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                entry = archive.getinfo(filename)
+                if entry.file_size <= max_entry_size:
+                    return json.loads(archive.read(entry))
+        except (KeyError, ValueError, zipfile.BadZipFile):
+            print(f"Could not read the {name} manifest in run {run_id}")
     return None
 
 
@@ -67,9 +77,11 @@ def reusable_pr_run(commit, tree):
         return None
 
     proof = read_tree_proof(run["id"])
-    if not isinstance(proof, dict) or proof != {
-        "pr": pr["number"], "head": head, "tree": tree,
-    }:
+    if (not isinstance(proof, dict) or set(proof) != {"pr", "head", "tree"}
+            or proof["pr"] != pr["number"] or proof["head"] != head or not sha(proof["tree"])):
+        return None
+    if proof["tree"] != tree:
+        print(f"PR #{pr['number']} CI run {run['id']} tested tree {proof['tree']}, but classic has tree {tree}")
         return None
     jobs = gh_api(f"actions/runs/{run['id']}/jobs", filter="latest", per_page=100)["jobs"]
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
@@ -186,17 +198,8 @@ def refresh_reason(mode, snapshot, commit, ci_run, now):
 
 
 def evaluate_refresh(source_run_id, mode, now=None):
-    commit = gh_api("git/ref/heads/classic")["object"]["sha"]
-    if not sha(commit):
-        raise ValueError("Invalid classic SHA")
-    if source_run_id:
-        ci_run = gh_api(f"actions/runs/{int(source_run_id)}")
-    else:
-        runs = gh_api("actions/workflows/gradle.yml/runs", branch="classic",
-                      event="push", head_sha=commit, per_page=1)["workflow_runs"]
-        ci_run = runs[0] if runs else {}
-    if not is_successful_classic_ci(ci_run, commit):
-        print("The latest classic SHA does not have a completed, successful push CI")
+    commit, ci_run = classic_ci_candidate(source_run_id)
+    if not ci_run:
         return
     if running_refresh(os.environ["GITHUB_RUN_ID"]):
         print("A cache refresh is already running")
@@ -210,6 +213,71 @@ def evaluate_refresh(source_run_id, mode, now=None):
     print(detail)
     if reason:
         outputs(refresh="true", commit=commit, ci_run_id=ci_run["id"], mode=reason)
+
+
+def classic_ci_candidate(source_run_id):
+    commit = gh_api("git/ref/heads/classic")["object"]["sha"]
+    if not sha(commit):
+        raise ValueError("Invalid classic SHA")
+    if source_run_id:
+        ci_run = gh_api(f"actions/runs/{int(source_run_id)}")
+    else:
+        runs = gh_api("actions/workflows/gradle.yml/runs", branch="classic",
+                      event="push", head_sha=commit, per_page=1)["workflow_runs"]
+        ci_run = runs[0] if runs else {}
+    if not is_successful_classic_ci(ci_run, commit):
+        print("The latest classic SHA does not have a completed, successful push CI")
+        return commit, None
+    return commit, ci_run
+
+
+def release_task_keys(run_id, tree):
+    attempt = int(gh_api(f"actions/runs/{run_id}")["run_attempt"])
+    jobs = gh_api(f"actions/runs/{run_id}/attempts/{attempt}/jobs", per_page=100)["jobs"]
+    job = next((job for job in jobs if job["name"] == "GitHub | Critical androidTest (API 35)"
+                and job["conclusion"] == "success"), None)
+    successful_steps = {step["name"] for step in (job or {}).get("steps", [])
+                        if step["conclusion"] == "success"}
+    if not {"Run critical instrumented tests (Linux)", RELEASE_MANIFEST_STEP} <= successful_steps:
+        return None
+    manifest = read_json_artifact(run_id, f"hosted-release-task-keys-{attempt}",
+                                  "release-task-keys.json", max_entry_size=16384)
+    if not isinstance(manifest, dict) or manifest.get("tree") != tree:
+        return None
+    keys = manifest.get("task_keys")
+    if not isinstance(keys, list) or not keys:
+        return None
+    if any(not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) for key in keys):
+        return None
+    return sorted(set(keys))
+
+
+def evaluate_release(source_run_id):
+    commit, ci_run = classic_ci_candidate(source_run_id)
+    if not ci_run:
+        return
+    if os.environ.get("RELEASE_CHECKOUT") and os.environ["RELEASE_CHECKOUT"] != commit:
+        print("classic advanced before the Release cache could be built")
+        return
+    tree = gh_api(f"git/commits/{commit}")["tree"]["sha"]
+    if not sha(tree):
+        raise ValueError("Invalid classic tree")
+    cache_key = RELEASE_SNAPSHOT_PREFIX + tree
+    caches = gh_api("actions/caches", ref=CLASSIC_REF, key=cache_key)["actions_caches"]
+    if any(cache["key"] == cache_key and cache["size_in_bytes"] > 0 for cache in caches):
+        print("The Release cache already covers this classic tree")
+        return
+    run_id = reusable_pr_run(commit, tree)
+    if not run_id:
+        print("No matching successful PR CI for Release caching")
+        return
+    keys = release_task_keys(run_id, tree)
+    if not keys:
+        print("The matching androidTest did not report a Release task cache delta")
+        return
+    print(f"PR CI run {run_id} reported {len(keys)} new Release task outputs")
+    outputs(refresh="true", commit=commit, ci_run_id=ci_run["id"], key=cache_key,
+            task_keys=json.dumps(keys, separators=(",", ":")))
 
 
 def outputs(**values):
@@ -235,6 +303,8 @@ def main():
             if mode not in ("ordinary", "daily"):
                 raise ValueError("Invalid refresh mode")
             evaluate_refresh(os.environ.get("SOURCE_CI_RUN_ID"), mode)
+        elif command == "evaluate-release":
+            evaluate_release(os.environ.get("SOURCE_CI_RUN_ID"))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
         if command != "deduplicate":
             raise

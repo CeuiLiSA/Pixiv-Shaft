@@ -874,6 +874,24 @@ jobs:
         uses: actions/download-artifact@v4
         with: *hosted_task_delta
 
+      - name: Identify the Linux Release cache
+        if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
+        id: release_tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Linux Release task outputs
+        if: steps.release_tree.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/hosted-release-gradle-cache
+          key: Linux-X64-gradle-classic-release-v1-${{ steps.release_tree.outputs.tree }}
+          restore-keys: Linux-X64-gradle-classic-release-v1-
+
+      - name: Apply Linux Release task outputs
+        if: steps.release_tree.outcome == 'success'
+        run: python3 scripts/hosted_release_cache.py restore
+
       - name: Grant execute permission for gradlew
         if: steps.check_run.outputs.should_run == 'true'
         run: chmod +x gradlew
@@ -891,6 +909,7 @@ jobs:
       # 由 connectedAndroidTest 构建并安装 APK，省去独立预构建造成的二次 Release R8 和打包。
       - name: Run critical instrumented tests (Linux)
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
+        id: linux_instrumentation
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # 一次性测试键，仅用于证明 native signer 能加载；不是生产凭证。
@@ -903,7 +922,24 @@ jobs:
           script: |
             ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEBUG_TEST_CLASS" -PSHAFT_TEST_ABI=x86_64 --stacktrace
             ./gradlew :actionqueue:connectedDebugAndroidTest --stacktrace
-            ./gradlew :app:connectedGithubReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RELEASE_TEST_CLASSES" -PSHAFT_TEST_BUILD_TYPE=release -PSHAFT_TEST_ABI=x86_64 --stacktrace
+            python3 scripts/hosted_release_cache.py record
+            ./gradlew :app:connectedGithubReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RELEASE_TEST_CLASSES" -PSHAFT_TEST_BUILD_TYPE=release -PSHAFT_TEST_ABI=x86_64 -Pshaft.ci.releaseCache=true --stacktrace
+
+      - name: Record new Release task keys
+        if: >-
+          steps.linux_instrumentation.outcome == 'success' && github.event_name == 'pull_request'
+          && github.repository == env.ORIGINAL_PROJECT && github.base_ref == 'classic'
+        id: release_delta
+        run: python3 scripts/hosted_release_cache.py report
+
+      - name: Upload Release task cache manifest
+        if: steps.release_delta.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-release-task-keys-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-task-keys.json
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Run critical instrumented tests (Mac Studio arm64-v8a)
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'macOS'

@@ -175,6 +175,12 @@ android {
         release {
             minifyEnabled true
             shrinkResources = true
+            if (providers.gradleProperty('shaft.ci.releaseCache').getOrElse('false') == 'true') {
+                // CI 的 Release 测试与预热共用稳定的 mapping ID，正式包继续上传 mapping。
+                firebaseCrashlytics {
+                    mappingFileUploadEnabled false
+                }
+            }
             buildConfigField "boolean", "IS_DEBUG_MODE", "false"
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             testProguardFiles 'proguard-test-rules.pro'
