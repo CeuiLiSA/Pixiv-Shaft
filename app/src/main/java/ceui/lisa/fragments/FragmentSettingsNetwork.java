@@ -9,7 +9,6 @@ import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.CompoundButton;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -68,9 +67,12 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
     @Override
     protected void initData() {
         baseBind.autoDns.setChecked(Shaft.sSettings.isDirectConnect());
+        //安全 DNS（DoH） issue #616
+        baseBind.useSecureDns.setChecked(Shaft.sSettings.isUseSecureDns());
         // DoH 只在直连开启时生效，跟随直连开关显隐
-        baseBind.useSecureDnsGroup.setVisibility(
-                Shaft.sSettings.isDirectConnect() ? View.VISIBLE : View.GONE);
+        applySecureDnsVisibility(false);
+        refreshManageSecureDnsValue();
+
         baseBind.autoDns.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -83,11 +85,7 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
                 }
                 Common.showToast(getString(R.string.string_428), 2);
                 Local.setSettings(Shaft.sSettings);
-                ViewGroup secureDnsParent = (ViewGroup) baseBind.useSecureDnsGroup.getParent();
-                if (secureDnsParent != null) {
-                    TransitionManager.beginDelayedTransition(secureDnsParent, new AutoTransition());
-                }
-                baseBind.useSecureDnsGroup.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+                applySecureDnsVisibility(true);
                 if (changed) {
                     refreshReadTimeoutSummary();
                     // issue #956: 网页 ajax 客户端（Client.webApi）也带直连拦截器，
@@ -105,11 +103,6 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         });
         baseBind.directConnectRela.setOnClickListener(v -> baseBind.autoDns.performClick());
 
-        //安全 DNS（DoH） issue #616
-        baseBind.useSecureDns.setChecked(Shaft.sSettings.isUseSecureDns());
-        baseBind.manageSecureDnsRela.setVisibility(
-                Shaft.sSettings.isUseSecureDns() ? View.VISIBLE : View.GONE);
-        refreshManageSecureDnsValue();
         baseBind.useSecureDns.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -117,8 +110,7 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
                 Common.showToast(getString(R.string.string_428), 2);
                 Local.setSettings(Shaft.sSettings);
                 HttpDns.invalidate();
-                TransitionManager.beginDelayedTransition(baseBind.useSecureDnsGroup, new AutoTransition());
-                baseBind.manageSecureDnsRela.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+                applySecureDnsVisibility(true);
             }
         });
         baseBind.useSecureDnsRela.setOnClickListener(v -> baseBind.useSecureDns.performClick());
@@ -194,6 +186,24 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         });
         baseBind.showOriginalPreviewImageRela.setOnClickListener(v ->
                 baseBind.showOriginalPreviewImage.performClick());
+    }
+
+    private void applySecureDnsVisibility(boolean animate) {
+        boolean directConnect = Shaft.sSettings.isDirectConnect();
+        boolean useSecureDns = Shaft.sSettings.isUseSecureDns();
+        if (animate) {
+            // 两级开关统一在最外层 parentLinear 上驱动过渡：若二级开关改用子容器
+            // useSecureDnsGroup 做 sceneRoot，快速连点时不会暂停父过渡，反而会抓到
+            // Fade(OUT) 临时维持的 VISIBLE 态并取消父级退场动画，导致视图永久滞留（#1448）。
+            TransitionManager.beginDelayedTransition(baseBind.parentLinear, new AutoTransition());
+        }
+        baseBind.useSecureDnsGroup.setVisibility(directConnect ? View.VISIBLE : View.GONE);
+        baseBind.manageSecureDnsRela.setVisibility(useSecureDns ? View.VISIBLE : View.GONE);
+        // Fade(OUT) 期间 Visibility 会暂时把退场中的 View 保持在 VISIBLE，
+        // 同步禁用交互避免退场动画结束前仍能误点安全 DNS 开关或管理入口。
+        baseBind.useSecureDnsRela.setEnabled(directConnect);
+        baseBind.useSecureDns.setEnabled(directConnect);
+        baseBind.manageSecureDnsRela.setEnabled(directConnect && useSecureDns);
     }
 
     // ── 图片加速代理（issue #865） ──────────────────────────────────────
