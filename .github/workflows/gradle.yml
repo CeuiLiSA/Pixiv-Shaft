@@ -399,13 +399,15 @@ jobs:
           path: ~/.gradle/caches/build-cache-1
       - *record_task_cache
       - *grant_gradlew
-      - name: Run GitHub and Google Lite app unit tests
+      - name: Run app unit tests (GitHub)
+        id: github_app_tests
         shell: bash
-        run: |
-          checks_exit=0
-          ./gradlew :app:testGithubDebugUnitTest --continue || checks_exit=$?
-          ./gradlew :app:testGoogleDebugUnitTest --continue || checks_exit=$?
-          exit "$checks_exit"
+        run: ./gradlew :app:testGithubDebugUnitTest --continue
+
+      - name: Run app unit tests (Google Lite)
+        if: ${{ !cancelled() && (steps.github_app_tests.outcome == 'success' || steps.github_app_tests.outcome == 'failure') }}
+        shell: bash
+        run: ./gradlew :app:testGoogleDebugUnitTest --continue
       - *verify_room_schemas
       - *collect_task_cache
       - name: Upload additional Gradle task outputs from app tests
@@ -440,20 +442,24 @@ jobs:
       - *restore_hosted_cache
       - *download_hosted_prep
       - *grant_gradlew
-      - name: Run Android lint for both channels and Android libraries
-        id: hosted_lint
+      - name: Run Android lint (GitHub and libraries)
+        id: github_lint
         shell: bash
         env:
           ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
         run: |
           read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
-          checks_exit=0
-          ./gradlew :app:lintGithubDebug "${library_lint_tasks[@]}" --continue || checks_exit=$?
-          ./gradlew :app:lintGoogleDebug --continue || checks_exit=$?
-          exit "$checks_exit"
+          ./gradlew :app:lintGithubDebug "${library_lint_tasks[@]}" --continue
+
+      - name: Run Android lint (Google Lite)
+        id: google_lint
+        if: ${{ !cancelled() && (steps.github_lint.outcome == 'success' || steps.github_lint.outcome == 'failure') }}
+        shell: bash
+        run: ./gradlew :app:lintGoogleDebug --continue
+
       - *verify_room_schemas
       - name: Verify lint reports are error-free
-        if: ${{ !cancelled() && (steps.hosted_lint.outcome == 'success' || steps.hosted_lint.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.google_lint.outcome == 'success' || steps.google_lint.outcome == 'failure') }}
         run: *verify_lint_reports
       - *upload_lint_reports
 
