@@ -73,8 +73,18 @@ def reusable_pr_run(commit, tree):
         return None
     jobs = gh_api(f"actions/runs/{run['id']}/jobs", filter="latest", per_page=100)["jobs"]
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    required = {"Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk"}
-    return run["id"] if required <= passed else None
+    required_checks = (
+        {
+            "GitHub | Prepare and ktlint",
+            "GitHub | App unit tests",
+            "GitHub | Android lint",
+            "GitHub | Library unit tests",
+            "GitHub | Build APK",
+            "GitHub | Critical androidTest (API 35)",
+        },
+        {"Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk"},
+    )
+    return run["id"] if any(required <= passed for required in required_checks) else None
 
 
 def current_snapshot():

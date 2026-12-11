@@ -127,7 +127,8 @@ class MergeDeduplicationTests(unittest.TestCase):
         run = {"id": 900, "head_sha": PR_HEAD, "head_repository": repo,
                "status": "completed", "conclusion": "success"}
         jobs = {"jobs": [{"name": name, "conclusion": "success"} for name in (
-            "Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk")]}
+            "GitHub | Prepare and ktlint", "GitHub | App unit tests", "GitHub | Android lint",
+            "GitHub | Library unit tests", "GitHub | Build APK", "GitHub | Critical androidTest (API 35)")]}
         proof.return_value = {"pr": 1452, "head": PR_HEAD, "tree": TREE}
         api.side_effect = [[pr], {"workflow_runs": [run]}, jobs]
         self.assertEqual(classic_ci.reusable_pr_run(HEAD, TREE), 900)
@@ -135,7 +136,18 @@ class MergeDeduplicationTests(unittest.TestCase):
         api.side_effect = [[pr], {"workflow_runs": [run]}]
         self.assertIsNone(classic_ci.reusable_pr_run(HEAD, BASE))
 
-        jobs["jobs"][1]["conclusion"] = "failure"
+        legacy_jobs = {"jobs": [{"name": name, "conclusion": "success"} for name in (
+            "Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk")]}
+        api.side_effect = [[pr], {"workflow_runs": [run]}, legacy_jobs]
+        self.assertEqual(classic_ci.reusable_pr_run(HEAD, TREE), 900)
+
+        for job in jobs["jobs"]:
+            with self.subTest(missing=job["name"]):
+                partial = {"jobs": [check for check in jobs["jobs"] if check != job]}
+                api.side_effect = [[pr], {"workflow_runs": [run]}, partial]
+                self.assertIsNone(classic_ci.reusable_pr_run(HEAD, TREE))
+
+        jobs["jobs"][2]["conclusion"] = "failure"
         api.side_effect = [[pr], {"workflow_runs": [run]}, jobs]
         self.assertIsNone(classic_ci.reusable_pr_run(HEAD, TREE))
 
