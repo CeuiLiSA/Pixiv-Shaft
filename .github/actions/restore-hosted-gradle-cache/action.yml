@@ -1,0 +1,64 @@
+name: Restore hosted Gradle cache
+description: Read the classic Linux snapshot, with read-only fallback during migration
+outputs:
+  key:
+    description: Key for the single classic Linux snapshot
+    value: ${{ steps.layout.outputs.key }}
+  paths:
+    description: Paths that make up the snapshot
+    value: ${{ steps.layout.outputs.paths }}
+runs:
+  using: composite
+  steps:
+    - name: Define the snapshot layout
+      id: layout
+      shell: bash
+      run: |
+        cat >> "$GITHUB_OUTPUT" <<'EOF'
+        key=Linux-X64-gradle-classic-v1
+        paths<<PATHS
+        ~/.gradle/wrapper/dists
+        ~/.gradle/caches/modules-2/files-2.1
+        ~/.gradle/caches/modules-2/metadata-*/descriptors
+        ~/.gradle/caches/modules-2/metadata-*/*.bin
+        ~/.gradle/caches/build-cache-1
+        ~/.m2/repository/org/robolectric/android-all-instrumented
+        PATHS
+        EOF
+
+    - name: Restore the classic Linux snapshot
+      id: snapshot
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ steps.layout.outputs.paths }}
+        key: ${{ steps.layout.outputs.key }}
+
+    - name: Restore legacy dependencies during migration
+      if: steps.snapshot.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ~/.gradle/wrapper/dists
+          ~/.gradle/caches/modules-2/files-2.1
+          ~/.gradle/caches/modules-2/metadata-*/descriptors
+          ~/.gradle/caches/modules-2/metadata-*/*.bin
+        key: Linux-X64-gradle-deps-v2-build-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: |
+          Linux-X64-gradle-deps-v3-verify-
+          Linux-X64-gradle-deps-v2-build-
+
+    - name: Restore legacy Gradle task outputs during migration
+      if: steps.snapshot.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.gradle/caches/build-cache-1
+        key: Linux-X64-gradle-tasks-v2-${{ github.sha }}
+        restore-keys: Linux-X64-gradle-tasks-v2-
+
+    - name: Restore legacy Robolectric SDKs during migration
+      if: steps.snapshot.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.m2/repository/org/robolectric/android-all-instrumented
+        key: Linux-X64-robolectric-sdk-v1-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: Linux-X64-robolectric-sdk-v1-
