@@ -386,7 +386,7 @@ public class ActionQueue(
                     store.delete(action.id)
                     finalStatePersisted = true
                     setCooldown(0L)
-                    _events.tryEmit(ActionEvent.Succeeded(action))
+                    _events.tryEmit(ActionEvent.Succeeded(action, hasPendingSuccessor(action)))
                 }
 
                 is ActionOutcome.Fail -> {
@@ -466,16 +466,17 @@ public class ActionQueue(
      * 查一次库而不是让 UI 去比较当前值：收藏→取消→收藏之后，当前值和失败那条恰好相等，
      * 比值的判据会误判成「可以回滚」，把用户还没发出去的最新意图覆盖掉。
      */
+    private suspend fun hasPendingSuccessor(action: PendingAction): Boolean = try {
+        store.hasPending(action.dedupeKey, action.owner, action.id)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        onError("hasPending failed: ${action.dedupeKey}", t)
+        false
+    }
+
     private suspend fun emitFailed(action: PendingAction, reason: String, cause: Throwable?) {
-        val superseded = try {
-            store.hasPending(action.dedupeKey, action.owner, action.id)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            onError("hasPending failed: ${action.dedupeKey}", t)
-            false
-        }
-        _events.tryEmit(ActionEvent.Failed(action, reason, cause, superseded))
+        _events.tryEmit(ActionEvent.Failed(action, reason, cause, hasPendingSuccessor(action)))
     }
 
     /**

@@ -763,4 +763,23 @@ class ActionQueueTest {
         assertEquals(listOf("a"), ran)
         assertTrue(store.rows.isEmpty())
     }
+
+    @Test
+    fun `Succeeded 携带 supersededByPending 标记以防旧成功结果覆盖新意图`() = runTest {
+        val store = FakeActionStore()
+        val events = mutableListOf<ActionEvent.Succeeded>()
+        val q = queue(store, ActionHandler { ActionOutcome.Success })
+        backgroundScope.launch {
+            q.events.collect { if (it is ActionEvent.Succeeded) events += it }
+        }
+
+        q.enqueueAndWait(request("old").copy(coalesce = false))
+        q.enqueueAndWait(request("new").copy(coalesce = false))
+        q.start()
+        advanceTimeBy(10_000)
+
+        assertEquals(2, events.size)
+        assertTrue("第一条成功时还有新意图压着", events[0].supersededByPending)
+        assertTrue("第二条成功时已无更新的待执行意图", !events[1].supersededByPending)
+    }
 }

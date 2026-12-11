@@ -459,7 +459,10 @@ class PixivActionQueue private constructor(
                 val payload = action.parsePayload<FollowPayload>() ?: return unparsable(action)
                 if (payload.visibilityOnly) {
                     // 只是换了可见性，不是新关注：不埋点、不再给画像加一次关注分，镜像换书架即可。
-                    syncFollowMirror(payload)
+                    if (!event.supersededByPending) {
+                        FollowVisibility.writeLocal(payload.userId, payload.restrict)
+                        syncFollowMirror(payload)
+                    }
                     return
                 }
                 // reportFollowUser 自己做 ObjectPool 命中→getUserProfile 兜底的解析，
@@ -486,7 +489,12 @@ class PixivActionQueue private constructor(
                 } else {
                     profileManager.onUnfollowUser(payload.userId)
                 }
-                syncFollowMirror(payload)
+                if (!event.supersededByPending) {
+                    // 服务端明确确认成功：赢过飞行途中的并发读回写与池缺失，纠正池、可见性与镜像。
+                    FollowVisibility.writeLocal(payload.userId, payload.restrict.takeIf { payload.follow })
+                    PixivActions.writeUserFollowLocally(payload.userId, payload.follow, payload.restrict)
+                    syncFollowMirror(payload)
+                }
             }
         }
     }

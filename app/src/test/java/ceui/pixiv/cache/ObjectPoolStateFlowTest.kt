@@ -162,4 +162,49 @@ class ObjectPoolStateFlowTest {
         assertEquals("pinned", ObjectPool.current<Illust>(pinnedId)?.title)
         collectJob.cancel()
     }
+
+    @Test
+    fun `followUser and unFollowUser create User entry when absent and notify observeFollowState`() = runTest {
+        val userId = 910_200_001L
+        assertNull(ObjectPool.current<User>(userId))
+
+        val received = mutableListOf<UserFollowState>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            ObjectPool.observeFollowState(userId).take(3).toList(received)
+        }
+
+        ObjectPool.followUser(userId)
+        ObjectPool.unFollowUser(userId)
+
+        job.join()
+
+        assertEquals(
+            listOf(
+                UserFollowState(isFollowed = null, isPrivate = false),
+                UserFollowState(isFollowed = true, isPrivate = false),
+                UserFollowState(isFollowed = false, isPrivate = false),
+            ),
+            received,
+        )
+    }
+
+    @Test
+    fun `current reflects updated follow state immediately inside observeFollowState collector even with LiveData bridge attached`() = runTest {
+        val userId = 910_200_002L
+        ObjectPool.updateUser(User(id = userId, name = "author", is_followed = false))
+        // 触发懒建 LiveData 桥，复现 StateFlow 先于 bridgeLiveData 分发的时序
+        assertEquals(false, ObjectPool.get<User>(userId).value?.is_followed)
+
+        val currentInsideCollector = mutableListOf<Boolean?>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            ObjectPool.observeFollowState(userId).take(2).collect {
+                currentInsideCollector += ObjectPool.current<User>(userId)?.is_followed
+            }
+        }
+
+        ObjectPool.followUser(userId)
+        job.join()
+
+        assertEquals(listOf(false, true), currentInsideCollector)
+    }
 }

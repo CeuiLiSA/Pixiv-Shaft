@@ -293,19 +293,18 @@ object ObjectPool {
         update(user)
     }
 
-    fun followUser(userId: Long) {
-        current<User>(userId)?.let { exist ->
-            // 用户自己的关注动作（服务端确认 / 乐观 + 回滚）本身就是权威值。
-            markViewerStateTrusted(userId, ObjectSpec.KUser)
-            update(exist.copy(is_followed = true))
-        }
-    }
+    fun followUser(userId: Long) = setUserFollowed(userId, followed = true)
 
-    fun unFollowUser(userId: Long) {
-        current<User>(userId)?.let { exist ->
-            markViewerStateTrusted(userId, ObjectSpec.KUser)
-            update(exist.copy(is_followed = false))
-        }
+    fun unFollowUser(userId: Long) = setUserFollowed(userId, followed = false)
+
+    private fun setUserFollowed(userId: Long, followed: Boolean) {
+        if (userId <= 0L) return
+        // 用户自己的关注动作（服务端确认 / 乐观 + 回滚）本身就是权威值；
+        // 若池中尚未存在该 User（例如作品独立入池或被 LRU 淘汰），补建最小条目以驱动观察者并供镜像回填。
+        markViewerStateTrusted(userId, ObjectSpec.KUser)
+        val next = current<User>(userId)?.copy(is_followed = followed)
+            ?: User(id = userId, is_followed = followed)
+        update(next)
     }
 
     /**
