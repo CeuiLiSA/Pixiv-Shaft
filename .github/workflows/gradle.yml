@@ -31,12 +31,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  classify_classic_push:
+    name: Reuse successful PR CI for classic merges
+    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && github.event_name == 'push' && github.ref == 'refs/heads/classic'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      skip_ci: ${{ steps.merge_ci.outputs.skip_ci }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/classic_ci.py
+          sparse-checkout-cone-mode: false
+      - name: Match successful PR CI to the merged tree
+        id: merge_ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/classic_ci.py deduplicate
+
   # 仅可信事件（官方仓库 push / tag / workflow_dispatch）路由到 Mac Studio 自托管 runner；
   # 所有 pull_request（含外部 fork PR）严格隔离在 GitHub 官方 ubuntu-24.04 沙箱中执行。
   # Mac Studio 保持四路并行。GitHub 托管 runner 在同一工作区复用两渠道的单测和 lint 产物。
   verify_github_tests:
     name: Unit tests (GitHub & libs) + ktlint
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: classify_classic_push
+    if: &run_macos_ci >-
+      ${{ !cancelled() && github.repository == 'CeuiLiSA/Pixiv-Shaft'
+        && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        && needs.classify_classic_push.outputs.skip_ci != 'true' }}
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps: &github_and_hosted_steps
@@ -233,6 +259,25 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Record the tree tested by PR CI
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          jq -n --argjson pr "$PR_NUMBER" --arg head "$PR_HEAD" --arg tree "$(git rev-parse 'HEAD^{tree}')" \
+            '{pr: $pr, head: $head, tree: $tree}' > "$RUNNER_TEMP/ci-tested-tree.json"
+
+      - name: Upload PR CI tree for merge deduplication
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-tested-tree
+          path: ${{ runner.temp }}/ci-tested-tree.json
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
       - name: Upload unit test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -255,7 +300,8 @@ jobs:
 
   verify_google_tests:
     name: Unit tests (Google Lite)
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: classify_classic_push
+    if: *run_macos_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps:
@@ -305,7 +351,8 @@ jobs:
 
   verify_lint:
     name: Android lint
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: classify_classic_push
+    if: *run_macos_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps:
@@ -803,7 +850,8 @@ jobs:
   # 专用 Mac Studio 模拟器仍从工作流开始时并行运行。
   instrumentation_macos:
     name: Critical androidTest (API 35, macOS)
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: classify_classic_push
+    if: *run_macos_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft-emu, android-arm64]
     timeout-minutes: 45
     permissions: *instrumentation_permissions
