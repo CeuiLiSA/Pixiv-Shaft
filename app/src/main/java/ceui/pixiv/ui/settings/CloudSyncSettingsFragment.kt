@@ -52,6 +52,8 @@ class CloudSyncSettingsFragment : Fragment(R.layout.fragment_cloud_sync_settings
 
     private val rowHolders = ArrayList<CollectionRowHolder>()
     private var rendering = false
+    private var showingSyncProgress = false
+    private var showingImportProgress = false
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -84,6 +86,8 @@ class CloudSyncSettingsFragment : Fragment(R.layout.fragment_cloud_sync_settings
     }
 
     override fun onDestroyView() {
+        showingSyncProgress = false
+        showingImportProgress = false
         rowHolders.clear()
         super.onDestroyView()
     }
@@ -245,11 +249,21 @@ class CloudSyncSettingsFragment : Fragment(R.layout.fragment_cloud_sync_settings
             binding.syncMasterSwitch.isChecked = snapshot.enabled
             val isSyncing = snapshot.syncState is SyncState.Syncing
             val mismatch = snapshot.syncState as? SyncState.AccountMismatch
-            if (isSyncing) binding.syncNowBtn.showProgress() else binding.syncNowBtn.hideProgress()
+            if (isSyncing != showingSyncProgress) {
+                showingSyncProgress = isSyncing
+                if (isSyncing) binding.syncNowBtn.showProgress() else binding.syncNowBtn.hideProgress()
+            }
             binding.syncNowBtn.isEnabled =
-                snapshot.enabled && !isSyncing && snapshot.currentUid > 0L && mismatch == null
+                snapshot.enabled &&
+                snapshot.enabledCollections.isNotEmpty() &&
+                !isSyncing &&
+                snapshot.currentUid > 0L &&
+                mismatch == null
 
-            if (importingLegacy) binding.syncImportMoonBtn.showProgress() else binding.syncImportMoonBtn.hideProgress()
+            if (importingLegacy != showingImportProgress) {
+                showingImportProgress = importingLegacy
+                if (importingLegacy) binding.syncImportMoonBtn.showProgress() else binding.syncImportMoonBtn.hideProgress()
+            }
             binding.syncImportMoonBtn.isEnabled =
                 !importingLegacy && snapshot.currentUid > 0L && mismatch == null
 
