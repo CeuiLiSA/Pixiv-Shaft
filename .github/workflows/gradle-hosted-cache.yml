@@ -1,0 +1,81 @@
+name: Refresh classic Linux Gradle cache
+
+on:
+  push:
+    branches: [classic]
+  workflow_dispatch:
+
+concurrency:
+  group: classic-hosted-gradle-cache
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && github.ref == 'refs/heads/classic'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4.2.2
+        with:
+          java-version: '17'
+          distribution: 'adopt'
+
+      - name: Restore previous snapshot
+        id: hosted_cache
+        uses: ./.github/actions/restore-hosted-gradle-cache
+
+      - name: Warm GitHub debug build and Robolectric SDKs
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug
+
+      # actions/cache 的键不可覆盖。构建成功后才删除上一份，然后用相同的键发布。
+      - name: Retire previous snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ${{ steps.hosted_cache.outputs.key }}
+        run: |
+          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/classic --key "$CACHE_KEY" \
+            --json id,key --jq '.[] | select(.key == env.CACHE_KEY) | .id')
+          for id in $ids; do
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
+          done
+
+      - name: Publish single classic Linux snapshot
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.hosted_cache.outputs.paths }}
+          key: ${{ steps.hosted_cache.outputs.key }}
+
+      - name: Verify snapshot and retire legacy Linux caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ${{ steps.hosted_cache.outputs.key }}
+        run: |
+          for attempt in {1..6}; do
+            published=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/classic --key "$CACHE_KEY" \
+              --json key,sizeInBytes --jq '[.[] | select(.key == env.CACHE_KEY and .sizeInBytes > 0)] | length')
+            if [ "$published" -eq 1 ]; then
+              break
+            fi
+            sleep 2
+          done
+          if [ "$published" -ne 1 ]; then
+            echo '::error::Expected exactly one published classic Linux snapshot'
+            exit 1
+          fi
+
+          # 仅清理本工作流曾发出的 Linux 缓存键，保留其他工作流的条目。
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | select(.key | test("^Linux-X64-(gradle-deps-v2-(build|instrumentation)|gradle-deps-v3-verify|gradle-tasks-v2|robolectric-sdk-v1)-")) | .id')
+          for id in $ids; do
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
+          done
