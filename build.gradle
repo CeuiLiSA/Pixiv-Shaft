@@ -34,8 +34,38 @@ plugins {
     // 注解处理一律用 KSP，不要再引入 kapt —— kapt 在 Kotlin 2.x 已进入维护模式，AGP 9 下
     // 还得额外挂 com.android.legacy-kapt，且会把 kotlin-compiler-embeddable 拖进 buildscript
     // classpath 与 Kotlin 2.x KGP 冲突（Kotlin 格式化因此改用下方独立 JVM 进程的 ktlint CLI）。
-    id 'com.google.devtools.ksp' version '2.3.12' apply false
+    id 'com.google.devtools.ksp' version '2.3.15' apply false
     alias(libs.plugins.hilt) apply false
+}
+
+// 内部 KSP 补丁：对 symbol-processing-aa-embeddable 注入增量声明签名过滤，
+// 避免纯注释/空白/方法体改动沿 symbolLookups 标脏数百个文件或触发无效全量重跑。
+subprojects { subproj ->
+    subproj.plugins.withId('com.google.devtools.ksp') {
+        def patchedDir = rootProject.layout.buildDirectory.dir('ksp-patched')
+        subproj.afterEvaluate {
+            subproj.tasks.withType(com.google.devtools.ksp.gradle.KspAATask).configureEach { task ->
+                def rawFrom = new ArrayList(task.kspClasspath.from)
+                task.kspClasspath.setFrom(subproj.provider {
+                    def dir = patchedDir.get().asFile
+                    subproj.files(rawFrom).files.collect { f ->
+                        if (f.name.startsWith('symbol-processing-aa-embeddable-') && f.name.endsWith('.jar')) {
+                            def patchedJar = new File(dir, f.name.replace('.jar', "-${ksp.patch.KspJarPatcher.PATCH_VERSION}.jar"))
+                            ksp.patch.KspJarPatcher.ensurePatchedAaJar(f, patchedJar)
+                        } else {
+                            f
+                        }
+                    }
+                })
+                task.doLast {
+                    def cachesDir = task.kspConfig.cachesDir.get().asFile
+                    def baseDir = task.kspConfig.projectBaseDir.get().asFile
+                    def roots = task.kspConfig.sourceRoots.asFileTree + task.kspConfig.javaSourceRoots.asFileTree
+                    ksp.patch.ShaftKspIncrementalHook.seedIfMissing(baseDir, cachesDir, roots.files)
+                }
+            }
+        }
+    }
 }
 
 allprojects {
