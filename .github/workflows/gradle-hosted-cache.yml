@@ -32,10 +32,11 @@ jobs:
         id: hosted_cache
         uses: ./.github/actions/restore-hosted-gradle-cache
 
-      - name: Warm GitHub debug build and Robolectric SDKs
+      # GitHub Debug 单测已编译 App；实际打包的 job 再执行原生构建、DEX 和 APK 打包。
+      - name: Warm GitHub debug compilation and Robolectric SDKs
         run: |
           chmod +x gradlew
-          ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug
+          ./gradlew :app:testGithubDebugUnitTest
 
       # actions/cache 的键不可覆盖。构建成功后才删除上一份，然后用相同的键发布。
       - name: Retire previous snapshot
