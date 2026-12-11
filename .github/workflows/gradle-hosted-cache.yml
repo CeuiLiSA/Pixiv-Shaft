@@ -1,62 +1,131 @@
 name: Refresh classic Linux Gradle cache
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [classic]
+  schedule:
+    # UTC 16:30 是北京时间次日 00:30，检查上一北京时间日的最后提交。
+    - cron: '30 16 * * *'
   workflow_dispatch:
-
-concurrency:
-  group: classic-hosted-gradle-cache
-  cancel-in-progress: false
+    inputs:
+      ci_run_id:
+        description: Successful classic push CI run ID for an ordinary refresh
+        required: false
+        type: string
 
 jobs:
-  refresh:
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && github.ref == 'refs/heads/classic'
+  evaluate:
+    if: >-
+      ${{ github.repository == 'CeuiLiSA/Pixiv-Shaft' && github.ref == 'refs/heads/classic'
+        && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && github.event.workflow_run.conclusion == 'success')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      refresh: ${{ steps.decision.outputs.refresh }}
+      commit: ${{ steps.decision.outputs.commit }}
+      ci_run_id: ${{ steps.decision.outputs.ci_run_id }}
+      mode: ${{ steps.decision.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/classic_ci.py
+          sparse-checkout-cone-mode: false
+      - name: Evaluate the latest classic commit
+        id: decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_CI_RUN_ID: ${{ github.event.workflow_run.id || inputs.ci_run_id }}
+          REFRESH_MODE: ${{ (github.event_name == 'workflow_run' || inputs.ci_run_id) && 'ordinary' || 'daily' }}
+        run: python3 scripts/classic_ci.py evaluate
+
+  # workflow_run 只评估并派发，发布缓存留给可信的 workflow_dispatch 或 schedule。
+  dispatch:
+    needs: evaluate
+    if: github.event_name == 'workflow_run' && needs.evaluate.outputs.refresh == 'true'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
+    steps:
+      - name: Dispatch cache publishing on classic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_CI_RUN_ID: ${{ needs.evaluate.outputs.ci_run_id }}
+        run: gh workflow run gradle-hosted-cache.yml --repo "$GITHUB_REPOSITORY" --ref classic -f "ci_run_id=$SOURCE_CI_RUN_ID"
+
+  refresh:
+    needs: evaluate
+    if: github.event_name != 'workflow_run' && needs.evaluate.outputs.refresh == 'true'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: classic-hosted-gradle-cache
+      cancel-in-progress: false
+    permissions:
+      actions: write
       contents: read
+      pull-requests: read
 
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.evaluate.outputs.commit }}
           submodules: 'true'
           persist-credentials: false
 
+      - name: Verify CI and freshness again under the refresh lock
+        id: locked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_CI_RUN_ID: ${{ needs.evaluate.outputs.ci_run_id }}
+          REFRESH_MODE: ${{ needs.evaluate.outputs.mode }}
+        run: python3 scripts/classic_ci.py evaluate
+
       - uses: actions/setup-java@v4.2.2
+        if: steps.locked.outputs.refresh == 'true'
         with:
           java-version: '17'
           distribution: 'adopt'
 
       - name: Restore previous snapshot
+        if: steps.locked.outputs.refresh == 'true'
         id: hosted_cache
         uses: ./.github/actions/restore-hosted-gradle-cache
 
       # GitHub Debug 单测已编译 App；实际打包的 job 再执行原生构建、DEX 和 APK 打包。
       - name: Warm GitHub debug compilation and Robolectric SDKs
+        if: steps.locked.outputs.refresh == 'true'
         run: |
           chmod +x gradlew
           ./gradlew :app:testGithubDebugUnitTest
 
-      # actions/cache 的键不可覆盖。构建成功后才删除上一份，然后用相同的键发布。
+      # 预热成功后才换下旧快照。新键记录构建提交，仓库仍只留一份 Linux 快照。
       - name: Retire previous snapshot
+        if: steps.locked.outputs.refresh == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          CACHE_KEY: ${{ steps.hosted_cache.outputs.key }}
         run: |
-          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/classic --key "$CACHE_KEY" \
-            --json id,key --jq '.[] | select(.key == env.CACHE_KEY) | .id')
+          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/classic --key Linux-X64-gradle-classic- \
+            --limit 100 --json id,key --jq '.[] | select(.key | test("^Linux-X64-gradle-classic-v(1|2-[0-9a-f]{40})$")) | .id')
           for id in $ids; do
             gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
           done
 
       - name: Publish single classic Linux snapshot
+        if: steps.locked.outputs.refresh == 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.hosted_cache.outputs.paths }}
           key: ${{ steps.hosted_cache.outputs.key }}
 
       - name: Verify snapshot and retire legacy Linux caches
+        if: steps.locked.outputs.refresh == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_KEY: ${{ steps.hosted_cache.outputs.key }}

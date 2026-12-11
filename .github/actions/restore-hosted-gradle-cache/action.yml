@@ -14,8 +14,8 @@ runs:
       id: layout
       shell: bash
       run: |
+        printf 'key=Linux-X64-gradle-classic-v2-%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
         cat >> "$GITHUB_OUTPUT" <<'EOF'
-        key=Linux-X64-gradle-classic-v1
         paths<<PATHS
         ~/.gradle/wrapper/dists
         ~/.gradle/caches/modules-2/files-2.1
@@ -32,9 +32,12 @@ runs:
       with:
         path: ${{ steps.layout.outputs.paths }}
         key: ${{ steps.layout.outputs.key }}
+        restore-keys: |
+          Linux-X64-gradle-classic-v2-
+          Linux-X64-gradle-classic-v1
 
     - name: Restore legacy dependencies during migration
-      if: steps.snapshot.outputs.cache-hit != 'true'
+      if: steps.snapshot.outputs.cache-matched-key == ''
       uses: actions/cache/restore@v5
       with:
         path: |
@@ -48,7 +51,7 @@ runs:
           Linux-X64-gradle-deps-v2-build-
 
     - name: Restore legacy Gradle task outputs during migration
-      if: steps.snapshot.outputs.cache-hit != 'true'
+      if: steps.snapshot.outputs.cache-matched-key == ''
       uses: actions/cache/restore@v5
       with:
         path: ~/.gradle/caches/build-cache-1
@@ -56,7 +59,7 @@ runs:
         restore-keys: Linux-X64-gradle-tasks-v2-
 
     - name: Restore legacy Robolectric SDKs during migration
-      if: steps.snapshot.outputs.cache-hit != 'true'
+      if: steps.snapshot.outputs.cache-matched-key == ''
       uses: actions/cache/restore@v5
       with:
         path: ~/.m2/repository/org/robolectric/android-all-instrumented

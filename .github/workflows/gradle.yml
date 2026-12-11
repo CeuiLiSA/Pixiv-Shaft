@@ -31,15 +31,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  classify_classic_push:
+    name: Reuse successful PR CI for classic merges
+    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && github.event_name == 'push' && github.ref == 'refs/heads/classic'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      skip_ci: ${{ steps.merge_ci.outputs.skip_ci }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/classic_ci.py
+          sparse-checkout-cone-mode: false
+      - name: Match successful PR CI to the merged tree
+        id: merge_ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/classic_ci.py deduplicate
+
   # 仅可信事件（官方仓库 push / tag / workflow_dispatch）路由到 Mac Studio 自托管 runner；
   # 所有 pull_request（含外部 fork PR）严格隔离在 GitHub 官方 ubuntu-24.04 沙箱中执行。
-  # Mac Studio 保持四路并行。GitHub 托管 runner 在同一工作区复用两渠道的单测和 lint 产物。
+  # Mac Studio 保持四路并行。GitHub 托管 runner 通过同轮 artifact 复用预热产物。
   verify_github_tests:
-    name: Unit tests (GitHub & libs) + ktlint
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Mac | GitHub and library unit tests + ktlint
+    needs: classify_classic_push
+    if: &run_macos_ci >-
+      ${{ !cancelled() && github.repository == 'CeuiLiSA/Pixiv-Shaft'
+        && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        && needs.classify_classic_push.outputs.skip_ci != 'true' }}
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
-    steps: &github_and_hosted_steps
+    steps:
       - name: Clone repo
         uses: actions/checkout@v4
         with:
@@ -53,37 +79,18 @@ jobs:
           git clean -ffdx -e '/.gradle/' -e '/.kotlin/' -e '/build/' -e '/*/build/' -e '/*/.cxx/'
           rm -rf */build/reports/tests */build/test-results
 
-      - name: Set up JDK 17
-        if: runner.os == 'Linux'
-        uses: actions/setup-java@v4.2.2
-        with:
-          java-version: '17'
-          distribution: 'adopt'
-
       - name: Verify JDK 17 (self-hosted macOS)
         if: runner.os == 'macOS'
         run: java -version
 
-      - name: Restore classic Linux Gradle cache
-        if: runner.os == 'Linux'
-        uses: ./.github/actions/restore-hosted-gradle-cache
-
-      - name: Record restored Gradle task outputs
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          cache_dir="$HOME/.gradle/caches/build-cache-1"
-          mkdir -p "$cache_dir"
-          cd "$cache_dir"
-          find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
-            | LC_ALL=C sort > "$RUNNER_TEMP/initial-gradle-cache-entries"
-
-      - name: Grant execute permission for gradlew
+      - &grant_gradlew
+        name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       # 使用独立 JVM 进程的 ktlint-cli 校验本次变更涉及的 Kotlin 代码风格（新增文件全量、修改文件增量行），
       # 既避免 kotlinter 污染 buildscript classpath，也防止旧文件历史风格债阻塞小改动 PR。
-      - name: Check Kotlin formatting (ktlint)
+      - &check_ktlint
+        name: Check Kotlin formatting (ktlint)
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
@@ -100,61 +107,28 @@ jobs:
             python3 scripts/ktlint_changed.py --base HEAD~1 --head HEAD
           fi
 
-      - name: Run unit tests and co-located lint on hosted runners
-        id: gradle_checks
+      - name: Run GitHub app and library unit tests
         shell: bash
         env:
-          ANDROID_LIBRARY_LINT_TASKS: &android_library_lint_tasks >-
-            :actionqueue:lintDebug :sync:lintDebug :applock:lintDebug :feeds:lintDebug :websocket:lintDebug
-            :banner:lintDebug :panel:lintDebug :models:lintDebug :progressmanager:lintDebug
-            :safe:lintDebug :witstudio:lintDebug
+          LIBRARY_UNIT_TEST_TASKS: &library_unit_test_tasks >-
+            :actionqueue:testDebugUnitTest :sync:testDebugUnitTest :applock:testDebugUnitTest :communication:test
+            :feeds:testDebugUnitTest :websocket:testDebugUnitTest :banner:testDebugUnitTest :panel:testDebugUnitTest
+            :models:testDebugUnitTest :progressmanager:testDebugUnitTest :safe:testDebugUnitTest :witstudio:testDebugUnitTest
         run: |
-          gradle_flags=()
-          lint_tasks=()
-          if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
-            mkdir -p "$kotlin_daemon_dir"
-            gradle_flags=(
-              --parallel
-              --max-workers=8
-              "-Djava.io.tmpdir=${TMPDIR:-/tmp}"
-              "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir"
-              "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
-              "-Pshaft.test.maxParallelForks=4"
-            )
-          else
-            read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
-            lint_tasks=( :app:lintGithubDebug "${library_lint_tasks[@]}" )
-          fi
-
-          checks_exit=0
-          ./gradlew "${gradle_flags[@]}" \
-            :app:testGithubDebugUnitTest \
-            :actionqueue:testDebugUnitTest \
-            :sync:testDebugUnitTest \
-            :applock:testDebugUnitTest \
-            :communication:test \
-            :feeds:testDebugUnitTest \
-            :websocket:testDebugUnitTest \
-            :banner:testDebugUnitTest \
-            :panel:testDebugUnitTest \
-            :models:testDebugUnitTest \
-            :progressmanager:testDebugUnitTest \
-            :safe:testDebugUnitTest \
-            :witstudio:testDebugUnitTest \
-            "${lint_tasks[@]}" \
-            --continue || checks_exit=$?
-
-          if [ "${RUNNER_OS:-}" = "Linux" ]; then
-            # 两渠道分开调用 Gradle，避免 Kotlin daemon 同时编译两个大型变体。
-            ./gradlew :app:testGoogleDebugUnitTest :app:lintGoogleDebug --continue || checks_exit=$?
-          fi
-
-          exit "$checks_exit"
+          kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
+          mkdir -p "$kotlin_daemon_dir"
+          read -r -a library_tests <<< "$LIBRARY_UNIT_TEST_TASKS"
+          ./gradlew --parallel --max-workers=8 \
+            "-Djava.io.tmpdir=${TMPDIR:-/tmp}" \
+            "-Dkotlin.daemon.custom.run.files.path.for.tests=$kotlin_daemon_dir" \
+            "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}" \
+            "-Pshaft.test.maxParallelForks=4" \
+            :app:testGithubDebugUnitTest "${library_tests[@]}" --continue
 
       # Room 会在编译时自动写出当前 schema；如果忘记提交，迁移测试会消费刚生成的
       # 文件并照样通过，最终却丢失可供未来迁移使用的版本历史。
-      - name: Verify Room schemas are committed
+      - &verify_room_schemas
+        name: Verify Room schemas are committed
         run: |
           changes="$(git status --porcelain --untracked-files=all -- app/schemas actionqueue/schemas sync/schemas)"
           if [ -n "$changes" ]; then
@@ -162,76 +136,6 @@ jobs:
             printf '%s\n' "$changes"
             exit 1
           fi
-
-      # progressmanager 历史配置了 abortOnError=false；统一检查 XML，避免该模块的
-      # lint Error 被 Gradle 任务吞掉后让 CI 误报成功。
-      - name: Verify lint reports are error-free
-        if: ${{ runner.os == 'Linux' && !cancelled() && steps.gradle_checks.outcome != 'skipped' }}
-        run: &verify_lint_reports |
-          failed=0
-          reports=(
-            app/build/reports/lint-results-githubDebug.xml
-            app/build/reports/lint-results-googleDebug.xml
-            actionqueue/build/reports/lint-results-debug.xml
-            sync/build/reports/lint-results-debug.xml
-            applock/build/reports/lint-results-debug.xml
-            feeds/build/reports/lint-results-debug.xml
-            websocket/build/reports/lint-results-debug.xml
-            banner/build/reports/lint-results-debug.xml
-            panel/build/reports/lint-results-debug.xml
-            models/build/reports/lint-results-debug.xml
-            progressmanager/build/reports/lint-results-debug.xml
-            safe/build/reports/lint-results-debug.xml
-            witstudio/build/reports/lint-results-debug.xml
-          )
-
-          for report in "${reports[@]}"; do
-            if [ ! -f "$report" ]; then
-              echo "::error file=$report::Expected lint XML report was not generated"
-              failed=1
-            elif grep -Eq 'severity="(Error|Fatal)"' "$report"; then
-              echo "::error file=$report::Android lint reported an error"
-              failed=1
-            fi
-          done
-          exit "$failed"
-
-      - name: Upload lint reports
-        if: runner.os == 'Linux' && failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lint-reports-${{ github.run_id }}
-          path: '**/build/reports/lint-results*'
-          if-no-files-found: ignore
-
-      # PR 新产物只在当前 run 内传给打包和模拟器，不写仓库缓存。
-      - name: Collect newly generated Gradle task outputs
-        if: runner.os == 'Linux'
-        id: task_cache_delta
-        shell: bash
-        run: |
-          cd "$HOME/.gradle/caches/build-cache-1"
-          find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
-            | LC_ALL=C sort > "$RUNNER_TEMP/final-gradle-cache-entries"
-          LC_ALL=C comm -13 "$RUNNER_TEMP/initial-gradle-cache-entries" "$RUNNER_TEMP/final-gradle-cache-entries" \
-            > "$RUNNER_TEMP/new-gradle-cache-entries"
-          if [ -s "$RUNNER_TEMP/new-gradle-cache-entries" ]; then
-            delta_dir="$RUNNER_TEMP/hosted-gradle-task-delta"
-            mkdir -p "$delta_dir"
-            xargs -d '\n' -a "$RUNNER_TEMP/new-gradle-cache-entries" cp --reflink=auto -t "$delta_dir" --
-            echo 'exists=true' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload Gradle task outputs for this run
-        if: runner.os == 'Linux' && steps.task_cache_delta.outputs.exists == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: hosted-gradle-task-delta
-          path: ${{ runner.temp }}/hosted-gradle-task-delta
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
 
       - name: Upload unit test reports
         if: failure()
@@ -243,19 +147,10 @@ jobs:
             **/build/test-results/
           if-no-files-found: ignore
 
-  verify_hosted:
-    name: Hosted unit tests, ktlint & Android lint
-    if: github.repository != 'CeuiLiSA/Pixiv-Shaft' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    outputs:
-      task_cache_delta: ${{ steps.task_cache_delta.outputs.exists }}
-    steps: *github_and_hosted_steps
-
   verify_google_tests:
-    name: Unit tests (Google Lite)
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Mac | Google Lite unit tests
+    needs: classify_classic_push
+    if: *run_macos_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps:
@@ -304,8 +199,9 @@ jobs:
           if-no-files-found: ignore
 
   verify_lint:
-    name: Android lint
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Mac | Android lint
+    needs: classify_classic_push
+    if: *run_macos_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps:
@@ -330,7 +226,10 @@ jobs:
       - name: Run Android lint
         shell: bash
         env:
-          ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
+          ANDROID_LIBRARY_LINT_TASKS: &android_library_lint_tasks >-
+            :actionqueue:lintDebug :sync:lintDebug :applock:lintDebug :feeds:lintDebug :websocket:lintDebug
+            :banner:lintDebug :panel:lintDebug :models:lintDebug :progressmanager:lintDebug
+            :safe:lintDebug :witstudio:lintDebug
         run: |
           gradle_flags=()
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
@@ -347,10 +246,40 @@ jobs:
           read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
           ./gradlew "${gradle_flags[@]}" :app:lintGithubDebug :app:lintGoogleDebug "${library_lint_tasks[@]}" --continue
 
+      # progressmanager 历史配置了 abortOnError=false；统一检查 XML，避免该模块的
+      # lint Error 被 Gradle 任务吞掉后让 CI 误报成功。
       - name: Verify lint reports are error-free
-        run: *verify_lint_reports
+        run: &verify_lint_reports |
+          failed=0
+          reports=(
+            app/build/reports/lint-results-githubDebug.xml
+            app/build/reports/lint-results-googleDebug.xml
+            actionqueue/build/reports/lint-results-debug.xml
+            sync/build/reports/lint-results-debug.xml
+            applock/build/reports/lint-results-debug.xml
+            feeds/build/reports/lint-results-debug.xml
+            websocket/build/reports/lint-results-debug.xml
+            banner/build/reports/lint-results-debug.xml
+            panel/build/reports/lint-results-debug.xml
+            models/build/reports/lint-results-debug.xml
+            progressmanager/build/reports/lint-results-debug.xml
+            safe/build/reports/lint-results-debug.xml
+            witstudio/build/reports/lint-results-debug.xml
+          )
 
-      - name: Upload lint reports
+          for report in "${reports[@]}"; do
+            if [ ! -f "$report" ]; then
+              echo "::error file=$report::Expected lint XML report was not generated"
+              failed=1
+            elif grep -Eq 'severity="(Error|Fatal)"' "$report"; then
+              echo "::error file=$report::Android lint reported an error"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - &upload_lint_reports
+        name: Upload lint reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -358,20 +287,218 @@ jobs:
           path: '**/build/reports/lint-results*'
           if-no-files-found: ignore
 
-  build:
-    name: Build apk
-    needs: [verify_github_tests, verify_google_tests, verify_lint, verify_hosted]
-    if: >-
-      ${{ !cancelled() && (needs.verify_hosted.result == 'success'
-        || (needs.verify_github_tests.result == 'success'
-          && needs.verify_google_tests.result == 'success'
-          && needs.verify_lint.result == 'success')) }}
-    runs-on: >-
-      ${{ (github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
-        && fromJSON('["self-hosted", "macOS", "ARM64", "pixiv-shaft"]')
-        || fromJSON('["ubuntu-24.04"]') }}
-
+  verify_hosted:
+    name: GitHub | Prepare and ktlint
+    if: &run_hosted_ci github.repository != 'CeuiLiSA/Pixiv-Shaft' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    permissions: &hosted_read_permissions
+      contents: read
+    outputs:
+      task_cache_delta: ${{ steps.task_cache_delta.outputs.exists }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 0
+      - &hosted_java
+        uses: actions/setup-java@v4.2.2
+        with:
+          java-version: '17'
+          distribution: 'adopt'
+      - *grant_gradlew
+      - *check_ktlint
+      - &restore_hosted_cache
+        name: Restore classic Linux Gradle cache
+        uses: ./.github/actions/restore-hosted-gradle-cache
+
+      - &record_task_cache
+        name: Record restored Gradle task outputs
+        shell: bash
+        run: |
+          cache_dir="$HOME/.gradle/caches/build-cache-1"
+          mkdir -p "$cache_dir"
+          cd "$cache_dir"
+          find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
+            | LC_ALL=C sort > "$RUNNER_TEMP/initial-gradle-cache-entries"
+
+      # 该任务图先编译 App 的库依赖与 GitHub Debug，单测和 lint 留给后续 runner。
+      - name: Warm library compilation and GitHub Debug
+        run: ./gradlew :app:bundleGithubDebugClassesToRuntimeJar
+      - *verify_room_schemas
+
+      - &collect_task_cache
+        name: Collect newly generated Gradle task outputs
+        id: task_cache_delta
+        shell: bash
+        run: |
+          cd "$HOME/.gradle/caches/build-cache-1"
+          find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
+            | LC_ALL=C sort > "$RUNNER_TEMP/final-gradle-cache-entries"
+          LC_ALL=C comm -13 "$RUNNER_TEMP/initial-gradle-cache-entries" "$RUNNER_TEMP/final-gradle-cache-entries" \
+            > "$RUNNER_TEMP/new-gradle-cache-entries"
+          if [ -s "$RUNNER_TEMP/new-gradle-cache-entries" ]; then
+            delta_dir="$RUNNER_TEMP/hosted-gradle-task-delta"
+            mkdir -p "$delta_dir"
+            xargs -d '\n' -a "$RUNNER_TEMP/new-gradle-cache-entries" cp --reflink=auto -t "$delta_dir" --
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Gradle task outputs from preparation
+        if: steps.task_cache_delta.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-gradle-task-delta
+          path: ${{ runner.temp }}/hosted-gradle-task-delta
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Record the tree tested by PR CI
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          jq -n --argjson pr "$PR_NUMBER" --arg head "$PR_HEAD" --arg tree "$(git rev-parse 'HEAD^{tree}')" \
+            '{pr: $pr, head: $head, tree: $tree}' > "$RUNNER_TEMP/ci-tested-tree.json"
+
+      - name: Upload PR CI tree for merge deduplication
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-tested-tree
+          path: ${{ runner.temp }}/ci-tested-tree.json
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  verify_hosted_unit_tests:
+    name: GitHub | App unit tests
+    needs: verify_hosted
+    runs-on: ubuntu-24.04
+    permissions: *hosted_read_permissions
+    env: &hosted_prepared_cache
+      HAS_HOSTED_TASK_CACHE: ${{ needs.verify_hosted.outputs.task_cache_delta }}
+    outputs:
+      task_cache_delta: ${{ steps.task_cache_delta.outputs.exists }}
+    steps:
+      - &hosted_checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+      - *hosted_java
+      - *restore_hosted_cache
+      - &download_hosted_prep
+        name: Download Gradle task outputs from preparation
+        if: runner.os == 'Linux' && env.HAS_HOSTED_TASK_CACHE == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: &hosted_task_delta
+          name: hosted-gradle-task-delta
+          path: ~/.gradle/caches/build-cache-1
+      - *record_task_cache
+      - *grant_gradlew
+      - name: Run app unit tests (GitHub)
+        id: github_app_tests
+        shell: bash
+        run: ./gradlew :app:testGithubDebugUnitTest --continue
+
+      - name: Run app unit tests (Google Lite)
+        if: ${{ !cancelled() && (steps.github_app_tests.outcome == 'success' || steps.github_app_tests.outcome == 'failure') }}
+        shell: bash
+        run: ./gradlew :app:testGoogleDebugUnitTest --continue
+      - *verify_room_schemas
+      - *collect_task_cache
+      - name: Upload additional Gradle task outputs from app tests
+        if: steps.task_cache_delta.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-gradle-app-test-delta
+          path: ${{ runner.temp }}/hosted-gradle-task-delta
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+      - name: Upload app unit test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports-hosted-app-${{ github.run_id }}
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+          if-no-files-found: ignore
+
+  verify_hosted_lint:
+    name: GitHub | Android lint
+    needs: verify_hosted
+    runs-on: ubuntu-24.04
+    permissions: *hosted_read_permissions
+    env: *hosted_prepared_cache
+    steps:
+      - *hosted_checkout
+      - *hosted_java
+      - *restore_hosted_cache
+      - *download_hosted_prep
+      - *grant_gradlew
+      - name: Run Android lint (GitHub and libraries)
+        id: github_lint
+        shell: bash
+        env:
+          ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
+        run: |
+          read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
+          ./gradlew :app:lintGithubDebug "${library_lint_tasks[@]}" --continue
+
+      - name: Run Android lint (Google Lite)
+        id: google_lint
+        if: ${{ !cancelled() && (steps.github_lint.outcome == 'success' || steps.github_lint.outcome == 'failure') }}
+        shell: bash
+        run: ./gradlew :app:lintGoogleDebug --continue
+
+      - *verify_room_schemas
+      - name: Verify lint reports are error-free
+        if: ${{ !cancelled() && (steps.google_lint.outcome == 'success' || steps.google_lint.outcome == 'failure') }}
+        run: *verify_lint_reports
+      - *upload_lint_reports
+
+  verify_hosted_libs:
+    name: GitHub | Library unit tests
+    needs: verify_hosted
+    runs-on: ubuntu-24.04
+    permissions: *hosted_read_permissions
+    env: *hosted_prepared_cache
+    steps:
+      - *hosted_checkout
+      - *hosted_java
+      - *restore_hosted_cache
+      - *download_hosted_prep
+      - *grant_gradlew
+      - name: Run library unit tests
+        shell: bash
+        env:
+          LIBRARY_UNIT_TEST_TASKS: *library_unit_test_tasks
+        run: |
+          read -r -a library_tests <<< "$LIBRARY_UNIT_TEST_TASKS"
+          ./gradlew "${library_tests[@]}" --continue
+      - *verify_room_schemas
+      - name: Upload library unit test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports-hosted-libs-${{ github.run_id }}
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          if-no-files-found: ignore
+
+  build:
+    name: Mac | Build APK
+    needs: [verify_github_tests, verify_google_tests, verify_lint]
+    runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
+
+    steps: &build_apk_steps
       - name: Clone repo
         uses: actions/checkout@v4
         with:
@@ -396,12 +523,13 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/restore-hosted-gradle-cache
 
-      - name: Download Gradle task outputs from verification
-        if: runner.os == 'Linux' && needs.verify_hosted.outputs.task_cache_delta == 'true'
+      - *download_hosted_prep
+      - name: Download additional Gradle task outputs from app tests
+        if: runner.os == 'Linux' && env.HAS_HOSTED_APP_TEST_CACHE == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
-        with: &hosted_task_delta
-          name: hosted-gradle-task-delta
+        with:
+          name: hosted-gradle-app-test-delta
           path: ~/.gradle/caches/build-cache-1
 
       - name: Grant execute permission for gradlew
@@ -632,11 +760,20 @@ jobs:
         run: |
           rm -f keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/tag_message.txt" app-release.apk release_notes.md PixShaft_*.apk
 
-  # 托管 runner 等验证 job 通过并保存 Gradle 产物后再启动模拟器回归。
+  build_hosted:
+    name: GitHub | Build APK
+    needs: &hosted_verified [verify_hosted, verify_hosted_unit_tests, verify_hosted_lint, verify_hosted_libs]
+    runs-on: ubuntu-24.04
+    env:
+      HAS_HOSTED_TASK_CACHE: ${{ needs.verify_hosted.outputs.task_cache_delta }}
+      HAS_HOSTED_APP_TEST_CACHE: ${{ needs.verify_hosted_unit_tests.outputs.task_cache_delta }}
+    steps: *build_apk_steps
+
+  # 托管 APK 和模拟器回归都等三个验证 job 通过，再各自启动。
   instrumentation:
-    name: Critical androidTest (API 35)
-    needs: verify_hosted
-    if: github.repository != 'CeuiLiSA/Pixiv-Shaft' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+    name: GitHub | Critical androidTest (API 35)
+    needs: *hosted_verified
+    if: *run_hosted_ci
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: &instrumentation_permissions
@@ -731,7 +868,7 @@ jobs:
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
         uses: ./.github/actions/restore-hosted-gradle-cache
 
-      - name: Download Gradle task outputs from verification
+      - name: Download Gradle task outputs from preparation
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux' && env.HAS_HOSTED_TASK_CACHE == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
@@ -802,8 +939,9 @@ jobs:
 
   # 专用 Mac Studio 模拟器仍从工作流开始时并行运行。
   instrumentation_macos:
-    name: Critical androidTest (API 35, macOS)
-    if: github.repository == 'CeuiLiSA/Pixiv-Shaft' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Mac | Critical androidTest (API 35)
+    needs: classify_classic_push
+    if: *run_macos_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft-emu, android-arm64]
     timeout-minutes: 45
     permissions: *instrumentation_permissions
