@@ -25,6 +25,11 @@ object AuthRoutes {
             path == "/v2/history/details" || path == "/v2/history/mutations" ||
             // 跨端云同步 V2（免费全量开放，走标准账号 Bearer，零配对门槛，不含第三方密钥）。
             path.startsWith("/v2/sync/") ||
+            // 跨端扫码登录：已登录扫描端动作（扫码认领/授权/拒绝）严格走标准账号 Bearer；
+            // 未登录目标端的 create/poll/cancel 不走 Bearer。
+            path == "/v2/auth/qr/scan" ||
+            path == "/v2/auth/qr/approve" ||
+            path == "/v2/auth/qr/reject" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             path.startsWith("/v1/works/") ||
             path.startsWith("/v1/users/") ||

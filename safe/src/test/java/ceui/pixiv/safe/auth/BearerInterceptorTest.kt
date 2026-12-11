@@ -47,6 +47,9 @@ class BearerInterceptorTest {
                 "/v2/sync/meta",
                 "/v2/sync/changes",
                 "/v2/sync/mutations",
+                "/v2/auth/qr/scan",
+                "/v2/auth/qr/approve",
+                "/v2/auth/qr/reject",
             )
         val server = MockWebServer()
         paths.forEach { _ -> server.enqueue(MockResponse().setResponseCode(200)) }
@@ -82,6 +85,9 @@ class BearerInterceptorTest {
             "/v2/history/auth/token",
             "/v2/history/auth/logout",
             "/v2/history/search",
+            "/v2/auth/qr/create",
+            "/v2/auth/qr/poll",
+            "/v2/auth/qr/cancel",
         )
         paths.forEach { server.enqueue(MockResponse().setResponseCode(200)) }
         server.start()

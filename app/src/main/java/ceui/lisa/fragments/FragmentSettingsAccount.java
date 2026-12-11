@@ -44,6 +44,12 @@ public class FragmentSettingsAccount extends SettingsPageFragment<FragmentSettin
             startActivity(intent);
         });
 
+        baseBind.qrLoginOtherDevice.setOnClickListener(v -> {
+            Intent intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.QR_LOGIN.key);
+            startActivity(intent);
+        });
+
         // Google Play 渠道合规：编辑账号页预填当前邮箱、保存时经 app 提交给 pixiv，同样算
         // 「电子邮件地址」外传（43400 被 Play 政策标记）。lite 渠道隐藏该入口。
         if (ceui.lisa.BuildConfig.IS_LITE) {

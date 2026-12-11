@@ -162,6 +162,7 @@
                             android:id="@+id/sync_import_moon_btn"
                             android:layout_width="wrap_content"
                             android:layout_height="48dp"
+                            android:layout_marginEnd="10dp"
                             android:layout_marginBottom="8dp"
                             android:clickable="true"
                             android:focusable="true"
@@ -171,6 +172,19 @@
                             android:textSize="14sp"
                             app:ptb_progress_stroke_width="3dp"
                             app:ptb_progress_width="14dp" />
+
+                        <TextView
+                            android:id="@+id/sync_qr_login_btn"
+                            style="@style/textMontserratSemiBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginBottom="8dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="18dp"
+                            android:text="@string/qr_login_entry"
+                            android:textSize="14sp" />
                     </com.google.android.flexbox.FlexboxLayout>
                 </LinearLayout>
 

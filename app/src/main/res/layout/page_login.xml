@@ -57,6 +57,21 @@
             android:textSize="16sp" />
 
         <TextView
+            android:id="@+id/qr_login_button"
+            style="@style/textMontserratSemiBold"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="30dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_login_invite_banner"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="@string/qr_login_login_entry"
+            android:textColor="@color/colorWhite"
+            android:textSize="15sp" />
+
+        <TextView
             android:id="@+id/invite_code_entry"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

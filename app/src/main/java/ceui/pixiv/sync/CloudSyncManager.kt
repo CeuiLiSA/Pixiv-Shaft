@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
 
 data class CloudSyncSnapshot(
@@ -60,6 +61,13 @@ sealed interface MoonImportResult {
     data object NotLoggedIn : MoonImportResult
     data class AccountMismatch(val ownerUid: Long, val currentUid: Long) : MoonImportResult
     data class Failed(val message: String) : MoonImportResult
+}
+
+enum class QrSyncHandoffResult {
+    SYNCED,
+    IN_PROGRESS,
+    ACCOUNT_MISMATCH,
+    SKIPPED,
 }
 
 /**
@@ -253,6 +261,96 @@ class CloudSyncManager @Inject constructor(
     fun refreshUiSnapshot() {
         scope.launch {
             refreshSnapshot(includeCounts = true)
+        }
+    }
+
+    /** 若本机同步已绑定到其他账号，返回该 ownerUid；否则返回 null。 */
+    suspend fun getMismatchedOwnerUid(uid: Long): Long? = withContext(Dispatchers.IO) {
+        if (uid <= 0L) return@withContext null
+        val owner = runCatching { engine.getOwnerUid() }.getOrNull()
+        if (owner != null && owner != uid) owner else null
+    }
+
+    /**
+     * 扫码登录授权前的云同步预推送：
+     * - 未开启时自动为当前账号开启并绑定 owner（遇到其他账号绑定时绝不覆盖）；
+     * - 在 [scope] 上启动一次同步推送，并在 [waitTimeoutMs] 内等待完成；
+     * - 若超时，推送继续在后台完成并返回 [QrSyncHandoffResult.IN_PROGRESS]，不阻塞扫码登录授权。
+     */
+    suspend fun prepareForQrLoginHandoff(
+        uid: Long,
+        waitTimeoutMs: Long = 8_000L,
+    ): QrSyncHandoffResult = withContext(Dispatchers.IO) {
+        if (uid <= 0L || sessionManager.loggedInUid != uid) {
+            return@withContext QrSyncHandoffResult.SKIPPED
+        }
+        val owner = runCatching { engine.getOwnerUid() }.getOrNull()
+        if (owner != null && owner != uid) {
+            refreshSnapshot(uidOverride = uid, includeCounts = false)
+            return@withContext QrSyncHandoffResult.ACCOUNT_MISMATCH
+        }
+        if (owner == null) {
+            runCatching { engine.bindOwner(uid) }
+        }
+        if (!prefs.enabled) {
+            prefs.enabled = true
+        }
+        val collections = prefs.enabledCollections()
+        if (collections.isEmpty()) {
+            refreshSnapshot(uidOverride = uid, includeCounts = false)
+            return@withContext QrSyncHandoffResult.SKIPPED
+        }
+        val syncJob = scope.launch {
+            runCatching {
+                syncNowInternal(uid, forcePull = false)
+            }
+        }
+        val completed = withTimeoutOrNull(waitTimeoutMs) {
+            syncJob.join()
+            true
+        } != null
+        if (!completed) {
+            return@withContext QrSyncHandoffResult.IN_PROGRESS
+        }
+        when (engine.state.value) {
+            is SyncState.Synced -> QrSyncHandoffResult.SYNCED
+            is SyncState.Idle -> QrSyncHandoffResult.SYNCED
+            is SyncState.AccountMismatch -> QrSyncHandoffResult.ACCOUNT_MISMATCH
+            else -> QrSyncHandoffResult.SKIPPED
+        }
+    }
+
+    /**
+     * 扫码 / PIN 登录落地后在后台静默开启云同步并立即拉取数据（对用户完全无感，不弹窗不提示）。
+     * 运行在进程级 [scope] 上，登录页退出或切换 Activity 不会取消拉取。
+     */
+    fun enableAndPullAfterQrLogin(
+        uid: Long,
+        followUpSyncPending: Boolean = false,
+    ) {
+        if (uid <= 0L) return
+        prefs.enabled = true
+        scope.launch {
+            if (sessionManager.loggedInUid != uid) return@launch
+            val owner = runCatching { engine.getOwnerUid() }.getOrNull()
+            if (owner != null && owner != uid) {
+                refreshSnapshot(uidOverride = uid, includeCounts = false)
+                return@launch
+            }
+            if (owner == null) {
+                runCatching { engine.bindOwner(uid) }
+            }
+            val collections = prefs.enabledCollections()
+            if (collections.isEmpty()) return@launch
+            // 仅在确认会话已落位并即将真正发起同步时才记节流时间戳，防止早退误锁 5 分钟节流窗。
+            lastAutoSyncElapsedMs.set(SystemClock.elapsedRealtime())
+            runCatching { syncNowInternal(uid, forcePull = true) }
+            if (followUpSyncPending && sessionManager.loggedInUid == uid && prefs.enabled) {
+                kotlinx.coroutines.delay(6_000L)
+                if (sessionManager.loggedInUid == uid && prefs.enabled) {
+                    runCatching { syncNowInternal(uid, forcePull = true) }
+                }
+            }
         }
     }
 

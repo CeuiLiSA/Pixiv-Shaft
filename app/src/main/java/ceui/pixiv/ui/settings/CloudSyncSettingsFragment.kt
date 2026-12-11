@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.settings
 
+import android.content.Intent
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -16,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
+import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentCloudSyncSettingsBinding
 import ceui.pixiv.sync.CloudSyncSnapshot
 import ceui.pixiv.sync.MoonImportResult
@@ -23,6 +25,7 @@ import ceui.pixiv.sync.SyncCollections
 import ceui.pixiv.sync.SyncPhase
 import ceui.pixiv.sync.SyncState
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.v3.setupV3Toolbar
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -69,6 +72,11 @@ class CloudSyncSettingsFragment : Fragment(R.layout.fragment_cloud_sync_settings
         }
         binding.syncNowBtn.setOnClickListener { viewModel.syncNow() }
         binding.syncImportMoonBtn.setOnClickListener { confirmLegacyImport() }
+        binding.syncQrLoginBtn.setOnClickListener {
+            startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.QR_LOGIN.key)
+            })
+        }
         binding.syncSwitchOwnerBtn.setOnClickListener { confirmSwitchOwner() }
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -114,6 +122,9 @@ class CloudSyncSettingsFragment : Fragment(R.layout.fragment_cloud_sync_settings
 
         binding.syncImportMoonBtn.background = palette.pillSecondary()
         binding.syncImportMoonBtn.setTextColor(palette.textAccent)
+
+        binding.syncQrLoginBtn.background = palette.pillSecondary()
+        binding.syncQrLoginBtn.setTextColor(palette.textAccent)
 
         binding.syncSwitchOwnerBtn.background = palette.pillPrimary()
         binding.syncSwitchOwnerBtn.setTextColor(palette.onPrimary)

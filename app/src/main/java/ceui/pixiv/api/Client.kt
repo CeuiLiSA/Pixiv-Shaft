@@ -129,6 +129,10 @@ object Client {
         clientManager.createPixshaftService(ceui.pixiv.sync.CloudSyncApi::class.java)
     }
 
+    val qrLogin: ceui.pixiv.qrlogin.QrLoginApi by lazy {
+        clientManager.createPixshaftService(ceui.pixiv.qrlogin.QrLoginApi::class.java)
+    }
+
     val artlists: ceui.pixiv.ui.artlist.ArtlistApi by lazy {
         clientManager.createPixshaftService(ceui.pixiv.ui.artlist.ArtlistApi::class.java)
     }
@@ -370,7 +374,11 @@ class ClientManager {
                     val message =
                         when {
                             !ShaftHmac.isConfigured -> null
-                            path.contains("/v1/account/") || path.endsWith("/v1/push/ack") ->
+                            path.contains("/v1/account/") ||
+                                path.endsWith("/v1/push/ack") ||
+                                path == "/v2/auth/qr/create" ||
+                                path == "/v2/auth/qr/poll" ||
+                                path == "/v2/auth/qr/cancel" ->
                                 req.body?.let { body ->
                                     Buffer().also { body.writeTo(it) }.readUtf8()
                                 }

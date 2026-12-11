@@ -95,6 +95,8 @@ enum class TemplateRoute(@JvmField val key: String) {
     DEVICE_TRANSFER("换机迁移"),
     WEBDAV_SETTINGS("WebDAV备份"),
     CLOUD_SYNC("跨端云同步"),
+    QR_LOGIN("扫码登录"),
+    QR_LOGIN_DISPLAY("扫码登录展示"),
     VIEWER_DISMISS_TUNING("大图拖动退出控制"),
     NOVEL_HEADER_SETTINGS("小说信息头"),
     DONATE("捐赠"),

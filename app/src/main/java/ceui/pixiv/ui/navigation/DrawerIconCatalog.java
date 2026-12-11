@@ -50,6 +50,8 @@ public final class DrawerIconCatalog {
             return R.drawable.ic_date_range_black_24dp;
         } else if (actionId == R.id.nav_manage) {
             return R.drawable.ic_baseline_settings_24;
+        } else if (actionId == R.id.nav_qr_login) {
+            return R.drawable.ic_v3_qr_scan_24;
         } else if (actionId == R.id.nav_ai_upscale) {
             return R.drawable.baseline_auto_awesome_24;
         } else if (actionId == R.id.nav_local_manga_translate) {

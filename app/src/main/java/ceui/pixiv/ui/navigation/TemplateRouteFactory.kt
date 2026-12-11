@@ -43,6 +43,8 @@ import ceui.pixiv.plaza.ui.PlazaPostDetailFragment
 import ceui.pixiv.services.appServices
 import ceui.pixiv.snapshot.SnapshotBackfillFragment
 import ceui.pixiv.snapshot.SnapshotManagerFragment
+import ceui.pixiv.qrlogin.QrLoginDisplayFragment
+import ceui.pixiv.qrlogin.QrLoginScanFragment
 import ceui.pixiv.transfer.DeviceTransferFragment
 import ceui.pixiv.ui.account.AccountSwitchV3Fragment
 import ceui.pixiv.ui.account.EmailBackupV3Fragment
@@ -399,6 +401,8 @@ object TemplateRouteFactory {
             TemplateRoute.DEVICE_TRANSFER -> DeviceTransferFragment()
             TemplateRoute.WEBDAV_SETTINGS -> WebDavSettingsFragment()
             TemplateRoute.CLOUD_SYNC -> CloudSyncSettingsFragment()
+            TemplateRoute.QR_LOGIN -> QrLoginScanFragment()
+            TemplateRoute.QR_LOGIN_DISPLAY -> QrLoginDisplayFragment()
             TemplateRoute.VIEWER_DISMISS_TUNING -> ViewerDismissTuningFragment()
             TemplateRoute.NOVEL_HEADER_SETTINGS -> NovelHeaderSettingsFragment()
             // 旧 key 是线上契约不能删；已移除的空捐赠页安全降级到关于页。

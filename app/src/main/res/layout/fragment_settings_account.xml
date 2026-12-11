@@ -64,6 +64,26 @@
             </RelativeLayout>
 
             <RelativeLayout
+                android:id="@+id/qr_login_other_device"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid">
+
+                <LinearLayout style="@style/M3SetTexts">
+
+                    <TextView
+                        style="@style/M3SetTitle"
+                        android:text="@string/qr_login_settings_entry" />
+
+                    <TextView
+                        style="@style/M3SetDesc"
+                        android:text="@string/qr_login_settings_desc" />
+                </LinearLayout>
+
+                <TextView style="@style/M3SetArrow" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
                 android:id="@+id/edit_account"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid">

@@ -46,6 +46,18 @@
             android:textColor="?attr/shaftOnToolbar"
             android:textSize="18sp" />
 
+        <ImageButton
+            android:id="@+id/action_qr_login"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/qr_login_entry"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_v3_qr_scan_24"
+            app:tint="?attr/shaftOnToolbar" />
+
     </androidx.appcompat.widget.Toolbar>
 
     <androidx.core.widget.NestedScrollView

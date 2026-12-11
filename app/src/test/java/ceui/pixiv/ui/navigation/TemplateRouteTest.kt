@@ -124,6 +124,8 @@ class TemplateRouteTest {
             "DEVICE_TRANSFER" to "换机迁移",
             "WEBDAV_SETTINGS" to "WebDAV备份",
             "CLOUD_SYNC" to "跨端云同步",
+            "QR_LOGIN" to "扫码登录",
+            "QR_LOGIN_DISPLAY" to "扫码登录展示",
             "VIEWER_DISMISS_TUNING" to "大图拖动退出控制",
             "NOVEL_HEADER_SETTINGS" to "小说信息头",
             "DONATE" to "捐赠",

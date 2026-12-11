@@ -1291,6 +1291,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 R.string.the_others,
                 new DrawerEntry[] {
                     new DrawerEntry(R.id.nav_manage, R.string.app_settings),
+                    new DrawerEntry(R.id.nav_qr_login, R.string.qr_login_entry),
                     new DrawerEntry(R.id.nav_ai_upscale, R.string.string_ai_upscale_standalone),
                     new DrawerEntry(
                             R.id.nav_local_manga_translate, R.string.local_manga_translate_entry),
@@ -1421,6 +1422,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         } else if (id == R.id.nav_manage) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SETTINGS.key);
+        } else if (id == R.id.nav_qr_login) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.QR_LOGIN.key);
         } else if (id == R.id.nav_referral_plan) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.REFERRAL_PLAN.key);

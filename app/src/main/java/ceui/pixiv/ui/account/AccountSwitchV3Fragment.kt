@@ -106,6 +106,11 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
         super.onViewCreated(view, savedInstanceState)
         palette = V3Palette.from(requireContext())
         binding.toolbar.setNavigationOnClickListener { requireActivity().finish() }
+        binding.actionQrLogin.setOnClick {
+            startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.QR_LOGIN.key)
+            })
+        }
         applyInsets()
         applyTheme()
         binding.addAccountRow.setOnClick { openLoginPage() }

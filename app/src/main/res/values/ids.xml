@@ -5,6 +5,7 @@
     <item type="id" name="nav_snapshot"/>
     <item type="id" name="nav_artlists"/>
     <item type="id" name="nav_manage"/>
+    <item type="id" name="nav_qr_login"/>
     <item type="id" name="nav_share"/>
     <item type="id" name="main_page"/>
     <item type="id" name="nav_reverse"/>

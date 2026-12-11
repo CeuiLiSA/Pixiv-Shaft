@@ -512,6 +512,12 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
                     putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SETTINGS.key)
                 })
             }
+            item(getString(R.string.qr_login_login_entry)) {
+                pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+                startActivity(Intent(mContext, TemplateActivity::class.java).apply {
+                    putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.QR_LOGIN_DISPLAY.key)
+                })
+            }
             item(getString(R.string.action_import)) {
                 val json = ClipBoardUtils.getClipboardContent(mContext)
                 if (!json.isNullOrEmpty() && json.contains(Params.USER_KEY)) {
@@ -1004,6 +1010,13 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
                     openOAuthTab(ceui.pixiv.login.PixivLogin.startSignUrl())
                 }
             }
+        }
+
+        page.qrLoginButton.setOnClickListener {
+            pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+            startActivity(Intent(mContext, TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.QR_LOGIN_DISPLAY.key)
+            })
         }
 
         // Google Play 渠道合规：邮箱备份/恢复会把用户邮箱传到 pixshaft-api，而数据安全表单

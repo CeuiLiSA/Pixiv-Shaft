@@ -63,6 +63,7 @@ object SettingsCatalog {
     val entries: List<Entry> = buildList {
         // 账号
         add(Entry(ACCOUNT, "user_manage", R.string.account_manage, keywords = "多账号 切换账号 添加账号 账户 switch account"))
+        add(Entry(ACCOUNT, "qr_login_other_device", R.string.qr_login_settings_entry, R.string.qr_login_settings_desc, keywords = "扫码登录 扫一扫 二维码 pin 码 跨端 登录其他设备 ios ipad scan qr login pin code"))
         if (!ceui.lisa.BuildConfig.IS_LITE) {
             add(Entry(ACCOUNT, "edit_account", R.string.string_91, keywords = "邮箱 密码 pixiv id 绑定 email password"))
             add(Entry(ACCOUNT, "account_backup", R.string.email_backup_settings_entry, keywords = "备份账号 恢复 邮箱 email backup"))
