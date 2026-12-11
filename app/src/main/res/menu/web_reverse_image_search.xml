@@ -3,15 +3,10 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
-        android:id="@+id/saucenao"
+        android:id="@+id/action_more"
+        android:icon="@drawable/ic_more_vert_black_24dp"
         android:orderInCategory="100"
-        android:title="SauceNao"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/ascii2d"
-        android:orderInCategory="200"
-        android:title="Ascii2D"
-        app:showAsAction="never" />
+        android:title="@string/more_actions"
+        app:showAsAction="always" />
 
 </menu>

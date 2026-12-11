@@ -47,7 +47,9 @@ import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.plaza.linkedPages
 import ceui.pixiv.plaza.linkedWork
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.sticker.StickerImageView
 import ceui.pixiv.sticker.StickerPicker
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -1160,6 +1162,62 @@ internal class PostView(
     }
 }
 
+private fun Context.sharePlazaPost(post: PlazaPost) {
+    startActivity(
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    listOf(post.title, post.text)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n"),
+                )
+            },
+            getString(R.string.plaza_share_post),
+        ),
+    )
+}
+
+internal fun Context.showPostLiquidMenu(
+    anchor: View,
+    post: PlazaPost,
+    onDelete: (PlazaPost) -> Unit,
+) {
+    val mine = post.uid == SessionManager.loggedInUid
+    val barBg = ToolbarThemeColors.background(this)
+    WitLiquidGlassMenu.show(anchor) {
+        borderless = true
+        startPlatterColor = barBg
+        anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+        item(getString(R.string.plaza_share_text), R.drawable.ic_share_black_24dp) {
+            sharePlazaPost(post)
+        }
+        if (mine) {
+            item(
+                getString(R.string.plaza_delete_post),
+                R.drawable.ic_delete_black_24dp,
+                destructive = true,
+            ) {
+                onDelete(post)
+            }
+        } else {
+            item(getString(R.string.plaza_view_author)) {
+                openObject("user", post.uid)
+            }
+            item(getString(R.string.plaza_report_post), R.drawable.ic_baseline_flag_24) {
+                showPlazaModeration(post.id, post.uid, "post")
+            }
+            item(getString(R.string.plaza_report_user), R.drawable.ic_baseline_flag_24) {
+                showPlazaModeration(post.id, post.uid, "user")
+            }
+            item(getString(R.string.plaza_block_user), R.drawable.ic_visibility_off_black_24dp) {
+                showPlazaModeration(post.id, post.uid, "block")
+            }
+        }
+    }
+}
+
 internal fun Context.showPostMenu(post: PlazaPost, onDelete: (PlazaPost) -> Unit) {
     val mine = post.uid == SessionManager.loggedInUid
     val options =
@@ -1185,21 +1243,9 @@ internal fun Context.showPostMenu(post: PlazaPost, onDelete: (PlazaPost) -> Unit
                 showPlazaModeration(post.id, post.uid, listOf("post", "user", "block")[index - 2])
             } else if (index == 1) {
                 if (mine) onDelete(post) else openObject("user", post.uid)
-            } else
-                startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_TEXT,
-                                listOf(post.title, post.text)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString("\n"),
-                            )
-                        },
-                        getString(R.string.plaza_share_post),
-                    )
-                )
+            } else {
+                sharePlazaPost(post)
+            }
         }
         .show()
 }

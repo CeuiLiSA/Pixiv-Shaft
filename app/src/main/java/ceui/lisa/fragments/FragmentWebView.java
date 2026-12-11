@@ -48,8 +48,11 @@ import ceui.lisa.utils.Params;
 import ceui.lisa.utils.ReverseImage;
 import ceui.lisa.view.ContextMenuTitleView;
 import ceui.pixiv.session.SessionManager;
+import ceui.pixiv.ui.common.ToolbarThemeColors;
 import ceui.pixiv.ui.web.WebViewMediaIntegrityKt;
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu;
 import com.tencent.mmkv.MMKV;
+import kotlin.Unit;
 
 import static android.app.Activity.RESULT_OK;
 
@@ -160,20 +163,43 @@ public class FragmentWebView extends BaseFragment<FragmentWebviewBinding> {
         baseBind.toolbar.setNavigationOnClickListener(v -> mActivity.finish());
         if (reverseSearchImageUri != null) {
             baseBind.toolbar.inflateMenu(R.menu.web_reverse_image_search);
+            MenuItem moreItem = baseBind.toolbar.getMenu().findItem(R.id.action_more);
+            if (moreItem != null && moreItem.getIcon() != null) {
+                android.graphics.drawable.Drawable icon = moreItem.getIcon().mutate();
+                icon.setTint(ToolbarThemeColors.foreground(mContext));
+                moreItem.setIcon(icon);
+            }
             baseBind.toolbar.setOnMenuItemClickListener(new Toolbar.OnMenuItemClickListener() {
                 @Override
                 public boolean onMenuItemClick(MenuItem item) {
                     if (reverseSearchImageUri == null) {
                         return true;
                     }
-                    if (item.getItemId() == R.id.saucenao) {
-                        ReverseImage.search(mActivity, reverseSearchImageUri,
-                                ReverseImage.ReverseProvider.SauceNao);
-                    } else if (item.getItemId() == R.id.ascii2d) {
-                        ReverseImage.search(mActivity, reverseSearchImageUri,
-                                ReverseImage.ReverseProvider.Ascii2D);
+                    if (item.getItemId() == R.id.action_more) {
+                        View anchor = baseBind.toolbar.findViewById(R.id.action_more);
+                        if (anchor == null) {
+                            anchor = baseBind.toolbar;
+                        }
+                        int barBg = ToolbarThemeColors.background(mContext);
+                        WitLiquidGlassMenu.show(anchor, builder -> {
+                            builder.setBorderless(true);
+                            builder.setStartPlatterColor(barBg);
+                            builder.setAnchorIconRes(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert);
+                            builder.item("SauceNao", 0, false, false, () -> {
+                                ReverseImage.search(mActivity, reverseSearchImageUri,
+                                        ReverseImage.ReverseProvider.SauceNao);
+                                return Unit.INSTANCE;
+                            });
+                            builder.item("Ascii2D", 0, false, false, () -> {
+                                ReverseImage.search(mActivity, reverseSearchImageUri,
+                                        ReverseImage.ReverseProvider.Ascii2D);
+                                return Unit.INSTANCE;
+                            });
+                            return Unit.INSTANCE;
+                        });
+                        return true;
                     }
-                    return true;
+                    return false;
                 }
             });
         }

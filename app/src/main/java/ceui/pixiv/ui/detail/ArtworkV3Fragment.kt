@@ -2042,6 +2042,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         val host = (chromeBind.tabletInfoColumn as? WitLiquidGlassLayout)
             ?: (chromeBind.root as? WitLiquidGlassLayout)
         host?.quality = quality
+        tabletStage?.glassHost?.quality = quality
         chromeBind.topScrollEdge.quality = quality
     }
 

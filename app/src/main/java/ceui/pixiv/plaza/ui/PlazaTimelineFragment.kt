@@ -3,6 +3,7 @@ package ceui.pixiv.plaza.ui
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.Gravity
+import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
@@ -29,6 +30,7 @@ import ceui.pixiv.panel.attachBottomPanel
 import ceui.pixiv.plaza.PlazaPost
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.sticker.InlineStickerPicker
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.widgets.HapticSwipeRefreshLayout
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -78,12 +80,18 @@ open class PlazaTimelineFragment : Fragment(R.layout.fragment_plaza_shell) {
                 ctx.getString(R.string.plaza_post_detail_title),
                 bottomPanel = true,
             )
-        toolbar.menu.add(R.string.plaza_more_menu)
-            .setIcon(R.drawable.ic_more_vert_black_24dp)
+        toolbar.menu.add(Menu.NONE, R.id.action_more, Menu.NONE, R.string.plaza_more_menu)
+            .setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        toolbar.setOnMenuItemClickListener {
-            model.state.value.parent?.let { ctx.showPostMenu(it, ::confirmDelete) }
-            true
+        toolbar.tintMenuIconsWhite()
+        toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == R.id.action_more) {
+                val anchor = toolbar.findViewById<View>(R.id.action_more) ?: toolbar
+                model.state.value.parent?.let { ctx.showPostLiquidMenu(anchor, it, ::confirmDelete) }
+                true
+            } else {
+                false
+            }
         }
         val frame = view.findViewById<FrameLayout>(R.id.plaza_content)
         val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }

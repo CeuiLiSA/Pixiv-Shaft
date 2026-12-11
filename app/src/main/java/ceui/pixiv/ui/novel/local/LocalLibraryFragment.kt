@@ -30,10 +30,13 @@ import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
+import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.ui.navigation.TemplateRoute
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.filterNotNull
@@ -59,7 +62,7 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
     private lateinit var emptyState: View
     private lateinit var emptyText: TextView
     private lateinit var btnPick: Button
-    private var clearItem: MenuItem? = null
+    private var canClearLibrary = false
 
     private val adapter = LocalAdapter { entry ->
         if (entry.isDir) viewModel.drillInto(entry) else openFile(entry)
@@ -90,17 +93,18 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
         // 不用 fitsSystemWindows（会把 status + nav 两个 inset 都套上）。
         toolbar.updatePadding(top = SystemBars.statusBarHeight())
         toolbar.setNavigationOnClickListener { if (!viewModel.goUp()) activity?.finish() }
-        toolbar.menu.add(Menu.NONE, MENU_PICK, 0, getString(R.string.local_novel_pick_folder))
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        clearItem = toolbar.menu.add(Menu.NONE, MENU_CLEAR, 1, getString(R.string.local_novel_clear)).apply {
-            setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-            isVisible = false // 没选过文件夹时无所谓清空，render 里按状态打开
+        toolbar.menu.add(Menu.NONE, R.id.action_more, 0, getString(R.string.more_actions)).apply {
+            setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
+        toolbar.tintMenuIconsWhite()
         toolbar.setOnMenuItemClickListener {
-            when (it.itemId) {
-                MENU_PICK -> { launchPicker(); true }
-                MENU_CLEAR -> { showClearConfirm(); true }
-                else -> false
+            if (it.itemId == R.id.action_more) {
+                val anchor = toolbar.findViewById<View>(R.id.action_more) ?: toolbar
+                showMoreMenu(anchor)
+                true
+            } else {
+                false
             }
         }
 
@@ -143,14 +147,14 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
             state is LocalLibraryViewModel.UiState.Browsing && state.crumbs.size > 1
         when (state) {
             is LocalLibraryViewModel.UiState.NeedRoot -> {
-                clearItem?.isVisible = false
+                canClearLibrary = false
                 toolbar.title = getString(R.string.local_novel_entry)
                 breadcrumb.visibility = View.GONE
                 adapter.submitList(emptyList())
                 showEmpty(getString(R.string.local_novel_empty_no_root), pickVisible = true)
             }
             is LocalLibraryViewModel.UiState.Browsing -> {
-                clearItem?.isVisible = true
+                canClearLibrary = true
                 toolbar.title = state.crumbs.lastOrNull()?.name ?: getString(R.string.local_novel_entry)
                 breadcrumb.text = state.crumbs.joinToString("  ›  ") { it.name }
                 breadcrumb.visibility = if (state.crumbs.size > 1) View.VISIBLE else View.GONE
@@ -159,6 +163,27 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
                     showEmpty(getString(R.string.local_novel_empty_folder), pickVisible = false)
                 } else {
                     hideEmpty()
+                }
+            }
+        }
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        val barBg = ToolbarThemeColors.background(requireContext())
+        WitLiquidGlassMenu.show(anchor) {
+            borderless = true
+            startPlatterColor = barBg
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            item(getString(R.string.local_novel_pick_folder), R.drawable.ic_local_folder) {
+                launchPicker()
+            }
+            if (canClearLibrary) {
+                item(
+                    getString(R.string.local_novel_clear),
+                    R.drawable.ic_delete_black_24dp,
+                    destructive = true,
+                ) {
+                    showClearConfirm()
                 }
             }
         }
@@ -232,11 +257,6 @@ class LocalLibraryFragment : Fragment(R.layout.fragment_local_library) {
     private fun hideEmpty() {
         emptyState.visibility = View.GONE
         recycler.visibility = View.VISIBLE
-    }
-
-    companion object {
-        private const val MENU_PICK = 1
-        private const val MENU_CLEAR = 2
     }
 }
 

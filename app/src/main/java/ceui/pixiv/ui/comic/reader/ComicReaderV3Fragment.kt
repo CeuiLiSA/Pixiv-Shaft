@@ -55,6 +55,8 @@ import java.io.File
 import javax.inject.Inject
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 
 /**
  * 漫画阅读器 V3 Fragment：MVVM-Lite + Hilt DI。
@@ -90,6 +92,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     private lateinit var retryController: PageLoadRetryController
     private var orientationJob: Job? = null
     private var chromeAutoHideJob: Job? = null
+    private var activeOverflowMenu: WitLiquidGlassMenu? = null
 
     /** 打开阅读器后操作栏只自动收起这一次(#1172)；操作栏被收起过、或用户碰过它，就不再自动收。 */
     private var chromeAutoHidePending = true
@@ -284,6 +287,9 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
         }
         chrome.onShownChanged = { shown ->
             cancelChromeAutoHide()
+            if (!shown) {
+                activeOverflowMenu?.dismiss(animated = false)
+            }
             cb.isEnabled = shown
             refreshPageOverlay()
         }
@@ -474,9 +480,24 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
 
     /** 顶栏 ⋮：书签 / 评论，有系列时再挂 系列上一篇/下一篇。分享不重复挂——顶栏已有常驻分享按钮。 */
     private fun showOverflowMenu() {
+        val anchor = binding.comicTopBar.comicMore
         val illust = (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded)?.illust
         val hasSeries = illust?.series?.let { it.id != 0L } == true
-        showV3Menu {
+        val tone = if (ComicReaderSettings.backgroundDark) {
+            WitLiquidGlassView.Tone.DARK
+        } else {
+            WitLiquidGlassView.Tone.LIGHT
+        }
+        var created: WitLiquidGlassMenu? = null
+        created = WitLiquidGlassMenu.show(anchor) {
+            this.tone = tone
+            borderless = true
+            transparentBackground = true
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            anchorIconTint = Color.WHITE
+            onDismiss = {
+                if (activeOverflowMenu === created) activeOverflowMenu = null
+            }
             item(getString(R.string.comic_reader_bookmarks_button), R.drawable.ic_baseline_bookmark_24) { showBookmarksSheet() }
             if (hasSeries) {
                 item(getString(R.string.comic_reader_prev_series), R.drawable.ic_baseline_arrow_back_ios_24) {
@@ -494,6 +515,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
                 startActivity(intent)
             }
         }
+        if (created != null) activeOverflowMenu = created
     }
 
     private fun showBookmarksSheet() {
@@ -637,6 +659,8 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     }
 
     override fun onDestroyView() {
+        activeOverflowMenu?.dismiss(animated = false)
+        activeOverflowMenu = null
         orientationJob?.cancel()
         // Activity finish 自然恢复下面页面的方向；配置重建期间不能还原，否则会来回旋转。
         if (!requireActivity().isChangingConfigurations && !requireActivity().isFinishing) {

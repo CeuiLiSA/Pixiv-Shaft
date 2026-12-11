@@ -22,7 +22,6 @@ import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -234,13 +233,19 @@ public class WitLiquidGlassMenu private constructor(
         val toggle: SwitchCompat? = null,
     )
 
-    private enum class DragMode {
+    internal enum class DragMode {
         IDLE,
         UNDECIDED,
         SCRUB,
         VERTICAL_SCROLL,
         HORIZONTAL_ELASTIC,
     }
+
+    private data class SubmenuRowBinding(
+        val view: View,
+        val onCommit: () -> Unit,
+        val toggle: SwitchCompat? = null,
+    )
 
     private val context: Context = host.context
     private val layoutMetrics: MenuLayoutMetrics = resolveLayoutMetrics(entries)
@@ -262,6 +267,8 @@ public class WitLiquidGlassMenu private constructor(
     private var activeSubmenuSourceChevron: View? = null
     private var activeSubmenuSourceRow: View? = null
     private var parentRecedeOverlay: View? = null
+    private var activeSubmenuHighlightAnimator: ValueAnimator? = null
+    private var activeSubmenuCleanup: (() -> Unit)? = null
     private val activeSubmenuToggles = mutableListOf<Pair<SwitchCompat, Entry.Toggle>>()
     private val closingSubmenuViews = mutableListOf<View>()
     private var backGestureOnSubmenu = false
@@ -1127,6 +1134,7 @@ public class WitLiquidGlassMenu private constructor(
             setPadding(0, padV, 0, padV)
         }
 
+        val subInteractiveRows = mutableListOf<SubmenuRowBinding>()
         val contentColor = parentGlass.contentColor
         val dangerColor = if (isDark) DARK_DANGER_COLOR else LIGHT_DANGER_COLOR
         val subRowFocusRadiusPx = computeHighlightRadiusPx(
@@ -1147,6 +1155,13 @@ public class WitLiquidGlassMenu private constructor(
                 closeSubmenu(animated = true)
             }
         }
+        subInteractiveRows += SubmenuRowBinding(
+            view = headerRow,
+            onCommit = {
+                WitHaptics.tick(headerRow)
+                closeSubmenu(animated = true)
+            },
+        )
         if (entry.icon != 0) {
             val iconView = ImageView(context).apply {
                 setImageResource(entry.icon)
@@ -1224,6 +1239,18 @@ public class WitLiquidGlassMenu private constructor(
                         metrics = MULTI_ROW_LAYOUT_METRICS,
                         focusRadiusPx = subRowFocusRadiusPx,
                     )
+                    subInteractiveRows += SubmenuRowBinding(
+                        view = row,
+                        onCommit = {
+                            if (subEntry.destructive) {
+                                WitHaptics.confirm(row)
+                            } else {
+                                WitHaptics.tick(row)
+                            }
+                            dismiss(animated = true)
+                            subEntry.onClick()
+                        },
+                    )
                     subRowsContainer.addView(
                         row,
                         LinearLayout.LayoutParams(
@@ -1245,6 +1272,11 @@ public class WitLiquidGlassMenu private constructor(
                         focusRadiusPx = subRowFocusRadiusPx,
                     )
                     activeSubmenuToggles += toggle to subEntry
+                    subInteractiveRows += SubmenuRowBinding(
+                        view = row,
+                        onCommit = { toggle.performClick() },
+                        toggle = toggle,
+                    )
                     subRowsContainer.addView(
                         row,
                         LinearLayout.LayoutParams(
@@ -1264,6 +1296,12 @@ public class WitLiquidGlassMenu private constructor(
                         isDark = isDark,
                         metrics = MULTI_ROW_LAYOUT_METRICS,
                         focusRadiusPx = subRowFocusRadiusPx,
+                    )
+                    subInteractiveRows += SubmenuRowBinding(
+                        view = row,
+                        onCommit = {
+                            if (activeSubmenuGlass == null) openSubmenu(subEntry, row)
+                        },
                     )
                     subRowsContainer.addView(
                         row,
@@ -1343,7 +1381,31 @@ public class WitLiquidGlassMenu private constructor(
             rimAlpha = 1f
         }
 
+        val subCornerRadiusPx = minOf(context.dpF(config.cornerRadiusDp), minOf(subW, subH) * 0.5f)
+        val subRowMarginH = context.dpF(ROW_HORIZONTAL_MARGIN_DP.toFloat())
+        val subHighlightRadiusPx = computeHighlightRadiusPx(subCornerRadiusPx, subRowMarginH)
+        if (subHighlightRadiusPx != subRowFocusRadiusPx) {
+            subInteractiveRows.forEach { binding ->
+                binding.view.background = buildRowRipple(isDark, subHighlightRadiusPx)
+            }
+        }
+        val subPill = HighlightPillView(
+            context = context,
+            fillColor = if (isDark) DARK_HIGHLIGHT_FILL else LIGHT_HIGHLIGHT_FILL,
+            cornerRadiusPx = subHighlightRadiusPx,
+            horizontalInsetPx = subRowMarginH,
+        ).apply {
+            alpha = 0f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         val scrollContent = FrameLayout(context).apply {
+            addView(
+                subPill,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
             addView(
                 subRowsContainer,
                 FrameLayout.LayoutParams(
@@ -1352,21 +1414,14 @@ public class WitLiquidGlassMenu private constructor(
                 ),
             )
         }
-        val scroller = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            val subCornerRadiusPx = minOf(context.dpF(config.cornerRadiusDp), minOf(subW, subH) * 0.5f)
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, subCornerRadiusPx)
-                }
-            }
-            clipToOutline = true
-            addView(
-                scrollContent,
-                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-            )
-        }
+        val scroller = createSubmenuScrollView(
+            scrollContent = scrollContent,
+            pill = subPill,
+            rows = subInteractiveRows,
+            submenuWidth = subW,
+            submenuHeight = subH,
+            cornerRadiusPx = subCornerRadiusPx,
+        )
         subGlass.addView(
             scroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -1454,6 +1509,10 @@ public class WitLiquidGlassMenu private constructor(
 
     private fun closeSubmenu(animated: Boolean = true) {
         backGestureOnSubmenu = false
+        activeSubmenuCleanup?.invoke()
+        activeSubmenuCleanup = null
+        activeSubmenuHighlightAnimator?.cancel()
+        activeSubmenuHighlightAnimator = null
         if (activeSubmenuToggles.isNotEmpty()) {
             toggles.removeAll(activeSubmenuToggles)
             activeSubmenuToggles.clear()
@@ -1765,6 +1824,400 @@ public class WitLiquidGlassMenu private constructor(
         if (focus) focusFirstRow()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createSubmenuScrollView(
+        scrollContent: FrameLayout,
+        pill: HighlightPillView,
+        rows: List<SubmenuRowBinding>,
+        submenuWidth: Int,
+        submenuHeight: Int,
+        cornerRadiusPx: Float,
+    ): ScrollView {
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        val scroller = object : ScrollView(context) {
+            private var activePointerId = MotionEvent.INVALID_POINTER_ID
+            private var dragMode = DragMode.IDLE
+            private var passThroughToSwitch = false
+            private var interceptedFlingOnDown = false
+            private var downX = 0f
+            private var downY = 0f
+            private var lastLocalX = 0f
+            private var lastLocalY = 0f
+            private var highlightedSubRow: SubmenuRowBinding? = null
+            private var lastDownEvent: MotionEvent? = null
+            private var edgeAutoScrollActive = false
+            private var lastEdgeAutoScrollNanos = 0L
+
+            private val scrubActivateRunnable = Runnable {
+                if (dragMode == DragMode.UNDECIDED && highlightedSubRow != null) {
+                    dragMode = DragMode.SCRUB
+                    WitHaptics.tick(this)
+                    lastDownEvent?.let { sendCancelToSuper(it) }
+                    syncSubmenuEdgeAutoScroll(lastLocalX, lastLocalY, maxScrollRange())
+                }
+            }
+
+            private val edgeAutoScrollRunnable = object : Runnable {
+                override fun run() {
+                    if (!edgeAutoScrollActive || dragMode != DragMode.SCRUB || state != State.OPENING_OR_OPEN) {
+                        edgeAutoScrollActive = false
+                        return
+                    }
+                    val maxScroll = maxScrollRange()
+                    val corridorPadX = context.dpF(SCRUB_CORRIDOR_X_DP)
+                    if (maxScroll <= 0 || lastLocalX < -corridorPadX || lastLocalX > width + corridorPadX) {
+                        edgeAutoScrollActive = false
+                        return
+                    }
+                    val now = System.nanoTime()
+                    val dtSec = ((now - lastEdgeAutoScrollNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                    lastEdgeAutoScrollNanos = now
+                    val step = computeEdgeAutoScrollStepPx(
+                        localY = lastLocalY,
+                        viewportHeight = height,
+                        scrollY = scrollY,
+                        maxScroll = maxScroll,
+                        edgePadPx = context.dpF(EDGE_AUTO_SCROLL_PAD_DP),
+                        dtSec = dtSec,
+                        density = context.resources.displayMetrics.density,
+                    )
+                    if (step != 0) {
+                        scrollBy(0, step)
+                        updateSubmenuHighlight(lastLocalX, lastLocalY, playHaptic = true)
+                        postOnAnimation(this)
+                    } else {
+                        edgeAutoScrollActive = false
+                    }
+                }
+            }
+
+            fun cleanup() {
+                removeCallbacks(scrubActivateRunnable)
+                stopSubmenuEdgeAutoScroll()
+                lastDownEvent?.recycle()
+                lastDownEvent = null
+                clearSubmenuHighlight(animated = false)
+            }
+
+            override fun onDetachedFromWindow() {
+                cleanup()
+                super.onDetachedFromWindow()
+            }
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                val intercepted = super.onInterceptTouchEvent(ev)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && intercepted) {
+                    interceptedFlingOnDown = true
+                }
+                return intercepted
+            }
+
+            private fun maxScrollRange(): Int = (scrollContent.height - height).coerceAtLeast(0)
+
+            private fun syncSubmenuEdgeAutoScroll(lx: Float, ly: Float, maxScroll: Int) {
+                val corridorPadX = context.dpF(SCRUB_CORRIDOR_X_DP)
+                val edgePad = context.dpF(EDGE_AUTO_SCROLL_PAD_DP)
+                val inCorridorX = lx >= -corridorPadX && lx <= width + corridorPadX
+                val wantsScroll = maxScroll > 0 && inCorridorX && (
+                    (ly < edgePad && scrollY > 0) ||
+                        (ly > height - edgePad && scrollY < maxScroll)
+                    )
+                if (wantsScroll) {
+                    if (!edgeAutoScrollActive) {
+                        edgeAutoScrollActive = true
+                        lastEdgeAutoScrollNanos = System.nanoTime()
+                        postOnAnimation(edgeAutoScrollRunnable)
+                    }
+                } else {
+                    stopSubmenuEdgeAutoScroll()
+                }
+            }
+
+            private fun stopSubmenuEdgeAutoScroll() {
+                if (!edgeAutoScrollActive) return
+                edgeAutoScrollActive = false
+                removeCallbacks(edgeAutoScrollRunnable)
+            }
+
+            private fun updateSubmenuHighlight(x: Float, y: Float, playHaptic: Boolean) {
+                val corridorPadX = context.dpF(SCRUB_CORRIDOR_X_DP)
+                val corridorPadY = context.dpF(SCRUB_CORRIDOR_Y_DP)
+                val inCorridor = x >= -corridorPadX && x <= submenuWidth + corridorPadX &&
+                    y >= -corridorPadY && y <= submenuHeight + corridorPadY
+                val found = if (inCorridor) {
+                    val contentY = y + scrollY
+                    rows.firstOrNull { binding ->
+                        val row = binding.view
+                        contentY >= row.top && contentY <= row.bottom
+                    }
+                } else {
+                    null
+                }
+                if (found === highlightedSubRow) return
+                val previous = highlightedSubRow
+                highlightedSubRow = found
+                if (found == null) {
+                    clearSubmenuHighlight(animated = true)
+                    return
+                }
+                if (playHaptic && previous != null) {
+                    WitHaptics.tick(this)
+                }
+                val row = found.view
+                val targetTop = row.top.toFloat()
+                val targetHeight = row.height.coerceAtLeast(context.dp(ROW_MIN_HEIGHT_DP)).toFloat()
+                pill.animate().cancel()
+                activeSubmenuHighlightAnimator?.cancel()
+                val animateMotion = motionEnabled() && previous != null
+                if (!animateMotion) {
+                    pill.setPillBounds(targetTop, targetHeight)
+                    if (motionEnabled()) {
+                        pill.animate().alpha(1f).setDuration(80L).start()
+                    } else {
+                        pill.alpha = 1f
+                    }
+                    return
+                }
+                val startTop = pill.pillTop
+                val startHeight = pill.pillHeight.takeIf { it > 0f } ?: targetHeight
+                pill.animate().alpha(1f).setDuration(80L).start()
+                activeSubmenuHighlightAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 105L
+                    interpolator = DecelerateInterpolator(1.6f)
+                    addUpdateListener { anim ->
+                        val f = anim.animatedValue as Float
+                        pill.setPillBounds(
+                            lerp(startTop, targetTop, f),
+                            lerp(startHeight, targetHeight, f),
+                        )
+                    }
+                    start()
+                }
+            }
+
+            private fun clearSubmenuHighlight(animated: Boolean) {
+                highlightedSubRow = null
+                pill.animate().cancel()
+                activeSubmenuHighlightAnimator?.cancel()
+                if (animated && motionEnabled()) {
+                    pill.animate().alpha(0f).setDuration(110L).start()
+                } else {
+                    pill.alpha = 0f
+                }
+            }
+
+            private fun isPointInsideSubSwitch(x: Float, y: Float): Boolean {
+                val contentY = y + scrollY
+                for (binding in rows) {
+                    val sw = binding.toggle ?: continue
+                    val row = binding.view
+                    val swLeft = row.left + sw.left
+                    val swTop = row.top + sw.top
+                    if (x >= swLeft && x <= swLeft + sw.width && contentY >= swTop && contentY <= swTop + sw.height) {
+                        return true
+                    }
+                }
+                return false
+            }
+
+            private fun sendCancelToSuper(source: MotionEvent) {
+                val cancel = MotionEvent.obtain(source)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (state == State.DISMISSING || state == State.FINISHED) return false
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        activePointerId = ev.getPointerId(0)
+                        downX = ev.x
+                        downY = ev.y
+                        lastLocalX = ev.x
+                        lastLocalY = ev.y
+                        interceptedFlingOnDown = false
+                        dragMode = DragMode.UNDECIDED
+                        passThroughToSwitch = isPointInsideSubSwitch(ev.x, ev.y)
+                        if (passThroughToSwitch) {
+                            return super.dispatchTouchEvent(ev)
+                        }
+                        val canScroll = maxScrollRange() > 0
+                        if (canScroll) {
+                            super.dispatchTouchEvent(ev)
+                        }
+                        if (interceptedFlingOnDown) {
+                            dragMode = DragMode.VERTICAL_SCROLL
+                            clearSubmenuHighlight(animated = false)
+                        } else {
+                            updateSubmenuHighlight(ev.x, ev.y, playHaptic = false)
+                            if (canScroll) {
+                                lastDownEvent?.recycle()
+                                lastDownEvent = MotionEvent.obtain(ev)
+                                removeCallbacks(scrubActivateRunnable)
+                                postDelayed(scrubActivateRunnable, LONG_MENU_SCRUB_HOLD_MS)
+                            }
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        if (passThroughToSwitch) return super.dispatchTouchEvent(ev)
+                        val ptrIndex = ev.findPointerIndex(activePointerId)
+                        if (ptrIndex < 0) return true
+                        val lx = ev.getX(ptrIndex)
+                        val ly = ev.getY(ptrIndex)
+                        val dx = lx - downX
+                        val dy = ly - downY
+                        lastLocalX = lx
+                        lastLocalY = ly
+                        val maxScroll = maxScrollRange()
+                        val canScroll = maxScroll > 0
+
+                        if (dragMode == DragMode.UNDECIDED && hypot(dx, dy) > touchSlop) {
+                            removeCallbacks(scrubActivateRunnable)
+                            dragMode = resolveDragMode(dx, dy, scrollY, maxScroll)
+                            when (dragMode) {
+                                DragMode.SCRUB -> {
+                                    if (canScroll) sendCancelToSuper(ev)
+                                }
+                                DragMode.HORIZONTAL_ELASTIC -> {
+                                    clearSubmenuHighlight(animated = true)
+                                    sendCancelToSuper(ev)
+                                }
+                                DragMode.VERTICAL_SCROLL -> {
+                                    clearSubmenuHighlight(animated = true)
+                                }
+                                DragMode.IDLE, DragMode.UNDECIDED -> Unit
+                            }
+                        }
+
+                        when (dragMode) {
+                            DragMode.UNDECIDED -> {
+                                if (canScroll) super.dispatchTouchEvent(ev)
+                                updateSubmenuHighlight(lx, ly, playHaptic = false)
+                            }
+                            DragMode.SCRUB -> {
+                                updateSubmenuHighlight(lx, ly, playHaptic = true)
+                                syncSubmenuEdgeAutoScroll(lx, ly, maxScroll)
+                            }
+                            DragMode.VERTICAL_SCROLL -> {
+                                super.dispatchTouchEvent(ev)
+                            }
+                            DragMode.HORIZONTAL_ELASTIC, DragMode.IDLE -> Unit
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (passThroughToSwitch) return super.dispatchTouchEvent(ev)
+                        if (maxScrollRange() > 0 && (dragMode == DragMode.UNDECIDED || dragMode == DragMode.VERTICAL_SCROLL)) {
+                            super.dispatchTouchEvent(ev)
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        if (passThroughToSwitch) return super.dispatchTouchEvent(ev)
+                        if (maxScrollRange() > 0 && (dragMode == DragMode.UNDECIDED || dragMode == DragMode.VERTICAL_SCROLL)) {
+                            super.dispatchTouchEvent(ev)
+                        }
+                        if (ev.getPointerId(ev.actionIndex) == activePointerId) {
+                            val oldIndex = ev.actionIndex
+                            val oldX = ev.getX(oldIndex)
+                            val oldY = ev.getY(oldIndex)
+                            val newIndex = if (oldIndex == 0) 1 else 0
+                            if (newIndex < ev.pointerCount) {
+                                activePointerId = ev.getPointerId(newIndex)
+                                val newX = ev.getX(newIndex)
+                                val newY = ev.getY(newIndex)
+                                downX += newX - oldX
+                                downY += newY - oldY
+                                lastLocalX = newX
+                                lastLocalY = newY
+                            }
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_UP -> {
+                        removeCallbacks(scrubActivateRunnable)
+                        stopSubmenuEdgeAutoScroll()
+                        lastDownEvent?.recycle()
+                        lastDownEvent = null
+                        if (passThroughToSwitch) {
+                            passThroughToSwitch = false
+                            activePointerId = MotionEvent.INVALID_POINTER_ID
+                            dragMode = DragMode.IDLE
+                            return super.dispatchTouchEvent(ev)
+                        }
+                        val ptrIndex = ev.findPointerIndex(activePointerId)
+                        val lx = if (ptrIndex >= 0) ev.getX(ptrIndex) else lastLocalX
+                        val ly = if (ptrIndex >= 0) ev.getY(ptrIndex) else lastLocalY
+                        val canScroll = maxScrollRange() > 0
+                        val shouldCommit = dragMode == DragMode.UNDECIDED || dragMode == DragMode.SCRUB
+                        val hit = if (shouldCommit) {
+                            updateSubmenuHighlight(lx, ly, playHaptic = false)
+                            highlightedSubRow
+                        } else {
+                            null
+                        }
+                        if (canScroll) {
+                            if (dragMode == DragMode.VERTICAL_SCROLL) {
+                                super.dispatchTouchEvent(ev)
+                            } else {
+                                sendCancelToSuper(ev)
+                            }
+                        }
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        dragMode = DragMode.IDLE
+                        if (hit != null) {
+                            clearSubmenuHighlight(animated = false)
+                            hit.onCommit()
+                        } else {
+                            clearSubmenuHighlight(animated = true)
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_CANCEL -> {
+                        removeCallbacks(scrubActivateRunnable)
+                        stopSubmenuEdgeAutoScroll()
+                        lastDownEvent?.recycle()
+                        lastDownEvent = null
+                        val wasSwitch = passThroughToSwitch
+                        passThroughToSwitch = false
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        dragMode = DragMode.IDLE
+                        if (wasSwitch || maxScrollRange() > 0) {
+                            super.dispatchTouchEvent(ev)
+                        }
+                        clearSubmenuHighlight(animated = true)
+                        return true
+                    }
+
+                    else -> return if (passThroughToSwitch) super.dispatchTouchEvent(ev) else true
+                }
+            }
+        }
+        activeSubmenuCleanup = { scroller.cleanup() }
+        return scroller.apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+                }
+            }
+            clipToOutline = true
+            addView(
+                scrollContent,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        }
+    }
+
     /**
      * Interactive ScrollView implementing iOS 26 Liquid Glass menu touch physics:
      * - Press-and-scrub across rows with a sliding concentric highlight pill and selection ticks.
@@ -1788,12 +2241,81 @@ public class WitLiquidGlassMenu private constructor(
             private var lastLocalY = 0f
             private var overscrollY = 0f
             private var lastDownEvent: MotionEvent? = null
+            private var edgeAutoScrollActive = false
+            private var lastEdgeAutoScrollNanos = 0L
             private val scrubActivateRunnable = Runnable {
                 if (dragMode == DragMode.UNDECIDED && highlightedRow != null) {
                     dragMode = DragMode.SCRUB
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    WitHaptics.tick(this)
                     lastDownEvent?.let { sendCancelToSuper(it) }
+                    syncEdgeAutoScroll(lastLocalX, lastLocalY, maxScrollRange())
                 }
+            }
+            private val edgeAutoScrollRunnable = object : Runnable {
+                override fun run() {
+                    if (!edgeAutoScrollActive || dragMode != DragMode.SCRUB || state != State.OPENING_OR_OPEN) {
+                        edgeAutoScrollActive = false
+                        return
+                    }
+                    val maxScroll = maxScrollRange()
+                    val corridorPadX = context.dpF(SCRUB_CORRIDOR_X_DP)
+                    if (maxScroll <= 0 || lastLocalX < -corridorPadX || lastLocalX > width + corridorPadX) {
+                        edgeAutoScrollActive = false
+                        return
+                    }
+                    val now = System.nanoTime()
+                    val dtSec = ((now - lastEdgeAutoScrollNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                    lastEdgeAutoScrollNanos = now
+                    val step = computeEdgeAutoScrollStepPx(
+                        localY = lastLocalY,
+                        viewportHeight = height,
+                        scrollY = scrollY,
+                        maxScroll = maxScroll,
+                        edgePadPx = context.dpF(EDGE_AUTO_SCROLL_PAD_DP),
+                        dtSec = dtSec,
+                        density = context.resources.displayMetrics.density,
+                    )
+                    if (step != 0) {
+                        scrollBy(0, step)
+                        updateTouchHighlight(lastLocalX, lastLocalY, playHaptic = true)
+                        postOnAnimation(this)
+                    } else {
+                        edgeAutoScrollActive = false
+                    }
+                }
+            }
+
+            private fun syncEdgeAutoScroll(lx: Float, ly: Float, maxScroll: Int) {
+                val corridorPadX = context.dpF(SCRUB_CORRIDOR_X_DP)
+                val edgePad = context.dpF(EDGE_AUTO_SCROLL_PAD_DP)
+                val inCorridorX = lx >= -corridorPadX && lx <= width + corridorPadX
+                val wantsScroll = maxScroll > 0 && inCorridorX && (
+                    (ly < edgePad && scrollY > 0) ||
+                        (ly > height - edgePad && scrollY < maxScroll)
+                    )
+                if (wantsScroll) {
+                    if (!edgeAutoScrollActive) {
+                        edgeAutoScrollActive = true
+                        lastEdgeAutoScrollNanos = System.nanoTime()
+                        postOnAnimation(edgeAutoScrollRunnable)
+                    }
+                } else {
+                    stopEdgeAutoScroll()
+                }
+            }
+
+            private fun stopEdgeAutoScroll() {
+                if (!edgeAutoScrollActive) return
+                edgeAutoScrollActive = false
+                removeCallbacks(edgeAutoScrollRunnable)
+            }
+
+            override fun onDetachedFromWindow() {
+                removeCallbacks(scrubActivateRunnable)
+                stopEdgeAutoScroll()
+                lastDownEvent?.recycle()
+                lastDownEvent = null
+                super.onDetachedFromWindow()
             }
 
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -1849,7 +2371,7 @@ public class WitLiquidGlassMenu private constructor(
                                 lastDownEvent?.recycle()
                                 lastDownEvent = MotionEvent.obtain(ev)
                                 removeCallbacks(scrubActivateRunnable)
-                                postDelayed(scrubActivateRunnable, 200L)
+                                postDelayed(scrubActivateRunnable, LONG_MENU_SCRUB_HOLD_MS)
                             }
                         }
                         return true
@@ -1888,15 +2410,19 @@ public class WitLiquidGlassMenu private constructor(
 
                         if (dragMode == DragMode.UNDECIDED && hypot(dx, dy) > touchSlop) {
                             removeCallbacks(scrubActivateRunnable)
-                            if (!canScroll) {
-                                dragMode = DragMode.SCRUB
-                            } else if (abs(dx) > abs(dy) * 1.15f) {
-                                dragMode = DragMode.HORIZONTAL_ELASTIC
-                                clearHighlight(animated = true)
-                                sendCancelToSuper(ev)
-                            } else {
-                                dragMode = DragMode.VERTICAL_SCROLL
-                                clearHighlight(animated = true)
+                            dragMode = resolveDragMode(dx, dy, scrollY, maxScroll)
+                            when (dragMode) {
+                                DragMode.SCRUB -> {
+                                    if (canScroll) sendCancelToSuper(ev)
+                                }
+                                DragMode.HORIZONTAL_ELASTIC -> {
+                                    clearHighlight(animated = true)
+                                    sendCancelToSuper(ev)
+                                }
+                                DragMode.VERTICAL_SCROLL -> {
+                                    clearHighlight(animated = true)
+                                }
+                                DragMode.IDLE, DragMode.UNDECIDED -> Unit
                             }
                         }
 
@@ -1908,18 +2434,7 @@ public class WitLiquidGlassMenu private constructor(
                             }
                             DragMode.SCRUB -> {
                                 updateTouchHighlight(lx, ly, playHaptic = true)
-                                if (canScroll) {
-                                    val edgePad = context.dpF(36f)
-                                    if (ly < edgePad && scrollY > 0) {
-                                        val speed = ((edgePad - ly) / edgePad).coerceIn(0.2f, 1f)
-                                        val step = (context.dpF(6f) * speed).toInt().coerceAtLeast(1)
-                                        scrollBy(0, -step)
-                                    } else if (ly > height - edgePad && scrollY < maxScroll) {
-                                        val speed = ((ly - (height - edgePad)) / edgePad).coerceIn(0.2f, 1f)
-                                        val step = (context.dpF(6f) * speed).toInt().coerceAtLeast(1)
-                                        scrollBy(0, step)
-                                    }
-                                }
+                                syncEdgeAutoScroll(lx, ly, maxScroll)
                                 val effX = dx * 0.95f + overX * 0.65f
                                 val effY = dy * 0.42f + overY * 1.15f
                                 updateDragTargets(gx, gy, effX, effY)
@@ -1989,6 +2504,7 @@ public class WitLiquidGlassMenu private constructor(
 
                     MotionEvent.ACTION_UP -> {
                         removeCallbacks(scrubActivateRunnable)
+                        stopEdgeAutoScroll()
                         lastDownEvent?.recycle()
                         lastDownEvent = null
                         if (passThroughToSwitch) {
@@ -2025,6 +2541,7 @@ public class WitLiquidGlassMenu private constructor(
 
                     MotionEvent.ACTION_CANCEL -> {
                         removeCallbacks(scrubActivateRunnable)
+                        stopEdgeAutoScroll()
                         lastDownEvent?.recycle()
                         lastDownEvent = null
                         val wasSwitch = passThroughToSwitch
@@ -3054,11 +3571,55 @@ public class WitLiquidGlassMenu private constructor(
 
         private const val SCRUB_CORRIDOR_X_DP = 24f
         private const val SCRUB_CORRIDOR_Y_DP = 20f
+        private const val LONG_MENU_SCRUB_HOLD_MS = 160L
+        private const val EDGE_AUTO_SCROLL_PAD_DP = 36f
+        private const val EDGE_AUTO_SCROLL_MIN_DP_PER_SEC = 96f
+        private const val EDGE_AUTO_SCROLL_MAX_DP_PER_SEC = 300f
         private const val DRAG_TOUCH_GLOW_STRENGTH = 0.62f
         private const val DRAG_SPRING_FOLLOW_STIFFNESS = 720f
         private const val DRAG_SPRING_FOLLOW_DAMPING = 0.88f
         private const val DRAG_SPRING_RELEASE_STIFFNESS = 320f
         private const val DRAG_SPRING_RELEASE_DAMPING = 0.52f
+
+        internal fun resolveDragMode(
+            dx: Float,
+            dy: Float,
+            scrollY: Int,
+            maxScroll: Int,
+        ): DragMode {
+            if (maxScroll <= 0) return DragMode.SCRUB
+            if (abs(dx) > abs(dy) * 1.35f) return DragMode.HORIZONTAL_ELASTIC
+            val canScrollInDirection = (dy < 0f && scrollY < maxScroll) || (dy > 0f && scrollY > 0)
+            return if (canScrollInDirection) DragMode.VERTICAL_SCROLL else DragMode.SCRUB
+        }
+
+        internal fun computeEdgeAutoScrollStepPx(
+            localY: Float,
+            viewportHeight: Int,
+            scrollY: Int,
+            maxScroll: Int,
+            edgePadPx: Float,
+            dtSec: Float,
+            density: Float,
+        ): Int {
+            if (maxScroll <= 0 || viewportHeight <= 0 || edgePadPx <= 0f || dtSec <= 0f) return 0
+            val clampedDt = dtSec.coerceIn(0f, 0.05f)
+            val minSpeedPx = EDGE_AUTO_SCROLL_MIN_DP_PER_SEC * density
+            val maxSpeedPx = EDGE_AUTO_SCROLL_MAX_DP_PER_SEC * density
+            return when {
+                localY < edgePadPx && scrollY > 0 -> {
+                    val intensity = ((edgePadPx - localY) / edgePadPx).coerceIn(0f, 1f)
+                    val px = (lerp(minSpeedPx, maxSpeedPx, intensity) * clampedDt).roundToInt().coerceAtLeast(1)
+                    -minOf(px, scrollY)
+                }
+                localY > viewportHeight - edgePadPx && scrollY < maxScroll -> {
+                    val intensity = ((localY - (viewportHeight - edgePadPx)) / edgePadPx).coerceIn(0f, 1f)
+                    val px = (lerp(minSpeedPx, maxSpeedPx, intensity) * clampedDt).roundToInt().coerceAtLeast(1)
+                    minOf(px, maxScroll - scrollY)
+                }
+                else -> 0
+            }
+        }
 
         internal data class DragDeform(
             val translateX: Float,
@@ -3077,6 +3638,7 @@ public class WitLiquidGlassMenu private constructor(
          * Automatically locates an existing [WitLiquidGlassLayout] in ancestry or attaches a lightweight
          * full-screen overlay host to the parent Activity's window content.
          */
+        @JvmStatic
         public fun show(
             anchor: View,
             block: Builder.() -> Unit,
@@ -3158,6 +3720,7 @@ public class WitLiquidGlassMenu private constructor(
          * Opens a Liquid Glass morphing menu from [anchor] inside [host].
          * If the same anchor's menu is already open, tapping toggles it closed smoothly.
          */
+        @JvmStatic
         public fun show(
             host: WitLiquidGlassLayout,
             anchor: View,

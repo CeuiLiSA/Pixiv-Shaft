@@ -5,6 +5,8 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
@@ -45,12 +47,15 @@ import ceui.pixiv.plaza.PlazaTopic
 import ceui.pixiv.plaza.PlazaTopics
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.BottomDividerDecoration
+import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.notification.CommunityBellActionView
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.theme.*
 import ceui.pixiv.ui.common.highlightItemAt
 import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -208,15 +213,32 @@ class PlazaFragment : FeedFragment(R.layout.fragment_plaza_feed) {
                 )
             }
         } else null
-        if (!BuildConfig.IS_LITE) {
-            toolbar.menu.add(R.string.community_follows_entry).setOnMenuItemClickListener {
-                CommunityFollowsFragment.open(ctx, CommunityFollowKind.FOLLOWING)
-                true
-            }
+        toolbar.menu.add(Menu.NONE, R.id.action_more, Menu.NONE, R.string.more_actions).apply {
+            setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
-        toolbar.menu.add(R.string.plaza_blocked_users).setOnMenuItemClickListener {
-            ctx.showPlazaModeration(0, 0, "blocks")
-            true
+        toolbar.tintMenuIconsWhite()
+        toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == R.id.action_more) {
+                val anchor = toolbar.findViewById<View>(R.id.action_more) ?: toolbar
+                val barBg = ToolbarThemeColors.background(ctx)
+                WitLiquidGlassMenu.show(anchor) {
+                    borderless = true
+                    startPlatterColor = barBg
+                    anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+                    if (!BuildConfig.IS_LITE) {
+                        item(getString(R.string.community_follows_entry)) {
+                            CommunityFollowsFragment.open(ctx, CommunityFollowKind.FOLLOWING)
+                        }
+                    }
+                    item(getString(R.string.plaza_blocked_users)) {
+                        ctx.showPlazaModeration(0, 0, "blocks")
+                    }
+                }
+                true
+            } else {
+                false
+            }
         }
         styleStateViews()
         renderTopicsBar(view, controller.topics.value)

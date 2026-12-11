@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.SystemClock
+import android.graphics.Color
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
 import android.view.Gravity
@@ -24,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
@@ -56,8 +58,8 @@ import ceui.pixiv.ui.common.NOVEL_URL_HEAD
 import ceui.pixiv.ui.common.shareNovel
 import ceui.pixiv.ui.common.viewBinding
 import java.util.UUID
-import ceui.pixiv.ui.detail.V3MenuBuilder
-import ceui.pixiv.ui.detail.showV3Menu
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import ceui.pixiv.ui.novel.reader.model.PageGeometry
 import ceui.pixiv.ui.novel.reader.model.indexOfPageForAnchor
 import ceui.pixiv.ui.novel.reader.export.ExportFormat
@@ -153,6 +155,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     // drive the bottom seekbar without having to be inlined into onViewCreated.
     private var bottomBar: ReaderBottomBar? = null
     private var chrome: ReaderChrome? = null
+    private var activeMoreMenu: WitLiquidGlassMenu? = null
     /** 常驻阅读进度当前读数（形如 "43%"），随翻页/滚动刷新。 */
     private var progressOverlayText: String = ""
 
@@ -235,7 +238,10 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         bottomBar = bb
         val ch = ReaderChrome(tb, bb)
         chrome = ch
-        ch.onVisibilityChanged = {
+        ch.onVisibilityChanged = { shown ->
+            if (!shown) {
+                activeMoreMenu?.dismiss(animated = false)
+            }
             refreshProgressOverlay()
             refreshTtsPageAction()
         }
@@ -954,6 +960,30 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         startActivity(intent)
     }
 
+    private fun showTopMoreGlassMenu(buildItems: WitLiquidGlassMenu.Builder.() -> Unit) {
+        if (view == null) return
+        val anchor = binding.readerTopBar.btnMore
+        if (!anchor.isAttachedToWindow || !anchor.isVisible) return
+        val tone = if (currentThemeIsDark()) {
+            WitLiquidGlassView.Tone.DARK
+        } else {
+            WitLiquidGlassView.Tone.LIGHT
+        }
+        var created: WitLiquidGlassMenu? = null
+        created = WitLiquidGlassMenu.show(anchor) {
+            this.tone = tone
+            borderless = true
+            transparentBackground = true
+            anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            anchorIconTint = Color.WHITE
+            onDismiss = {
+                if (activeMoreMenu === created) activeMoreMenu = null
+            }
+            buildItems()
+        }
+        if (created != null) activeMoreMenu = created
+    }
+
     /**
      * 顶栏 ⋮ 菜单：作品相关（详情 / 评论 / 分享 / 复制）+ 阅读器相关（书签 / 保存位置 /
      * 追更 / 导出）。后者原本挂在底栏「更多」，底栏收窄后合并到这里。
@@ -962,10 +992,11 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     private fun showTopMoreMenu() {
         if (isLocalSource) {
             // 本地 txt 没有作品详情 / 评论 / 分享链接，只留「复制正文」+ 阅读器项。
-            showV3Menu {
+            showTopMoreGlassMenu {
                 item(getString(R.string.menu_copy_novel_text), R.drawable.chat_ic_content_copy) {
                     copyNovelBodyToClipboard()
                 }
+                divider()
                 addReaderMenuItems()
             }
             return
@@ -983,7 +1014,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
                 Toaster.showShort(getString(R.string.msg_novel_loading))
                 return@launch
             }
-            showV3Menu {
+            showTopMoreGlassMenu {
                 // 从下载管理直接进二级正文时,back stack 里没有一级详情;
                 // 这里提供回到作品详情的入口,普通路径下也能当快捷跳转。
                 item(getString(R.string.v3_label_artwork_details), R.drawable.ic_baseline_menu_book_24) {
@@ -1009,6 +1040,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
                 item(getString(R.string.menu_copy_novel_text), R.drawable.chat_ic_content_copy) {
                     copyNovelBodyToClipboard()
                 }
+                divider()
                 addReaderMenuItems()
             }
         }
@@ -1040,7 +1072,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
      * 全文翻译（issue #864）：从没翻过 → 「全文翻译」；翻过（含切到「仅原文」之后）→
      * 「译文显示方式」三选一，随时能切回来；中断时多一条「继续翻译」。
      */
-    private fun V3MenuBuilder.addBodyTranslationItems() {
+    private fun WitLiquidGlassMenu.Builder.addBodyTranslationItems() {
         val icon = R.drawable.ic_baseline_translate_24
         val state = viewModel.translationState.value
         val off = state == null || state is NovelReaderV3ViewModel.TranslationState.Off
@@ -1089,7 +1121,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     }
 
     /** 阅读器自身的菜单项（书签 / 保存位置 / 追更 / 导出），由 [showTopMoreMenu] 两个分支共用。 */
-    private fun V3MenuBuilder.addReaderMenuItems() {
+    private fun WitLiquidGlassMenu.Builder.addReaderMenuItems() {
         addBodyTranslationItems()
         val ttsLabel = when (ttsState) {
             NovelTtsController.STATE_PLAYING -> R.string.reader_menu_tts_pause
@@ -1741,6 +1773,8 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
     }
 
     override fun onDestroyView() {
+        activeMoreMenu?.dismiss(animated = false)
+        activeMoreMenu = null
         pendingTtsStart = null
         ttsStartJob?.cancel()
         ttsStartJob = null

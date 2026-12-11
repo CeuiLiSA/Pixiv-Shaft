@@ -3,6 +3,7 @@ package ceui.pixiv.ui.discovery
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.TextView
@@ -16,10 +17,13 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Params
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 
@@ -42,9 +46,27 @@ class WebDiscoveryFragment : Fragment(R.layout.fragment_web_discovery) {
             typeface = context.v3Font(600)
         }
         // 即使旧 cookie 尚在但已失效，也能在错误页直接重新登录。
-        toolbar.menu.add(R.string.web_discovery_web_login).apply {
-            setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-            setOnMenuItemClickListener { openWebLogin(); true }
+        toolbar.menu.add(Menu.NONE, R.id.action_more, 0, R.string.more_actions).apply {
+            setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        }
+        toolbar.tintMenuIconsWhite()
+        toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == R.id.action_more) {
+                val anchor = toolbar.findViewById<View>(R.id.action_more) ?: toolbar
+                val barBg = ToolbarThemeColors.background(context)
+                WitLiquidGlassMenu.show(anchor) {
+                    borderless = true
+                    startPlatterColor = barBg
+                    anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+                    item(getString(R.string.web_discovery_web_login)) {
+                        openWebLogin()
+                    }
+                }
+                true
+            } else {
+                false
+            }
         }
         val tabs = view.findViewById<TabLayout>(R.id.discovery_modes)
         val palette = V3Palette.from(context)

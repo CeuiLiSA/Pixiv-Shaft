@@ -1172,6 +1172,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         val hasWorks = worksFeedViewModel.uiState.value.visibleItems.any { it is IllustFeedItem }
         WitLiquidGlassMenu.show(anchor) {
             borderless = true
+            transparentBackground = true
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
             item(getString(R.string.artlist_share), R.drawable.ic_share_black_24dp) { share() }
             item(getString(R.string.artlist_detail_copy_link), R.drawable.chat_ic_content_copy) { copyShareLink(list.id) }

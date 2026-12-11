@@ -332,4 +332,140 @@ class WitLiquidGlassQualityTest {
             0.001f,
         )
     }
+
+    @Test
+    fun dragModeUnifiesScrubForShortMenusAndScrollBoundaries() {
+        // Short (non-scrollable) menu always enters SCRUB regardless of drag direction.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.SCRUB,
+            WitLiquidGlassMenu.resolveDragMode(dx = 0f, dy = 40f, scrollY = 0, maxScroll = 0),
+        )
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.SCRUB,
+            WitLiquidGlassMenu.resolveDragMode(dx = 80f, dy = -10f, scrollY = 0, maxScroll = 0),
+        )
+
+        // Tall (scrollable) menu at top: dragging DOWN cannot scroll up further -> enters SCRUB immediately.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.SCRUB,
+            WitLiquidGlassMenu.resolveDragMode(dx = 12f, dy = 48f, scrollY = 0, maxScroll = 320),
+        )
+        // Tall menu at top: dragging UP reveals lower items -> VERTICAL_SCROLL.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.VERTICAL_SCROLL,
+            WitLiquidGlassMenu.resolveDragMode(dx = 10f, dy = -48f, scrollY = 0, maxScroll = 320),
+        )
+
+        // Tall menu at bottom: dragging UP cannot scroll down further -> enters SCRUB immediately.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.SCRUB,
+            WitLiquidGlassMenu.resolveDragMode(dx = -8f, dy = -48f, scrollY = 320, maxScroll = 320),
+        )
+        // Tall menu at bottom: dragging DOWN scrolls back up -> VERTICAL_SCROLL.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.VERTICAL_SCROLL,
+            WitLiquidGlassMenu.resolveDragMode(dx = 4f, dy = 48f, scrollY = 320, maxScroll = 320),
+        )
+
+        // Tall menu in the middle: vertical drag scrolls in both directions.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.VERTICAL_SCROLL,
+            WitLiquidGlassMenu.resolveDragMode(dx = 0f, dy = 48f, scrollY = 120, maxScroll = 320),
+        )
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.VERTICAL_SCROLL,
+            WitLiquidGlassMenu.resolveDragMode(dx = 0f, dy = -48f, scrollY = 120, maxScroll = 320),
+        )
+
+        // Pronounced horizontal pull enters HORIZONTAL_ELASTIC; mild diagonal stays vertical/scrub.
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.HORIZONTAL_ELASTIC,
+            WitLiquidGlassMenu.resolveDragMode(dx = 70f, dy = 40f, scrollY = 0, maxScroll = 320),
+        )
+        assertEquals(
+            WitLiquidGlassMenu.DragMode.SCRUB,
+            WitLiquidGlassMenu.resolveDragMode(dx = 45f, dy = 40f, scrollY = 0, maxScroll = 320),
+        )
+    }
+
+    @Test
+    fun edgeAutoScrollStepClampsToScrollBoundsAndInactiveInCenter() {
+        val density = 3f
+        val edgePad = 36f * density
+        val viewport = 480 * 3
+
+        // Middle of viewport: never scrolls.
+        assertEquals(
+            0,
+            WitLiquidGlassMenu.computeEdgeAutoScrollStepPx(
+                localY = viewport * 0.5f,
+                viewportHeight = viewport,
+                scrollY = 100,
+                maxScroll = 300,
+                edgePadPx = edgePad,
+                dtSec = 0.016f,
+                density = density,
+            ),
+        )
+
+        // Near bottom edge with remaining scroll: positive step clamped to remaining distance.
+        val downStep = WitLiquidGlassMenu.computeEdgeAutoScrollStepPx(
+            localY = viewport - 6f * density,
+            viewportHeight = viewport,
+            scrollY = 100,
+            maxScroll = 300,
+            edgePadPx = edgePad,
+            dtSec = 0.016f,
+            density = density,
+        )
+        assertTrue("Expected positive downward step, got $downStep", downStep > 0)
+        assertEquals(
+            3,
+            WitLiquidGlassMenu.computeEdgeAutoScrollStepPx(
+                localY = viewport.toFloat(),
+                viewportHeight = viewport,
+                scrollY = 297,
+                maxScroll = 300,
+                edgePadPx = edgePad,
+                dtSec = 0.016f,
+                density = density,
+            ),
+        )
+
+        // Near top edge with scrollY > 0: negative step clamped to scrollY; at scrollY == 0 returns 0.
+        val upStep = WitLiquidGlassMenu.computeEdgeAutoScrollStepPx(
+            localY = 6f * density,
+            viewportHeight = viewport,
+            scrollY = 100,
+            maxScroll = 300,
+            edgePadPx = edgePad,
+            dtSec = 0.016f,
+            density = density,
+        )
+        assertTrue("Expected negative upward step, got $upStep", upStep < 0)
+        assertEquals(
+            -2,
+            WitLiquidGlassMenu.computeEdgeAutoScrollStepPx(
+                localY = 0f,
+                viewportHeight = viewport,
+                scrollY = 2,
+                maxScroll = 300,
+                edgePadPx = edgePad,
+                dtSec = 0.016f,
+                density = density,
+            ),
+        )
+        assertEquals(
+            0,
+            WitLiquidGlassMenu.computeEdgeAutoScrollStepPx(
+                localY = 0f,
+                viewportHeight = viewport,
+                scrollY = 0,
+                maxScroll = 300,
+                edgePadPx = edgePad,
+                dtSec = 0.016f,
+                density = density,
+            ),
+        )
+    }
 }
