@@ -1,5 +1,6 @@
 package ceui.pixiv.shaftapi
 
+import ceui.loxia.Novel
 import ceui.loxia.Tag
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
@@ -130,6 +131,44 @@ interface PixshaftApi {
         @Query("r18") r18: Int,
         @Query("cursor") cursor: String? = null,
     ): TagRankPage
+
+    @GET("v1/discover/consistent-artists")
+    suspend fun consistentArtists(
+        @Query("kind") kind: String = "illust",
+        @Query("sort") sort: String = "p50",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("min_works") minWorks: Int = 20,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): ConsistentArtistsPage
+
+    @GET("v1/discover/conversion-works")
+    suspend fun conversionWorks(
+        @Query("scope") scope: String = "all",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): ConversionWorksPage
+
+    @GET("v1/discover/single-works")
+    suspend fun singleWorks(
+        @Query("scope") scope: String = "all",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): PageWorksPage
+
+    @GET("v1/discover/gallery-works")
+    suspend fun galleryWorks(
+        @Query("tier") tier: String = "8p",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): PageWorksPage
 
     @GET("v1/corpus/topic-authors")
     suspend fun corpusTopicAuthors(
@@ -590,6 +629,106 @@ data class TagRankPage(
     val tags: List<CorpusTag> = emptyList(),
     val next_cursor: String? = null,
     val preview: Boolean? = null,
+)
+
+/**
+ * 「无废片 / 中位数实力画师榜」（`GET /v1/discover/consistent-artists`）。
+ * [preview] = true 时未持 MAX 票据，服务端只回前 15 条并把 [next_cursor] 置 null。
+ */
+data class ConsistentArtistsPage(
+    val kind: String = "illust",
+    val sort: String = "p50",
+    val r18: Int = 0,
+    val ai: String? = null,
+    val min_works: Int = 20,
+    val total: Int = 0,
+    val limit: Int = 0,
+    val built_at: Long = 0L,
+    val next_cursor: String? = null,
+    val preview: Boolean? = null,
+    val user_previews: List<ConsistentArtistPreview> = emptyList(),
+)
+
+data class ConsistentArtistPreview(
+    val user: User? = null,
+    val illusts: List<Illust> = emptyList(),
+    val novels: List<Novel> = emptyList(),
+    val is_muted: Boolean = false,
+    val stats: ConsistentArtistStats? = null,
+    val badge_text: String? = null,
+)
+
+data class ConsistentArtistStats(
+    val work_count: Int = 0,
+    val p50_bookmarks: Int = 0,
+    val p25_bookmarks: Int = 0,
+    val avg_bookmarks: Int = 0,
+    val total_bookmarks: Long = 0L,
+    val hit_threshold: Int = 0,
+    val hit_count: Int = 0,
+    val hit_rate: Double = 0.0,
+    val consistency_score: Double = 0.0,
+)
+
+/**
+ * 「一眼沦陷榜」（`GET /v1/discover/conversion-works`）。
+ * [preview] = true 时未持 MAX 票据，服务端只回前 20 条并把 [next_cursor] 置 null。
+ */
+data class ConversionWorksPage(
+    val scope: String = "all",
+    val r18: Int = 0,
+    val ai: String? = null,
+    val total: Int = 0,
+    val limit: Int = 0,
+    val built_at: Long = 0L,
+    val window_start: Long = 0L,
+    val prior_ratio: Double = 0.0,
+    val next_cursor: String? = null,
+    val preview: Boolean? = null,
+    val items: List<ConversionWorkItem> = emptyList(),
+)
+
+data class ConversionWorkItem(
+    val target_id: Long = 0L,
+    val position: Int = 0,
+    val score: Double = 0.0,
+    val conversion_index: Double = 0.0,
+    val viewers: Int = 0,
+    val views: Int = 0,
+    val net_bookmarks: Int = 0,
+    val repeat_views: Double = 0.0,
+    val pixiv_bookmarks: Int = 0,
+    val pixiv_views: Int = 0,
+    val pixiv_bookmark_rate: Double = 0.0,
+    val badge_text: String? = null,
+    val bean: Illust? = null,
+)
+
+/**
+ * 「精品单图完稿榜」（`/v1/discover/single-works`）与「神仙图集榜」（`/v1/discover/gallery-works`）。
+ * [preview] = true 时未持 MAX 票据，服务端只回前 20 条并把 [next_cursor] 置 null。
+ */
+data class PageWorksPage(
+    val scope: String? = null,
+    val tier: String? = null,
+    val r18: Int = 0,
+    val ai: String? = null,
+    val total: Int = 0,
+    val limit: Int = 0,
+    val built_at: Long = 0L,
+    val next_cursor: String? = null,
+    val preview: Boolean? = null,
+    val items: List<PageWorkItem> = emptyList(),
+)
+
+data class PageWorkItem(
+    val target_id: Long = 0L,
+    val position: Int = 0,
+    val page_count: Int = 1,
+    val pixiv_bookmarks: Int = 0,
+    val work_type: String = "illust",
+    val badge_text: String? = null,
+    val bean: Illust? = null,
 )
 
 /**

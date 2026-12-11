@@ -17,6 +17,10 @@
     <string name="rank_gate_benefit_corpus_library">解锁全部热门搜索标签目录与完整高收藏作品墙，免额度畅刷。</string>
     <string name="rank_gate_benefit_artist_avg">无限翻页浏览高均分质量派画师榜，发掘作品件件精品的宝藏作者。</string>
     <string name="rank_gate_benefit_year">自由切换历年殿堂收藏榜并无限翻页，回看每个年代的代表神作。</string>
+    <string name="rank_gate_benefit_consistent_artists">无限翻页并自由切换中位数、无废片率与保底下限三榜，发掘张张精品的稳定实力画师。</string>
+    <string name="rank_gate_benefit_conversion_works">无限翻页并解锁小众遗珠分榜，直击高收藏转化率的必藏宝藏神图。</string>
+    <string name="rank_gate_benefit_single_works">无限翻页并解锁近期完稿分榜，过滤杂图合集，纯享一张封神的精品单图插画。</string>
+    <string name="rank_gate_benefit_gallery_works">无限翻页并切换 ≥8P、≥15P 与纯插画图集三榜，一次刷爽高赞多图设定集与故事合集。</string>
     <string name="rank_gate_sheet_close">关闭</string>
     <string name="rank_gate_sheet_title_pagination">解锁完整「%1$s」</string>
     <string name="rank_gate_sheet_title_picker">切换历史筛选需要 %1$s</string>
@@ -32,8 +36,8 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">不含本榜</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」为 MAX 专享，PRO 不含此项</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 项 PRO 榜单：新作榜、系列榜、壁纸榜、动图榜、长篇小说、人气画师</string>
-    <string name="rank_gate_sheet_perk_ranks_max">4 项 MAX 深度榜单：标签榜、热门搜索、画师均分、年代榜</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 4 项 MAX 深度榜单：标签榜、热门搜索、画师均分、年代榜</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 项 MAX 深度榜单：标签榜、热门搜索、画师均分、年代榜、无废片画师、一眼沦陷榜、精品单图榜、神仙图集榜</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 项 MAX 深度榜单：标签榜、热门搜索、画师均分、年代榜、无废片画师、一眼沦陷榜、精品单图榜、神仙图集榜</string>
     <string name="rank_gate_sheet_perk_quota_pro">5× 搜索热度排序与云翻译额度（MAX 享 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">20× 搜索热度排序与云翻译额度（PRO 为 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">前往开通 %1$s</string>
@@ -41,7 +45,7 @@
     <string name="rank_gate_sheet_cta_with_price" translatable="false">%1$s · %2$s %3$s</string>
     <string name="rank_gate_sheet_cta_referral">或通过推介计划免费领体验卡</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">解锁 6 项 PRO 榜单（新作 / 系列 / 壁纸 / 动图 / 长篇小说 / 人气画师）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含标签榜 / 热门搜索 / 均分 / 年代榜）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含标签榜 / 热门搜索 / 均分 / 年代 / 无废片 / 必藏 / 单图 / 图集）</string>
     <string name="rank_plan_required_tier_message">继续浏览完整榜单需要 %1$s 方案；如已开通，请稍后下拉刷新重试</string>
     <string name="rank_plan_required_message">继续浏览完整榜单需要订阅方案；如已开通，请稍后下拉刷新重试</string>
 </resources>

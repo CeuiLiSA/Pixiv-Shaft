@@ -17,6 +17,10 @@
     <string name="rank_gate_benefit_corpus_library">검색 한도를 쓰지 않고 전체 인기 검색 태그 목록과 고북마크 보관함을 자유롭게 탐색하세요.</string>
     <string name="rank_gate_benefit_artist_avg">작품당 평균 북마크가 높은 고품질 작가를 무제한으로 발굴하세요.</string>
     <string name="rank_gate_benefit_year">연도별 명예의 전당 랭킹을 자유롭게 전환하고 역대 명작을 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_consistent_artists">중앙값·고품질 비율·하한선 탭을 자유롭게 전환하며 꾸준히 명작을 그리는 실력파 작가를 무제한 탐색하세요.</string>
+    <string name="rank_gate_benefit_conversion_works">높은 북마크 전환율의 필장 작품과 숨은 보석 탭을 무제한으로 탐색하세요.</string>
+    <string name="rank_gate_benefit_single_works">낙서·로그를 제외한 완성도 높은 단일 일러스트 랭킹을 무제한으로 감상하세요.</string>
+    <string name="rank_gate_benefit_gallery_works">8P 이상·15P 이상·일러스트 전용 탭으로 알찬 다중 이미지 화집과 설정집을 무제한 탐색하세요.</string>
     <string name="rank_gate_sheet_close">닫기</string>
     <string name="rank_gate_sheet_title_pagination">「%1$s」 전체 잠금 해제</string>
     <string name="rank_gate_sheet_title_picker">기간 필터 변경에는 %1$s가 필요합니다</string>
@@ -32,15 +36,15 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">현재 랭킹 미포함</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」은(는) MAX 전용이며 PRO에는 포함되지 않습니다</string>
     <string name="rank_gate_sheet_perk_ranks_pro">PRO 랭킹 6종: 신작, 시리즈, 배경화면, 우고이라, 장편 소설, 인기 작가</string>
-    <string name="rank_gate_sheet_perk_ranks_max">MAX 심층 랭킹 4종: 태그, 인기 검색, 작가 평균, 연도별</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 랭킹 4종 미포함: 태그, 인기 검색, 작가 평균, 연도별</string>
+    <string name="rank_gate_sheet_perk_ranks_max">MAX 심층 랭킹 8종: 태그, 인기 검색, 작가 평균, 연도별, 무결점 작가, 필장 명작, 완성 단컷, 명품 화집</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 랭킹 8종 미포함: 태그, 인기 검색, 작가 평균, 연도별, 무결점 작가, 필장 명작, 완성 단컷, 명품 화집</string>
     <string name="rank_gate_sheet_perk_quota_pro">인기순 검색 및 클라우드 번역 한도 5× (MAX는 20×)</string>
     <string name="rank_gate_sheet_perk_quota_max">인기순 검색 및 클라우드 번역 한도 20× (PRO는 5×)</string>
     <string name="rank_gate_sheet_cta_unlock">%1$s 구독하기</string>
     <string name="rank_gate_sheet_cta_upgrade">%1$s로 업그레이드</string>
     <string name="rank_gate_sheet_cta_referral">또는 추천 프로그램으로 무료 체험권 받기</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">PRO 랭킹 6종 해제 (신작 / 시리즈 / 배경화면 / 우고이라 / 장편 소설 / 인기 작가)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">전체 Shaft 랭킹 해제 (태그 / 인기 검색 / 작가 평균 / 연도별 포함)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">전체 Shaft 랭킹 해제 (태그 / 인기 검색 / 평균 / 연도별 / 무결점 작가 / 필장 / 단컷 / 화집 포함)</string>
     <string name="rank_plan_required_tier_message">전체 랭킹을 보려면 %1$s 플랜이 필요합니다. 이미 구독했다면 잠시 후 당겨서 새로고침해 주세요.</string>
     <string name="rank_plan_required_message">전체 랭킹을 보려면 구독이 필요합니다. 이미 구독했다면 잠시 후 당겨서 새로고침해 주세요.</string>
 </resources>

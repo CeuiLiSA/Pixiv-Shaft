@@ -30,6 +30,10 @@ object RankTicketRoutes {
 
     private val PIXSHAFT_MAX_PATHS = setOf(
         "/v1/discover/tag-rank",
+        "/v1/discover/consistent-artists",
+        "/v1/discover/conversion-works",
+        "/v1/discover/single-works",
+        "/v1/discover/gallery-works",
         "/v1/corpus/tags",
         "/v1/corpus/works",
         "/v1/corpus/topic-authors",
@@ -60,6 +64,10 @@ object RankTicketRoutes {
         if (url.isHttps && url.host == PIXSHAFT_HOST && url.port == 443) {
             return when (url.encodedPath) {
                 "/v1/discover/tag-rank" -> TemplateRoute.TAG_RANK
+                "/v1/discover/consistent-artists" -> TemplateRoute.CONSISTENT_ARTISTS
+                "/v1/discover/conversion-works" -> TemplateRoute.CONVERSION_WORKS
+                "/v1/discover/single-works" -> TemplateRoute.SINGLE_WORKS
+                "/v1/discover/gallery-works" -> TemplateRoute.GALLERY_WORKS
                 "/v1/corpus/tags" -> TemplateRoute.CORPUS_LIBRARY
                 "/v1/corpus/works" -> TemplateRoute.CORPUS_TAG_DETAIL
                 "/v1/corpus/topic-authors" -> TemplateRoute.CORPUS_TOPIC_AUTHORS

@@ -54,6 +54,10 @@ class DiscoverRankPolicyTest {
             TemplateRoute.CORPUS_TAG_DETAIL,
             TemplateRoute.ARTIST_AVG_RANK,
             TemplateRoute.YEAR_RANK,
+            TemplateRoute.CONSISTENT_ARTISTS,
+            TemplateRoute.CONVERSION_WORKS,
+            TemplateRoute.SINGLE_WORKS,
+            TemplateRoute.GALLERY_WORKS,
         )
         maxRoutes.forEach { route ->
             assertEquals("$route should be MAX", MembershipTier.MAX, DiscoverRankPolicy.requiredTierOf(route))
@@ -130,14 +134,22 @@ class DiscoverRankPolicyTest {
     }
 
     @Test
-    fun `tag rank preview limit matches pixshaft-api default limit 15`() {
+    fun `tag rank and consistent artists preview limits match pixshaft-api default limit 15`() {
         assertEquals(
             DiscoverRankPolicy.TAG_RANK_PREVIEW_LIMIT,
             DiscoverRankPolicy.specOf(TemplateRoute.TAG_RANK)?.previewLimit,
         )
         assertEquals(15, DiscoverRankPolicy.TAG_RANK_PREVIEW_LIMIT)
+        assertEquals(
+            DiscoverRankPolicy.CONSISTENT_ARTISTS_PREVIEW_LIMIT,
+            DiscoverRankPolicy.specOf(TemplateRoute.CONSISTENT_ARTISTS)?.previewLimit,
+        )
+        assertEquals(15, DiscoverRankPolicy.CONSISTENT_ARTISTS_PREVIEW_LIMIT)
         DiscoverRankPolicy.allGatedSpecs()
-            .filter { it.route != TemplateRoute.TAG_RANK }
+            .filter {
+                it.route != TemplateRoute.TAG_RANK &&
+                    it.route != TemplateRoute.CONSISTENT_ARTISTS
+            }
             .forEach { spec ->
                 assertEquals(
                     "${spec.route} should use default preview limit",
@@ -161,7 +173,7 @@ class DiscoverRankPolicyTest {
             assertFalse("${spec.route} must be hidden in Lite", DiscoverRankPolicy.isAvailable(spec.route, isLite = true))
             assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
         }
-        assertEquals(11, DiscoverRankPolicy.allGatedSpecs().size)
+        assertEquals(15, DiscoverRankPolicy.allGatedSpecs().size)
         listOf(TemplateRoute.CORPUS_TOPIC_AUTHORS, TemplateRoute.CORPUS_TOPIC_UPDATES).forEach { route ->
             assertFalse("$route must be hidden in Lite", DiscoverRankPolicy.isAvailable(route, isLite = true))
             assertTrue("$route must stay in full builds", DiscoverRankPolicy.isAvailable(route, isLite = false))

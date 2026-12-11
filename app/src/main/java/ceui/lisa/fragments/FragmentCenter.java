@@ -194,6 +194,10 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         baseBind.catDailyRecommendations.setOnClickListener(v -> openFragment(TemplateRoute.DAILY_RECOMMENDATIONS));
         baseBind.catArtistRank.setOnClickListener(v -> openFragment(TemplateRoute.ARTIST_RANK));
         bindRankEntry(baseBind.catArtistAvgRank, TemplateRoute.ARTIST_AVG_RANK);
+        bindRankEntry(baseBind.catConsistentArtists, TemplateRoute.CONSISTENT_ARTISTS);
+        bindRankEntry(baseBind.catConversionWorks, TemplateRoute.CONVERSION_WORKS);
+        bindRankEntry(baseBind.catSingleWorks, TemplateRoute.SINGLE_WORKS);
+        bindRankEntry(baseBind.catGalleryWorks, TemplateRoute.GALLERY_WORKS);
         baseBind.catViewRank.setOnClickListener(v -> openFragment(TemplateRoute.VIEW_RANK));
         baseBind.catBookmarkRank.setOnClickListener(v -> openFragment(TemplateRoute.BOOKMARK_RANK));
         baseBind.catAiRank.setOnClickListener(v -> openFragment(TemplateRoute.AI_RANK));
@@ -243,6 +247,10 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         styleBigModule(baseBind.bigNovel, baseBind.bigNovelIconWrap, palette);
         styleCatChip(baseBind.catArtistRank, palette, R.drawable.ic_setcat_person);
         styleCatChip(baseBind.catArtistAvgRank, palette, R.drawable.ic_baseline_star_24);
+        styleCatChip(baseBind.catConsistentArtists, palette, R.drawable.ic_baseline_how_to_reg_24);
+        styleCatChip(baseBind.catConversionWorks, palette, R.drawable.ic_setcat_sparkle);
+        styleCatChip(baseBind.catSingleWorks, palette, R.drawable.ic_baseline_wallpaper_24);
+        styleCatChip(baseBind.catGalleryWorks, palette, R.drawable.ic_baseline_grid_view_24);
         styleCatChip(baseBind.catViewRank, palette, R.drawable.ic_baseline_remove_red_eye_24);
         styleCatChip(baseBind.catBookmarkRank, palette, R.drawable.ic_like_heart_fill);
         styleCatChip(baseBind.catAiRank, palette, R.drawable.baseline_auto_awesome_24);

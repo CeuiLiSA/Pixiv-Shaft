@@ -39,6 +39,14 @@ class RankTicketInterceptorTest {
         val maxUrls = listOf(
             "https://pixshaft.com/v1/discover/tag-rank",
             "https://pixshaft.com/v1/discover/tag-rank?cursor=abc&r18=0",
+            "https://pixshaft.com/v1/discover/consistent-artists",
+            "https://pixshaft.com/v1/discover/consistent-artists?sort=hit_rate&r18=2&cursor=abc",
+            "https://pixshaft.com/v1/discover/conversion-works",
+            "https://pixshaft.com/v1/discover/conversion-works?scope=gem&r18=2&cursor=abc",
+            "https://pixshaft.com/v1/discover/single-works",
+            "https://pixshaft.com/v1/discover/single-works?scope=recent&r18=2&cursor=abc",
+            "https://pixshaft.com/v1/discover/gallery-works",
+            "https://pixshaft.com/v1/discover/gallery-works?tier=15p&r18=2&cursor=abc",
             "https://pixshaft.com/v1/corpus/tags?limit=200&min_works=30",
             "https://pixshaft.com/v1/corpus/works?tag=test",
             "https://pixshaft.com/v1/corpus/works?tag=test&cursor=abc",
@@ -70,6 +78,10 @@ class RankTicketInterceptorTest {
             "https://pixshaft.com/v1/entitlement/rank-ticket",
             "https://pixshaft.com/v1/config",
             "http://pixshaft.com/v1/discover/tag-rank",
+            "http://pixshaft.com/v1/discover/consistent-artists",
+            "http://pixshaft.com/v1/discover/conversion-works",
+            "http://pixshaft.com/v1/discover/single-works",
+            "http://pixshaft.com/v1/discover/gallery-works",
             "http://pixshaft.com/v1/corpus/works?tag=test",
             "https://api.pixshaft.com/v1/discover/tag-rank",
             "https://pixshaft.com:8443/v1/discover/tag-rank",
@@ -100,8 +112,12 @@ class RankTicketInterceptorTest {
             RankTicketRoutes.requiredTier("https://proxy.example/api/v1/discover/series".toHttpUrl(), prefixed),
         )
 
-        // Exact route mapping for all 13 server-protected endpoints
+        // Exact route mapping for all 17 server-protected endpoints
         assertEquals(TemplateRoute.TAG_RANK, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/tag-rank".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CONSISTENT_ARTISTS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/consistent-artists".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CONVERSION_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/conversion-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.SINGLE_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/single-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.GALLERY_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/gallery-works".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_LIBRARY, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/tags".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_TAG_DETAIL, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/works?tag=test".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_TOPIC_AUTHORS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/topic-authors?tag=test".toHttpUrl(), v2Base))

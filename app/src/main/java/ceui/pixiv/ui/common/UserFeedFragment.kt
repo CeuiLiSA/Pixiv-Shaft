@@ -10,6 +10,7 @@ import android.text.TextUtils
 import android.view.View
 import android.widget.TextView
 import androidx.annotation.LayoutRes
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
@@ -167,6 +168,7 @@ abstract class UserFeedFragment(
             val nu = new.user
             if (ou != null && nu != null &&
                 old.followingMeta == new.followingMeta &&
+                old.rankBadge == new.rankBadge &&
                 old.preview.copy(user = ou.copy(is_followed = nu.is_followed)) == new.preview
             ) PAYLOAD_USER_FOLLOW else null
         },
@@ -219,21 +221,33 @@ abstract class UserFeedFragment(
         userGlide.load(GlideUtil.getUrl(user?.profile_image_urls?.medium))
             .error(R.drawable.no_profile).into(b.userHead)
         renderFollow(b, user?.id ?: 0L, user?.is_followed)
-        renderFollowingMeta(b, user?.id ?: 0L, cell.item.followingMeta)
+        renderFollowingMeta(b, user?.id ?: 0L, cell.item.followingMeta, cell.item.rankBadge)
     }
 
     private fun renderFollowingMeta(
         b: RecyUserPreviewBinding,
         artistId: Long,
         meta: FollowingArtistSearchMeta?,
+        rankBadge: String?,
     ) {
-        if (meta == null || !meta.hasContent) {
+        if ((meta == null || !meta.hasContent) && rankBadge.isNullOrBlank()) {
             b.followingMetaContainer.isVisible = false
             b.followingMatchedTags.removeAllViews()
             return
         }
         b.followingMetaContainer.isVisible = true
 
+        if (meta == null || !meta.hasContent) {
+            b.followingAttrSummary.isVisible = true
+            b.followingAttrSummary.setTextColor(palette.textAccent)
+            b.followingAttrSummary.text = rankBadge
+            b.followingBioSnippet.isVisible = false
+            b.followingMatchedTags.isVisible = false
+            b.followingMatchedTags.removeAllViews()
+            return
+        }
+
+        b.followingAttrSummary.setTextColor(ContextCompat.getColor(b.root.context, R.color.v3_text_2))
         val summary = meta.buildAttrSummary(b.root.context)
         b.followingAttrSummary.isVisible = summary.isNotEmpty()
         if (summary.isNotEmpty()) {
@@ -497,6 +511,7 @@ data class FollowingArtistSearchMeta(
 class UserFeedItem(
     val preview: UserPreview,
     val followingMeta: FollowingArtistSearchMeta? = null,
+    val rankBadge: String? = null,
 ) : FeedItem {
 
     val user: User? get() = preview.user
@@ -506,15 +521,21 @@ class UserFeedItem(
     override fun equals(other: Any?): Boolean {
         return other is UserFeedItem &&
             other.preview == preview &&
-            other.followingMeta == followingMeta
+            other.followingMeta == followingMeta &&
+            other.rankBadge == rankBadge
     }
 
-    override fun hashCode(): Int = 31 * preview.hashCode() + (followingMeta?.hashCode() ?: 0)
+    override fun hashCode(): Int {
+        var result = preview.hashCode()
+        result = 31 * result + (followingMeta?.hashCode() ?: 0)
+        result = 31 * result + (rankBadge?.hashCode() ?: 0)
+        return result
+    }
 
     /** 关注态变更：copy 出新实例驱动 DiffUtil 重绑关注按钮。user 为 null 时原样返回。 */
     fun withFollowed(followed: Boolean): UserFeedItem {
         val u = preview.user ?: return this
         if (u.is_followed == followed) return this
-        return UserFeedItem(preview.copy(user = u.copy(is_followed = followed)), followingMeta)
+        return UserFeedItem(preview.copy(user = u.copy(is_followed = followed)), followingMeta, rankBadge)
     }
 }

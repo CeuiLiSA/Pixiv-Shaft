@@ -35,6 +35,9 @@ object DiscoverRankPolicy {
     /** 标签榜首屏上限：对齐 pixshaft-api `/v1/discover/tag-rank` 默认 `limit = 15`，避免弹窗文案与实际预览条数不符。 */
     const val TAG_RANK_PREVIEW_LIMIT = 15
 
+    /** 无废片画师榜首屏上限：对齐 pixshaft-api `/v1/discover/consistent-artists` 服务端预览上限 15。 */
+    const val CONSISTENT_ARTISTS_PREVIEW_LIMIT = 15
+
     private val specsByRoute: Map<TemplateRoute, RankAccessSpec> = listOf(
         // ── PRO 档（6 项）──
         RankAccessSpec(
@@ -80,7 +83,7 @@ object DiscoverRankPolicy {
             benefitLineRes = R.string.rank_gate_benefit_trending_artists,
         ),
 
-        // ── MAX 档（4 个发现页入口 + 语料标签详情二级页）──
+        // ── MAX 档（8 个发现页入口 + 语料标签详情二级页）──
         RankAccessSpec(
             route = TemplateRoute.TAG_RANK,
             requiredTier = MembershipTier.MAX,
@@ -116,6 +119,35 @@ object DiscoverRankPolicy {
             titleRes = R.string.year_rank_title,
             unlockHeadlineRes = R.string.rank_gate_headline_max,
             benefitLineRes = R.string.rank_gate_benefit_year,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.CONSISTENT_ARTISTS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.consistent_artists_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_consistent_artists,
+            previewLimit = CONSISTENT_ARTISTS_PREVIEW_LIMIT,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.CONVERSION_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.conversion_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_conversion_works,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.SINGLE_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.single_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_single_works,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.GALLERY_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.gallery_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_gallery_works,
         ),
     ).associateBy { it.route }
 

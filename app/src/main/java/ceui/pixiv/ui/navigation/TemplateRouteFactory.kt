@@ -93,14 +93,18 @@ import ceui.pixiv.ui.prime.PrimeTagsFragment
 import ceui.pixiv.ui.recommend.AI_ONLY
 import ceui.pixiv.ui.recommend.ArtistRankFeedFragment
 import ceui.pixiv.ui.recommend.BookmarkRankFragment
+import ceui.pixiv.ui.recommend.ConsistentArtistsRankFragment
+import ceui.pixiv.ui.recommend.ConversionWorksRankFragment
 import ceui.pixiv.ui.recommend.DailyRecommendationsFragment
 import ceui.pixiv.ui.recommend.FragmentEventHistory
 import ceui.pixiv.ui.recommend.FragmentRecentRecommend
 import ceui.pixiv.ui.recommend.FragmentSiteRecommend
+import ceui.pixiv.ui.recommend.GalleryWorksRankFragment
 import ceui.pixiv.ui.recommend.MonthRankFragment
 import ceui.pixiv.ui.recommend.NovelLengthRankFragment
 import ceui.pixiv.ui.recommend.RESTRICT_SFW
 import ceui.pixiv.ui.recommend.SeriesRankFragment
+import ceui.pixiv.ui.recommend.SingleWorksRankFragment
 import ceui.pixiv.ui.recommend.TagRankFragment
 import ceui.pixiv.ui.recommend.TrendingArtistsFragment
 import ceui.pixiv.ui.recommend.UgoiraRankFragment
@@ -541,6 +545,10 @@ object TemplateRouteFactory {
             TemplateRoute.SITE_RECOMMEND -> FragmentSiteRecommend()
             TemplateRoute.ARTIST_RANK -> ArtistRankFeedFragment.newInstance("total")
             TemplateRoute.ARTIST_AVG_RANK -> ArtistRankFeedFragment.newInstance("avg")
+            TemplateRoute.CONSISTENT_ARTISTS -> ConsistentArtistsRankFragment.newInstance()
+            TemplateRoute.CONVERSION_WORKS -> ConversionWorksRankFragment.newInstance()
+            TemplateRoute.SINGLE_WORKS -> SingleWorksRankFragment.newInstance()
+            TemplateRoute.GALLERY_WORKS -> GalleryWorksRankFragment.newInstance()
             TemplateRoute.VIEW_RANK -> ViewRankFragment.newInstance()
             TemplateRoute.PIXIV_COMIC -> ComicTopFeedFragment()
             TemplateRoute.FANBOX_HOME -> FanboxHomeFragment()
