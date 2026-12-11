@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">Çapraz Platform Bulut Senkronizasyonu</string>
+    <string name="cloud_sync_entry_desc">Android ve iOS arasında susturmalar, eş anlamlılar, sabitlenenler, sonra izle ve okuma ilerlemesi için ücretsiz artımlı senkronizasyon</string>
+    <string name="cloud_sync_entry_enabled">Açık · İlk senkronizasyon bekleniyor</string>
+    <string name="cloud_sync_entry_synced_at">Senkronize · %1$s</string>
+    <string name="cloud_sync_master_title">Bulut Senkronizasyonunu Aç</string>
+    <string name="cloud_sync_intro_body">Tüm kullanıcılar için ücretsizdir. Giriş yaptığınız hesapla pixshaft.com üzerinden artımlı senkronize olur ve yeniden başlatmadan Android ile iOS arasında anında uygulanır. Geçmiş, Geçmiş sayfasından yönetilir.</string>
+    <string name="cloud_sync_switch_owner_btn">Mevcut Hesaba Bağla</string>
+    <string name="cloud_sync_btn_now">Şimdi Senkronize Et</string>
+    <string name="cloud_sync_btn_import_legacy">Eski Bulut Ayarını İçe Aktar</string>
+    <string name="cloud_sync_scope_section">Senkronize Edilen Veriler</string>
+    <string name="cloud_sync_scope_desc">Kategorileri tek tek açıp kapatabilirsiniz. Değişiklikler birleştirilip otomatik yüklenir ve çevrimdışı kuyrukla yeniden denenir.</string>
+    <string name="cloud_sync_privacy_title">Güvenlik ve Yalnızca Cihazda Kalanlar</string>
+    <string name="cloud_sync_privacy_body">Pixiv giriş belirteçleri, özel yapay zeka çeviri API anahtarları, aria2 anahtarları, WebDAV parolaları, yerel indirme yolları ve çevrimdışı anlık görüntüler cihazdan çıkmaz.</string>
+
+    <string name="cloud_sync_col_mutes">Susturmalar ve Yapay Zeka Filtreleri</string>
+    <string name="cloud_sync_col_mutes_desc">Susturulan etiketler (regex dahil), sanatçılar, eserler, yapay zeka istisna sanatçıları ve kuralları</string>
+    <string name="cloud_sync_col_synonyms">Eş Anlamlı Sözlüğü</string>
+    <string name="cloud_sync_col_synonyms_desc">Hedef yer imi etiketleri ile tüm eş anlamlılar ve notlar</string>
+    <string name="cloud_sync_col_pinned">Sabitlenen Sanatçılar ve Etiketler</string>
+    <string name="cloud_sync_col_pinned_desc">Arama ekranındaki sabit sanatçılar ve etiket kombinasyonları</string>
+    <string name="cloud_sync_col_watch_later">Sonra İzle</string>
+    <string name="cloud_sync_col_watch_later_desc">Çizim ve roman Sonra İzle listeleri (hafif meta veri senkronizasyonu)</string>
+    <string name="cloud_sync_col_reading_progress">Okuma İlerlemesi</string>
+    <string name="cloud_sync_col_reading_progress_desc">Roman karakter konumu ve çizgi roman sayfa konumu (tamamlandı bilgisi birleştirilir)</string>
+    <string name="cloud_sync_col_reading_marks">Yer İmleri ve Notlar</string>
+    <string name="cloud_sync_col_reading_marks_desc">Roman yer imleri, vurgular, okuma notları ve çizgi roman yer imleri</string>
+    <string name="cloud_sync_col_preferences">Taşınabilir Tercihler</string>
+    <string name="cloud_sync_col_preferences_desc">Varsayılan R-18 filtresi, yapay zeka filtre modu, çeviri hedef dili ve ortak görünüm seçenekleri</string>
+
+    <string name="cloud_sync_mismatch_desc">Yerel veriler UID %1$d hesabına bağlı, ancak şu an UID %2$d açık. Hesap karışmasını önlemek için otomatik senkronizasyon duraklatıldı.</string>
+    <string name="cloud_sync_local_count">Yerel %1$d</string>
+
+    <string name="cloud_sync_status_logged_out">Giriş gerekli</string>
+    <string name="cloud_sync_status_off">Kapalı</string>
+    <string name="cloud_sync_status_checking">Bulut durumu kontrol ediliyor…</string>
+    <string name="cloud_sync_status_pulling">Uzak güncellemeler alınıyor…</string>
+    <string name="cloud_sync_status_pushing">Yerel değişiklikler yükleniyor…</string>
+    <string name="cloud_sync_status_pending">%1$d bekliyor</string>
+    <string name="cloud_sync_status_synced">Güncel</string>
+    <string name="cloud_sync_status_server_unavailable">Sunucu senkronizasyon uç noktası henüz açık değil (yerel değişiklikler korundu)</string>
+    <string name="cloud_sync_status_mismatch">Duraklatıldı · Hesap uyumsuz</string>
+    <string name="cloud_sync_status_error">Senkronizasyon hatası (%1$s) · Otomatik yeniden denenecek</string>
+    <string name="cloud_sync_status_ready">Hazır</string>
+
+    <string name="cloud_sync_login_required">Bulut senkronizasyonu için lütfen Pixiv hesabınıza giriş yapın</string>
+    <string name="cloud_sync_account_uid">Hesap UID %1$d</string>
+    <string name="cloud_sync_last_time">Son senkronizasyon %1$s</string>
+    <string name="cloud_sync_never_synced">Henüz senkronize edilmedi</string>
+    <string name="cloud_sync_pending_short">%1$d bekliyor</string>
+
+    <string name="cloud_sync_import_legacy_title">Eski Bulut Ayarını İçe Aktar</string>
+    <string name="cloud_sync_import_legacy_message">Eski MoonSync yedeğinden susturmalar, sabitlenen sanatçılar ve taşınabilir tercihler içe aktarılır; API anahtarları ve indirme yolları değiştirilmez, yeniden başlatma gerekmez.</string>
+    <string name="cloud_sync_import_legacy_success">Eski ayar v%1$d içe aktarıldı (%2$d susturma, %3$d sabit sanatçı)</string>
+    <string name="cloud_sync_import_legacy_failed">Eski içe aktarma başarısız: %1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">Senkronizasyon Hesabını Değiştir</string>
+    <string name="cloud_sync_switch_owner_message">Bu cihazdaki senkronizasyonu UID %1$d hesabına bağlayın. Mevcut yerel veriler korunur ve bu hesapla birleştirilir.</string>
+</resources>

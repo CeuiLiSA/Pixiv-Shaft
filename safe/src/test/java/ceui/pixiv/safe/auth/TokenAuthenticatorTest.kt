@@ -181,6 +181,25 @@ class TokenAuthenticatorTest {
         assertEquals(1, provider.refreshCalls)
     }
 
+    @Test
+    fun `sync v2 401 refreshes credentials from the request scoped account`() {
+        val defaultProvider = FakeProvider(current = "default-token")
+        val syncAccount = FakeProvider(current = "sync-old", refreshed = "sync-new")
+        val request = request("https://pixshaft.com/v2/sync/changes", "sync-old")
+            .newBuilder()
+            .tag(SessionProvider::class.java, syncAccount)
+            .build()
+
+        val replay = TokenAuthenticator(defaultProvider).authenticate(
+            null,
+            unauthorized(request, "access_token_expired", true),
+        )
+
+        assertEquals("Bearer sync-new", replay?.header("Authorization"))
+        assertEquals(1, syncAccount.refreshCalls)
+        assertEquals(0, defaultProvider.refreshCalls)
+    }
+
     private fun request(url: String, token: String? = null): Request {
         val builder = Request.Builder().url(url)
         if (token != null) builder.header("Authorization", "Bearer $token")

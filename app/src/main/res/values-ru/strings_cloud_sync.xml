@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">Кроссплатформенная синхронизация</string>
+    <string name="cloud_sync_entry_desc">Бесплатная инкрементальная синхронизация между Android и iOS: скрытия, синонимы, закреплённые, «Посмотреть позже» и прогресс чтения</string>
+    <string name="cloud_sync_entry_enabled">Включено · Ожидание первой синхронизации</string>
+    <string name="cloud_sync_entry_synced_at">Синхронизировано · %1$s</string>
+    <string name="cloud_sync_master_title">Включить облачную синхронизацию</string>
+    <string name="cloud_sync_intro_body">Бесплатно для всех пользователей. Данные синхронизируются с pixshaft.com под вашим аккаунтом и применяются на Android и iOS без перезапуска. История просмотров управляется на странице истории.</string>
+    <string name="cloud_sync_switch_owner_btn">Привязать текущий аккаунт</string>
+    <string name="cloud_sync_btn_now">Синхронизировать</string>
+    <string name="cloud_sync_btn_import_legacy">Импорт из старого облака</string>
+    <string name="cloud_sync_scope_section">Синхронизируемые данные</string>
+    <string name="cloud_sync_scope_desc">Можно включать и отключать разделы по отдельности. Изменения группируются и отправляются автоматически, включая очередь офлайн.</string>
+    <string name="cloud_sync_privacy_title">Безопасность и локальные данные</string>
+    <string name="cloud_sync_privacy_body">Токены входа Pixiv, API-ключи ИИ-перевода, ключи aria2, пароли WebDAV, пути загрузки и офлайн-снимки не покидают устройство.</string>
+
+    <string name="cloud_sync_col_mutes">Скрытия и ИИ-фильтры</string>
+    <string name="cloud_sync_col_mutes_desc">Скрытые теги (включая регулярные выражения), авторы, работы, исключения ИИ и правила тегов ИИ</string>
+    <string name="cloud_sync_col_synonyms">Словарь синонимов</string>
+    <string name="cloud_sync_col_synonyms_desc">Целевые теги закладок, синонимы и заметки</string>
+    <string name="cloud_sync_col_pinned">Закреплённые авторы и теги</string>
+    <string name="cloud_sync_col_pinned_desc">Закреплённые художники и комбинации тегов на экране поиска</string>
+    <string name="cloud_sync_col_watch_later">Посмотреть позже</string>
+    <string name="cloud_sync_col_watch_later_desc">Списки иллюстраций и новелл «Посмотреть позже» (компактные метаданные)</string>
+    <string name="cloud_sync_col_reading_progress">Прогресс чтения</string>
+    <string name="cloud_sync_col_reading_progress_desc">Позиция символов в новеллах и страниц в манге (статус прочтения объединяется)</string>
+    <string name="cloud_sync_col_reading_marks">Закладки и заметки</string>
+    <string name="cloud_sync_col_reading_marks_desc">Закладки, выделения, заметки в новеллах и закладки манги</string>
+    <string name="cloud_sync_col_preferences">Общие настройки</string>
+    <string name="cloud_sync_col_preferences_desc">Фильтр R-18 по умолчанию, режим фильтра ИИ, язык перевода и базовые опции отображения</string>
+
+    <string name="cloud_sync_mismatch_desc">Локальные данные привязаны к UID %1$d, а активен UID %2$d. Автосинхронизация приостановлена во избежание смешивания аккаунтов.</string>
+    <string name="cloud_sync_local_count">Локально: %1$d</string>
+
+    <string name="cloud_sync_status_logged_out">Требуется вход</string>
+    <string name="cloud_sync_status_off">Выключено</string>
+    <string name="cloud_sync_status_checking">Проверка облака…</string>
+    <string name="cloud_sync_status_pulling">Загрузка обновлений…</string>
+    <string name="cloud_sync_status_pushing">Отправка изменений…</string>
+    <string name="cloud_sync_status_pending">В очереди: %1$d</string>
+    <string name="cloud_sync_status_synced">Синхронизировано</string>
+    <string name="cloud_sync_status_server_unavailable">Сервер синхронизации пока недоступен (локальные правки сохранены)</string>
+    <string name="cloud_sync_status_mismatch">Пауза · Другой аккаунт</string>
+    <string name="cloud_sync_status_error">Ошибка синхронизации (%1$s) · Автоповтор</string>
+    <string name="cloud_sync_status_ready">Готово</string>
+
+    <string name="cloud_sync_login_required">Войдите в аккаунт Pixiv для использования облачной синхронизации</string>
+    <string name="cloud_sync_account_uid">Аккаунт UID %1$d</string>
+    <string name="cloud_sync_last_time">Последняя синхронизация: %1$s</string>
+    <string name="cloud_sync_never_synced">Ещё не синхронизировалось</string>
+    <string name="cloud_sync_pending_short">В очереди: %1$d</string>
+
+    <string name="cloud_sync_import_legacy_title">Импорт из старого облака</string>
+    <string name="cloud_sync_import_legacy_message">Импортирует скрытия, закреплённых авторов и переносимые настройки из старого MoonSync без перезаписи ключей API, путей загрузки и без перезапуска.</string>
+    <string name="cloud_sync_import_legacy_success">Импортировано из v%1$d (скрытия: %2$d, авторы: %3$d)</string>
+    <string name="cloud_sync_import_legacy_failed">Ошибка импорта: %1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">Сменить аккаунт синхронизации</string>
+    <string name="cloud_sync_switch_owner_message">Привязать синхронизацию этого устройства к UID %1$d. Локальные данные сохранятся и объединятся с облаком этого аккаунта.</string>
+</resources>

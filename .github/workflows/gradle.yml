@@ -148,6 +148,7 @@ jobs:
           ./gradlew "${gradle_flags[@]}" \
             :app:testGithubDebugUnitTest \
             :actionqueue:testDebugUnitTest \
+            :sync:testDebugUnitTest \
             :applock:testDebugUnitTest \
             :communication:test \
             :feeds:testDebugUnitTest \
@@ -176,9 +177,9 @@ jobs:
       # 文件并照样通过，最终却丢失可供未来迁移使用的版本历史。
       - name: Verify Room schemas are committed
         run: |
-          changes="$(git status --porcelain --untracked-files=all -- app/schemas actionqueue/schemas)"
+          changes="$(git status --porcelain --untracked-files=all -- app/schemas actionqueue/schemas sync/schemas)"
           if [ -n "$changes" ]; then
-            echo "::error::Room schemas changed during compilation; regenerate and commit app/schemas and actionqueue/schemas"
+            echo "::error::Room schemas changed during compilation; regenerate and commit app/schemas, actionqueue/schemas, and sync/schemas"
             printf '%s\n' "$changes"
             exit 1
           fi
@@ -354,6 +355,7 @@ jobs:
             :app:lintGithubDebug \
             :app:lintGoogleDebug \
             :actionqueue:lintDebug \
+            :sync:lintDebug \
             :applock:lintDebug \
             :feeds:lintDebug \
             :websocket:lintDebug \
@@ -374,6 +376,7 @@ jobs:
             app/build/reports/lint-results-githubDebug.xml
             app/build/reports/lint-results-googleDebug.xml
             actionqueue/build/reports/lint-results-debug.xml
+            sync/build/reports/lint-results-debug.xml
             applock/build/reports/lint-results-debug.xml
             feeds/build/reports/lint-results-debug.xml
             websocket/build/reports/lint-results-debug.xml

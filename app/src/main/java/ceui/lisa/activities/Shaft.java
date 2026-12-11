@@ -99,6 +99,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.db.discovery.DiscoveryPool discoveryPool;
     @Inject ceui.pixiv.actions.AccountOnlineReportOutbox accountOnlineReportOutbox;
     @Inject dagger.Lazy<ceui.pixiv.ui.history.HistorySync> historySync;
+    @Inject dagger.Lazy<ceui.pixiv.sync.CloudSyncManager> cloudSyncManager;
     @Inject ceui.pixiv.db.BrowseHistoryImport browseHistoryImport;
     @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
@@ -871,6 +872,9 @@ public class Shaft extends Application implements ServicesProvider {
         }
         // 接上 SDK、补发首帧前攒下的事件、同步用户属性。必须在上面的 setAnalyticsCollectionEnabled 之后。
         step("Analytics", analytics::attach);
+
+        // 跨端云同步 V2（独立 :sync 模块与 pixiv_sync.db；总开关关闭时零网络请求）。
+        step("CloudSyncManager", () -> cloudSyncManager.get().start(currentActivity));
 
         // Cloudflare 优选域名冷启动复核（仅 github 渠道；若解析结果不在 CF IPv4 段内则禁用并提示无效）。
         step("CfPreferredEdge", cfPreferredEdgeController::startColdStartCheck);

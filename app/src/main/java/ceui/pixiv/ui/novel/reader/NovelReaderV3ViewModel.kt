@@ -528,6 +528,10 @@ class NovelReaderV3ViewModel @AssistedInject constructor(
                     ),
                 )
             }
+            ceui.pixiv.sync.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.READING_MARKS,
+            )
         }
     }
 
@@ -565,11 +569,21 @@ class NovelReaderV3ViewModel @AssistedInject constructor(
                     )
                 }
             }
+            ceui.pixiv.sync.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.READING_MARKS,
+            )
         }
     }
 
     fun deleteAnnotation(id: Long) {
-        viewModelScope.launch { annotationDao.deleteById(id) }
+        viewModelScope.launch {
+            annotationDao.deleteById(id)
+            ceui.pixiv.sync.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.READING_MARKS,
+            )
+        }
     }
 
     // ---- Position bookmark CRUD ------------------------------------------
@@ -584,11 +598,21 @@ class NovelReaderV3ViewModel @AssistedInject constructor(
                     preview = preview.take(300),
                 ),
             )
+            ceui.pixiv.sync.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.READING_MARKS,
+            )
         }
     }
 
     fun deleteBookmark(id: Long) {
-        viewModelScope.launch { bookmarkDao.deleteById(id) }
+        viewModelScope.launch {
+            bookmarkDao.deleteById(id)
+            ceui.pixiv.sync.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.READING_MARKS,
+            )
+        }
     }
 
     // ---- Search ---------------------------------------------------------------

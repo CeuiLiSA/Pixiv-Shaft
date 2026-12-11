@@ -123,6 +123,7 @@ class TemplateRouteTest {
             "AI_TRANSLATE_SETTINGS" to "自定义AI翻译",
             "DEVICE_TRANSFER" to "换机迁移",
             "WEBDAV_SETTINGS" to "WebDAV备份",
+            "CLOUD_SYNC" to "跨端云同步",
             "VIEWER_DISMISS_TUNING" to "大图拖动退出控制",
             "NOVEL_HEADER_SETTINGS" to "小说信息头",
             "DONATE" to "捐赠",

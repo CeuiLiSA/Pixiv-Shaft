@@ -343,6 +343,10 @@ public class PixivOperate {
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().insertMuteTag(muteEntity);
         // 标签名单现在是进程级缓存（判定在 mapper 热路径上，不能每条查一次全表）。
         IllustNovelFilter.invalidateMutedTags();
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.MUTES
+        );
     }
 
     public static void updateTag(TagsBean tagsBean) {
@@ -359,6 +363,10 @@ public class PixivOperate {
         }
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().updateMuteTag(muteEntity);
         IllustNovelFilter.invalidateMutedTags();
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.MUTES
+        );
     }
 
     public static void muteUser(User user) {
@@ -378,6 +386,10 @@ public class PixivOperate {
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().insertMuteTag(muteEntity);
         // 画师名单同样走内存：判定在 mapper 里，每条一次查询会把刷新拖住。
         MutedUserStore.INSTANCE.markInMemory(user.getId(), true);
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.MUTES
+        );
         if (showToast) {
             Common.showToast(Shaft.getContext().getString(R.string.string_382));
         }
@@ -396,6 +408,10 @@ public class PixivOperate {
         muteEntity.setSearchTime(System.currentTimeMillis());
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().unMuteTag(muteEntity);
         MutedUserStore.INSTANCE.markInMemory(user.getId(), false);
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.MUTES
+        );
         if (showToast) {
             Common.showToast(Shaft.getContext().getString(R.string.string_383));
         }
@@ -432,6 +448,10 @@ public class PixivOperate {
         muteEntity.setSearchTime(System.currentTimeMillis());
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().unMuteTag(muteEntity);
         IllustNovelFilter.invalidateMutedTags();
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.MUTES
+        );
         if (showToast) {
             Common.showToast(Shaft.getContext().getString(R.string.string_135));
         }
@@ -501,6 +521,10 @@ public class PixivOperate {
         searchEntity.setPreviewIllustsJson(pinned ? previewJson : null);
         Common.showLog("insertSearchHistory " + searchType + " " + searchEntity.getId());
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().insert(searchEntity);
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.PINNED
+        );
     }
 
     public static SearchEntity getSearchHistory(String key, int searchType) {

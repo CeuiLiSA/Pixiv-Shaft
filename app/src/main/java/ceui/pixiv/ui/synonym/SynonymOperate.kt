@@ -18,6 +18,8 @@ import ceui.lisa.utils.Common
 import ceui.pixiv.db.synonym.SynonymDao
 import ceui.pixiv.db.synonym.SynonymTagEntity
 import ceui.pixiv.db.synonym.SynonymTargetEntity
+import ceui.pixiv.sync.SyncCollections
+import ceui.pixiv.sync.notifyCloudSyncChanged
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogView
 import java.util.concurrent.Executors
@@ -184,6 +186,7 @@ object SynonymOperate {
                     // IGNORE 策略下唯一索引冲突（并发写入等罕见情况）→ 复用已存在的行
                     id = dao(context).getTargetByName(name)?.id ?: return@addAction
                 }
+                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
                 dialog.dismiss()
                 onCreated?.invoke(target.copy(id = id))
             }
@@ -237,6 +240,7 @@ object SynonymOperate {
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.sure)) { dialog, _ ->
                 dao(context).renameTarget(target.id, newName)
+                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
                 Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
             }
@@ -296,6 +300,7 @@ object SynonymOperate {
             dao.touchTarget(dest.id, System.currentTimeMillis())
             dao.deleteTargetOnly(source.id)
         }
+        notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
         Common.showToast(context.getString(R.string.synonym_merged_into, source.name, dest.name))
     }
 
@@ -310,6 +315,7 @@ object SynonymOperate {
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.synonym_delete)) { dialog, _ ->
                 dao(context).deleteTargetWithSynonyms(target.id)
+                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
                 Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
             }
@@ -498,6 +504,7 @@ object SynonymOperate {
         }
         // issue #910：被移入的目标冒泡到「最近」顶部
         dao.touchTarget(dest.id, System.currentTimeMillis())
+        notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
         Common.showToast(context.getString(R.string.synonym_moved_to, dest.name))
     }
 
@@ -555,6 +562,7 @@ object SynonymOperate {
                 }
                 val newRemark = remarkEdit.text?.toString()?.trim()?.ifEmpty { null }
                 dao(context).updateSynonym(synonym.id, newName, newRemark)
+                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
                 Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
             }
@@ -571,6 +579,7 @@ object SynonymOperate {
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.synonym_delete)) { dialog, _ ->
                 dao(context).deleteSynonymById(synonym.id)
+                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
                 Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
             }
@@ -613,6 +622,7 @@ object SynonymOperate {
             if (newRemark != null && existingInTarget.remark.isNullOrBlank()) {
                 dao.updateSynonymRemark(existingInTarget.id, newRemark)
                 dao.touchTarget(target.id, System.currentTimeMillis())
+                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
                 Common.showToast(context.getString(R.string.synonym_remark_filled, target.name))
                 onDone?.invoke()
                 return
@@ -658,6 +668,7 @@ object SynonymOperate {
         )
         // issue #910：收到新同义词的目标冒泡到「最近」顶部（手动输入旧目标后也能刷新）
         dao.touchTarget(target.id, System.currentTimeMillis())
+        notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
         Common.showToast(context.getString(R.string.synonym_added_to, target.name))
     }
 }

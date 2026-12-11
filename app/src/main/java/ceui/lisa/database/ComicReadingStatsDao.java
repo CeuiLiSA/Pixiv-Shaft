@@ -16,4 +16,7 @@ public interface ComicReadingStatsDao {
 
     @Query("SELECT SUM(totalDurationMs) FROM comic_reading_stats_table")
     long totalAllDurationMs();
+
+    @Query("SELECT * FROM comic_reading_stats_table")
+    java.util.List<ComicReadingStatsEntity> getAll();
 }

@@ -114,6 +114,7 @@ import ceui.pixiv.ui.settings.ManageStorageSettingsFragment
 import ceui.pixiv.ui.settings.NovelHeaderSettingsFragment
 import ceui.pixiv.ui.settings.ThemeColorFeedFragment
 import ceui.pixiv.ui.settings.ViewerDismissTuningFragment
+import ceui.pixiv.ui.settings.CloudSyncSettingsFragment
 import ceui.pixiv.ui.settings.WebDavSettingsFragment
 import ceui.pixiv.ui.synonym.SynonymDictFragment
 import ceui.pixiv.ui.translate.ComicTextDetectorDownloadFragment
@@ -393,6 +394,7 @@ object TemplateRouteFactory {
             TemplateRoute.AI_TRANSLATE_SETTINGS -> AiTranslateSettingsFragment()
             TemplateRoute.DEVICE_TRANSFER -> DeviceTransferFragment()
             TemplateRoute.WEBDAV_SETTINGS -> WebDavSettingsFragment()
+            TemplateRoute.CLOUD_SYNC -> CloudSyncSettingsFragment()
             TemplateRoute.VIEWER_DISMISS_TUNING -> ViewerDismissTuningFragment()
             TemplateRoute.NOVEL_HEADER_SETTINGS -> NovelHeaderSettingsFragment()
             // 旧 key 是线上契约不能删；已移除的空捐赠页安全降级到关于页。

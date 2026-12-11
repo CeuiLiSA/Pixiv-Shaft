@@ -244,6 +244,7 @@ open class MutedWorkStore(
                         this.type = muteType
                     })
                 }
+                ceui.pixiv.sync.notifyCloudSyncChanged(Shaft.getContext(), ceui.pixiv.sync.SyncCollections.MUTES)
             }.onFailure { Timber.w(it, "MutedWorkStore($muteType) persist $id=$muted failed") }
         }
         return changed

@@ -107,6 +107,9 @@ object SynonymDictBackup {
                 }
             }
         }
+        if (targetCount > 0 || synonymCount > 0) {
+            ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.SYNONYMS)
+        }
         return targetCount to synonymCount
     }
 }

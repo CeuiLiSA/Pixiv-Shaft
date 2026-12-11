@@ -23,6 +23,8 @@ object AuthRoutes {
             path == "/v2/history/changes" || path == "/v2/history/windows" ||
             (path == "/v2/history/search" && request.method == "POST") ||
             path == "/v2/history/details" || path == "/v2/history/mutations" ||
+            // 跨端云同步 V2（免费全量开放，走标准账号 Bearer，零配对门槛，不含第三方密钥）。
+            path.startsWith("/v2/sync/") ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             path.startsWith("/v1/works/") ||
             path.startsWith("/v1/users/") ||

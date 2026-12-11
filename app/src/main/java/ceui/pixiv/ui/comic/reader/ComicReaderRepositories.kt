@@ -5,6 +5,8 @@ import ceui.lisa.database.ComicBookmarkDao
 import ceui.lisa.database.ComicBookmarkEntity
 import ceui.lisa.database.ComicReadingStatsDao
 import ceui.lisa.database.ComicReadingStatsEntity
+import ceui.pixiv.sync.CloudSyncManager
+import ceui.pixiv.sync.SyncCollections
 import dagger.Lazy
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -17,10 +19,17 @@ import javax.inject.Singleton
  * 这种业务语义。所有写入都走 [ComicReaderScope.io] + NonCancellable，跨 Fragment 生命周期可靠落库。
  */
 @Singleton
-class ComicBookmarkRepository @Inject constructor(
+class ComicBookmarkRepository private constructor(
     private val daoLazy: Lazy<ComicBookmarkDao>,
+    private val onMarksChanged: () -> Unit,
 ) {
-    constructor(dao: ComicBookmarkDao) : this(Lazy { dao })
+    @Inject
+    constructor(
+        daoLazy: Lazy<ComicBookmarkDao>,
+        cloudSyncManager: Lazy<CloudSyncManager>,
+    ) : this(daoLazy, { cloudSyncManager.get().notifyLocalChange(SyncCollections.READING_MARKS) })
+
+    constructor(dao: ComicBookmarkDao) : this(Lazy { dao }, {})
 
     private val dao: ComicBookmarkDao get() = daoLazy.get()
 
@@ -28,29 +37,45 @@ class ComicBookmarkRepository @Inject constructor(
 
     fun add(entry: ComicBookmarkEntity) {
         ComicReaderScope.io.launch {
-            withContext(NonCancellable) { dao.insert(entry) }
+            withContext(NonCancellable) {
+                dao.insert(entry)
+                onMarksChanged()
+            }
         }
     }
 
     fun delete(id: Long) {
         ComicReaderScope.io.launch {
-            withContext(NonCancellable) { dao.deleteById(id) }
+            withContext(NonCancellable) {
+                dao.deleteById(id)
+                onMarksChanged()
+            }
         }
     }
 
     fun clear(illustId: Long) {
         ComicReaderScope.io.launch {
-            withContext(NonCancellable) { dao.clearForIllust(illustId) }
+            withContext(NonCancellable) {
+                dao.clearForIllust(illustId)
+                onMarksChanged()
+            }
         }
     }
 }
 
 /** 阅读统计 Repository。同样把 IO + NonCancellable 细节封住。 */
 @Singleton
-class ComicStatsRepository @Inject constructor(
+class ComicStatsRepository private constructor(
     private val daoLazy: Lazy<ComicReadingStatsDao>,
+    private val onProgressChanged: () -> Unit,
 ) {
-    constructor(dao: ComicReadingStatsDao) : this(Lazy { dao })
+    @Inject
+    constructor(
+        daoLazy: Lazy<ComicReadingStatsDao>,
+        cloudSyncManager: Lazy<CloudSyncManager>,
+    ) : this(daoLazy, { cloudSyncManager.get().notifyLocalChange(SyncCollections.READING_PROGRESS) })
+
+    constructor(dao: ComicReadingStatsDao) : this(Lazy { dao }, {})
 
     private val dao: ComicReadingStatsDao get() = daoLazy.get()
 
@@ -79,6 +104,7 @@ class ComicStatsRepository @Inject constructor(
                 existing.openCount = (existing.openCount + 1).coerceAtLeast(1)
                 if (completed) existing.completed = 1
                 dao.upsert(existing)
+                onProgressChanged()
             }
         }
     }

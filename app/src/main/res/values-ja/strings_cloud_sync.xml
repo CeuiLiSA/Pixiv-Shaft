@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">クロスプラットフォーム同期</string>
+    <string name="cloud_sync_entry_desc">Android・iOS間でミュート、類義語、ピン留め、後で見る、読書進捗を無料で差分同期</string>
+    <string name="cloud_sync_entry_enabled">有効 · 初回同期待ち</string>
+    <string name="cloud_sync_entry_synced_at">同期済み · %1$s</string>
+    <string name="cloud_sync_master_title">クラウド同期を有効にする</string>
+    <string name="cloud_sync_intro_body">全機能を無料で利用できます。ログイン中のアカウントで pixshaft.com と差分同期し、再起動なしで Android と iOS に即時反映されます。閲覧履歴は履歴画面で管理してください。</string>
+    <string name="cloud_sync_switch_owner_btn">現在のアカウントに切替</string>
+    <string name="cloud_sync_btn_now">今すぐ同期</string>
+    <string name="cloud_sync_btn_import_legacy">旧クラウド設定を取込</string>
+    <string name="cloud_sync_scope_section">同期対象</string>
+    <string name="cloud_sync_scope_desc">項目ごとに切り替え可能です。変更は自動的にまとめて送信され、オフライン時も再接続後に再送されます。</string>
+    <string name="cloud_sync_privacy_title">セキュリティと非同期データ</string>
+    <string name="cloud_sync_privacy_body">Pixivログイン資格情報、カスタムAI翻訳APIキー、aria2キー、WebDAVパスワード、ローカル保存先、オフラインスナップショットは端末外に送信されません。</string>
+
+    <string name="cloud_sync_col_mutes">ミュートとAIフィルター</string>
+    <string name="cloud_sync_col_mutes_desc">ミュートタグ（正規表現含む）、ユーザー、作品、AI除外作者、AIタグルール</string>
+    <string name="cloud_sync_col_synonyms">類義語辞書</string>
+    <string name="cloud_sync_col_synonyms_desc">ブックマーク対象タグとすべての類義語・メモ</string>
+    <string name="cloud_sync_col_pinned">ピン留め作者・タグ</string>
+    <string name="cloud_sync_col_pinned_desc">検索画面のピン留め作者と固定タグ組み合わせ</string>
+    <string name="cloud_sync_col_watch_later">後で見る</string>
+    <string name="cloud_sync_col_watch_later_desc">イラスト・小説の後で見るリスト（軽量メタデータ同期）</string>
+    <string name="cloud_sync_col_reading_progress">読書進捗</string>
+    <string name="cloud_sync_col_reading_progress_desc">小説の文字位置とマンガのページ位置（読了状態を統合）</string>
+    <string name="cloud_sync_col_reading_marks">しおりとメモ</string>
+    <string name="cloud_sync_col_reading_marks_desc">小説の位置しおり、ハイライト、メモ、マンガのしおり</string>
+    <string name="cloud_sync_col_preferences">共通設定</string>
+    <string name="cloud_sync_col_preferences_desc">R-18既定フィルター、AIフィルター強度、翻訳先言語、基本表示設定</string>
+
+    <string name="cloud_sync_mismatch_desc">端末データは UID %1$d に紐づいていますが、現在は UID %2$d でログイン中です。混在防止のため自動同期を一時停止しています。</string>
+    <string name="cloud_sync_local_count">端末 %1$d 件</string>
+
+    <string name="cloud_sync_status_logged_out">ログインが必要です</string>
+    <string name="cloud_sync_status_off">オフ</string>
+    <string name="cloud_sync_status_checking">クラウド状態を確認中…</string>
+    <string name="cloud_sync_status_pulling">リモート更新を取得中…</string>
+    <string name="cloud_sync_status_pushing">ローカル変更を送信中…</string>
+    <string name="cloud_sync_status_pending">未同期 %1$d 件</string>
+    <string name="cloud_sync_status_synced">最新の状態です</string>
+    <string name="cloud_sync_status_server_unavailable">サーバー同期APIは未有効です（ローカル変更は保持されます）</string>
+    <string name="cloud_sync_status_mismatch">一時停止 · アカウント不一致</string>
+    <string name="cloud_sync_status_error">同期失敗（%1$s）· 自動再試行します</string>
+    <string name="cloud_sync_status_ready">準備完了</string>
+
+    <string name="cloud_sync_login_required">クラウド同期を利用するには Pixiv アカウントにログインしてください</string>
+    <string name="cloud_sync_account_uid">アカウント UID %1$d</string>
+    <string name="cloud_sync_last_time">最終同期 %1$s</string>
+    <string name="cloud_sync_never_synced">未同期</string>
+    <string name="cloud_sync_pending_short">未送信 %1$d 件</string>
+
+    <string name="cloud_sync_import_legacy_title">旧クラウド設定を取り込む</string>
+    <string name="cloud_sync_import_legacy_message">旧 MoonSync からミュート、ピン留め作者、共通設定を取り込んで統合します。APIキーや保存先は上書きされず、再起動も不要です。</string>
+    <string name="cloud_sync_import_legacy_success">旧設定 v%1$d を取り込みました（ミュート %2$d 件、ピン留め作者 %3$d 人）</string>
+    <string name="cloud_sync_import_legacy_failed">旧設定の取り込みに失敗しました：%1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">同期アカウントを切り替え</string>
+    <string name="cloud_sync_switch_owner_message">この端末の同期先を現在のアカウント UID %1$d に切り替えます。端末データは消去されず、クラウドと統合されます。</string>
+</resources>

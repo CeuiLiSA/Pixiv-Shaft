@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_sync_title">크로스 플랫폼 클라우드 동기화</string>
+    <string name="cloud_sync_entry_desc">Android와 iOS 간 뮤트, 동의어, 고정, 나중에 보기, 읽기 진행률을 무료 증분 동기화</string>
+    <string name="cloud_sync_entry_enabled">켜짐 · 첫 동기화 대기 중</string>
+    <string name="cloud_sync_entry_synced_at">동기화됨 · %1$s</string>
+    <string name="cloud_sync_master_title">클라우드 동기화 켜기</string>
+    <string name="cloud_sync_intro_body">모든 사용자에게 무료로 제공됩니다. 로그인한 계정으로 pixshaft.com에 증분 동기화되며 앱 재시작 없이 Android와 iOS에 즉시 반영됩니다. 열람 기록은 기록 페이지에서 관리하세요.</string>
+    <string name="cloud_sync_switch_owner_btn">현재 계정으로 전환</string>
+    <string name="cloud_sync_btn_now">지금 동기화</string>
+    <string name="cloud_sync_btn_import_legacy">이전 클라우드 설정 가져오기</string>
+    <string name="cloud_sync_scope_section">동기화 항목</string>
+    <string name="cloud_sync_scope_desc">항목별로 켜고 끌 수 있습니다. 변경 사항은 자동으로 묶어 업로드되며 오프라인 수정은 재연결 시 재전송됩니다.</string>
+    <string name="cloud_sync_privacy_title">보안 및 로컬 전용 항목</string>
+    <string name="cloud_sync_privacy_body">Pixiv 로그인 토큰, 사용자 지정 AI 번역 API 키, aria2 키, WebDAV 비밀번호, 로컬 다운로드 경로 및 오프라인 스냅샷은 기기 외부로 전송되지 않습니다.</string>
+
+    <string name="cloud_sync_col_mutes">뮤트 및 AI 필터</string>
+    <string name="cloud_sync_col_mutes_desc">뮤트 태그(정규식 포함), 작가, 작품, AI 예외 작가 및 AI 태그 규칙</string>
+    <string name="cloud_sync_col_synonyms">동의어 사전</string>
+    <string name="cloud_sync_col_synonyms_desc">대상 북마크 태그 및 모든 동의어와 메모</string>
+    <string name="cloud_sync_col_pinned">고정 작가 및 태그</string>
+    <string name="cloud_sync_col_pinned_desc">검색 화면 고정 작가 및 고정 태그 조합</string>
+    <string name="cloud_sync_col_watch_later">나중에 보기</string>
+    <string name="cloud_sync_col_watch_later_desc">일러스트 및 소설 나중에 보기 목록(경량 메타데이터 동기화)</string>
+    <string name="cloud_sync_col_reading_progress">읽기 진행률</string>
+    <string name="cloud_sync_col_reading_progress_desc">소설 문자 위치 및 만화 페이지 위치(완독 상태 병합)</string>
+    <string name="cloud_sync_col_reading_marks">북마크 및 메모</string>
+    <string name="cloud_sync_col_reading_marks_desc">소설 위치 북마크, 하이라이트, 메모 및 만화 북마크</string>
+    <string name="cloud_sync_col_preferences">공통 환경설정</string>
+    <string name="cloud_sync_col_preferences_desc">R-18 기본 필터, AI 필터 강도, 번역 대상 언어 및 주요 표시 옵션</string>
+
+    <string name="cloud_sync_mismatch_desc">로컬 데이터는 UID %1$d에 연결되어 있지만 현재 로그인 계정은 UID %2$d입니다. 계정 혼선을 막기 위해 자동 동기화가 일시 중지되었습니다.</string>
+    <string name="cloud_sync_local_count">로컬 %1$d개</string>
+
+    <string name="cloud_sync_status_logged_out">로그인이 필요합니다</string>
+    <string name="cloud_sync_status_off">꺼짐</string>
+    <string name="cloud_sync_status_checking">클라우드 상태 확인 중…</string>
+    <string name="cloud_sync_status_pulling">원격 업데이트 가져오는 중…</string>
+    <string name="cloud_sync_status_pushing">로컬 변경 사항 업로드 중…</string>
+    <string name="cloud_sync_status_pending">대기 중 %1$d개</string>
+    <string name="cloud_sync_status_synced">최신 상태</string>
+    <string name="cloud_sync_status_server_unavailable">서버 동기화 API가 아직 비활성화됨(로컬 변경 유지)</string>
+    <string name="cloud_sync_status_mismatch">일시 중지 · 계정 불일치</string>
+    <string name="cloud_sync_status_error">동기화 실패(%1$s) · 자동 재시도 예정</string>
+    <string name="cloud_sync_status_ready">준비됨</string>
+
+    <string name="cloud_sync_login_required">클라우드 동기화를 사용하려면 Pixiv 계정에 로그인하세요</string>
+    <string name="cloud_sync_account_uid">계정 UID %1$d</string>
+    <string name="cloud_sync_last_time">마지막 동기화 %1$s</string>
+    <string name="cloud_sync_never_synced">동기화 기록 없음</string>
+    <string name="cloud_sync_pending_short">대기 %1$d개</string>
+
+    <string name="cloud_sync_import_legacy_title">이전 클라우드 설정 가져오기</string>
+    <string name="cloud_sync_import_legacy_message">이전 MoonSync에서 뮤트, 고정 작가 및 공통 설정을 가져와 병합합니다. API 키와 다운로드 경로는 덮어쓰지 않으며 앱 재시작도 필요하지 않습니다.</string>
+    <string name="cloud_sync_import_legacy_success">이전 설정 v%1$d 가져옴(뮤트 %2$d개, 고정 작가 %3$d명)</string>
+    <string name="cloud_sync_import_legacy_failed">이전 설정 가져오기 실패: %1$s</string>
+
+    <string name="cloud_sync_switch_owner_title">동기화 계정 전환</string>
+    <string name="cloud_sync_switch_owner_message">이 기기의 동기화를 현재 계정 UID %1$d에 연결합니다. 기존 로컬 데이터는 삭제되지 않으며 클라우드와 병합됩니다.</string>
+</resources>

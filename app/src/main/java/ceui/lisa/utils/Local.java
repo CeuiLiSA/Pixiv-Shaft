@@ -68,6 +68,14 @@ public class Local {
                 || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings)))) {
             HttpDns.invalidate();
         }
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.PREFERENCES
+        );
+        ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
+                Shaft.getContext(),
+                ceui.pixiv.sync.SyncCollections.MUTES
+        );
     }
 
     /**

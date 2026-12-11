@@ -369,6 +369,7 @@ dependencies {
     implementation project(path: ':panel')
     implementation project(path: ':progressmanager')
     implementation project(path: ':actionqueue')
+    implementation project(path: ':sync')
     implementation project(path: ':witstudio')
     // First-party token storage + OkHttp Bearer/401 machinery. This module has
     // no dependency on :app or Pixiv business models.

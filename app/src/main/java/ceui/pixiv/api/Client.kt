@@ -125,6 +125,10 @@ object Client {
         clientManager.createPixshaftService(HistoryV2Api::class.java)
     }
 
+    val cloudSync: ceui.pixiv.sync.CloudSyncApi by lazy {
+        clientManager.createPixshaftService(ceui.pixiv.sync.CloudSyncApi::class.java)
+    }
+
     val artlists: ceui.pixiv.ui.artlist.ArtlistApi by lazy {
         clientManager.createPixshaftService(ceui.pixiv.ui.artlist.ArtlistApi::class.java)
     }

@@ -36,4 +36,10 @@ interface NovelBookmarkDao {
 
     @Query("SELECT * FROM novel_bookmark_table ORDER BY createdTime DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<NovelBookmarkEntity>
+
+    @Query("SELECT * FROM novel_bookmark_table ORDER BY createdTime ASC")
+    suspend fun getAll(): List<NovelBookmarkEntity>
+
+    @Query("DELETE FROM novel_bookmark_table WHERE novelId = :novelId AND charIndex = :charIndex")
+    suspend fun deleteByNovelAndChar(novelId: Long, charIndex: Int): Int
 }

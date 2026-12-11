@@ -104,6 +104,12 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
 
     @Override
     protected void initData() {
+        baseBind.cloudSyncRela.setOnClickListener(v -> {
+            Intent intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CLOUD_SYNC.key);
+            startActivity(intent);
+        });
+
         baseBind.deviceTransferRela.setOnClickListener(v -> {
             Intent intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.DEVICE_TRANSFER.key);
@@ -274,8 +280,29 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     @Override
     public void onResume() {
         super.onResume();
+        refreshCloudSyncLabel();
         refreshWebDavLabel();
         loadAiResultsSizeAsync();
+    }
+
+    /** 跨端云同步入口行的实时状态摘要。 */
+    private void refreshCloudSyncLabel() {
+        if (baseBind == null) return;
+        ceui.pixiv.sync.CloudSyncManager manager = ceui.pixiv.sync.CloudSyncAccess.cloudSyncManagerOrNull(mContext);
+        if (manager == null) {
+            baseBind.cloudSyncDesc.setText(R.string.cloud_sync_entry_desc);
+            return;
+        }
+        ceui.pixiv.sync.CloudSyncSnapshot snap = manager.getSnapshot().getValue();
+        if (!snap.getEnabled()) {
+            baseBind.cloudSyncDesc.setText(R.string.cloud_sync_entry_desc);
+        } else if (snap.getLastSyncAt() > 0L) {
+            String when = android.text.format.DateUtils.formatDateTime(mContext, snap.getLastSyncAt(),
+                    android.text.format.DateUtils.FORMAT_SHOW_DATE | android.text.format.DateUtils.FORMAT_SHOW_TIME);
+            baseBind.cloudSyncDesc.setText(getString(R.string.cloud_sync_entry_synced_at, when));
+        } else {
+            baseBind.cloudSyncDesc.setText(R.string.cloud_sync_entry_enabled);
+        }
     }
 
     /** WebDAV 入口行的状态文字：有备份记录时显示上次结果，否则显示功能简介。 */
