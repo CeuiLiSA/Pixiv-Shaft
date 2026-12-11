@@ -206,8 +206,6 @@ object DohEndpointConfig {
     fun getEffectiveH3TimeoutMs(settings: Settings? = Shaft.sSettings): Int =
         normalizeH3TimeoutMs(settings?.dohH3TimeoutMs)
 
-
-
     @JvmStatic
     fun deriveDisplayName(url: String): String = url.toHttpUrlOrNull()?.host ?: url
 

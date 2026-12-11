@@ -194,8 +194,10 @@ interface DohService {
         }
 
         private val cronetInitLock = Any()
+
         @Volatile
         private var cronetInitAttempted = false
+
         @Volatile
         private var dohCronetEngine: CronetEngine? = null
 
