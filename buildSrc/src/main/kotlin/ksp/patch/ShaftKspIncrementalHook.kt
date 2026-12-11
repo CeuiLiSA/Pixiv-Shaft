@@ -89,20 +89,61 @@ public object ShaftKspIncrementalHook {
         return filtered
     }
 
+    private val ANDROID_R_DOT_REGEX = Regex(
+        """^.+[./]R\.(anim|animator|array|attr|bool|color|dimen|drawable|font|fraction|id|integer|interpolator|layout|menu|mipmap|navigation|plurals|raw|string|style|styleable|transition|xml)$""",
+    )
+
+    @JvmStatic
+    public fun filterChangedClasses(
+        cachesDir: File,
+        changedClasses: List<String>,
+    ): List<String> {
+        if (changedClasses.isEmpty()) return changedClasses
+        val cachesUpToDate = File(cachesDir, "caches.uptodate").exists()
+        if (!cachesUpToDate) return changedClasses
+
+        val filtered = ArrayList<String>(changedClasses.size)
+        var skippedRCount = 0
+        for (cls in changedClasses) {
+            if (isAndroidResourceClass(cls)) {
+                skippedRCount++
+            } else {
+                filtered.add(cls)
+            }
+        }
+        if (skippedRCount > 0) {
+            println("i: [ksp-patch] skipped $skippedRCount Android R class change(s)")
+        }
+        return filtered
+    }
+
+    internal fun isAndroidResourceClass(name: String): Boolean {
+        if (name.endsWith(".R") || name.endsWith("/R") || name == "R") return true
+        if (name.contains(".R$") || name.contains("/R$")) return true
+        return ANDROID_R_DOT_REGEX.matches(name)
+    }
+
     @JvmStatic
     public fun seedIfMissing(baseDir: File, cachesDir: File, sourceFiles: Iterable<File>) {
         val sigFile = File(cachesDir, SIG_FILE_NAME)
         if (sigFile.isFile) return
-        val sigMap = LinkedHashMap<String, String>()
-        for (file in sourceFiles) {
-            if (!isSupportedSource(file) || !file.isFile) continue
-            val key = toKey(baseDir, file)
-            val sig = try {
-                SourceSignatureExtractor.compute(file).declHash
-            } catch (e: Exception) {
-                null
-            } ?: continue
-            sigMap[key] = sig
+        val candidates = sourceFiles.filter { isSupportedSource(it) && it.isFile }
+        val entries = candidates.parallelStream()
+            .map { file ->
+                val key = toKey(baseDir, file)
+                val sig = try {
+                    SourceSignatureExtractor.compute(file).declHash
+                } catch (e: Exception) {
+                    null
+                }
+                if (sig != null) key to sig else null
+            }
+            .toList()
+        val sigMap = LinkedHashMap<String, String>(entries.size)
+        for (pair in entries) {
+            if (pair != null) {
+                sigMap[pair.first] = pair.second
+            }
         }
         if (sigMap.isNotEmpty()) {
             saveSigMap(sigFile, sigMap)

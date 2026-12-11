@@ -14,7 +14,7 @@ import java.util.zip.ZipEntry
 
 object KspJarPatcher {
 
-    const val PATCH_VERSION = "shaft-ksp-patch-v2"
+    const val PATCH_VERSION = "shaft-ksp-patch-v4"
     private const val TARGET_ENTRY = "ksp/com/google/devtools/ksp/common/IncrementalContextBase.class"
     private const val TARGET_OWNER = "ksp/com/google/devtools/ksp/common/IncrementalContextBase"
     private const val PATCH_PKG_PREFIX = "ksp/patch/"
@@ -120,6 +120,24 @@ object KspJarPatcher {
                                 )
                                 mv.visitInsn(Opcodes.DUP)
                                 mv.visitVarInsn(Opcodes.ASTORE, 6)
+                            } else if (opcode == Opcodes.PUTFIELD &&
+                                owner == TARGET_OWNER &&
+                                fieldName == "changedClasses" &&
+                                fieldDesc == "Ljava/util/List;"
+                            ) {
+                                // Stack: [this, changedClasses]
+                                mv.visitVarInsn(Opcodes.ASTORE, 8)
+                                mv.visitVarInsn(Opcodes.ALOAD, 4) // cachesDir
+                                mv.visitVarInsn(Opcodes.ALOAD, 8) // changedClasses
+                                mv.visitMethodInsn(
+                                    Opcodes.INVOKESTATIC,
+                                    "ksp/patch/ShaftKspIncrementalHook",
+                                    "filterChangedClasses",
+                                    "(Ljava/io/File;Ljava/util/List;)Ljava/util/List;",
+                                    false,
+                                )
+                                mv.visitInsn(Opcodes.DUP)
+                                mv.visitVarInsn(Opcodes.ASTORE, 8)
                             }
                             super.visitFieldInsn(opcode, owner, fieldName, fieldDesc)
                         }

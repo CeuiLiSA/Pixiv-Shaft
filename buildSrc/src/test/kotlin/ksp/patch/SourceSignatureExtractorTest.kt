@@ -117,4 +117,54 @@ class SourceSignatureExtractorTest {
         assertEquals(hA, hB)
         assertNotEquals(hA, hC)
     }
+
+    @Test
+    fun `isAndroidResourceClass matches R classes and leaves normal classes untouched`() {
+        org.junit.Assert.assertTrue(ShaftKspIncrementalHook.isAndroidResourceClass("ceui.lisa.R"))
+        org.junit.Assert.assertTrue(ShaftKspIncrementalHook.isAndroidResourceClass("ceui.lisa.R.string"))
+        org.junit.Assert.assertTrue(ShaftKspIncrementalHook.isAndroidResourceClass("ceui/lisa/R\$string"))
+        org.junit.Assert.assertTrue(ShaftKspIncrementalHook.isAndroidResourceClass("ceui.lisa.R\$id"))
+        org.junit.Assert.assertFalse(ShaftKspIncrementalHook.isAndroidResourceClass("ceui.pixiv.cache.ObjectPool"))
+        org.junit.Assert.assertFalse(ShaftKspIncrementalHook.isAndroidResourceClass("ceui.lisa.R.CustomHelper"))
+    }
+
+    @Test
+    fun `unannotated private fun addition keeps declHash identical while annotated private fun alters it`() {
+        val base = """
+            package foo.bar
+            class Sample {
+                fun publicApi(): Int {
+                    return 1
+                }
+            }
+        """.trimIndent()
+        val withPrivateHelper = """
+            package foo.bar
+            class Sample {
+                fun publicApi(): Int {
+                    return helper(1)
+                }
+                private fun helper(x: Int): Int {
+                    return x + 1
+                }
+            }
+        """.trimIndent()
+        val withAnnotatedPrivateFun = """
+            package foo.bar
+            class Sample {
+                fun publicApi(): Int {
+                    return 1
+                }
+                @Inject
+                private fun helper(x: Int): Int {
+                    return x + 1
+                }
+            }
+        """.trimIndent()
+        val hBase = SourceSignatureExtractor.computeFromText(base, isKotlin = true).declHash
+        val hHelper = SourceSignatureExtractor.computeFromText(withPrivateHelper, isKotlin = true).declHash
+        val hAnnotated = SourceSignatureExtractor.computeFromText(withAnnotatedPrivateFun, isKotlin = true).declHash
+        assertEquals(hBase, hHelper)
+        assertNotEquals(hBase, hAnnotated)
+    }
 }

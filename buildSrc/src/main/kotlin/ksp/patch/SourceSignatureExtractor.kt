@@ -45,6 +45,7 @@ internal object SourceSignatureExtractor {
         var parenDepth = 0
         var headerKind = HeaderKind.NONE
         var sawParenCloseInJava = false
+        var sawAnnotationBeforeDecl = false
         var first = true
 
         fun emit(tok: String) {
@@ -57,7 +58,22 @@ internal object SourceSignatureExtractor {
         val n = tokens.size
         while (i < n) {
             val tok = tokens[i]
+            if (isKotlin && parenDepth == 0 && !sawAnnotationBeforeDecl &&
+                tok == "private" && i + 1 < n && tokens[i + 1] == "fun"
+            ) {
+                val endIdx = trySkipUnannotatedPrivateFun(tokens, i)
+                if (endIdx > i) {
+                    i = endIdx
+                    headerKind = HeaderKind.NONE
+                    sawAnnotationBeforeDecl = false
+                    continue
+                }
+            }
             when (tok) {
+                "@" -> {
+                    if (parenDepth == 0) sawAnnotationBeforeDecl = true
+                    emit(tok)
+                }
                 "(" -> {
                     if (parenDepth == 0 && (tok == "(") && i > 0 && (tokens[i - 1] == "get" || tokens[i - 1] == "set")) {
                         if (headerKind == HeaderKind.NONE) {
@@ -98,22 +114,26 @@ internal object SourceSignatureExtractor {
                             i = j
                             headerKind = HeaderKind.NONE
                             sawParenCloseInJava = false
+                            sawAnnotationBeforeDecl = false
                             continue
                         }
                     }
                     headerKind = HeaderKind.NONE
                     sawParenCloseInJava = false
+                    sawAnnotationBeforeDecl = false
                     emit(tok)
                 }
                 "}" -> {
                     headerKind = HeaderKind.NONE
                     sawParenCloseInJava = false
+                    sawAnnotationBeforeDecl = false
                     emit(tok)
                 }
                 ";" -> {
                     if (parenDepth == 0) {
                         headerKind = HeaderKind.NONE
                         sawParenCloseInJava = false
+                        sawAnnotationBeforeDecl = false
                     }
                     emit(tok)
                 }
@@ -128,18 +148,21 @@ internal object SourceSignatureExtractor {
                     if (parenDepth == 0) {
                         headerKind = HeaderKind.CLASS_LIKE
                         sawParenCloseInJava = false
+                        sawAnnotationBeforeDecl = false
                     }
                     emit(tok)
                 }
                 "fun", "init", "constructor" -> {
                     if (parenDepth == 0 && isKotlin) {
                         headerKind = HeaderKind.FUNC_LIKE
+                        sawAnnotationBeforeDecl = false
                     }
                     emit(tok)
                 }
                 "val", "var" -> {
                     if (parenDepth == 0 && isKotlin) {
                         headerKind = HeaderKind.NONE
+                        sawAnnotationBeforeDecl = false
                     }
                     emit(tok)
                 }
@@ -154,6 +177,41 @@ internal object SourceSignatureExtractor {
             }
             i++
         }
+    }
+
+    private fun trySkipUnannotatedPrivateFun(tokens: List<String>, startIdx: Int): Int {
+        // Expect: private fun [typeParams] name (...) [: ReturnType] { ... }
+        val n = tokens.size
+        var j = startIdx + 2
+        var pDepth = 0
+        var seenParen = false
+        while (j < n) {
+            val t = tokens[j]
+            if (t == "@") return -1
+            if (t == "(") {
+                pDepth++
+                seenParen = true
+            } else if (t == ")") {
+                if (pDepth > 0) pDepth--
+            } else if (pDepth == 0) {
+                if (t == "=" || t == ";") return -1
+                if (t == "{") {
+                    if (!seenParen) return -1
+                    var bDepth = 1
+                    var k = j + 1
+                    while (k < n && bDepth > 0) {
+                        val inner = tokens[k]
+                        if (inner == "@") return -1
+                        if (inner == "{") bDepth++
+                        else if (inner == "}") bDepth--
+                        k++
+                    }
+                    return if (bDepth == 0) k else -1
+                }
+            }
+            j++
+        }
+        return -1
     }
 
     private fun tokenize(text: String, nestedBlockComments: Boolean): List<String> {
