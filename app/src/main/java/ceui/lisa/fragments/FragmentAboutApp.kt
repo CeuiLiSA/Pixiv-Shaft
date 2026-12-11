@@ -231,9 +231,12 @@ class FragmentAboutApp : BaseLazyFragment<FragmentAboutBinding>() {
         }
     }
 
-    private fun showUpdateDialog(release: GitHubRelease) {
-        // 已经有一个在显示了就别再叠一个（自动检查 + 手动点 / 长按可能撞在一起）。
-        if (!isAdded || childFragmentManager.findFragmentByTag("update_dialog") != null) return
+    internal fun showUpdateDialog(release: GitHubRelease) {
+        // 已经有一个在显示了就别再叠一个（自动检查 + 手动点 / 长按可能撞在一起）；
+        // 异步检查返回时若用户已切去版本历史或退后台（isStateSaved），跳过弹窗避免 checkStateLoss 崩溃，
+        // 上方 updateStatus 文案已更新，用户返回后可看到结果并再次点击。
+        if (!isAdded || childFragmentManager.isStateSaved || childFragmentManager.isDestroyed) return
+        if (childFragmentManager.findFragmentByTag("update_dialog") != null) return
         val dialog = UpdateBottomSheet.newInstance(release)
         dialog.show(childFragmentManager, "update_dialog")
     }

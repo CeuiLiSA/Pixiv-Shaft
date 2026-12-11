@@ -107,7 +107,7 @@ object DebugUpdateSheetTrigger {
     private fun showSheet(fragment: Fragment, release: GitHubRelease) {
         if (!fragment.isAdded) return
         val fm = fragment.childFragmentManager
-        if (fm.findFragmentByTag("debug_update_sheet") != null) return
+        if (fm.isStateSaved || fm.isDestroyed || fm.findFragmentByTag("debug_update_sheet") != null) return
         UpdateBottomSheet.newInstance(release).show(fm, "debug_update_sheet")
     }
 }

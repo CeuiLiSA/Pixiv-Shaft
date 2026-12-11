@@ -47,7 +47,11 @@ class FragmentVersionHistory : FeedFragment(R.layout.fragment_version_history) {
                 changePayload = { _, _ -> Unit },
             ) { cell ->
                 cell.binding.root.bind(cell.item) { release ->
-                    UpdateBottomSheet.newInstance(release).show(childFragmentManager, TAG_UPDATE_SHEET)
+                    if (isAdded && !childFragmentManager.isStateSaved && !childFragmentManager.isDestroyed
+                        && childFragmentManager.findFragmentByTag(TAG_UPDATE_SHEET) == null
+                    ) {
+                        UpdateBottomSheet.newInstance(release).show(childFragmentManager, TAG_UPDATE_SHEET)
+                    }
                 }
             },
             feedRenderer<ReleaseItem, ReleaseCardBinding>(
