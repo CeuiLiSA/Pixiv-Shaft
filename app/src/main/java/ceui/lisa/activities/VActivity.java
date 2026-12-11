@@ -54,6 +54,7 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
     /** 分帧队列（见 {@link FrameQueue}）：相邻页的逐帧放行排在这里。 */
     private FrameQueue mFrameQueue;
     private LazyFragmentStatePagerAdapter mLazyAdapter;
+    private ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     /** 本页是否已经展示过一幅作品：GA4 illust_view 据此区分「从列表点进来」和「在详情里滑到」。 */
     private boolean viewedFirstIllust = false;
 
@@ -253,19 +254,25 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
             // 首帧绘制完成后，逐帧把相邻页放行（触发它们的 onCreateView）。
             // 首帧只建当前页 —— 否则 offscreenPageLimit=1 会让 cur-1/cur/cur+1 三页全压在首帧上
             // （实测那一条 doFrame 435ms / 54 帧）。每帧只放行一页，免得两页挤进同一帧。
-            baseBind.viewPager.getViewTreeObserver().addOnPreDrawListener(
-                    new ViewTreeObserver.OnPreDrawListener() {
-                        @Override
-                        public boolean onPreDraw() {
-                            baseBind.viewPager.getViewTreeObserver()
-                                    .removeOnPreDrawListener(this);
-                            // ⚠️ 这里必须只「入队」，不能直接放行：releaseOneDeferredPage() 是同步的
-                            // （commitNowAllowingStateLoss），而 onPreDraw 跑在 performDraw 之前 ——
-                            // 直接调会把第一页的 inflate 塞回首帧（实测页B 就是这么漏进去的）。
-                            enqueueNextDeferredRelease();
-                            return true;
-                        }
-                    });
+            mPreDrawListener = new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    ViewTreeObserver observer = baseBind.viewPager.getViewTreeObserver();
+                    if (observer.isAlive()) {
+                        observer.removeOnPreDrawListener(this);
+                    }
+                    mPreDrawListener = null;
+                    if (isFinishing() || isDestroyed() || getSupportFragmentManager().isDestroyed()) {
+                        return true;
+                    }
+                    // ⚠️ 这里必须只「入队」，不能直接放行：releaseOneDeferredPage() 是同步的
+                    // （commitNowAllowingStateLoss），而 onPreDraw 跑在 performDraw 之前 ——
+                    // 直接调会把第一页的 inflate 塞回首帧（实测页B 就是这么漏进去的）。
+                    enqueueNextDeferredRelease();
+                    return true;
+                }
+            };
+            baseBind.viewPager.getViewTreeObserver().addOnPreDrawListener(mPreDrawListener);
         } else {
             finish();
         }
@@ -279,7 +286,14 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
      * ANIMATION 阶段。队列保证每帧只跑一个任务。
      */
     private void enqueueNextDeferredRelease() {
+        if (mFrameQueue == null || mLazyAdapter == null
+                || isFinishing() || isDestroyed() || getSupportFragmentManager().isDestroyed()) {
+            return;
+        }
         mFrameQueue.post(() -> {
+            if (isFinishing() || isDestroyed() || getSupportFragmentManager().isDestroyed()) {
+                return;
+            }
             if (mLazyAdapter.releaseOneDeferredPage()) {
                 enqueueNextDeferredRelease();
             }
@@ -293,6 +307,13 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     @Override
     protected void onDestroy() {
+        if (mPreDrawListener != null && baseBind != null) {
+            ViewTreeObserver observer = baseBind.viewPager.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnPreDrawListener(mPreDrawListener);
+            }
+            mPreDrawListener = null;
+        }
         if (mFrameQueue != null) {
             mFrameQueue.clear();
         }

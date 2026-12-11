@@ -98,6 +98,23 @@ class FrameQueueTest {
         assertNotSame(queue, FrameQueue.of(fm))
     }
 
+    @Test
+    fun dropsPendingAndFutureTasksAfterFragmentManagerDestroyed() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val destroyedQueue = FrameQueue.of(controller.get().supportFragmentManager)
+        nextFrame()
+
+        val ran = mutableListOf<Int>()
+        destroyedQueue.post { ran += 1 }
+        controller.pause().stop().destroy()
+
+        nextFrame()
+        destroyedQueue.post { ran += 2 }
+        nextFrame()
+
+        assertEquals(emptyList<Int>(), ran)
+    }
+
     private fun nextFrame() = shadowOf(Looper.getMainLooper()).idleFor(FRAME)
 
     private companion object {

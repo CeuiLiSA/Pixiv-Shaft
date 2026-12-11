@@ -229,9 +229,14 @@ public abstract class LazyFragmentStatePagerAdapter extends PagerAdapter {
      *         （此后新建的页会直接以 STARTED 起步）。
      */
     public boolean releaseOneDeferredPage() {
+        if (mFragmentManager.isDestroyed()) {
+            mDeferNewPages = false;
+            return false;
+        }
         for (int i = 0; i < mFragments.size(); i++) {
             Fragment f = mFragments.get(i);
-            if (f != null && f != mCurrentPrimaryItem && mReleased.add(f)) {
+            if (f != null && f != mCurrentPrimaryItem && f.isAdded()
+                    && f.getParentFragmentManager() == mFragmentManager && mReleased.add(f)) {
                 FragmentTransaction ft = mFragmentManager.beginTransaction();
                 ft.setMaxLifecycle(f, Lifecycle.State.STARTED);
                 ft.commitNowAllowingStateLoss();

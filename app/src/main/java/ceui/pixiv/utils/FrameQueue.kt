@@ -2,6 +2,7 @@ package ceui.pixiv.utils
 
 import android.view.Choreographer
 import androidx.fragment.app.FragmentManager
+import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.WeakHashMap
 
@@ -27,7 +28,9 @@ import java.util.WeakHashMap
  * ⚠️ 队列不保证任务一定被执行 —— 页面销毁时 [clear] 会丢掉未跑的。所以任务本身要能容忍
  * 「视图已经没了」这种情况（例如检查 `view != null`）。
  */
-class FrameQueue private constructor() {
+class FrameQueue private constructor(
+    private val fmRef: WeakReference<FragmentManager>,
+) {
 
     private val tasks = ArrayDeque<Runnable>()
     private var scheduled = false
@@ -35,6 +38,10 @@ class FrameQueue private constructor() {
     private val step = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             scheduled = false
+            if (isHostDestroyed()) {
+                tasks.clear()
+                return
+            }
             tasks.poll()?.run()
             scheduleNext()
         }
@@ -46,17 +53,24 @@ class FrameQueue private constructor() {
      * 任务里可以再 [post]，会排到队列尾部（也就是之后的某一帧）。
      */
     fun post(task: Runnable) {
+        if (isHostDestroyed()) return
         tasks.add(task)
         scheduleNext()
     }
 
-    /** 丢弃还没执行的任务。页面销毁时调，避免任务在已经 detach 的视图上跑。 */
+    /** 丢弃还没执行的任务并撤回已排队的帧回调。页面销毁时调，避免任务在已经 detach 的视图上跑。 */
     fun clear() {
         tasks.clear()
+        if (scheduled) {
+            scheduled = false
+            Choreographer.getInstance().removeFrameCallback(step)
+        }
     }
 
+    private fun isHostDestroyed(): Boolean = fmRef.get()?.isDestroyed == true
+
     private fun scheduleNext() {
-        if (scheduled || tasks.isEmpty()) return
+        if (scheduled || tasks.isEmpty() || isHostDestroyed()) return
         scheduled = true
         // postFrameCallback（公开 API）的回调就落在 CALLBACK_ANIMATION 阶段，正是要的位置。
         // 不要用 Choreographer.postCallback —— 那个是 @hide。
@@ -73,7 +87,7 @@ class FrameQueue private constructor() {
          */
         @JvmStatic
         fun of(fm: FragmentManager): FrameQueue = synchronized(queues) {
-            queues.getOrPut(fm) { FrameQueue() }
+            queues.getOrPut(fm) { FrameQueue(WeakReference(fm)) }
         }
     }
 }
