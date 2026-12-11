@@ -17,10 +17,10 @@
     <string name="rank_gate_benefit_corpus_library">解鎖全部熱門搜尋標籤目錄與完整高收藏作品牆，免額度暢刷。</string>
     <string name="rank_gate_benefit_artist_avg">無限翻頁瀏覽高均分品質派繪師榜，發掘作品件件精品的寶藏作者。</string>
     <string name="rank_gate_benefit_year">自由切換歷年殿堂收藏榜並無限翻頁，回看每個年代的代表神作。</string>
-    <string name="rank_gate_benefit_consistent_artists">無限翻頁並自由切換中位數、無廢片率與保底下限三榜，發掘張張精品的穩定實力繪師。</string>
-    <string name="rank_gate_benefit_conversion_works">無限翻頁並解鎖小眾遺珠分榜，直擊高收藏轉化率的必藏寶藏神圖。</string>
-    <string name="rank_gate_benefit_single_works">無限翻頁並解鎖近期完稿分榜，過濾雜圖合集，純享一張封神的精品單圖插畫。</string>
-    <string name="rank_gate_benefit_gallery_works">無限翻頁並切換 ≥8P、≥15P 與純插畫圖集三榜，一次刷爽高讚多圖設定集與故事合集。</string>
+    <string name="rank_gate_benefit_consistent_artists">無限翻頁並自由切換中位數、高藏佔比與下限水準三榜，發掘發揮穩定的優質繪師。</string>
+    <string name="rank_gate_benefit_conversion_works">無限翻頁並解鎖小眾精選分榜，發現瀏覽收藏轉化率更高的高口碑作品。</string>
+    <string name="rank_gate_benefit_single_works">無限翻頁並切換綜合精選、原創單圖與近半年新作，過濾雜圖合集，專注單圖插畫。</string>
+    <string name="rank_gate_benefit_gallery_works">無限翻頁並切換 8–14P 圖集、15P+ 長圖集與獨立短漫三榜，集中瀏覽高品質多圖合集。</string>
     <string name="rank_gate_sheet_close">關閉</string>
     <string name="rank_gate_sheet_title_pagination">解鎖完整「%1$s」</string>
     <string name="rank_gate_sheet_title_picker">切換歷史篩選需要 %1$s</string>
@@ -36,15 +36,15 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">不含本榜</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」為 MAX 專享，PRO 不含此項</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 項 PRO 榜單：新作榜、系列榜、桌布榜、動圖榜、長篇小說、人氣繪師</string>
-    <string name="rank_gate_sheet_perk_ranks_max">8 項 MAX 深度榜單：標籤榜、熱門搜尋、繪師均分、年代榜、無廢片繪師、一眼淪陷榜、精品單圖榜、神仙圖集榜</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 項 MAX 深度榜單：標籤榜、熱門搜尋、繪師均分、年代榜、無廢片繪師、一眼淪陷榜、精品單圖榜、神仙圖集榜</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 項 MAX 深度榜單：標籤榜、熱門搜尋、繪師均分、年代榜、穩定繪師、高收藏率、單圖插畫、多圖合集</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 項 MAX 深度榜單：標籤榜、熱門搜尋、繪師均分、年代榜、穩定繪師、高收藏率、單圖插畫、多圖合集</string>
     <string name="rank_gate_sheet_perk_quota_pro">5× 搜尋熱度排序與雲翻譯額度（MAX 享 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">20× 搜尋熱度排序與雲翻譯額度（PRO 為 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">前往開通 %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">前往升級 %1$s</string>
     <string name="rank_gate_sheet_cta_referral">或透過推介計畫免費領體驗卡</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">解鎖 6 項 PRO 榜單（新作 / 系列 / 桌布 / 動圖 / 長篇小說 / 人氣繪師）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">解鎖全部 Shaft 榜單（含標籤榜 / 熱門搜尋 / 均分 / 年代 / 無廢片 / 必藏 / 單圖 / 圖集）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">解鎖全部 Shaft 榜單（含標籤榜 / 熱門搜尋 / 均分 / 年代 / 穩定繪師 / 收藏率 / 單圖 / 多圖）</string>
     <string name="rank_plan_required_tier_message">繼續瀏覽完整榜單需要 %1$s 方案；如已開通，請稍後下拉重新整理再試</string>
     <string name="rank_plan_required_message">繼續瀏覽完整榜單需要訂閱方案；如已開通，請稍後下拉重新整理再試</string>
 </resources>

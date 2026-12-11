@@ -17,10 +17,10 @@
     <string name="rank_gate_benefit_corpus_library">Полный каталог популярных поисков и архив лучших работ без расхода квоты.</string>
     <string name="rank_gate_benefit_artist_avg">Безлимитный рейтинг художников по среднему числу закладок на работу.</string>
     <string name="rank_gate_benefit_year">Переключайте любые годы архива и листайте классику без ограничений.</string>
-    <string name="rank_gate_benefit_consistent_artists">Переключайте вкладки медианы, доли хитов и нижней планки и находите стабильно сильных художников без ограничений.</string>
-    <string name="rank_gate_benefit_conversion_works">Безлимитный доступ к работам с высокой конверсией в закладки и вкладке скрытых жемчужин.</string>
-    <string name="rank_gate_benefit_single_works">Безлимитный рейтинг законченных одиночных иллюстраций без набросков и сборников.</string>
-    <string name="rank_gate_benefit_gallery_works">Безлимитный доступ к многостраничным артбукам и подборкам (8P+, 15P+ и только иллюстрации).</string>
+    <string name="rank_gate_benefit_consistent_artists">Переключайте вкладки медианы, доли высоких работ и нижней планки для поиска стабильных художников.</string>
+    <string name="rank_gate_benefit_conversion_works">Безлимитный доступ к работам с высокой долей закладок и вкладке малопросматриваемых работ.</string>
+    <string name="rank_gate_benefit_single_works">Безлимитный рейтинг одиночных иллюстраций по вкладкам «Общий», «Оригиналы» и «За полгода».</string>
+    <string name="rank_gate_benefit_gallery_works">Безлимитный доступ к многостраничным подборкам по вкладкам 8–14P, 15P+ и «Короткая манга».</string>
     <string name="rank_gate_sheet_close">Закрыть</string>
     <string name="rank_gate_sheet_title_pagination">Открыть весь «%1$s»</string>
     <string name="rank_gate_sheet_title_picker">Для смены фильтра нужен %1$s</string>
@@ -36,15 +36,15 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">Без этого</string>
     <string name="rank_gate_sheet_perk_current_excluded">«%1$s» доступен только в MAX и не входит в PRO</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 рейтингов PRO: Новинки, Серии, Обои, Ugoira, Новеллы, Растущие авторы</string>
-    <string name="rank_gate_sheet_perk_ranks_max">8 углублённых рейтингов MAX: Теги, Популярные запросы, Средний балл, Годы, Стабильные авторы, Must-Save, Одиночные арты, Артбуки</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">Без 8 рейтингов MAX: Теги, Популярные запросы, Средний балл, Годы, Стабильные авторы, Must-Save, Одиночные арты, Артбуки</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 углублённых рейтингов MAX: Теги, Популярные запросы, Средний балл, Годы, Стабильные авторы, Высокая конверсия, Одиночные, Подборки</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">Без 8 рейтингов MAX: Теги, Популярные запросы, Средний балл, Годы, Стабильные авторы, Высокая конверсия, Одиночные, Подборки</string>
     <string name="rank_gate_sheet_perk_quota_pro">Квота 5× на поиск по популярности и облачный перевод (20× в MAX)</string>
     <string name="rank_gate_sheet_perk_quota_max">Квота 20× на поиск по популярности и облачный перевод (5× в PRO)</string>
     <string name="rank_gate_sheet_cta_unlock">Подключить %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">Перейти на %1$s</string>
     <string name="rank_gate_sheet_cta_referral">Или получите бесплатный пропуск по реферальной программе</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">6 рейтингов PRO (Новинки / Серии / Обои / Ugoira / Новеллы / Растущие авторы)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">Все рейтинги Shaft (вкл. Теги / Поиски / Средний балл / Годы / Стабильные / Must-Save / Одиночные / Артбуки)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Все рейтинги Shaft (вкл. Теги / Поиски / Средний балл / Годы / Стабильные / Конверсия / Одиночные / Подборки)</string>
     <string name="rank_plan_required_tier_message">Полный рейтинг доступен с планом %1$s. Если подписка уже оформлена, потяните вниз для обновления чуть позже.</string>
     <string name="rank_plan_required_message">Полный рейтинг доступен по подписке. Если подписка уже оформлена, потяните вниз для обновления чуть позже.</string>
 </resources>

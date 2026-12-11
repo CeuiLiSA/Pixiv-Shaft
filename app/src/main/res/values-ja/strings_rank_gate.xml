@@ -17,10 +17,10 @@
     <string name="rank_gate_benefit_corpus_library">人気検索タグのカタログと高ブックマーク作品群を検索枠を消費せず閲覧できます。</string>
     <string name="rank_gate_benefit_artist_avg">作品あたりの平均ブックマーク数が高い実力派絵師を無制限に探せます。</string>
     <string name="rank_gate_benefit_year">歴代の年代別ランキングを自由に切り替え、往年の名作を無制限に閲覧できます。</string>
-    <string name="rank_gate_benefit_consistent_artists">中央値・安定高評価率・下限水準の3軸を切り替え、ハズレなしの実力派絵師を無制限に探せます。</string>
-    <string name="rank_gate_benefit_conversion_works">高い保存率を誇る必蔵作品と掘り出し物タブを無制限に閲覧できます。</string>
-    <string name="rank_gate_benefit_single_works">落書きやまとめを除外した完成度の高い一枚絵ランキングを無制限に閲覧できます。</string>
-    <string name="rank_gate_benefit_gallery_works">8P以上・15P以上・イラスト限定タブを切り替え、見応え抜群の複数枚まとめ・設定集を無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_consistent_artists">中央値・高評価率・下限水準の3軸を切り替え、安定した評価の絵師を無制限に探せます。</string>
+    <string name="rank_gate_benefit_conversion_works">ブックマーク率の高い作品と穴場作品タブを無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_single_works">まとめや落書きを除いた一枚絵を、総合・オリジナル・直近半年のタブで無制限に閲覧できます。</string>
+    <string name="rank_gate_benefit_gallery_works">8–14P・15P以上・読切短編タブを切り替え、複数枚まとめ作品を無制限に閲覧できます。</string>
     <string name="rank_gate_sheet_close">閉じる</string>
     <string name="rank_gate_sheet_title_pagination">「%1$s」をすべて解放</string>
     <string name="rank_gate_sheet_title_picker">履歴フィルターの切り替えには %1$s が必要です</string>
@@ -36,15 +36,15 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">本ランキング非対応</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」は MAX 限定のため PRO には含まれません</string>
     <string name="rank_gate_sheet_perk_ranks_pro">PRO 6 ランキング：新作・シリーズ・壁紙・うごイラ・長編小説・注目絵師</string>
-    <string name="rank_gate_sheet_perk_ranks_max">MAX 8 深掘りランキング：タグ・人気検索・絵師平均・年代別・安定実力絵師・必蔵神絵・厳選一枚絵・神まとめ集</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 8 ランキングは対象外：タグ・人気検索・絵師平均・年代別・安定実力絵師・必蔵神絵・厳選一枚絵・神まとめ集</string>
+    <string name="rank_gate_sheet_perk_ranks_max">MAX 8 深掘りランキング：タグ・人気検索・絵師平均・年代別・安定絵師・高ブクマ率・一枚絵・複数枚まとめ</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 8 ランキングは対象外：タグ・人気検索・絵師平均・年代別・安定絵師・高ブクマ率・一枚絵・複数枚まとめ</string>
     <string name="rank_gate_sheet_perk_quota_pro">人気順検索・クラウド翻訳の枠 5×（MAX は 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">人気順検索・クラウド翻訳の枠 20×（PRO は 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">%1$s に申し込む</string>
     <string name="rank_gate_sheet_cta_upgrade">%1$s にアップグレード</string>
     <string name="rank_gate_sheet_cta_referral">または紹介プログラムで無料体験パスを入手</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">PRO ランキング 6 種を解放（新作 / シリーズ / 壁紙 / うごイラ / 長編小説 / 注目絵師）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキングを解放（タグ / 人気検索 / 絵師平均 / 年代別 / 安定実力絵師 / 必蔵神絵 / 一枚絵 / まとめ集）</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキングを解放（タグ / 人気検索 / 絵師平均 / 年代別 / 安定絵師 / 高ブクマ率 / 一枚絵 / 複数枚）</string>
     <string name="rank_plan_required_tier_message">ランキングの続きを見るには %1$s プランが必要です。加入済みの場合は、しばらくしてから引っ張って更新してください。</string>
     <string name="rank_plan_required_message">ランキングの続きを見るにはサブスクリプションが必要です。加入済みの場合は、しばらくしてから引っ張って更新してください。</string>
 </resources>

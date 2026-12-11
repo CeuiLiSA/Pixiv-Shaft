@@ -17,10 +17,10 @@
     <string name="rank_gate_benefit_corpus_library">Buka katalog tag pencarian populer dan arsip karya teratas penuh tanpa memakai kuota pencarian.</string>
     <string name="rank_gate_benefit_artist_avg">Jelajahi seniman berperingkat rata-rata bookmark tertinggi untuk menemukan kreator berkualitas.</string>
     <string name="rank_gate_benefit_year">Ganti tahun arsip dengan bebas dan jelajahi karya legendaris sepanjang masa tanpa batas.</string>
-    <string name="rank_gate_benefit_consistent_artists">Jelajahi seniman konsisten tanpa batas lewat tab median, rasio karya unggulan, dan batas bawah.</string>
-    <string name="rank_gate_benefit_conversion_works">Jelajahi karya berkonversi bookmark tinggi tanpa batas dan buka tab Permata Tersembunyi.</string>
-    <string name="rank_gate_benefit_single_works">Jelajahi karya ilustrasi tunggal terbaik tanpa batas dengan log sketsa tersaring bersih.</string>
-    <string name="rank_gate_benefit_gallery_works">Jelajahi koleksi multi-halaman terbaik lewat tab 8P+, 15P+, dan Ilustrasi Saja tanpa batas.</string>
+    <string name="rank_gate_benefit_consistent_artists">Jelajahi seniman konsisten tanpa batas lewat tab median, rasio tinggi, dan batas bawah.</string>
+    <string name="rank_gate_benefit_conversion_works">Jelajahi karya berasio bookmark tinggi tanpa batas dan buka tab Eksposur Rendah.</string>
+    <string name="rank_gate_benefit_single_works">Jelajahi ilustrasi tunggal tanpa batas lewat tab Umum, Orisinal, dan 6 Bulan Terakhir.</string>
+    <string name="rank_gate_benefit_gallery_works">Jelajahi koleksi multi-halaman lewat tab 8–14P, 15P+, dan Manga Pendek tanpa batas.</string>
     <string name="rank_gate_sheet_close">Tutup</string>
     <string name="rank_gate_sheet_title_pagination">Buka penuh “%1$s”</string>
     <string name="rank_gate_sheet_title_picker">Perlu %1$s untuk mengganti filter</string>
@@ -36,15 +36,15 @@
     <string name="rank_gate_sheet_plan_tag_excludes_this">Tidak termasuk</string>
     <string name="rank_gate_sheet_perk_current_excluded">“%1$s” khusus MAX dan tidak termasuk di PRO</string>
     <string name="rank_gate_sheet_perk_ranks_pro">6 peringkat PRO: Rilisan Bulanan, Seri, Wallpaper, Ugoira, Novel, Seniman Naik Daun</string>
-    <string name="rank_gate_sheet_perk_ranks_max">8 peringkat mendalam MAX: Tag, Pencarian Populer, Rata-rata, Tahunan, Seniman Konsisten, Wajib Simpan, Karya Tunggal, Koleksi Album</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">Tidak termasuk 8 peringkat MAX: Tag, Pencarian Populer, Rata-rata, Tahunan, Seniman Konsisten, Wajib Simpan, Karya Tunggal, Koleksi Album</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 peringkat mendalam MAX: Tag, Pencarian Populer, Rata-rata, Tahunan, Seniman Konsisten, Rasio Bookmark, Ilustrasi Tunggal, Koleksi Multi-Hal</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">Tidak termasuk 8 peringkat MAX: Tag, Pencarian Populer, Rata-rata, Tahunan, Seniman Konsisten, Rasio Bookmark, Ilustrasi Tunggal, Koleksi Multi-Hal</string>
     <string name="rank_gate_sheet_perk_quota_pro">Kuota 5× urut popularitas &amp; terjemahan cloud (20× di MAX)</string>
     <string name="rank_gate_sheet_perk_quota_max">Kuota 20× urut popularitas &amp; terjemahan cloud (5× di PRO)</string>
     <string name="rank_gate_sheet_cta_unlock">Dapatkan %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">Upgrade ke %1$s</string>
     <string name="rank_gate_sheet_cta_referral">Atau dapatkan kartu uji coba gratis lewat Program Referral</string>
     <string name="nana7mi_usage_plan_feature_ranks_pro">Buka 6 peringkat PRO (Bulanan / Seri / Wallpaper / Ugoira / Novel / Seniman Naik Daun)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">Buka semua peringkat Shaft (termasuk Tag / Pencarian / Rata-rata / Tahunan / Konsisten / Wajib Simpan / Tunggal / Album)</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Buka semua peringkat Shaft (termasuk Tag / Pencarian / Rata-rata / Tahunan / Konsisten / Rasio Bookmark / Tunggal / Multi-Hal)</string>
     <string name="rank_plan_required_tier_message">Peringkat lengkap memerlukan paket %1$s. Jika sudah berlangganan, tarik untuk menyegarkan nanti.</string>
     <string name="rank_plan_required_message">Peringkat lengkap memerlukan langganan. Jika sudah berlangganan, tarik untuk menyegarkan nanti.</string>
 </resources>
