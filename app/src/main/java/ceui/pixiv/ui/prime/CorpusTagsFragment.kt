@@ -70,7 +70,11 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
 
     override val feedViewModel by feedViewModels<String> {
         FeedSource { cursor ->
-            val list = Client.pixshaft.corpusTags(limit = CATALOG_LIMIT, minWorks = SHELF_MIN_WORKS)
+            val list = Client.pixshaft.corpusTags(
+                limit = CATALOG_LIMIT,
+                minWorks = SHELF_MIN_WORKS,
+                r18 = corpusMaxRestrict(),
+            )
             // 服务端只回预览时交出占位游标：免费用户据此看到升级卡，解锁后带票重拉整份目录。
             FeedPage(
                 list.tags.map { CorpusTagItemHolder(it) },
