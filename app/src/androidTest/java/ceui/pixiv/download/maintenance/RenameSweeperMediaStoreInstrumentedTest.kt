@@ -368,6 +368,10 @@ class RenameSweeperMediaStoreInstrumentedTest {
     fun settingsUi_storageAndRuleChangePrompts_executeRealMediaStoreMigrationEndToEnd() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val realDao = AppDatabase.getAppDatabase(context).downloadDao()
+        assumeTrue(
+            "Skip real-AppDatabase UI migration test when device already has existing download records",
+            realDao.getAll(1, 0).isEmpty(),
+        )
         val originalConfig = DownloadsRegistry.store.loadOrFallback()
         val illust = sampleIllust(
             id = 99100L,

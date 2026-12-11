@@ -2333,6 +2333,7 @@
     <string name="rename_dl_progress_failed_title">✗ 整理中断 · 第 %1$d 项</string>
     <string name="rename_dl_progress_failed_message">  ▸ %1$s</string>
     <string name="rename_dl_progress_failed_partial">  ▸ 中断前已完成 %1$d 个文件</string>
+    <string name="rename_dl_progress_out_of_space">设备存储空间不足，已停止剩余迁移</string>
 
     <string name="dlmgr_done_layout_list">布局：列表</string>
     <string name="dlmgr_done_layout_grid">布局：网格</string>

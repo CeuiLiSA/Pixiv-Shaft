@@ -2146,6 +2146,7 @@
     <string name="rename_dl_progress_failed_title">✗ 整理を中断しました · %1$d 件目</string>
     <string name="rename_dl_progress_failed_message">  ▸ %1$s</string>
     <string name="rename_dl_progress_failed_partial">  ▸ 中断前に %1$d ファイルを完了</string>
+    <string name="rename_dl_progress_out_of_space">空き容量が不足しているため、残りの移行を停止しました</string>
     <string name="dlmgr_done_layout_list">レイアウト: リスト</string>
     <string name="dlmgr_done_layout_grid">レイアウト: グリッド</string>
     <string name="dlmgr_done_layout_compact">レイアウト: コンパクト</string>

@@ -7,6 +7,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.utils.Common
@@ -28,6 +31,20 @@ import timber.log.Timber
 class RenameDownloadedFilesFlow(private val host: Fragment) {
 
     private var scanJob: Job? = null
+    private var activeDialog: WitDialog? = null
+    private var observedViewLifecycle: Lifecycle? = null
+
+    private val viewDestroyObserver = object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) {
+            dismissActiveDialog()
+            scanJob?.cancel()
+            scanJob = null
+            owner.lifecycle.removeObserver(this)
+            if (observedViewLifecycle === owner.lifecycle) {
+                observedViewLifecycle = null
+            }
+        }
+    }
 
     /** 路径 / 命名模板改动落盘后追问一句。 */
     fun promptAfterTemplateChange() {
@@ -49,27 +66,36 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
         messageRes: Int,
         onDismissWithoutRun: () -> Unit = {},
     ) {
+        if (scanJob?.isActive == true || !isHostReadyForDialog()) return
         val ctx = host.context ?: return
+        var handled = false
+        fun notifyDismissWithoutRun() {
+            if (handled) return
+            handled = true
+            onDismissWithoutRun()
+        }
         val dialog = WitDialog.MessageDialogBuilder(ctx)
             .setTitle(R.string.rename_dl_title)
             .setMessage(messageRes)
             .addAction(R.string.rename_dl_later) { d, _ ->
                 d.dismiss()
-                onDismissWithoutRun()
+                notifyDismissWithoutRun()
             }
             .addAction(0, R.string.rename_dl_go, WitDialogAction.ACTION_PROP_POSITIVE) { d, _ ->
+                handled = true
                 d.dismiss()
                 scan()
             }
             .create()
-        dialog.setOnCancelListener { onDismissWithoutRun() }
-        dialog.show()
+        dialog.setOnCancelListener { notifyDismissWithoutRun() }
+        showDialog(dialog)
     }
 
     /** 设置页常驻入口：先把「会做什么、不会做什么」讲清楚再扫。 */
     fun start() {
+        if (scanJob?.isActive == true || activeDialog?.isShowing == true || !isHostReadyForDialog()) return
         val ctx = host.context ?: return
-        WitDialog.MessageDialogBuilder(ctx)
+        val dialog = WitDialog.MessageDialogBuilder(ctx)
             .setTitle(R.string.rename_dl_title)
             .setMessage(R.string.rename_dl_intro)
             .addAction(R.string.cancel) { d, _ -> d.dismiss() }
@@ -78,12 +104,13 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
                 scan()
             }
             .create()
-            .show()
+        showDialog(dialog)
     }
 
     // ---- 扫描 ---------------------------------------------------------------
 
     private fun scan() {
+        if (scanJob?.isActive == true || !isHostReadyForDialog()) return
         val ctx = host.context ?: return
         val status = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -105,7 +132,8 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
             }
             .create()
         progressDialog.setCanceledOnTouchOutside(false)
-        progressDialog.show()
+        progressDialog.setOnCancelListener { scanJob?.cancel() }
+        showDialog(progressDialog)
 
         scanJob = host.viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -116,6 +144,7 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
                     status.post { status.text = text }
                 }
                 if (progressDialog.isShowing) runCatching { progressDialog.dismiss() }
+                if (!isHostReadyForDialog()) return@launch
                 showPreview(plan)
             } catch (ce: CancellationException) {
                 throw ce
@@ -132,17 +161,18 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
     // ---- 预览 + 确认 ---------------------------------------------------------
 
     private fun showPreview(plan: RenameSweeper.RenamePlan) {
+        if (!isHostReadyForDialog()) return
         val ctx = host.context ?: return
         if (plan.entries.isEmpty()) {
-            WitDialog.MessageDialogBuilder(ctx)
+            val dialog = WitDialog.MessageDialogBuilder(ctx)
                 .setTitle(R.string.rename_dl_title)
                 .setMessage(previewText(plan, empty = true))
                 .addAction(R.string.sure) { d, _ -> d.dismiss() }
                 .create()
-                .show()
+            showDialog(dialog)
             return
         }
-        WitDialog.MessageDialogBuilder(ctx)
+        val dialog = WitDialog.MessageDialogBuilder(ctx)
             .setTitle(R.string.rename_dl_preview_title)
             .setMessage(previewText(plan, empty = false))
             .addAction(R.string.cancel) { d, _ -> d.dismiss() }
@@ -151,7 +181,7 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
                 commit(plan)
             }
             .create()
-            .show()
+        showDialog(dialog)
     }
 
     private fun previewText(plan: RenameSweeper.RenamePlan, empty: Boolean): CharSequence = buildString {
@@ -194,6 +224,7 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
     // ---- 执行 ---------------------------------------------------------------
 
     private fun commit(plan: RenameSweeper.RenamePlan) {
+        if (!isHostReadyForDialog() || host.childFragmentManager.isStateSaved) return
         val ctx = host.context ?: return
         FetchProgressDialog.show(
             host.childFragmentManager,
@@ -218,6 +249,39 @@ class RenameDownloadedFilesFlow(private val host: Fragment) {
                 keepOpenUntilDone = true,
             ),
         )
+    }
+
+    private fun isHostReadyForDialog(): Boolean {
+        if (!host.isAdded || host.view == null) return false
+        val activity = host.activity ?: return false
+        return !activity.isFinishing && !activity.isDestroyed
+    }
+
+    private fun observeViewLifecycle() {
+        val lifecycle = runCatching { host.viewLifecycleOwner.lifecycle }.getOrNull() ?: return
+        if (observedViewLifecycle === lifecycle) return
+        observedViewLifecycle?.removeObserver(viewDestroyObserver)
+        lifecycle.addObserver(viewDestroyObserver)
+        observedViewLifecycle = lifecycle
+    }
+
+    private fun showDialog(dialog: WitDialog) {
+        if (!isHostReadyForDialog()) return
+        observeViewLifecycle()
+        dismissActiveDialog()
+        activeDialog = dialog
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        dialog.show()
+    }
+
+    private fun dismissActiveDialog() {
+        val current = activeDialog ?: return
+        activeDialog = null
+        if (current.isShowing) {
+            runCatching { current.dismiss() }
+        }
     }
 
     private fun dp(ctx: Context, v: Int): Int =

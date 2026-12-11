@@ -434,10 +434,10 @@ class ManageStorageSettingsFragment : Fragment(R.layout.fragment_manage_storage_
     }
 
     private fun exitPage() {
-        if (isExiting) return
+        if (isExiting || !isAdded) return
         isExiting = true
         backCallback.isEnabled = false
-        requireActivity().onBackPressedDispatcher.onBackPressed()
+        activity?.onBackPressedDispatcher?.onBackPressed()
     }
 
     private fun dp(value: Int): Int =

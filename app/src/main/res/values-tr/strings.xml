@@ -2152,6 +2152,7 @@
     <string name="rename_dl_progress_failed_title">✗ Durduruldu · öğe %1$d</string>
     <string name="rename_dl_progress_failed_message">  ▸ %1$s</string>
     <string name="rename_dl_progress_failed_partial">  ▸ Durdurulmadan önce %1$d dosya tamamlandı</string>
+    <string name="rename_dl_progress_out_of_space">Depolama alanı yetersiz; kalan taşıma durduruldu</string>
     <string name="dlmgr_done_layout_list">Düzen: Liste</string>
     <string name="dlmgr_done_layout_grid">Düzen: Izgara</string>
     <string name="dlmgr_done_layout_compact">Düzen: Kompakt</string>

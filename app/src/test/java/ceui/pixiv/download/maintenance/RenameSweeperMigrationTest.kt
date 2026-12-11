@@ -515,4 +515,221 @@ class RenameSweeperMigrationTest {
         assertEquals(0, unwritablePlan.entries.size)
         assertEquals(1, unwritablePlan.targetUnwritable)
     }
+
+    @Test
+    fun `chain renames when toggling pageIndexFrom1 execute in topological order without false conflicts`() =
+        runBlocking {
+            val dao = db.downloadDao()
+            val illust = testIllust(7001L, "Chain", 12L, "Eve", pageCount = 3)
+            val bytes0 = "page-0-payload".toByteArray()
+            val bytes1 = "page-1-payload".toByteArray()
+            val bytes2 = "page-2-payload".toByteArray()
+
+            val f0 = writeFile("Pictures/ShaftImages/Chain_7001_p0.jpg", bytes0)
+            val f1 = writeFile("Pictures/ShaftImages/Chain_7001_p1.jpg", bytes1)
+            val f2 = writeFile("Pictures/ShaftImages/Chain_7001_p2.jpg", bytes2)
+
+            listOf(f0 to 0, f1 to 1, f2 to 2).forEach { (file, page) ->
+                dao.insertDownload(
+                    DownloadEntity().apply {
+                        fileName = file.name
+                        filePath = Uri.fromFile(file).toString()
+                        illustId = illust.id
+                        this.page = page
+                        downloadTime = 7000L + page
+                        illustGson = DownloadRecordSlim.createIllustJson(illust)
+                    },
+                )
+            }
+
+            // 1) 0-based -> 1-based (p0->p1, p1->p2, p2->p3): 必须按 p2, p1, p0 拓扑顺序一次完成
+            val oneBased = ConfigPresets.shaftClassic(imagesStorage, downloadsStorage)
+                .copy(pageIndexFrom1 = true, padPageNumber = false)
+            val planTo1 = RenameSweeper.plan(
+                context = app,
+                dao = dao,
+                config = oneBased,
+                backendFactory = backendForChoice(),
+                storageWritableCheck = { _, _, _ -> true },
+                externalStorageRoot = storageRoot.absolutePath,
+                documentsDir = docsDir.absolutePath,
+                sdkInt = 28,
+            )
+            assertEquals(3, planTo1.entries.size)
+            assertEquals(0, planTo1.nameConflicts)
+            assertEquals(
+                listOf("Chain_7001_p3.jpg", "Chain_7001_p2.jpg", "Chain_7001_p1.jpg"),
+                planTo1.entries.map { it.newFileName },
+            )
+
+            val doneTo1 = RenameSweeper.commit(
+                context = app,
+                dao = dao,
+                plan = planTo1,
+                backendFactory = backendForChoice(),
+                externalStorageRoot = storageRoot.absolutePath,
+                documentsDir = docsDir.absolutePath,
+                sdkInt = 28,
+            ).toList().filterIsInstance<FetchEvent.Done>().single()
+            assertEquals(3, doneTo1.total)
+
+            assertFalse(f0.exists())
+            assertArrayEquals(bytes0, File(storageRoot, "Pictures/ShaftImages/Chain_7001_p1.jpg").readBytes())
+            assertArrayEquals(bytes1, File(storageRoot, "Pictures/ShaftImages/Chain_7001_p2.jpg").readBytes())
+            assertArrayEquals(bytes2, File(storageRoot, "Pictures/ShaftImages/Chain_7001_p3.jpg").readBytes())
+            assertNotNull(dao.getDownloadByFileName("Chain_7001_p1.jpg"))
+            assertNotNull(dao.getDownloadByFileName("Chain_7001_p2.jpg"))
+            assertNotNull(dao.getDownloadByFileName("Chain_7001_p3.jpg"))
+            assertNull(dao.getDownloadByFileName("Chain_7001_p0.jpg"))
+
+            // 2) 1-based -> 0-based (p1->p0, p2->p1, p3->p2): 反向链同样一次完成
+            val zeroBased = oneBased.copy(pageIndexFrom1 = false)
+            val planTo0 = RenameSweeper.plan(
+                context = app,
+                dao = dao,
+                config = zeroBased,
+                backendFactory = backendForChoice(),
+                storageWritableCheck = { _, _, _ -> true },
+                externalStorageRoot = storageRoot.absolutePath,
+                documentsDir = docsDir.absolutePath,
+                sdkInt = 28,
+            )
+            assertEquals(3, planTo0.entries.size)
+            assertEquals(0, planTo0.nameConflicts)
+
+            val doneTo0 = RenameSweeper.commit(
+                context = app,
+                dao = dao,
+                plan = planTo0,
+                backendFactory = backendForChoice(),
+                externalStorageRoot = storageRoot.absolutePath,
+                documentsDir = docsDir.absolutePath,
+                sdkInt = 28,
+            ).toList().filterIsInstance<FetchEvent.Done>().single()
+            assertEquals(3, doneTo0.total)
+
+            assertArrayEquals(bytes0, File(storageRoot, "Pictures/ShaftImages/Chain_7001_p0.jpg").readBytes())
+            assertArrayEquals(bytes1, File(storageRoot, "Pictures/ShaftImages/Chain_7001_p1.jpg").readBytes())
+            assertArrayEquals(bytes2, File(storageRoot, "Pictures/ShaftImages/Chain_7001_p2.jpg").readBytes())
+
+            // 3) 链尾被外部文件占住时，整条链都应安全判为冲突跳过
+            val blocker = writeFile("Pictures/ShaftImages/Chain_7001_p3.jpg", "external".toByteArray())
+            val blockedPlan = RenameSweeper.plan(
+                context = app,
+                dao = dao,
+                config = oneBased,
+                backendFactory = backendForChoice(),
+                storageWritableCheck = { _, _, _ -> true },
+                externalStorageRoot = storageRoot.absolutePath,
+                documentsDir = docsDir.absolutePath,
+                sdkInt = 28,
+            )
+            assertEquals(0, blockedPlan.entries.size)
+            assertEquals(3, blockedPlan.nameConflicts)
+            assertEquals("external", blocker.readText())
+        }
+
+    @Test
+    fun `sync db only fails cleanly when cross-storage target uri cannot be resolved`() = runBlocking {
+        val dao = db.downloadDao()
+        val illust = testIllust(7002L, "Overlap", 15L, "Frank", pageCount = 1)
+        val file = writeFile("Pictures/ShaftImages/Overlap_7002.jpg", "overlap-bytes".toByteArray())
+
+        dao.insertDownload(
+            DownloadEntity().apply {
+                fileName = file.name
+                filePath = Uri.fromFile(file).toString()
+                illustId = illust.id
+                page = 0
+                downloadTime = 7002L
+                illustGson = DownloadRecordSlim.createIllustJson(illust)
+            },
+        )
+
+        val safPicturesUri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3APictures")
+        val safStorage = StorageChoice.Saf(safPicturesUri)
+        val config = ConfigPresets.shaftClassic(safStorage, safStorage)
+
+        val unresolvableBackend = object : StorageBackend {
+            override fun open(relPath: RelativePath, mime: String): StorageBackend.WriteHandle =
+                error("should not open for SYNC_DB_ONLY")
+
+            override fun exists(relPath: RelativePath): Boolean = false
+            override fun findExistingUri(relPath: RelativePath): Uri? = null
+            override fun delete(relPath: RelativePath): Boolean = false
+        }
+
+        val plan = RenameSweeper.plan(
+            context = app,
+            dao = dao,
+            config = config,
+            backendFactory = { _, _ -> unresolvableBackend },
+            storageWritableCheck = { _, _, _ -> true },
+            externalStorageRoot = storageRoot.absolutePath,
+            documentsDir = docsDir.absolutePath,
+            sdkInt = 34,
+        )
+        assertEquals(1, plan.entries.size)
+        assertEquals(DownloadMigrationPathRules.ActionKind.SYNC_DB_ONLY, plan.entries.single().actionKind)
+
+        val events = RenameSweeper.commit(
+            context = app,
+            dao = dao,
+            plan = plan,
+            backendFactory = { _, _ -> unresolvableBackend },
+            externalStorageRoot = storageRoot.absolutePath,
+            documentsDir = docsDir.absolutePath,
+            sdkInt = 34,
+        ).toList()
+        val done = events.filterIsInstance<FetchEvent.Done>().single()
+        assertEquals(0, done.total)
+        assertTrue(events.filterIsInstance<FetchEvent.Warning>().any { it.message.contains("cannot resolve target uri") })
+        assertTrue(file.isFile)
+        assertEquals(Uri.fromFile(file).toString(), dao.getDownloadByFileName(file.name)?.filePath)
+    }
+
+    @Test
+    fun `legacy empty directory cleanup preserves standard Documents root`() = runBlocking {
+        val dao = db.downloadDao()
+        val illust = testIllust(7003L, "DocMove", 16L, "Grace", pageCount = 1)
+        val oldFile = writeFile("Documents/OldPixiv/DocMove_7003.jpg", "doc-bytes".toByteArray())
+
+        dao.insertDownload(
+            DownloadEntity().apply {
+                fileName = oldFile.name
+                filePath = Uri.fromFile(oldFile).toString()
+                illustId = illust.id
+                page = 0
+                downloadTime = 7003L
+                illustGson = DownloadRecordSlim.createIllustJson(illust)
+            },
+        )
+
+        val config = ConfigPresets.shaftClassic(imagesStorage, downloadsStorage)
+        val plan = RenameSweeper.plan(
+            context = app,
+            dao = dao,
+            config = config,
+            backendFactory = backendForChoice(),
+            storageWritableCheck = { _, _, _ -> true },
+            externalStorageRoot = storageRoot.absolutePath,
+            documentsDir = docsDir.absolutePath,
+            sdkInt = 28,
+        )
+        assertEquals(1, plan.entries.size)
+
+        RenameSweeper.commit(
+            context = app,
+            dao = dao,
+            plan = plan,
+            backendFactory = backendForChoice(),
+            externalStorageRoot = storageRoot.absolutePath,
+            documentsDir = docsDir.absolutePath,
+            sdkInt = 28,
+        ).toList()
+
+        assertTrue(File(storageRoot, "Pictures/ShaftImages/DocMove_7003.jpg").isFile)
+        assertFalse(File(storageRoot, "Documents/OldPixiv").exists())
+        assertTrue("Standard Documents directory must not be deleted", File(storageRoot, "Documents").isDirectory)
+    }
 }

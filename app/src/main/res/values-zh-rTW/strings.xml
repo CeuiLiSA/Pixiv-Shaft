@@ -2145,6 +2145,7 @@
     <string name="rename_dl_progress_failed_title">✗ 整理中斷 · 第 %1$d 項</string>
     <string name="rename_dl_progress_failed_message">  ▸ %1$s</string>
     <string name="rename_dl_progress_failed_partial">  ▸ 中斷前已完成 %1$d 個檔案</string>
+    <string name="rename_dl_progress_out_of_space">裝置儲存空間不足，已停止剩餘遷移</string>
     <string name="dlmgr_done_layout_list">版面：列表</string>
     <string name="dlmgr_done_layout_grid">版面：網格</string>
     <string name="dlmgr_done_layout_compact">版面：縮圖</string>

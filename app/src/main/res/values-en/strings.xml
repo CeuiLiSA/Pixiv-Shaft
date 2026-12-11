@@ -2152,6 +2152,7 @@
     <string name="rename_dl_progress_failed_title">✗ Stopped · item %1$d</string>
     <string name="rename_dl_progress_failed_message">  ▸ %1$s</string>
     <string name="rename_dl_progress_failed_partial">  ▸ Completed %1$d files before stopping</string>
+    <string name="rename_dl_progress_out_of_space">Not enough storage space; stopped remaining migration</string>
     <string name="dlmgr_done_layout_list">Layout: List</string>
     <string name="dlmgr_done_layout_grid">Layout: Grid</string>
     <string name="dlmgr_done_layout_compact">Layout: Compact</string>

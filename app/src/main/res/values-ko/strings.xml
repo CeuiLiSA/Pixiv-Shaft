@@ -2146,6 +2146,7 @@
     <string name="rename_dl_progress_failed_title">✗ 정리 중단 · %1$d번째 항목</string>
     <string name="rename_dl_progress_failed_message">  ▸ %1$s</string>
     <string name="rename_dl_progress_failed_partial">  ▸ 중단 전 %1$d개 파일 완료</string>
+    <string name="rename_dl_progress_out_of_space">저장 공간이 부족하여 남은 이동을 중단했습니다</string>
     <string name="dlmgr_done_layout_list">레이아웃: 리스트</string>
     <string name="dlmgr_done_layout_grid">레이아웃: 그리드</string>
     <string name="dlmgr_done_layout_compact">레이아웃: 콤팩트</string>

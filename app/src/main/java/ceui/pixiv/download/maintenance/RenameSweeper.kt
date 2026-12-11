@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
@@ -163,9 +164,9 @@ object RenameSweeper {
         onProgress: (scanned: Int, toProcess: Int) -> Unit = { _, _ -> },
     ): RenamePlan = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val entries = mutableListOf<Entry>()
-        val plannedPrimaryKeys = HashSet<String>()
-        val plannedDestinations = HashSet<String>()
+        val candidates = mutableListOf<PlannedCandidate>()
+        val claimedPrimaryKeys = HashSet<String>()
+        val claimedDestinations = HashSet<String>()
         val backendCache = HashMap<StorageChoice, StorageBackend>()
         val writableCache = HashMap<StorageChoice, Boolean>()
         val safTreeDocIdCache = HashMap<Uri, String?>()
@@ -306,9 +307,14 @@ object RenameSweeper {
                                     resolvedTarget.current.canonicalPhysicalPath,
                                     targetPhysicalPath,
                                 )
-                                if (actionKind != ActionKind.SYNC_DB_ONLY &&
-                                    !isCaseOnlySameFile &&
-                                    targetExistsDistinctFromSource(
+                                val destKey = destinationKey(targetStorage, resolvedTarget.targetRelPath)
+                                if (destKey in claimedDestinations || (!isNovel && newDbFileName in claimedPrimaryKeys)) {
+                                    nameConflicts++
+                                    continue
+                                }
+
+                                val diskOccupancy = if (actionKind != ActionKind.SYNC_DB_ONLY && !isCaseOnlySameFile) {
+                                    probeExistingTargetDistinctFromSource(
                                         context = appContext,
                                         sourceLocation = resolvedTarget.current,
                                         targetStorage = targetStorage,
@@ -316,27 +322,26 @@ object RenameSweeper {
                                         targetBackend = backendFor(targetStorage),
                                         targetPhysicalPath = targetPhysicalPath,
                                         sdkInt = sdkInt,
-                                    ) == true
-                                ) {
-                                    nameConflicts++
-                                    continue
-                                }
-
-                                val destKey = destinationKey(targetStorage, resolvedTarget.targetRelPath)
-                                val dbKeyConflict = !isNovel && (
-                                    newDbFileName in plannedPrimaryKeys ||
-                                        (newDbFileName != row.fileName && dao.getDownloadByFileName(newDbFileName) != null)
                                     )
-                                if (destKey in plannedDestinations || dbKeyConflict) {
-                                    nameConflicts++
-                                    continue
+                                } else {
+                                    DiskTargetOccupancy.Free
                                 }
 
-                                plannedDestinations.add(destKey)
-                                if (!isNovel) {
-                                    plannedPrimaryKeys.add(newDbFileName)
+                                val existingDbOwnerKey = if (
+                                    !isNovel &&
+                                    newDbFileName != row.fileName &&
+                                    dao.getDownloadByFileName(newDbFileName) != null
+                                ) {
+                                    newDbFileName
+                                } else {
+                                    null
                                 }
-                                entries += Entry(
+
+                                claimedDestinations.add(destKey)
+                                if (!isNovel) {
+                                    claimedPrimaryKeys.add(newDbFileName)
+                                }
+                                val entry = Entry(
                                     oldFileName = row.fileName,
                                     newFileName = resolvedTarget.targetRelPath.filename,
                                     filePath = row.filePath,
@@ -348,17 +353,40 @@ object RenameSweeper {
                                     actionKind = actionKind,
                                     sourceSize = resolvedTarget.current.fileSize,
                                 )
+                                val currentPhysicalKey = DownloadMigrationPathRules
+                                    .normalizePhysicalPath(resolvedTarget.current.canonicalPhysicalPath)
+                                    ?.lowercase()
+                                val targetPhysicalKey = DownloadMigrationPathRules
+                                    .normalizePhysicalPath(targetPhysicalPath)
+                                    ?.lowercase()
+                                val vacatesDisk = actionKind != ActionKind.SYNC_DB_ONLY &&
+                                    !DownloadMigrationPathRules.isSamePhysicalPathIgnoreCase(
+                                        resolvedTarget.current.canonicalPhysicalPath,
+                                        targetPhysicalPath,
+                                    )
+                                candidates += PlannedCandidate(
+                                    entry = entry,
+                                    currentPhysicalKey = currentPhysicalKey,
+                                    targetPhysicalKey = targetPhysicalKey,
+                                    existingDiskTarget = diskOccupancy,
+                                    existingDbOwnerKey = existingDbOwnerKey,
+                                    vacatesDisk = vacatesDisk,
+                                    vacatesDbKey = !isNovel && newDbFileName != row.fileName,
+                                )
                             }
                         }
                     }
                 }
             }
-            onProgress(offset, entries.size)
+            onProgress(offset, candidates.size)
         }
+
+        val (orderedEntries, resolvedConflicts) = resolveAndOrderCandidates(candidates)
+        nameConflicts += resolvedConflicts
 
         RenamePlan(
             totalRows = offset,
-            entries = entries,
+            entries = orderedEntries,
             alreadyMatching = alreadyMatching,
             fileMissing = fileMissing,
             needsEnrich = needsEnrich,
@@ -459,7 +487,7 @@ object RenameSweeper {
                         targetBackend = targetBackend,
                         targetPhysicalPath = targetPhysicalPath,
                         sdkInt = sdkInt,
-                    ) == true
+                    )
                 ) {
                     failed++
                     emit(FetchEvent.Warning("skip ${entry.oldFileName} (target already exists)"))
@@ -525,7 +553,12 @@ object RenameSweeper {
                     throw ce
                 } catch (e: Exception) {
                     if (StorageSpaceGuard.isOutOfSpace(e)) {
-                        emit(FetchEvent.Errored("设备存储空间不足，已停止剩余迁移", index + 1))
+                        emit(
+                            FetchEvent.Errored(
+                                appContext.getString(R.string.rename_dl_progress_out_of_space),
+                                index + 1,
+                            ),
+                        )
                         return@flow
                     }
                     Timber.tag(TAG).w(e, "整理迁移失败 %s", entry.oldFileName)
@@ -587,6 +620,134 @@ object RenameSweeper {
     }.flowOn(Dispatchers.IO)
 
     // ---- 规划辅助 -----------------------------------------------------------
+
+    private sealed interface DiskTargetOccupancy {
+        data object Free : DiskTargetOccupancy
+        data class Occupied(val uriString: String, val physicalKey: String?) : DiskTargetOccupancy
+    }
+
+    private data class PlannedCandidate(
+        val entry: Entry,
+        val currentPhysicalKey: String?,
+        val targetPhysicalKey: String?,
+        val existingDiskTarget: DiskTargetOccupancy,
+        val existingDbOwnerKey: String?,
+        val vacatesDisk: Boolean,
+        val vacatesDbKey: Boolean,
+    )
+
+    /**
+     * 对候选项做依赖解析与拓扑排序：
+     * - 仅当目标被「同批另一条确定会腾出该位置的记录」占用时（例如多页作品切换 `pageIndexFrom1`
+     *   导致 `p0→p1→p2→p3` 链式改名），排在腾出者之后依次执行，避免误报冲突；
+     * - 目标被外部文件 / 未移动记录占用，或形成环（如 `A↔B` 互换）时，一律记为冲突跳过。
+     */
+    private fun resolveAndOrderCandidates(
+        candidates: List<PlannedCandidate>,
+    ): Pair<List<Entry>, Int> {
+        if (candidates.isEmpty()) return emptyList<Entry>() to 0
+
+        val n = candidates.size
+        val diskVacatorByUri = HashMap<String, Int>(n)
+        val diskVacatorByMediaId = HashMap<Long, Int>(n)
+        val diskVacatorByPhysical = HashMap<String, Int>(n)
+        val dbVacatorByOldKey = HashMap<String, Int>(n)
+
+        for (i in 0 until n) {
+            val c = candidates[i]
+            if (c.vacatesDisk) {
+                diskVacatorByUri.putIfAbsent(c.entry.filePath, i)
+                mediaStoreNumericId(c.entry.filePath)?.let { diskVacatorByMediaId.putIfAbsent(it, i) }
+                c.currentPhysicalKey?.let { diskVacatorByPhysical.putIfAbsent(it, i) }
+            }
+            if (c.vacatesDbKey) {
+                dbVacatorByOldKey.putIfAbsent(c.entry.oldFileName, i)
+            }
+        }
+
+        val rejected = BooleanArray(n)
+        val deps = Array(n) { IntArray(0) }
+
+        for (i in 0 until n) {
+            val c = candidates[i]
+            var diskBlocker = -1
+            var dbBlocker = -1
+
+            when (val occ = c.existingDiskTarget) {
+                DiskTargetOccupancy.Free -> Unit
+                is DiskTargetOccupancy.Occupied -> {
+                    val vacator = diskVacatorByUri[occ.uriString]
+                        ?: mediaStoreNumericId(occ.uriString)?.let { diskVacatorByMediaId[it] }
+                        ?: occ.physicalKey?.let { diskVacatorByPhysical[it] }
+                    if (vacator != null && vacator != i) {
+                        diskBlocker = vacator
+                    } else {
+                        rejected[i] = true
+                    }
+                }
+            }
+
+            if (!rejected[i] && c.existingDbOwnerKey != null) {
+                val vacator = dbVacatorByOldKey[c.existingDbOwnerKey]
+                if (vacator != null && vacator != i) {
+                    dbBlocker = vacator
+                } else {
+                    rejected[i] = true
+                }
+            }
+
+            if (!rejected[i]) {
+                deps[i] = when {
+                    diskBlocker >= 0 && dbBlocker >= 0 && diskBlocker != dbBlocker -> intArrayOf(diskBlocker, dbBlocker)
+                    diskBlocker >= 0 -> intArrayOf(diskBlocker)
+                    dbBlocker >= 0 -> intArrayOf(dbBlocker)
+                    else -> IntArray(0)
+                }
+            }
+        }
+
+        val dependents = Array(n) { mutableListOf<Int>() }
+        val inDegree = IntArray(n)
+        for (i in 0 until n) {
+            if (rejected[i]) continue
+            var blockedByRejected = false
+            for (d in deps[i]) {
+                if (rejected[d]) {
+                    blockedByRejected = true
+                    break
+                }
+            }
+            if (blockedByRejected) {
+                rejected[i] = true
+                continue
+            }
+            inDegree[i] = deps[i].size
+            for (d in deps[i]) {
+                dependents[d].add(i)
+            }
+        }
+
+        val queue = ArrayDeque<Int>()
+        for (i in 0 until n) {
+            if (!rejected[i] && inDegree[i] == 0) {
+                queue.addLast(i)
+            }
+        }
+
+        val ordered = ArrayList<Entry>(n)
+        while (queue.isNotEmpty()) {
+            val u = queue.removeFirst()
+            ordered.add(candidates[u].entry)
+            for (v in dependents[u]) {
+                inDegree[v]--
+                if (inDegree[v] == 0) {
+                    queue.addLast(v)
+                }
+            }
+        }
+
+        return ordered to (n - ordered.size)
+    }
 
     private enum class SkipReason {
         FILE_MISSING,
@@ -730,9 +891,25 @@ object RenameSweeper {
     }
 
     private sealed interface InPlaceMoveResult {
-        data class Moved(val newUri: String) : InPlaceMoveResult
-        data class Conflict(val reason: String) : InPlaceMoveResult
+        data class Moved(
+            val newUri: String,
+            /** SAF 同树移动前的父目录 URI；DB 写库失败回滚时复用，避免对已移走的旧 URI 调 findDocumentPath 落空。 */
+            val safOriginalParentUri: Uri? = null,
+        ) : InPlaceMoveResult
+
+        data class Conflict(
+            val reason: String,
+            val liveUriAfterRollback: String? = null,
+        ) : InPlaceMoveResult
+
         data object FallbackToCopy : InPlaceMoveResult
+    }
+
+    private sealed interface DiskRenameResult {
+        data class Succeeded(val newUri: String) : DiskRenameResult
+
+        /** 改名失败；若两步改名中途滞留或回滚导致 URI 变化，[liveUri] 为当前真实可读 URI。 */
+        data class Failed(val liveUri: String? = null) : DiskRenameResult
     }
 
     private data class SafParentRef(
@@ -758,7 +935,7 @@ object RenameSweeper {
                 current = current,
                 targetBackend = targetBackend,
                 sdkInt = sdkInt,
-            ) ?: entry.filePath
+            ) ?: return StepOutcome.Failed("cannot resolve target uri")
         }
         val dbOk = runCatching {
             dao.renameDownload(entry.oldFileName, entry.targetDbFileName, syncedUri)
@@ -780,19 +957,26 @@ object RenameSweeper {
     ): StepOutcome {
         val diskNameBefore = current.displayName
         val diskAlreadyMatching = diskNameBefore == entry.targetRelPath.filename
-        val renamedPath = when {
-            diskAlreadyMatching -> entry.filePath
-            else -> runCatching {
+        val renamedPath = if (diskAlreadyMatching) {
+            entry.filePath
+        } else {
+            val renameResult = runCatching {
                 renameOnDisk(
                     context = context,
                     filePath = entry.filePath,
                     newName = entry.targetRelPath.filename,
                     caseOnly = isCaseOnlySameFile,
+                    oldDisplayName = diskNameBefore,
                 )
-            }.onFailure { Timber.tag(TAG).w(it, "改名失败 %s", entry.oldFileName) }.getOrNull()
-        }
-        if (renamedPath == null) {
-            return StepOutcome.Failed("rename failed")
+            }.onFailure { Timber.tag(TAG).w(it, "改名失败 %s", entry.oldFileName) }
+                .getOrElse { DiskRenameResult.Failed() }
+            when (renameResult) {
+                is DiskRenameResult.Succeeded -> renameResult.newUri
+                is DiskRenameResult.Failed -> {
+                    val synced = syncDbUriAfterRollback(dao, entry, renameResult.liveUri)
+                    return StepOutcome.Failed("rename failed", dbUpdatedDuringRollback = synced)
+                }
+            }
         }
 
         if (!diskAlreadyMatching) {
@@ -896,6 +1080,7 @@ object RenameSweeper {
                         entry = entry,
                         currentBefore = current,
                         movedUri = moveResult.newUri,
+                        safOriginalParentUri = moveResult.safOriginalParentUri,
                         sdkInt = sdkInt,
                     )
                     StepOutcome.Failed("db update failed", dbUpdatedDuringRollback = rollbackSynced)
@@ -904,7 +1089,10 @@ object RenameSweeper {
                 }
             }
 
-            is InPlaceMoveResult.Conflict -> StepOutcome.Failed(moveResult.reason)
+            is InPlaceMoveResult.Conflict -> {
+                val synced = syncDbUriAfterRollback(dao, entry, moveResult.liveUriAfterRollback)
+                StepOutcome.Failed(moveResult.reason, dbUpdatedDuringRollback = synced)
+            }
 
             InPlaceMoveResult.FallbackToCopy -> executeCrossStorageMigrate(
                 context = context,
@@ -1013,17 +1201,38 @@ object RenameSweeper {
         } ?: return InPlaceMoveResult.FallbackToCopy
 
         val finalUri = if (needRename) {
-            val renamed = runCatching {
-                DocumentsContract.renameDocument(context.contentResolver, movedUri, targetName)
-            }.getOrNull()
-            if (renamed == null) {
-                // 尽量移回原目录
-                runCatching {
-                    DocumentsContract.moveDocument(context.contentResolver, movedUri, targetParentUri, srcParentUri)
+            val caseOnlyRename = oldDisplayName.equals(targetName, ignoreCase = true)
+            val renameResult = runCatching {
+                renameSafDocument(
+                    context = context,
+                    docUri = movedUri,
+                    newName = targetName,
+                    caseOnly = caseOnlyRename,
+                    oldDisplayName = oldDisplayName,
+                )
+            }.getOrElse { DiskRenameResult.Failed(liveUri = movedUri.toString()) }
+            when (renameResult) {
+                is DiskRenameResult.Succeeded -> Uri.parse(renameResult.newUri)
+                is DiskRenameResult.Failed -> {
+                    val liveBeforeMoveBack = renameResult.liveUri?.let(Uri::parse) ?: movedUri
+                    val restoredUri = runCatching {
+                        DocumentsContract.moveDocument(
+                            context.contentResolver,
+                            liveBeforeMoveBack,
+                            targetParentUri,
+                            srcParentUri,
+                        )
+                    }.getOrNull()
+                    if (restoredUri != null && restoredUri.toString() == entry.filePath) {
+                        return InPlaceMoveResult.FallbackToCopy
+                    }
+                    val finalLive = (restoredUri ?: liveBeforeMoveBack).toString()
+                    return InPlaceMoveResult.Conflict(
+                        reason = "rename after move failed",
+                        liveUriAfterRollback = finalLive,
+                    )
                 }
-                return InPlaceMoveResult.FallbackToCopy
             }
-            renamed
         } else {
             movedUri
         }
@@ -1036,16 +1245,31 @@ object RenameSweeper {
                 targetName,
                 actualName,
             )
-            var rollbackUri = finalUri
+            var liveUri = finalUri
             if (needRename) {
-                rollbackUri = runCatching {
-                    DocumentsContract.renameDocument(context.contentResolver, rollbackUri, oldDisplayName)
-                }.getOrNull() ?: rollbackUri
+                val rollbackCaseOnly = actualName.equals(oldDisplayName, ignoreCase = true)
+                val renamedBack = runCatching {
+                    renameSafDocument(
+                        context = context,
+                        docUri = liveUri,
+                        newName = oldDisplayName,
+                        caseOnly = rollbackCaseOnly,
+                        oldDisplayName = actualName,
+                    )
+                }.getOrNull()
+                liveUri = when (renamedBack) {
+                    is DiskRenameResult.Succeeded -> Uri.parse(renamedBack.newUri)
+                    is DiskRenameResult.Failed -> renamedBack.liveUri?.let(Uri::parse) ?: liveUri
+                    null -> liveUri
+                }
             }
-            runCatching {
-                DocumentsContract.moveDocument(context.contentResolver, rollbackUri, targetParentUri, srcParentUri)
-            }
-            return InPlaceMoveResult.Conflict("target name conflict")
+            val restored = runCatching {
+                DocumentsContract.moveDocument(context.contentResolver, liveUri, targetParentUri, srcParentUri)
+            }.getOrNull()
+            return InPlaceMoveResult.Conflict(
+                reason = "target name conflict",
+                liveUriAfterRollback = (restored ?: liveUri).toString(),
+            )
         }
 
         recordSafCleanupDir(targetTreeUri, current.safDocId, safCleanupDirs)
@@ -1055,7 +1279,7 @@ object RenameSweeper {
             newUri = finalUri,
             mime = entry.mime,
         )
-        return InPlaceMoveResult.Moved(finalUri.toString())
+        return InPlaceMoveResult.Moved(finalUri.toString(), safOriginalParentUri = srcParentUri)
     }
 
     private fun tryLegacyFileMove(
@@ -1213,6 +1437,17 @@ object RenameSweeper {
 
     // ---- 回滚辅助 -----------------------------------------------------------
 
+    private fun syncDbUriAfterRollback(
+        dao: DownloadDao,
+        entry: Entry,
+        liveUri: String?,
+    ): Boolean {
+        if (liveUri.isNullOrEmpty() || liveUri == entry.filePath) return false
+        return runCatching {
+            dao.renameDownload(entry.oldFileName, entry.oldFileName, liveUri)
+        }.isSuccess
+    }
+
     /** 尽力把已改名的磁盘文件恢复到原名；若 SAF 等 provider 令最终 URI 变化，同步更新 DB filePath 防止死链。 */
     private fun rollbackDiskRename(
         context: Context,
@@ -1221,15 +1456,29 @@ object RenameSweeper {
         currentPath: String,
         diskNameBefore: String?,
     ): Boolean {
+        // 小说行 oldFileName 是 NOVEL_KEY + id，绝不能把磁盘文件名改回内部主键。
+        if (diskNameBefore == null && entry.isNovelRecord) {
+            return syncDbUriAfterRollback(dao, entry, currentPath)
+        }
         val restoreTarget = diskNameBefore ?: entry.oldFileName
-        val restoredPath = runCatching {
-            renameOnDisk(context, currentPath, restoreTarget, caseOnly = false)
-        }.getOrNull()
-        val effectivePath = restoredPath ?: currentPath
-        if (effectivePath == entry.filePath) return false
-        return runCatching {
-            dao.renameDownload(entry.oldFileName, entry.oldFileName, effectivePath)
-        }.isSuccess
+        val currentName = actualDisplayName(context, currentPath)
+        val restoreCaseOnly = currentName != null &&
+            currentName.equals(restoreTarget, ignoreCase = true) &&
+            currentName != restoreTarget
+        val result = runCatching {
+            renameOnDisk(
+                context = context,
+                filePath = currentPath,
+                newName = restoreTarget,
+                caseOnly = restoreCaseOnly,
+                oldDisplayName = currentName,
+            )
+        }.getOrElse { DiskRenameResult.Failed(liveUri = currentPath) }
+        val effectivePath = when (result) {
+            is DiskRenameResult.Succeeded -> result.newUri
+            is DiskRenameResult.Failed -> result.liveUri ?: currentPath
+        }
+        return syncDbUriAfterRollback(dao, entry, effectivePath)
     }
 
     private fun rollbackInPlaceMove(
@@ -1238,19 +1487,20 @@ object RenameSweeper {
         entry: Entry,
         currentBefore: CurrentLocation,
         movedUri: String,
+        safOriginalParentUri: Uri?,
         sdkInt: Int,
     ): Boolean {
         val uri = runCatching { Uri.parse(movedUri) }.getOrNull() ?: return false
-        val restoredPath: String? = when {
+        val effectivePath: String = when {
             uri.scheme == "file" -> {
                 val origPath = Uri.parse(entry.filePath).path
                 val movedFile = uri.path?.let(::File)
                 if (origPath != null && movedFile != null) {
                     val origFile = File(origPath)
                     origFile.parentFile?.mkdirs()
-                    if (movedFile.renameTo(origFile)) Uri.fromFile(origFile).toString() else null
+                    if (movedFile.renameTo(origFile)) Uri.fromFile(origFile).toString() else movedUri
                 } else {
-                    null
+                    movedUri
                 }
             }
 
@@ -1259,18 +1509,15 @@ object RenameSweeper {
                     currentBefore.mediaStoreRelativePath?.let { put(MediaStore.MediaColumns.RELATIVE_PATH, it) }
                     currentBefore.displayName?.let { put(MediaStore.MediaColumns.DISPLAY_NAME, it) }
                 }
-                if (restore.size() > 0 &&
-                    runCatching { context.contentResolver.update(uri, restore, null, null) > 0 }.getOrDefault(false)
-                ) {
-                    movedUri
-                } else {
-                    null
+                if (restore.size() > 0) {
+                    runCatching { context.contentResolver.update(uri, restore, null, null) }
                 }
+                movedUri
             }
 
             uri.scheme == "content" && currentBefore.safTreeUri != null -> {
                 val treeUri = currentBefore.safTreeUri
-                val origParent = resolveSafParentDocumentUri(
+                val origParent = safOriginalParentUri ?: resolveSafParentDocumentUri(
                     context = context,
                     docUri = Uri.parse(entry.filePath),
                     treeUri = treeUri,
@@ -1283,34 +1530,44 @@ object RenameSweeper {
                     treeUri = treeUri,
                     docId = movedDocId,
                 )
+                var liveUri = uri
                 if (origParent != null && movedParent != null) {
-                    runCatching {
-                        val renamedBack = currentBefore.displayName?.let { origName ->
-                            if (actualDisplayName(context, movedUri) != origName) {
-                                DocumentsContract.renameDocument(context.contentResolver, uri, origName)
-                            } else {
-                                uri
-                            }
-                        } ?: uri
+                    val currentName = actualDisplayName(context, liveUri.toString())
+                    val origName = currentBefore.displayName
+                    if (origName != null && currentName != origName) {
+                        val renameBack = runCatching {
+                            renameSafDocument(
+                                context = context,
+                                docUri = liveUri,
+                                newName = origName,
+                                caseOnly = currentName != null && currentName.equals(origName, ignoreCase = true),
+                                oldDisplayName = currentName,
+                            )
+                        }.getOrNull()
+                        liveUri = when (renameBack) {
+                            is DiskRenameResult.Succeeded -> Uri.parse(renameBack.newUri)
+                            is DiskRenameResult.Failed -> renameBack.liveUri?.let(Uri::parse) ?: liveUri
+                            null -> liveUri
+                        }
+                    }
+                    val movedBack = runCatching {
                         DocumentsContract.moveDocument(
                             context.contentResolver,
-                            renamedBack,
+                            liveUri,
                             movedParent,
                             origParent,
-                        )?.toString()
+                        )
                     }.getOrNull()
-                } else {
-                    null
+                    if (movedBack != null) {
+                        liveUri = movedBack
+                    }
                 }
+                liveUri.toString()
             }
 
-            else -> null
+            else -> movedUri
         }
-        val effectivePath = restoredPath ?: movedUri
-        if (effectivePath == entry.filePath) return false
-        return runCatching {
-            dao.renameDownload(entry.oldFileName, entry.oldFileName, effectivePath)
-        }.isSuccess
+        return syncDbUriAfterRollback(dao, entry, effectivePath)
     }
 
     // ---- 位置探测与冲突检测 -------------------------------------------------
@@ -1491,6 +1748,61 @@ object RenameSweeper {
         )
     }
 
+    private fun probeExistingTargetDistinctFromSource(
+        context: Context,
+        sourceLocation: CurrentLocation,
+        targetStorage: StorageChoice,
+        targetRelPath: RelativePath,
+        targetBackend: StorageBackend,
+        targetPhysicalPath: String?,
+        sdkInt: Int,
+    ): DiskTargetOccupancy {
+        if (DownloadMigrationPathRules.isSamePhysicalPathIgnoreCase(
+                sourceLocation.canonicalPhysicalPath,
+                targetPhysicalPath,
+            )
+        ) {
+            return DiskTargetOccupancy.Free
+        }
+
+        val targetPhysicalKey = DownloadMigrationPathRules.normalizePhysicalPath(targetPhysicalPath)?.lowercase()
+        return when (targetStorage) {
+            is StorageChoice.MediaStore -> {
+                if (sdkInt < Build.VERSION_CODES.Q) {
+                    val path = targetPhysicalPath ?: return DiskTargetOccupancy.Free
+                    val file = File(path)
+                    if (file.exists()) {
+                        DiskTargetOccupancy.Occupied(Uri.fromFile(file).toString(), targetPhysicalKey)
+                    } else {
+                        DiskTargetOccupancy.Free
+                    }
+                } else {
+                    val existing = runCatching { targetBackend.findExistingUri(targetRelPath) }.getOrNull()
+                        ?: return DiskTargetOccupancy.Free
+                    if (isSameMediaStoreRow(sourceLocation.uriString, existing)) return DiskTargetOccupancy.Free
+                    // 仅当该行背后的文件真实存在才算冲突，孤儿 MediaStore 行不拦路。
+                    if (RecordedPageProbe.usableUri(context, existing) != null) {
+                        DiskTargetOccupancy.Occupied(existing.toString(), targetPhysicalKey)
+                    } else {
+                        DiskTargetOccupancy.Free
+                    }
+                }
+            }
+
+            is StorageChoice.Saf -> {
+                val existing = runCatching { targetBackend.findExistingUri(targetRelPath) }.getOrNull()
+                    ?: return DiskTargetOccupancy.Free
+                if (existing.toString() == sourceLocation.uriString) {
+                    DiskTargetOccupancy.Free
+                } else {
+                    DiskTargetOccupancy.Occupied(existing.toString(), targetPhysicalKey)
+                }
+            }
+
+            StorageChoice.AppCache -> DiskTargetOccupancy.Free
+        }
+    }
+
     private fun targetExistsDistinctFromSource(
         context: Context,
         sourceLocation: CurrentLocation,
@@ -1499,44 +1811,26 @@ object RenameSweeper {
         targetBackend: StorageBackend,
         targetPhysicalPath: String?,
         sdkInt: Int,
-    ): Boolean? {
-        if (DownloadMigrationPathRules.isSamePhysicalPathIgnoreCase(
-                sourceLocation.canonicalPhysicalPath,
-                targetPhysicalPath,
-            )
-        ) {
-            return false
-        }
+    ): Boolean = probeExistingTargetDistinctFromSource(
+        context = context,
+        sourceLocation = sourceLocation,
+        targetStorage = targetStorage,
+        targetRelPath = targetRelPath,
+        targetBackend = targetBackend,
+        targetPhysicalPath = targetPhysicalPath,
+        sdkInt = sdkInt,
+    ) is DiskTargetOccupancy.Occupied
 
-        return when (targetStorage) {
-            is StorageChoice.MediaStore -> {
-                if (sdkInt < Build.VERSION_CODES.Q) {
-                    val path = targetPhysicalPath ?: return null
-                    File(path).exists()
-                } else {
-                    val existing = runCatching { targetBackend.findExistingUri(targetRelPath) }.getOrNull()
-                        ?: return false
-                    if (isSameMediaStoreRow(sourceLocation.uriString, existing)) return false
-                    // 仅当该行背后的文件真实存在才算冲突，孤儿 MediaStore 行不拦路。
-                    RecordedPageProbe.usableUri(context, existing) != null
-                }
-            }
-
-            is StorageChoice.Saf -> {
-                val existing = runCatching { targetBackend.findExistingUri(targetRelPath) }.getOrNull()
-                    ?: return false
-                existing.toString() != sourceLocation.uriString
-            }
-
-            StorageChoice.AppCache -> null
-        }
+    private fun mediaStoreNumericId(uriString: String): Long? {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return null
+        return uri.lastPathSegment?.toLongOrNull()
     }
 
     private fun isSameMediaStoreRow(sourceUriString: String, targetUri: Uri): Boolean {
         if (sourceUriString == targetUri.toString()) return true
-        val src = runCatching { Uri.parse(sourceUriString) }.getOrNull() ?: return false
-        if (src.authority != MediaStore.AUTHORITY || targetUri.authority != MediaStore.AUTHORITY) return false
-        val srcId = src.lastPathSegment?.toLongOrNull() ?: return false
+        val srcId = mediaStoreNumericId(sourceUriString) ?: return false
+        if (targetUri.authority != MediaStore.AUTHORITY) return false
         val targetId = targetUri.lastPathSegment?.toLongOrNull() ?: return false
         return srcId == targetId
     }
@@ -1566,8 +1860,9 @@ object RenameSweeper {
         sdkInt: Int,
     ): String? {
         runCatching { targetBackend.findExistingUri(entry.targetRelPath) }.getOrNull()?.let { existing ->
-            if (RecordedPageProbe.usableUri(context, existing) != null) {
-                return existing.toString()
+            val preferred = preferTypedMediaStoreUri(context, existing, entry.targetStorage, entry.mime, sdkInt)
+            if (RecordedPageProbe.usableUri(context, preferred) != null) {
+                return preferred.toString()
             }
         }
         // 物理文件已在目标位置但 MediaStore 尚未收录时（如曾用 SAF 低调写入），主动触发一次扫描收编。
@@ -1576,12 +1871,48 @@ object RenameSweeper {
             !current.canonicalPhysicalPath.isNullOrEmpty()
         ) {
             val scanned = scanSingleFileBlocking(context, current.canonicalPhysicalPath, entry.mime)
-            val resolved = runCatching { targetBackend.findExistingUri(entry.targetRelPath) }.getOrNull() ?: scanned
-            if (resolved != null && RecordedPageProbe.usableUri(context, resolved) != null) {
-                return resolved.toString()
+            val resolved = scanned
+                ?: runCatching { targetBackend.findExistingUri(entry.targetRelPath) }.getOrNull()
+            if (resolved != null) {
+                val preferred = preferTypedMediaStoreUri(context, resolved, entry.targetStorage, entry.mime, sdkInt)
+                if (RecordedPageProbe.usableUri(context, preferred) != null) {
+                    return preferred.toString()
+                }
             }
         }
         return null
+    }
+
+    /**
+     * `MediaStoreBackend(Images).findExistingUri` 查的是 `MediaStore.Files` 视图（`.../file/<id>`），
+     * 该视图不允许后续按 `RELATIVE_PATH = Pictures/...` 原地 update。若同 `_id` 在类型表
+     * （Images / Video）中可读，优先升级为类型表 URI。
+     */
+    private fun preferTypedMediaStoreUri(
+        context: Context,
+        uri: Uri,
+        targetStorage: StorageChoice,
+        mime: String,
+        sdkInt: Int,
+    ): Uri {
+        if (sdkInt < Build.VERSION_CODES.Q) return uri
+        if (targetStorage !is StorageChoice.MediaStore ||
+            targetStorage.collection != StorageChoice.MediaStore.Collection.Images
+        ) {
+            return uri
+        }
+        if (uri.authority != MediaStore.AUTHORITY) return uri
+        if (DownloadMigrationPathRules.mediaStoreTableFromPath(uri.encodedPath ?: uri.path) != MediaStoreTable.FILES) {
+            return uri
+        }
+        val id = uri.lastPathSegment?.toLongOrNull() ?: return uri
+        val base = if (mime.startsWith("video/", ignoreCase = true)) {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val typed = Uri.withAppendedPath(base, id.toString())
+        return if (RecordedPageProbe.usableUri(context, typed) != null) typed else uri
     }
 
     private fun scanSingleFileBlocking(context: Context, path: String, mime: String): Uri? {
@@ -1625,61 +1956,112 @@ object RenameSweeper {
         filePath: String,
         newName: String,
         caseOnly: Boolean,
-    ): String? {
+        oldDisplayName: String? = null,
+    ): DiskRenameResult {
         val uri = Uri.parse(filePath)
         return when {
             uri.scheme == "file" -> {
-                val src = File(uri.path ?: return null)
-                val parent = src.parentFile ?: return null
+                val src = File(uri.path ?: return DiskRenameResult.Failed())
+                val parent = src.parentFile ?: return DiskRenameResult.Failed()
                 val target = File(parent, newName)
                 if (caseOnly) {
-                    val temp = File(parent, ".shaft_case_${UUID.randomUUID()}_$newName")
-                    if (!src.renameTo(temp)) return null
+                    val temp = File(parent, "shaft_case_${UUID.randomUUID().toString().take(8)}_$newName")
+                    if (!src.renameTo(temp)) return DiskRenameResult.Failed()
                     if (temp.renameTo(target)) {
-                        Uri.fromFile(target).toString()
+                        DiskRenameResult.Succeeded(Uri.fromFile(target).toString())
                     } else {
-                        temp.renameTo(src)
-                        null
+                        if (temp.renameTo(src)) {
+                            DiskRenameResult.Failed()
+                        } else {
+                            DiskRenameResult.Failed(liveUri = Uri.fromFile(temp).toString())
+                        }
                     }
                 } else {
                     when {
-                        target.exists() -> null
-                        src.renameTo(target) -> Uri.fromFile(target).toString()
-                        else -> null
+                        target.exists() -> DiskRenameResult.Failed()
+                        src.renameTo(target) -> DiskRenameResult.Succeeded(Uri.fromFile(target).toString())
+                        else -> DiskRenameResult.Failed()
                     }
                 }
             }
 
             uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY -> {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
-                }
-                if (context.contentResolver.update(uri, values, null, null) > 0) filePath else null
-            }
-
-            uri.scheme == "content" -> {
                 if (caseOnly) {
-                    val tempName = ".shaft_case_${UUID.randomUUID().toString().take(8)}_$newName"
-                    val tempUri = DocumentsContract.renameDocument(context.contentResolver, uri, tempName)
-                        ?: return null
-                    val finalUri = DocumentsContract.renameDocument(context.contentResolver, tempUri, newName)
-                    if (finalUri != null) {
-                        finalUri.toString()
+                    val tempName = "shaft_case_${UUID.randomUUID().toString().take(8)}_$newName"
+                    val tempValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, tempName)
+                    }
+                    if (context.contentResolver.update(uri, tempValues, null, null) <= 0) {
+                        return DiskRenameResult.Failed()
+                    }
+                    val finalValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
+                    }
+                    if (context.contentResolver.update(uri, finalValues, null, null) > 0) {
+                        DiskRenameResult.Succeeded(filePath)
                     } else {
-                        runCatching {
-                            actualDisplayName(context, filePath)?.let {
-                                DocumentsContract.renameDocument(context.contentResolver, tempUri, it)
+                        oldDisplayName?.let { orig ->
+                            runCatching {
+                                context.contentResolver.update(
+                                    uri,
+                                    ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, orig) },
+                                    null,
+                                    null,
+                                )
                             }
                         }
-                        null
+                        DiskRenameResult.Failed()
                     }
                 } else {
-                    DocumentsContract.renameDocument(context.contentResolver, uri, newName)?.toString()
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
+                    }
+                    if (context.contentResolver.update(uri, values, null, null) > 0) {
+                        DiskRenameResult.Succeeded(filePath)
+                    } else {
+                        DiskRenameResult.Failed()
+                    }
                 }
             }
 
-            else -> null
+            uri.scheme == "content" -> renameSafDocument(
+                context = context,
+                docUri = uri,
+                newName = newName,
+                caseOnly = caseOnly,
+                oldDisplayName = oldDisplayName,
+            )
+
+            else -> DiskRenameResult.Failed()
         }
+    }
+
+    private fun renameSafDocument(
+        context: Context,
+        docUri: Uri,
+        newName: String,
+        caseOnly: Boolean,
+        oldDisplayName: String?,
+    ): DiskRenameResult {
+        if (!caseOnly) {
+            val renamed = DocumentsContract.renameDocument(context.contentResolver, docUri, newName)
+            return if (renamed != null) {
+                DiskRenameResult.Succeeded(renamed.toString())
+            } else {
+                DiskRenameResult.Failed()
+            }
+        }
+        val tempName = "shaft_case_${UUID.randomUUID().toString().take(8)}_$newName"
+        val tempUri = DocumentsContract.renameDocument(context.contentResolver, docUri, tempName)
+            ?: return DiskRenameResult.Failed()
+        val finalUri = DocumentsContract.renameDocument(context.contentResolver, tempUri, newName)
+        if (finalUri != null) {
+            return DiskRenameResult.Succeeded(finalUri.toString())
+        }
+        val restoredUri = oldDisplayName?.let { orig ->
+            runCatching { DocumentsContract.renameDocument(context.contentResolver, tempUri, orig) }.getOrNull()
+        }
+        return DiskRenameResult.Failed(liveUri = (restoredUri ?: tempUri).toString())
     }
 
     private fun deleteSourceUri(context: Context, uri: Uri, current: CurrentLocation): Boolean = try {
@@ -1755,6 +2137,15 @@ object RenameSweeper {
             ),
             DownloadMigrationPathRules.normalizePhysicalPath(
                 File(externalStorageRoot, Environment.DIRECTORY_DOWNLOADS).absolutePath,
+            ),
+            DownloadMigrationPathRules.normalizePhysicalPath(
+                File(externalStorageRoot, Environment.DIRECTORY_DOCUMENTS).absolutePath,
+            ),
+            DownloadMigrationPathRules.normalizePhysicalPath(
+                File(externalStorageRoot, Environment.DIRECTORY_DCIM).absolutePath,
+            ),
+            DownloadMigrationPathRules.normalizePhysicalPath(
+                File(externalStorageRoot, Environment.DIRECTORY_MOVIES).absolutePath,
             ),
         ).filterNotNull().map { it.lowercase() }.toSet()
 
