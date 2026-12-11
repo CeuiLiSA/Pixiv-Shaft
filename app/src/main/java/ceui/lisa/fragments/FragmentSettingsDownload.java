@@ -28,9 +28,12 @@ import ceui.pixiv.download.config.OverwritePolicy;
 import ceui.pixiv.download.toast.DownloadToasts;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.settings.DownloadToastDialog;
+import ceui.pixiv.ui.settings.RenameDownloadedFilesFlow;
 
 /** 设置 · 下载 */
 public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSettingsDownloadBinding> {
+
+    private RenameDownloadedFilesFlow renameFlow;
 
     @Override
     public void initLayout() {
@@ -45,6 +48,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
 
     @Override
     protected void initData() {
+        renameFlow = new RenameDownloadedFilesFlow(this);
         // R18 / AI 分目录开关：layout 里仍然存在，但路径 / 命名已收到「下载路径 / 文件名」页，
         // 这两个 switch 在主设置页保持隐藏，避免和 v3 配置打架。
         baseBind.r18DivideSaveRela.setVisibility(View.GONE);
@@ -277,6 +281,9 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                         );
                         baseBind.pageIndex.setText(PAGE_INDEX_NAMES[which]);
                         dialog.dismiss();
+                        if (selected != from1 && renameFlow != null) {
+                            renameFlow.promptAfterRuleChange();
+                        }
                     })
                     .show();
         });

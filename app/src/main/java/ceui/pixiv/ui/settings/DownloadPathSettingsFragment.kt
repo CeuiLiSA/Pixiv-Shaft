@@ -198,14 +198,13 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
     }
 
     /**
-     * 插画 / 动图 bucket 的模板是否变了 —— 只有这两个 bucket 的文件在下载记录表里,
-     * 批量重命名（issue #567）只对它们有意义;小说 / 备份 / 日志的模板变动不触发追问。
+     * 插画 / 动图 / 小说 bucket 的模板是否变了 —— 这三个 bucket 的记录在下载记录表里,
+     * 批量整理与迁移（issue #567 / #1363）只对它们有意义;合并合集 / 简介 / 备份 / 日志的模板变动不触发追问。
      */
-    private fun renameableTemplatesChanged(before: DownloadConfig, after: DownloadConfig): Boolean {
-        return listOf(Bucket.Illust, Bucket.Ugoira).any { bucket ->
+    private fun renameableTemplatesChanged(before: DownloadConfig, after: DownloadConfig): Boolean =
+        listOf(Bucket.Illust, Bucket.Ugoira, Bucket.Novel).any { bucket ->
             before.resolve(bucket).template != after.resolve(bucket).template
         }
-    }
 
     // ---------------- Teaching card ----------------
 
@@ -435,6 +434,7 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
                     else R.string.download_path_pad_page_toast_off,
                 ),
             )
+            renameFlow.promptAfterRuleChange()
         }
 
         card.addView(

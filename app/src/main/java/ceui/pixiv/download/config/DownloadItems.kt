@@ -135,7 +135,14 @@ object DownloadItems {
     @JvmStatic
     @JvmOverloads
     fun illustRelativePath(illust: Illust, pageIndex: Int, sourceUrl: String? = null): RelativePath =
-        renderedPath(illustPage(illust, pageIndex, sourceUrl))
+        illustRelativePath(illust, pageIndex, sourceUrl, DownloadsRegistry.store.loadOrFallback())
+
+    internal fun illustRelativePath(
+        illust: Illust,
+        pageIndex: Int,
+        sourceUrl: String? = null,
+        config: DownloadConfig,
+    ): RelativePath = renderedPath(illustPage(illust, pageIndex, sourceUrl), config)
 
     /**
      * Ugoira-bucket counterpart of [illustRelativePath] — the rendered ugoira
@@ -147,7 +154,13 @@ object DownloadItems {
      */
     @JvmStatic
     fun ugoiraRelativePath(illust: Illust, asMp4: Boolean): RelativePath =
-        renderedPath(ugoira(illust, asMp4))
+        ugoiraRelativePath(illust, asMp4, DownloadsRegistry.store.loadOrFallback())
+
+    internal fun ugoiraRelativePath(
+        illust: Illust,
+        asMp4: Boolean,
+        config: DownloadConfig,
+    ): RelativePath = renderedPath(ugoira(illust, asMp4), config)
 
     /**
      * Full sanitized destination for an illustration/manga caption txt.
@@ -166,8 +179,10 @@ object DownloadItems {
         meta = metaOf(illust, pageIndex = null),
     )
 
-    private fun renderedPath(item: DownloadItem): RelativePath {
-        val config = DownloadsRegistry.store.loadOrFallback()
+    private fun renderedPath(
+        item: DownloadItem,
+        config: DownloadConfig = DownloadsRegistry.store.loadOrFallback(),
+    ): RelativePath {
         val resolved = config.resolve(item.bucket)
         val rendered = SafeTemplateRender.render(
             resolved.template, item.bucket, item.meta, item.ext, config.pageNumbering,
@@ -201,6 +216,20 @@ object DownloadItems {
          */
         seriesOrder: Int? = null,
         seriesTotal: Int? = null,
+    ): RelativePath = novelDestinationFromLoxia(
+        novel = novel,
+        extOverride = extOverride,
+        seriesOrder = seriesOrder,
+        seriesTotal = seriesTotal,
+        config = DownloadsRegistry.store.loadOrFallback(),
+    )
+
+    internal fun novelDestinationFromLoxia(
+        novel: Novel,
+        extOverride: String? = null,
+        seriesOrder: Int? = null,
+        seriesTotal: Int? = null,
+        config: DownloadConfig,
     ): RelativePath =
         novelDestination(
             novelItem(
@@ -216,6 +245,7 @@ object DownloadItems {
                 ),
             ),
             extOverride = extOverride,
+            config = config,
         )
 
     /**
@@ -354,8 +384,11 @@ object DownloadItems {
      * resolution; presets cannot accidentally apply to one path and not
      * another.
      */
-    private fun novelDestination(item: DownloadItem, extOverride: String?): RelativePath {
-        val config = DownloadsRegistry.store.loadOrFallback()
+    private fun novelDestination(
+        item: DownloadItem,
+        extOverride: String?,
+        config: DownloadConfig = DownloadsRegistry.store.loadOrFallback(),
+    ): RelativePath {
         val resolved = config.resolve(item.bucket)
         val rendered = SafeTemplateRender.render(
             resolved.template, item.bucket, item.meta, item.ext, config.pageNumbering,

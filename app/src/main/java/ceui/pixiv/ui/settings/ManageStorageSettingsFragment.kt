@@ -23,6 +23,7 @@ import ceui.pixiv.download.model.Bucket
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import com.hjq.toast.Toaster
 
 /**
  * 细化管理下载存储位置（分桶细化选择与自选目录设置）。
@@ -30,6 +31,9 @@ import ceui.pixiv.witstudio.dialog.WitDialogAction
 class ManageStorageSettingsFragment : Fragment(R.layout.fragment_manage_storage_settings) {
 
     private val binding by viewBinding(FragmentManageStorageSettingsBinding::bind)
+
+    /** 按最新下载设置整理并迁移既有文件（issue #1363）。 */
+    private val migrateFlow by lazy(LazyThreadSafetyMode.NONE) { RenameDownloadedFilesFlow(this) }
 
     internal enum class StorageType {
         PICTURES,
@@ -114,6 +118,16 @@ class ManageStorageSettingsFragment : Fragment(R.layout.fragment_manage_storage_
 
         binding.btnSetSaf.setOnClickListener {
             BaseActivity.launchSafTreePicker(requireActivity())
+        }
+        binding.btnMigrateDownloads.setOnClickListener {
+            if (needsSafWarning()) {
+                Toaster.show(getString(R.string.storage_saf_not_set))
+                return@setOnClickListener
+            }
+            if (hasPendingChanges()) {
+                persistCurrentStorages()
+            }
+            migrateFlow.start()
         }
 
         renderSafHeader()
@@ -395,9 +409,28 @@ class ManageStorageSettingsFragment : Fragment(R.layout.fragment_manage_storage_
         }
     }
 
+    private fun persistCurrentStorages(): LinkedHashMap<Bucket, StorageChoice> {
+        val targets = buildTargetStorages(bucketChoices, configuredSafUri)
+        DownloadsRegistry.updateBucketStorages(targets)
+        initialBucketStorages.clear()
+        targets.forEach { (bucket, storage) ->
+            initialBucketStorages[bucket] = when (bucket) {
+                Bucket.Illust, Bucket.Ugoira -> storage
+                else -> storage.forDownloadsBucket()
+            }
+        }
+        refreshBackCallback()
+        return targets
+    }
+
     private fun saveConfigAndExit() {
-        DownloadsRegistry.updateBucketStorages(buildTargetStorages(bucketChoices, configuredSafUri))
-        exitPage()
+        val trackedChanged = hasTrackedStorageChanges(initialBucketStorages, bucketChoices, configuredSafUri)
+        persistCurrentStorages()
+        if (trackedChanged) {
+            migrateFlow.promptAfterStorageChange(onDismissWithoutRun = { exitPage() })
+        } else {
+            exitPage()
+        }
     }
 
     private fun exitPage() {
@@ -451,11 +484,29 @@ class ManageStorageSettingsFragment : Fragment(R.layout.fragment_manage_storage_
             return updates
         }
 
+        private val TRACKED_MIGRATION_BUCKETS = listOf(
+            Bucket.Illust,
+            Bucket.Ugoira,
+            Bucket.Novel,
+        )
+
         internal fun hasStorageChanges(
             initialBucketStorages: Map<Bucket, StorageChoice>,
             bucketChoices: Map<Bucket, StorageType>,
             configuredSafUri: Uri?,
         ): Boolean = buildTargetStorages(bucketChoices, configuredSafUri) != initialBucketStorages
+
+        /** 受下载记录表追踪的桶（插画 / 动图 / 小说）的存储位置是否发生变化。 */
+        internal fun hasTrackedStorageChanges(
+            initialBucketStorages: Map<Bucket, StorageChoice>,
+            bucketChoices: Map<Bucket, StorageType>,
+            configuredSafUri: Uri?,
+        ): Boolean {
+            val targets = buildTargetStorages(bucketChoices, configuredSafUri)
+            return TRACKED_MIGRATION_BUCKETS.any { bucket ->
+                targets[bucket] != initialBucketStorages[bucket]
+            }
+        }
 
         private fun encodeStorageChoice(choice: StorageChoice): String = when (choice) {
             is StorageChoice.MediaStore -> when (choice.collection) {

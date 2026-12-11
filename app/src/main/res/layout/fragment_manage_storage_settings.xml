@@ -79,6 +79,50 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
 
+            <!-- 按最新设置整理并迁移已下载文件（issue #1363） -->
+            <LinearLayout
+                android:id="@+id/migrate_downloads_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_v3_card"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="18dp">
+
+                <TextView
+                    style="@style/textMontserratBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/rename_dl_title"
+                    android:textColor="@color/v3_text_1"
+                    android:textSize="17sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingMultiplier="1.35"
+                    android:text="@string/rename_dl_card_body"
+                    android:textColor="@color/v3_text_2"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_migrate_downloads"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_v3_pill_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="24dp"
+                    android:paddingVertical="11dp"
+                    android:text="@string/rename_dl_entry"
+                    android:textColor="#6C5CE7"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
         </LinearLayout>
 
     </androidx.core.widget.NestedScrollView>

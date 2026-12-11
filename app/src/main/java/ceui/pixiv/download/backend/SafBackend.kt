@@ -350,6 +350,13 @@ class SafBackend(
         val doc = parent.findFile(relPath.filename) ?: return false
         return doc.delete()
     }
+
+    /**
+     * 确保 [segments] 对应的目录树存在并返回其 document URI，供同树 `moveDocument`
+     * 复用本实例的并发锁与目录缓存。
+     */
+    internal fun ensureDirectoryUri(segments: List<String>): Uri = ensureDirectory(segments).uri
+
     /**
      * @wangwang-code: 为createDirectory添加原子性检查，解决并发场景下多个线程同时请求同一目录路径时的竞争问题。
      * 同时为了避免频繁的锁操作，引入了新的缓存机制。考虑到内存占用问题，我们只缓存最近创建的几个目录。

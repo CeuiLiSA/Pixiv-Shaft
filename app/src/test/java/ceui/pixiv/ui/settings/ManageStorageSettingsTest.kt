@@ -210,6 +210,63 @@ class ManageStorageSettingsTest {
     }
 
     @Test
+    fun `hasTrackedStorageChanges only triggers migration prompt for tracked buckets`() {
+        val images = StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Images)
+        val downloads = StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Downloads)
+        val validUri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AValid")
+
+        val initial = mapOf(
+            Bucket.Illust to images,
+            Bucket.Ugoira to images,
+            Bucket.Novel to downloads,
+            Bucket.NovelSeries to downloads,
+            Bucket.Caption to downloads,
+            Bucket.Backup to downloads,
+            Bucket.Log to downloads,
+        )
+        val baseChoices = mapOf(
+            Bucket.Illust to StorageType.PICTURES,
+            Bucket.Ugoira to StorageType.PICTURES,
+            Bucket.Novel to StorageType.DOWNLOADS,
+            Bucket.NovelSeries to StorageType.DOWNLOADS,
+            Bucket.Caption to StorageType.DOWNLOADS,
+            Bucket.Backup to StorageType.DOWNLOADS,
+            Bucket.Log to StorageType.DOWNLOADS,
+        )
+
+        // 只改非追踪桶（Backup / Log / Caption / NovelSeries）不触发迁移弹窗
+        val onlyUntrackedChanged = baseChoices + mapOf(
+            Bucket.Backup to StorageType.SAF,
+            Bucket.Log to StorageType.SAF,
+        )
+        assertTrue(ManageStorageSettingsFragment.hasStorageChanges(initial, onlyUntrackedChanged, validUri))
+        assertFalse(ManageStorageSettingsFragment.hasTrackedStorageChanges(initial, onlyUntrackedChanged, validUri))
+
+        // 改了 Illust / Ugoira / Novel 任一追踪桶即触发迁移弹窗
+        assertTrue(
+            ManageStorageSettingsFragment.hasTrackedStorageChanges(
+                initial,
+                baseChoices + (Bucket.Illust to StorageType.DOWNLOADS),
+                validUri,
+            ),
+        )
+        assertTrue(
+            ManageStorageSettingsFragment.hasTrackedStorageChanges(
+                initial,
+                baseChoices + (Bucket.Ugoira to StorageType.SAF),
+                validUri,
+            ),
+        )
+        assertTrue(
+            ManageStorageSettingsFragment.hasTrackedStorageChanges(
+                initial,
+                baseChoices + (Bucket.Novel to StorageType.SAF),
+                validUri,
+            ),
+        )
+    }
+
+    @Test
     fun `instance SafGrantInterceptor survives onStop before onActivityResult and isolates activities`() {
         val controllerA = Robolectric.buildActivity(TestBaseActivity::class.java).create().start().resume()
         val controllerB = Robolectric.buildActivity(TestBaseActivity::class.java).create().start().resume()
