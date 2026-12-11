@@ -125,4 +125,91 @@ class DohEndpointConfigTest {
             DohEndpointConfig.getActiveUrlsFrom(saved),
         )
     }
+
+    @Test
+    fun `normalizeAlpnOrder defaults to http1_1 then http2 then http3`() {
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3),
+            DohEndpointConfig.normalizeAlpnOrder(null),
+        )
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3),
+            DohEndpointConfig.normalizeAlpnOrder(emptyList()),
+        )
+    }
+
+    @Test
+    fun `normalizeAlpnOrder preserves valid order, deduplicates, and fills missing`() {
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1),
+            DohEndpointConfig.normalizeAlpnOrder(listOf("http/3", "h2", "http/3", "unknown")),
+        )
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_3),
+            DohEndpointConfig.normalizeAlpnOrder(listOf("http/2")),
+        )
+    }
+
+    @Test
+    fun `normalizeProtocolLabel maps h3 h2 http1_1 consistently`() {
+        assertEquals("http/3", DohService.normalizeProtocolLabel("h3"))
+        assertEquals("http/3", DohService.normalizeProtocolLabel("h3-29"))
+        assertEquals("http/3", DohService.normalizeProtocolLabel("quic/1"))
+        assertEquals("http/2", DohService.normalizeProtocolLabel("h2"))
+        assertEquals("http/1.1", DohService.normalizeProtocolLabel("http/1.1"))
+    }
+
+    @Test
+    fun `normalizeH3TimeoutMs clamps to valid range and defaults to 3500`() {
+        assertEquals(DohEndpointConfig.DEFAULT_H3_TIMEOUT_MS, DohEndpointConfig.normalizeH3TimeoutMs(null))
+        assertEquals(DohEndpointConfig.MIN_H3_TIMEOUT_MS, DohEndpointConfig.normalizeH3TimeoutMs(100))
+        assertEquals(DohEndpointConfig.MAX_H3_TIMEOUT_MS, DohEndpointConfig.normalizeH3TimeoutMs(60000))
+        assertEquals(2000, DohEndpointConfig.normalizeH3TimeoutMs(2000))
+    }
+
+    @Test
+    fun `pathSelector remembers winning protocol for 5 minutes and expires afterward`() {
+        var nowMs = 1_000L
+        val selector = DohPathSelector { nowMs }
+        val configured = listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3)
+        val url = "https://1.0.0.1/dns-query"
+
+        // 冷启动按配置顺序
+        assertEquals(configured, selector.selectAttemptOrder(url, configured))
+
+        // 成功走了 http/3，5 分钟内优先走 http/3
+        selector.recordSuccess(url, "http/3", DohAlpnProtocol.HTTP_3)
+        nowMs += 4 * 60 * 1000L
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2),
+            selector.selectAttemptOrder(url, configured),
+        )
+
+        // 超过 5 分钟过期，恢复按配置顺序
+        nowMs += 2 * 60 * 1000L
+        assertEquals(configured, selector.selectAttemptOrder(url, configured))
+    }
+
+    @Test
+    fun `pathSelector degrades to top-1 only after consecutive cold-start failures and recovers on success`() {
+        var nowMs = 1_000L
+        val selector = DohPathSelector { nowMs }
+        val configured = listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1)
+        val url = "https://1.0.0.1/dns-query"
+
+        repeat(DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD - 1) {
+            assertEquals(configured, selector.selectAttemptOrder(url, configured))
+            selector.recordAllFailed(url)
+        }
+        // 第 3 次全路径失败后，后续仅走顶层 #1 路径
+        selector.recordAllFailed(url)
+        assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
+
+        // #1 恢复成功后解除降级并记录成功路径
+        selector.recordSuccess(url, "http/2", DohAlpnProtocol.HTTP_2)
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1),
+            selector.selectAttemptOrder(url, configured),
+        )
+    }
 }

@@ -37,12 +37,47 @@ sealed class DohUrlValidationResult {
 }
 
 /**
+ * DoH 请求可用的 ALPN 协议优先级项。
+ * 持久化到 [Settings.dohAlpnOrder]，默认顺序为 `http/1.1 → http/2 → http/3`。
+ */
+enum class DohAlpnProtocol(val id: String, val label: String) {
+    HTTP_1_1("http/1.1", "http/1.1"),
+    HTTP_2("http/2", "http/2"),
+    HTTP_3("http/3", "http/3");
+
+    companion object {
+        @JvmStatic
+        fun fromId(raw: String?): DohAlpnProtocol? {
+            val normalized = raw?.trim()?.lowercase(Locale.ROOT) ?: return null
+            return when (normalized) {
+                "http/1.1", "http1.1", "http1" -> HTTP_1_1
+                "http/2", "h2", "http2" -> HTTP_2
+                "http/3", "h3", "http3", "quic" -> HTTP_3
+                else -> null
+            }
+        }
+    }
+}
+
+/**
  * 安全 DNS（DoH）端点列表的管理、校验、国内 DNS 识别与默认内置列表。
  */
 object DohEndpointConfig {
 
     const val BUILTIN_CLOUDFLARE_ID = "builtin_cloudflare"
     const val BUILTIN_DNSSB_ID = "builtin_dnssb"
+
+    @JvmField
+    val DEFAULT_ALPN_ORDER: List<DohAlpnProtocol> = listOf(
+        DohAlpnProtocol.HTTP_1_1,
+        DohAlpnProtocol.HTTP_2,
+        DohAlpnProtocol.HTTP_3,
+    )
+
+    const val DEFAULT_H3_TIMEOUT_MS = 3500
+    const val MIN_H3_TIMEOUT_MS = 500
+    const val MAX_H3_TIMEOUT_MS = 10000
+    const val H3_TIMEOUT_STEP_MS = 500
 
     val DEFAULT_ENDPOINTS: List<DohEndpointItem> = listOf(
         DohEndpointItem(
@@ -128,6 +163,50 @@ object DohEndpointConfig {
     fun getActiveUrlsFrom(saved: List<DohEndpointItem>?): List<String> = normalize(saved)
         .filter { it.enabled && it.url.isNotBlank() }
         .map { it.url }
+
+    /**
+     * 规范化 ALPN 协议优先级列表：
+     * - 保留有效且不重复的顺序；
+     * - 缺失项按 [DEFAULT_ALPN_ORDER]（`http/1.1 → http/2 → http/3`）补齐。
+     */
+    @JvmStatic
+    fun normalizeAlpnOrder(saved: List<String>?): List<DohAlpnProtocol> {
+        if (saved.isNullOrEmpty()) {
+            return DEFAULT_ALPN_ORDER
+        }
+        val ordered = LinkedHashSet<DohAlpnProtocol>()
+        for (raw in saved) {
+            val proto = DohAlpnProtocol.fromId(raw)
+            if (proto != null) {
+                ordered.add(proto)
+            }
+        }
+        for (fallback in DEFAULT_ALPN_ORDER) {
+            ordered.add(fallback)
+        }
+        return ordered.toList()
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun getEffectiveAlpnOrder(settings: Settings? = Shaft.sSettings): List<DohAlpnProtocol> =
+        normalizeAlpnOrder(settings?.dohAlpnOrder)
+
+    @JvmStatic
+    @JvmOverloads
+    fun getEffectiveAlpnIds(settings: Settings? = Shaft.sSettings): List<String> =
+        getEffectiveAlpnOrder(settings).map { it.id }
+
+    @JvmStatic
+    fun normalizeH3TimeoutMs(rawMs: Int?): Int =
+        (rawMs ?: DEFAULT_H3_TIMEOUT_MS).coerceIn(MIN_H3_TIMEOUT_MS, MAX_H3_TIMEOUT_MS)
+
+    @JvmStatic
+    @JvmOverloads
+    fun getEffectiveH3TimeoutMs(settings: Settings? = Shaft.sSettings): Int =
+        normalizeH3TimeoutMs(settings?.dohH3TimeoutMs)
+
+
 
     @JvmStatic
     fun deriveDisplayName(url: String): String = url.toHttpUrlOrNull()?.host ?: url

@@ -20,6 +20,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.os.ConfigurationCompat
 import androidx.core.widget.NestedScrollView
 import ceui.lisa.R
+import ceui.lisa.http.DohAlpnProtocol
 import ceui.lisa.http.DohEndpointConfig
 import ceui.lisa.http.DohEndpointItem
 import ceui.lisa.http.DohProbeResult
@@ -62,18 +63,29 @@ object SecureDnsManageSheet {
     private sealed class ItemTestState {
         data object Idle : ItemTestState()
         data object Running : ItemTestState()
-        data class Success(val latencyMs: Long, val ips: List<String>) : ItemTestState()
+        data class Success(
+            val latencyMs: Long,
+            val ips: List<String>,
+            val protocol: String? = null,
+        ) : ItemTestState()
         data class Failure(val latencyMs: Long, val message: String) : ItemTestState()
     }
 
     fun interface OnSaveListener {
-        fun onSave(endpoints: List<DohEndpointItem>)
+        fun onSave(
+            endpoints: List<DohEndpointItem>,
+            alpnOrder: List<String>,
+            h3TimeoutMs: Int,
+        )
     }
 
     @JvmStatic
+    @JvmOverloads
     fun show(
         context: Context,
         initialEndpoints: List<DohEndpointItem>,
+        initialAlpnOrder: List<String>? = DohEndpointConfig.getEffectiveAlpnIds(),
+        initialH3TimeoutMs: Int = DohEndpointConfig.getEffectiveH3TimeoutMs(),
         onSave: OnSaveListener,
     ): WitBottomSheet {
         val sheet = WitBottomSheet(context)
@@ -84,6 +96,10 @@ object SecureDnsManageSheet {
         var sheetAlive = true
 
         val draft = DohEndpointConfig.normalize(initialEndpoints).toMutableList()
+        val baselineAlpnOrder = DohEndpointConfig.normalizeAlpnOrder(initialAlpnOrder)
+        val alpnDraft = baselineAlpnOrder.toMutableList()
+        var h3TimeoutDraft = DohEndpointConfig.normalizeH3TimeoutMs(initialH3TimeoutMs)
+        var isAlpnMode = false
         val testStates = HashMap<String, ItemTestState>()
         val runningJobs = HashMap<String, Job>()
 
@@ -109,18 +125,30 @@ object SecureDnsManageSheet {
         fun startTestForItem(item: DohEndpointItem) {
             runningJobs.remove(item.id)?.cancel()
             val testedUrl = item.url
+            val alpnSnapshot = alpnDraft.toList()
+            val h3TimeoutSnapshot = h3TimeoutDraft
+            val usePathSelection = (alpnSnapshot == baselineAlpnOrder)
             testStates[item.id] = ItemTestState.Running
             renderList()
             var jobRef: Job? = null
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val result = withContext(Dispatchers.IO) {
-                        DohService.probeEndpointBlocking(testedUrl)
+                        DohService.probeEndpointBlocking(
+                            endpointUrl = testedUrl,
+                            alpnOrder = alpnSnapshot,
+                            h3TimeoutMs = h3TimeoutSnapshot,
+                            usePathSelection = usePathSelection,
+                        )
                     }
                     val stillMatchesUrl = draft.any { it.id == item.id && it.url == testedUrl }
                     if (!sheetAlive || !stillMatchesUrl) return@launch
                     testStates[item.id] = when (result) {
-                        is DohProbeResult.Success -> ItemTestState.Success(result.latencyMs, result.ips)
+                        is DohProbeResult.Success -> ItemTestState.Success(
+                            latencyMs = result.latencyMs,
+                            ips = result.ips,
+                            protocol = result.protocol,
+                        )
                         is DohProbeResult.Failure -> ItemTestState.Failure(result.latencyMs, result.message)
                     }
                     renderList()
@@ -145,7 +173,11 @@ object SecureDnsManageSheet {
         }
 
         fun persistAndDismiss() {
-            onSave.onSave(DohEndpointConfig.normalize(draft))
+            onSave.onSave(
+                DohEndpointConfig.normalize(draft),
+                alpnDraft.map { it.id },
+                h3TimeoutDraft,
+            )
             sheet.dismiss()
         }
 
@@ -320,17 +352,19 @@ object SecureDnsManageSheet {
                 .show()
         }
 
-        // ── 顶部标题栏 + 全部测试 / 添加 ──────────────────────────────────
+        // ── 顶部标题栏 + ALPN 切换 / 全部测试 / 添加 ─────────────────────────
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, context.dp(10))
+            setPadding(0, 0, 0, context.dp(8))
         }
         val titleView = TextView(context).apply {
             text = context.getString(R.string.manage_secure_dns_title)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textPrimary)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         header.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
 
@@ -347,13 +381,38 @@ object SecureDnsManageSheet {
             setOnClickListener { onClick() }
         }
 
+        lateinit var updateModeChrome: () -> Unit
+
+        val alpnBtn = buildHeaderPill(
+            label = context.getString(R.string.secure_dns_alpn),
+            fillColor = palette.alpha20,
+            textColor = palette.textAccent,
+            onClick = {
+                isAlpnMode = !isAlpnMode
+                updateModeChrome()
+                renderList()
+            },
+        )
+        header.addView(
+            alpnBtn,
+            LinearLayout.LayoutParams(-2, -2).apply {
+                marginStart = context.dp(8)
+            }
+        )
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        val endpointsToolbar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, context.dp(10))
+        }
         val testAllBtn = buildHeaderPill(
             label = context.getString(R.string.secure_dns_test_all),
             fillColor = palette.alpha20,
             textColor = palette.textAccent,
             onClick = { testAllParallel() },
         )
-        header.addView(
+        endpointsToolbar.addView(
             testAllBtn,
             LinearLayout.LayoutParams(-2, -2).apply {
                 marginEnd = context.dp(8)
@@ -366,12 +425,31 @@ object SecureDnsManageSheet {
             textColor = palette.onPrimary,
             onClick = { promptEndpointDialog() },
         )
-        header.addView(addBtn, LinearLayout.LayoutParams(-2, -2))
-        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+        endpointsToolbar.addView(addBtn, LinearLayout.LayoutParams(-2, -2))
+        root.addView(endpointsToolbar, LinearLayout.LayoutParams(-1, -2))
+
+        val alpnHintView = TextView(context).apply {
+            text = context.getString(R.string.secure_dns_alpn_hint)
+            textSize = 12.5f
+            setTextColor(textSecondary)
+            setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = context.dpF(10f)
+                setColor(palette.alpha08)
+            }
+            visibility = View.GONE
+        }
+        root.addView(
+            alpnHintView,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = context.dp(10)
+            }
+        )
 
         // ── 简体中文环境下红字提示不推荐使用国内 DNS ────────────────────────
+        var warningView: TextView? = null
         if (isSimplifiedChinese(context)) {
-            val warningView = TextView(context).apply {
+            warningView = TextView(context).apply {
                 text = context.getString(R.string.secure_dns_sheet_domestic_warning)
                 textSize = 12.5f
                 setTextColor(dangerColor)
@@ -389,6 +467,18 @@ object SecureDnsManageSheet {
                 }
             )
         }
+
+        updateModeChrome = {
+            alpnBtn.background = GradientDrawable().apply {
+                cornerRadius = context.dpF(18f)
+                setColor(if (isAlpnMode) palette.primary else palette.alpha20)
+            }
+            alpnBtn.setTextColor(if (isAlpnMode) palette.onPrimary else palette.textAccent)
+            endpointsToolbar.visibility = if (isAlpnMode) View.GONE else View.VISIBLE
+            alpnHintView.visibility = if (isAlpnMode) View.VISIBLE else View.GONE
+            warningView?.visibility = if (isAlpnMode) View.GONE else View.VISIBLE
+        }
+        updateModeChrome()
 
         // ── 列表滚动区域 ─────────────────────────────────────────────────
         val scrollView = NestedScrollView(context).apply {
@@ -433,6 +523,164 @@ object SecureDnsManageSheet {
 
         renderList = {
             listContainer.removeAllViews()
+            if (isAlpnMode) {
+                alpnDraft.forEachIndexed { index, proto ->
+                    val card = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+                        background = GradientDrawable().apply {
+                            cornerRadius = context.dpF(14f)
+                            setColor(cardFill)
+                            setStroke(context.hairlinePx(), palette.cardHairline)
+                        }
+                    }
+
+                    val topRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+
+                    val rankTv = TextView(context).apply {
+                        text = "#${index + 1}"
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(palette.textAccent)
+                        setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
+                        background = GradientDrawable().apply {
+                            cornerRadius = context.dpF(8f)
+                            setColor(palette.alpha20)
+                        }
+                    }
+                    topRow.addView(
+                        rankTv,
+                        LinearLayout.LayoutParams(-2, -2).apply {
+                            marginEnd = context.dp(10)
+                        }
+                    )
+
+                    val nameTv = TextView(context).apply {
+                        text = proto.label
+                        textSize = 15f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(textPrimary)
+                    }
+                    topRow.addView(nameTv, LinearLayout.LayoutParams(0, -2, 1f))
+
+                    val transportTv = TextView(context).apply {
+                        text = context.getString(
+                            if (proto == DohAlpnProtocol.HTTP_3) {
+                                R.string.secure_dns_alpn_transport_quic
+                            } else {
+                                R.string.secure_dns_alpn_transport_tcp
+                            }
+                        )
+                        textSize = 11f
+                        setTextColor(textSecondary)
+                        setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
+                        background = GradientDrawable().apply {
+                            cornerRadius = context.dpF(6f)
+                            setColor(ColorUtils.setAlphaComponent(textSecondary, 24))
+                        }
+                    }
+                    topRow.addView(transportTv, LinearLayout.LayoutParams(-2, -2))
+                    card.addView(topRow, LinearLayout.LayoutParams(-1, -2))
+
+                    val actionsRow = WrapActionLayout(context, hGap = context.dp(4), vGap = context.dp(2)).apply {
+                        setPadding(0, context.dp(4), 0, 0)
+                    }
+                    val upBtn = buildActionChip(
+                        label = "↑",
+                        enabled = index > 0,
+                        contentDesc = context.getString(R.string.secure_dns_move_up),
+                    ) {
+                        val moved = alpnDraft.removeAt(index)
+                        alpnDraft.add(index - 1, moved)
+                        renderList()
+                    }
+                    actionsRow.addView(upBtn)
+
+                    val downBtn = buildActionChip(
+                        label = "↓",
+                        enabled = index < alpnDraft.lastIndex,
+                        contentDesc = context.getString(R.string.secure_dns_move_down),
+                    ) {
+                        val moved = alpnDraft.removeAt(index)
+                        alpnDraft.add(index + 1, moved)
+                        renderList()
+                    }
+                    actionsRow.addView(downBtn)
+                    card.addView(actionsRow, LinearLayout.LayoutParams(-1, -2))
+
+                    listContainer.addView(
+                        card,
+                        LinearLayout.LayoutParams(-1, -2).apply {
+                            bottomMargin = context.dp(8)
+                        }
+                    )
+                }
+
+                val h3Card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = context.dpF(14f)
+                        setColor(cardFill)
+                        setStroke(context.hairlinePx(), palette.cardHairline)
+                    }
+                }
+
+                val timeoutRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val timeoutLabel = TextView(context).apply {
+                    text = context.getString(R.string.secure_dns_h3_timeout_title)
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(textPrimary)
+                }
+                timeoutRow.addView(timeoutLabel, LinearLayout.LayoutParams(0, -2, 1f))
+
+                val minusBtn = buildActionChip(
+                    label = "-",
+                    enabled = h3TimeoutDraft > DohEndpointConfig.MIN_H3_TIMEOUT_MS,
+                    contentDesc = context.getString(R.string.secure_dns_h3_timeout_decrease),
+                ) {
+                    h3TimeoutDraft = (h3TimeoutDraft - DohEndpointConfig.H3_TIMEOUT_STEP_MS)
+                        .coerceAtLeast(DohEndpointConfig.MIN_H3_TIMEOUT_MS)
+                    renderList()
+                }
+                timeoutRow.addView(minusBtn)
+
+                val timeoutValueTv = TextView(context).apply {
+                    text = "$h3TimeoutDraft ms"
+                    textSize = 13.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(palette.textAccent)
+                    gravity = Gravity.CENTER
+                    minWidth = context.dp(68)
+                }
+                timeoutRow.addView(timeoutValueTv, LinearLayout.LayoutParams(-2, -2))
+
+                val plusBtn = buildActionChip(
+                    label = "+",
+                    enabled = h3TimeoutDraft < DohEndpointConfig.MAX_H3_TIMEOUT_MS,
+                    contentDesc = context.getString(R.string.secure_dns_h3_timeout_increase),
+                ) {
+                    h3TimeoutDraft = (h3TimeoutDraft + DohEndpointConfig.H3_TIMEOUT_STEP_MS)
+                        .coerceAtMost(DohEndpointConfig.MAX_H3_TIMEOUT_MS)
+                    renderList()
+                }
+                timeoutRow.addView(plusBtn)
+                h3Card.addView(timeoutRow, LinearLayout.LayoutParams(-1, -2))
+
+                listContainer.addView(
+                    h3Card,
+                    LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = context.dp(8)
+                    }
+                )
+            } else {
             draft.forEachIndexed { index, item ->
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -529,10 +777,15 @@ object SecureDnsManageSheet {
                                 setTextColor(textTertiary)
                             }
                             is ItemTestState.Success -> {
+                                val detail = if (!state.protocol.isNullOrBlank()) {
+                                    "${state.protocol} · ${state.ips.joinToString(", ")}"
+                                } else {
+                                    state.ips.joinToString(", ")
+                                }
                                 text = context.getString(
                                     R.string.secure_dns_test_success,
                                     state.latencyMs,
-                                    state.ips.joinToString(", "),
+                                    detail,
                                 )
                                 setTextColor(greenColor)
                             }
@@ -625,6 +878,7 @@ object SecureDnsManageSheet {
                         bottomMargin = context.dp(8)
                     }
                 )
+            }
             }
         }
 

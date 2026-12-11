@@ -210,6 +210,13 @@
     <string name="secure_dns_domestic_confirm_message">当前已启用国内 DNS（%1$s），不推荐使用国内 DNS。是否仍要保存？</string>
     <string name="secure_dns_domestic_confirm_save">仍然保存</string>
     <string name="secure_dns_domestic_confirm_back">返回修改</string>
+    <string name="secure_dns_alpn" translatable="false">ALPN</string>
+    <string name="secure_dns_alpn_hint">按从上到下的顺序优先尝试协议，失败时依次回退</string>
+    <string name="secure_dns_alpn_transport_tcp" translatable="false">TCP · TLS</string>
+    <string name="secure_dns_alpn_transport_quic" translatable="false">QUIC · UDP</string>
+    <string name="secure_dns_h3_timeout_title">H3 超时时间</string>
+    <string name="secure_dns_h3_timeout_decrease">减少 H3 超时时间</string>
+    <string name="secure_dns_h3_timeout_increase">增加 H3 超时时间</string>
     <string name="show_original_image">图片详情展示原图</string>
     <string name="delete_star_illust">动态过滤已收藏</string>
     <string name="filter_bookmarked_title">过滤已收藏</string>

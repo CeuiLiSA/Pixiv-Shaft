@@ -200,6 +200,10 @@
     <string name="secure_dns_domestic_confirm_message">Включён китайский DNS (%1$s), он не рекомендуется. Всё равно сохранить?</string>
     <string name="secure_dns_domestic_confirm_save">Всё равно сохранить</string>
     <string name="secure_dns_domestic_confirm_back">Назад</string>
+    <string name="secure_dns_alpn_hint">Пробовать протоколы сверху вниз с поочередным откатом при сбое</string>
+    <string name="secure_dns_h3_timeout_title">Тайм-аут H3</string>
+    <string name="secure_dns_h3_timeout_decrease">Уменьшить тайм-аут H3</string>
+    <string name="secure_dns_h3_timeout_increase">Увеличить тайм-аут H3</string>
     <string name="show_original_image">Использовать оригинал изображения</string>
     <string name="delete_star_illust">Скрывать произведения из закладок в ленте подписок</string>
     <string name="filter_bookmarked_title">Скрывать работы из закладок</string>

@@ -279,6 +279,12 @@ public class Settings {
     //安全 DNS（DoH）自定义/排序列表；null 表示沿用默认内置列表
     private List<DohEndpointItem> dohEndpoints = null;
 
+    //安全 DNS（DoH）ALPN 协议优先级顺序；null 表示默认 http/1.1 → http/2 → http/3
+    private List<String> dohAlpnOrder = null;
+
+    //DoH H3（QUIC）超时时间（毫秒）
+    private int dohH3TimeoutMs = 3500;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -1181,6 +1187,22 @@ public class Settings {
 
     public void setDohEndpoints(List<DohEndpointItem> dohEndpoints) {
         this.dohEndpoints = dohEndpoints == null ? null : new ArrayList<>(dohEndpoints);
+    }
+
+    public List<String> getDohAlpnOrder() {
+        return dohAlpnOrder;
+    }
+
+    public void setDohAlpnOrder(List<String> dohAlpnOrder) {
+        this.dohAlpnOrder = dohAlpnOrder == null ? null : new ArrayList<>(dohAlpnOrder);
+    }
+
+    public int getDohH3TimeoutMs() {
+        return dohH3TimeoutMs;
+    }
+
+    public void setDohH3TimeoutMs(int dohH3TimeoutMs) {
+        this.dohH3TimeoutMs = dohH3TimeoutMs;
     }
 
     public boolean isMainViewR18() {
