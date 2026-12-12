@@ -9,4 +9,5 @@ runs:
       run: |
         init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
         mkdir -p "$init_dir"
-        cp "$TIMING_ACTION_PATH/ci-task-timings.init.gradle" "$init_dir/"
+        # Only the installed copy is a Gradle input. The repository copy is CI tooling.
+        cp "$TIMING_ACTION_PATH/ci-task-timings.groovy" "$init_dir/ci-task-timings.init.gradle"
