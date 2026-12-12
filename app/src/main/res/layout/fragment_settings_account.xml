@@ -47,192 +47,88 @@
             android:paddingTop="10dp"
             android:paddingEnd="16dp">
 
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/user_manage"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_top">
+                android:background="@drawable/wit_row_top"
+                app:m3Title="@string/account_manage"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/account_manage" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/qr_login_other_device"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/qr_login_settings_entry"
+                app:m3Desc="@string/qr_login_settings_desc"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/qr_login_settings_entry" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/qr_login_settings_desc" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/edit_account"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_91" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_91"
+                app:m3Accessory="arrow" />
 
             <Space
                 android:id="@+id/account_backup_divider"
                 android:layout_width="0dp"
                 android:layout_height="0dp" />
 
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/account_backup"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/email_backup_settings_entry"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/email_backup_settings_entry" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/edit_file"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_92"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_92" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/work_space"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_267"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_267" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/r18_space"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_398"
+                app:m3Accessory="arrow" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_398" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/premium_space"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_399" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_bottom"
+                app:m3Title="@string/string_399"
+                app:m3Accessory="arrow" />
 
             <!-- 应用锁（issue #1197）。底色由 FragmentSettingsAccount.renderAppLock 按开关
                  切换独行 / 段首：关闭时「自动锁定」整行隐藏。 -->
-            <RelativeLayout
-                android:id="@+id/app_lock_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/app_lock"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
+                app:m3Title="@string/app_lock_title"
+                app:m3Desc="@string/app_lock_desc"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/app_lock_title" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/app_lock_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/app_lock"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/app_lock_timeout_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/app_lock_timeout"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_bottom"
-                android:visibility="gone">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/app_lock_timeout_title" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/app_lock_timeout_desc" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/app_lock_timeout"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
+                android:visibility="gone"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/app_lock_timeout_title"
+                app:m3Desc="@string/app_lock_timeout_desc"
+                app:m3Accessory="value" />
 
             <RelativeLayout
                 android:id="@+id/login_out"

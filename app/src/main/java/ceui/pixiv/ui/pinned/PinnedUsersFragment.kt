@@ -12,7 +12,6 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
@@ -24,6 +23,7 @@ import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
 import ceui.loxia.User
 import ceui.pixiv.services.requireEntityWrapper
+import ceui.pixiv.ui.common.customDiffCallback
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -225,19 +225,14 @@ class PinnedUsersFragment : Fragment(R.layout.fragment_pinned_tab_list) {
         }
 
         private companion object {
-            val DIFF = object : DiffUtil.ItemCallback<PinnedUserItemHolder>() {
-                override fun areItemsTheSame(
-                    oldItem: PinnedUserItemHolder,
-                    newItem: PinnedUserItemHolder,
-                ): Boolean = oldItem.user.id == newItem.user.id
-
-                override fun areContentsTheSame(
-                    oldItem: PinnedUserItemHolder,
-                    newItem: PinnedUserItemHolder,
-                ): Boolean = oldItem.user.name == newItem.user.name &&
-                    oldItem.user.account == newItem.user.account &&
-                    oldItem.user.profile_image_urls == newItem.user.profile_image_urls
-            }
+            val DIFF = customDiffCallback<PinnedUserItemHolder>(
+                areItemsSame = { oldItem, newItem -> oldItem.user.id == newItem.user.id },
+                areContentsSame = { oldItem, newItem ->
+                    oldItem.user.name == newItem.user.name &&
+                        oldItem.user.account == newItem.user.account &&
+                        oldItem.user.profile_image_urls == newItem.user.profile_image_urls
+                },
+            )
         }
     }
 }

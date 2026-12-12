@@ -11,7 +11,6 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -30,6 +29,7 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
 import ceui.pixiv.utils.ppppx
@@ -83,13 +83,12 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * 别和 pixiv 的**屏蔽设置（ミュート，`/ajax/mute`）**混为一谈：「标签或用户只留 1 件」是那条的限制，
  * 而那条从未接入 shaft；黑名单（アクセスブロック）对一般用户也是**多个**名额。
  */
-class MuteTagSheet : BottomSheetDialogFragment() {
+class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
 
     // edgeToEdge：让 window 画到导航栏底下，root 的圆角背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetMuteTagBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetMuteTagBinding::bind)
 
     private val palette by lazy { V3Palette.from(requireContext()) }
 
@@ -116,19 +115,6 @@ class MuteTagSheet : BottomSheetDialogFragment() {
     private var authorOriginallyMuted = false
     private var authorSelected = false
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View {
-        _binding = SheetMuteTagBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

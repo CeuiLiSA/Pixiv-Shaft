@@ -223,12 +223,12 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
     @Override
     protected void initData() {
         // 预测性返回（逐页）：行右侧显示「启用数/总数」，点击弹窗逐项切换。
-        baseBind.predictiveBackRela.setOnClickListener(v -> showPredictiveBackDialog());
+        baseBind.predictiveBackSummary.setOnClickListener(v -> showPredictiveBackDialog());
         refreshPredictiveBackSummary();
 
         // 主题模式
         baseBind.themeMode.setText(Shaft.sSettings.getThemeType().toDisplayString(mContext));
-        baseBind.themeModeRela.setOnClickListener(v -> {
+        baseBind.themeMode.setOnClickListener(v -> {
             final int index = Shaft.sSettings.getThemeType().themeTypeIndex;
             ThemeHelper.ThemeType[] THEME_MODES = new ThemeHelper.ThemeType[]{
                     DEFAULT_MODE,
@@ -258,7 +258,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
 
         // 主题色彩
         setThemeName();
-        baseBind.colorSelectRela.setOnClickListener(v -> {
+        baseBind.colorSelect.setOnClickListener(v -> {
             Intent intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.THEME_COLOR.key);
             startActivity(intent);
@@ -266,15 +266,15 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
 
         // 提升标签原文辨识度：白天 / 黑暗各一条滑条，各自独立、互不影响
         setTagLegibilityBoostName();
-        baseBind.tagLegibilityBoostRela.setOnClickListener(v -> showTagLegibilityBoostDialog());
+        baseBind.tagLegibilityBoost.setOnClickListener(v -> showTagLegibilityBoostDialog());
 
         // 标签译文颜色（#1047-5）：跟随主题 or 从主题色彩页中选择
         setTagTranslationColorName();
-        baseBind.tagTranslationColorRela.setOnClickListener(v -> showTagTranslationColorDialog());
+        baseBind.tagTranslationColor.setOnClickListener(v -> showTagTranslationColorDialog());
 
         // 语言
         baseBind.appLanguage.setText(currentLanguageDisplay());
-        baseBind.appLanguageRela.setOnClickListener(v -> {
+        baseBind.appLanguage.setOnClickListener(v -> {
             // "跟随系统" 放在首位
             java.util.List<String> labels = new java.util.ArrayList<>();
             java.util.List<String> tags = new java.util.ArrayList<>();
@@ -304,7 +304,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
 
         // 液态玻璃效果等级（无 / 标准 / 极致）
         refreshLiquidGlassQualitySummary();
-        baseBind.liquidGlassQualityRela.setOnClickListener(v -> {
+        baseBind.liquidGlassQuality.setOnClickListener(v -> {
             final int currentIndex = Shaft.sSettings.getLiquidGlassQuality();
             String[] QUALITY_NAMES = new String[]{
                     getString(R.string.liquid_glass_quality_none),
@@ -328,7 +328,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
 
         // 列数
         baseBind.lineCount.setText(getString(R.string.string_349, Shaft.sSettings.getLineCount()));
-        baseBind.lineCountRela.setOnClickListener(v -> {
+        baseBind.lineCount.setOnClickListener(v -> {
             int index = 0;
             if (Shaft.sSettings.getLineCount() == 3) {
                 index = 1;
@@ -361,7 +361,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
 
         // 插画列表布局（#1214）：带预览图的选择器，回到列表时各列表自行重装
         baseBind.illustListLayout.setText(IllustListLayout.Companion.current().getTitleRes());
-        baseBind.illustListLayoutRela.setOnClickListener(v ->
+        baseBind.illustListLayout.setOnClickListener(v ->
                 IllustListLayoutPicker.show(mActivity, layout -> {
                     IllustListLayout.save(layout);
                     baseBind.illustListLayout.setText(layout.getTitleRes());
@@ -370,7 +370,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         // 关注动态布局模式
         baseBind.layoutMode.setText(Shaft.sSettings.isUseStaggeredLayout()
                 ? getString(R.string.layout_staggered) : getString(R.string.layout_linear));
-        baseBind.layoutModeRela.setOnClickListener(v -> {
+        baseBind.layoutMode.setOnClickListener(v -> {
             String[] options = new String[]{
                     getString(R.string.layout_staggered),
                     getString(R.string.layout_linear)
@@ -396,8 +396,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Common.showToast(getString(R.string.string_428));
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.showIllustCardBookmarkButtonRela.setOnClickListener(v ->
-                baseBind.showIllustCardBookmarkButton.performClick());
 
         // 标记已关注画师的作品（#1417）：默认关闭，所有插画/小说混合列表统一生效，返回即刷
         baseBind.showFollowedAuthorBadge.setChecked(Shaft.sSettings.isShowFollowedAuthorBadge());
@@ -406,8 +404,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Common.showToast(getString(R.string.string_428));
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.showFollowedAuthorBadgeRela.setOnClickListener(v ->
-                baseBind.showFollowedAuthorBadge.performClick());
 
         // 小说列表显示标签
         baseBind.showNovelCardTags.setChecked(Shaft.sSettings.isShowNovelCardTags());
@@ -419,8 +415,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.showNovelCardTagsRela.setOnClickListener(v ->
-                baseBind.showNovelCardTags.performClick());
 
         // 小说列表显示标签译文（默认关闭，保留 #1038 的紧凑列表默认值）
         baseBind.showNovelCardTagTranslations.setChecked(Shaft.sSettings.isShowNovelCardTagTranslations());
@@ -432,8 +426,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.showNovelCardTagTranslationsRela.setOnClickListener(v ->
-                baseBind.showNovelCardTagTranslations.performClick());
 
         // 小说列表卡片标签折叠
         baseBind.collapseNovelCardTags.setChecked(Shaft.sSettings.isCollapseNovelCardTags());
@@ -445,15 +437,13 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.collapseNovelCardTagsRela.setOnClickListener(v ->
-                baseBind.collapseNovelCardTags.performClick());
 
         // 首页导航栏初始化位置
         String navigationInitPositionSettingValue = Shaft.sSettings.getNavigationInitPosition();
         final String navigationInitPosition = !TextUtils.isEmpty(navigationInitPositionSettingValue)
                 ? navigationInitPositionSettingValue : NavigationLocationHelper.TUIJIAN;
         baseBind.navigationInitPosition.setText(NavigationLocationHelper.SETTING_NAME_MAP.get(navigationInitPosition));
-        baseBind.navigationInitPositionRela.setOnClickListener(v -> {
+        baseBind.navigationInitPosition.setOnClickListener(v -> {
             String[] OPTION_VALUES = NavigationLocationHelper.SETTING_NAME_MAP.keySet().toArray(new String[0]);
             String[] OPTION_NAMES = NavigationLocationHelper.SETTING_NAME_MAP.values().toArray(new String[0]);
             String currentValue = Shaft.sSettings.getNavigationInitPosition();
@@ -529,12 +519,10 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
                     })
                     .show();
         });
-        baseBind.bottomBarOrderRela.setOnClickListener(v -> baseBind.orderSelect.performClick());
 
         // 首页底栏样式
         setBottomBarStyleName();
         baseBind.bottomBarStyle.setOnClickListener(v -> showBottomBarStyleDialog());
-        baseBind.bottomBarStyleRela.setOnClickListener(v -> baseBind.bottomBarStyle.performClick());
 
         // 底栏跟随列表滚动收起：关掉后底栏固定常显。回首页 onResume 即生效，不用重启
         baseBind.bottomBarScrollHide.setChecked(Shaft.sSettings.isBottomBarHideOnScroll());
@@ -542,8 +530,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Shaft.sSettings.setBottomBarHideOnScroll(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.bottomBarScrollHideRela.setOnClickListener(
-                v -> baseBind.bottomBarScrollHide.performClick());
 
         // 顶栏跟随列表滚动收起：只作用于「推荐」tab 的紫色 Toolbar，同样回首页即生效
         baseBind.topBarScrollHide.setChecked(Shaft.sSettings.isTopBarHideOnScroll());
@@ -551,8 +537,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Shaft.sSettings.setTopBarHideOnScroll(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.topBarScrollHideRela.setOnClickListener(
-                v -> baseBind.topBarScrollHide.performClick());
 
         // 侧边栏图标显示为账号头像
         baseBind.useAccountAvatarAsDrawerIcon.setChecked(Shaft.sSettings.isUseAccountAvatarAsDrawerIcon());
@@ -560,8 +544,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Shaft.sSettings.setUseAccountAvatarAsDrawerIcon(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.useAccountAvatarAsDrawerIconRela.setOnClickListener(
-                v -> baseBind.useAccountAvatarAsDrawerIcon.performClick());
 
         // 负一屏手势打开侧边栏
         baseBind.drawerNegativeScreen.setChecked(Shaft.sSettings.isDrawerNegativeScreenEnabled());
@@ -569,8 +551,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Shaft.sSettings.setDrawerNegativeScreenEnabled(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.drawerNegativeScreenRela.setOnClickListener(
-                v -> baseBind.drawerNegativeScreen.performClick());
         // Muzei 动态壁纸来源设置（issue #548）；同一个 Activity 也是 Muzei 侧「来源设置」的落点
         baseBind.muzeiSettingsRela.setOnClickListener(v ->
                 startActivity(new Intent(mContext, ceui.pixiv.muzei.MuzeiSettingsActivity.class)));
@@ -583,7 +563,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         }
         baseBind.widgetRefreshInterval.setText(
                 intervalDisplay(Shaft.sSettings.getWidgetRefreshIntervalMinutes()));
-        baseBind.widgetRefreshIntervalRela.setOnClickListener(v -> {
+        baseBind.widgetRefreshInterval.setOnClickListener(v -> {
             int checked = Arrays.binarySearch(INTERVAL_MINUTES,
                     Shaft.sSettings.getWidgetRefreshIntervalMinutes());
             final int index = checked >= 0 ? checked : 1; // 非预设值按默认 30 分钟高亮
@@ -621,8 +601,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Local.setSettings(Shaft.sSettings);
             refreshWidgets();
         });
-        baseBind.widgetHideBookmarkButtonRela.setOnClickListener(
-                v -> baseBind.widgetHideBookmarkButton.performClick());
 
         baseBind.widgetHideRefreshButton.setChecked(Shaft.sSettings.isWidgetHideRefreshButton());
         baseBind.widgetHideRefreshButton.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -630,8 +608,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Local.setSettings(Shaft.sSettings);
             refreshWidgets();
         });
-        baseBind.widgetHideRefreshButtonRela.setOnClickListener(
-                v -> baseBind.widgetHideRefreshButton.performClick());
 
         // APP主页显示R页面
         baseBind.mainViewR18.setChecked(Shaft.sSettings.isMainViewR18());
@@ -643,7 +619,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.mainViewR18Rela.setOnClickListener(v -> baseBind.mainViewR18.performClick());
 
         // 平板适配排版（#1087，见 TabletLayout）：各处渲染时读，首页回到前台即重排，不用重启
         baseBind.tabletLayout.setChecked(Shaft.sSettings.isTabletLayout());
@@ -651,8 +626,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Shaft.sSettings.setTabletLayout(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.tabletLayoutRela.setOnClickListener(
-                v -> baseBind.tabletLayout.performClick());
 
         // 平板横屏详情左右互换（#1332）：ArtworkTabletStage 建舞台时读，下次进详情页生效
         baseBind.tabletDetailSwapSides.setChecked(Shaft.sSettings.isTabletDetailSwapSides());
@@ -660,8 +633,6 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Shaft.sSettings.setTabletDetailSwapSides(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.tabletDetailSwapSidesRela.setOnClickListener(
-                v -> baseBind.tabletDetailSwapSides.performClick());
     }
 
     private boolean hasWidget(Class<?> providerClass) {

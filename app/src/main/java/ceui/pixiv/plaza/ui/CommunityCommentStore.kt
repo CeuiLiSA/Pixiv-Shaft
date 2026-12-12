@@ -7,6 +7,7 @@ import ceui.pixiv.plaza.PlazaFailure
 import ceui.pixiv.plaza.PlazaMessage
 import ceui.pixiv.plaza.PlazaPost
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.common.canLoadNextPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -215,7 +216,7 @@ internal class CommunityCommentStore(
     fun loadMore(retry: Boolean = false) {
         val s = mutable.value
         val cursor = s.nextBefore ?: return
-        if (s.loading || s.loadingMore || (!retry && s.error != null) || targetId <= 0L) return
+        if (targetId <= 0L || !canLoadNextPage(true, s.loading, s.loadingMore, s.error != null, retry)) return
         val account = activeUid
         mutable.update { it.copy(loadingMore = true, error = null) }
         loadJob = scope.launch {

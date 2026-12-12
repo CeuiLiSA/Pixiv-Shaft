@@ -14,7 +14,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -25,6 +24,7 @@ import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.BottomDividerDecoration
+import ceui.pixiv.ui.common.keyedDiffCallback
 import ceui.pixiv.ui.library.LibraryFilterViews
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.theme.color
@@ -347,13 +347,7 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
     private class AuthorAdapter(
         private val onAuthorLongClick: (FollowingSnapshotAuthor) -> Unit,
     ) : ListAdapter<FollowingSnapshotAuthor, AuthorHolder>(
-        object : DiffUtil.ItemCallback<FollowingSnapshotAuthor>() {
-            override fun areItemsTheSame(old: FollowingSnapshotAuthor, new: FollowingSnapshotAuthor): Boolean =
-                old.id == new.id
-
-            override fun areContentsTheSame(old: FollowingSnapshotAuthor, new: FollowingSnapshotAuthor): Boolean =
-                old == new
-        },
+        keyedDiffCallback<FollowingSnapshotAuthor, Long> { it.id },
     ) {
         init {
             stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY

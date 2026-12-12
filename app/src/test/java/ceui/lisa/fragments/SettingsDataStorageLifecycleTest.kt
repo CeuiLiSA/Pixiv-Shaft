@@ -4,11 +4,11 @@ import android.app.Application
 import android.content.Context
 import android.os.CancellationSignal
 import android.text.format.Formatter
-import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import ceui.lisa.R
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
+import ceui.pixiv.widgets.M3SetRowView
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,7 +47,7 @@ class SettingsDataStorageLifecycleTest {
             val fragment = FragmentSettingsData()
             activity.supportFragmentManager.beginTransaction().add(fragment, "settings").commitNow()
             ReflectionHelpers.callInstanceMethod<Void>(fragment, "loadBulkDownloadCacheSizeAsync",
-                ReflectionHelpers.ClassParameter.from(TextView::class.java, TextView(activity)))
+                ReflectionHelpers.ClassParameter.from(M3SetRowView::class.java, M3SetRowView(activity)))
             assertTrue("Worker must reach formatting", BlockingSizeFormatter.started.await(5, TimeUnit.SECONDS))
             val signal = ReflectionHelpers.getField<CancellationSignal>(fragment, "bulkSizeSignal")
 

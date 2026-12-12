@@ -1,6 +1,5 @@
 package ceui.pixiv.ui.artlist
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Rect
@@ -20,7 +19,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -47,6 +45,7 @@ import ceui.pixiv.ui.common.IllustListLayout
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.common.JustifiedItemDecoration
 import ceui.pixiv.ui.common.JustifiedLayoutManager
+import ceui.pixiv.ui.common.keyedDiffCallback
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -794,14 +793,7 @@ internal class ArtlistCommentsTabFragment : Fragment(), ArtlistScrollableTab {
             private const val TYPE_THREAD = 1
             private const val TYPE_STATE = 2
 
-            private val DIFF = object : DiffUtil.ItemCallback<FeedItem>() {
-                override fun areItemsTheSame(oldItem: FeedItem, newItem: FeedItem): Boolean =
-                    oldItem.feedKey == newItem.feedKey
-
-                @SuppressLint("DiffUtilEquals")
-                override fun areContentsTheSame(oldItem: FeedItem, newItem: FeedItem): Boolean =
-                    oldItem == newItem
-            }
+            private val DIFF = keyedDiffCallback<FeedItem, Any> { it.feedKey }
         }
     }
 }

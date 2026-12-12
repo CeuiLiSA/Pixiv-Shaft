@@ -13,6 +13,7 @@ import androidx.core.view.isVisible
 import ceui.lisa.R
 import ceui.lisa.databinding.CellSearchFilterCheckRowBinding
 import ceui.lisa.databinding.DialogSearchFilterPickerBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 
@@ -25,27 +26,13 @@ import ceui.pixiv.utils.setOnClick
  * 父 fragment 在 onViewCreated 注册 `setFragmentResultListener(requestKey, ...)`，picker 点选后：
  * `parentFragmentManager.setFragmentResult(requestKey, bundleOf(KEY_IDX to idx))` 然后 dismiss。
  */
-class SimplePickerSheet : V3BottomSheetBase() {
+class SimplePickerSheet : V3BottomSheetBase(R.layout.dialog_search_filter_picker) {
 
-    private var _binding: DialogSearchFilterPickerBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(DialogSearchFilterPickerBinding::bind)
 
     private val requestKey: String
         get() = requireArguments().getString(ARG_REQUEST_KEY).orEmpty()
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = DialogSearchFilterPickerBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

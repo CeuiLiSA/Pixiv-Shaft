@@ -47,23 +47,12 @@
             android:paddingTop="10dp"
             android:paddingEnd="16dp">
 
-            <RelativeLayout
-                android:id="@+id/storage_choice_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/storage_choice"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_top">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_storage_choice" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/storage_choice"
-                    style="@style/M3SetArrow" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_top"
+                app:m3Title="@string/setting_storage_choice"
+                app:m3Accessory="arrow" />
 
             <RelativeLayout
                 android:id="@+id/file_name_rela"
@@ -108,191 +97,78 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
-                android:id="@+id/overwrite_policy_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_overwrite_policy" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/overwrite_policy"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/ugoira_save_format_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_ugoira_save_format" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_ugoira_save_format_desc" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/ugoira_save_format"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/r18_divide_save_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_338" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/r18_divide_save"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/ai_divide_save_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_455" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/ai_divide_save"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/page_index_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_page_index" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/page_index"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/default_image_resolution_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_top"
-                android:layout_marginTop="14dp">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_default_image_resolution" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/default_image_resolution"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/write_exif_tags_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_write_exif_tags_title" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_write_exif_tags_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/write_exif_tags"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/default_novel_format_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_default_novel_format" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/default_novel_format"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/novel_epub_on_images_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/overwrite_policy"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid"
-                android:visibility="gone">
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_overwrite_policy"
+                app:m3Accessory="value" />
 
-                <LinearLayout style="@style/M3SetTexts">
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/ugoira_save_format"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_ugoira_save_format"
+                app:m3Desc="@string/setting_ugoira_save_format_desc"
+                app:m3Accessory="value" />
 
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_novel_epub_on_images" />
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/r18_divide_save"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_338"
+                app:m3Accessory="toggle" />
 
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_novel_epub_on_images_desc" />
-                </LinearLayout>
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/ai_divide_save"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_455"
+                app:m3Accessory="toggle" />
 
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/novel_epub_on_images"
-                    style="@style/M3SetSwitch" />
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/page_index"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_bottom"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_page_index"
+                app:m3Accessory="value" />
 
-            </RelativeLayout>
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/default_image_resolution"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_top"
+                android:layout_marginTop="14dp"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_default_image_resolution"
+                app:m3Accessory="value" />
+
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/write_exif_tags"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/setting_write_exif_tags_title"
+                app:m3Desc="@string/setting_write_exif_tags_desc"
+                app:m3Accessory="toggle" />
+
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/default_novel_format"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_default_novel_format"
+                app:m3Accessory="value" />
+
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/novel_epub_on_images"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                android:visibility="gone"
+                app:m3Title="@string/setting_novel_epub_on_images"
+                app:m3Desc="@string/setting_novel_epub_on_images_desc"
+                app:m3Accessory="toggle" />
 
             <RelativeLayout
                 android:id="@+id/novel_header_rela"
@@ -316,148 +192,64 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
-                android:id="@+id/download_limit_type_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/download_limit_type"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_top"
-                android:layout_marginTop="14dp">
+                android:layout_marginTop="14dp"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_452"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_452" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/download_limit_type"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/max_concurrent_downloads_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/max_concurrent_downloads"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_max_concurrent_downloads"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_max_concurrent_downloads" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/max_concurrent_downloads"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/illust_long_press_download_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/illust_long_press_download"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_405" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/illust_long_press_download"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/string_405"
+                app:m3Accessory="toggle" />
 
             <!-- 「下载相关提示消息」统一入口：点开 witstudio 弹窗逐项控制下载（含批量、含小说）
                  过程中会弹出的提示，默认全开，摘要显示「已安静 N 条消息」。
                  原先「下载完成App内提示」那个单独的开关行已并入此处。 -->
-            <RelativeLayout
-                android:id="@+id/download_toasts_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/download_toast_entry_title" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/download_toasts_summary"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_export_caption_rela"
-                style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_export_caption_title" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_export_caption"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_export_caption_length_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/download_toasts_summary"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid"
-                android:visibility="gone">
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/download_toast_entry_title"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_export_caption_length_title" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/auto_export_caption_length"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/silent_download_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_export_caption"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/setting_auto_export_caption_title"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_export_caption_length"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                android:visibility="gone"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_auto_export_caption_length_title"
+                app:m3Accessory="value" />
 
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_silent_download_title" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_silent_download_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/silent_download"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/silent_download"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_bottom"
+                app:m3Title="@string/setting_silent_download_title"
+                app:m3Desc="@string/setting_silent_download_desc"
+                app:m3Accessory="toggle" />
 
             <RelativeLayout
                 android:id="@+id/aria2_rela"

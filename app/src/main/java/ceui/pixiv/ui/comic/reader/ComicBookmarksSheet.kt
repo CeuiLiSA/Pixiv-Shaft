@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -16,6 +15,7 @@ import ceui.lisa.database.ComicBookmarkEntity
 import ceui.lisa.databinding.CellComicBookmarkBinding
 import ceui.lisa.databinding.SheetComicBookmarksBinding
 import ceui.lisa.utils.GlideUrlChild
+import ceui.pixiv.ui.common.customDiffCallback
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.widgets.PixivBottomSheet
 import com.bumptech.glide.Glide
@@ -88,11 +88,13 @@ class ComicBookmarksSheet : PixivBottomSheet(R.layout.sheet_comic_bookmarks) {
         }
 
         companion object {
-            private val DIFF = object : DiffUtil.ItemCallback<ComicBookmarkEntity>() {
-                override fun areItemsTheSame(a: ComicBookmarkEntity, b: ComicBookmarkEntity) = a.bookmarkId == b.bookmarkId
-                override fun areContentsTheSame(a: ComicBookmarkEntity, b: ComicBookmarkEntity) =
-                    a.bookmarkId == b.bookmarkId && a.pageIndex == b.pageIndex && a.note == b.note && a.previewUrl == b.previewUrl
-            }
+            private val DIFF = customDiffCallback<ComicBookmarkEntity>(
+                areItemsSame = { a, b -> a.bookmarkId == b.bookmarkId },
+                areContentsSame = { a, b ->
+                    a.bookmarkId == b.bookmarkId && a.pageIndex == b.pageIndex &&
+                        a.note == b.note && a.previewUrl == b.previewUrl
+                },
+            )
         }
     }
 

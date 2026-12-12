@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.annotation.LayoutRes
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -29,7 +30,12 @@ import kotlin.math.roundToInt
  *
  * 子类在 [onViewCreated] 调 `super.onViewCreated(...)` 后再做自己的 binding 绑定。
  */
-abstract class V3BottomSheetBase : BottomSheetDialogFragment() {
+abstract class V3BottomSheetBase : BottomSheetDialogFragment {
+
+    constructor() : super()
+
+    /** 直接给内容布局的形态：走 [BottomSheetDialogFragment] 自带的 layout 构造，省掉子类重写 onCreateView。 */
+    constructor(@LayoutRes contentLayoutId: Int) : super(contentLayoutId)
 
     /** 子类 lazy 来需要 palette 时拿 —— 受 `requireContext()` 限制，仅在 fragment attached 之后调。 */
     protected val palette by lazy { V3Palette.from(requireContext()) }

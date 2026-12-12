@@ -2,9 +2,7 @@ package ceui.pixiv.ui.search.v3
 
 import android.content.res.ColorStateList
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.core.os.bundleOf
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -15,6 +13,7 @@ import ceui.lisa.databinding.CellSearchFilterSwitchRowBinding
 import ceui.lisa.databinding.DialogSearchFilterOtherBinding
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.setOnClick
 import java.io.Serializable
 
@@ -41,7 +40,7 @@ import java.io.Serializable
  *
  * draft 状态在 [onSaveInstanceState] 持久化，旋屏不丢；结果走 FragmentResult API。
  */
-class OtherFilterSheet : V3BottomSheetBase() {
+class OtherFilterSheet : V3BottomSheetBase(R.layout.dialog_search_filter_other) {
 
     private var draftAiMode: AiMode = AiMode.All
     /** AI 档位的持久化层级（临时 / 仅这里记住 / 全局记住）。 */
@@ -95,8 +94,7 @@ class OtherFilterSheet : V3BottomSheetBase() {
         val potentialViolationPersist: FilterPersist = FilterPersist.Global,
     ) : Serializable
 
-    private var _binding: DialogSearchFilterOtherBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(DialogSearchFilterOtherBinding::bind)
 
     private val requestKey: String
         get() = requireArguments().getString(ARG_REQUEST_KEY).orEmpty()
@@ -130,19 +128,6 @@ class OtherFilterSheet : V3BottomSheetBase() {
                 draftIncludePotentialViolation, draftPotentialViolationPersist))
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = DialogSearchFilterOtherBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

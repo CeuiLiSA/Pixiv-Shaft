@@ -1,11 +1,11 @@
 package ceui.pixiv.ui.search.v3
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.core.os.bundleOf
+import ceui.lisa.R
 import ceui.lisa.databinding.DialogSearchFilterNumberRangeBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.setOnClick
 import java.io.Serializable
 
@@ -19,10 +19,9 @@ import java.io.Serializable
  * 单位文案 ([ARG_UNIT_LABEL]) 仅做行尾说明，参与不到状态里——单位是哪个维度的 picker 入口
  * 选 「指定」 时已经定下来了。
  */
-class NumberRangeInputSheet : V3BottomSheetBase() {
+class NumberRangeInputSheet : V3BottomSheetBase(R.layout.dialog_search_filter_number_range) {
 
-    private var _binding: DialogSearchFilterNumberRangeBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(DialogSearchFilterNumberRangeBinding::bind)
 
     /** picker 提交后透传的 4 字段；min/max 任一为 null = 不限。 */
     data class Patch(val min: Int?, val max: Int?) : Serializable
@@ -30,19 +29,6 @@ class NumberRangeInputSheet : V3BottomSheetBase() {
     private val requestKey: String
         get() = requireArguments().getString(ARG_REQUEST_KEY).orEmpty()
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = DialogSearchFilterNumberRangeBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

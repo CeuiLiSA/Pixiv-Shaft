@@ -1,5 +1,6 @@
 package ceui.lisa.utils
 
+import ceui.lisa.R
 import ceui.lisa.fragments.SettingsCatalog
 import com.google.gson.Gson
 import org.junit.Assert.assertFalse
@@ -50,8 +51,8 @@ class FollowedAuthorBadgeSettingsTest {
         for (query in queries) {
             val hits = SettingsCatalog.search(context, query)
             assertTrue(
-                "搜索 '$query' 应命中 show_followed_author_badge_rela，实际命中: ${hits.map { it.idName }}",
-                hits.any { it.idName == "show_followed_author_badge_rela" && it.category === SettingsCatalog.APPEARANCE },
+                "搜索 '$query' 应命中 show_followed_author_badge，实际命中: ${hits.map { it.rowId }}",
+                hits.any { it.rowId == R.id.show_followed_author_badge && it.category === SettingsCatalog.APPEARANCE },
             )
         }
     }

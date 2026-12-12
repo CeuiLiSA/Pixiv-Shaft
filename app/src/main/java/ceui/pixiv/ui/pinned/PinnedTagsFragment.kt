@@ -14,7 +14,6 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
@@ -24,6 +23,7 @@ import ceui.lisa.databinding.FragmentPinnedTabListBinding
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.ui.common.customDiffCallback
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
@@ -329,16 +329,16 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
             const val TYPE_BANNER = 0
             const val TYPE_TAG = 1
 
-            val DIFF = object : DiffUtil.ItemCallback<PinnedTagsRow>() {
-                override fun areItemsTheSame(oldItem: PinnedTagsRow, newItem: PinnedTagsRow): Boolean =
+            val DIFF = customDiffCallback<PinnedTagsRow>(
+                areItemsSame = { oldItem, newItem ->
                     when {
                         oldItem is PinnedTagsRow.TopicUpdatesBanner && newItem is PinnedTagsRow.TopicUpdatesBanner -> true
                         oldItem is PinnedTagsRow.TagCard && newItem is PinnedTagsRow.TagCard ->
                             oldItem.item.entity.id == newItem.item.entity.id
                         else -> false
                     }
-
-                override fun areContentsTheSame(oldItem: PinnedTagsRow, newItem: PinnedTagsRow): Boolean =
+                },
+                areContentsSame = { oldItem, newItem ->
                     when {
                         oldItem is PinnedTagsRow.TopicUpdatesBanner && newItem is PinnedTagsRow.TopicUpdatesBanner ->
                             oldItem.signature == newItem.signature
@@ -348,7 +348,8 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
                                 oldItem.item.entity.searchType == newItem.item.entity.searchType
                         else -> false
                     }
-            }
+                },
+            )
         }
     }
 }
