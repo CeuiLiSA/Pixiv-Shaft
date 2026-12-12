@@ -270,15 +270,51 @@ public class IllustNovelFilter {
      * <p>{@code mutedTags} 由调用方取一次 {@link #getMutedTags()} 传进来：过滤一整列标签时不必每个名字查一遍库。
      */
     public static boolean isTagNameMuted(String tagName, List<TagsBean> mutedTags) {
+        return isTagNameMuted(tagName, mutedTags, getAllowTags());
+    }
+
+    /**
+     * 单标签版，两份名单都显式传入。
+     *
+     * <p>给纯 JVM 单测用：走 {@link #isTagNameMuted(String, List)} 会去读白名单缓存，那要
+     * {@code Shaft.getContext()}，在单元测试里直接炸（同 {@link #judgeNovelSpam(Novel, int, int, int)}
+     * 拆出阈值参数的理由）。
+     */
+    static boolean isTagNameMuted(String tagName, List<TagsBean> mutedTags, List<TagsBean> allowTags) {
         if (tagName == null || tagName.isEmpty()) {
             return false;
         }
-        return matchesMutedTags("*#" + tagName + ",", mutedTags);
+        return matchesMutedTags("*#" + tagName + ",", mutedTags, allowTags);
     }
 
     /** 标签串（{@code *#a,*#b,} 格式）是否命中任一条生效中的屏蔽规则。 */
     static boolean matchesMutedTags(String tagString, List<TagsBean> mutedTags) {
-        for (TagsBean bean : mutedTags) {
+        return matchesMutedTags(tagString, mutedTags, getAllowTags());
+    }
+
+    /**
+     * 判定本体，两份名单都显式传入。
+     *
+     * <p>白名单先算、命中即放行：只要有一个标签命中白名单就整条作品显示，黑名单再怎么设都不参与。
+     * 反过来（黑名单算完再拿白名单做减法）用户看不出「哪个黑名单规则被救回来了」，而且白名单改成
+     * 「优先」不是「覆盖」，一条白名单规则能放行的只有它自己命中的那些标签，不是整个作品门类。
+     *
+     * <p>代价是逐条判定，省不掉读库——但两份名单都在 {@link #getMutedTags()} / {@link #getAllowTags()}
+     * 的内存缓存里，热路径不新增 IO。
+     */
+    static boolean matchesMutedTags(String tagString, List<TagsBean> mutedTags, List<TagsBean> allowTags) {
+        if (matchesAnyRule(tagString, allowTags)) {
+            return false;
+        }
+        return matchesAnyRule(tagString, mutedTags);
+    }
+
+    /** 逐个规则比对同一段标签串；{@code beans} 为 {@code null} 视为没有规则。 */
+    private static boolean matchesAnyRule(String tagString, List<TagsBean> beans) {
+        if (beans == null) {
+            return false;
+        }
+        for (TagsBean bean : beans) {
             if (bean.isEffective()) {
                 String name = "*#" + bean.getName() + ",";
                 if (bean.getFilter_mode() == 0 && tagString.contains(name)) {
