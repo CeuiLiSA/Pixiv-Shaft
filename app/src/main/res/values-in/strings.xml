@@ -198,6 +198,10 @@
     <string name="secure_dns_domestic_confirm_message">DNS domestik Tiongkok aktif (%1$s) dan tidak disarankan. Tetap simpan?</string>
     <string name="secure_dns_domestic_confirm_save">Tetap Simpan</string>
     <string name="secure_dns_domestic_confirm_back">Kembali</string>
+    <string name="secure_dns_alpn_hint">Coba protokol dari atas ke bawah dan mundur secara berurutan</string>
+    <string name="secure_dns_h3_timeout_title">Batas waktu H3</string>
+    <string name="secure_dns_h3_timeout_decrease">Kurangi batas waktu H3</string>
+    <string name="secure_dns_h3_timeout_increase">Tambah batas waktu H3</string>
     <string name="show_original_image">Tampilkan gambar asli di detail gambar</string>
     <string name="delete_star_illust">Feed: sembunyikan yang sudah di-bookmark</string>
     <string name="filter_bookmarked_title">Sembunyikan yang sudah di-bookmark</string>
