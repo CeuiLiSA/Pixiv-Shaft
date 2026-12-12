@@ -366,7 +366,19 @@ jobs:
       - *check_ktlint
       # 该任务图先编译 App 的库依赖与 GitHub Debug，单测和 lint 留给后续 runner。
       - name: Warm library compilation and GitHub Debug
-        run: ./gradlew :app:bundleGithubDebugClassesToRuntimeJar
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/gradle-warm.log"
+          if ./gradlew :app:bundleGithubDebugClassesToRuntimeJar 2>&1 | tee "$log"; then
+            exit 0
+          else
+            status=$?
+          fi
+          if ! grep -Fq "could not resolve plugin artifact 'com.google.devtools.ksp:symbol-processing-gradle-plugin:" "$log"; then
+            exit "$status"
+          fi
+          echo 'KSP plugin resolution failed; retrying with refreshed dependency metadata.'
+          ./gradlew :app:bundleGithubDebugClassesToRuntimeJar --refresh-dependencies --info
       - *verify_room_schemas
 
       - name: Package resolved Gradle dependencies
