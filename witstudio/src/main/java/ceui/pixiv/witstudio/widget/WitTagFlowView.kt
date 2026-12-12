@@ -31,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import ceui.pixiv.witstudio.R
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import com.google.android.flexbox.AlignItems
 import com.google.android.flexbox.FlexWrap
@@ -219,7 +220,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
             view.layoutParams = chipLayoutParams(position == visible.lastIndex, edge)
             if (view !is TextView || !showRemoveIcon) {
                 view.setOnClickListener { click(item, position) }
-                view.setOnLongClickListener { longClick(item, position) }
+                view.setOnLongClickListener {
+                    WitHaptics.prepareLongClick(it)
+                    longClick(item, position)
+                }
                 applyTouchScale(view)
             }
             view.isFocusable = true
@@ -246,7 +250,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
                         setOnClickListener { onOverflowClick?.invoke() }
                     }
                     if (onOverflowLongClick != null) {
-                        setOnLongClickListener { onOverflowLongClick?.invoke() ?: false }
+                        setOnLongClickListener {
+                            WitHaptics.prepareLongClick(it)
+                            onOverflowLongClick?.invoke() ?: false
+                        }
                     }
                     applyTouchScale(this)
                 }
@@ -308,6 +315,7 @@ public open class WitTagFlowView @JvmOverloads public constructor(
                 } else click(item, position)
             }
             label.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 touchX = -1f
                 longClick(item, position)
             }

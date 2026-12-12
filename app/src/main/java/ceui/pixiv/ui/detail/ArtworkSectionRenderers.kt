@@ -644,9 +644,14 @@ internal fun ArtworkV3Fragment.artistRenderer() =
         }
         b.artistCard.setOnClickListener(openUser)
         b.artistName.setOnClickListener(openUser)
-        b.artistName.setOnLongClickListener { Common.copy(ctx, user.name.orEmpty()); true }
+        b.artistName.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+            Common.copy(ctx, user.name.orEmpty())
+            true
+        }
         b.artistHandle.setOnClickListener(openUser)
         b.artistHandle.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             Common.copy(ctx, b.artistHandle.text?.toString().orEmpty()); true
         }
         // 走仓库既有的头像加载口:它自带「同一 URL 就直接 return、不重发请求」的短路
@@ -683,6 +688,7 @@ private fun ArtworkV3Fragment.bindArtistFollowState(
             Common.showToast(ctx.getString(R.string.snapshot_unsupported_toast))
         }
         b.followBtn.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             Common.showToast(ctx.getString(R.string.snapshot_unsupported_toast))
             true
         }
@@ -697,6 +703,7 @@ private fun ArtworkV3Fragment.bindArtistFollowState(
             unfollowUser(it, userId)
         }
         b.followBtn.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             PixivActions.switchFollowVisibility(userId); true
         }
     } else {
@@ -708,6 +715,7 @@ private fun ArtworkV3Fragment.bindArtistFollowState(
             followUser(it, userId, PixivActions.defaultFollowRestrict())
         }
         b.followBtn.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             followUser(b.followBtn, userId, Params.TYPE_PRIVATE); true
         }
     }
@@ -948,6 +956,7 @@ private fun ArtworkV3Fragment.renderCommentsPreview(
         }
 
         cellB.root.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             val text = comment.comment
             if (isSnapshotMode) {
                 if (!text.isNullOrBlank()) ClipBoardUtils.putTextIntoClipboard(ctx, text)

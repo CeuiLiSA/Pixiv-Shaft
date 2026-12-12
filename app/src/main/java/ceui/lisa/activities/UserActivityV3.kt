@@ -911,6 +911,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 unfollowUser(it, userId)
             }
             baseBind.unfollow.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 PixivActions.switchFollowVisibility(userId)
                 true
             }
@@ -922,6 +923,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 followUser(it, userId, PixivActions.defaultFollowRestrict())
             }
             baseBind.follow.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 followUser(it as ProgressTextButton, userId, Params.TYPE_PRIVATE)
                 true
             }
@@ -1023,6 +1025,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
 
         baseBind.userName.setOnClickListener { Common.copy(mContext, user.id.toString()) }
         baseBind.userName.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             Common.copy(mContext, user.name)
             true
         }

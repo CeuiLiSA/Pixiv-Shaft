@@ -447,6 +447,7 @@ class OtherFilterSheet : V3BottomSheetBase() {
             renderAiMarks()
         }
         row.root.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             selectAiMode(mode)
             draftAiModePersist = advancePersist(
                 current = draftAiModePersist,
@@ -495,6 +496,7 @@ class OtherFilterSheet : V3BottomSheetBase() {
             renderBookmarkMarks()
         }
         row.root.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             selectBookmarkFilter(filter)
             draftBookmarkFilterPersist = advancePersist(
                 current = draftBookmarkFilterPersist,
@@ -536,6 +538,7 @@ class OtherFilterSheet : V3BottomSheetBase() {
             renderR18Marks()
         }
         row.root.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             selectR18Mode(mode)
             draftR18Persist = advancePersist(
                 current = draftR18Persist,
@@ -603,6 +606,7 @@ class OtherFilterSheet : V3BottomSheetBase() {
             renderPotentialViolationMarks()
         }
         row.root.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             selectPotentialViolation(include)
             draftPotentialViolationPersist = advancePersist(
                 current = draftPotentialViolationPersist,

@@ -376,7 +376,8 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
             setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(12))
             isLongClickable = true
             setOnLongClickListener {
-                copyHeroPreviewPath(it)
+                it.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
+                copyHeroPreviewPath(heroTreeView)
                 true
             }
             addView(heroTreeView, FrameLayout.LayoutParams(-1, -2))

@@ -1,7 +1,7 @@
 package ceui.pixiv.ui.detail
 
 import android.annotation.SuppressLint
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -153,7 +153,7 @@ open class ArtworkDetailIllustAdapter(
             applyPillTouchFeedback(pill)
             pill.setOnLongClickListener { v ->
                 if (collapsible?.onExpandPillLongClick?.invoke() != true) return@setOnLongClickListener false
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
                 true
             }
             pill.setOnClickListener {

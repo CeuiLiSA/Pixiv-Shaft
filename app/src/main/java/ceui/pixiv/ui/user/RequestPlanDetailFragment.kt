@@ -107,10 +107,12 @@ class RequestPlanDetailFragment : Fragment(R.layout.fragment_request_plan_detail
         ab.artistCard.setOnClickListener(openUser)
         ab.artistName.setOnClickListener(openUser)
         ab.artistName.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             Common.copy(requireContext(), user.name.orEmpty()); true
         }
         ab.artistHandle.setOnClickListener(openUser)
         ab.artistHandle.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             Common.copy(requireContext(), ab.artistHandle.text?.toString().orEmpty()); true
         }
         Glide.with(requireContext())
@@ -137,6 +139,7 @@ class RequestPlanDetailFragment : Fragment(R.layout.fragment_request_plan_detail
                 followUser(it as ProgressTextButton, user.id, PixivActions.defaultFollowRestrict())
             }
             ab.followBtn.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 followUser(ab.followBtn, user.id, Params.TYPE_PRIVATE); true
             }
         }

@@ -256,6 +256,7 @@ class PinnedTagsFragment : Fragment(R.layout.fragment_pinned_tab_list) {
                 row?.let { onClick(it.item) }
             }
             binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 val pos = holder.bindingAdapterPosition
                 val row = if (pos != RecyclerView.NO_POSITION) getItem(pos) as? PinnedTagsRow.TagCard else null
                 row?.let { onLongClick(it.item) }

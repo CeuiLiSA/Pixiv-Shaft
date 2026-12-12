@@ -327,6 +327,12 @@ public class Settings {
     //列表滑到边缘振动反馈（#1193），默认开启
     private boolean scrollEdgeHapticEnable = true;
 
+    // 应用内触感反馈各语义通道开关，默认全开
+    private boolean hapticControlsEnable = true;
+    private boolean hapticGesturesEnable = true;
+    private boolean hapticContentSettledEnable = true;
+    private boolean hapticOutcomesEnable = true;
+
     //插画/漫画瀑布流卡片上是否显示收藏按钮，默认显示
     private boolean showIllustCardBookmarkButton = true;
 
@@ -1645,6 +1651,38 @@ public class Settings {
 
     public void setScrollEdgeHapticEnable(boolean scrollEdgeHapticEnable) {
         this.scrollEdgeHapticEnable = scrollEdgeHapticEnable;
+    }
+
+    public boolean isHapticControlsEnable() {
+        return hapticControlsEnable;
+    }
+
+    public void setHapticControlsEnable(boolean hapticControlsEnable) {
+        this.hapticControlsEnable = hapticControlsEnable;
+    }
+
+    public boolean isHapticGesturesEnable() {
+        return hapticGesturesEnable;
+    }
+
+    public void setHapticGesturesEnable(boolean hapticGesturesEnable) {
+        this.hapticGesturesEnable = hapticGesturesEnable;
+    }
+
+    public boolean isHapticContentSettledEnable() {
+        return hapticContentSettledEnable;
+    }
+
+    public void setHapticContentSettledEnable(boolean hapticContentSettledEnable) {
+        this.hapticContentSettledEnable = hapticContentSettledEnable;
+    }
+
+    public boolean isHapticOutcomesEnable() {
+        return hapticOutcomesEnable;
+    }
+
+    public void setHapticOutcomesEnable(boolean hapticOutcomesEnable) {
+        this.hapticOutcomesEnable = hapticOutcomesEnable;
     }
 
     public int getSaveForSeparateAuthorStatus() {

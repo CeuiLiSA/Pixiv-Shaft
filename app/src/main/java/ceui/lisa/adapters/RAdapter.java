@@ -78,6 +78,8 @@ public class RAdapter extends BaseAdapter<Illust, RecyRankIllustHorizontalBindin
         // 都不会被打开。返回 true 吃掉这一下,否则横向条会把它当成点击继续往下传。
         if (mOnItemLongClickListener != null) {
             bindView.itemView.setOnLongClickListener(v -> {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
                 mOnItemLongClickListener.onItemLongClick(v, position, 0);
                 return true;
             });

@@ -187,6 +187,7 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
                                           ceui.pixiv.ui.common.ModelDownloadManager mgr,
                                           ceui.pixiv.ui.common.DownloadableModel model) {
         row.setOnLongClickListener(v -> {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
             if (mContext == null) return false;
             if (!mgr.isModelReady(mContext, model)) {
                 Common.showToast(getString(R.string.string_rembg_model_long_press_to_delete));

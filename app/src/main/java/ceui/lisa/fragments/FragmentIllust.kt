@@ -16,7 +16,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.view.View.OnLongClickListener
 import android.view.ViewStub
@@ -406,7 +406,11 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         baseBind.download.setOnLongClickListener(null)
 
         baseBind.postLike.setOnClickListener { snapshotUnsupportedToast() }
-        baseBind.postLike.setOnLongClickListener { snapshotUnsupportedToast(); true }
+        baseBind.postLike.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
+            snapshotUnsupportedToast()
+            true
+        }
         // 信息区是 ViewStub。本函数在 bindSnapshotView 里紧跟 updateIllust 之后跑，通常已经建好；
         // 万一视图还没 RESUMED（会被延后一个消息），它建好时会自己补上这条拦截（见 setupInfoSection）。
         if (secondLinearView != null) {
@@ -416,7 +420,11 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         baseBind.unfollow.setOnClickListener { snapshotUnsupportedToast() }
         baseBind.relaIllustBrief.setOnClickListener { snapshotUnsupportedToast() }
         baseBind.userName.setOnClickListener { snapshotUnsupportedToast() }
-        baseBind.userName.setOnLongClickListener { snapshotUnsupportedToast(); true }
+        baseBind.userName.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
+            snapshotUnsupportedToast()
+            true
+        }
         baseBind.related.setOnClickListener { snapshotUnsupportedToast() }
 
         baseBind.comment.setOnClickListener {
@@ -583,6 +591,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 unfollowUser(it, userId)
             }
             baseBind.unfollow.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 PixivActions.switchFollowVisibility(userId)
                 true
             }
@@ -594,6 +603,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 followUser(it, userId, PixivActions.defaultFollowRestrict())
             }
             baseBind.follow.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 followUser((it as ProgressTextButton), userId, Params.TYPE_PRIVATE)
                 true
             }
@@ -609,6 +619,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             startActivity(intent)
         }
         baseBind.userName.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
             Common.copy(mContext, user.name)
             true
         }
@@ -960,6 +971,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         }
         baseBind.postLike.setOnLongClickListener(object : OnLongClickListener {
             override fun onLongClick(v: View): Boolean {
+                WitHaptics.prepareLongClick(v)
                 SelectTagBottomSheet.show(
                     this@FragmentIllust, illust.id, Params.TYPE_ILLUST, illust.tagNames.toTypedArray(),
                 )
@@ -1124,7 +1136,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 )) {
                 return@setOnLongClickListener false
             }
-            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
             true
         }
         childFragmentManager.setFragmentResultListener(
@@ -1556,6 +1568,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             }
         }
         baseBind.download.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
             val IMG_RESOLUTION_TITLE = arrayOf(
                 getString(R.string.string_280),
                 getString(R.string.string_281),

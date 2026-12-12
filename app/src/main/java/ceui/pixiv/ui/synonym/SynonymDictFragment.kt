@@ -505,6 +505,7 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
                 toggleZone.setOnClickListener { viewModel.toggleExpanded(item.entity.id) }
                 itemView.setOnClickListener { jumpToCollection(item.entity.name) }
                 itemView.setOnLongClickListener {
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     SynonymOperate.showTargetMenu(requireContext(), item.entity, item.synonymCount)
                     true
                 }
@@ -530,6 +531,7 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
                 rail.alpha = 0.35f
                 pill.setOnClickListener { jumpToSearch(item.entity.name) }
                 pill.setOnLongClickListener {
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     SynonymOperate.showSynonymMenu(requireContext(), item.entity)
                     true
                 }

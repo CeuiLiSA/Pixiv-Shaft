@@ -467,7 +467,8 @@ internal class BucketTemplateEditorSheet : V3BottomSheetBase() {
             setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
             isLongClickable = true
             setOnLongClickListener {
-                copyRenderedPreview(it)
+                it.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
+                copyRenderedPreview(previewTree)
                 true
             }
             addView(previewTree, FrameLayout.LayoutParams(-1, -2))

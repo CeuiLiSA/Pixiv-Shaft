@@ -196,6 +196,7 @@ class PinnedSearchHistoryFragment : Fragment(R.layout.fragment_pinned_tab_list) 
                 if (pos != RecyclerView.NO_POSITION) onClick(getItem(pos))
             }
             binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 val pos = holder.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) onLongClick(getItem(pos))
                 true

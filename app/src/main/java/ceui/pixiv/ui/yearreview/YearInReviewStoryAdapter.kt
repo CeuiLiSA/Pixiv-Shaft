@@ -9,7 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -2156,7 +2156,7 @@ internal class YearInReviewStoryAdapter(
                 btn.setOnClickListener {
                     if (selectedIdx != idx) {
                         selectedIdx = idx
-                        it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        WitHaptics.tick(it)
                         styleButtons()
                         onSelect(idx)
                     }

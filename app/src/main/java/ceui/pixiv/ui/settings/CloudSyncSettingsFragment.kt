@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentCloudSyncSettingsBinding
 import ceui.pixiv.sync.CloudSyncSnapshot
@@ -242,6 +243,7 @@ class CloudSyncSettingsFragment : Fragment(R.layout.fragment_cloud_sync_settings
                 minimumHeight = (48 * dp).toInt()
                 setOnCheckedChangeListener { _, isChecked ->
                     if (!rendering) {
+                        WitHaptics.toggle(this, isChecked)
                         viewModel.setCollectionEnabled(collection, isChecked)
                     }
                 }

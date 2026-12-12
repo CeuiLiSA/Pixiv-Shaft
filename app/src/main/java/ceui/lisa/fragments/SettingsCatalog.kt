@@ -106,6 +106,7 @@ object SettingsCatalog {
         add(Entry(APPEARANCE, "app_language_rela", R.string.language, keywords = "语言 简体 繁体 英文 日文 韩文 中文 language english"))
         add(Entry(APPEARANCE, "liquid_glass_quality_rela", R.string.setting_liquid_glass_quality, R.string.setting_liquid_glass_quality_desc, keywords = "液态玻璃 玻璃 折射 模糊 光效 效果等级 无 标准 极致 liquid glass quality blur refraction"))
         add(Entry(APPEARANCE, "predictive_back_rela", R.string.setting_predictive_back, R.string.setting_predictive_back_desc, keywords = "预测返回 返回手势 侧滑 边缘返回 边缘侧滑 花屏 rom 降级 传统返回 逐页 逐项 按页 按页面 predictive back gesture"))
+        add(Entry(APPEARANCE, "haptic_feedback_rela", R.string.setting_haptic_feedback, R.string.setting_haptic_feedback_desc, keywords = "触感 触觉 震动 振动 震感 手感 马达 反馈 原图 控件 手势 撞边 收藏 关掉振动 关闭振动 不要震动 haptic vibration vibrate feedback"))
         add(Entry(APPEARANCE, "navigation_init_position_rela", R.string.string_426, keywords = "启动页 默认页 初始页 首页 导航 start page"))
         add(Entry(APPEARANCE, "bottom_bar_order_rela", R.string.string_342, keywords = "底部导航 tab 顺序 排序 页签 bottom bar"))
         add(Entry(APPEARANCE, "bottom_bar_style_rela", R.string.bottom_bar_style, keywords = "底栏 底栏样式 液态玻璃 悬浮 液态玻璃悬浮 固定 旧版 bottom bar style floating liquid glass"))

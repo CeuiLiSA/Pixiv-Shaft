@@ -153,6 +153,7 @@ abstract class UserFeedFragment(
             b.postLikeUser.pressScale()
             b.postLikeUser.setOnClickListener { toggleFollow(cell) }
             b.postLikeUser.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 privateFollow(cell)
                 true
             }

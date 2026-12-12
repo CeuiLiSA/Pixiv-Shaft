@@ -3,7 +3,7 @@ package ceui.pixiv.ui.common
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -314,7 +314,7 @@ abstract class NovelFeedFragment(
             // like 不挂：它自己的长按是「按标签收藏」，不能被顶掉。
             val onCardLongPress = View.OnLongClickListener { v ->
                 val pressed = cell.itemOrNull ?: return@OnLongClickListener false
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
                 showNovelCardMenu(pressed)
                 true
             }

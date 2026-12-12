@@ -497,6 +497,7 @@
                         android:text="@string/settings_scroll_edge_haptic" />
 
                     <TextView
+                        android:id="@+id/scroll_edge_haptic_desc"
                         style="@style/M3SetDesc"
                         android:text="@string/settings_scroll_edge_haptic_desc" />
                 </LinearLayout>
