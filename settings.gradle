@@ -1,6 +1,13 @@
 pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == 'com.google.devtools.ksp') {
+                // CI 曾无法解析插件标记，直接使用 build.gradle 请求版本的实现构件。
+                useModule("com.google.devtools.ksp:symbol-processing-gradle-plugin:${requested.version}")
+            }
+        }
+    }
     repositories {
-        // 固定版本的 KSP 插件标记与实现均发布在 Maven Central。
         mavenCentral {
             content { includeGroup 'com.google.devtools.ksp' }
         }
