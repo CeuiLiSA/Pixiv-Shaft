@@ -40,7 +40,7 @@ class SafePatternTest {
     }
 
     @Test
-    fun `valid regex matches like Pattern.compile does`() {
+    fun `valid regex matches like compiling the same source does`() {
         val pattern = SafePattern.of("users入り")!!
         assertTrue(pattern.matcher("*#原神5000users入り,").find())
         assertFalse(pattern.matcher("*#原神,").find())

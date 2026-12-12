@@ -597,13 +597,18 @@ class CloudSyncAdaptersTest {
         val exported = adapter.readAllLocal().associateBy { it.entityKey }
         assertEquals(setOf("tag:罗小黑", "allow:罗小黑", "allow_regex:罗小黑.*"), exported.keys)
 
+        // payloadJson 类型是 String?（墓碑记录没有载荷），断言前先拍平成字符串。
+        val blockPayload = exported.getValue("tag:罗小黑").payloadJson.orEmpty()
+        val allowPayload = exported.getValue("allow:罗小黑").payloadJson.orEmpty()
+        val allowRegexPayload = exported.getValue("allow_regex:罗小黑.*").payloadJson.orEmpty()
+
         // 黑名单 payload 里不能出现 allow —— 否则存量黑名单的内容哈希会变，触发全量重推。
-        assertFalse(exported.getValue("tag:罗小黑").payloadJson.contains("\"allow\""))
+        assertFalse(blockPayload.contains("\"allow\""))
         // 白名单必须是独立的 kind：老客户端认得 "tag"，会把它当成黑名单落库，等于把
         // 用户「放行」的意图反转成「屏蔽」。独立 kind 在老客户端没有对应分支，整条跳过。
-        assertTrue(exported.getValue("allow:罗小黑").payloadJson.contains("\"kind\":\"tag_allow\""))
-        assertTrue(exported.getValue("allow_regex:罗小黑.*").payloadJson.contains("\"kind\":\"tag_allow\""))
-        assertFalse(exported.getValue("allow:罗小黑").payloadJson.contains("\"kind\":\"tag\""))
+        assertTrue(allowPayload.contains("\"kind\":\"tag_allow\""))
+        assertTrue(allowRegexPayload.contains("\"kind\":\"tag_allow\""))
+        assertFalse(allowPayload.contains("\"kind\":\"tag\""))
 
         // 远端推来同名白名单：落到 type = 5，黑名单那行原样不动。
         adapter.applyRemote(
