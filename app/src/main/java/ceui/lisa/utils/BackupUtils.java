@@ -37,6 +37,7 @@ import ceui.lisa.database.SearchDao;
 import ceui.lisa.database.SearchEntity;
 import ceui.lisa.database.UserEntity;
 import ceui.lisa.feature.FeatureEntity;
+import ceui.lisa.helper.IllustNovelFilter;
 import ceui.pixiv.db.DbCallTracker;
 import ceui.pixiv.db.GeneralDao;
 import ceui.pixiv.db.GeneralEntity;
@@ -531,6 +532,10 @@ public class BackupUtils {
             for (MuteEntity muteEntity : muteEntityList) {
                 searchDao.insertMuteTag(muteEntity);
             }
+            // 判定读的是进程级缓存（sMutedTagsCache / sAllowTagsCache），不是每次查库。
+            // 写入与失效放在一起，不依赖调用方记得补一刀：两个调用点现在都还有
+            // MutedWorkStores.invalidateAll()，这里多失效一次，代价只是一次哈希清除。
+            IllustNovelFilter.invalidateMutedTags();
         }
     }
 

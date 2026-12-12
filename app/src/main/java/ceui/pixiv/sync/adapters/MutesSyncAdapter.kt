@@ -29,6 +29,13 @@ internal data class MuteSyncPayload(
     val translatedName: String? = null,
     val regex: Boolean? = null,
     val effective: Boolean? = null,
+    /**
+     * true = 白名单（type = 5），false = 黑名单（type = 0）。
+     *
+     * 只写 true，不写 false：黑名单行的 JSON 因此一个字节不变，老客户端对同一条规则算出的
+     * payload 哈希与本机一致，不会因为凭空多了个 "allow":false 就判定内容变过、白白重推一轮。
+     */
+    val allow: Boolean? = null,
     val userId: Long? = null,
     val account: String? = null,
     val avatarUrl: String? = null,
@@ -175,7 +182,16 @@ class MutesSyncAdapter internal constructor(
                         }
                         dbChanged = true
                     } else {
-                        deleteFallbackByKey(dao, key)?.let { if (it) dbChanged = true }
+                        // 墓碑的 key 查不到对应行时，先按作品/用户前缀走老路，再按标签 key 反查——
+                        // 白名单的 allow: / allow_regex: 只有第二步认得出来，否则它的删除记录会被吞掉。
+                        // 老客户端收到 allow: 开头的 key 时两步都是 null，不写库、不报错：白名单在旧
+                        // 设备上默默不生效，但绝不会炸。
+                        val fallback = deleteFallbackByKey(dao, key)
+                        if (fallback == null) {
+                            if (deleteTagRuleByKey(dao, key)) dbChanged = true
+                        } else if (fallback) {
+                            dbChanged = true
+                        }
                     }
                 }
                 continue
@@ -183,9 +199,11 @@ class MutesSyncAdapter internal constructor(
 
             val payload = CloudSyncJson.fromJsonOrNull(record.payloadJson, MuteSyncPayload::class.java) ?: continue
             when (payload.kind) {
-                KIND_TAG -> {
+                KIND_TAG, KIND_TAG_ALLOW -> {
                     val name = payload.name?.trim().orEmpty()
                     if (name.isEmpty()) continue
+                    val allow = payload.kind == KIND_TAG_ALLOW
+                    val type = if (allow) Params.MUTE_TAG_ALLOW else Params.MUTE_TAG
                     val newId = name.hashCode().toLong()
                     existingByKey[key]?.forEach { existing ->
                         if (existing.id != newId) {
@@ -200,7 +218,7 @@ class MutesSyncAdapter internal constructor(
                     }
                     dao.insertMuteTag(
                         MuteEntity().apply {
-                            type = Params.MUTE_TAG
+                            type = type
                             id = newId
                             tagJson = CloudSyncJson.gson.toJson(bean)
                             searchTime = payload.createdAt ?: record.updatedAt
@@ -346,6 +364,29 @@ class MutesSyncAdapter internal constructor(
         applyRemote(deletes + upserts)
     }
 
+    /**
+     * 按同步 key 删掉一条标签规则。
+     *
+     * 不能靠 SQL 直接删：库里存的 id 是**原文**标签名的 hashCode，而 key 里的普通模式名字被小写
+     * 折叠过，哈希对不上。所以按 key 重算一遍再比——只读标签行（[SearchDao.allMutedTags] /
+     * [SearchDao.allAllowTags]），不碰作品 JSON。
+     *
+     * 只在 [existingByKey] 没命中时调用，属罕见路径，不值得为它加索引或缓存。
+     *
+     * 删**所有**同 key 的行而不是找到一条就收工：本地真有大小写不同的同名标签时它们是两行，
+     * 而这个 key 在远端已经没了，留下任何一行都会让下一轮同步把它当成本地新增再推回去。
+     * 遍历本来就跑完了整张标签表，多删几行不额外花钱。
+     */
+    private fun deleteTagRuleByKey(dao: SearchDao, key: String): Boolean {
+        var removed = false
+        for (entity in dao.allMutedTags + dao.allAllowTags) {
+            if (keyOfEntity(entity) != key) continue
+            dao.deleteMuteEntity(entity)
+            removed = true
+        }
+        return removed
+    }
+
     private fun deleteFallbackByKey(dao: SearchDao, key: String): Boolean? = when {
         key.startsWith(PREFIX_USER) -> key.removePrefix(PREFIX_USER).toLongOrNull()?.let { uid ->
             dao.deleteMuteEntity(
@@ -379,6 +420,8 @@ class MutesSyncAdapter internal constructor(
 
     companion object {
         private const val KIND_TAG = "tag"
+        // 白名单用独立的 kind，理由见 encodeMuteEntity 里 MUTE_TAG_ALLOW 分支的注释。
+        private const val KIND_TAG_ALLOW = "tag_allow"
         private const val KIND_USER = "user"
         private const val KIND_ILLUST = "illust"
         private const val KIND_NOVEL = "novel"
@@ -387,14 +430,32 @@ class MutesSyncAdapter internal constructor(
 
         private const val PREFIX_TAG = "tag:"
         private const val PREFIX_REGEX = "regex:"
+        // 白名单（type = 5）的 key 前缀。黑名单的 tag:/regex: 一字不动——那是老客户端的识别依据，
+        // 改了等于把老版本已同步的黑名单全部当成"看不见的陌生 key"。
+        private const val PREFIX_ALLOW_TAG = "allow:"
+        private const val PREFIX_ALLOW_REGEX = "allow_regex:"
         private const val PREFIX_USER = "user:"
         private const val PREFIX_ILLUST = "illust:"
         private const val PREFIX_NOVEL = "novel:"
         private const val PREFIX_AI_EXEMPT = "ai_exempt:"
         private const val PREFIX_AI_TAG = "ai_tag:"
 
-        fun tagKey(name: String, isRegex: Boolean): String =
-            if (isRegex) "$PREFIX_REGEX$name" else "$PREFIX_TAG${name.trim().lowercase(Locale.ROOT)}"
+        /**
+         * 标签规则的同步 key。
+         *
+         * [allow] 决定黑白名单：黑名单沿用 tag: / regex:（老版本认这两个前缀），白名单走 allow: /
+         * allow_regex:。白名单必须独立前缀而不是加个后缀标记——key 是同步的主身份，同一个标签名
+         * 在黑名单和白名单里是两条不同的规则，得有两个 key 才存得下。
+         *
+         * 白名单的普通模式也小写（与黑名单同口径），否则同一串名字在不同设备敲出不同大小写，
+         * 就成了两个 key。
+         */
+        fun tagKey(name: String, isRegex: Boolean, allow: Boolean): String = when {
+            allow && isRegex -> "$PREFIX_ALLOW_REGEX$name"
+            allow -> "$PREFIX_ALLOW_TAG${name.trim().lowercase(Locale.ROOT)}"
+            isRegex -> "$PREFIX_REGEX$name"
+            else -> "$PREFIX_TAG${name.trim().lowercase(Locale.ROOT)}"
+        }
 
         fun userKey(userId: Long): String = "$PREFIX_USER$userId"
 
@@ -408,12 +469,40 @@ class MutesSyncAdapter internal constructor(
 
         fun encodeMuteEntity(entity: MuteEntity): SyncRecord? {
             return when (entity.type) {
+                Params.MUTE_TAG_ALLOW -> {
+                    // 白名单走独立的 kind，不复用 KIND_TAG。
+                    //
+                    // 复用 kind 的话，老客户端认得 KIND_TAG，会拿 name 把这条白名单落成一条
+                    // 黑名单——用户在网络设备上把某标签放行，同步到旧手机后它变成了屏蔽。
+                    // 换成 kind 之后，老客户端的 `when (payload.kind)` 没有 else 分支，整条记录
+                    // 原样跳过：白名单在旧设备上不生效（那本来就是计划书 §5.4 的预期），
+                    // 但绝不会把用户的意图反转成屏蔽。
+                    val bean = CloudSyncJson.fromJsonOrNull(entity.tagJson, TagsBean::class.java) ?: return null
+                    val name = bean.name?.trim().orEmpty()
+                    if (name.isEmpty()) return null
+                    val isRegex = bean.filter_mode == 1
+                    val payload = MuteSyncPayload(
+                        kind = KIND_TAG_ALLOW,
+                        name = name,
+                        translatedName = bean.translated_name?.takeIf { it.isNotBlank() },
+                        regex = isRegex,
+                        allow = true,
+                        effective = bean.isEffective,
+                        createdAt = entity.searchTime.takeIf { it > 0L },
+                    )
+                    SyncRecord(
+                        collection = SyncCollections.MUTES,
+                        entityKey = tagKey(name, isRegex, true),
+                        deleted = false,
+                        updatedAt = entity.searchTime,
+                        payloadJson = CloudSyncJson.toCanonicalJson(payload),
+                    )
+                }
                 Params.MUTE_TAG -> {
                     val bean = CloudSyncJson.fromJsonOrNull(entity.tagJson, TagsBean::class.java) ?: return null
                     val name = bean.name?.trim().orEmpty()
                     if (name.isEmpty()) return null
                     val isRegex = bean.filter_mode == 1
-                    val key = tagKey(name, isRegex)
                     val payload = MuteSyncPayload(
                         kind = KIND_TAG,
                         name = name,
@@ -424,7 +513,7 @@ class MutesSyncAdapter internal constructor(
                     )
                     SyncRecord(
                         collection = SyncCollections.MUTES,
-                        entityKey = key,
+                        entityKey = tagKey(name, isRegex, false),
                         deleted = false,
                         updatedAt = entity.searchTime,
                         payloadJson = CloudSyncJson.toCanonicalJson(payload),
@@ -494,10 +583,14 @@ class MutesSyncAdapter internal constructor(
         }
 
         private fun keyOfEntity(entity: MuteEntity): String? = when (entity.type) {
-            Params.MUTE_TAG -> {
+            Params.MUTE_TAG, Params.MUTE_TAG_ALLOW -> {
                 val bean = CloudSyncJson.fromJsonOrNull(entity.tagJson, TagsBean::class.java)
                 val name = bean?.name?.trim().orEmpty()
-                if (name.isEmpty()) null else tagKey(name, bean?.filter_mode == 1)
+                if (name.isEmpty()) {
+                    null
+                } else {
+                    tagKey(name, bean?.filter_mode == 1, entity.type == Params.MUTE_TAG_ALLOW)
+                }
             }
             Params.MUTE_USER -> if (entity.id > 0L) userKey(entity.id) else null
             Params.MUTE_ILLUST -> if (entity.id > 0L) illustKey(entity.id) else null
