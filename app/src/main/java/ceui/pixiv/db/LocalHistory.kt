@@ -12,6 +12,12 @@ import androidx.room.Transaction
 
 data class HistoryTarget(val type: String, val id: Long)
 
+data class HistoryKeyTime(
+    @ColumnInfo(name = "target_type") val targetType: String,
+    @ColumnInfo(name = "target_id") val targetId: Long,
+    @ColumnInfo(name = "viewed_at") val viewedAt: Long,
+)
+
 @Entity(
     tableName = "browse_history",
     primaryKeys = ["viewer_uid", "target_type", "target_id"],
@@ -290,4 +296,44 @@ abstract class LocalHistoryDao {
 
     @Query("DELETE FROM browse_history_operation WHERE viewer_uid = :uid AND op = 'upsert'")
     abstract fun removePendingVisits(uid: Long)
+
+    @Query("SELECT COUNT(*) FROM browse_history WHERE viewer_uid = :uid")
+    abstract fun countByUid(uid: Long): Int
+
+    @Query(
+        """
+        SELECT target_type, target_id, MAX(viewed_at) AS viewed_at
+        FROM browse_history
+        WHERE trim(payload) NOT IN ('', 'null', '{}')
+        GROUP BY target_type, target_id
+        """
+    )
+    abstract fun mergedKeyTimes(): List<HistoryKeyTime>
+
+    @Query("SELECT DISTINCT viewer_uid FROM browse_history ORDER BY viewer_uid ASC")
+    abstract fun allUids(): List<Long>
+
+    @Query(
+        """
+        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name
+        FROM browse_history
+        WHERE viewer_uid = :uid AND trim(payload) NOT IN ('', 'null', '{}')
+          AND """ + PAGE_CURSOR_FILTER + PAGE_ORDER
+    )
+    abstract fun localBackupPage(
+        uid: Long,
+        beforeTime: Long?,
+        beforeType: String?,
+        beforeId: Long?,
+        limit: Int,
+    ): List<HistoryRecord>
+
+    @Transaction
+    open fun recordBatch(records: List<HistoryRecord>): Int {
+        var inserted = 0
+        for (item in records) {
+            if (record(item, null)) inserted++
+        }
+        return inserted
+    }
 }

@@ -117,42 +117,24 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         });
 
         // 备份与还原
-        baseBind.backupRela.setOnClickListener(v -> {
-            WitDialog.CheckBoxMessageDialogBuilder builder = new WitDialog.CheckBoxMessageDialogBuilder(getActivity());
-            builder
-                    .setTitle(getString(R.string.string_420))
-                    .setMessage(getString(R.string.string_423))
-                    .addAction(getString(R.string.string_187), new WitDialogAction.ActionListener() {
-                        @Override
-                        public void onClick(WitDialog dialog, int index) {
-                            dialog.dismiss();
-                        }
-                    })
-                    .addAction(R.string.sure, new WitDialogAction.ActionListener() {
-                        @Override
-                        public void onClick(WitDialog dialog, int index) {
-                            final boolean backupViewHistory = builder.isChecked();
-                            // 走 fileWriter 流式导出:读库 + 序列化 + 落盘全在 IO 线程逐批直写文件,
-                            // 不再在主线程把整张历史表 toJson 成巨型 String(大历史库 OOM/ANR,#981)。
-                            IllustDownload.downloadBackupFile((BaseActivity<?>) mActivity, BACKUP_FILE_NAME, (Callback<File>) textFile -> {
-                                try {
-                                    BackupUtils.writeBackupToFile(mContext, backupViewHistory, textFile);
-                                } catch (IOException e) {
-                                    throw new RuntimeException(e);
-                                }
-                            }, new Callback<Uri>() {
-                                @Override
-                                public void doSomething(Uri t) {
-                                    // mContext.getString:回调是异步回主线程的,fragment 可能已 detach
-                                    Common.showToast(mContext.getString(R.string.backup_success) + backupTargetFolder());
-                                }
-                            });
-                            dialog.dismiss();
-                        }
-                    })
-                    .create()
-                    .show();
-        });
+        baseBind.backupRela.setOnClickListener(v -> BackupDialogHelper.showLocalBackupDialog(this, historyMode -> {
+            // 走 fileWriter 流式导出:读库 + 序列化 + 落盘全在 IO 线程逐批直写文件,
+            // 不再在主线程把整张历史表 toJson 成巨型 String(大历史库 OOM/ANR,#981)。
+            IllustDownload.downloadBackupFile((BaseActivity<?>) mActivity, BACKUP_FILE_NAME, (Callback<File>) textFile -> {
+                try {
+                    BackupUtils.writeBackupToFile(mContext, historyMode, textFile);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            }, new Callback<Uri>() {
+                @Override
+                public void doSomething(Uri t) {
+                    // mContext.getString:回调是异步回主线程的,fragment 可能已 detach
+                    Common.showToast(mContext.getString(R.string.backup_success) + backupTargetFolder());
+                }
+            });
+            return kotlin.Unit.INSTANCE;
+        }));
 
         baseBind.restoreRela.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -407,7 +389,13 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
                 BackupEntity restored = null;
                 try (java.io.InputStream inputStream = appContext.getContentResolver().openInputStream(uri)) {
                     if (inputStream != null) {
-                        restored = BackupUtils.restoreBackupEntity(appContext, inputStream);
+                        restored = BackupUtils.restoreBackupEntity(
+                                appContext,
+                                inputStream,
+                                (sourceUid, currentUid) -> BackupDialogHelper.resolveSingleAccountUidOnRestore(
+                                        getActivity(), sourceUid, currentUid
+                                )
+                        );
                     }
                 } catch (Exception e) {
                     e.printStackTrace();

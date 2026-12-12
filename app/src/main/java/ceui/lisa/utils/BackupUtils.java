@@ -48,7 +48,9 @@ import ceui.pixiv.download.config.DownloadConfigBackup;
 import ceui.pixiv.download.config.DownloadConfigStore;
 import ceui.pixiv.services.ServicesProvider;
 import ceui.pixiv.session.SessionManager;
+import ceui.pixiv.ui.history.BackupHistoryMode;
 import ceui.pixiv.ui.history.BrowseHistoryBackup;
+import ceui.pixiv.ui.history.RestoreUidResolver;
 import ceui.pixiv.ui.common.MutedWorkStores;
 
 public class BackupUtils {
@@ -176,6 +178,12 @@ public class BackupUtils {
         }
     }
 
+    public static void writeBackupToFile(Context context, BackupHistoryMode historyMode, File target) throws IOException {
+        try (OutputStream out = new FileOutputStream(target)) {
+            writeBackup(context, historyMode != BackupHistoryMode.NONE, historyMode, true, out, null);
+        }
+    }
+
     /**
      * {@link #writeBackupToFile} 的流版本，写完关闭 {@code out}（调用方传 GZIPOutputStream
      * 时由这次 close 收尾压缩流）。
@@ -187,7 +195,7 @@ public class BackupUtils {
      */
     public static void writeBackup(Context context, boolean backupViewHistory, boolean includeCredentials,
                                    OutputStream out) throws IOException {
-        writeBackup(context, backupViewHistory, includeCredentials, out, null);
+        writeBackup(context, backupViewHistory, null, includeCredentials, out, null);
     }
 
     public static void writeTransferBackup(Context context, OutputStream out, Runnable checkActive) throws IOException {
@@ -197,7 +205,7 @@ public class BackupUtils {
             // Read-only deferred transaction keeps a consistent WAL snapshot without blocking writers.
             db.beginTransactionReadOnly();
             try {
-                writeBackup(context, true, true, out, checkActive);
+                writeBackup(context, true, null, true, out, checkActive);
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
@@ -207,8 +215,8 @@ public class BackupUtils {
         }
     }
 
-    private static void writeBackup(Context context, boolean backupViewHistory, boolean includeCredentials,
-                                    OutputStream out, Runnable transferCheck) throws IOException {
+    private static void writeBackup(Context context, boolean backupViewHistory, BackupHistoryMode historyMode,
+                                    boolean includeCredentials, OutputStream out, Runnable transferCheck) throws IOException {
         AppDatabase appDatabase = AppDatabase.getAppDatabase(context);
         try (JsonWriter writer = new JsonWriter(new BufferedWriter(
                 new OutputStreamWriter(out, StandardCharsets.UTF_8)))) {
@@ -231,26 +239,20 @@ public class BackupUtils {
             }
             writer.name("pinnedUserEntityList");
             Shaft.sGson.toJson(appDatabase.generalDao().getByRecordType(RecordType.PINNED_USER, 0, Integer.MAX_VALUE), PINNED_USER_LIST_TYPE, writer);
-            if (backupViewHistory) {
-                writer.name("illustHistoryEntityList");
-                writer.beginArray();
-                int offset = 0;
-                while (true) {
-                    if (transferCheck != null) transferCheck.run();
-                    List<IllustHistoryEntity> page =
-                            appDatabase.downloadDao().getAllViewHistory(HISTORY_BATCH_SIZE, offset);
-                    if (page == null || page.isEmpty()) {
-                        break;
-                    }
-                    for (IllustHistoryEntity entity : page) {
-                        Shaft.sGson.toJson(entity, IllustHistoryEntity.class, writer);
-                    }
-                    if (page.size() < HISTORY_BATCH_SIZE) {
-                        break;
-                    }
-                    offset += page.size();
+            if (historyMode != null) {
+                if (historyMode == BackupHistoryMode.LEGACY_GLOBAL) {
+                    writeLegacyIllustHistory(appDatabase, writer, transferCheck);
+                } else if (historyMode != BackupHistoryMode.NONE) {
+                    long currentUid = SessionManager.INSTANCE.getLoggedInUid();
+                    writer.name("browseHistoryV2");
+                    BrowseHistoryBackup.writeV2(appDatabase, currentUid, historyMode, writer, transferCheck);
+                    writer.name("illustHistoryEntityList");
+                    writer.beginArray();
+                    BrowseHistoryBackup.writeLegacyCompatWorks(appDatabase, currentUid, historyMode, writer, transferCheck);
+                    writer.endArray();
                 }
-                writer.endArray();
+            } else if (backupViewHistory) {
+                writeLegacyIllustHistory(appDatabase, writer, transferCheck);
                 writer.name("browseHistory");
                 BrowseHistoryBackup.writePortable(
                         appDatabase, SessionManager.INSTANCE.getLoggedInUid(), writer, transferCheck);
@@ -264,6 +266,29 @@ public class BackupUtils {
             }
             writer.endObject();
         }
+    }
+
+    private static void writeLegacyIllustHistory(AppDatabase appDatabase, JsonWriter writer,
+                                                 Runnable transferCheck) throws IOException {
+        writer.name("illustHistoryEntityList");
+        writer.beginArray();
+        int offset = 0;
+        while (true) {
+            if (transferCheck != null) transferCheck.run();
+            List<IllustHistoryEntity> page =
+                    appDatabase.downloadDao().getAllViewHistory(HISTORY_BATCH_SIZE, offset);
+            if (page == null || page.isEmpty()) {
+                break;
+            }
+            for (IllustHistoryEntity entity : page) {
+                Shaft.sGson.toJson(entity, IllustHistoryEntity.class, writer);
+            }
+            if (page.size() < HISTORY_BATCH_SIZE) {
+                break;
+            }
+            offset += page.size();
+        }
+        writer.endArray();
     }
 
     /** 当前 Settings 的深拷贝，第三方密钥置空；不动 {@link Shaft#sSettings} 本体。 */
@@ -307,8 +332,13 @@ public class BackupUtils {
      * @return 还原出的小字段（含账号列表，历史列表不保留）；解析失败返回 null。
      */
     public static BackupEntity restoreBackupEntity(Context context, InputStream inputStream) {
+        return restoreBackupEntity(context, inputStream, null);
+    }
+
+    public static BackupEntity restoreBackupEntity(Context context, InputStream inputStream,
+                                                   RestoreUidResolver uidResolver) {
         try {
-            BackupEntity backup = readBackup(context, inputStream, null);
+            BackupEntity backup = readBackup(context, inputStream, null, uidResolver);
             applyRestored(context, backup);
             return backup;
         } catch (Exception e) {
@@ -323,7 +353,7 @@ public class BackupUtils {
         DbCallTracker.beginLongOperation();
         try {
             backup = db.runInTransaction((Callable<BackupEntity>) () -> {
-                BackupEntity parsed = readBackup(context, input, checkActive);
+                BackupEntity parsed = readBackup(context, input, checkActive, null);
                 restoreMutes(db, parsed.getMuteEntityList());
                 restoreTables(context, parsed, uid);
                 checkActive.run();
@@ -342,7 +372,8 @@ public class BackupUtils {
     }
 
     private static BackupEntity readBackup(Context context, InputStream inputStream,
-                                           Runnable transferCheck) throws IOException {
+                                           Runnable transferCheck,
+                                           RestoreUidResolver uidResolver) throws IOException {
         try (InputStream decoded = maybeGunzip(inputStream);
              JsonReader reader = new JsonReader(new BufferedReader(
                      new InputStreamReader(decoded, StandardCharsets.UTF_8)))) {
@@ -352,6 +383,7 @@ public class BackupUtils {
             BackupEntity backupEntity = new BackupEntity();
             DownloadDao downloadDao = AppDatabase.getAppDatabase(context).downloadDao();
             boolean hasTransferRecords = false;
+            boolean hasBrowseHistoryV2 = false;
             reader.beginObject();
             while (reader.hasNext()) {
                 if (transferCheck != null) transferCheck.run();
@@ -393,10 +425,24 @@ public class BackupUtils {
                             hasTransferRecords = true;
                         }
                         break;
+                    case "browseHistoryV2":
+                        hasBrowseHistoryV2 = true;
+                        BrowseHistoryBackup.readV2(
+                                AppDatabase.getAppDatabase(context),
+                                SessionManager.INSTANCE.getLoggedInUid(),
+                                uidResolver,
+                                reader,
+                                transferCheck
+                        );
+                        break;
                     case "browseHistory":
                         BrowseHistoryBackup.readPortable(AppDatabase.getAppDatabase(context), reader, transferCheck);
                         break;
                     case "illustHistoryEntityList":
+                        if (hasBrowseHistoryV2) {
+                            reader.skipValue();
+                            break;
+                        }
                         reader.beginArray();
                         List<IllustHistoryEntity> batch = new ArrayList<>(HISTORY_BATCH_SIZE);
                         while (reader.hasNext()) {
