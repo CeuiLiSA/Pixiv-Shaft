@@ -51,7 +51,7 @@ object BrowseHistoryBackup {
         val name: String? = null,
     ) {
         fun asRecord(targetUid: Long? = null): HistoryRecord? =
-            if (targetId > 0 && targetType in BrowseHistory.TYPES && !payload.isNullOrBlank()) {
+            if (targetId > 0 && targetType in BrowseHistory.TYPES && payload != null) {
                 HistoryRecord(
                     targetUid ?: viewerUid,
                     targetType,
@@ -200,6 +200,7 @@ object BrowseHistoryBackup {
             BackupHistoryMode.CURRENT_ACCOUNT -> streamLocalUid(dao, currentUid, checkActive) { row ->
                 writePortableRecord(row, writer, includeUid = false)
             }
+
             BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> {
                 for (uid in dao.allUids()) {
                     streamLocalUid(dao, uid, checkActive) { row ->
@@ -207,9 +208,11 @@ object BrowseHistoryBackup {
                     }
                 }
             }
+
             BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive) { row ->
                 writePortableRecord(row, writer, includeUid = false)
             }
+
             BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> Unit
         }
         writer.endArray()
@@ -240,6 +243,7 @@ object BrowseHistoryBackup {
         when (mode) {
             BackupHistoryMode.CURRENT_ACCOUNT,
             BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> streamLocalUid(dao, currentUid, checkActive, writeWork)
+
             BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive, writeWork)
             BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> Unit
         }
@@ -311,63 +315,135 @@ object BrowseHistoryBackup {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun readV2(
         db: AppDatabase,
         currentUid: Long,
         resolver: RestoreUidResolver?,
         reader: JsonReader,
         checkActive: Runnable?,
+        onBeforeWrite: Runnable? = null,
+    ) {
+        var mode: String? = null
+        var sourceUid: Long? = null
+        var deferredRecordsFile: File? = null
+        try {
+            reader.beginObject()
+            while (reader.hasNext()) {
+                checkActive?.run()
+                val name = reader.nextName()
+                if (reader.peek() == JsonToken.NULL) {
+                    reader.skipValue()
+                    continue
+                }
+                when (name) {
+                    "mode" -> mode = reader.nextString()
+                    "sourceUid" -> sourceUid = reader.nextLong()
+                    "records" -> {
+                        val knownMode = mode
+                        val knownSourceUid = sourceUid
+                        if (knownMode != null && knownSourceUid != null) {
+                            readV2RecordsArray(
+                                db,
+                                currentUid,
+                                knownMode,
+                                knownSourceUid,
+                                resolver,
+                                reader,
+                                checkActive,
+                                onBeforeWrite,
+                            )
+                        } else {
+                            deferredRecordsFile?.delete()
+                            deferredRecordsFile = spoolArrayToTempFile(reader, checkActive)
+                        }
+                    }
+
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+            deferredRecordsFile?.let { file ->
+                JsonReader(file.bufferedReader(Charsets.UTF_8)).use { deferredReader ->
+                    deferredReader.isLenient = true
+                    readV2RecordsArray(
+                        db,
+                        currentUid,
+                        mode ?: MODE_SINGLE,
+                        sourceUid ?: 0L,
+                        resolver,
+                        deferredReader,
+                        checkActive,
+                        onBeforeWrite,
+                    )
+                }
+            }
+        } finally {
+            deferredRecordsFile?.delete()
+        }
+    }
+
+    private fun spoolArrayToTempFile(reader: JsonReader, checkActive: Runnable?): File {
+        val temp = File.createTempFile("browse-v2-records", ".json")
+        val gson = gson()
+        try {
+            JsonWriter(temp.bufferedWriter(Charsets.UTF_8)).use { writer ->
+                writer.beginArray()
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    checkActive?.run()
+                    val record = gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
+                    if (record != null) {
+                        gson.toJson(record, PortableRecord::class.java, writer)
+                    }
+                }
+                reader.endArray()
+                writer.endArray()
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
+        return temp
+    }
+
+    private fun readV2RecordsArray(
+        db: AppDatabase,
+        currentUid: Long,
+        mode: String,
+        sourceUid: Long,
+        resolver: RestoreUidResolver?,
+        reader: JsonReader,
+        checkActive: Runnable?,
+        onBeforeWrite: Runnable?,
     ) {
         val dao = db.localHistoryDao()
         val gson = gson()
-        var mode = MODE_SINGLE
-        var sourceUid = 0L
-        var targetUidForSingle: Long? = null
-        reader.beginObject()
-        while (reader.hasNext()) {
-            checkActive?.run()
-            val name = reader.nextName()
-            if (reader.peek() == JsonToken.NULL) {
-                reader.skipValue()
-                continue
-            }
-            when (name) {
-                "mode" -> mode = reader.nextString()
-                "sourceUid" -> sourceUid = reader.nextLong()
-                "records" -> {
-                    val fixedTargetUid: Long? = when (mode) {
-                        MODE_ISOLATED -> null
-                        MODE_MERGED -> currentUid
-                        else -> targetUidForSingle ?: run {
-                            val resolved = if (sourceUid > 0L && sourceUid != currentUid && resolver != null) {
-                                resolver.resolveUid(sourceUid, currentUid)
-                            } else {
-                                currentUid
-                            }
-                            targetUidForSingle = resolved
-                            resolved
-                        }
-                    }
-                    val batch = ArrayList<HistoryRecord>(BATCH_SIZE)
-                    reader.beginArray()
-                    while (reader.hasNext()) {
-                        checkActive?.run()
-                        gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
-                            ?.asRecord(fixedTargetUid)?.let { batch.add(it) }
-                        if (batch.size >= BATCH_SIZE) {
-                            dao.recordBatch(batch)
-                            batch.clear()
-                        }
-                    }
-                    reader.endArray()
-                    if (batch.isNotEmpty()) {
-                        dao.recordBatch(batch)
-                    }
-                }
-                else -> reader.skipValue()
+        val fixedTargetUid: Long? = when (mode) {
+            MODE_ISOLATED -> null
+            MODE_MERGED -> currentUid
+            else -> if (sourceUid > 0L && sourceUid != currentUid && resolver != null) {
+                resolver.resolveUid(sourceUid, currentUid)
+            } else {
+                currentUid
             }
         }
-        reader.endObject()
+        onBeforeWrite?.run()
+        val batch = ArrayList<HistoryRecord>(BATCH_SIZE)
+        reader.beginArray()
+        while (reader.hasNext()) {
+            checkActive?.run()
+            gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
+                ?.asRecord(fixedTargetUid)?.let { batch.add(it) }
+            if (batch.size >= BATCH_SIZE) {
+                dao.recordBatch(batch)
+                batch.clear()
+            }
+        }
+        reader.endArray()
+        if (batch.isNotEmpty()) {
+            dao.recordBatch(batch)
+        }
     }
 
     /** Restored records always belong to the device until the user associates them with an account. */

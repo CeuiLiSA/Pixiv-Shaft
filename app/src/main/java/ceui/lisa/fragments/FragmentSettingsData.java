@@ -119,7 +119,6 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
 
         // 备份与还原
         baseBind.backupRela.setOnClickListener(v -> BackupDialogHelper.showLocalBackupDialog(this, historyMode -> {
-            showBackupRestoreLoadingDialog(R.string.backup_in_progress);
             // 走 fileWriter 流式导出:读库 + 序列化 + 落盘全在 IO 线程逐批直写文件,
             // 不再在主线程把整张历史表 toJson 成巨型 String(大历史库 OOM/ANR,#981)。
             IllustDownload.downloadBackupFile((BaseActivity<?>) mActivity, BACKUP_FILE_NAME, (Callback<File>) textFile -> {
@@ -134,7 +133,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
                     // mContext.getString:回调是异步回主线程的,fragment 可能已 detach
                     Common.showToast(mContext.getString(R.string.backup_success) + backupTargetFolder());
                 }
-            }, this::dismissBackupRestoreLoadingDialog);
+            }, () -> showBackupRestoreLoadingDialog(R.string.backup_in_progress), this::dismissBackupRestoreLoadingDialog);
             return kotlin.Unit.INSTANCE;
         }));
 

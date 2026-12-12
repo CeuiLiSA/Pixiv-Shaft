@@ -15,6 +15,8 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.database.AppDatabase
@@ -25,11 +27,13 @@ import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.dialog.WitDialogView
 import ceui.pixiv.witstudio.theme.WitDisplay
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicLong
 
 object BackupDialogHelper {
 
@@ -139,13 +143,16 @@ object BackupDialogHelper {
         currentUid: Long,
     ): Long {
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
-            return currentUid
+            throw CancellationException("Host activity unavailable during UID selection")
         }
         val result = AtomicLong(currentUid)
+        val answered = AtomicBoolean(false)
         val latch = CountDownLatch(1)
         val mainHandler = Handler(Looper.getMainLooper())
         mainHandler.post {
-            if (activity.isFinishing || activity.isDestroyed) {
+            if (activity.isFinishing || activity.isDestroyed ||
+                activity.lifecycle.currentState == Lifecycle.State.DESTROYED
+            ) {
                 latch.countDown()
                 return@post
             }
@@ -154,7 +161,7 @@ object BackupDialogHelper {
             } else {
                 activity.getString(R.string.restore_history_uid_device)
             }
-            WitDialog.MessageDialogBuilder(activity)
+            val dialog = WitDialog.MessageDialogBuilder(activity)
                 .setCancelable(false)
                 .setCanceledOnTouchOutside(false)
                 .setTitle(R.string.restore_history_uid_mismatch_title)
@@ -167,27 +174,46 @@ object BackupDialogHelper {
                 )
                 .addAction(
                     activity.getString(R.string.restore_history_to_source_uid, sourceUid)
-                ) { dialog, _ ->
+                ) { d, _ ->
                     result.set(sourceUid)
-                    dialog.dismiss()
+                    answered.set(true)
+                    d.dismiss()
                     latch.countDown()
                 }
                 .addAction(
                     0,
                     R.string.restore_history_to_current_uid,
                     WitDialogAction.ACTION_PROP_POSITIVE,
-                ) { dialog, _ ->
+                ) { d, _ ->
                     result.set(currentUid)
-                    dialog.dismiss()
+                    answered.set(true)
+                    d.dismiss()
                     latch.countDown()
                 }
                 .create()
-                .show()
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_DESTROY) {
+                    if (dialog.isShowing) {
+                        dialog.dismiss()
+                    }
+                    latch.countDown()
+                }
+            }
+            activity.lifecycle.addObserver(observer)
+            dialog.setOnDismissListener {
+                activity.lifecycle.removeObserver(observer)
+                latch.countDown()
+            }
+            dialog.show()
         }
         try {
             latch.await()
-        } catch (_: InterruptedException) {
+        } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
+            throw CancellationException("Interrupted during UID selection")
+        }
+        if (!answered.get()) {
+            throw CancellationException("Restore cancelled before UID selection")
         }
         return result.get()
     }
@@ -307,8 +333,11 @@ object BackupDialogHelper {
             val offColor = ContextCompat.getColor(context, WitR.color.wit_text_3)
             checkBoxView?.let { icon ->
                 icon.setImageResource(
-                    if (checked) WitR.drawable.wit_ic_dialog_checkbox_on
-                    else WitR.drawable.wit_ic_dialog_checkbox_off
+                    if (checked) {
+                        WitR.drawable.wit_ic_dialog_checkbox_on
+                    } else {
+                        WitR.drawable.wit_ic_dialog_checkbox_off
+                    }
                 )
                 icon.imageTintList = ColorStateList.valueOf(if (checked) palette.textAccent else offColor)
             }
@@ -316,8 +345,11 @@ object BackupDialogHelper {
             radioViews.forEachIndexed { index, icon ->
                 val selected = index == selectedIndex
                 icon.setImageResource(
-                    if (selected) WitR.drawable.wit_ic_dialog_checkbox_on
-                    else WitR.drawable.wit_ic_dialog_checkbox_off
+                    if (selected) {
+                        WitR.drawable.wit_ic_dialog_checkbox_on
+                    } else {
+                        WitR.drawable.wit_ic_dialog_checkbox_off
+                    }
                 )
                 icon.imageTintList = ColorStateList.valueOf(if (selected) palette.textAccent else offColor)
             }

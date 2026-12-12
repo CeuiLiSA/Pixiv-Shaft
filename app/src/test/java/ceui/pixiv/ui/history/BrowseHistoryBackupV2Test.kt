@@ -1,24 +1,25 @@
 package ceui.pixiv.ui.history
 
 import android.app.Application
+import androidx.lifecycle.MutableLiveData
 import androidx.room.Room
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.IllustHistoryEntity
 import ceui.lisa.utils.BackupUtils
 import ceui.lisa.utils.Settings
-import ceui.pixiv.db.BrowseHistory
-import ceui.pixiv.db.HistoryRecord
-import androidx.lifecycle.MutableLiveData
-import ceui.pixiv.api.model.AccountResponse
 import ceui.loxia.User
+import ceui.pixiv.api.model.AccountResponse
+import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.session.SessionManager
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -27,7 +28,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -170,6 +170,7 @@ class BrowseHistoryBackupV2Test {
             setSessionUid(300L)
             var resolvedArgs: Pair<Long, Long>? = null
             val resolver = RestoreUidResolver { sourceUid, currentUid ->
+                assertFalse(db.inTransaction())
                 resolvedArgs = sourceUid to currentUid
                 sourceUid // user chooses original account
             }
@@ -181,5 +182,77 @@ class BrowseHistoryBackupV2Test {
         } finally {
             file.delete()
         }
+    }
+
+    @Test
+    fun `reordered json fields still preserve isolated uids and skip legacy compat array`() {
+        val json = """
+            {
+              "illustHistoryEntityList": [
+                {"illustID": 99, "illustJson": "{\"id\":99}", "type": 0, "time": 1000}
+              ],
+              "browseHistoryV2": {
+                "records": [
+                  {"viewerUid": 100, "targetType": "illust", "targetId": 10, "viewedAt": 1000, "title": "a", "payload": "{\"id\":10}"},
+                  {"viewerUid": 200, "targetType": "illust", "targetId": 20, "viewedAt": 2000, "title": "b", "payload": "{\"id\":20}"}
+                ],
+                "sourceUid": 100,
+                "mode": "isolated"
+              }
+            }
+        """.trimIndent()
+        setSessionUid(300L)
+        val restored = BackupUtils.restoreBackupEntity(app, json.byteInputStream())
+        assertNotNull(restored)
+        assertEquals(0, db.downloadDao().viewHistoryCount)
+        assertEquals(1, db.localHistoryDao().countByUid(100L))
+        assertEquals(1, db.localHistoryDao().countByUid(200L))
+        assertEquals(0, db.localHistoryDao().countByUid(300L))
+    }
+
+    @Test
+    fun `reordered single v2 backup preserves existing illust_table and releases transaction before uid prompt`() {
+        db.downloadDao().insert(legacyEntity(99L, 9000L))
+        val json = """
+            {
+              "illustHistoryEntityList": [
+                {"illustID": 99, "illustJson": "{\"id\":99}", "type": 0, "time": 1000}
+              ],
+              "browseHistoryV2": {
+                "records": [
+                  {"targetType": "illust", "targetId": 10, "viewedAt": 1000, "title": "a", "payload": "{\"id\":10}"}
+                ],
+                "sourceUid": 100,
+                "mode": "single"
+              }
+            }
+        """.trimIndent()
+        setSessionUid(300L)
+        val resolver = RestoreUidResolver { _, _ ->
+            assertFalse(db.inTransaction())
+            100L
+        }
+        val restored = BackupUtils.restoreBackupEntity(app, json.byteInputStream(), resolver)
+        assertNotNull(restored)
+        assertEquals(9000L, db.downloadDao().getViewHistoryTimes(listOf(99L)).single().time)
+        assertEquals(1, db.localHistoryDao().countByUid(100L))
+    }
+
+    @Test
+    fun `truncated v2 backup rolls back all restored browse_history writes`() {
+        val truncatedJson = """
+            {
+              "browseHistoryV2": {
+                "mode": "isolated",
+                "sourceUid": 100,
+                "records": [
+                  {"viewerUid": 100, "targetType": "illust", "targetId": 10, "viewedAt": 1000, "title": "a", "payload": "{\"id\":10}"}
+                ]
+              },
+              "settings": {
+        """.trimIndent()
+        val restored = BackupUtils.restoreBackupEntity(app, truncatedJson.byteInputStream())
+        assertNull(restored)
+        assertEquals(0, db.localHistoryDao().countByUid(100L))
     }
 }

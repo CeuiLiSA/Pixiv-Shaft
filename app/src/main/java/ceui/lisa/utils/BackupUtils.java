@@ -338,7 +338,7 @@ public class BackupUtils {
     public static BackupEntity restoreBackupEntity(Context context, InputStream inputStream,
                                                    RestoreUidResolver uidResolver) {
         try {
-            BackupEntity backup = readBackup(context, inputStream, null, uidResolver);
+            BackupEntity backup = readBackup(context, inputStream, null, uidResolver, true);
             applyRestored(context, backup);
             return backup;
         } catch (Exception e) {
@@ -353,7 +353,7 @@ public class BackupUtils {
         DbCallTracker.beginLongOperation();
         try {
             backup = db.runInTransaction((Callable<BackupEntity>) () -> {
-                BackupEntity parsed = readBackup(context, input, checkActive, null);
+                BackupEntity parsed = readBackup(context, input, checkActive, null, false);
                 restoreMutes(db, parsed.getMuteEntityList());
                 restoreTables(context, parsed, uid);
                 checkActive.run();
@@ -373,7 +373,16 @@ public class BackupUtils {
 
     private static BackupEntity readBackup(Context context, InputStream inputStream,
                                            Runnable transferCheck,
-                                           RestoreUidResolver uidResolver) throws IOException {
+                                           RestoreUidResolver uidResolver,
+                                           boolean manageTransaction) throws IOException {
+        AppDatabase db = AppDatabase.getAppDatabase(context);
+        final boolean[] txStarted = {false};
+        Runnable ensureTx = manageTransaction ? () -> {
+            if (!txStarted[0]) {
+                db.beginTransaction();
+                txStarted[0] = true;
+            }
+        } : null;
         try (InputStream decoded = maybeGunzip(inputStream);
              JsonReader reader = new JsonReader(new BufferedReader(
                      new InputStreamReader(decoded, StandardCharsets.UTF_8)))) {
@@ -381,9 +390,10 @@ public class BackupUtils {
             // 否则带 BOM / 轻微不规范的旧备份文件会在 strict 模式下解析失败。
             reader.setLenient(true);
             BackupEntity backupEntity = new BackupEntity();
-            DownloadDao downloadDao = AppDatabase.getAppDatabase(context).downloadDao();
+            DownloadDao downloadDao = db.downloadDao();
             boolean hasTransferRecords = false;
             boolean hasBrowseHistoryV2 = false;
+            try {
             reader.beginObject();
             while (reader.hasNext()) {
                 if (transferCheck != null) transferCheck.run();
@@ -427,16 +437,29 @@ public class BackupUtils {
                         break;
                     case "browseHistoryV2":
                         hasBrowseHistoryV2 = true;
+                        if (txStarted[0] && manageTransaction) {
+                            // Reordered JSON wrote legacy history before browseHistoryV2;
+                            // roll back those legacy writes now so existing tables stay
+                            // untouched and no DB write transaction is held during UID prompt.
+                            db.endTransaction();
+                            txStarted[0] = false;
+                        }
                         BrowseHistoryBackup.readV2(
-                                AppDatabase.getAppDatabase(context),
+                                db,
                                 SessionManager.INSTANCE.getLoggedInUid(),
                                 uidResolver,
                                 reader,
-                                transferCheck
+                                transferCheck,
+                                ensureTx
                         );
                         break;
                     case "browseHistory":
-                        BrowseHistoryBackup.readPortable(AppDatabase.getAppDatabase(context), reader, transferCheck);
+                        if (hasBrowseHistoryV2) {
+                            reader.skipValue();
+                            break;
+                        }
+                        if (ensureTx != null) ensureTx.run();
+                        BrowseHistoryBackup.readPortable(db, reader, transferCheck);
                         break;
                     case "illustHistoryEntityList":
                         if (hasBrowseHistoryV2) {
@@ -448,12 +471,16 @@ public class BackupUtils {
                         while (reader.hasNext()) {
                             batch.add(Shaft.sGson.fromJson(reader, IllustHistoryEntity.class));
                             if (batch.size() >= HISTORY_BATCH_SIZE) {
+                                if (ensureTx != null) ensureTx.run();
                                 restoreHistoryBatch(downloadDao, batch, transferCheck);
                                 batch.clear();
                             }
                         }
                         reader.endArray();
-                        if (!batch.isEmpty()) restoreHistoryBatch(downloadDao, batch, transferCheck);
+                        if (!batch.isEmpty()) {
+                            if (ensureTx != null) ensureTx.run();
+                            restoreHistoryBatch(downloadDao, batch, transferCheck);
+                        }
                         break;
                     default:
                         reader.skipValue();
@@ -473,9 +500,19 @@ public class BackupUtils {
             if (transferCheck != null && (!hasTransferRecords || backupEntity.getSettings() == null)) {
                 throw new IOException("incomplete device transfer backup");
             }
+            if (txStarted[0]) {
+                db.setTransactionSuccessful();
+            }
             return backupEntity;
+            } finally {
+                if (txStarted[0]) {
+                    db.endTransaction();
+                }
+            }
         }
     }
+
+
 
     private static void restoreHistoryBatch(DownloadDao dao, List<IllustHistoryEntity> batch, Runnable transferCheck) {
         if (transferCheck != null) {
