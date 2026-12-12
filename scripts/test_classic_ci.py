@@ -154,6 +154,35 @@ class MergeDeduplicationTests(unittest.TestCase):
         api.side_effect = [[pr], {"workflow_runs": [run | {"conclusion": "failure"}]}]
         self.assertIsNone(classic_ci.reusable_pr_run(HEAD, TREE))
 
+    @patch.object(classic_ci, "read_tree_proof")
+    @patch.object(classic_ci, "gh_api")
+    def test_reuses_skipped_library_checks_only_with_matching_scope_proof(self, api, proof):
+        repo = {"full_name": "wangwang-code/Pixiv-Shaft"}
+        pr = {"number": 1460, "base": {"ref": "classic"}, "head": {"sha": PR_HEAD, "repo": repo},
+              "merged_at": NOW.isoformat(), "merge_commit_sha": HEAD}
+        run = {"id": 900, "head_sha": PR_HEAD, "head_repository": repo,
+               "status": "completed", "conclusion": "success"}
+        tree_proof = {"pr": 1460, "head": PR_HEAD, "tree": TREE}
+        other_jobs = [{"name": name, "conclusion": "success"} for name in (
+            "GitHub | Prepare and ktlint", "GitHub | App unit tests", "GitHub | Android lint",
+            "GitHub | Build APK", "GitHub | Critical androidTest (API 35)")]
+        library_job = {"name": classic_ci.HOSTED_LIBRARY_CHECK, "conclusion": "skipped"}
+
+        def reusable(proof_value, library_checks):
+            proof.return_value = proof_value
+            api.side_effect = [[pr], {"workflow_runs": [run]}, {"jobs": other_jobs + library_checks}]
+            return classic_ci.reusable_pr_run(HEAD, TREE)
+
+        unchanged = tree_proof | {"library_checks_required": False}
+        changed = tree_proof | {"library_checks_required": True}
+        self.assertEqual(reusable(unchanged, [library_job]), 900)
+        self.assertIsNone(reusable(changed, [library_job]))
+        self.assertIsNone(reusable(tree_proof, [library_job]))
+        self.assertIsNone(reusable(tree_proof | {"library_checks_required": "false"}, [library_job]))
+        self.assertIsNone(reusable(unchanged, []))
+        self.assertIsNone(reusable(unchanged, [library_job | {"conclusion": "failure"}]))
+        self.assertEqual(reusable(changed, [library_job | {"conclusion": "success"}]), 900)
+
 
 class ReleaseCacheTests(unittest.TestCase):
     @patch.object(classic_ci, "release_task_keys")
