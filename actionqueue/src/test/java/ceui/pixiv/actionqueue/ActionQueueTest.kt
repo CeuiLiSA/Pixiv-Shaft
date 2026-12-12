@@ -782,4 +782,62 @@ class ActionQueueTest {
         assertTrue("第一条成功时还有新意图压着", events[0].supersededByPending)
         assertTrue("第二条成功时已无更新的待执行意图", !events[1].supersededByPending)
     }
+
+    @Test
+    fun `异步 enqueue 仍在通道未落库时，在途动作成功也能感知 supersededByPending`() = runTest {
+        val store = FakeActionStore()
+        val events = mutableListOf<ActionEvent.Succeeded>()
+        lateinit var q: ActionQueue
+        var injectedNew = false
+        q = queue(store, ActionHandler { action ->
+            if (action.payload == "old" && !injectedNew) {
+                injectedNew = true
+                // 模拟 UI 线程在旧请求即将返回时调用 fire-and-forget enqueue：
+                // 此时 "new" 仅进入 enqueueRequests 通道，尚未写入 store。
+                q.enqueue(request("new"))
+            }
+            ActionOutcome.Success
+        })
+        backgroundScope.launch {
+            q.events.collect { if (it is ActionEvent.Succeeded) events += it }
+        }
+
+        q.enqueue(request("old"))
+        q.start()
+        advanceTimeBy(10_000)
+
+        assertEquals(2, events.size)
+        assertEquals("old", events[0].action.payload)
+        assertTrue("通道中已有同目标新意图，旧成功必须标记为 supersededByPending", events[0].supersededByPending)
+        assertEquals("new", events[1].action.payload)
+        assertTrue("最后一条成功不应被自身误判为 supersededByPending", !events[1].supersededByPending)
+        assertTrue("最后一条完成后无更新意图", !q.hasNewerIntent(events[1].action))
+    }
+
+    @Test
+    fun `hasNewerIntent 在旧成功发出后收到新入队时立即可见`() = runTest {
+        val store = FakeActionStore()
+        val events = mutableListOf<ActionEvent.Succeeded>()
+        val q = queue(store, ActionHandler { ActionOutcome.Success })
+        backgroundScope.launch {
+            q.events.collect { if (it is ActionEvent.Succeeded) events += it }
+        }
+
+        q.enqueue(request("old"))
+        q.start()
+        advanceTimeBy(1_000)
+
+        assertEquals(1, events.size)
+        val oldAction = events.single().action
+        assertTrue(!events.single().supersededByPending)
+        assertTrue(!q.hasNewerIntent(oldAction))
+
+        // 模拟事件已发出但主线程反馈尚未落地前，用户再次点击
+        q.enqueue(request("new"))
+        assertTrue("尚在通道中时 hasNewerIntent 必须立刻返回 true", q.hasNewerIntent(oldAction))
+
+        // 落库后（即使仍处于 2 秒冷却期未执行）也必须继续返回 true
+        advanceTimeBy(500)
+        assertTrue("落库后 hasNewerIntent 仍应通过行 id 判定为 true", q.hasNewerIntent(oldAction))
+    }
 }
