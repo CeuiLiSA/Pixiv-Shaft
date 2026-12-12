@@ -115,6 +115,33 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         builder.show();
     }
 
+    private void refreshHapticFeedbackSummary() {
+        int enabled = 0;
+        if (Shaft.sSettings.isHapticControlsEnable()) enabled++;
+        if (Shaft.sSettings.isHapticGesturesEnable()) enabled++;
+        if (Shaft.sSettings.isHapticContentSettledEnable()) enabled++;
+        if (Shaft.sSettings.isHapticOutcomesEnable()) enabled++;
+        if (Shaft.sSettings.isScrollEdgeHapticEnable()) enabled++;
+        if (Shaft.sSettings.isLikeHapticEnable()) enabled++;
+        if (enabled == 0) {
+            baseBind.hapticFeedbackSummary.setText(R.string.setting_haptic_feedback_summary_off);
+        } else {
+            baseBind.hapticFeedbackSummary.setText(enabled + "/6");
+        }
+    }
+
+    private void showHapticFeedbackDialog() {
+        HapticFeedbackDialogBuilder builder = new HapticFeedbackDialogBuilder(mActivity);
+        builder.setTitle(R.string.setting_haptic_feedback);
+        builder.addAction(R.string.string_cancel, (dialog, which) -> dialog.dismiss());
+        builder.addAction(0, R.string.sure, WitDialogAction.ACTION_PROP_POSITIVE, (dialog, which) -> {
+            builder.apply();
+            refreshHapticFeedbackSummary();
+            dialog.dismiss();
+        });
+        builder.show();
+    }
+
     private static int predictiveBackLabelRes(Class<?> activityClass) {
         if (activityClass == TemplateActivity.class) {
             return R.string.setting_predictive_back_item_template;
@@ -220,11 +247,145 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         }
     }
 
+    private static final class HapticFeedbackDialogBuilder extends WitDialog.CustomDialogBuilder {
+
+        private SwitchCompat controlsToggle;
+        private SwitchCompat gesturesToggle;
+        private SwitchCompat contentSettledToggle;
+        private SwitchCompat outcomesToggle;
+        private SwitchCompat scrollEdgeToggle;
+        private SwitchCompat likeToggle;
+
+        private HapticFeedbackDialogBuilder(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected View onCreateContent(WitDialog dialog, WitDialogView parent, Context context) {
+            View content = LayoutInflater.from(context)
+                    .inflate(R.layout.dialog_haptic_feedback, parent, false);
+            ImageView help = content.findViewById(R.id.hf_help);
+            TextView helpText = content.findViewById(R.id.hf_help_text);
+            help.setOnClickListener(v -> helpText.setVisibility(
+                    helpText.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+            V3Palette palette = V3Palette.from(context);
+            TextView allOffBtn = content.findViewById(R.id.hf_all_off);
+            TextView allOnBtn = content.findViewById(R.id.hf_all_on);
+            stylePillButton(allOffBtn, palette);
+            stylePillButton(allOnBtn, palette);
+            allOffBtn.setOnClickListener(v -> setAllChecked(false));
+            allOnBtn.setOnClickListener(v -> setAllChecked(true));
+
+            LinearLayout basicRows = content.findViewById(R.id.hf_basic_rows);
+            controlsToggle = addSwitchRow(
+                    basicRows,
+                    context.getString(R.string.setting_haptic_item_controls),
+                    context.getString(R.string.setting_haptic_item_controls_desc),
+                    Shaft.sSettings.isHapticControlsEnable());
+            gesturesToggle = addSwitchRow(
+                    basicRows,
+                    context.getString(R.string.setting_haptic_item_gestures),
+                    context.getString(R.string.setting_haptic_item_gestures_desc),
+                    Shaft.sSettings.isHapticGesturesEnable());
+
+            LinearLayout contentRows = content.findViewById(R.id.hf_content_rows);
+            contentSettledToggle = addSwitchRow(
+                    contentRows,
+                    context.getString(R.string.setting_haptic_item_content_settled),
+                    context.getString(R.string.setting_haptic_item_content_settled_desc),
+                    Shaft.sSettings.isHapticContentSettledEnable());
+            outcomesToggle = addSwitchRow(
+                    contentRows,
+                    context.getString(R.string.setting_haptic_item_outcomes),
+                    context.getString(R.string.setting_haptic_item_outcomes_desc),
+                    Shaft.sSettings.isHapticOutcomesEnable());
+
+            LinearLayout linkedRows = content.findViewById(R.id.hf_linked_rows);
+            scrollEdgeToggle = addSwitchRow(
+                    linkedRows,
+                    context.getString(R.string.setting_haptic_item_scroll_edge),
+                    context.getString(R.string.setting_haptic_item_scroll_edge_desc),
+                    Shaft.sSettings.isScrollEdgeHapticEnable());
+            likeToggle = addSwitchRow(
+                    linkedRows,
+                    context.getString(R.string.setting_haptic_item_like),
+                    context.getString(R.string.setting_haptic_item_like_desc),
+                    Shaft.sSettings.isLikeHapticEnable());
+
+            return wrapWithScroll(content);
+        }
+
+        private static void stylePillButton(TextView button, V3Palette palette) {
+            float radius = button.getResources().getDisplayMetrics().density * 19f;
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(radius);
+            bg.setColor(palette.getAlpha10());
+            android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+            mask.setCornerRadius(radius);
+            mask.setColor(android.graphics.Color.WHITE);
+            button.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(palette.getAlpha20()),
+                    bg,
+                    mask));
+            button.setTextColor(palette.getTextAccent());
+        }
+
+        private static SwitchCompat addSwitchRow(
+                LinearLayout container,
+                String title,
+                String subtitle,
+                boolean checked) {
+            WitDialogSwitchRowBinding row = WitDialogSwitchRow.inflate(container);
+            WitDialogSwitchRow.bind(row, title, subtitle, checked);
+            container.addView(row.getRoot());
+            return row.witRowSwitch;
+        }
+
+        private void setAllChecked(boolean checked) {
+            SwitchCompat[] children = new SwitchCompat[]{
+                    controlsToggle, gesturesToggle, contentSettledToggle,
+                    outcomesToggle, scrollEdgeToggle, likeToggle
+            };
+            for (SwitchCompat child : children) {
+                if (child != null) {
+                    child.setChecked(checked);
+                }
+            }
+        }
+
+        private void apply() {
+            if (controlsToggle != null) {
+                Shaft.sSettings.setHapticControlsEnable(controlsToggle.isChecked());
+            }
+            if (gesturesToggle != null) {
+                Shaft.sSettings.setHapticGesturesEnable(gesturesToggle.isChecked());
+            }
+            if (contentSettledToggle != null) {
+                Shaft.sSettings.setHapticContentSettledEnable(contentSettledToggle.isChecked());
+            }
+            if (outcomesToggle != null) {
+                Shaft.sSettings.setHapticOutcomesEnable(outcomesToggle.isChecked());
+            }
+            if (scrollEdgeToggle != null) {
+                Shaft.sSettings.setScrollEdgeHapticEnable(scrollEdgeToggle.isChecked());
+            }
+            if (likeToggle != null) {
+                Shaft.sSettings.setLikeHapticEnable(likeToggle.isChecked());
+            }
+            Local.setSettings(Shaft.sSettings);
+            Shaft.applyHapticSettings(Shaft.sSettings);
+        }
+    }
+
     @Override
     protected void initData() {
         // 预测性返回（逐页）：行右侧显示「启用数/总数」，点击弹窗逐项切换。
         baseBind.predictiveBackRela.setOnClickListener(v -> showPredictiveBackDialog());
         refreshPredictiveBackSummary();
+
+        // 触感反馈（分场景精细控制）：行右侧显示摘要，点击弹窗逐项切换。
+        baseBind.hapticFeedbackRela.setOnClickListener(v -> showHapticFeedbackDialog());
+        refreshHapticFeedbackSummary();
 
         // 主题模式
         baseBind.themeMode.setText(Shaft.sSettings.getThemeType().toDisplayString(mContext));
@@ -962,6 +1123,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         super.onResume();
         // 从「主题色彩页」选完标签译文颜色返回时刷新这一行的展示值。
         setTagTranslationColorName();
+        refreshHapticFeedbackSummary();
     }
 
     private void setBottomBarStyleName() {

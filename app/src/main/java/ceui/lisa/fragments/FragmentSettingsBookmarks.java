@@ -65,11 +65,14 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
         });
         baseBind.hideStarBarRela.setOnClickListener(v -> baseBind.hideStarBar.performClick());
 
-        baseBind.likeHaptic.setChecked(Shaft.sSettings.isLikeHapticEnable());
+        syncLikeHapticRow();
         baseBind.likeHaptic.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncingLikeHaptic) return;
                 Shaft.sSettings.setLikeHapticEnable(isChecked);
+
+                Shaft.applyHapticSettings(Shaft.sSettings);
                 Common.showToast(getString(R.string.string_428), 2);
                 Local.setSettings(Shaft.sSettings);
             }
@@ -163,5 +166,22 @@ public class FragmentSettingsBookmarks extends SettingsPageFragment<FragmentSett
         });
         baseBind.downloadAutoPostLikeRela.setOnClickListener(v ->
                 baseBind.downloadAutoPostLike.performClick());
+    }
+
+    private boolean syncingLikeHaptic = false;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        syncLikeHapticRow();
+    }
+
+    private void syncLikeHapticRow() {
+        syncingLikeHaptic = true;
+        try {
+            baseBind.likeHaptic.setChecked(Shaft.sSettings.isLikeHapticEnable());
+        } finally {
+            syncingLikeHaptic = false;
+        }
     }
 }
