@@ -17,6 +17,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.SendState
 import ceui.pixiv.plaza.PlazaImage
@@ -156,7 +157,10 @@ internal class ChatAttachmentView(context: Context) : ViewGroup(context) {
             image.setOnClickListener {
                 if (viewer == SessionManager.loggedInUid) ChatImageViewer.open(row, photos, index, image)
             }
-            image.setOnLongClickListener { performLongClick() }
+            image.setOnLongClickListener { v ->
+                WitHaptics.prepareLongClick(v)
+                performLongClick()
+            }
             addView(image)
             Glide.with(image).load(PlazaMediaUrl(photo, viewer, preview = true))
                 .diskCacheStrategy(DiskCacheStrategy.NONE).dontTransform().dontAnimate()

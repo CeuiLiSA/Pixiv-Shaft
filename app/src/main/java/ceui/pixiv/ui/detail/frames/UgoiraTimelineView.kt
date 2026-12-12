@@ -208,7 +208,7 @@ class UgoiraTimelineView(context: Context) : View(context) {
             // 片段模式不标记帧：长按什么都不做，也就不能震——震了用户会以为标上了。
             if (scaling || trim != null) return
             val index = frameAtX(e.x) ?: return
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            WitHaptics.longPress(this@UgoiraTimelineView)
             listener?.onToggleMark(index)
         }
     })

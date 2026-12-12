@@ -1,5 +1,7 @@
 package ceui.lisa.activities
 
+import ceui.pixiv.witstudio.haptic.WitHaptics
+
 import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
@@ -136,6 +138,7 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
                 unfollowUser(it, userId)
             }
             baseBind.unfollow.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 PixivActions.switchFollowVisibility(userId)
                 true
             }
@@ -147,6 +150,7 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
                 followUser(it, userId, PixivActions.defaultFollowRestrict())
             }
             baseBind.follow.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 followUser(it as ProgressTextButton, userId, Params.TYPE_PRIVATE)
                 true
             }
@@ -244,6 +248,7 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
         baseBind.userName.text = data.user.name
         baseBind.userName.setOnClickListener { Common.copy(mContext, data.user.id.toString()) }
         baseBind.userName.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
             Common.copy(mContext, data.user.name)
             true
         }

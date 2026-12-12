@@ -2,7 +2,7 @@ package ceui.pixiv.ui.search
 
 import android.content.Intent
 import android.os.Build
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.MenuItem
 import android.view.View
 import android.view.animation.OvershootInterpolator
@@ -154,13 +154,7 @@ class SearchPinController(
         item.title = activity.getString(if (pinned) R.string.search_unpin_action else R.string.search_pin_action)
         if (!animate) return
         val view = toolbar.findViewById<View>(R.id.action_pin) ?: return
-        view.performHapticFeedback(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (pinned) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT
-            } else {
-                HapticFeedbackConstants.VIRTUAL_KEY
-            }
-        )
+        WitHaptics.toggle(view, pinned)
         if (!motionEnabled()) return
         // 置顶：从 0.6 弹回并过冲一次；取消：只轻轻一缩。强弱对应「钉上 / 拔下」，不循环。
         view.animate().cancel()

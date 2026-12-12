@@ -8,7 +8,7 @@ import android.graphics.Canvas
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.GestureDetector
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
@@ -85,7 +85,7 @@ class NovelReaderView @JvmOverloads constructor(
         override fun onLongPress(e: MotionEvent) {
             if (isDragging || settleAnimator?.isRunning == true) return
             lockedLongPressed = true
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            WitHaptics.longPress(this@NovelReaderView)
             onLockedLongPress?.invoke()
         }
     })

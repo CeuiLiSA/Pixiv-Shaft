@@ -316,7 +316,7 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         }
 
         private static void stylePillButton(TextView button, V3Palette palette) {
-            float radius = button.getResources().getDisplayMetrics().density * 19f;
+            float radius = button.getResources().getDisplayMetrics().density * 999f;
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setCornerRadius(radius);
             bg.setColor(palette.getAlpha10());

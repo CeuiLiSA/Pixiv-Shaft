@@ -1,5 +1,7 @@
 package ceui.pixiv.ui.novel
 
+import ceui.pixiv.witstudio.haptic.WitHaptics
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -426,6 +428,7 @@ fun novelHeaderRenderer(
             }
             b.bookmark.setOnLongClickListener { v ->
                 val novel = novel() ?: return@setOnLongClickListener false
+                WitHaptics.prepareLongClick(v)
                 openTagBookmarkForNovel(v, novel)
                 true
             }
@@ -435,6 +438,7 @@ fun novelHeaderRenderer(
             }
             b.download.setOnLongClickListener { v ->
                 val id = novelId() ?: return@setOnLongClickListener false
+                WitHaptics.prepareLongClick(v)
                 v.findActionReceiverOrNull<NovelActionsReceiver>()?.onLongClickDownloadNovel(v, id)
                 true
             }
@@ -778,6 +782,7 @@ fun novelAuthorRenderer(
             b.authorRow.setOnLongClickListener { v ->
                 val name = cell.itemOrNull?.user?.let { currentUser(it).name }
                     ?.takeIf { it.isNotBlank() } ?: return@setOnLongClickListener false
+                WitHaptics.prepareLongClick(v)
                 Common.copy(v.context, name)
                 true
             }
@@ -802,6 +807,7 @@ fun novelAuthorRenderer(
                     PixivOperate.postFollowUser(user.id, Params.TYPE_PRIVATE)
                     b.follow.renderFollowPill(palette, user.id, true)
                 }
+                WitHaptics.prepareLongClick(v)
                 true
             }
         },

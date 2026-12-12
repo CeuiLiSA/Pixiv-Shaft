@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
@@ -504,6 +503,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 Common.showToast(getString(R.string.snapshot_unsupported_toast))
             }
             chromeBind.fabBar.fabBookmark.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 Common.showToast(getString(R.string.snapshot_unsupported_toast))
                 true
             }
@@ -1322,7 +1322,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun attachPagesPreview() {
         val onLongPress = View.OnLongClickListener { v ->
             if (!openPagesPreview()) return@OnLongClickListener false
-            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
             true
         }
         chromeBind.topEndPillRow.setOnLongClickListener(onLongPress)
@@ -1797,6 +1797,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             }
             // 长按直达完整评论区(#1009),与下载/收藏 FAB 的长按增强同一套习惯。
             chromeBind.fabBar.fabComment.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 val intent = Intent(requireContext(), TemplateActivity::class.java)
                 intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMMENTS.key)
                 intent.putExtra(Params.ILLUST_ID, illustId)

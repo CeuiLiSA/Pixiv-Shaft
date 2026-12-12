@@ -13,7 +13,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -40,6 +39,7 @@ import ceui.pixiv.ui.bulk.UgoiraPhase
 import ceui.pixiv.ui.bulk.UgoiraProgress
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.v3.setupV3Toolbar
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -398,7 +398,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
             isFocusable = true
             setOnClickListener {
                 model.cycleSpeed()
-                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                WitHaptics.tick(it)
             }
             pressScale()
         }
@@ -548,10 +548,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
             is ClipExport.Saved -> {
                 model.consumeClipResult()
                 flashStage()
-                saveButton.performHapticFeedback(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                    else HapticFeedbackConstants.VIRTUAL_KEY,
-                )
+                WitHaptics.confirm(saveButton)
                 Toaster.show(getString(if (state.fellBackToGif) R.string.ugoira_frames_clip_gif_fallback else R.string.ugoira_frames_clip_saved))
             }
             is ClipExport.Shared -> {
@@ -575,7 +572,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
         pause(snap = true)
         val i = model.index.value
         if (start) model.setTrimIn(i) else model.setTrimOut(i)
-        view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        view?.let { WitHaptics.tick(it) }
     }
 
     private fun renderMarks(marks: Set<Int>) {
@@ -701,7 +698,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
         val target = model.index.value + delta
         if (target !in 0 until timeline.frameCount) return false
         timeline.snapTo(target, animate = !holdRepeating, fromUser = false)
-        view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        view?.let { WitHaptics.tick(it) }
         return true
     }
 
@@ -725,6 +722,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
             }
         }
         button.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
             handler.post(repeat)
             true
         }
@@ -750,7 +748,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
         val i = model.index.value
         val adding = i !in model.marks.value
         model.toggleMark(i)
-        markButton.performHapticFeedback(if (adding) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.CLOCK_TICK)
+        WitHaptics.toggle(markButton, adding)
         if (adding && motionEnabled()) {
             markButton.animate().scaleX(1.2f).scaleY(1.2f).setDuration(120).withEndAction {
                 markButton.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
@@ -792,10 +790,7 @@ class UgoiraFramesFragment : Fragment(R.layout.fragment_ugoira_frames) {
             saveButton.isEnabled = true
             result.onSuccess { count ->
                 flashStage()
-                saveButton.performHapticFeedback(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                    else HapticFeedbackConstants.VIRTUAL_KEY,
-                )
+                WitHaptics.confirm(saveButton)
                 Toaster.show(resources.getQuantityString(R.plurals.ugoira_frames_saved_toast, count, count))
                 savedFlashUntil = System.currentTimeMillis() + SAVED_LABEL_MS
                 saveButton.setTextWithIcon(getString(R.string.ugoira_frames_saved), R.drawable.ic_check_24dp)

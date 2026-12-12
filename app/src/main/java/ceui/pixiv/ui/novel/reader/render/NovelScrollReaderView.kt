@@ -12,7 +12,7 @@ import android.util.TypedValue
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -127,7 +127,7 @@ class NovelScrollReaderView(context: Context) : RecyclerView(context) {
 
         override fun onLongPress(e: MotionEvent) {
             if (!touchLocked || wasScrollingOnTouchDown || hitsOwnClickTarget(e)) return
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            WitHaptics.longPress(this@NovelScrollReaderView)
             onLockedLongPress?.invoke()
         }
     })

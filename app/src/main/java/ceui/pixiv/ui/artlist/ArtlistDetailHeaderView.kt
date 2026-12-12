@@ -16,7 +16,8 @@ import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.utils.playToggleHaptic
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -474,7 +475,7 @@ internal class ArtlistHeroView(
         titleView.text = list.name
         idPillText.text = context.getString(R.string.artlist_detail_id_badge, list.id)
         idPill.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            WitHaptics.tick(it)
             callbacks.onCopyLinkClick()
         }
         val ts = if (list.updatedAt > 0L) list.updatedAt else list.createdAt
@@ -597,7 +598,11 @@ internal class ArtlistHeroView(
             lastSavedState = saved
         }
         quickActionBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            if (state.isOwner) {
+                WitHaptics.selection(it)
+            } else {
+                playToggleHaptic(it, !state.list.saved)
+            }
             callbacks.onQuickActionClick()
         }
     }

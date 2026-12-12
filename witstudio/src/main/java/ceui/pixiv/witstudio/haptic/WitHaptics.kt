@@ -309,6 +309,25 @@ public object WitHaptics {
         view.performHapticFeedback(flag)
     }
 
+    /** 长按触发：受「控件与导航」开关与系统触感开关约束。 */
+    @JvmStatic
+    public fun longPress(view: View) {
+        if (!canPlay(view, Channel.CONTROLS)) return
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+
+    /**
+     * 拦截 Android `View.performLongClick()` 在 `onLongClick` 返回 `true` 后的默认 `LONG_PRESS` 振动：
+     * 当「控件与导航」关闭时临时关掉 `isHapticFeedbackEnabled` 并在下一帧恢复，避免影响同一 View 的短按触感。
+     */
+    @JvmStatic
+    public fun prepareLongClick(view: View) {
+        if (!isChannelEnabled(Channel.CONTROLS) && view.isHapticFeedbackEnabled) {
+            view.isHapticFeedbackEnabled = false
+            view.post { view.isHapticFeedbackEnabled = true }
+        }
+    }
+
     /** 水滴破壳轻弹：液态玻璃菜单、子菜单展开。 */
     @JvmStatic
     public fun contextOpen(view: View) {
