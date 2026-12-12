@@ -48,6 +48,7 @@ internal class DohPathSelector(
         var lastSuccessProtocol: DohAlpnProtocol? = null
         var lastSuccessAtMs: Long = 0L
         var consecutiveAllFailed: Int = 0
+        var degradedAtMs: Long = 0L
     }
 
     private val generation = AtomicLong(0L)
@@ -77,7 +78,11 @@ internal class DohPathSelector(
                 }
             }
             if (state.consecutiveAllFailed >= DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD) {
-                return listOf(order.first())
+                if (now - state.degradedAtMs < DohService.PATH_CACHE_TTL_MS) {
+                    return listOf(order.first())
+                }
+                // 冷却期届满：放行一次全路径探测，并刷新冷却计时避免并发重复全路径探测
+                state.degradedAtMs = now
             }
             return order
         }
@@ -98,6 +103,7 @@ internal class DohPathSelector(
             state.lastSuccessProtocol = winner
             state.lastSuccessAtMs = now
             state.consecutiveAllFailed = 0
+            state.degradedAtMs = 0L
         }
     }
 
@@ -107,11 +113,15 @@ internal class DohPathSelector(
     ) {
         if (generation.get() != expectedGeneration) return
         val state = states.getOrPut(keyFor(endpointUrl)) { EndpointPathState() }
+        val now = clockMs()
         synchronized(state) {
             if (generation.get() != expectedGeneration) return
             state.lastSuccessProtocol = null
             state.lastSuccessAtMs = 0L
             state.consecutiveAllFailed++
+            if (state.consecutiveAllFailed >= DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD) {
+                state.degradedAtMs = now
+            }
         }
     }
 
@@ -353,28 +363,68 @@ interface DohService {
                 configuredOrder
             }
             val normalizedH3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(h3TimeoutMs)
-            var lastError: Throwable? = null
+            return executeAttemptOrder(
+                attemptOrder = attemptOrder,
+                onSuccess = { result, matchedProto ->
+                    if (usePathSelection) {
+                        globalPathSelector.recordSuccess(
+                            endpointUrl = endpointUrl,
+                            negotiatedProtocol = result.negotiatedProtocol,
+                            attemptedProtocol = matchedProto,
+                            expectedGeneration = pathGeneration,
+                        )
+                    }
+                },
+                onAllFailed = {
+                    if (usePathSelection) {
+                        globalPathSelector.recordAllFailed(endpointUrl, expectedGeneration = pathGeneration)
+                    }
+                },
+            ) { alpn ->
+                when (alpn) {
+                    DohAlpnProtocol.HTTP_1_1 -> queryViaRetrofitBlocking(dynamicServiceHttp1, endpointUrl, hostname)
+                    DohAlpnProtocol.HTTP_2 -> queryViaRetrofitBlocking(dynamicServiceHttp2, endpointUrl, hostname)
+                    DohAlpnProtocol.HTTP_3 -> queryViaCronetBlocking(endpointUrl, hostname, normalizedH3TimeoutMs)
+                }
+            }
+        }
 
-            for (alpn in attemptOrder) {
+        internal inline fun executeAttemptOrder(
+            attemptOrder: List<DohAlpnProtocol>,
+            onSuccess: (DohQueryResult, DohAlpnProtocol) -> Unit = { _, _ -> },
+            onAllFailed: () -> Unit = {},
+            executor: (DohAlpnProtocol) -> DohQueryResult,
+        ): DohQueryResult {
+            var lastError: Throwable? = null
+            var fallbackCandidate: DohQueryResult? = null
+            var fallbackProto: DohAlpnProtocol? = null
+
+            for ((index, alpn) in attemptOrder.withIndex()) {
                 if (Thread.currentThread().isInterrupted) {
                     throw InterruptedIOException("DoH query interrupted")
                 }
+                if (fallbackCandidate != null && fallbackProto == alpn) {
+                    onSuccess(fallbackCandidate, alpn)
+                    return fallbackCandidate
+                }
                 try {
-                    val result = when (alpn) {
-                        DohAlpnProtocol.HTTP_1_1 -> queryViaRetrofitBlocking(dynamicServiceHttp1, endpointUrl, hostname)
-                        DohAlpnProtocol.HTTP_2 -> queryViaRetrofitBlocking(dynamicServiceHttp2, endpointUrl, hostname)
-                        DohAlpnProtocol.HTTP_3 -> queryViaCronetBlocking(endpointUrl, hostname, normalizedH3TimeoutMs)
-                    }
+                    val result = executor(alpn)
                     if (result.ips.isNotEmpty()) {
-                        if (usePathSelection) {
-                            globalPathSelector.recordSuccess(
-                                endpointUrl = endpointUrl,
-                                negotiatedProtocol = result.negotiatedProtocol,
-                                attemptedProtocol = alpn,
-                                expectedGeneration = pathGeneration,
-                            )
+                        val actualProto = DohAlpnProtocol.fromId(result.negotiatedProtocol) ?: alpn
+                        if (actualProto == alpn) {
+                            onSuccess(result, alpn)
+                            return result
                         }
-                        return result
+                        val existingIdx = fallbackProto?.let { attemptOrder.indexOf(it) } ?: Int.MAX_VALUE
+                        val actualIdx = attemptOrder.indexOf(actualProto).let { if (it >= 0) it else Int.MAX_VALUE }
+                        if (fallbackCandidate == null || actualIdx < existingIdx) {
+                            fallbackCandidate = result
+                            fallbackProto = actualProto
+                        }
+                        if (actualIdx <= index || index == attemptOrder.lastIndex) {
+                            onSuccess(result, actualProto)
+                            return result
+                        }
                     }
                 } catch (t: Throwable) {
                     if (t is Error && t !is LinkageError) {
@@ -390,9 +440,13 @@ interface DohService {
             if (Thread.currentThread().isInterrupted) {
                 throw lastError ?: InterruptedIOException("DoH query interrupted")
             }
-            if (usePathSelection) {
-                globalPathSelector.recordAllFailed(endpointUrl, expectedGeneration = pathGeneration)
+
+            if (fallbackCandidate != null && fallbackProto != null) {
+                onSuccess(fallbackCandidate, fallbackProto)
+                return fallbackCandidate
             }
+
+            onAllFailed()
             if (lastError != null) {
                 throw lastError
             }

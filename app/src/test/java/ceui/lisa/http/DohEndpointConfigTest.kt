@@ -223,10 +223,20 @@ class DohEndpointConfigTest {
         selector.recordAllFailed(url)
         assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
 
-        // #1 恢复成功后解除降级并记录成功路径
-        selector.recordSuccess(url, "http/2", DohAlpnProtocol.HTTP_2)
+        // 5 分钟冷却内保持仅顶层 #1 路径
+        nowMs += 4 * 60 * 1000L
+        assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
+
+        // 超过 5 分钟冷却后放行一次全路径探测
+        nowMs += 2 * 60 * 1000L
+        assertEquals(configured, selector.selectAttemptOrder(url, configured))
+        // 若探测期间并发再次请求，仍在冷却窗口内不重复全路径
+        assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
+
+        // 备用协议恢复成功后解除降级并记录新成功路径
+        selector.recordSuccess(url, "http/3", DohAlpnProtocol.HTTP_3)
         assertEquals(
-            listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1),
+            listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1),
             selector.selectAttemptOrder(url, configured),
         )
     }
@@ -447,5 +457,53 @@ class DohEndpointConfigTest {
                 override fun getStatus(listener: StatusListener?) {}
             }
         }
+    }
+
+    @Test
+    fun `executeAttemptOrder continues to H3 when H2 downgrades to H1_1`() {
+        val order = listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1)
+        val attempted = mutableListOf<DohAlpnProtocol>()
+        val result = DohService.executeAttemptOrder(order) { alpn ->
+            attempted.add(alpn)
+            when (alpn) {
+                DohAlpnProtocol.HTTP_2 -> DohQueryResult(listOf("1.2.3.4"), "http/1.1")
+                DohAlpnProtocol.HTTP_3 -> DohQueryResult(listOf("1.2.3.4"), "http/3")
+                DohAlpnProtocol.HTTP_1_1 -> DohQueryResult(listOf("1.2.3.4"), "http/1.1")
+            }
+        }
+        assertEquals(listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3), attempted)
+        assertEquals("http/3", result.negotiatedProtocol)
+    }
+
+    @Test
+    fun `executeAttemptOrder reuses downgraded H1_1 result if H3 fails`() {
+        val order = listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1)
+        val attempted = mutableListOf<DohAlpnProtocol>()
+        val result = DohService.executeAttemptOrder(order) { alpn ->
+            attempted.add(alpn)
+            when (alpn) {
+                DohAlpnProtocol.HTTP_2 -> DohQueryResult(listOf("1.2.3.4"), "http/1.1")
+                DohAlpnProtocol.HTTP_3 -> throw java.net.SocketTimeoutException("h3 timeout")
+                DohAlpnProtocol.HTTP_1_1 -> error("should not re-dial http/1.1")
+            }
+        }
+        assertEquals(listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3), attempted)
+        assertEquals("http/1.1", result.negotiatedProtocol)
+    }
+
+    @Test
+    fun `executeAttemptOrder continues to H1_1 when Cronet H3 downgrades to H2`() {
+        val order = listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2)
+        val attempted = mutableListOf<DohAlpnProtocol>()
+        val result = DohService.executeAttemptOrder(order) { alpn ->
+            attempted.add(alpn)
+            when (alpn) {
+                DohAlpnProtocol.HTTP_3 -> DohQueryResult(listOf("1.2.3.4"), "http/2")
+                DohAlpnProtocol.HTTP_1_1 -> DohQueryResult(listOf("1.2.3.4"), "http/1.1")
+                DohAlpnProtocol.HTTP_2 -> error("should not reach http/2")
+            }
+        }
+        assertEquals(listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1), attempted)
+        assertEquals("http/1.1", result.negotiatedProtocol)
     }
 }
