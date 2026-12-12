@@ -159,11 +159,16 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         }
 
     /**
-     * 新增一条规则：按 (name, filter_mode) 去重——命中则 toast「已存在于屏蔽列表」；
-     * 否则落库（IO）后头插一条并回顶。
+     * 新增一条规则。
      *
-     * 只在当前名单内去重：同一条规则可以黑白各存一行（主键是 (name.hashCode(), type)），
-     * 那是用户明确的两份意思，不该被当成重复。跨名单的打架由 M4 的冲突弹窗负责提示。
+     * 先按 (name, filter_mode) 在**当前名单内**去重——命中则 toast「已存在于屏蔽列表」，不弹窗
+     * （§2.5.4：同名单下完全相同的规则是「已经在了」，不是冲突）。
+     *
+     * 剩下的一律先让 [TagRuleConflict.findIncomingConflicts] 判重叠：跨名单的、以及同名单里
+     * 不同但重叠的，都进 [TagRuleConflictDialog] 问一句「留哪一边」；没问出东西才直接落库。
+     *
+     * 同一条规则可以黑白各存一行（主键是 (name.hashCode(), type)），那是用户明确的两份意思，
+     * 所以本名单内的去重管不着对面——对面那份正是冲突弹窗要问的。
      */
     private fun addTagRule(tagName: String, filterMode: Int) {
         val exists = feedViewModel.uiState.value.items.any {
@@ -178,12 +183,43 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             filter_mode = filterMode
         }
         val allow = allowMode
-        lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
-            withContext(Dispatchers.IO) {
-                if (allow) PixivOperate.allowTag(bean) else PixivOperate.muteTag(bean)
+        // 两份名单都读一次：跨类比较必须看对面，而对面那份未必已经加载进它的 VM（白名单懒加载）。
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(bean),
+            allow,
+            IllustNovelFilter.getMutedTags(),
+            IllustNovelFilter.getAllowTags(),
+        )
+        if (hits.isNotEmpty()) {
+            val activity = activity ?: return
+            TagRuleConflictDialog.show(activity, hits) { keep ->
+                lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+                    val toWrite = withContext(Dispatchers.IO) {
+                        TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
+                    }
+                    if (toWrite.isEmpty()) {
+                        // 留了原有的那条：名单不变，刷新一下别让人以为刚才什么都没发生。
+                        feedViewModel.refresh()
+                    } else {
+                        withContext(Dispatchers.IO) { writeRules(toWrite, allow) }
+                        feedViewModel.refresh()
+                        scrollToTop()
+                    }
+                }
             }
+            return
+        }
+        lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+            withContext(Dispatchers.IO) { writeRules(listOf(bean), allow) }
             feedViewModel.mutateItems { listOf(MutedTagFeedItem(bean)) + it }
             scrollToTop()
+        }
+    }
+
+    /** 把一批规则写进指定名单。IO 线程调用。 */
+    private fun writeRules(beans: List<TagsBean>, allow: Boolean) {
+        beans.forEach { bean ->
+            if (allow) PixivOperate.allowTag(bean) else PixivOperate.muteTag(bean)
         }
     }
 

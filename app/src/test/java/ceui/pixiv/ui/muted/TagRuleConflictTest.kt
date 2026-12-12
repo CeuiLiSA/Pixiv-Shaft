@@ -118,22 +118,91 @@ class TagRuleConflictTest {
         assertNull(levelOf(rule("   "), rule("罗小黑")))
     }
 
-    // ── 批量入口 ─────────────────────────────────────────────────────
+    // ── 新增前的冲突预检（弹窗入口用的那个）──────────────────────────
 
     @Test
-    fun `batch reports each pair once`() {
-        val batch = listOf(rule("罗小黑"), rule("罗小黑战记"), rule("初音未来"))
-        val conflicts = TagRuleConflict.findConflicts(batch, emptyList())
-        // 只有「罗小黑 ↔ 罗小黑战记」这一对，且只报一次。
-        assertEquals(1, conflicts.size)
-        assertEquals(TagRuleConflict.Level.SHARED_TOPIC, conflicts[0].level)
+    fun `cross list overlap is reported even before anything is written`() {
+        // 白名单加「罗小黑」，黑名单已有「罗小黑战记」。
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(rule("罗小黑")), true,
+            listOf(rule("罗小黑战记")), emptyList(),
+        )
+        assertEquals(1, hits.size)
+        assertFalse(hits[0].sameList())
+        assertEquals(TagRuleConflict.Level.SHARED_TOPIC, hits[0].level)
     }
 
     @Test
-    fun `single rule is compared against the whole opposite list`() {
-        val existing = listOf(rule("罗小黑"), rule("初音未来"))
-        val conflicts = TagRuleConflict.findConflicts(rule("罗小黑战记"), existing)
-        assertEquals(1, conflicts.size)
-        assertEquals("罗小黑", conflicts[0].existing.name)
+    fun `identical rule on the other list still has to be asked about`() {
+        // name 与 filter_mode 一模一样，但分属两边——§2.5.4 的「不算冲突」只豁免同名单。
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(rule("罗小黑")), true,
+            listOf(rule("罗小黑")), emptyList(),
+        )
+        assertEquals(1, hits.size)
+        assertFalse(hits[0].sameList())
+    }
+
+    @Test
+    fun `identical rule on the same list is the existing toast, not a dialog`() {
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(rule("罗小黑")), true,
+            emptyList(), listOf(rule("罗小黑")),
+        )
+        assertTrue(hits.isEmpty())
+    }
+
+    @Test
+    fun `left button keeps the block list whenever the conflict is cross list`() {
+        // 新加的是白名单 → 黑名单是「原有那条」，左按钮留它。
+        assertEquals(
+            TagRuleConflict.Keep.EXISTING,
+            TagRuleConflict.leftKeep(true, false),
+        )
+        // 新加的是黑名单 → 黑名单是「新加那条」，左按钮留它。
+        assertEquals(
+            TagRuleConflict.Keep.INCOMING,
+            TagRuleConflict.leftKeep(false, false),
+        )
+        // 同名单：左永远是「保留新增」。
+        assertEquals(
+            TagRuleConflict.Keep.INCOMING,
+            TagRuleConflict.leftKeep(true, true),
+        )
+    }
+
+    @Test
+    fun `batch compares against both lists and reports each pair once`() {
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(rule("罗小黑战记"), rule("原神5000users入り"), rule("无关的标签")),
+            false,
+            emptyList(),
+            listOf(rule("罗小黑"), rule("原神")),
+        )
+        // 前两条各撞一条白名单规则，第三条谁都不撞。
+        assertEquals(2, hits.size)
+        assertTrue(hits.all { !it.sameList() })
+    }
+
+    @Test
+    fun `rules inside the same batch are not asked about each other`() {
+        // 弹窗每颗按钮都是「留哪一边」，而本批两条都还没入库，没有哪边是「原有」。
+        // 它们写进去后各自独立判定、互不覆盖，留着不会出功能问题。
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(rule("罗小黑"), rule("罗小黑战记")),
+            false,
+            emptyList(),
+            emptyList(),
+        )
+        assertTrue(hits.isEmpty())
+    }
+
+    @Test
+    fun `blank and null inputs produce no hits`() {
+        assertTrue(
+            TagRuleConflict.findIncomingConflicts(listOf(rule("")), true, null, null).isEmpty()
+        )
+        assertTrue(TagRuleConflict.findIncomingConflicts(null, true, null, null).isEmpty())
+        assertTrue(TagRuleConflict.findIncomingConflicts(emptyList(), true, null, null).isEmpty())
     }
 }

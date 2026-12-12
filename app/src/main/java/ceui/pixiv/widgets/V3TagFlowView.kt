@@ -19,6 +19,9 @@ import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.loxia.Tag
+import ceui.lisa.helper.IllustNovelFilter
+import ceui.pixiv.ui.muted.TagRuleConflict
+import ceui.pixiv.ui.muted.TagRuleConflictDialog
 import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.settings.CustomThemeColor
@@ -197,13 +200,40 @@ class V3TagFlowView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 长按菜单「屏蔽此 tag」：和「屏蔽标签」列表页走同一套冲突预检。
+     *
+     * 这里没有多名单上下文（用户就在作品卡片上屏蔽一个标签，落的是黑名单），所以对面只有白名单。
+     * 一旦撞上白名单已有的规则，问一句「留哪一边」——否则白名单命中即整条放行，用户加完这条
+     * 黑名单会发现它对那件作品毫无作用，却不知道是自己另一条规则让它失效的。
+     *
+     * 落库与 toast 的先后没变：写成功才报「已屏蔽」。
+     */
     private fun muteTag(name: String, translated: String?) {
         val bean = TagsBean().apply {
             this.name = name
             this.translated_name = translated
         }
-        PixivOperate.muteTag(bean)
-        Toaster.showShort(R.string.string_382)
+        // Java 方法的参数名对 Kotlin 不可见，这里只能按位置传。
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(bean),
+            false,
+            IllustNovelFilter.getMutedTags(),
+            IllustNovelFilter.getAllowTags(),
+        )
+        if (hits.isEmpty()) {
+            PixivOperate.muteTag(bean)
+            Toaster.showShort(R.string.string_382)
+            return
+        }
+        TagRuleConflictDialog.show(context, hits) { keep ->
+            val toWrite = TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
+            toWrite.forEach { PixivOperate.muteTag(it) }
+            // 选了「保留白名单」等于没加这条，什么都不该报——它本来就没进过名单，
+            // 说「已取消屏蔽」是答非所问。
+            if (toWrite.isNotEmpty()) Toaster.showShort(R.string.string_382)
+            onTagActionsChanged?.run()
+        }
     }
 
     private fun unMuteTag(name: String, translated: String?) {

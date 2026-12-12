@@ -51,23 +51,41 @@ public final class TagRuleConflict {
         SHARED_TOPIC
     }
 
-    /** 一条冲突：新加的那条，与名单里已有的那条。 */
-    public static final class Conflict {
+    /** 冲突弹窗的两颗按钮各留哪一边。左（NEUTRAL）一定是「主动」那一格，右（POSITIVE）是它的反面。 */
+    public enum Keep {
+        /** 留下这次新加的那条，删掉对面那条。 */
+        INCOMING,
+        /** 留下对面那条，放弃这次新加的。 */
+        EXISTING
+    }
+
+    /** 一条待写入的规则与既有规则的重叠，带上两边各属哪个名单。 */
+    public static final class Hit {
         public final TagsBean incoming;
         public final TagsBean existing;
         public final Level level;
+        public final boolean incomingAllow;
+        public final boolean existingAllow;
 
-        Conflict(TagsBean incoming, TagsBean existing, Level level) {
+        Hit(TagsBean incoming, TagsBean existing, Level level,
+            boolean incomingAllow, boolean existingAllow) {
             this.incoming = incoming;
             this.existing = existing;
             this.level = level;
+            this.incomingAllow = incomingAllow;
+            this.existingAllow = existingAllow;
+        }
+
+        /** 同一个名单里 → 弹窗说「重复」；跨名单 → 说「冲突」。 */
+        public boolean sameList() {
+            return incomingAllow == existingAllow;
         }
 
         @Override
         public String toString() {
-            return "Conflict{" + nameOf(incoming) + (isRegex(incoming) ? "(regex)" : "")
-                    + " vs " + nameOf(existing) + (isRegex(existing) ? "(regex)" : "")
-                    + " -> " + level + "}";
+            return "Hit{" + (incomingAllow ? "allow" : "block") + ":" + nameOf(incoming)
+                    + " vs " + (existingAllow ? "allow" : "block") + ":" + nameOf(existing)
+                    + " -> " + level + (sameList() ? " (same list)" : " (cross list)") + "}";
         }
     }
 
@@ -138,56 +156,75 @@ public final class TagRuleConflict {
     }
 
     /**
-     * 一条新规则与一批既有规则的全部重叠。
+     * 新增（或批量新增）之前该提示的全部重叠。
      *
-     * <p>同名单场景，调用方应先用 {@link #isSameRule} 把「已经在了」的那条滤掉再传进来——
-     * 本方法不知道两批名单分别是黑名单还是白名单，无从判断「同名」是重复还是打架。
+     * <p>两组比较，调用方只调这一个方法：
+     * <ol>
+     *   <li>每条 vs 另一边的全部规则——跨类。两边同时存在就是用户自己没想清楚，要问一句。</li>
+     *   <li>每条 vs 本名单的全部规则——同类重复。</li>
+     * </ol>
+     *
+     * <p><b>本批内部不参与裁决</b>（计划书 §2.5.5 第 3 行原本要求比起本批彼此）：这个弹窗的
+     * 每个按钮都是「留哪一边」，而本批两条都还没入库，没有哪一边是「原有」。硬要比，只能问出
+     * 一个「你这两条哪个算原有的」——用户答不上来。而且它们写进去后各自独立判定、互不覆盖，
+     * 留着不会有功能问题，用户回头在列表页一眼就能看见并自行删掉。
+     *
+     * <p>同类比较跳过 {@link #isSameRule}：完全相同的记录不是冲突，是「已经在了」，调用方本来
+     * 就该走原有 toast。<b>跨类不跳过</b>——黑名单一条「罗小黑」、白名单一条「罗小黑」，
+     * name 与 filter_mode 一模一样，但它们分属两边，正是最该先问清楚的那种。
+     *
+     * @param incoming      本次要写入的规则，null 与空名字会被跳过
+     * @param incomingAllow 这批规则落在哪个名单
+     * @param blockTags     现有黑名单，可为 null
+     * @param allowTags     现有白名单，可为 null
      */
-    public static List<Conflict> findConflicts(TagsBean incoming, List<TagsBean> existing) {
-        if (incoming == null || existing == null || existing.isEmpty()) {
+    public static List<Hit> findIncomingConflicts(List<TagsBean> incoming, boolean incomingAllow,
+                                                  List<TagsBean> blockTags, List<TagsBean> allowTags) {
+        if (incoming == null || incoming.isEmpty()) {
             return Collections.emptyList();
         }
-        List<Conflict> out = new ArrayList<>();
-        for (TagsBean other : existing) {
-            Level level = level(incoming, other);
-            if (level != null) {
-                out.add(new Conflict(incoming, other, level));
+        List<TagsBean> same = incomingAllow ? allowTags : blockTags;
+        List<TagsBean> other = incomingAllow ? blockTags : allowTags;
+        List<TagsBean> samePool = same == null ? Collections.emptyList() : same;
+        List<TagsBean> otherPool = other == null ? Collections.emptyList() : other;
+
+        List<Hit> out = new ArrayList<>();
+        for (int i = 0; i < incoming.size(); i++) {
+            TagsBean one = incoming.get(i);
+            if (one == null || nameOf(one).isEmpty()) {
+                continue;
+            }
+            for (TagsBean e : otherPool) {
+                Level level = level(one, e);
+                if (level != null) {
+                    out.add(new Hit(one, e, level, incomingAllow, !incomingAllow));
+                }
+            }
+            for (TagsBean e : samePool) {
+                if (isSameRule(one, e)) {
+                    continue;
+                }
+                Level level = level(one, e);
+                if (level != null) {
+                    out.add(new Hit(one, e, level, incomingAllow, incomingAllow));
+                }
             }
         }
         return out;
     }
 
     /**
-     * 批量入口（{@code MuteTagSheet} 一次勾中好几条）：每条新规则分别与既有规则、以及本批中排在它
-     * <b>后面</b>的其他条比对。
+     * 冲突弹窗左（NEUTRAL）按钮留哪一边。
      *
-     * <p>本批内部只按「后者对前者」比一次，否则同一对冲突在结果里出现两遍，聚合弹窗就成了复读机。
+     * <p>同名单重复时左是「保留新增」（{@link Keep#INCOMING}）。跨类时左永远是「保留黑名单」，
+     * 而黑名单这次可能是新加的那条（加的是黑名单），也可能是对面那条（加的是白名单）——
+     * 所以左按钮的 <b>Keep 值</b> 随方向翻转，只有文案是固定的。
      */
-    public static List<Conflict> findConflicts(List<TagsBean> incoming, List<TagsBean> existing) {
-        if (incoming == null || incoming.isEmpty()) {
-            return Collections.emptyList();
+    public static Keep leftKeep(boolean incomingAllow, boolean sameList) {
+        if (sameList) {
+            return Keep.INCOMING;
         }
-        List<Conflict> out = new ArrayList<>();
-        List<TagsBean> pool = existing == null ? Collections.emptyList() : existing;
-        for (int i = 0; i < incoming.size(); i++) {
-            TagsBean one = incoming.get(i);
-            if (one == null) {
-                continue;
-            }
-            for (TagsBean other : pool) {
-                Level level = level(one, other);
-                if (level != null) {
-                    out.add(new Conflict(one, other, level));
-                }
-            }
-            for (int j = i + 1; j < incoming.size(); j++) {
-                Level level = level(one, incoming.get(j));
-                if (level != null) {
-                    out.add(new Conflict(one, incoming.get(j), level));
-                }
-            }
-        }
-        return out;
+        return incomingAllow ? Keep.EXISTING : Keep.INCOMING;
     }
 
     /** 这条正则会不会命中这条标签名。拼串口径与 {@code matchesMutedTags} 相同。 */
@@ -244,5 +281,15 @@ public final class TagRuleConflict {
 
     private static boolean containsIgnoreCase(String haystack, String needle) {
         return haystack.toLowerCase(Locale.ROOT).contains(needle.toLowerCase(Locale.ROOT));
+    }
+
+    /** 名字（诊断与文案用，已 trim）。 */
+    public static String displayName(TagsBean bean) {
+        return nameOf(bean);
+    }
+
+    /** 这条规则是不是正则模式——弹窗正文要在名字后面标个小角标。 */
+    public static boolean isRegexRule(TagsBean bean) {
+        return isRegex(bean);
     }
 }

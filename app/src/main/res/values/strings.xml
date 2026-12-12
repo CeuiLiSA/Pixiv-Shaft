@@ -4353,4 +4353,16 @@
     <string name="add_mute_tag_title">添加屏蔽标签</string>
     <string name="add_allow_tag_title">添加白名单标签</string>
     <string name="tag_list_already_exists">已存在于屏蔽列表</string>
+    <string name="tag_conflict_title">标签冲突</string>
+    <string name="tag_conflict_title_dup">标签重复</string>
+    <string name="tag_conflict_keep_new">保留新增</string>
+    <string name="tag_conflict_keep_block">保留黑名单</string>
+    <string name="tag_conflict_keep_allow">保留白名单</string>
+    <string name="tag_conflict_keep_old">保留原有</string>
+    <string name="tag_conflict_body_cross">「%1$s」已在%2$s，与%3$s的「%4$s」重叠。两个规则只能留一个：</string>
+    <string name="tag_conflict_body_dup">%1$s里已有「%2$s」，新加的「%3$s」与它重叠，只能保留一条：</string>
+    <string name="tag_conflict_body_batch">这批勾选里有 %1$d 条与%2$s重叠：</string>
+    <string name="tag_conflict_line">%1$s「%2$s」↔ %3$s「%4$s」</string>
+    <string name="tag_conflict_more">另有 %1$d 条同类重叠，这里一并裁决。</string>
+    <string name="tag_conflict_mixed_hint">这批里既有跨名单冲突也有同类重复，上面的裁决对它们统一生效。</string>
 </resources>

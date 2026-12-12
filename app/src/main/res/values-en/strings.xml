@@ -4055,4 +4055,16 @@
     <string name="add_mute_tag_title">Add blocked tag</string>
     <string name="add_allow_tag_title">Add allowed tag</string>
     <string name="tag_list_already_exists">Already in the blocked list</string>
+    <string name="tag_conflict_title">Tag conflict</string>
+    <string name="tag_conflict_title_dup">Duplicate tag</string>
+    <string name="tag_conflict_keep_new">Keep new</string>
+    <string name="tag_conflict_keep_block">Keep blocked</string>
+    <string name="tag_conflict_keep_allow">Keep allowed</string>
+    <string name="tag_conflict_keep_old">Keep existing</string>
+    <string name="tag_conflict_body_cross">“%1$s” is already in %2$s and overlaps “%4$s” in %3$s. Only one rule can stay:</string>
+    <string name="tag_conflict_body_dup">%1$s already has “%2$s”, which overlaps the new “%3$s”. Only one can stay:</string>
+    <string name="tag_conflict_body_batch">%1$d of these picks overlap %2$s:</string>
+    <string name="tag_conflict_line">%1$s “%2$s” ↔ %3$s “%4$s”</string>
+    <string name="tag_conflict_more">%1$d more duplicates are resolved by the same choice.</string>
+    <string name="tag_conflict_mixed_hint">This batch has both cross-list conflicts and duplicates; your choice applies to all of them.</string>
 </resources>
