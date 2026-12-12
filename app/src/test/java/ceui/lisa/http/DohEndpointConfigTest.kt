@@ -223,12 +223,15 @@ class DohEndpointConfigTest {
         selector.recordAllFailed(url)
         assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
 
-        // 5 分钟冷却内保持仅顶层 #1 路径
-        nowMs += 4 * 60 * 1000L
-        assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
+        // 5 分钟冷却内即使每分钟都有首选协议失败，也不应推迟 5 分钟后的全路径探测
+        repeat(4) {
+            nowMs += 60 * 1000L
+            assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))
+            selector.recordAllFailed(url)
+        }
 
         // 超过 5 分钟冷却后放行一次全路径探测
-        nowMs += 2 * 60 * 1000L
+        nowMs += 60 * 1000L
         assertEquals(configured, selector.selectAttemptOrder(url, configured))
         // 若探测期间并发再次请求，仍在冷却窗口内不重复全路径
         assertEquals(listOf(DohAlpnProtocol.HTTP_2), selector.selectAttemptOrder(url, configured))

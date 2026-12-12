@@ -119,7 +119,7 @@ internal class DohPathSelector(
             state.lastSuccessProtocol = null
             state.lastSuccessAtMs = 0L
             state.consecutiveAllFailed++
-            if (state.consecutiveAllFailed >= DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD) {
+            if (state.consecutiveAllFailed == DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD) {
                 state.degradedAtMs = now
             }
         }
