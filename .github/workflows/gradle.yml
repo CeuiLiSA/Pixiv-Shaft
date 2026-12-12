@@ -306,10 +306,17 @@ jobs:
           java-version: '17'
           distribution: 'adopt'
       - *grant_gradlew
-      - *check_ktlint
       - &restore_hosted_cache
         name: Restore classic Linux Gradle cache
         uses: ./.github/actions/restore-hosted-gradle-cache
+
+      - name: Record restored Gradle dependencies
+        shell: bash
+        run: |
+          cache_dir="$HOME/.gradle/caches/modules-2"
+          mkdir -p "$cache_dir/files-2.1"
+          cd "$cache_dir"
+          find files-2.1 -type f -print | LC_ALL=C sort > "$RUNNER_TEMP/restored-gradle-dependencies"
 
       - &record_task_cache
         name: Record restored Gradle task outputs
@@ -321,10 +328,33 @@ jobs:
           find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
             | LC_ALL=C sort > "$RUNNER_TEMP/initial-gradle-cache-entries"
 
+      - *check_ktlint
       # 该任务图先编译 App 的库依赖与 GitHub Debug，单测和 lint 留给后续 runner。
       - name: Warm library compilation and GitHub Debug
         run: ./gradlew :app:bundleGithubDebugClassesToRuntimeJar
       - *verify_room_schemas
+
+      - name: Package resolved Gradle dependencies
+        shell: bash
+        run: |
+          cd "$HOME/.gradle/caches/modules-2"
+          find files-2.1 -type f -print | LC_ALL=C sort > "$RUNNER_TEMP/resolved-gradle-dependencies"
+          LC_ALL=C comm -13 "$RUNNER_TEMP/restored-gradle-dependencies" "$RUNNER_TEMP/resolved-gradle-dependencies" \
+            > "$RUNNER_TEMP/new-gradle-dependencies"
+          # 只传新增构件和预热后的解析元数据，后续 runner 先恢复同一 classic 快照。
+          shopt -s nullglob
+          tar -cf "$RUNNER_TEMP/hosted-gradle-dependencies.tar" \
+            --verbatim-files-from -T "$RUNNER_TEMP/new-gradle-dependencies" \
+            metadata-*/descriptors metadata-*/*.bin
+
+      - name: Upload resolved Gradle dependencies
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-gradle-dependencies
+          path: ${{ runner.temp }}/hosted-gradle-dependencies.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
       - &collect_task_cache
         name: Collect newly generated Gradle task outputs
@@ -389,6 +419,23 @@ jobs:
           submodules: 'true'
       - *hosted_java
       - *restore_hosted_cache
+      - &download_hosted_dependencies
+        name: Download resolved Gradle dependencies from preparation
+        id: hosted_dependencies
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: &hosted_dependency_delta
+          name: hosted-gradle-dependencies
+          path: ${{ runner.temp }}
+      - &restore_hosted_dependencies
+        name: Restore resolved Gradle dependencies
+        if: runner.os == 'Linux' && steps.hosted_dependencies.outcome == 'success'
+        shell: bash
+        run: |
+          cache_dir="$HOME/.gradle/caches/modules-2"
+          mkdir -p "$cache_dir"
+          tar -xf "$RUNNER_TEMP/hosted-gradle-dependencies.tar" -C "$cache_dir"
       - &download_hosted_prep
         name: Download Gradle task outputs from preparation
         if: runner.os == 'Linux' && env.HAS_HOSTED_TASK_CACHE == 'true'
@@ -440,6 +487,8 @@ jobs:
       - *hosted_checkout
       - *hosted_java
       - *restore_hosted_cache
+      - *download_hosted_dependencies
+      - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
       - name: Run Android lint (GitHub and libraries)
@@ -473,6 +522,8 @@ jobs:
       - *hosted_checkout
       - *hosted_java
       - *restore_hosted_cache
+      - *download_hosted_dependencies
+      - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
       - name: Run library unit tests
@@ -523,6 +574,8 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/restore-hosted-gradle-cache
 
+      - *download_hosted_dependencies
+      - *restore_hosted_dependencies
       - *download_hosted_prep
       - name: Download additional Gradle task outputs from app tests
         if: runner.os == 'Linux' && env.HAS_HOSTED_APP_TEST_CACHE == 'true'
@@ -868,6 +921,14 @@ jobs:
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
         uses: ./.github/actions/restore-hosted-gradle-cache
 
+      - name: Download resolved Gradle dependencies from preparation
+        id: hosted_dependencies
+        if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: *hosted_dependency_delta
+
+      - *restore_hosted_dependencies
       - name: Download Gradle task outputs from preparation
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux' && env.HAS_HOSTED_TASK_CACHE == 'true'
         continue-on-error: true
