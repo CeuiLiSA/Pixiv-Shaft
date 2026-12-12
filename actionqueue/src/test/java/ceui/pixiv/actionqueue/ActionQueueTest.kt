@@ -789,15 +789,18 @@ class ActionQueueTest {
         val events = mutableListOf<ActionEvent.Succeeded>()
         lateinit var q: ActionQueue
         var injectedNew = false
-        q = queue(store, ActionHandler { action ->
-            if (action.payload == "old" && !injectedNew) {
-                injectedNew = true
-                // 模拟 UI 线程在旧请求即将返回时调用 fire-and-forget enqueue：
-                // 此时 "new" 仅进入 enqueueRequests 通道，尚未写入 store。
-                q.enqueue(request("new"))
-            }
-            ActionOutcome.Success
-        })
+        q = queue(
+            store,
+            ActionHandler { action ->
+                if (action.payload == "old" && !injectedNew) {
+                    injectedNew = true
+                    // 模拟 UI 线程在旧请求即将返回时调用 fire-and-forget enqueue：
+                    // 此时 "new" 仅进入 enqueueRequests 通道，尚未写入 store。
+                    q.enqueue(request("new"))
+                }
+                ActionOutcome.Success
+            },
+        )
         backgroundScope.launch {
             q.events.collect { if (it is ActionEvent.Succeeded) events += it }
         }
