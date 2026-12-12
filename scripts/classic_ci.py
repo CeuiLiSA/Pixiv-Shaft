@@ -15,6 +15,7 @@ REPOSITORY = "CeuiLiSA/Pixiv-Shaft"
 CLASSIC_REF = "refs/heads/classic"
 SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-v2-"
 PREVIOUS_SNAPSHOT = "Linux-X64-gradle-classic-v1"
+DEBUG_SNAPSHOT_KEY = re.compile(rf"{SNAPSHOT_PREFIX}([0-9a-f]{{40}})(?:-r[0-9]+-[0-9]+)?")
 PROOF_ARTIFACT = "ci-tested-tree"
 HOSTED_LIBRARY_CHECK = "GitHub | Library unit tests & Android lint (非app模块)"
 RELEASE_SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-release-v1-"
@@ -111,8 +112,7 @@ def current_snapshot():
                     per_page=100)["actions_caches"]
     snapshots = [cache for cache in caches if cache["ref"] == CLASSIC_REF
                  and cache["size_in_bytes"] > 0 and (cache["key"] == PREVIOUS_SNAPSHOT
-                      or (cache["key"].startswith(SNAPSHOT_PREFIX)
-                          and sha(cache["key"].removeprefix(SNAPSHOT_PREFIX))))]
+                      or DEBUG_SNAPSHOT_KEY.fullmatch(cache["key"]))]
     return max(snapshots, key=lambda cache: timestamp(cache["created_at"]), default=None)
 
 
@@ -123,8 +123,9 @@ def timestamp(value):
 def snapshot_commit(snapshot):
     if not snapshot:
         return None
-    if snapshot["key"].startswith(SNAPSHOT_PREFIX):
-        return snapshot["key"].removeprefix(SNAPSHOT_PREFIX)
+    match = DEBUG_SNAPSHOT_KEY.fullmatch(snapshot["key"])
+    if match:
+        return match.group(1)
 
     # The old key carried no SHA. Associate it with the run that actually published it.
     published = timestamp(snapshot["created_at"])
@@ -179,6 +180,8 @@ def daily_catchup_due(ci_run, now):
 
 
 def refresh_reason(mode, snapshot, commit, ci_run, now):
+    if mode == "force":
+        return "force", "Manual cleanup will keep only task outputs used by this refresh"
     if mode == "daily":
         if not daily_catchup_due(ci_run, now):
             return None, "The latest classic commit is outside the Beijing 00:30 catch-up"
@@ -307,7 +310,7 @@ def main():
                 print("No matching successful PR CI proof; run normal classic CI")
         elif command == "evaluate":
             mode = os.environ.get("REFRESH_MODE", "daily")
-            if mode not in ("ordinary", "daily"):
+            if mode not in ("ordinary", "daily", "force"):
                 raise ValueError("Invalid refresh mode")
             evaluate_refresh(os.environ.get("SOURCE_CI_RUN_ID"), mode)
         elif command == "evaluate-release":

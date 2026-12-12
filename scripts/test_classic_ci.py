@@ -35,6 +35,13 @@ def ci_run(age=timedelta(minutes=30), **updates):
 
 
 class RefreshTests(unittest.TestCase):
+    def test_force_refreshes_same_commit_despite_cooldown(self):
+        snapshot = cache(timedelta(minutes=10), HEAD)
+        snapshot["key"] += "-r123-2"
+        self.assertEqual(classic_ci.snapshot_commit(snapshot), HEAD)
+        self.assertIsNone(classic_ci.refresh_reason("ordinary", snapshot, HEAD, ci_run(), NOW)[0])
+        self.assertEqual(classic_ci.refresh_reason("force", snapshot, HEAD, ci_run(), NOW)[0], "force")
+
     def test_daily_catchup_waits_until_beijing_0030_and_targets_yesterday(self):
         snapshot = cache(timedelta(minutes=10))
         yesterday = ci_run(timedelta(minutes=31))

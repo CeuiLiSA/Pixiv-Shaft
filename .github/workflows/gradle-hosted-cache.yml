@@ -14,6 +14,10 @@ on:
         description: Successful classic push CI run ID for cache evaluation
         required: false
         type: string
+      force_cleanup:
+        description: Refresh now and keep only task outputs used by this run
+        default: false
+        type: boolean
 
 jobs:
   evaluate:
@@ -32,9 +36,6 @@ jobs:
       commit: ${{ steps.decision.outputs.commit }}
       ci_run_id: ${{ steps.decision.outputs.ci_run_id }}
       mode: ${{ steps.decision.outputs.mode }}
-      release_refresh: ${{ steps.release.outputs.refresh }}
-      release_commit: ${{ steps.release.outputs.commit }}
-      release_ci_run_id: ${{ steps.release.outputs.ci_run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,22 +47,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_CI_RUN_ID: ${{ github.event.workflow_run.id || inputs.ci_run_id }}
-          REFRESH_MODE: ${{ (github.event_name == 'workflow_run' || inputs.ci_run_id) && 'ordinary' || 'daily' }}
+          REFRESH_MODE: ${{ inputs.force_cleanup && 'force' || ((github.event_name == 'workflow_run' || inputs.ci_run_id) && 'ordinary' || 'daily') }}
         run: python3 scripts/classic_ci.py evaluate
-
-      - name: Check for a Release delta from the matching PR CI
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_CI_RUN_ID: ${{ github.event.workflow_run.id || inputs.ci_run_id }}
-        run: python3 scripts/classic_ci.py evaluate-release
 
   # workflow_run 只评估并派发，发布缓存留给可信的 workflow_dispatch 或 schedule。
   dispatch:
     needs: evaluate
     if: >-
       github.event_name == 'workflow_run'
-      && (needs.evaluate.outputs.refresh == 'true' || needs.evaluate.outputs.release_refresh == 'true')
+      && needs.evaluate.outputs.refresh == 'true'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -69,14 +63,14 @@ jobs:
       - name: Dispatch cache publishing on classic
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_CI_RUN_ID: ${{ needs.evaluate.outputs.release_ci_run_id || needs.evaluate.outputs.ci_run_id }}
+          SOURCE_CI_RUN_ID: ${{ needs.evaluate.outputs.ci_run_id }}
         run: gh workflow run gradle-hosted-cache.yml --repo "$GITHUB_REPOSITORY" --ref classic -f "ci_run_id=$SOURCE_CI_RUN_ID"
 
   refresh:
     needs: evaluate
     if: >-
       github.event_name != 'workflow_run'
-      && (needs.evaluate.outputs.refresh == 'true' || needs.evaluate.outputs.release_refresh == 'true')
+      && needs.evaluate.outputs.refresh == 'true'
     runs-on: ubuntu-24.04
     concurrency:
       group: classic-hosted-gradle-cache
@@ -89,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.evaluate.outputs.release_commit || needs.evaluate.outputs.commit }}
+          ref: ${{ needs.evaluate.outputs.commit }}
           submodules: 'true'
           persist-credentials: false
 
@@ -102,77 +96,66 @@ jobs:
           REFRESH_MODE: ${{ needs.evaluate.outputs.mode }}
         run: python3 scripts/classic_ci.py evaluate
 
-      - name: Recheck the Release delta under the refresh lock
-        if: needs.evaluate.outputs.release_refresh == 'true'
-        id: locked_release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_CI_RUN_ID: ${{ needs.evaluate.outputs.release_ci_run_id }}
-        run: RELEASE_CHECKOUT="$(git rev-parse HEAD)" python3 scripts/classic_ci.py evaluate-release
-
       - uses: actions/setup-java@v4.2.2
-        if: steps.locked.outputs.refresh == 'true' || steps.locked_release.outputs.refresh == 'true'
+        if: steps.locked.outputs.refresh == 'true'
         with:
           java-version: '17'
           distribution: 'adopt'
 
       - name: Restore previous snapshot
-        if: steps.locked.outputs.refresh == 'true' || steps.locked_release.outputs.refresh == 'true'
+        if: steps.locked.outputs.refresh == 'true'
         id: hosted_cache
         uses: ./.github/actions/restore-hosted-gradle-cache
 
       # GitHub Debug 单测已编译 App；实际打包的 job 再执行原生构建、DEX 和 APK 打包。
       - name: Warm GitHub debug compilation and Robolectric SDKs
         if: steps.locked.outputs.refresh == 'true'
+        shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :app:testGithubDebugUnitTest
+          ./gradlew :app:testGithubDebugUnitTest --no-daemon --console=plain --info 2>&1 | tee "$RUNNER_TEMP/classic-gradle-warm.log"
 
-      # 预热成功后才换下旧快照。新键记录构建提交，仓库仍只留一份 Linux 快照。
-      - name: Retire previous snapshot
+      - name: Compact Debug task outputs and check publication budget
         if: steps.locked.outputs.refresh == 'true'
+        id: compact
         env:
           GH_TOKEN: ${{ github.token }}
+          SNAPSHOT_PATHS: ${{ steps.hosted_cache.outputs.paths }}
+          REFRESH_MODE: ${{ steps.locked.outputs.mode }}
+          BASE_KEY: ${{ steps.hosted_cache.outputs.key }}
         run: |
-          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/classic --key Linux-X64-gradle-classic- \
-            --limit 100 --json id,key --jq '.[] | select(.key | test("^Linux-X64-gradle-classic-v(1|2-[0-9a-f]{40})$")) | .id')
-          for id in $ids; do
-            gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
-          done
+          key="$BASE_KEY"
+          # 同一提交的快照不可覆盖，强制清理使用新键，待发布确认后再退役旧键。
+          if [ "$REFRESH_MODE" = 'force' ]; then
+            key="$key-r$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fi
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          CACHE_KEY="$key" python3 scripts/hosted_debug_cache.py prepare
 
       - name: Publish single classic Linux snapshot
-        if: steps.locked.outputs.refresh == 'true'
+        if: steps.compact.outputs.publish == 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.hosted_cache.outputs.paths }}
-          key: ${{ steps.hosted_cache.outputs.key }}
+          key: ${{ steps.compact.outputs.key }}
 
       - name: Verify snapshot and retire legacy Linux caches
-        if: steps.locked.outputs.refresh == 'true'
+        if: steps.compact.outputs.publish == 'true'
+        id: promote
         env:
           GH_TOKEN: ${{ github.token }}
-          CACHE_KEY: ${{ steps.hosted_cache.outputs.key }}
-        run: |
-          for attempt in {1..6}; do
-            published=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/classic --key "$CACHE_KEY" \
-              --json key,sizeInBytes --jq '[.[] | select(.key == env.CACHE_KEY and .sizeInBytes > 0)] | length')
-            if [ "$published" -eq 1 ]; then
-              break
-            fi
-            sleep 2
-          done
-          if [ "$published" -ne 1 ]; then
-            echo '::error::Expected exactly one published classic Linux snapshot'
-            exit 1
-          fi
+          CACHE_KEY: ${{ steps.compact.outputs.key }}
+        run: python3 scripts/hosted_debug_cache.py promote
 
-          # 仅清理本工作流曾发出的 Linux 缓存键，保留其他工作流的条目。
-          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
-            --jq '.actions_caches[] | select(.key | test("^Linux-X64-(gradle-deps-v2-(build|instrumentation)|gradle-deps-v3-verify|gradle-tasks-v2|robolectric-sdk-v1)-")) | .id')
-          for id in $ids; do
-            gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
-          done
+      - name: Check for a Release delta after Debug snapshot replacement
+        if: steps.promote.outputs.replaced == 'true'
+        id: locked_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_CI_RUN_ID: ${{ steps.locked.outputs.ci_run_id }}
+        run: RELEASE_CHECKOUT="$(git rev-parse HEAD)" python3 scripts/classic_ci.py evaluate-release
 
+      # 裁剪后的本地任务缓存与新 Debug 快照一致，Release 以它为基线。
       # PR CI 提供任务键。共享缓存只发布在 classic 上本地重建的产物。
       - name: Rebuild GitHub Release R8 outputs from classic
         if: steps.locked_release.outputs.refresh == 'true'
