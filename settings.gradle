@@ -1,3 +1,13 @@
+pluginManagement {
+    repositories {
+        // 固定版本的 KSP 插件标记与实现均发布在 Maven Central。
+        mavenCentral {
+            content { includeGroup 'com.google.devtools.ksp' }
+        }
+        gradlePluginPortal()
+    }
+}
+
 plugins {
     // Daemon JVM toolchain（gradle/gradle-daemon-jvm.properties）声明了 daemon 必须跑在
     // JDK 17 上；机器上没有匹配 JDK 时靠这个解析器按里面的 toolchainUrl 自动下载到
