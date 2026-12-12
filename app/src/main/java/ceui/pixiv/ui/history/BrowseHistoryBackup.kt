@@ -8,17 +8,40 @@ import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.HistoryCursor
 import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.db.toCursor
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+enum class BackupHistoryMode {
+    NONE,
+    LEGACY_GLOBAL,
+    CURRENT_ACCOUNT,
+    ALL_ACCOUNTS_ISOLATED,
+    ALL_ACCOUNTS_MERGED,
+}
+
+fun interface RestoreUidResolver {
+    fun resolveUid(sourceUid: Long, currentUid: Long): Long
+}
+
 object BrowseHistoryBackup {
+    private const val MODE_SINGLE = "single"
+    private const val MODE_ISOLATED = "isolated"
+    private const val MODE_MERGED = "merged"
+    private const val BATCH_SIZE = 500
+
+    private fun gson(): Gson = Shaft.sGson ?: Gson()
+
     private data class PortableRecord(
+        val viewerUid: Long = 0L,
         val targetType: String,
         val targetId: Long,
         val viewedAt: Long,
@@ -27,9 +50,18 @@ object BrowseHistoryBackup {
         val thumbnailUrl: String? = null,
         val name: String? = null,
     ) {
-        fun asDeviceRecord(): HistoryRecord? =
+        fun asRecord(targetUid: Long? = null): HistoryRecord? =
             if (targetId > 0 && targetType in BrowseHistory.TYPES && payload != null) {
-                HistoryRecord(0, targetType, targetId, viewedAt, title, payload, thumbnailUrl, name)
+                HistoryRecord(
+                    targetUid ?: viewerUid,
+                    targetType,
+                    targetId,
+                    viewedAt,
+                    title,
+                    payload,
+                    thumbnailUrl,
+                    name,
+                )
             } else {
                 null
             }
@@ -128,29 +160,295 @@ object BrowseHistoryBackup {
         writer.endArray()
     }
 
-    private fun writePortableRecord(row: HistoryRecord, writer: JsonWriter) {
-        Shaft.sGson.toJson(
-            PortableRecord(row.targetType, row.targetId, row.viewedAt, row.title, row.payload, row.thumbnailUrl, row.name),
+    private fun writePortableRecord(row: HistoryRecord, writer: JsonWriter, includeUid: Boolean = false) {
+        gson().toJson(
+            PortableRecord(
+                viewerUid = if (includeUid) row.viewerUid else 0L,
+                targetType = row.targetType,
+                targetId = row.targetId,
+                viewedAt = row.viewedAt,
+                title = row.title,
+                payload = row.payload,
+                thumbnailUrl = row.thumbnailUrl,
+                name = row.name,
+            ),
             PortableRecord::class.java,
             writer,
         )
     }
 
     @JvmStatic
+    fun writeV2(
+        db: AppDatabase,
+        currentUid: Long,
+        mode: BackupHistoryMode,
+        writer: JsonWriter,
+        checkActive: Runnable?,
+    ) {
+        val dao = db.localHistoryDao()
+        val modeValue = when (mode) {
+            BackupHistoryMode.CURRENT_ACCOUNT -> MODE_SINGLE
+            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> MODE_ISOLATED
+            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> MODE_MERGED
+            BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> return
+        }
+        writer.beginObject()
+        writer.name("mode").value(modeValue)
+        writer.name("sourceUid").value(currentUid)
+        writer.name("records").beginArray()
+        when (mode) {
+            BackupHistoryMode.CURRENT_ACCOUNT -> streamLocalUid(dao, currentUid, checkActive) { row ->
+                writePortableRecord(row, writer, includeUid = false)
+            }
+
+            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> {
+                for (uid in dao.allUids()) {
+                    streamLocalUid(dao, uid, checkActive) { row ->
+                        writePortableRecord(row, writer, includeUid = true)
+                    }
+                }
+            }
+
+            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive) { row ->
+                writePortableRecord(row, writer, includeUid = false)
+            }
+
+            BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> Unit
+        }
+        writer.endArray()
+        writer.endObject()
+    }
+
+    @JvmStatic
+    fun writeLegacyCompatWorks(
+        db: AppDatabase,
+        currentUid: Long,
+        mode: BackupHistoryMode,
+        writer: JsonWriter,
+        checkActive: Runnable?,
+    ) {
+        val dao = db.localHistoryDao()
+        val gson = gson()
+        val writeWork: (HistoryRecord) -> Unit = { row ->
+            if (row.targetType != "user" && row.payload.isNotBlank()) {
+                val entity = IllustHistoryEntity().apply {
+                    illustID = row.targetId
+                    illustJson = row.payload
+                    type = if (row.targetType == "novel") 1 else 0
+                    time = row.viewedAt
+                }
+                gson.toJson(entity, IllustHistoryEntity::class.java, writer)
+            }
+        }
+        when (mode) {
+            BackupHistoryMode.CURRENT_ACCOUNT,
+            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> streamLocalUid(dao, currentUid, checkActive, writeWork)
+
+            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive, writeWork)
+            BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> Unit
+        }
+    }
+
+    private inline fun streamLocalUid(
+        dao: ceui.pixiv.db.LocalHistoryDao,
+        uid: Long,
+        checkActive: Runnable?,
+        onRow: (HistoryRecord) -> Unit,
+    ) {
+        var cursor: HistoryCursor? = null
+        do {
+            checkActive?.run()
+            val page = dao.localBackupPage(
+                uid,
+                cursor?.time,
+                cursor?.type,
+                cursor?.id,
+                100,
+            )
+            page.forEach(onRow)
+            cursor = page.lastOrNull()?.toCursor()
+        } while (cursor != null)
+    }
+
+    private inline fun streamMerged(
+        dao: ceui.pixiv.db.LocalHistoryDao,
+        checkActive: Runnable?,
+        onRow: (HistoryRecord) -> Unit,
+    ) {
+        val winners = HashMap<HistoryTarget, Long>()
+        for (item in dao.mergedKeyTimes()) {
+            winners[HistoryTarget(item.targetType, item.targetId)] = item.viewedAt
+        }
+        if (winners.isEmpty()) return
+        for (uid in dao.allUids()) {
+            streamLocalUid(dao, uid, checkActive) { row ->
+                val target = row.target
+                val maxTime = winners[target]
+                if (maxTime != null && row.viewedAt >= maxTime) {
+                    winners.remove(target)
+                    onRow(row)
+                }
+            }
+            if (winners.isEmpty()) break
+        }
+    }
+
+    @JvmStatic
     fun readPortable(db: AppDatabase, reader: JsonReader, checkActive: Runnable?) {
         val dao = db.localHistoryDao()
+        val gson = gson()
+        val batch = ArrayList<HistoryRecord>(BATCH_SIZE)
         reader.beginArray()
         while (reader.hasNext()) {
             checkActive?.run()
-            Shaft.sGson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
-                ?.asDeviceRecord()?.let { dao.record(it, null) }
+            gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
+                ?.asRecord(0L)?.let { batch.add(it) }
+            if (batch.size >= BATCH_SIZE) {
+                dao.recordBatch(batch)
+                batch.clear()
+            }
         }
         reader.endArray()
+        if (batch.isNotEmpty()) {
+            dao.recordBatch(batch)
+        }
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun readV2(
+        db: AppDatabase,
+        currentUid: Long,
+        resolver: RestoreUidResolver?,
+        reader: JsonReader,
+        checkActive: Runnable?,
+        onBeforeWrite: Runnable? = null,
+    ) {
+        var mode: String? = null
+        var sourceUid: Long? = null
+        var deferredRecordsFile: File? = null
+        try {
+            reader.beginObject()
+            while (reader.hasNext()) {
+                checkActive?.run()
+                val name = reader.nextName()
+                if (reader.peek() == JsonToken.NULL) {
+                    reader.skipValue()
+                    continue
+                }
+                when (name) {
+                    "mode" -> mode = reader.nextString()
+                    "sourceUid" -> sourceUid = reader.nextLong()
+                    "records" -> {
+                        val knownMode = mode
+                        val knownSourceUid = sourceUid
+                        if (knownMode != null && knownSourceUid != null) {
+                            readV2RecordsArray(
+                                db,
+                                currentUid,
+                                knownMode,
+                                knownSourceUid,
+                                resolver,
+                                reader,
+                                checkActive,
+                                onBeforeWrite,
+                            )
+                        } else {
+                            deferredRecordsFile?.delete()
+                            deferredRecordsFile = spoolArrayToTempFile(reader, checkActive)
+                        }
+                    }
+
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+            deferredRecordsFile?.let { file ->
+                JsonReader(file.bufferedReader(Charsets.UTF_8)).use { deferredReader ->
+                    deferredReader.isLenient = true
+                    readV2RecordsArray(
+                        db,
+                        currentUid,
+                        mode ?: MODE_SINGLE,
+                        sourceUid ?: 0L,
+                        resolver,
+                        deferredReader,
+                        checkActive,
+                        onBeforeWrite,
+                    )
+                }
+            }
+        } finally {
+            deferredRecordsFile?.delete()
+        }
+    }
+
+    private fun spoolArrayToTempFile(reader: JsonReader, checkActive: Runnable?): File {
+        val temp = File.createTempFile("browse-v2-records", ".json")
+        val gson = gson()
+        try {
+            JsonWriter(temp.bufferedWriter(Charsets.UTF_8)).use { writer ->
+                writer.beginArray()
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    checkActive?.run()
+                    val record = gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
+                    if (record != null) {
+                        gson.toJson(record, PortableRecord::class.java, writer)
+                    }
+                }
+                reader.endArray()
+                writer.endArray()
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
+        return temp
+    }
+
+    private fun readV2RecordsArray(
+        db: AppDatabase,
+        currentUid: Long,
+        mode: String,
+        sourceUid: Long,
+        resolver: RestoreUidResolver?,
+        reader: JsonReader,
+        checkActive: Runnable?,
+        onBeforeWrite: Runnable?,
+    ) {
+        val dao = db.localHistoryDao()
+        val gson = gson()
+        val fixedTargetUid: Long? = when (mode) {
+            MODE_ISOLATED -> null
+            MODE_MERGED -> currentUid
+            else -> if (sourceUid > 0L && sourceUid != currentUid && resolver != null) {
+                resolver.resolveUid(sourceUid, currentUid)
+            } else {
+                currentUid
+            }
+        }
+        onBeforeWrite?.run()
+        val batch = ArrayList<HistoryRecord>(BATCH_SIZE)
+        reader.beginArray()
+        while (reader.hasNext()) {
+            checkActive?.run()
+            gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
+                ?.asRecord(fixedTargetUid)?.let { batch.add(it) }
+            if (batch.size >= BATCH_SIZE) {
+                dao.recordBatch(batch)
+                batch.clear()
+            }
+        }
+        reader.endArray()
+        if (batch.isNotEmpty()) {
+            dao.recordBatch(batch)
+        }
     }
 
     /** Restored records always belong to the device until the user associates them with an account. */
     suspend fun importFromJson(history: BrowseHistory, json: String): Int = withContext(Dispatchers.IO) {
-        val raw = Shaft.sGson.fromJson(json, RawBackup::class.java) ?: return@withContext 0
+        val raw = gson().fromJson(json, RawBackup::class.java) ?: return@withContext 0
         val records = (raw.illustHistory ?: raw.illustHistoryEntityList).orEmpty().mapNotNull { entry ->
             val payload = entry.illustJson?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             if (entry.illustID <= 0L) return@mapNotNull null
@@ -165,6 +463,6 @@ object BrowseHistoryBackup {
             if (entry.id <= 0 || entry.json.isBlank()) return@mapNotNull null
             HistoryRecord(0, "user", entry.id, entry.updatedTime, null, entry.json)
         }
-        history.importDeviceRecords(records + raw.browseHistory.orEmpty().mapNotNull { it.asDeviceRecord() })
+        history.importDeviceRecords(records + raw.browseHistory.orEmpty().mapNotNull { it.asRecord(0L) })
     }
 }
