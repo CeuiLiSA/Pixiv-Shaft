@@ -222,7 +222,6 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         }
     }
 
-
     /**
      * 点列表行改名（计划书 §2.5.5 的「编辑既有规则」场景）。
      *
@@ -298,8 +297,11 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         if (hits.isEmpty()) {
             lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                 withContext(Dispatchers.IO) {
-                    if (allow) PixivOperate.renameAllowTag(oldTag, newBean)
-                    else PixivOperate.renameTag(oldTag, newBean)
+                    if (allow) {
+                        PixivOperate.renameAllowTag(oldTag, newBean)
+                    } else {
+                        PixivOperate.renameTag(oldTag, newBean)
+                    }
                 }
                 feedViewModel.refresh()
             }
@@ -335,8 +337,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                 if (feedViewModel.uiState.value.items.isEmpty()) {
                     Common.showToast(
                         getString(
-                            if (allowMode) R.string.tag_list_allow_delete_empty
-                            else R.string.tag_list_block_delete_empty
+                            if (allowMode) R.string.tag_list_allow_delete_empty else R.string.tag_list_block_delete_empty
                         )
                     )
                 } else {
@@ -345,8 +346,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                         .setTitle(getString(R.string.string_216))
                         .setMessage(
                             getString(
-                                if (allow) R.string.tag_list_allow_delete_all
-                                else R.string.tag_list_block_delete_all
+                                if (allow) R.string.tag_list_allow_delete_all else R.string.tag_list_block_delete_all
                             )
                         )
                         .addAction(getString(R.string.string_218)) { dialog, _ -> dialog.dismiss() }
@@ -365,8 +365,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                                 }
                                 Common.showToast(
                                     getString(
-                                        if (allow) R.string.tag_list_allow_delete_done
-                                        else R.string.tag_list_block_delete_done
+                                        if (allow) R.string.tag_list_allow_delete_done else R.string.tag_list_block_delete_done
                                     )
                                 )
                                 feedViewModel.refresh()

@@ -77,13 +77,17 @@ object TagRuleConflictDialog {
             .setTitle(context.getString(title))
             .setMessage(body(context, palette, hits, cross != null, mixed))
             .addAction(
-                0, left, WitDialogAction.ACTION_PROP_NEUTRAL,
+                0,
+                left,
+                WitDialogAction.ACTION_PROP_NEUTRAL,
             ) { dialog, _ ->
                 dialog.dismiss()
                 onDecision(leftChoice)
             }
             .addAction(
-                0, right, WitDialogAction.ACTION_PROP_POSITIVE,
+                0,
+                right,
+                WitDialogAction.ACTION_PROP_POSITIVE,
             ) { dialog, _ ->
                 dialog.dismiss()
                 onDecision(rightChoice)
@@ -239,8 +243,10 @@ object TagRuleConflictDialog {
             val existing = sideOf(context, palette, hit.existingAllow)
             val line = context.getString(
                 R.string.tag_conflict_line,
-                existing.label, displayName(hit.existing),
-                incoming.label, displayName(hit.incoming),
+                existing.label,
+                displayName(hit.existing),
+                incoming.label,
+                displayName(hit.incoming),
             )
             builder.append("\n")
             builder.append(
@@ -310,13 +316,22 @@ object TagRuleConflictDialog {
             val bgStart = if (start > 0 && full[start - 1] == ' ') start - 1 else start
             val bgEnd = if (end < full.length && full[end] == ' ') end + 1 else end
             builder.setSpan(
-                BackgroundColorSpan(token.bg), bgStart, bgEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                BackgroundColorSpan(token.bg),
+                bgStart,
+                bgEnd,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             builder.setSpan(
-                ForegroundColorSpan(token.fg), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                ForegroundColorSpan(token.fg),
+                start,
+                end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             builder.setSpan(
-                StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                StyleSpan(Typeface.BOLD),
+                start,
+                end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             from = end
         }

@@ -124,8 +124,10 @@ class TagRuleConflictTest {
     fun `cross list overlap is reported even before anything is written`() {
         // 白名单加「罗小黑」，黑名单已有「罗小黑战记」。
         val hits = TagRuleConflict.findIncomingConflicts(
-            listOf(rule("罗小黑")), true,
-            listOf(rule("罗小黑战记")), emptyList(),
+            listOf(rule("罗小黑")),
+            true,
+            listOf(rule("罗小黑战记")),
+            emptyList(),
         )
         assertEquals(1, hits.size)
         assertFalse(hits[0].sameList())
@@ -136,8 +138,10 @@ class TagRuleConflictTest {
     fun `identical rule on the other list still has to be asked about`() {
         // name 与 filter_mode 一模一样，但分属两边——§2.5.4 的「不算冲突」只豁免同名单。
         val hits = TagRuleConflict.findIncomingConflicts(
-            listOf(rule("罗小黑")), true,
-            listOf(rule("罗小黑")), emptyList(),
+            listOf(rule("罗小黑")),
+            true,
+            listOf(rule("罗小黑")),
+            emptyList(),
         )
         assertEquals(1, hits.size)
         assertFalse(hits[0].sameList())
@@ -146,8 +150,10 @@ class TagRuleConflictTest {
     @Test
     fun `identical rule on the same list is the existing toast, not a dialog`() {
         val hits = TagRuleConflict.findIncomingConflicts(
-            listOf(rule("罗小黑")), true,
-            emptyList(), listOf(rule("罗小黑")),
+            listOf(rule("罗小黑")),
+            true,
+            emptyList(),
+            listOf(rule("罗小黑")),
         )
         assertTrue(hits.isEmpty())
     }

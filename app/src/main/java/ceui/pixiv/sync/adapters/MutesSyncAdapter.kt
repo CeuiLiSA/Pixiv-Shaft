@@ -420,8 +420,10 @@ class MutesSyncAdapter internal constructor(
 
     companion object {
         private const val KIND_TAG = "tag"
+
         // 白名单用独立的 kind，理由见 encodeMuteEntity 里 MUTE_TAG_ALLOW 分支的注释。
         private const val KIND_TAG_ALLOW = "tag_allow"
+
         private const val KIND_USER = "user"
         private const val KIND_ILLUST = "illust"
         private const val KIND_NOVEL = "novel"
@@ -430,6 +432,7 @@ class MutesSyncAdapter internal constructor(
 
         private const val PREFIX_TAG = "tag:"
         private const val PREFIX_REGEX = "regex:"
+
         // 白名单（type = 5）的 key 前缀。黑名单的 tag:/regex: 一字不动——那是老客户端的识别依据，
         // 改了等于把老版本已同步的黑名单全部当成"看不见的陌生 key"。
         private const val PREFIX_ALLOW_TAG = "allow:"
