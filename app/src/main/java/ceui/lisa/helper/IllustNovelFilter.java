@@ -20,6 +20,7 @@ import ceui.pixiv.ui.common.MutedUserStore;
 import ceui.pixiv.ui.common.NovelMuteStore;
 import ceui.loxia.Tag;
 import ceui.loxia.User;
+import timber.log.Timber;
 
 public class IllustNovelFilter {
 
@@ -282,8 +283,11 @@ public class IllustNovelFilter {
                 String name = "*#" + bean.getName() + ",";
                 if (bean.getFilter_mode() == 0 && tagString.contains(name)) {
                     return true;
-                } else if (bean.getFilter_mode() == 1 && Pattern.compile(bean.getName()).matcher(tagString).find()) {
-                    return true;
+                } else if (bean.getFilter_mode() == 1) {
+                    Pattern pattern = safePattern(bean.getName());
+                    if (pattern != null && pattern.matcher(tagString).find()) {
+                        return true;
+                    }
                 }
             }
         }
@@ -437,24 +441,71 @@ public class IllustNovelFilter {
     }
 
     /**
-     * 屏蔽标签变更后调用：下次 {@link #getMutedTags} 重新查库。
+     * 白名单（{@code type = MUTE_TAG_ALLOW}）的进程级缓存，与 {@link #sMutedTagsCache} 同构：
+     * 同一把锁、同一个作废入口、同样只读。
+     *
+     * <p>白名单是「命中即放行」的短路名单，判定时比黑名单还先查，所以更不能每次读库。
+     */
+    private static volatile List<TagsBean> sAllowTagsCache;
+
+    /** 取白名单标签名单，口径同 {@link #getMutedTags()}（首次查库，之后内存；返回值只读）。 */
+    public static List<TagsBean> getAllowTags() {
+        List<TagsBean> cached = sAllowTagsCache;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (IllustNovelFilter.class) {
+            if (sAllowTagsCache == null) {
+                sAllowTagsCache = Collections.unmodifiableList(loadAllowTags());
+            }
+            return sAllowTagsCache;
+        }
+    }
+
+    /**
+     * 标签规则变更后调用：下次 {@link #getMutedTags} / {@link #getAllowTags} 重新查库。
      *
      * 必须和加载走同一把锁：否则「写库前读到旧行的加载」可能在作废之后才把旧名单写回缓存，
      * 这次变更就一直不生效，直到下一次作废。
+     *
+     * <p>方法名保留 {@code invalidateMutedTags}：黑白两份名单是同一个维度的两种方向，
+     * 任何一个写入口都必须同时作废两份（否则会出现「白名单加了不生效」这种半截状态），
+     * 拆成两个方法只会让调用点漏掉其中一个。
      */
     public static synchronized void invalidateMutedTags() {
         sMutedTagsCache = null;
+        sAllowTagsCache = null;
+    }
+
+    /**
+     * 编译一条用户手写的正则规则；非法正则返回 {@code null}（= 这条不生效），绝不抛。
+     *
+     * <p>转发到 {@link SafePattern}：那边缓存编译结果、坏串只记一次日志。判定在这里的方法体
+     * 之前先过一遍 {@code isEffective}，所以本方法只在「确实要匹配」时才被调到。
+     */
+    static Pattern safePattern(String name) {
+        return SafePattern.of(name, e -> Timber.w(e, "illust/novel filter: 忽略非法正则 %s", name));
     }
 
     private static List<TagsBean> loadMutedTags() {
+        return loadTags(AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().getAllMutedTags());
+    }
+
+    private static List<TagsBean> loadAllowTags() {
+        return loadTags(AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().getAllAllowTags());
+    }
+
+    /** 反序列化一行行 {@link MuteEntity}；坏 JSON 跳过，不让一条脏数据把整张名单带崩。 */
+    private static List<TagsBean> loadTags(List<MuteEntity> muteEntities) {
         List<TagsBean> result = new ArrayList<>();
-        List<MuteEntity> muteEntities = AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().getAllMutedTags();
         if (muteEntities == null || muteEntities.isEmpty()) {
             return result;
         }
         for (MuteEntity muteEntity : muteEntities) {
             TagsBean bean = Shaft.sGson.fromJson(muteEntity.getTagJson(), TagsBean.class);
-            result.add(bean);
+            if (bean != null) {
+                result.add(bean);
+            }
         }
         return result;
     }

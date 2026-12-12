@@ -417,6 +417,11 @@ dependencies {
     // Muzei 动态壁纸来源(issue #548):MuzeiArtProvider + 文件选择器可见的 DocumentsProvider
     implementation libs.muzei
 
+    // 标签冲突判定：白名单 / 黑名单两条正则规则是否真有交集，只有 DFA 能精确回答
+    // （见 docs/…/标签屏蔽-白名单-计划书 §2.5）。语法对齐 java.util.regex，不支持则抛解析错，
+    // 调用方降级到文本层判定——不会静默变义。jparsec / slf4j-api 由它的 POM 传递带入。
+    implementation libs.dregex
+
     coreLibraryDesugaring libs.desugarJdkLibs
 
     implementation libs.ncnn.android.shaft

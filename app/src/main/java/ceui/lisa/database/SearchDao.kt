@@ -51,11 +51,19 @@ interface SearchDao {
     @Query("DELETE FROM tag_mute_table WHERE type = 0")
     fun deleteAllMutedTags()
 
+    //标签白名单（type = 5）。语义同下面那一批，只是换了个 type——表结构、TagsBean JSON
+    //都没有新增列，所以不需要 Room schema 迁移。
+    @Query("DELETE FROM tag_mute_table WHERE type = 5")
+    fun deleteAllAllowTags()
+
     @Query("DELETE FROM tag_mute_table WHERE type = 3")
     fun deleteAllMutedUsers()
 
     @get:Query("SELECT * FROM tag_mute_table WHERE type = 0 ORDER BY searchTime DESC ")
     val allMutedTags: List<MuteEntity>
+
+    @get:Query("SELECT * FROM tag_mute_table WHERE type = 5 ORDER BY searchTime DESC ")
+    val allAllowTags: List<MuteEntity>
 
     @get:Query("SELECT * FROM tag_mute_table WHERE type = 1 OR type = 2 ORDER BY searchTime DESC ")
     val mutedWorks: List<MuteEntity>
@@ -83,6 +91,9 @@ interface SearchDao {
     // 标签屏蔽记录的 id 就是 tag 名的 hashCode，见 PixivOperate.muteTag
     @Query("SELECT * FROM tag_mute_table WHERE type = 0 AND id = :tagId LIMIT 1")
     fun getTagMuteEntityByID(tagId: Int): MuteEntity?
+
+    @Query("SELECT * FROM tag_mute_table WHERE type = 5 AND id = :tagId LIMIT 1")
+    fun getAllowTagEntityByID(tagId: Int): MuteEntity?
 
     @Query("SELECT * FROM tag_mute_table WHERE type = 3 AND id = :userID LIMIT 1")
     fun getUserMuteEntityByIDLiveData(userID: Long): LiveData<MuteEntity>
