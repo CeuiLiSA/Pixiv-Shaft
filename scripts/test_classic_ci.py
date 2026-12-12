@@ -138,7 +138,7 @@ class MergeDeduplicationTests(unittest.TestCase):
             "GitHub | Library unit tests", "GitHub | Build APK", "GitHub | Critical androidTest (API 35)")]}
         proof.return_value = {"pr": 1452, "head": PR_HEAD, "tree": TREE}
         api.side_effect = [[pr], {"workflow_runs": [run]}, jobs]
-        self.assertEqual(classic_ci.reusable_pr_run(HEAD, TREE), 900)
+        self.assertEqual(classic_ci.reusable_pr_run(HEAD, TREE), classic_ci.ReusablePrRun(900, True))
 
         api.side_effect = [[pr], {"workflow_runs": [run]}]
         self.assertIsNone(classic_ci.reusable_pr_run(HEAD, BASE))
@@ -146,7 +146,7 @@ class MergeDeduplicationTests(unittest.TestCase):
         legacy_jobs = {"jobs": [{"name": name, "conclusion": "success"} for name in (
             "Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk")]}
         api.side_effect = [[pr], {"workflow_runs": [run]}, legacy_jobs]
-        self.assertEqual(classic_ci.reusable_pr_run(HEAD, TREE), 900)
+        self.assertEqual(classic_ci.reusable_pr_run(HEAD, TREE), classic_ci.ReusablePrRun(900, True))
 
         for job in jobs["jobs"]:
             with self.subTest(missing=job["name"]):
@@ -171,7 +171,8 @@ class MergeDeduplicationTests(unittest.TestCase):
                "status": "completed", "conclusion": "success"}
         tree_proof = {"pr": 1460, "head": PR_HEAD, "tree": TREE}
         other_jobs = [{"name": name, "conclusion": "success"} for name in (
-            "GitHub | Prepare and ktlint", "GitHub | App unit tests", "GitHub | Android lint",
+            "GitHub | Prepare and ktlint", "GitHub | App unit tests (only github)",
+            "GitHub | Android lint (only github)",
             "GitHub | Build APK", "GitHub | Critical androidTest (API 35)")]
         library_job = {"name": classic_ci.HOSTED_LIBRARY_CHECK, "conclusion": "skipped"}
 
@@ -182,13 +183,31 @@ class MergeDeduplicationTests(unittest.TestCase):
 
         unchanged = tree_proof | {"library_checks_required": False}
         changed = tree_proof | {"library_checks_required": True}
-        self.assertEqual(reusable(unchanged, [library_job]), 900)
+        github_only = classic_ci.ReusablePrRun(900, False)
+        self.assertEqual(reusable(unchanged, [library_job]), github_only)
         self.assertIsNone(reusable(changed, [library_job]))
         self.assertIsNone(reusable(tree_proof, [library_job]))
         self.assertIsNone(reusable(tree_proof | {"library_checks_required": "false"}, [library_job]))
         self.assertIsNone(reusable(unchanged, []))
         self.assertIsNone(reusable(unchanged, [library_job | {"conclusion": "failure"}]))
-        self.assertEqual(reusable(changed, [library_job | {"conclusion": "success"}]), 900)
+        self.assertEqual(reusable(changed, [library_job | {"conclusion": "success"}]), github_only)
+        other_jobs[2]["conclusion"] = "failure"
+        self.assertIsNone(reusable(unchanged, [library_job]))
+
+    @patch.object(classic_ci, "reusable_pr_run")
+    @patch.object(classic_ci.subprocess, "check_output", return_value=TREE)
+    @patch.object(classic_ci, "outputs")
+    def test_deduplication_requires_google_lite_only_when_pr_did_not_check_it(self, output, git, pr_run):
+        with patch.dict(classic_ci.os.environ, GITHUB_SHA=HEAD), \
+                patch.object(classic_ci.sys, "argv", ["classic_ci.py", "deduplicate"]):
+            pr_run.return_value = classic_ci.ReusablePrRun(900, False)
+            classic_ci.main()
+            output.assert_called_once_with(skip_ci="true", google_lite_required="true")
+            output.reset_mock()
+
+            pr_run.return_value = classic_ci.ReusablePrRun(900, True)
+            classic_ci.main()
+            output.assert_called_once_with(skip_ci="true", google_lite_required="false")
 
 
 class ReleaseCacheTests(unittest.TestCase):
@@ -201,7 +220,7 @@ class ReleaseCacheTests(unittest.TestCase):
     def test_release_evaluates_independently_of_debug_and_checks_existing_tree(
             self, api, snapshot, active, output, pr_ci, release_keys):
         key = classic_ci.RELEASE_SNAPSHOT_PREFIX + TREE
-        pr_ci.return_value = 700
+        pr_ci.return_value = classic_ci.ReusablePrRun(700, False)
         release_keys.return_value = ["f" * 32]
 
         def evaluate(run, caches):
