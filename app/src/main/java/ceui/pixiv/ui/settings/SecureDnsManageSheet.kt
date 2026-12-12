@@ -48,7 +48,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 
 /**
  * 安全 DNS（DoH）管理 BottomSheet：
@@ -98,7 +98,8 @@ object SecureDnsManageSheet {
         val draft = DohEndpointConfig.normalize(initialEndpoints).toMutableList()
         val baselineAlpnOrder = DohEndpointConfig.normalizeAlpnOrder(initialAlpnOrder)
         val alpnDraft = baselineAlpnOrder.toMutableList()
-        var h3TimeoutDraft = DohEndpointConfig.normalizeH3TimeoutMs(initialH3TimeoutMs)
+        val baselineH3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(initialH3TimeoutMs)
+        var h3TimeoutDraft = baselineH3TimeoutMs
         var isAlpnMode = false
         val testStates = HashMap<String, ItemTestState>()
         val runningJobs = HashMap<String, Job>()
@@ -127,13 +128,13 @@ object SecureDnsManageSheet {
             val testedUrl = item.url
             val alpnSnapshot = alpnDraft.toList()
             val h3TimeoutSnapshot = h3TimeoutDraft
-            val usePathSelection = (alpnSnapshot == baselineAlpnOrder)
+            val usePathSelection = (alpnSnapshot == baselineAlpnOrder && h3TimeoutSnapshot == baselineH3TimeoutMs)
             testStates[item.id] = ItemTestState.Running
             renderList()
             var jobRef: Job? = null
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val result = withContext(Dispatchers.IO) {
+                    val result = runInterruptible(Dispatchers.IO) {
                         DohService.probeEndpointBlocking(
                             endpointUrl = testedUrl,
                             alpnOrder = alpnSnapshot,
@@ -151,7 +152,9 @@ object SecureDnsManageSheet {
                         )
                         is DohProbeResult.Failure -> ItemTestState.Failure(result.latencyMs, result.message)
                     }
-                    renderList()
+                    if (!isAlpnMode) {
+                        renderList()
+                    }
                 } catch (_: CancellationException) {
                     // 弹窗关闭或被新测试替换时静默取消
                 } finally {

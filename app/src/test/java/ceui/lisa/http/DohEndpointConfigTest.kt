@@ -1,8 +1,23 @@
 package ceui.lisa.http
 
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandlerFactory
+import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.concurrent.Executor
+import org.chromium.net.CronetEngine
+import org.chromium.net.UploadDataProvider
+import org.chromium.net.UrlRequest
+import org.chromium.net.UrlResponseInfo
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DohEndpointConfigTest {
@@ -157,6 +172,9 @@ class DohEndpointConfigTest {
         assertEquals("http/3", DohService.normalizeProtocolLabel("quic/1"))
         assertEquals("http/2", DohService.normalizeProtocolLabel("h2"))
         assertEquals("http/1.1", DohService.normalizeProtocolLabel("http/1.1"))
+        assertNull(DohService.normalizeProtocolLabel("unknown"))
+        assertNull(DohService.normalizeProtocolLabel("  "))
+        assertNull(DohService.normalizeProtocolLabel(null))
     }
 
     @Test
@@ -211,5 +229,223 @@ class DohEndpointConfigTest {
             listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1),
             selector.selectAttemptOrder(url, configured),
         )
+    }
+
+    @Test
+    fun `pathSelector ignores stale write-backs from requests started before reset`() {
+        val nowMs = 1_000L
+        val selector = DohPathSelector { nowMs }
+        val newOrder = listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1)
+        val url = "https://1.0.0.1/dns-query"
+
+        val beforeResetGen = selector.currentGeneration()
+        selector.reset()
+
+        // 旧代际的成功或失败写回都不应污染重置后的路径状态
+        selector.recordSuccess(url, "http/1.1", DohAlpnProtocol.HTTP_1_1, expectedGeneration = beforeResetGen)
+        assertEquals(newOrder, selector.selectAttemptOrder(url, newOrder))
+
+        repeat(DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD) {
+            selector.recordAllFailed(url, expectedGeneration = beforeResetGen)
+        }
+        assertEquals(newOrder, selector.selectAttemptOrder(url, newOrder))
+    }
+
+    @Test
+    fun `pathSelector does not inject cached protocol missing from configuredOrder`() {
+        val selector = DohPathSelector { 1_000L }
+        val url = "https://1.0.0.1/dns-query"
+
+        selector.recordSuccess(url, "http/3", DohAlpnProtocol.HTTP_3)
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_1_1),
+            selector.selectAttemptOrder(url, listOf(DohAlpnProtocol.HTTP_1_1)),
+        )
+    }
+
+    @Test
+    fun `executeCronetGetBlocking rejects oversized response instead of returning truncated 200`() {
+        val oversized = ByteArray(DohService.MAX_DOH_RESPONSE_BYTES + 1024) { 'a'.code.toByte() }
+        val engine = FakeDohCronetEngine(body = oversized, statusCode = 200, protocol = "h3")
+
+        try {
+            DohService.executeCronetGetBlocking(
+                engine = engine,
+                url = "https://1.0.0.1/dns-query?name=app-api.pixiv.net&type=A",
+                acceptHeader = "application/dns-json",
+                timeoutMs = 2_000L,
+            )
+            fail("Expected IOException when DoH Cronet response exceeds size cap")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("exceeds"))
+        }
+    }
+
+    @Test
+    fun `executeCronetGetBlocking rejects redirect and unexpected cancel after response started`() {
+        val redirectEngine = FakeDohCronetEngine(
+            body = ByteArray(0),
+            statusCode = 302,
+            protocol = "h3",
+            triggerRedirect = true,
+        )
+        try {
+            DohService.executeCronetGetBlocking(
+                engine = redirectEngine,
+                url = "https://1.0.0.1/dns-query?name=app-api.pixiv.net&type=A",
+                acceptHeader = "application/dns-json",
+                timeoutMs = 2_000L,
+            )
+            fail("Expected IOException on DoH redirect")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("302"))
+        }
+
+        val canceledEngine = FakeDohCronetEngine(
+            body = """{"Answer":[]}""".toByteArray(),
+            statusCode = 200,
+            protocol = "h3",
+            cancelMidBody = true,
+        )
+        try {
+            DohService.executeCronetGetBlocking(
+                engine = canceledEngine,
+                url = "https://1.0.0.1/dns-query?name=app-api.pixiv.net&type=A",
+                acceptHeader = "application/dns-json",
+                timeoutMs = 2_000L,
+            )
+            fail("Expected IOException when Cronet cancels mid-body")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("cancelled"))
+        }
+    }
+
+    @Test
+    fun `executeCronetGetBlocking returns full body on success`() {
+        val payload = """{"Status":0}""".toByteArray()
+        val engine = FakeDohCronetEngine(body = payload, statusCode = 200, protocol = "h3")
+
+        val resp = DohService.executeCronetGetBlocking(
+            engine = engine,
+            url = "https://1.0.0.1/dns-query?name=app-api.pixiv.net&type=A",
+            acceptHeader = "application/dns-json",
+            timeoutMs = 2_000L,
+        )
+        assertEquals(200, resp.httpCode)
+        assertEquals("h3", resp.negotiatedProtocol)
+        assertArrayEquals(payload, resp.body)
+    }
+
+    @Test
+    fun `queryARecordsWithProtocolBlocking aborts immediately when thread is interrupted`() {
+        Thread.currentThread().interrupt()
+        try {
+            DohService.queryARecordsWithProtocolBlocking(
+                endpointUrl = "https://1.0.0.1/dns-query",
+                hostname = "app-api.pixiv.net",
+                alpnOrder = listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3),
+                usePathSelection = false,
+            )
+            fail("Expected InterruptedIOException when calling thread is already interrupted")
+        } catch (_: InterruptedIOException) {
+            // expected
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    private class FakeDohCronetEngine(
+        private val body: ByteArray,
+        private val statusCode: Int,
+        private val protocol: String,
+        private val triggerRedirect: Boolean = false,
+        private val cancelMidBody: Boolean = false,
+    ) : CronetEngine() {
+        override fun getVersionString(): String = "fake-doh-cronet"
+        override fun shutdown() {}
+        override fun startNetLogToFile(fileName: String?, logAll: Boolean) {}
+        override fun stopNetLog() {}
+
+        @Deprecated("Deprecated in CronetEngine")
+        override fun getGlobalMetricsDeltas(): ByteArray = ByteArray(0)
+        override fun openConnection(url: URL?): URLConnection = throw UnsupportedOperationException()
+        override fun createURLStreamHandlerFactory(): URLStreamHandlerFactory = throw UnsupportedOperationException()
+
+        override fun newUrlRequestBuilder(
+            url: String,
+            callback: UrlRequest.Callback,
+            executor: Executor,
+        ): UrlRequest.Builder = object : UrlRequest.Builder() {
+            override fun setHttpMethod(method: String?): UrlRequest.Builder = this
+            override fun addHeader(header: String?, value: String?): UrlRequest.Builder = this
+            override fun disableCache(): UrlRequest.Builder = this
+            override fun setPriority(priority: Int): UrlRequest.Builder = this
+            override fun setUploadDataProvider(
+                uploadDataProvider: UploadDataProvider?,
+                executor: Executor?,
+            ): UrlRequest.Builder = this
+            override fun allowDirectExecutor(): UrlRequest.Builder = this
+
+            override fun build(): UrlRequest = object : UrlRequest() {
+                private var offset = 0
+                private var canceled = false
+                private val info = object : UrlResponseInfo() {
+                    override fun getUrl(): String = url
+                    override fun getUrlChain(): MutableList<String> = mutableListOf(url)
+                    override fun getHttpStatusCode(): Int = statusCode
+                    override fun getHttpStatusText(): String = if (statusCode == 200) "OK" else "ERR"
+                    override fun getAllHeadersAsList(): MutableList<MutableMap.MutableEntry<String, String>> =
+                        mutableListOf()
+                    override fun getAllHeaders(): MutableMap<String, MutableList<String>> =
+                        Collections.emptyMap()
+                    override fun wasCached(): Boolean = false
+                    override fun getNegotiatedProtocol(): String = protocol
+                    override fun getProxyServer(): String = ""
+                    override fun getReceivedByteCount(): Long = body.size.toLong()
+                }
+
+                override fun start() {
+                    executor.execute {
+                        if (triggerRedirect) {
+                            callback.onRedirectReceived(this, info, "https://example.com/dns-query")
+                        } else {
+                            callback.onResponseStarted(this, info)
+                        }
+                    }
+                }
+
+                override fun followRedirect() {}
+
+                override fun read(buffer: ByteBuffer) {
+                    executor.execute {
+                        if (canceled) return@execute
+                        if (cancelMidBody) {
+                            canceled = true
+                            callback.onCanceled(this, info)
+                            return@execute
+                        }
+                        if (offset < body.size) {
+                            val n = minOf(buffer.remaining(), body.size - offset)
+                            buffer.put(body, offset, n)
+                            offset += n
+                            callback.onReadCompleted(this, info, buffer)
+                        } else {
+                            callback.onSucceeded(this, info)
+                        }
+                    }
+                }
+
+                override fun cancel() {
+                    if (canceled) return
+                    canceled = true
+                    executor.execute {
+                        callback.onCanceled(this, info)
+                    }
+                }
+
+                override fun isDone(): Boolean = canceled || offset >= body.size
+                override fun getStatus(listener: StatusListener?) {}
+            }
+        }
     }
 }

@@ -8,6 +8,7 @@ import com.google.gson.stream.MalformedJsonException
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.Collections
@@ -17,6 +18,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -48,9 +50,12 @@ internal class DohPathSelector(
         var consecutiveAllFailed: Int = 0
     }
 
+    private val generation = AtomicLong(0L)
     private val states = ConcurrentHashMap<String, EndpointPathState>()
 
     private fun keyFor(endpointUrl: String): String = endpointUrl.trim().lowercase(Locale.ROOT)
+
+    fun currentGeneration(): Long = generation.get()
 
     fun selectAttemptOrder(
         endpointUrl: String,
@@ -63,10 +68,13 @@ internal class DohPathSelector(
             val cached = state.lastSuccessProtocol
             if (cached != null) {
                 if (now - state.lastSuccessAtMs < DohService.PATH_CACHE_TTL_MS) {
-                    return listOf(cached) + order.filter { it != cached }
+                    if (cached in order) {
+                        return listOf(cached) + order.filter { it != cached }
+                    }
+                } else {
+                    state.lastSuccessProtocol = null
+                    state.lastSuccessAtMs = 0L
                 }
-                state.lastSuccessProtocol = null
-                state.lastSuccessAtMs = 0L
             }
             if (state.consecutiveAllFailed >= DohService.CONSECUTIVE_ALL_FAILED_THRESHOLD) {
                 return listOf(order.first())
@@ -79,20 +87,28 @@ internal class DohPathSelector(
         endpointUrl: String,
         negotiatedProtocol: String?,
         attemptedProtocol: DohAlpnProtocol,
+        expectedGeneration: Long = generation.get(),
     ) {
+        if (generation.get() != expectedGeneration) return
         val winner = DohAlpnProtocol.fromId(negotiatedProtocol) ?: attemptedProtocol
         val state = states.getOrPut(keyFor(endpointUrl)) { EndpointPathState() }
         val now = clockMs()
         synchronized(state) {
+            if (generation.get() != expectedGeneration) return
             state.lastSuccessProtocol = winner
             state.lastSuccessAtMs = now
             state.consecutiveAllFailed = 0
         }
     }
 
-    fun recordAllFailed(endpointUrl: String) {
+    fun recordAllFailed(
+        endpointUrl: String,
+        expectedGeneration: Long = generation.get(),
+    ) {
+        if (generation.get() != expectedGeneration) return
         val state = states.getOrPut(keyFor(endpointUrl)) { EndpointPathState() }
         synchronized(state) {
+            if (generation.get() != expectedGeneration) return
             state.lastSuccessProtocol = null
             state.lastSuccessAtMs = 0L
             state.consecutiveAllFailed++
@@ -100,6 +116,7 @@ internal class DohPathSelector(
     }
 
     fun reset() {
+        generation.incrementAndGet()
         states.clear()
     }
 }
@@ -209,6 +226,7 @@ interface DohService {
             "dns.quad9.net",
         )
 
+        @Suppress("DEPRECATION")
         private fun getOrCreateDohCronetEngine(): CronetEngine? {
             if (cronetInitAttempted) {
                 return dohCronetEngine
@@ -217,16 +235,14 @@ interface DohService {
                 if (cronetInitAttempted) {
                     return dohCronetEngine
                 }
-                cronetInitAttempted = true
+                val rawContext = Shaft.getContext() ?: return null
+                val context = rawContext.applicationContext ?: rawContext
                 dohCronetEngine = runCatching {
-                    val context = Shaft.getContext() ?: return@runCatching null
-                    val storageDir = File(context.cacheDir, "cronet_doh").apply {
-                        if (!exists()) mkdirs()
-                    }
+                    val storageDir = File(context.cacheDir, "cronet_doh")
+                    val hasStorageDir = storageDir.isDirectory || storageDir.mkdirs()
                     val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
                         .enableQuic(true)
                         .enableHttp2(true)
-                        .setStoragePath(storageDir.absolutePath)
                         .setExperimentalOptions(
                             "{\"QUIC\":{" +
                                 "\"initial_delay_for_broken_alternative_service_seconds\":1," +
@@ -234,11 +250,15 @@ interface DohService {
                                 "\"max_server_configs_stored_in_properties\":16" +
                                 "}}"
                         )
+                    if (hasStorageDir && storageDir.isDirectory) {
+                        builder.setStoragePath(storageDir.absolutePath)
+                    }
                     for (host in DEFAULT_QUIC_DOH_HOSTS) {
                         builder.addQuicHint(host, 443, 443)
                     }
                     builder.build()
                 }.getOrNull()
+                cronetInitAttempted = true
                 return dohCronetEngine
             }
         }
@@ -271,12 +291,13 @@ interface DohService {
 
         private val PROTOCOL_FALLBACK_HTTP_CODES = setOf(400, 404, 405, 406, 415, 422, 501)
         private const val ENDPOINT_BUDGET_MS = 3500L
-        private const val MAX_DOH_RESPONSE_BYTES = 256 * 1024
+        internal const val MAX_DOH_RESPONSE_BYTES = 256 * 1024
 
         internal fun normalizeProtocolLabel(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
             val lower = raw.trim().lowercase(Locale.ROOT)
             return when {
+                lower == "unknown" -> null
                 lower == "h3" || lower.startsWith("h3-") || lower.startsWith("quic") -> "http/3"
                 lower == "h2" || lower == "http/2" -> "http/2"
                 lower == "http/1.1" || lower == "http/1.0" -> "http/1.1"
@@ -325,6 +346,7 @@ interface DohService {
             usePathSelection: Boolean = true,
         ): DohQueryResult {
             val configuredOrder = alpnOrder.ifEmpty { DohEndpointConfig.DEFAULT_ALPN_ORDER }
+            val pathGeneration = globalPathSelector.currentGeneration()
             val attemptOrder = if (usePathSelection) {
                 globalPathSelector.selectAttemptOrder(endpointUrl, configuredOrder)
             } else {
@@ -334,6 +356,9 @@ interface DohService {
             var lastError: Throwable? = null
 
             for (alpn in attemptOrder) {
+                if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("DoH query interrupted")
+                }
                 try {
                     val result = when (alpn) {
                         DohAlpnProtocol.HTTP_1_1 -> queryViaRetrofitBlocking(dynamicServiceHttp1, endpointUrl, hostname)
@@ -342,17 +367,31 @@ interface DohService {
                     }
                     if (result.ips.isNotEmpty()) {
                         if (usePathSelection) {
-                            globalPathSelector.recordSuccess(endpointUrl, result.negotiatedProtocol, alpn)
+                            globalPathSelector.recordSuccess(
+                                endpointUrl = endpointUrl,
+                                negotiatedProtocol = result.negotiatedProtocol,
+                                attemptedProtocol = alpn,
+                                expectedGeneration = pathGeneration,
+                            )
                         }
                         return result
                     }
                 } catch (t: Throwable) {
+                    if (t is Error && t !is LinkageError) {
+                        throw t
+                    }
+                    if (Thread.currentThread().isInterrupted) {
+                        throw t
+                    }
                     lastError = t
                 }
             }
 
+            if (Thread.currentThread().isInterrupted) {
+                throw lastError ?: InterruptedIOException("DoH query interrupted")
+            }
             if (usePathSelection) {
-                globalPathSelector.recordAllFailed(endpointUrl)
+                globalPathSelector.recordAllFailed(endpointUrl, expectedGeneration = pathGeneration)
             }
             if (lastError != null) {
                 throw lastError
@@ -491,13 +530,13 @@ interface DohService {
             return DohQueryResult(DnsWireCodec.decodeARecords(wireResp.body), wireProtocol)
         }
 
-        private data class CronetGetResponse(
+        internal class CronetGetResponse(
             val httpCode: Int,
             val negotiatedProtocol: String?,
             val body: ByteArray,
         )
 
-        private fun executeCronetGetBlocking(
+        internal fun executeCronetGetBlocking(
             engine: CronetEngine,
             url: String,
             acceptHeader: String,
@@ -505,7 +544,7 @@ interface DohService {
         ): CronetGetResponse {
             val latch = CountDownLatch(1)
             val infoRef = AtomicReference<UrlResponseInfo?>(null)
-            val errorRef = AtomicReference<CronetException?>(null)
+            val failureRef = AtomicReference<Throwable?>(null)
             val bufferOut = ByteArrayOutputStream()
 
             val request = engine.newUrlRequestBuilder(
@@ -516,6 +555,11 @@ interface DohService {
                         info: UrlResponseInfo,
                         newLocationUrl: String,
                     ) {
+                        infoRef.compareAndSet(null, info)
+                        failureRef.compareAndSet(
+                            null,
+                            IOException("HTTP ${info.httpStatusCode} redirect not followed"),
+                        )
                         req.cancel()
                     }
 
@@ -533,6 +577,10 @@ interface DohService {
                         val remaining = byteBuffer.remaining()
                         if (remaining > 0) {
                             if (bufferOut.size() + remaining > MAX_DOH_RESPONSE_BYTES) {
+                                failureRef.compareAndSet(
+                                    null,
+                                    IOException("DoH response exceeds $MAX_DOH_RESPONSE_BYTES bytes"),
+                                )
                                 req.cancel()
                                 return
                             }
@@ -555,12 +603,13 @@ interface DohService {
                         error: CronetException,
                     ) {
                         if (info != null) infoRef.compareAndSet(null, info)
-                        errorRef.compareAndSet(null, error)
+                        failureRef.compareAndSet(null, error)
                         latch.countDown()
                     }
 
                     override fun onCanceled(req: UrlRequest, info: UrlResponseInfo?) {
                         if (info != null) infoRef.compareAndSet(null, info)
+                        failureRef.compareAndSet(null, IOException("DoH Cronet request cancelled"))
                         latch.countDown()
                     }
                 },
@@ -576,18 +625,19 @@ interface DohService {
             } catch (e: InterruptedException) {
                 request.cancel()
                 Thread.currentThread().interrupt()
-                throw IOException("DoH Cronet request interrupted", e)
+                throw InterruptedIOException("DoH Cronet request interrupted").apply { initCause(e) }
             }
             if (!completed) {
                 request.cancel()
                 throw SocketTimeoutException("DoH Cronet timeout after ${timeoutMs}ms")
             }
 
-            val err = errorRef.get()
+            val err = failureRef.get()
             if (err != null) {
+                if (err is IOException) throw err
                 throw IOException(err.message ?: err.javaClass.simpleName, err)
             }
-            val info = infoRef.get() ?: throw IOException("DoH Cronet request cancelled without response")
+            val info = infoRef.get() ?: throw IOException("DoH Cronet request completed without response")
             return CronetGetResponse(
                 httpCode = info.httpStatusCode,
                 negotiatedProtocol = info.negotiatedProtocol,
