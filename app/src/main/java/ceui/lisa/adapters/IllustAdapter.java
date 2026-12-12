@@ -525,6 +525,8 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         // 发出真实的收藏请求 —— 这一页所有写操作都该是哑的(V3 侧 renderer 已经把长按置空)。
         if(longPressDownload && snapshotId == null && mActivity instanceof BaseActivity<?>){
             holder.itemView.setOnLongClickListener(v -> {
+                WitHaptics.prepareLongClick(v);
+                WitHaptics.prepareLongClick(v);
                 IllustDownload.downloadIllustCertainPage(allIllust, position, (BaseActivity<?>) mActivity);
                 if(Shaft.sSettings.isAutoPostLikeWhenDownload() && !allIllust.isBookmarked()){
                     PixivOperate.postLikeDefaultStarType(allIllust);

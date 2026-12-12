@@ -64,6 +64,8 @@ class FragmentAboutApp : BaseLazyFragment<FragmentAboutBinding>() {
                 // sheet 弹出来，用来把「下载 → 断点 → 完成 → banner → 安装」整条链路
                 // 在「已经是最新版」的机器上也能走完。
                 baseBind.checkUpdate.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     forceShowUpdateSheet()
                     true
                 }

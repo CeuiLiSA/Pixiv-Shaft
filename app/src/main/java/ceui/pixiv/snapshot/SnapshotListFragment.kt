@@ -745,6 +745,8 @@ private class SnapshotViewHolder(
         } else {
             binding.root.setOnClickListener { onOpen(card) }
             binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 if (card.isAuto) onLongPress(card) else onExport(card)
                 true
             }

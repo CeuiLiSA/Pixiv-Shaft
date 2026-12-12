@@ -99,6 +99,7 @@ class BookmarksSheet : BottomSheetDialogFragment() {
                 dismiss()
             }
             holder.itemView.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 WitDialog.MessageDialogBuilder(ctx)
                     .setTitle(R.string.bookmarks_delete_confirm)
                     .addAction(R.string.action_cancel) { d, _ -> d.dismiss() }

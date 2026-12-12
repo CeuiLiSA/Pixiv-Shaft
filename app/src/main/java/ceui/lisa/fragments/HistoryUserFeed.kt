@@ -45,6 +45,8 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
             }
             binding.root.setOnLongClickListener {
                 val item = cell.itemOrNull ?: return@setOnLongClickListener false
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 if (!item.isSelectionMode) confirmDeleteUserHistory(item.entity)
                 true
             }

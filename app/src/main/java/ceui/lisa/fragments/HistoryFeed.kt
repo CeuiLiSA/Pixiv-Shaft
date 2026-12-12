@@ -275,6 +275,8 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
             }
             binding.root.setOnLongClickListener {
                 val item = cell.itemOrNull ?: return@setOnLongClickListener false
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 if (!item.isSelectionMode) confirmDeleteHistory(item.entity)
                 true
             }
@@ -397,6 +399,8 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
             }
             binding.root.setOnLongClickListener {
                 val item = cell.itemOrNull ?: return@setOnLongClickListener false
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 if (!item.isSelectionMode) confirmDeleteHistory(item.entity)
                 true
             }

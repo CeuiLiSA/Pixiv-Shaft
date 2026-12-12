@@ -1254,6 +1254,8 @@ internal class ArtlistWorksHeaderView(
                 pressScale(0.95f)
                 setOnClickListener { callbacks.onTagClick(tag) }
                 setOnLongClickListener {
+                    WitHaptics.prepareLongClick(it)
+                    WitHaptics.prepareLongClick(it)
                     callbacks.onTagLongClick(tag)
                     true
                 }
@@ -1470,6 +1472,7 @@ internal class ArtlistWorksHeaderView(
             nameLabel.typeface = context.v3Font(if (selected) 700 else 500)
             setOnClickListener { cb.onArtistClick(item) }
             setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 cb.onArtistLongClick(item)
                 true
             }

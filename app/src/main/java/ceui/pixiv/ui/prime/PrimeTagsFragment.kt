@@ -89,6 +89,7 @@ class PrimeTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         create = { cell ->
             cell.binding.root.setOnClickListener { onClickPrimeTag(cell.item.indexItem) }
             cell.binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 showPrimeTagQuickMenu(cell.item.indexItem)
                 true
             }

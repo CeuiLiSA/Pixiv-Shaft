@@ -247,7 +247,7 @@ fun novelSeriesHeroRenderer(
             }
             val copyTitle = { Common.copy(b.root.context, cell.itemOrNull?.series?.title) }
             b.title.setOnClick { copyTitle() }
-            b.title.setOnLongClickListener { copyTitle(); true }
+            b.title.setOnLongClickListener { ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it); copyTitle(); true }
             b.authorRow.setOnClick { v ->
                 val userId = cell.itemOrNull?.series?.user?.id?.takeIf { it > 0 } ?: return@setOnClick
                 v.findActionReceiverOrNull<UserActionReceiver>()?.onClickUser(userId)

@@ -94,12 +94,14 @@ class MutedUserFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             // 点 item → 进画师页；长按 item → 解除屏蔽（muted 模式独有，见 SimpleUserAdapter）。
             cell.binding.root.setOnClick { openProfile(cell.item.user) }
             cell.binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 unmute(cell.item.user)
                 true
             }
             // 点按钮 → 关注 / 取关切换；长按按钮 → 私密关注（沿用 legacy）。
             cell.binding.postLikeUser.setOnClick { toggleFollow(cell) }
             cell.binding.postLikeUser.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 privateFollow(cell)
                 true
             }
