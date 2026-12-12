@@ -742,7 +742,9 @@ jobs:
           SHAFT_EVENTS_HMAC: ${{ secrets.SHAFT_EVENTS_HMAC }}
         run: |
           gradle_flags=()
+          apk_tasks=(:app:assembleGithubDebug)
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
+            apk_tasks+=(:app:assembleGoogleDebug)
             kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
             mkdir -p "$kotlin_daemon_dir"
             gradle_flags=(
@@ -754,7 +756,7 @@ jobs:
             )
           fi
           rm -rf app/build/outputs/apk
-          ./gradlew "${gradle_flags[@]}" assembleGithubDebug assembleGoogleDebug
+          ./gradlew "${gradle_flags[@]}" "${apk_tasks[@]}"
 
       - name: Upload debug artifact
         if: github.ref_type == 'branch'
