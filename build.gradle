@@ -46,6 +46,12 @@ subprojects { subproj ->
                 ? 'org.jetbrains.kotlin.android'
                 : 'com.android.built-in-kotlin'
         subproj.apply plugin: kotlinPlugin
+
+        subproj.tasks.withType(com.android.build.gradle.internal.tasks.BundleLibraryClassesJar).configureEach { task ->
+            if (task.name in ['bundleLibCompileToJarDebug', 'bundleLibRuntimeToJarDebug']) {
+                task.outputs.cacheIf('Reuse Debug library class JARs on fresh CI runners') { true }
+            }
+        }
     }
 }
 
