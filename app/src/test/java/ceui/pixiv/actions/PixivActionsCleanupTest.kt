@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -65,16 +66,22 @@ class PixivActionsCleanupTest {
         Dispatchers.setMain(dispatcher)
         Shaft.sGson = Gson()
         Shaft.sSettings = Settings()
+        FollowVisibility.clearAll()
         executedAtMs.clear()
     }
 
     @After
     fun tearDown() {
         if (::actionQueue.isInitialized) actionQueue.stop()
+        FollowVisibility.clearAll()
         Dispatchers.resetMain()
     }
 
-    private fun installTestHost(testScope: TestScope) {
+    private fun installTestHost(
+        testScope: TestScope,
+        owner: suspend () -> String = { "" },
+        userFollowHandler: ActionHandler? = null,
+    ) {
         val app = RuntimeEnvironment.getApplication()
         store = InMemoryActionStore()
         val fakeClock = Clock { testScope.testScheduler.currentTime }
@@ -87,11 +94,12 @@ class PixivActionsCleanupTest {
             handlers = mapOf(
                 PixivActionTypes.ILLUST_BOOKMARK to recorder,
                 PixivActionTypes.NOVEL_BOOKMARK to recorder,
-                PixivActionTypes.USER_FOLLOW to recorder,
+                PixivActionTypes.USER_FOLLOW to (userFollowHandler ?: recorder),
             ),
             // 生产主队列默认最小间隔 2 秒；批量清理必须靠 ActionRequest.gapMs 抬到 5 秒。
             policy = QueuePolicy(minGapMs = 2_000L, idlePollMs = 60_000L),
             clock = fakeClock,
+            owner = owner,
             scope = testScope.backgroundScope,
         )
         val appEventBus = AppEventBus(CommunicationScope())
@@ -200,6 +208,318 @@ class PixivActionsCleanupTest {
         assertEquals(40, PixivActions.estimatedQueueSeconds(8))
         actionQueue.stop()
     }
+
+    @Test
+    fun `user follow Succeeded re-syncs ObjectPool and FollowVisibility unless superseded`() =
+        runTest(dispatcher) {
+            installTestHost(this)
+            ReflectionHelpers.setField(pixivActionQueue, "feedbackScope", backgroundScope)
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                pixivActionQueue,
+                "observeFailures",
+                ReflectionHelpers.ClassParameter.from(ActionQueue::class.java, actionQueue),
+            )
+            val userId = 990_001L
+            // 模拟池里先被并发旧读请求写回 false、且本地可见性也被清空
+            ceui.pixiv.cache.ObjectPool.updateUser(ceui.loxia.User(id = userId, name = "stale", is_followed = false))
+            FollowVisibility.clearLocal(userId)
+
+            val followPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = true,
+                    restrict = ceui.lisa.utils.Params.TYPE_PRIVATE,
+                    skipMetaFetch = true,
+                )
+            )
+            actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId",
+                    payload = followPayload,
+                )
+            )
+            actionQueue.start()
+            runCurrent()
+
+            assertEquals(true, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
+            assertTrue(FollowVisibility.isPrivate(userId))
+
+            // 若同目标还有更新的取消关注意图压在队列里，旧关注成功不得覆盖本地状态
+            val unfollowPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = false,
+                    restrict = ceui.lisa.utils.Params.TYPE_PUBLIC,
+                    skipMetaFetch = true,
+                )
+            )
+            actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId",
+                    payload = followPayload,
+                    coalesce = false,
+                )
+            )
+            actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId",
+                    payload = unfollowPayload,
+                    coalesce = false,
+                )
+            )
+            ceui.pixiv.cache.ObjectPool.unFollowUser(userId)
+            FollowVisibility.writeLocal(userId, null)
+            advanceTimeBy(2_000L)
+            runCurrent()
+            // 第一条 follow=true 成功时 supersededByPending=true，不该把池翻回 true
+            assertEquals(false, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
+            assertFalse(FollowVisibility.isPrivate(userId))
+
+            advanceTimeBy(2_000L)
+            runCurrent()
+            assertEquals(false, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
+            actionQueue.stop()
+        }
+
+    @Test
+    fun `user follow Succeeded without cached User updates follow state without polluting ObjectPool User entry`() =
+        runTest(dispatcher) {
+            installTestHost(this)
+            ReflectionHelpers.setField(pixivActionQueue, "feedbackScope", backgroundScope)
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                pixivActionQueue,
+                "observeFailures",
+                ReflectionHelpers.ClassParameter.from(ActionQueue::class.java, actionQueue),
+            )
+            val userId = 990_002L
+            assertNull(ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId))
+
+            val followPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = true,
+                    restrict = ceui.lisa.utils.Params.TYPE_PRIVATE,
+                    skipMetaFetch = true,
+                )
+            )
+            actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId",
+                    payload = followPayload,
+                )
+            )
+            actionQueue.start()
+            runCurrent()
+
+            assertEquals(true, ceui.pixiv.cache.ObjectPool.currentUserFollowed(userId))
+            assertTrue(FollowVisibility.isPrivate(userId))
+            assertNull("不得向 ObjectPool 注入无昵称空壳 User", ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId))
+            actionQueue.stop()
+        }
+
+    @Test
+    fun `user follow Succeeded does not overwrite newer intent enqueued via async channel while in flight`() =
+        runTest(dispatcher) {
+            val userId = 990_003L
+            val dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId"
+            val followPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = true,
+                    restrict = ceui.lisa.utils.Params.TYPE_PRIVATE,
+                    skipMetaFetch = true,
+                )
+            )
+            val unfollowPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = false,
+                    restrict = ceui.lisa.utils.Params.TYPE_PUBLIC,
+                    skipMetaFetch = true,
+                )
+            )
+            var injectedUnfollow = false
+            installTestHost(
+                testScope = this,
+                userFollowHandler = ActionHandler { action ->
+                    val payload = Shaft.sGson.fromJson(action.payload, FollowPayload::class.java)
+                    if (payload.follow && !injectedUnfollow) {
+                        injectedUnfollow = true
+                        // 模拟旧关注请求刚要完成时，主线程立刻触发了取关（乐观改池 + 异步入队）
+                        FollowVisibility.writeLocal(userId, null)
+                        ceui.pixiv.cache.ObjectPool.unFollowUser(userId)
+                        actionQueue.enqueue(
+                            ActionRequest(
+                                type = PixivActionTypes.USER_FOLLOW,
+                                dedupeKey = dedupeKey,
+                                payload = unfollowPayload,
+                            )
+                        )
+                    }
+                    ActionOutcome.Success
+                },
+            )
+            ReflectionHelpers.setField(pixivActionQueue, "feedbackScope", backgroundScope)
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                pixivActionQueue,
+                "observeFailures",
+                ReflectionHelpers.ClassParameter.from(ActionQueue::class.java, actionQueue),
+            )
+
+            ceui.pixiv.cache.ObjectPool.updateUser(
+                ceui.loxia.User(id = userId, name = "artist", is_followed = true)
+            )
+            FollowVisibility.writeLocal(userId, ceui.lisa.utils.Params.TYPE_PRIVATE)
+            actionQueue.enqueue(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = dedupeKey,
+                    payload = followPayload,
+                )
+            )
+            actionQueue.start()
+            runCurrent()
+
+            // 旧关注在 0ms 成功，但取关已在途（需等 2s 间隔才发），本地态不得被旧成功翻回 true
+            assertEquals(false, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
+            assertFalse(FollowVisibility.isPrivate(userId))
+
+            advanceTimeBy(2_000L)
+            runCurrent()
+            assertEquals(false, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
+            assertFalse(FollowVisibility.isPrivate(userId))
+            actionQueue.stop()
+        }
+
+    @Test
+    fun `stale Succeeded event with supersededByPending false still skips writeback when newer intent arrived before Main report`() =
+        runTest(dispatcher) {
+            installTestHost(this)
+            val userId = 990_005L
+            val dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId"
+            val followPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = true,
+                    restrict = ceui.lisa.utils.Params.TYPE_PRIVATE,
+                    skipMetaFetch = true,
+                )
+            )
+            val unfollowPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = false,
+                    restrict = ceui.lisa.utils.Params.TYPE_PUBLIC,
+                    skipMetaFetch = true,
+                )
+            )
+            val followId = actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = dedupeKey,
+                    payload = followPayload,
+                )
+            )
+            val staleSucceeded = ceui.pixiv.actionqueue.ActionEvent.Succeeded(
+                action = PendingAction(
+                    id = followId,
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = dedupeKey,
+                    payload = followPayload,
+                    attempt = 0,
+                    owner = "",
+                ),
+                supersededByPending = false,
+            )
+
+            // 模拟旧事件刚以 supersededByPending=false 发出、但切到主线程前用户又点了取关
+            ceui.pixiv.cache.ObjectPool.updateUser(
+                ceui.loxia.User(id = userId, name = "artist", is_followed = false)
+            )
+            FollowVisibility.writeLocal(userId, null)
+            actionQueue.enqueue(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = dedupeKey,
+                    payload = unfollowPayload,
+                )
+            )
+
+            val reportMethod = PixivActionQueue::class.java.getDeclaredMethod(
+                "report",
+                ceui.pixiv.actionqueue.ActionEvent.Succeeded::class.java,
+                kotlin.coroutines.Continuation::class.java,
+            ).apply { isAccessible = true }
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                val result = reportMethod.invoke(pixivActionQueue, staleSucceeded, cont)
+                if (result !== kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED) {
+                    cont.resumeWith(Result.success(Unit))
+                }
+            }
+
+            assertEquals(false, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
+            assertFalse(FollowVisibility.isPrivate(userId))
+            actionQueue.stop()
+        }
+
+    @Test
+    fun `user follow Succeeded from another account owner does not pollute current session`() =
+        runTest(dispatcher) {
+            installTestHost(this, owner = { "1001" })
+            ReflectionHelpers.setField(pixivActionQueue, "feedbackScope", backgroundScope)
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                pixivActionQueue,
+                "observeFailures",
+                ReflectionHelpers.ClassParameter.from(ActionQueue::class.java, actionQueue),
+            )
+            val userId = 990_004L
+            val followPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = true,
+                    restrict = ceui.lisa.utils.Params.TYPE_PRIVATE,
+                    skipMetaFetch = true,
+                )
+            )
+            val visibilityPayload = Shaft.sGson.toJson(
+                FollowPayload(
+                    userId = userId,
+                    follow = true,
+                    restrict = ceui.lisa.utils.Params.TYPE_PRIVATE,
+                    visibilityOnly = true,
+                    skipMetaFetch = true,
+                )
+            )
+            actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId",
+                    payload = followPayload,
+                    coalesce = false,
+                )
+            )
+            actionQueue.enqueueAndWait(
+                ActionRequest(
+                    type = PixivActionTypes.USER_FOLLOW,
+                    dedupeKey = "${PixivActionTypes.USER_FOLLOW}:$userId",
+                    payload = visibilityPayload,
+                    coalesce = false,
+                )
+            )
+            actionQueue.start()
+            advanceTimeBy(4_000L)
+            runCurrent()
+
+            // SessionManager 未登录（owner != "1001"）：旧账号的在途成功不得污染当前会话状态
+            assertNull(ceui.pixiv.cache.ObjectPool.currentUserFollowed(userId))
+            assertNull(ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId))
+            assertFalse(FollowVisibility.isPrivate(userId))
+            actionQueue.stop()
+        }
 
     private class InMemoryActionStore : ActionStore {
         private data class Row(

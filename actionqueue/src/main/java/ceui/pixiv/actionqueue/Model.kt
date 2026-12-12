@@ -97,7 +97,10 @@ public sealed interface ActionEvent {
 
     public val action: PendingAction
 
-    public data class Succeeded(override val action: PendingAction) : ActionEvent
+    public data class Succeeded(
+        override val action: PendingAction,
+        public val supersededByPending: Boolean = false,
+    ) : ActionEvent
 
     /** 撞到可重试失败，已排入冷却，[retryAtMs] 之后再试。 */
     public data class Retrying(

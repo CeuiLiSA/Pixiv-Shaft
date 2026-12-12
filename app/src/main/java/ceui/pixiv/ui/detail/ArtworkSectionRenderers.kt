@@ -179,7 +179,7 @@ class ArtworkArtistItem(
         }
 
         fun resolveIsFollowed(user: User): Boolean {
-            return ObjectPool.get<User>(user.id).value?.is_followed ?: (user.is_followed == true)
+            return ObjectPool.currentUserFollowed(user.id) ?: (user.is_followed == true)
         }
 
         fun resolvePrivateFollow(illust: Illust): Boolean {

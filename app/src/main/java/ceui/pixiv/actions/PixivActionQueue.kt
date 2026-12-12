@@ -457,9 +457,14 @@ class PixivActionQueue private constructor(
 
             PixivActionTypes.USER_FOLLOW -> {
                 val payload = action.parsePayload<FollowPayload>() ?: return unparsable(action)
+                val canApplyToCurrentSession =
+                    isActionOwnedByCurrentSession(action) && !isSuperseded(event)
                 if (payload.visibilityOnly) {
                     // 只是换了可见性，不是新关注：不埋点、不再给画像加一次关注分，镜像换书架即可。
-                    syncFollowMirror(payload)
+                    if (canApplyToCurrentSession) {
+                        FollowVisibility.writeLocal(payload.userId, payload.restrict)
+                        syncFollowMirror(payload)
+                    }
                     return
                 }
                 // reportFollowUser 自己做 ObjectPool 命中→getUserProfile 兜底的解析，
@@ -470,7 +475,7 @@ class PixivActionQueue private constructor(
                         if (payload.follow) EventReporter.Type.FOLLOW else EventReporter.Type.UNFOLLOW,
                         EventReporter.Target.USER,
                         payload.userId,
-                        ObjectPool.get<User>(payload.userId).value,
+                        ObjectPool.current<User>(payload.userId)?.takeIf { it.exist() },
                     )
                 } else {
                     eventReporter.reportFollowUser(payload.userId, payload.follow)
@@ -486,22 +491,34 @@ class PixivActionQueue private constructor(
                 } else {
                     profileManager.onUnfollowUser(payload.userId)
                 }
-                syncFollowMirror(payload)
+                if (canApplyToCurrentSession) {
+                    // 服务端明确确认成功：赢过飞行途中的并发读回写与池缺失，纠正池、可见性与镜像。
+                    FollowVisibility.writeLocal(payload.userId, payload.restrict.takeIf { payload.follow })
+                    PixivActions.writeUserFollowLocally(payload.userId, payload.follow, payload.restrict)
+                    syncFollowMirror(payload)
+                }
             }
         }
     }
 
+    private fun isActionOwnedByCurrentSession(action: PendingAction): Boolean =
+        action.owner.isEmpty() ||
+            (SessionManager.isLoggedIn && SessionManager.loggedInUid.toString() == action.owner)
+
+    private fun isSuperseded(event: ActionEvent.Succeeded): Boolean =
+        event.supersededByPending || (queue?.hasNewerIntent(event.action) == true)
+
     /**
      * 关注 / 取关被确认后同步进关注镜像（与 [syncBookmarkMirror] 同一个理由放在确认之后）。
      *
-     * 关注要一份 [User] 才能入库；池里没有就放弃这一条，下一次增量维护会在表头扫到它。
+     * 关注要一份完整的 [User]（有昵称或账号）才能入库；池里没有就放弃这一条，下一次增量维护会在表头扫到它。
      */
     private fun syncFollowMirror(payload: FollowPayload) {
         if (!payload.follow) {
             bookmarkMirror.onUnbookmarked(MirrorContentType.USER, payload.userId)
             return
         }
-        val user = ObjectPool.get<User>(payload.userId).value ?: return
+        val user = ObjectPool.current<User>(payload.userId)?.takeIf { it.exist() } ?: return
         bookmarkMirror.onUserFollowed(user, MirrorRestrict.ofApiValue(payload.restrict))
     }
 
@@ -609,10 +626,10 @@ class PixivActionQueue private constructor(
                     Common.showToast(app.getString(R.string.msg_operation_fail, event.reason))
                     return
                 }
-                val user = ObjectPool.get<User>(payload.userId).value
+                val currentFollowed = ObjectPool.currentUserFollowed(payload.userId)
                 // 与收藏那支同样的守卫：当前关注态已经不是我们乐观写进去的那个值时就别动它
                 //（提示照弹 —— 用户仍然需要知道这次关注没成）。
-                if (user == null || user.is_followed == payload.follow) {
+                if (currentFollowed == null || currentFollowed == payload.follow) {
                     // 这次操作作废，本地记的可见性一并退回「不知道」——原来是公开还是私密
                     // 从没随请求带出去过，留空让下次 user/follow/detail 重新填，好过猜一个。
                     FollowVisibility.clearLocal(payload.userId)

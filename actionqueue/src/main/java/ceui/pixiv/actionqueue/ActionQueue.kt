@@ -96,6 +96,21 @@ public class ActionQueue(
     /** [enqueueAndWait] 与入队泵共用，保证两条路径的写库互不交错。 */
     private val enqueueMutex = Mutex()
 
+    private val inFlightLock = Any()
+
+    /** 已进入 [enqueueRequests] 通道但尚未落库的同 dedupeKey 请求数；归零即移除键，无界不增长。 */
+    private val inFlightEnqueueCounts = HashMap<String, Int>()
+
+    /**
+     * 最近落库的 `(owner, dedupeKey) -> actionId` 有界 LRU：
+     * 供 [hasNewerIntent] 在主线程免 IO 复核「在 IO 发出事件到主线程落地的空档里，
+     * 同目标是否又入队了更新的意图」。
+     */
+    private val latestEnqueuedIds = object : LinkedHashMap<Pair<String, String>, Long>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, Long>?): Boolean =
+            size > MAX_TRACKED_ENQUEUE_KEYS
+    }
+
     private val _events = MutableSharedFlow<ActionEvent>(
         extraBufferCapacity = 64,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
@@ -127,11 +142,17 @@ public class ActionQueue(
     init {
         scope.launch {
             for (request in enqueueRequests) {
+                var released = false
                 try {
-                    enqueueAndWait(request)
+                    persistEnqueue(request) {
+                        released = true
+                        decrementInFlightEnqueueLocked(request.dedupeKey)
+                    }
                 } catch (ce: CancellationException) {
+                    if (!released) decrementInFlightEnqueue(request.dedupeKey)
                     throw ce
                 } catch (t: Throwable) {
+                    if (!released) decrementInFlightEnqueue(request.dedupeKey)
                     // 写库失败只丢这一条，泵必须活着：它死了之后所有点击都会静默消失，
                     // 而界面上的乐观状态还在。
                     onError("enqueue failed: ${request.dedupeKey}", t)
@@ -172,8 +193,13 @@ public class ActionQueue(
      * 但多次调用之间的**先后顺序被保证**，见 [enqueueRequests]。
      */
     public fun enqueue(request: ActionRequest) {
+        synchronized(inFlightLock) {
+            inFlightEnqueueCounts[request.dedupeKey] =
+                (inFlightEnqueueCounts[request.dedupeKey] ?: 0) + 1
+        }
         val result = enqueueRequests.trySend(request)
         if (result.isFailure) {
+            decrementInFlightEnqueue(request.dedupeKey)
             if (policy.maxStoredActions != null && result.exceptionOrNull() == null) {
                 notifyCapacityPruned(1)
             } else {
@@ -186,12 +212,50 @@ public class ActionQueue(
     }
 
     /** 入队并等待落库，返回行 id。需要确知已持久化时用它。 */
-    public suspend fun enqueueAndWait(request: ActionRequest): Long = enqueueMutex.withLock {
+    public suspend fun enqueueAndWait(request: ActionRequest): Long = persistEnqueue(request)
+
+    private suspend fun persistEnqueue(
+        request: ActionRequest,
+        onPersistedInFlightLock: (() -> Unit)? = null,
+    ): Long = enqueueMutex.withLock {
         val who = currentOwner()
         val id = store.enqueue(request, clock.nowMs(), who)
+        synchronized(inFlightLock) {
+            val key = who to request.dedupeKey
+            val prev = latestEnqueuedIds[key]
+            if (prev == null || id > prev) {
+                latestEnqueuedIds[key] = id
+            }
+            onPersistedInFlightLock?.invoke()
+        }
         enforceCapacity(who)
         kick()
         id
+    }
+
+    /**
+     * 当前内存中是否已有比 [action] 更新的同目标入队（仍在异步通道中，或已落库且行 id 更大）。
+     * 纯内存 O(1)、主线程安全，供 UI 反馈协程切回主线程写入本地状态前复核，
+     * 兜住事件发出后到主线程落地之间的并发点击。
+     */
+    public fun hasNewerIntent(action: PendingAction): Boolean = synchronized(inFlightLock) {
+        (inFlightEnqueueCounts[action.dedupeKey] ?: 0) > 0 ||
+            (latestEnqueuedIds[action.owner to action.dedupeKey] ?: Long.MIN_VALUE) > action.id
+    }
+
+    private fun decrementInFlightEnqueue(dedupeKey: String) {
+        synchronized(inFlightLock) {
+            decrementInFlightEnqueueLocked(dedupeKey)
+        }
+    }
+
+    private fun decrementInFlightEnqueueLocked(dedupeKey: String) {
+        val next = (inFlightEnqueueCounts[dedupeKey] ?: 0) - 1
+        if (next > 0) {
+            inFlightEnqueueCounts[dedupeKey] = next
+        } else {
+            inFlightEnqueueCounts.remove(dedupeKey)
+        }
     }
 
     private suspend fun enforceCapacity(who: String) {
@@ -253,7 +317,16 @@ public class ActionQueue(
      * 撤掉当前归属下所有还没开始的动作（用户「停止」一整批任务）。正在执行的那条照常跑完并广播
      * 结果 —— 硬掐会把它的行烂在 RUNNING 上，而它本来也只剩一条。
      */
-    public suspend fun clearPending(): Int = store.clearPending(currentOwner())
+    public suspend fun clearPending(): Int {
+        val who = currentOwner()
+        return enqueueMutex.withLock {
+            val removed = store.clearPending(who)
+            synchronized(inFlightLock) {
+                latestEnqueuedIds.keys.removeAll { it.first == who }
+            }
+            removed
+        }
+    }
 
     /** 给无需 UI 回滚的后台队列提供有界死信保留，避免失败行无限撑大本地库。 */
     public suspend fun pruneFailed(keepLatest: Int): Int =
@@ -386,7 +459,7 @@ public class ActionQueue(
                     store.delete(action.id)
                     finalStatePersisted = true
                     setCooldown(0L)
-                    _events.tryEmit(ActionEvent.Succeeded(action))
+                    _events.tryEmit(ActionEvent.Succeeded(action, hasPendingSuccessor(action)))
                 }
 
                 is ActionOutcome.Fail -> {
@@ -461,13 +534,14 @@ public class ActionQueue(
     }
 
     /**
-     * 广播终态失败，并带上「这条是不是已经被更新的意图顶掉了」。
+     * 查询同目标上是否还压着更新的待执行意图（含尚未落库的异步入队请求）。
      *
-     * 查一次库而不是让 UI 去比较当前值：收藏→取消→收藏之后，当前值和失败那条恰好相等，
-     * 比值的判据会误判成「可以回滚」，把用户还没发出去的最新意图覆盖掉。
+     * 查队列自身而不是让 UI 去比较当前值：收藏→取消→收藏之后，当前值和失败/成功那条恰好相等，
+     * 比值的判据会误判，把用户还没发出去的最新意图覆盖掉。
      */
-    private suspend fun emitFailed(action: PendingAction, reason: String, cause: Throwable?) {
-        val superseded = try {
+    private suspend fun hasPendingSuccessor(action: PendingAction): Boolean {
+        if (enqueueMutex.withLock { hasNewerIntent(action) }) return true
+        return try {
             store.hasPending(action.dedupeKey, action.owner, action.id)
         } catch (ce: CancellationException) {
             throw ce
@@ -475,7 +549,11 @@ public class ActionQueue(
             onError("hasPending failed: ${action.dedupeKey}", t)
             false
         }
-        _events.tryEmit(ActionEvent.Failed(action, reason, cause, superseded))
+    }
+
+    /** 广播终态失败，并带上「这条是不是已经被更新的意图顶掉了」。 */
+    private suspend fun emitFailed(action: PendingAction, reason: String, cause: Throwable?) {
+        _events.tryEmit(ActionEvent.Failed(action, reason, cause, hasPendingSuccessor(action)))
     }
 
     /**
@@ -516,6 +594,8 @@ public class ActionQueue(
     }
 
     public companion object {
+
+        private const val MAX_TRACKED_ENQUEUE_KEYS = 512
 
         /**
          * 装配一个 Room 持久化的队列。[databaseName] 默认是本模块私有的

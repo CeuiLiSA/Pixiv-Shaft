@@ -76,12 +76,31 @@ object ObjectPool {
         @Volatile
         var bridgeLiveData: MutableLiveData<Any>? = null
 
+        /**
+         * 仅用于 `ObjectSpec.KUser` 条目的权威关注态流（按需懒建，其它类型不分配）：
+         * 池中已有真实 [User] 时与 `User.is_followed` 同步；池中尚无 [User] 时单独承载
+         * `followUser`/`unFollowUser` 的关注态，避免伪造空壳 [User] 污染下游。
+         */
+        @Volatile
+        var followStateFlow: MutableStateFlow<Boolean?>? = null
+
         fun getOrCreateLiveData(): MutableLiveData<Any> = synchronized(this) {
             bridgeLiveData?.let { return it }
             val current = stateFlow.value
             val created = if (current != null) MutableLiveData(current) else MutableLiveData()
             bridgeLiveData = created
             created
+        }
+
+        fun getOrCreateFollowStateFlow(): MutableStateFlow<Boolean?> = synchronized(this) {
+            getOrCreateFollowStateFlowLocked()
+        }
+
+        private fun getOrCreateFollowStateFlowLocked(): MutableStateFlow<Boolean?> {
+            followStateFlow?.let { return it }
+            val created = MutableStateFlow((stateFlow.value as? User)?.is_followed)
+            followStateFlow = created
+            return created
         }
 
         fun publish(value: Any, isMain: Boolean) {
@@ -93,6 +112,9 @@ object ObjectPool {
             val live = synchronized(this) {
                 value = transform(stateFlow.value) ?: return null
                 stateFlow.value = value
+                if (value is User) {
+                    followStateFlow?.value = value.is_followed
+                }
                 bridgeLiveData
             }
             if (live != null) {
@@ -101,8 +123,40 @@ object ObjectPool {
             return value
         }
 
+        fun setFollowed(followed: Boolean, isMain: Boolean) {
+            var updatedUser: User? = null
+            val live = synchronized(this) {
+                val current = stateFlow.value as? User
+                if (current != null) {
+                    val next = current.copy(is_followed = followed)
+                    updatedUser = next
+                    stateFlow.value = next
+                    followStateFlow?.value = followed
+                    bridgeLiveData
+                } else {
+                    getOrCreateFollowStateFlowLocked().value = followed
+                    null
+                }
+            }
+            val user = updatedUser
+            if (live != null && user != null) {
+                dispatchValue(live, user, isMain)
+            }
+        }
+
+        fun clearFollowState() {
+            synchronized(this) {
+                followStateFlow?.value = null
+            }
+        }
+
+        fun currentFollowed(): Boolean? =
+            (stateFlow.value as? User)?.is_followed ?: followStateFlow?.value
+
         fun hasActiveObservers(): Boolean =
-            stateFlow.subscriptionCount.value > 0 || (bridgeLiveData?.hasObservers() == true)
+            stateFlow.subscriptionCount.value > 0 ||
+                (bridgeLiveData?.hasObservers() == true) ||
+                ((followStateFlow?.subscriptionCount?.value ?: 0) > 0)
     }
 
     /** 访问序 LinkedHashMap 实现 LRU；只在 [lock] 内碰。淘汰见 [trimLocked]。 */
@@ -154,6 +208,7 @@ object ObjectPool {
      */
     fun resetViewerStateOnAccountSwitch() {
         val updates = ArrayList<Pair<PoolEntry, Any>>()
+        val followResets = ArrayList<PoolEntry>()
         synchronized(lock) {
             store.forEach { (key, entry) ->
                 when (val value = entry.stateFlow.value) {
@@ -166,7 +221,11 @@ object ObjectPool {
                     is User -> {
                         untrustedViewerKeys.add(key)
                         val sanitized = value.withoutViewerState()
-                        if (sanitized != value) updates.add(entry to sanitized)
+                        if (sanitized != value) {
+                            updates.add(entry to sanitized)
+                        } else if (entry.followStateFlow?.value != null) {
+                            followResets.add(entry)
+                        }
                     }
 
                     is Novel -> {
@@ -175,11 +234,19 @@ object ObjectPool {
                             updates.add(entry to value.copy(is_bookmarked = null))
                         }
                     }
+
+                    null -> {
+                        if (key.type == ObjectSpec.KUser && entry.followStateFlow?.value != null) {
+                            untrustedViewerKeys.add(key)
+                            followResets.add(entry)
+                        }
+                    }
                 }
             }
         }
         val isMain = isMainThread()
         updates.forEach { (entry, sanitized) -> entry.publish(sanitized, isMain) }
+        followResets.forEach { it.clearFollowState() }
     }
 
     fun putUserPreview(preview: UserPreview) {
@@ -252,18 +319,35 @@ object ObjectPool {
 
     fun observeUser(userId: Long): StateFlow<User?> = observe(userId)
 
+    private fun observeUserFollowed(userId: Long): StateFlow<Boolean?> {
+        val key = ObjectKey(userId, ObjectSpec.KUser)
+        val entry = synchronized(lock) {
+            store.getOrPut(key) { PoolEntry() }.also { trimLocked() }
+        }
+        return entry.getOrCreateFollowStateFlow()
+    }
+
     /** 统一观察单个画师的「是否关注 + 是否悄悄关注」，合并 [ObjectPool] 与 [FollowVisibility] 两条通道。 */
     fun observeFollowState(userId: Long): Flow<UserFollowState> =
         combine(
-            observeUser(userId),
+            observeUserFollowed(userId),
             FollowVisibility.observeIsPrivate(userId),
-        ) { user, isPrivate ->
-            val followed = user?.is_followed
+        ) { followed, isPrivate ->
             UserFollowState(
                 isFollowed = followed,
                 isPrivate = followed == true && isPrivate,
             )
         }.distinctUntilChanged()
+
+    /**
+     * 同步读取画师当前关注态（优先读池中 [User]，池中无实体时回退到 [followUser]/[unFollowUser]
+     * 写入的权威关注态；不新建空条目、不分配 LiveData）。
+     */
+    fun currentUserFollowed(userId: Long): Boolean? {
+        if (userId <= 0L) return null
+        val key = ObjectKey(userId, ObjectSpec.KUser)
+        return synchronized(lock) { store[key] }?.currentFollowed()
+    }
 
     /** 同步读取当前池中快照（不新建空条目、不分配 LiveData）。 */
     inline fun <reified ObjectT : ModelObject> current(id: Long): ObjectT? =
@@ -293,19 +377,21 @@ object ObjectPool {
         update(user)
     }
 
-    fun followUser(userId: Long) {
-        current<User>(userId)?.let { exist ->
-            // 用户自己的关注动作（服务端确认 / 乐观 + 回滚）本身就是权威值。
-            markViewerStateTrusted(userId, ObjectSpec.KUser)
-            update(exist.copy(is_followed = true))
-        }
-    }
+    fun followUser(userId: Long) = setUserFollowed(userId, followed = true)
 
-    fun unFollowUser(userId: Long) {
-        current<User>(userId)?.let { exist ->
-            markViewerStateTrusted(userId, ObjectSpec.KUser)
-            update(exist.copy(is_followed = false))
+    fun unFollowUser(userId: Long) = setUserFollowed(userId, followed = false)
+
+    private fun setUserFollowed(userId: Long, followed: Boolean) {
+        if (userId <= 0L) return
+        // 用户自己的关注动作（服务端确认 / 乐观 + 回滚）本身就是权威值；
+        // 池中已有真实 User 时原子更新其 is_followed；若尚无 User（如作品独立入池或被 LRU 淘汰），
+        // 只写独立 followStateFlow 驱动观察者与同步读取，绝不伪造空壳 User 污染下游调用方。
+        val key = ObjectKey(userId, ObjectSpec.KUser)
+        val entry = synchronized(lock) {
+            untrustedViewerKeys.remove(key)
+            store.getOrPut(key) { PoolEntry() }.also { trimLocked() }
         }
+        entry.setFollowed(followed, isMainThread())
     }
 
     /**
@@ -380,11 +466,7 @@ object ObjectPool {
         } else {
             checkNotNull(
                 storedEntry.update(isMainThread()) { lastValue ->
-                    when {
-                        merge != null -> merge(lastValue)
-                        isFullVersion || lastValue == null || lastValue === obj -> obj
-                        else -> mergeKeepingExisting(obj.javaClass, lastValue, obj)
-                    }
+                    mergeIntoPoolEntry(storedEntry, lastValue, obj, isFullVersion, merge)
                 }
             )
         }
@@ -464,11 +546,7 @@ object ObjectPool {
         val isMain = isMainThread()
         for ((storedEntry, obj) in toUpdateOutsideLock) {
             storedEntry.update(isMain) { lastValue ->
-                if (isFullVersion || lastValue == null || lastValue === obj) {
-                    obj
-                } else {
-                    mergeKeepingExisting(obj.javaClass, lastValue, obj)
-                }
+                mergeIntoPoolEntry(storedEntry, lastValue, obj, isFullVersion)
             }
         }
         Timber.tag(TAG).d(
@@ -476,6 +554,26 @@ object ObjectPool {
             objects.size,
             size
         )
+    }
+
+    private fun <ObjectT : ModelObject> mergeIntoPoolEntry(
+        entry: PoolEntry,
+        lastValue: Any?,
+        obj: ObjectT,
+        isFullVersion: Boolean,
+        merge: ((Any?) -> ObjectT)? = null,
+    ): Any = when {
+        merge != null -> merge(lastValue)
+        isFullVersion || lastValue === obj -> obj
+        lastValue == null -> {
+            val pendingFollow = entry.followStateFlow?.value
+            if (obj is User && obj.is_followed == null && pendingFollow != null) {
+                obj.copy(is_followed = pendingFollow)
+            } else {
+                obj
+            }
+        }
+        else -> mergeKeepingExisting(obj.javaClass, lastValue, obj)
     }
 
     /**
@@ -534,7 +632,8 @@ object ObjectPool {
     fun seedUntrusted(illust: Illust) {
         val sanitized = illust.withoutViewerState()
         val authorId = sanitized.user?.id ?: 0L
-        val authorAbsent = authorId > 0L && current<User>(authorId) == null
+        val authorAbsent =
+            authorId > 0L && current<User>(authorId) == null && currentUserFollowed(authorId) == null
         markViewerStateUntrusted(sanitized.id, ObjectSpec.Illust)
         updateIllust(sanitized)
         if (authorAbsent) {
