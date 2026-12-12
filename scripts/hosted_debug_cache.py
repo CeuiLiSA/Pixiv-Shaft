@@ -93,26 +93,30 @@ def compressed_size(patterns):
     return size
 
 
-def prepare(key, mode, directory, log, paths):
-    caches = list(cache_entries())
-    if any(entry["ref"] == CLASSIC_REF and entry["key"] == key for entry in caches):
-        print(f"Snapshot {key} already exists; classic snapshot was not replaced")
-        return
-    used = sum(entry["size_in_bytes"] for entry in caches)
-    available = min(SNAPSHOT_LIMIT, REPOSITORY_LIMIT - used - UPLOAD_HEADROOM)
-    if available <= 0:
-        print(f"No room to publish before retirement: repository cache uses {used:,} B")
-        return
-
+def compact_and_retire(key, mode, directory, log, paths):
     budget = 0 if mode == "force" else HISTORY_BUDGET
     if not compact_task_cache(directory, observed_keys(log), budget):
         return
     size = compressed_size(paths)
-    print(f"Candidate compressed size {size:,} B; publication budget {available:,} B; repository uses {used:,} B")
-    if 0 < size <= available:
-        outputs(publish="true")
-    else:
+
+    caches = list(cache_entries())
+    if any(entry["ref"] == CLASSIC_REF and entry["key"] == key for entry in caches):
+        print(f"Snapshot {key} already exists; classic snapshot was not replaced")
+        return
+    previous = [entry for entry in caches if entry["ref"] == CLASSIC_REF and
+                (entry["key"] == PREVIOUS_SNAPSHOT or DEBUG_SNAPSHOT_KEY.fullmatch(entry["key"])
+                 or LEGACY_KEY.match(entry["key"]))]
+    used = sum(entry["size_in_bytes"] for entry in caches)
+    remaining = used - sum(entry["size_in_bytes"] for entry in previous)
+    available = min(SNAPSHOT_LIMIT, REPOSITORY_LIMIT - remaining - UPLOAD_HEADROOM)
+    print(f"Candidate compressed size {size:,} B; publication budget after retirement {available:,} B")
+    if not 0 < size <= available:
         print("Candidate exceeds the snapshot or repository budget; retaining the published snapshot")
+        return
+
+    for entry in previous:
+        delete_cache(entry)
+    outputs(publish="true")
 
 
 def delete_cache(entry):
@@ -120,30 +124,25 @@ def delete_cache(entry):
                    check=True, timeout=30)
 
 
-def promote(key):
+def verify(key):
     for _ in range(6):
         caches = list(cache_entries(ref=CLASSIC_REF))
         exact = [entry for entry in caches if entry["ref"] == CLASSIC_REF and entry["key"] == key]
         if len(exact) > 1:
-            raise RuntimeError(f"Ambiguous publication for {key}; previous snapshots retained")
+            raise RuntimeError(f"Ambiguous publication for {key}")
         if exact and exact[0]["size_in_bytes"] > 0:
             break
         time.sleep(2)
     else:
-        raise RuntimeError(f"Could not verify publication of {key}; previous snapshots retained")
+        raise RuntimeError(f"Could not verify publication of {key}")
 
     candidate = exact[0]
     size = candidate["size_in_bytes"]
     if size > SNAPSHOT_LIMIT:
         delete_cache(candidate)
-        print(f"Rejected {key}: uploaded snapshot was {size:,} B; previous snapshots retained")
+        print(f"Rejected {key}: uploaded snapshot was {size:,} B")
         return
 
-    for entry in caches:
-        old_key = entry["key"]
-        if (entry["ref"] == CLASSIC_REF and old_key != key and
-                (old_key == PREVIOUS_SNAPSHOT or DEBUG_SNAPSHOT_KEY.fullmatch(old_key) or LEGACY_KEY.match(old_key))):
-            delete_cache(entry)
     print(f"Published and verified classic snapshot {key} ({size:,} B)")
     outputs(replaced="true")
 
@@ -153,12 +152,12 @@ def main():
     key = os.environ["CACHE_KEY"]
     if not DEBUG_SNAPSHOT_KEY.fullmatch(key):
         raise ValueError(f"Unexpected classic snapshot key: {key}")
-    if operation == "prepare":
-        prepare(key, os.environ["REFRESH_MODE"], Path.home() / ".gradle/caches/build-cache-1",
-                Path(os.environ["RUNNER_TEMP"]) / "classic-gradle-warm.log",
-                [line.strip() for line in os.environ["SNAPSHOT_PATHS"].splitlines() if line.strip()])
-    elif operation == "promote":
-        promote(key)
+    if operation == "compact-and-retire":
+        compact_and_retire(key, os.environ["REFRESH_MODE"], Path.home() / ".gradle/caches/build-cache-1",
+                           Path(os.environ["RUNNER_TEMP"]) / "classic-gradle-warm.log",
+                           [line.strip() for line in os.environ["SNAPSHOT_PATHS"].splitlines() if line.strip()])
+    elif operation == "verify":
+        verify(key)
     else:
         raise ValueError(f"Unknown classic cache operation: {operation}")
 

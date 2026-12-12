@@ -115,7 +115,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testGithubDebugUnitTest --no-daemon --console=plain --info 2>&1 | tee "$RUNNER_TEMP/classic-gradle-warm.log"
 
-      - name: Compact Debug task outputs and check publication budget
+      - name: Measure candidate and retire previous Debug snapshot
         if: steps.locked.outputs.refresh == 'true'
         id: compact
         env:
@@ -125,12 +125,12 @@ jobs:
           BASE_KEY: ${{ steps.hosted_cache.outputs.key }}
         run: |
           key="$BASE_KEY"
-          # 同一提交的快照不可覆盖，强制清理使用新键，待发布确认后再退役旧键。
+          # 同一提交的强制刷新使用新键，避免删除后立即复用旧键。
           if [ "$REFRESH_MODE" = 'force' ]; then
             key="$key-r$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           fi
           echo "key=$key" >> "$GITHUB_OUTPUT"
-          CACHE_KEY="$key" python3 scripts/hosted_debug_cache.py prepare
+          CACHE_KEY="$key" python3 scripts/hosted_debug_cache.py compact-and-retire
 
       - name: Publish single classic Linux snapshot
         if: steps.compact.outputs.publish == 'true'
@@ -139,16 +139,16 @@ jobs:
           path: ${{ steps.hosted_cache.outputs.paths }}
           key: ${{ steps.compact.outputs.key }}
 
-      - name: Verify snapshot and retire legacy Linux caches
+      - name: Verify published Debug snapshot
         if: steps.compact.outputs.publish == 'true'
-        id: promote
+        id: verified
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_KEY: ${{ steps.compact.outputs.key }}
-        run: python3 scripts/hosted_debug_cache.py promote
+        run: python3 scripts/hosted_debug_cache.py verify
 
       - name: Check for a Release delta after Debug snapshot replacement
-        if: steps.promote.outputs.replaced == 'true'
+        if: steps.verified.outputs.replaced == 'true'
         id: locked_release
         env:
           GH_TOKEN: ${{ github.token }}

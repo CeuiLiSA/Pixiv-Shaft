@@ -55,45 +55,59 @@ class CompactionTests(unittest.TestCase):
 
 class PublicationTests(unittest.TestCase):
     @patch.object(cache, "outputs")
+    @patch.object(cache, "delete_cache")
     @patch.object(cache, "compressed_size")
     @patch.object(cache, "compact_task_cache", return_value=True)
     @patch.object(cache, "observed_keys", return_value={HOT})
     @patch.object(cache, "cache_entries")
-    def test_checks_both_limits_and_force_does_not_override_them(self, entries, observed, compact, size, output):
-        entries.return_value = [entry(1, OLD_KEY, 4_200_000_000)]
+    def test_checks_both_limits_before_deleting_even_with_force(self, entries, observed, compact, size, delete, output):
+        old = entry(1, OLD_KEY, 4_200_000_000)
+        entries.return_value = [old, entry(2, "unrelated", 4_100_000_000)]
         size.return_value = 6_000_000_000
-        cache.prepare(NEW_KEY, "force", Path("cache"), Path("warm.log"), ["cache"])
+        cache.compact_and_retire(NEW_KEY, "force", Path("cache"), Path("warm.log"), ["cache"])
         compact.assert_called_once_with(Path("cache"), {HOT}, 0)
+        delete.assert_not_called()
         output.assert_not_called()
 
-        entries.return_value = []
+        entries.return_value = [old]
         size.return_value = cache.SNAPSHOT_LIMIT + 1
-        cache.prepare(NEW_KEY, "ordinary", Path("cache"), Path("warm.log"), ["cache"])
+        cache.compact_and_retire(NEW_KEY, "ordinary", Path("cache"), Path("warm.log"), ["cache"])
+        delete.assert_not_called()
         output.assert_not_called()
-        size.return_value = cache.SNAPSHOT_LIMIT
-        cache.prepare(NEW_KEY, "ordinary", Path("cache"), Path("warm.log"), ["cache"])
+
+    @patch.object(cache, "outputs")
+    @patch.object(cache, "delete_cache")
+    @patch.object(cache, "compressed_size", return_value=cache.SNAPSHOT_LIMIT)
+    @patch.object(cache, "compact_task_cache", return_value=True)
+    @patch.object(cache, "observed_keys", return_value={HOT})
+    @patch.object(cache, "cache_entries")
+    def test_retires_only_classic_debug_snapshots_before_upload(self, entries, observed, compact, size, delete, output):
+        old = entry(1, OLD_KEY, 4_200_000_000)
+        release = entry(3, "Linux-X64-gradle-classic-release-v1-" + HOT, 100_000_000)
+        pr_cache = entry(4, OLD_KEY, 200, "refs/pull/1460/merge")
+        unrelated = entry(5, "unrelated", 100)
+        entries.return_value = [old, release, pr_cache, unrelated]
+        output.side_effect = lambda **_: delete.assert_called_once_with(old)
+        cache.compact_and_retire(NEW_KEY, "ordinary", Path("cache"), Path("warm.log"), ["cache"])
+        delete.assert_called_once_with(old)
         output.assert_called_once_with(publish="true")
 
     @patch.object(cache, "outputs")
     @patch.object(cache, "delete_cache")
     @patch.object(cache, "cache_entries")
-    def test_retires_only_classic_debug_snapshots_after_verified_publish(self, entries, delete, output):
-        old = entry(1, OLD_KEY, 4_200_000_000)
-        release = entry(3, "Linux-X64-gradle-classic-release-v1-" + HOT, 100_000_000)
-        pr_cache = entry(4, OLD_KEY, 200, "refs/pull/1460/merge")
-        unrelated = entry(5, "unrelated", 100)
-        entries.return_value = [old, entry(2, NEW_KEY, cache.SNAPSHOT_LIMIT), release, pr_cache, unrelated]
-        cache.promote(NEW_KEY)
-        delete.assert_called_once_with(old)
+    def test_verified_upload_allows_release(self, entries, delete, output):
+        entries.return_value = [entry(2, NEW_KEY, cache.SNAPSHOT_LIMIT)]
+        cache.verify(NEW_KEY)
+        delete.assert_not_called()
         output.assert_called_once_with(replaced="true")
 
     @patch.object(cache, "outputs")
     @patch.object(cache, "delete_cache")
     @patch.object(cache, "cache_entries")
-    def test_oversize_upload_preserves_previous_snapshot_and_skips_release(self, entries, delete, output):
+    def test_oversize_upload_is_rejected_and_skips_release(self, entries, delete, output):
         rejected = entry(2, NEW_KEY, cache.SNAPSHOT_LIMIT + 1)
-        entries.return_value = [entry(1, OLD_KEY, 4_200_000_000), rejected]
-        cache.promote(NEW_KEY)
+        entries.return_value = [rejected]
+        cache.verify(NEW_KEY)
         delete.assert_called_once_with(rejected)
         output.assert_not_called()
 
@@ -101,10 +115,10 @@ class PublicationTests(unittest.TestCase):
     @patch.object(cache, "outputs")
     @patch.object(cache, "delete_cache")
     @patch.object(cache, "cache_entries")
-    def test_missing_or_empty_upload_never_retires_previous_snapshot(self, entries, delete, output, sleep):
-        entries.return_value = [entry(1, OLD_KEY, 4_200_000_000), entry(2, NEW_KEY, 0)]
+    def test_missing_or_empty_upload_does_not_allow_release(self, entries, delete, output, sleep):
+        entries.return_value = [entry(2, NEW_KEY, 0)]
         with self.assertRaises(RuntimeError):
-            cache.promote(NEW_KEY)
+            cache.verify(NEW_KEY)
         delete.assert_not_called()
         output.assert_not_called()
 
