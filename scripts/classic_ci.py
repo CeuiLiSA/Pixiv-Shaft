@@ -8,6 +8,7 @@ import subprocess
 import sys
 import zipfile
 from datetime import datetime, time, timedelta, timezone
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 
@@ -21,6 +22,11 @@ HOSTED_LIBRARY_CHECK = "GitHub | Library unit tests & Android lint (非app模块
 RELEASE_SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-release-v1-"
 RELEASE_MANIFEST_STEP = "Upload Release task cache manifest"
 BEIJING = ZoneInfo("Asia/Shanghai")
+
+
+class ReusablePrRun(NamedTuple):
+    id: int
+    google_lite_checked: bool
 
 
 def gh_api(path, **params):
@@ -92,19 +98,27 @@ def reusable_pr_run(commit, tree):
     if proof.get("library_checks_required") is False and any(
             job["name"] == HOSTED_LIBRARY_CHECK and job["conclusion"] == "skipped" for job in jobs):
         passed.add(HOSTED_LIBRARY_CHECK)
-    hosted_checks = {
+    shared_checks = {
         "GitHub | Prepare and ktlint",
-        "GitHub | App unit tests",
-        "GitHub | Android lint",
         "GitHub | Build APK",
         "GitHub | Critical androidTest (API 35)",
     }
+    github_only_checks = shared_checks | {
+        "GitHub | App unit tests (only github)", "GitHub | Android lint (only github)",
+        HOSTED_LIBRARY_CHECK,
+    }
+    if github_only_checks <= passed:
+        return ReusablePrRun(run["id"], google_lite_checked=False)
+
+    hosted_checks = shared_checks | {"GitHub | App unit tests", "GitHub | Android lint"}
     required_checks = (
         hosted_checks | {HOSTED_LIBRARY_CHECK},
         hosted_checks | {"GitHub | Library unit tests"},
         {"Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk"},
     )
-    return run["id"] if any(required <= passed for required in required_checks) else None
+    if any(required <= passed for required in required_checks):
+        return ReusablePrRun(run["id"], google_lite_checked=True)
+    return None
 
 
 def current_snapshot():
@@ -277,15 +291,15 @@ def evaluate_release(source_run_id):
     if any(cache["key"] == cache_key and cache["size_in_bytes"] > 0 for cache in caches):
         print("The Release cache already covers this classic tree")
         return
-    run_id = reusable_pr_run(commit, tree)
-    if not run_id:
+    pr_run = reusable_pr_run(commit, tree)
+    if not pr_run:
         print("No matching successful PR CI for Release caching")
         return
-    keys = release_task_keys(run_id, tree)
+    keys = release_task_keys(pr_run.id, tree)
     if not keys:
         print("The matching androidTest did not report a Release task cache delta")
         return
-    print(f"PR CI run {run_id} reported {len(keys)} new Release task outputs")
+    print(f"PR CI run {pr_run.id} reported {len(keys)} new Release task outputs")
     outputs(refresh="true", commit=commit, ci_run_id=ci_run["id"], key=cache_key,
             task_keys=json.dumps(keys, separators=(",", ":")))
 
@@ -302,10 +316,10 @@ def main():
         if command == "deduplicate":
             commit = os.environ["GITHUB_SHA"]
             tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
-            run_id = reusable_pr_run(commit, tree)
-            if run_id:
-                print(f"The merge tree passed PR CI in run {run_id}")
-                outputs(skip_ci="true")
+            pr_run = reusable_pr_run(commit, tree)
+            if pr_run:
+                print(f"The merge tree passed PR CI in run {pr_run.id}")
+                outputs(skip_ci="true", google_lite_required=str(not pr_run.google_lite_checked).lower())
             else:
                 print("No matching successful PR CI proof; run normal classic CI")
         elif command == "evaluate":

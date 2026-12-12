@@ -20,6 +20,7 @@ on:
       - '!.github/**'
       - '!.idea/**'
       - '.github/workflows/**'
+      - '.github/actions/gradle-task-timings/**'
       - '.github/actions/restore-hosted-gradle-cache/**'
   workflow_dispatch:
 
@@ -41,6 +42,7 @@ jobs:
       pull-requests: read
     outputs:
       skip_ci: ${{ steps.merge_ci.outputs.skip_ci }}
+      google_lite_required: ${{ steps.merge_ci.outputs.google_lite_required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -150,7 +152,11 @@ jobs:
   verify_google_tests:
     name: Mac | Google Lite unit tests
     needs: classify_classic_push
-    if: *run_macos_ci
+    if: &run_macos_lite_ci >-
+      ${{ !cancelled() && github.repository == 'CeuiLiSA/Pixiv-Shaft'
+        && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        && (needs.classify_classic_push.outputs.skip_ci != 'true'
+          || needs.classify_classic_push.outputs.google_lite_required == 'true') }}
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps:
@@ -201,8 +207,10 @@ jobs:
   verify_lint:
     name: Mac | Android lint
     needs: classify_classic_push
-    if: *run_macos_ci
+    if: *run_macos_lite_ci
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
+    env:
+      LINT_GOOGLE_ONLY: ${{ needs.classify_classic_push.outputs.google_lite_required }}
 
     steps:
       - name: Clone repo
@@ -221,8 +229,7 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # app lint 只分析宿主自身；各 Android library（:communication 为纯 JVM 模块无 Android lint）
-      # 以及 github/google 双渠道均需显式列出，才能阻止模块或渠道内新问题绕过门禁。
+      # 复用 PR 结果时补跑 Google Lite。完整检查还会验证 GitHub 和各 Android 库的报告。
       - name: Run Android lint
         shell: bash
         env:
@@ -243,26 +250,32 @@ jobs:
               "-Dkotlin.daemon.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Djava.io.tmpdir=${TMPDIR:-/tmp}"
             )
           fi
-          read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
-          ./gradlew "${gradle_flags[@]}" :app:lintGithubDebug :app:lintGoogleDebug "${library_lint_tasks[@]}" --continue
+          lint_tasks=(:app:lintGoogleDebug)
+          if [[ "$LINT_GOOGLE_ONLY" != 'true' ]]; then
+            read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
+            lint_tasks=(:app:lintGithubDebug "${lint_tasks[@]}" "${library_lint_tasks[@]}")
+          fi
+          ./gradlew "${gradle_flags[@]}" "${lint_tasks[@]}" --continue
 
       # progressmanager 历史配置了 abortOnError=false；统一检查 XML，避免该模块的
       # lint Error 被 Gradle 任务吞掉后让 CI 误报成功。
       - name: Verify lint reports are error-free
         shell: bash
         env:
-          APP_LINT_REPORTS: &app_lint_reports >-
-            app/build/reports/lint-results-githubDebug.xml
-            app/build/reports/lint-results-googleDebug.xml
+          APP_LINT_REPORTS: >-
+            ${{ env.LINT_GOOGLE_ONLY == 'true' && 'app/build/reports/lint-results-googleDebug.xml'
+              || 'app/build/reports/lint-results-githubDebug.xml app/build/reports/lint-results-googleDebug.xml' }}
           ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
         run: &verify_lint_reports |
           failed=0
           read -r -a reports <<< "${APP_LINT_REPORTS:-}"
-          read -r -a library_lint_tasks <<< "${ANDROID_LIBRARY_LINT_TASKS:-}"
-          for task in "${library_lint_tasks[@]}"; do
-            module="${task#:}"
-            reports+=("${module%%:*}/build/reports/lint-results-debug.xml")
-          done
+          if [[ "${LINT_GOOGLE_ONLY:-}" != 'true' ]]; then
+            read -r -a library_lint_tasks <<< "${ANDROID_LIBRARY_LINT_TASKS:-}"
+            for task in "${library_lint_tasks[@]}"; do
+              module="${task#:}"
+              reports+=("${module%%:*}/build/reports/lint-results-debug.xml")
+            done
+          fi
 
           for report in "${reports[@]}"; do
             if [ ! -f "$report" ]; then
@@ -344,6 +357,10 @@ jobs:
       - &restore_hosted_cache
         name: Restore classic Linux Gradle cache
         uses: ./.github/actions/restore-hosted-gradle-cache
+      - &enable_gradle_task_timings
+        name: Enable Gradle task timings
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gradle-task-timings
 
       - name: Record restored Gradle dependencies
         shell: bash
@@ -454,7 +471,7 @@ jobs:
           overwrite: true
 
   verify_hosted_unit_tests:
-    name: GitHub | App unit tests
+    name: GitHub | App unit tests (only github)
     needs: verify_hosted
     runs-on: ubuntu-24.04
     permissions: *hosted_read_permissions
@@ -496,15 +513,10 @@ jobs:
           path: ~/.gradle/caches/build-cache-1
       - *record_task_cache
       - *grant_gradlew
+      - *enable_gradle_task_timings
       - name: Run app unit tests (GitHub)
-        id: github_app_tests
         shell: bash
         run: ./gradlew :app:testGithubDebugUnitTest --continue
-
-      - name: Run app unit tests (Google Lite)
-        if: ${{ !cancelled() && (steps.github_app_tests.outcome == 'success' || steps.github_app_tests.outcome == 'failure') }}
-        shell: bash
-        run: ./gradlew :app:testGoogleDebugUnitTest --continue
       - *verify_room_schemas
       - *collect_task_cache
       - name: Upload additional Gradle task outputs from app tests
@@ -528,7 +540,7 @@ jobs:
           if-no-files-found: ignore
 
   verify_hosted_lint:
-    name: GitHub | Android lint
+    name: GitHub | Android lint (only github)
     needs: verify_hosted
     runs-on: ubuntu-24.04
     permissions: *hosted_read_permissions
@@ -541,23 +553,18 @@ jobs:
       - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
+      - *enable_gradle_task_timings
       - name: Run App Android lint (GitHub)
         id: github_lint
         shell: bash
         run: ./gradlew :app:lintGithubDebug --continue
 
-      - name: Run Android lint (Google Lite)
-        id: google_lint
-        if: ${{ !cancelled() && (steps.github_lint.outcome == 'success' || steps.github_lint.outcome == 'failure') }}
-        shell: bash
-        run: ./gradlew :app:lintGoogleDebug --continue
-
       - *verify_room_schemas
       - name: Verify lint reports are error-free
-        if: ${{ !cancelled() && (steps.google_lint.outcome == 'success' || steps.google_lint.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.github_lint.outcome == 'success' || steps.github_lint.outcome == 'failure') }}
         shell: bash
         env:
-          APP_LINT_REPORTS: *app_lint_reports
+          APP_LINT_REPORTS: app/build/reports/lint-results-githubDebug.xml
         run: *verify_lint_reports
       - *upload_lint_reports
 
@@ -576,6 +583,7 @@ jobs:
       - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
+      - *enable_gradle_task_timings
       - name: Run library unit tests and Android lint
         shell: bash
         env:
@@ -651,6 +659,7 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+      - *enable_gradle_task_timings
 
       # 签名材料从 Secrets 注入（keystore 与密码已从仓库移除）。
       # keystore 解码到 $RUNNER_TEMP（仓库外）——历史 tag 的提交里还跟踪着
@@ -733,7 +742,9 @@ jobs:
           SHAFT_EVENTS_HMAC: ${{ secrets.SHAFT_EVENTS_HMAC }}
         run: |
           gradle_flags=()
+          apk_tasks=(:app:assembleGithubDebug)
           if [ "${RUNNER_OS:-}" = "macOS" ]; then
+            apk_tasks+=(:app:assembleGoogleDebug)
             kotlin_daemon_dir="${TMPDIR:-/tmp}/kotlin-daemon"
             mkdir -p "$kotlin_daemon_dir"
             gradle_flags=(
@@ -745,7 +756,7 @@ jobs:
             )
           fi
           rm -rf app/build/outputs/apk
-          ./gradlew "${gradle_flags[@]}" assembleGithubDebug assembleGoogleDebug
+          ./gradlew "${gradle_flags[@]}" "${apk_tasks[@]}"
 
       - name: Upload debug artifact
         if: github.ref_type == 'branch'
@@ -1026,6 +1037,10 @@ jobs:
       - name: Grant execute permission for gradlew
         if: steps.check_run.outputs.should_run == 'true'
         run: chmod +x gradlew
+
+      - name: Enable Gradle task timings
+        if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
+        uses: ./.github/actions/gradle-task-timings
 
       - name: Enable KVM (Linux)
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'

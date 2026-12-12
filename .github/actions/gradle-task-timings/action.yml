@@ -1,0 +1,13 @@
+name: Enable Gradle task timings
+description: Report the ten slowest completed tasks for each Gradle invocation
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TIMING_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        mkdir -p "$init_dir"
+        # Only the installed copy is a Gradle input. The repository copy is CI tooling.
+        cp "$TIMING_ACTION_PATH/ci-task-timings.groovy" "$init_dir/ci-task-timings.init.gradle"

@@ -107,6 +107,10 @@ jobs:
         id: hosted_cache
         uses: ./.github/actions/restore-hosted-gradle-cache
 
+      - name: Enable Gradle task timings
+        if: steps.locked.outputs.refresh == 'true'
+        uses: ./.github/actions/gradle-task-timings
+
       # GitHub Debug 单测已编译 App；实际打包的 job 再执行原生构建、DEX 和 APK 打包。
       - name: Warm GitHub debug compilation and Robolectric SDKs
         if: steps.locked.outputs.refresh == 'true'
@@ -114,6 +118,14 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:testGithubDebugUnitTest --no-daemon --console=plain --info 2>&1 | tee "$RUNNER_TEMP/classic-gradle-warm.log"
+
+      # App 的分析任务有渠道后缀。这里预热无渠道的 Android 库分析，供 PR 的 App Lint 读取。
+      - name: Warm Android library Lint analysis
+        if: steps.locked.outputs.refresh == 'true'
+        shell: bash
+        run: |
+          ./gradlew lintAnalyzeDebug lintAnalyzeDebugUnitTest lintAnalyzeDebugAndroidTest \
+            --no-daemon --console=plain --info 2>&1 | tee -a "$RUNNER_TEMP/classic-gradle-warm.log"
 
       - name: Measure candidate and retire previous Debug snapshot
         if: steps.locked.outputs.refresh == 'true'
