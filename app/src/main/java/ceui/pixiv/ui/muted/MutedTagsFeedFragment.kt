@@ -274,7 +274,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         val newBean = TagsBean().apply {
             name = newName
             filter_mode = if (isRegex) 1 else 0
-            effective = oldTag.isEffective
+            isEffective = oldTag.isEffective
         }
         // 与本名单里另一条完全同规则时，rename 会把那行覆盖掉（主键相同），看起来像「改成功了」
         // 但其实是两条并成一条。这种也按「已存在」处理，与新增的 §2.5.4 口径一致。

@@ -203,7 +203,7 @@ class MutesSyncAdapter internal constructor(
                     val name = payload.name?.trim().orEmpty()
                     if (name.isEmpty()) continue
                     val allow = payload.kind == KIND_TAG_ALLOW
-                    val type = if (allow) Params.MUTE_TAG_ALLOW else Params.MUTE_TAG
+                    val entityType = if (allow) Params.MUTE_TAG_ALLOW else Params.MUTE_TAG
                     val newId = name.hashCode().toLong()
                     existingByKey[key]?.forEach { existing ->
                         if (existing.id != newId) {
@@ -218,7 +218,7 @@ class MutesSyncAdapter internal constructor(
                     }
                     dao.insertMuteTag(
                         MuteEntity().apply {
-                            type = type
+                            type = entityType
                             id = newId
                             tagJson = CloudSyncJson.gson.toJson(bean)
                             searchTime = payload.createdAt ?: record.updatedAt
