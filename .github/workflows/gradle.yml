@@ -20,6 +20,7 @@ on:
       - '!.github/**'
       - '!.idea/**'
       - '.github/workflows/**'
+      - '.github/actions/gradle-task-timings/**'
       - '.github/actions/restore-hosted-gradle-cache/**'
   workflow_dispatch:
 
@@ -344,6 +345,10 @@ jobs:
       - &restore_hosted_cache
         name: Restore classic Linux Gradle cache
         uses: ./.github/actions/restore-hosted-gradle-cache
+      - &enable_gradle_task_timings
+        name: Enable Gradle task timings
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gradle-task-timings
 
       - name: Record restored Gradle dependencies
         shell: bash
@@ -496,6 +501,7 @@ jobs:
           path: ~/.gradle/caches/build-cache-1
       - *record_task_cache
       - *grant_gradlew
+      - *enable_gradle_task_timings
       - name: Run app unit tests (GitHub)
         id: github_app_tests
         shell: bash
@@ -541,6 +547,7 @@ jobs:
       - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
+      - *enable_gradle_task_timings
       - name: Run App Android lint (GitHub)
         id: github_lint
         shell: bash
@@ -576,6 +583,7 @@ jobs:
       - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
+      - *enable_gradle_task_timings
       - name: Run library unit tests and Android lint
         shell: bash
         env:
@@ -651,6 +659,7 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+      - *enable_gradle_task_timings
 
       # 签名材料从 Secrets 注入（keystore 与密码已从仓库移除）。
       # keystore 解码到 $RUNNER_TEMP（仓库外）——历史 tag 的提交里还跟踪着
@@ -1026,6 +1035,10 @@ jobs:
       - name: Grant execute permission for gradlew
         if: steps.check_run.outputs.should_run == 'true'
         run: chmod +x gradlew
+
+      - name: Enable Gradle task timings
+        if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
+        uses: ./.github/actions/gradle-task-timings
 
       - name: Enable KVM (Linux)
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'

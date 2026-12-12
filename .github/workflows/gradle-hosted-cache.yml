@@ -107,6 +107,10 @@ jobs:
         id: hosted_cache
         uses: ./.github/actions/restore-hosted-gradle-cache
 
+      - name: Enable Gradle task timings
+        if: steps.locked.outputs.refresh == 'true'
+        uses: ./.github/actions/gradle-task-timings
+
       # GitHub Debug 单测已编译 App；实际打包的 job 再执行原生构建、DEX 和 APK 打包。
       - name: Warm GitHub debug compilation and Robolectric SDKs
         if: steps.locked.outputs.refresh == 'true'
