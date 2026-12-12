@@ -4067,4 +4067,6 @@
     <string name="tag_conflict_line">%1$s “%2$s” ↔ %3$s “%4$s”</string>
     <string name="tag_conflict_more">%1$d more duplicates are resolved by the same choice.</string>
     <string name="tag_conflict_mixed_hint">This batch has both cross-list conflicts and duplicates; your choice applies to all of them.</string>
+    <string name="tag_rename_title_block">Edit blocked tag</string>
+    <string name="tag_rename_title_allow">Edit allowed tag</string>
 </resources>

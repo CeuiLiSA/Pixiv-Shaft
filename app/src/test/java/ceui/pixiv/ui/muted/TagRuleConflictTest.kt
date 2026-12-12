@@ -205,4 +205,59 @@ class TagRuleConflictTest {
         assertTrue(TagRuleConflict.findIncomingConflicts(null, true, null, null).isEmpty())
         assertTrue(TagRuleConflict.findIncomingConflicts(emptyList(), true, null, null).isEmpty())
     }
+    // ── 改名：摘掉自己再判 ───────────────────────────────────────────
+
+    @Test
+    fun `renaming a rule does not conflict with the line being renamed`() {
+        // 白名单 [罗小黑, 罗小黑战记]，把 罗小黑 改成 罗小黑战：
+        // 不摘掉自己会同时命中 [罗小黑, 罗小黑战记] 两条，只剩一条才是对的。
+        val old = rule("罗小黑")
+        val allow = listOf(rule("罗小黑"), rule("罗小黑战记"))
+        val hits = TagRuleConflict.findRenameConflicts(old, rule("罗小黑战"), true, null, allow)
+        assertEquals(1, hits.size)
+        assertEquals("罗小黑战记", TagRuleConflict.displayName(hits[0].existing))
+    }
+
+    @Test
+    fun `rename only drops the line with the same mode`() {
+        // 白名单里 罗小黑 同时有文本和正则两行。改文本那条时，正则那条仍要参与判定——
+        // 它跟新名字照样可能重叠，摘掉它就漏报了。
+        val old = rule("罗小黑")
+        val allow = listOf(rule("罗小黑"), rule("罗小黑", regex = true))
+        val hits = TagRuleConflict.findRenameConflicts(old, rule("罗小黑TV"), true, null, allow)
+        assertEquals(1, hits.size)
+        assertTrue(TagRuleConflict.isRegexRule(hits[0].existing))
+    }
+
+    @Test
+    fun `renaming onto a rule in the other list is reported`() {
+        val hits = TagRuleConflict.findRenameConflicts(
+            rule("罗小黑"),
+            rule("罗小黑战记"),
+            true,
+            listOf(rule("罗小黑战记")),
+            listOf(rule("罗小黑")),
+        )
+        assertEquals(1, hits.size)
+        assertFalse(hits[0].sameList())
+    }
+
+    @Test
+    fun `rename without the old rule degrades to a plain add check`() {
+        // oldBean 为 null 表示「不知道旧规则」，退化成新增判定，不摘任何东西
+        val allow = listOf(rule("罗小黑"), rule("罗小黑战记"))
+        assertEquals(
+            2,
+            TagRuleConflict.findRenameConflicts(null, rule("罗小黑战"), true, null, allow).size,
+        )
+    }
+
+    @Test
+    fun `rename to an unrelated name reports nothing`() {
+        val allow = listOf(rule("罗小黑"))
+        assertTrue(
+            TagRuleConflict.findRenameConflicts(rule("罗小黑"), rule("初音未来"), true, null, allow)
+                .isEmpty()
+        )
+    }
 }

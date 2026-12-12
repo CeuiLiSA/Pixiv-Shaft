@@ -103,8 +103,21 @@ object TagRuleConflictDialog {
      * （最常走的那条路）两种解释结果相同。
      *
      * 调用方负责线程与 toast——这里只动库、不弹任何提示，因为一次裁决可能同时写好几条。
+     *
+     * @param stale      改名前的旧规则，老名字那一行会在裁决的同时被删掉；新增场景传 null
+     * @param staleAllow 旧规则在哪个名单（{@code stale} 为 null 时无意义）
      */
-    fun resolve(hits: List<Hit>, keep: Keep, incoming: List<TagsBean>): List<TagsBean> {
+    fun resolve(
+        hits: List<Hit>,
+        keep: Keep,
+        incoming: List<TagsBean>,
+        stale: TagsBean? = null,
+        staleAllow: Boolean = false,
+    ): List<TagsBean> {
+        // 改名：老名字那一行在这里就删掉，不等调用方看返回值。调用方拿到空表（用户选了
+        // 「保留原有」）会直接返回不落库，旧行要是留到那时才删，就永远删不掉了——用户看到
+        // 的是「改名没生效」，实际库多了一条他以为早换掉的规则。
+        if (stale != null && !displayName(stale).isEmpty()) remove(stale, staleAllow)
         if (hits.isEmpty()) return incoming
         val affected = hits.groupBy { keyOf(it.incoming, it.incomingAllow) }
         return when (keep) {

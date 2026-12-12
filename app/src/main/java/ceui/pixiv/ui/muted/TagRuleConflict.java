@@ -214,6 +214,61 @@ public final class TagRuleConflict {
     }
 
     /**
+     * 改名前的重叠判定：把「改名后的新规则」当成 incoming 走一遍 §2.5，
+     * 但<b>把改名前的自己从名单里摘掉</b>。
+     *
+     * <p>不摘掉会怎样：白名单里已有 {@code 罗小黑}，你把它改成 {@code 罗小黑TV版}。
+     * {@code 罗小黑} 与 {@code 罗小黑TV版} 互为子串，判定会报一条「与本名单的 罗小黑 重叠」
+     * ——而那条正是你正在改的这一行。用户看到「留新增 / 保留原有」，保留原有等于放弃改名，
+     * 保留新增等于自己覆盖自己，两条路都不对。
+     *
+     * <p>只摘掉<b>同名单里与旧规则完全相同（{@link #isSameRule}：名字同、模式同）</b>的那一条，
+     * 不按引用比较——调用方手里的 {@link TagsBean} 可能是从缓存拷贝出来的副本，引用相等靠不住。
+     * 模式也要对上：白名单里若同时存在 {@code 罗小黑}（文本）与 {@code 罗小黑}（正则），
+     * 改文本那条时不该把正则那条一起摘掉，它跟新名字仍然可能重叠。
+     *
+     * @param oldBean   改名前的规则
+     * @param newBean   改名后的规则
+     * @param allow     这条规则在哪个名单
+     * @param blockTags 现有黑名单
+     * @param allowTags 现有白名单
+     */
+    public static List<Hit> findRenameConflicts(TagsBean oldBean, TagsBean newBean, boolean allow,
+                                                List<TagsBean> blockTags, List<TagsBean> allowTags) {
+        if (newBean == null) {
+            return Collections.emptyList();
+        }
+        List<TagsBean> same = withoutSelf(oldBean, allow ? allowTags : blockTags);
+        List<TagsBean> other = allow ? blockTags : allowTags;
+        // findIncomingConflicts 内部还会按 allow 再挑一次同名单 / 对面，这里只需把「摘掉自己」
+        // 的那份放对位置：allow 时同名单是 allowTags，反之是 blockTags。
+        return findIncomingConflicts(
+                Collections.singletonList(newBean),
+                allow,
+                allow ? other : same,
+                allow ? same : other
+        );
+    }
+
+    /** 从名单里摘掉 oldBean 自己（见 {@link #isSameRule}）；oldBean 为 null 或名字为空时原样返回。 */
+    private static List<TagsBean> withoutSelf(TagsBean oldBean, List<TagsBean> pool) {
+        if (pool == null || pool.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (oldBean == null || nameOf(oldBean).isEmpty()) {
+            return pool;
+        }
+        List<TagsBean> out = new ArrayList<>(pool.size());
+        for (TagsBean bean : pool) {
+            if (bean != null && isSameRule(oldBean, bean)) {
+                continue;
+            }
+            out.add(bean);
+        }
+        return out;
+    }
+
+    /**
      * 冲突弹窗左（NEUTRAL）按钮留哪一边。
      *
      * <p>同名单重复时左是「保留新增」（{@link Keep#INCOMING}）。跨类时左永远是「保留黑名单」，

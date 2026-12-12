@@ -119,6 +119,12 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         feedRenderer<MutedTagFeedItem, RecyMutedTagBinding>(
             inflate = RecyMutedTagBinding::inflate,
             create = { cell ->
+                // 整行点击 = 改名（计划书 §2.5.5 的第 4 种触发场景）。列表行原本就写了
+                // android:clickable + selectableItemBackground，只是从没挂过监听，点了毫无反应。
+                cell.binding.root.setOnClickListener {
+                    val item = cell.itemOrNull ?: return@setOnClickListener
+                    showRenameDialog(item)
+                }
                 // 删除 = 移出当前名单：DB 写走 IO，回主线程把这一行摘掉（空了框架自然回落空态）。
                 cell.binding.deleteItem.setOnClickListener {
                     val item = cell.itemOrNull ?: return@setOnClickListener
@@ -213,6 +219,101 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             withContext(Dispatchers.IO) { writeRules(listOf(bean), allow) }
             feedViewModel.mutateItems { listOf(MutedTagFeedItem(bean)) + it }
             scrollToTop()
+        }
+    }
+
+
+    /**
+     * 点列表行改名（计划书 §2.5.5 的「编辑既有规则」场景）。
+     *
+     * <p>判定用的是 {@link TagRuleConflict#findRenameConflicts}：它把改名前的自己从名单里摘掉，
+     * 否则「罗小黑 → 罗小黑TV版」会被自己那条 罗小黑 报一次重叠。
+     *
+     * <p>改名在存储层不是 UPDATE：主键是 (name.hashCode(), type)，新名字算出新 id，旧行还在。
+     * 所以「改名」= 插新行 + 删旧行，由 {@code PixivOperate.renameTag/renameAllowTag} 负责。
+     *
+     * <p>用户点「保留原有」等于放弃改名：新行不写，旧行已在 resolve 里被删掉——这是刻意的，
+     * 否则他会得到两份同时存在的规则，而弹窗承诺了「只能留一个」。
+     */
+    private fun showRenameDialog(item: MutedTagFeedItem) {
+        val activity = activity ?: return
+        val oldTag = item.tag
+        val oldName = TagRuleConflict.displayName(oldTag)
+        if (oldName.isEmpty()) {
+            // 空名字的行（列表上显示「#全部」那种脏数据）没有可改的东西
+            return
+        }
+        val isRegex = TagRuleConflict.isRegexRule(oldTag)
+        val builder = WitDialog.EditTextDialogBuilder(activity)
+        builder.setTitle(
+            getString(if (allowMode) R.string.tag_rename_title_allow else R.string.tag_rename_title_block)
+        )
+            .setPlaceholder(getString(R.string.string_211))
+            .setDefaultText(oldName)
+            .setInputType(InputType.TYPE_CLASS_TEXT)
+            .setActionContainerOrientation(WitDialogBuilder.VERTICAL)
+            .addAction(getString(R.string.string_212)) { dialog, _ -> dialog.dismiss() }
+            .addAction(getString(R.string.save)) { dialog, _ ->
+                val newName = builder.editText.text?.toString()?.trim().orEmpty()
+                if (newName.isEmpty()) {
+                    Common.showToast(getString(R.string.string_214))
+                    return@addAction
+                }
+                if (newName == oldName) {
+                    // 什么都没改，别白跑一次「删了再插」
+                    dialog.dismiss()
+                    return@addAction
+                }
+                dialog.dismiss()
+                submitRename(oldTag, newName, isRegex)
+            }
+            .show()
+    }
+
+    private fun submitRename(oldTag: TagsBean, newName: String, isRegex: Boolean) {
+        val allow = allowMode
+        val newBean = TagsBean().apply {
+            name = newName
+            filter_mode = if (isRegex) 1 else 0
+            effective = oldTag.isEffective
+        }
+        // 与本名单里另一条完全同规则时，rename 会把那行覆盖掉（主键相同），看起来像「改成功了」
+        // 但其实是两条并成一条。这种也按「已存在」处理，与新增的 §2.5.4 口径一致。
+        val duplicated = feedViewModel.uiState.value.items.any { other ->
+            other is MutedTagFeedItem &&
+                other.tag !== oldTag &&
+                TagRuleConflict.isSameRule(newBean, other.tag)
+        }
+        if (duplicated) {
+            Common.showToast(newName + getString(R.string.tag_list_already_exists))
+            return
+        }
+        val hits = TagRuleConflict.findRenameConflicts(
+            oldTag,
+            newBean,
+            allow,
+            IllustNovelFilter.getMutedTags(),
+            IllustNovelFilter.getAllowTags(),
+        )
+        if (hits.isEmpty()) {
+            lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+                withContext(Dispatchers.IO) {
+                    if (allow) PixivOperate.renameAllowTag(oldTag, newBean)
+                    else PixivOperate.renameTag(oldTag, newBean)
+                }
+                feedViewModel.refresh()
+            }
+            return
+        }
+        val host = activity ?: return
+        TagRuleConflictDialog.show(host, hits) { keep ->
+            lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+                val toWrite = withContext(Dispatchers.IO) {
+                    TagRuleConflictDialog.resolve(hits, keep, listOf(newBean), oldTag, allow)
+                }
+                withContext(Dispatchers.IO) { writeRules(toWrite, allow) }
+                feedViewModel.refresh()
+            }
         }
     }
 

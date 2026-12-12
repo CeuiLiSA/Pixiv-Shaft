@@ -4365,4 +4365,6 @@
     <string name="tag_conflict_line">%1$s「%2$s」↔ %3$s「%4$s」</string>
     <string name="tag_conflict_more">另有 %1$d 条同类重叠，这里一并裁决。</string>
     <string name="tag_conflict_mixed_hint">这批里既有跨名单冲突也有同类重复，上面的裁决对它们统一生效。</string>
+    <string name="tag_rename_title_block">修改屏蔽标签</string>
+    <string name="tag_rename_title_allow">修改白名单标签</string>
 </resources>
