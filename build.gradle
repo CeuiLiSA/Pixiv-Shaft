@@ -20,6 +20,7 @@ buildscript {
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:9.0.1'
+        classpath 'com.android.tools.build:gradle-kotlin:9.0.1'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
         classpath 'com.google.gms:google-services:4.4.2'
         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.2'
@@ -30,12 +31,22 @@ buildscript {
 
 plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.2.21' apply false
-    // KSP 自 2.3.0 起版本号与 Kotlin 解耦，不再需要尾号对齐。
-    // 注解处理一律用 KSP，不要再引入 kapt —— kapt 在 Kotlin 2.x 已进入维护模式，AGP 9 下
-    // 还得额外挂 com.android.legacy-kapt，且会把 kotlin-compiler-embeddable 拖进 buildscript
-    // classpath 与 Kotlin 2.x KGP 冲突（Kotlin 格式化因此改用下方独立 JVM 进程的 ktlint CLI）。
-    id 'com.google.devtools.ksp' version '2.3.12' apply false
+    // 最后一个支持 KSP1 的版本，对应 Kotlin 2.2.21。
+    id 'com.google.devtools.ksp' version '2.2.21-2.0.4' apply false
     alias(libs.plugins.hilt) apply false
+}
+
+// KSP1 模块需要独立 Kotlin Android 插件，其余 Android 库继续使用 AGP 内置 Kotlin。
+subprojects { subproj ->
+    subproj.plugins.withId('com.android.application') {
+        subproj.apply plugin: 'org.jetbrains.kotlin.android'
+    }
+    subproj.plugins.withId('com.android.library') {
+        def kotlinPlugin = subproj.path in [':actionqueue', ':sync']
+                ? 'org.jetbrains.kotlin.android'
+                : 'com.android.built-in-kotlin'
+        subproj.apply plugin: kotlinPlugin
+    }
 }
 
 allprojects {

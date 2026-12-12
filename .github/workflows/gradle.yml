@@ -249,23 +249,20 @@ jobs:
       # progressmanager 历史配置了 abortOnError=false；统一检查 XML，避免该模块的
       # lint Error 被 Gradle 任务吞掉后让 CI 误报成功。
       - name: Verify lint reports are error-free
-        run: &verify_lint_reports |
-          failed=0
-          reports=(
+        shell: bash
+        env:
+          APP_LINT_REPORTS: &app_lint_reports >-
             app/build/reports/lint-results-githubDebug.xml
             app/build/reports/lint-results-googleDebug.xml
-            actionqueue/build/reports/lint-results-debug.xml
-            sync/build/reports/lint-results-debug.xml
-            applock/build/reports/lint-results-debug.xml
-            feeds/build/reports/lint-results-debug.xml
-            websocket/build/reports/lint-results-debug.xml
-            banner/build/reports/lint-results-debug.xml
-            panel/build/reports/lint-results-debug.xml
-            models/build/reports/lint-results-debug.xml
-            progressmanager/build/reports/lint-results-debug.xml
-            safe/build/reports/lint-results-debug.xml
-            witstudio/build/reports/lint-results-debug.xml
-          )
+          ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
+        run: &verify_lint_reports |
+          failed=0
+          read -r -a reports <<< "${APP_LINT_REPORTS:-}"
+          read -r -a library_lint_tasks <<< "${ANDROID_LIBRARY_LINT_TASKS:-}"
+          for task in "${library_lint_tasks[@]}"; do
+            module="${task#:}"
+            reports+=("${module%%:*}/build/reports/lint-results-debug.xml")
+          done
 
           for report in "${reports[@]}"; do
             if [ ! -f "$report" ]; then
@@ -289,27 +286,72 @@ jobs:
 
   verify_hosted:
     name: GitHub | Prepare and ktlint
-    if: &run_hosted_ci github.repository != 'CeuiLiSA/Pixiv-Shaft' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+    if: github.repository != 'CeuiLiSA/Pixiv-Shaft' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
     runs-on: ubuntu-24.04
     permissions: &hosted_read_permissions
       contents: read
     outputs:
       task_cache_delta: ${{ steps.task_cache_delta.outputs.exists }}
+      library_checks_required: ${{ steps.library_changes.outputs.required }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: 'true'
           fetch-depth: 0
+      - name: Check library module changes
+        id: library_changes
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LIBRARY_UNIT_TEST_TASKS: *library_unit_test_tasks
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != 'pull_request' ]]; then
+            echo 'required=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 比较本次实际受测的合并树，分支基线上的变化不算作 PR 自己的改动。
+          if [[ -n "$PR_HEAD_SHA" && "$(git rev-parse --verify -q HEAD^2)" == "$PR_HEAD_SHA" ]]; then
+            base=HEAD^1
+          else
+            base=$(git merge-base "$PR_BASE_SHA" HEAD)
+          fi
+
+          read -r -a library_tests <<< "$LIBRARY_UNIT_TEST_TASKS"
+          library_paths=()
+          for task in "${library_tests[@]}"; do
+            module="${task#:}"
+            library_paths+=("${module%%:*}/")
+          done
+
+          if git diff --quiet --no-renames "$base" HEAD -- "${library_paths[@]}"; then
+            echo 'required=false' >> "$GITHUB_OUTPUT"
+            echo 'No library module changes in this PR.'
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then
+              exit "$status"
+            fi
+            echo 'required=true' >> "$GITHUB_OUTPUT"
+          fi
       - &hosted_java
         uses: actions/setup-java@v4.2.2
         with:
           java-version: '17'
           distribution: 'adopt'
       - *grant_gradlew
-      - *check_ktlint
       - &restore_hosted_cache
         name: Restore classic Linux Gradle cache
         uses: ./.github/actions/restore-hosted-gradle-cache
+
+      - name: Record restored Gradle dependencies
+        shell: bash
+        run: |
+          cache_dir="$HOME/.gradle/caches/modules-2"
+          mkdir -p "$cache_dir/files-2.1"
+          cd "$cache_dir"
+          find files-2.1 -type f -print | LC_ALL=C sort > "$RUNNER_TEMP/restored-gradle-dependencies"
 
       - &record_task_cache
         name: Record restored Gradle task outputs
@@ -321,10 +363,45 @@ jobs:
           find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
             | LC_ALL=C sort > "$RUNNER_TEMP/initial-gradle-cache-entries"
 
+      - *check_ktlint
       # 该任务图先编译 App 的库依赖与 GitHub Debug，单测和 lint 留给后续 runner。
       - name: Warm library compilation and GitHub Debug
-        run: ./gradlew :app:bundleGithubDebugClassesToRuntimeJar
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/gradle-warm.log"
+          if ./gradlew :app:bundleGithubDebugClassesToRuntimeJar 2>&1 | tee "$log"; then
+            exit 0
+          else
+            status=$?
+          fi
+          if ! grep -Fq "could not resolve plugin artifact 'com.google.devtools.ksp:symbol-processing-gradle-plugin:" "$log"; then
+            exit "$status"
+          fi
+          echo 'KSP plugin resolution failed; retrying with refreshed dependency metadata.'
+          ./gradlew :app:bundleGithubDebugClassesToRuntimeJar --refresh-dependencies --info
       - *verify_room_schemas
+
+      - name: Package resolved Gradle dependencies
+        shell: bash
+        run: |
+          cd "$HOME/.gradle/caches/modules-2"
+          find files-2.1 -type f -print | LC_ALL=C sort > "$RUNNER_TEMP/resolved-gradle-dependencies"
+          LC_ALL=C comm -13 "$RUNNER_TEMP/restored-gradle-dependencies" "$RUNNER_TEMP/resolved-gradle-dependencies" \
+            > "$RUNNER_TEMP/new-gradle-dependencies"
+          # 只传新增构件和预热后的解析元数据，后续 runner 先恢复同一 classic 快照。
+          shopt -s nullglob
+          tar -cf "$RUNNER_TEMP/hosted-gradle-dependencies.tar" \
+            --verbatim-files-from -T "$RUNNER_TEMP/new-gradle-dependencies" \
+            metadata-*/descriptors metadata-*/*.bin
+
+      - name: Upload resolved Gradle dependencies
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-gradle-dependencies
+          path: ${{ runner.temp }}/hosted-gradle-dependencies.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
       - &collect_task_cache
         name: Collect newly generated Gradle task outputs
@@ -359,9 +436,12 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          LIBRARY_CHECKS_REQUIRED: ${{ steps.library_changes.outputs.required }}
         run: |
           jq -n --argjson pr "$PR_NUMBER" --arg head "$PR_HEAD" --arg tree "$(git rev-parse 'HEAD^{tree}')" \
-            '{pr: $pr, head: $head, tree: $tree}' > "$RUNNER_TEMP/ci-tested-tree.json"
+            --argjson library_checks_required "$LIBRARY_CHECKS_REQUIRED" \
+            '{pr: $pr, head: $head, tree: $tree, library_checks_required: $library_checks_required}' \
+            > "$RUNNER_TEMP/ci-tested-tree.json"
 
       - name: Upload PR CI tree for merge deduplication
         if: github.event_name == 'pull_request'
@@ -389,6 +469,23 @@ jobs:
           submodules: 'true'
       - *hosted_java
       - *restore_hosted_cache
+      - &download_hosted_dependencies
+        name: Download resolved Gradle dependencies from preparation
+        id: hosted_dependencies
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: &hosted_dependency_delta
+          name: hosted-gradle-dependencies
+          path: ${{ runner.temp }}
+      - &restore_hosted_dependencies
+        name: Restore resolved Gradle dependencies
+        if: runner.os == 'Linux' && steps.hosted_dependencies.outcome == 'success'
+        shell: bash
+        run: |
+          cache_dir="$HOME/.gradle/caches/modules-2"
+          mkdir -p "$cache_dir"
+          tar -xf "$RUNNER_TEMP/hosted-gradle-dependencies.tar" -C "$cache_dir"
       - &download_hosted_prep
         name: Download Gradle task outputs from preparation
         if: runner.os == 'Linux' && env.HAS_HOSTED_TASK_CACHE == 'true'
@@ -440,16 +537,14 @@ jobs:
       - *hosted_checkout
       - *hosted_java
       - *restore_hosted_cache
+      - *download_hosted_dependencies
+      - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
-      - name: Run Android lint (GitHub and libraries)
+      - name: Run App Android lint (GitHub)
         id: github_lint
         shell: bash
-        env:
-          ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
-        run: |
-          read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
-          ./gradlew :app:lintGithubDebug "${library_lint_tasks[@]}" --continue
+        run: ./gradlew :app:lintGithubDebug --continue
 
       - name: Run Android lint (Google Lite)
         id: google_lint
@@ -460,12 +555,16 @@ jobs:
       - *verify_room_schemas
       - name: Verify lint reports are error-free
         if: ${{ !cancelled() && (steps.google_lint.outcome == 'success' || steps.google_lint.outcome == 'failure') }}
+        shell: bash
+        env:
+          APP_LINT_REPORTS: *app_lint_reports
         run: *verify_lint_reports
       - *upload_lint_reports
 
   verify_hosted_libs:
-    name: GitHub | Library unit tests
+    name: GitHub | Library unit tests & Android lint (非app模块)
     needs: verify_hosted
+    if: needs.verify_hosted.outputs.library_checks_required == 'true'
     runs-on: ubuntu-24.04
     permissions: *hosted_read_permissions
     env: *hosted_prepared_cache
@@ -473,16 +572,25 @@ jobs:
       - *hosted_checkout
       - *hosted_java
       - *restore_hosted_cache
+      - *download_hosted_dependencies
+      - *restore_hosted_dependencies
       - *download_hosted_prep
       - *grant_gradlew
-      - name: Run library unit tests
+      - name: Run library unit tests and Android lint
         shell: bash
         env:
           LIBRARY_UNIT_TEST_TASKS: *library_unit_test_tasks
+          ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
         run: |
           read -r -a library_tests <<< "$LIBRARY_UNIT_TEST_TASKS"
-          ./gradlew "${library_tests[@]}" --continue
+          read -r -a library_lint_tasks <<< "$ANDROID_LIBRARY_LINT_TASKS"
+          ./gradlew "${library_tests[@]}" "${library_lint_tasks[@]}" --continue
       - *verify_room_schemas
+      - name: Verify library lint reports are error-free
+        shell: bash
+        env:
+          ANDROID_LIBRARY_LINT_TASKS: *android_library_lint_tasks
+        run: *verify_lint_reports
       - name: Upload library unit test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -491,6 +599,13 @@ jobs:
           path: |
             **/build/reports/tests/
             **/build/test-results/
+          if-no-files-found: ignore
+      - name: Upload library lint reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-reports-hosted-libs-${{ github.run_id }}
+          path: '**/build/reports/lint-results*'
           if-no-files-found: ignore
 
   build:
@@ -523,6 +638,8 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/restore-hosted-gradle-cache
 
+      - *download_hosted_dependencies
+      - *restore_hosted_dependencies
       - *download_hosted_prep
       - name: Download additional Gradle task outputs from app tests
         if: runner.os == 'Linux' && env.HAS_HOSTED_APP_TEST_CACHE == 'true'
@@ -763,6 +880,12 @@ jobs:
   build_hosted:
     name: GitHub | Build APK
     needs: &hosted_verified [verify_hosted, verify_hosted_unit_tests, verify_hosted_lint, verify_hosted_libs]
+    if: &hosted_checks_passed >-
+      ${{ !cancelled() && needs.verify_hosted.result == 'success'
+        && needs.verify_hosted_unit_tests.result == 'success'
+        && needs.verify_hosted_lint.result == 'success'
+        && (needs.verify_hosted_libs.result == 'success'
+          || (needs.verify_hosted_libs.result == 'skipped' && needs.verify_hosted.outputs.library_checks_required == 'false')) }}
     runs-on: ubuntu-24.04
     env:
       HAS_HOSTED_TASK_CACHE: ${{ needs.verify_hosted.outputs.task_cache_delta }}
@@ -773,7 +896,7 @@ jobs:
   instrumentation:
     name: GitHub | Critical androidTest (API 35)
     needs: *hosted_verified
-    if: *run_hosted_ci
+    if: *hosted_checks_passed
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: &instrumentation_permissions
@@ -868,6 +991,14 @@ jobs:
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
         uses: ./.github/actions/restore-hosted-gradle-cache
 
+      - name: Download resolved Gradle dependencies from preparation
+        id: hosted_dependencies
+        if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: *hosted_dependency_delta
+
+      - *restore_hosted_dependencies
       - name: Download Gradle task outputs from preparation
         if: steps.check_run.outputs.should_run == 'true' && runner.os == 'Linux' && env.HAS_HOSTED_TASK_CACHE == 'true'
         continue-on-error: true

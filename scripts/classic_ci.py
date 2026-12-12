@@ -16,6 +16,7 @@ CLASSIC_REF = "refs/heads/classic"
 SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-v2-"
 PREVIOUS_SNAPSHOT = "Linux-X64-gradle-classic-v1"
 PROOF_ARTIFACT = "ci-tested-tree"
+HOSTED_LIBRARY_CHECK = "GitHub | Library unit tests & Android lint (非app模块)"
 RELEASE_SNAPSHOT_PREFIX = "Linux-X64-gradle-classic-release-v1-"
 RELEASE_MANIFEST_STEP = "Upload Release task cache manifest"
 BEIJING = ZoneInfo("Asia/Shanghai")
@@ -77,7 +78,9 @@ def reusable_pr_run(commit, tree):
         return None
 
     proof = read_tree_proof(run["id"])
-    if (not isinstance(proof, dict) or set(proof) != {"pr", "head", "tree"}
+    proof_fields = {"pr", "head", "tree"}
+    if (not isinstance(proof, dict) or set(proof) not in (proof_fields, proof_fields | {"library_checks_required"})
+            or ("library_checks_required" in proof and type(proof["library_checks_required"]) is not bool)
             or proof["pr"] != pr["number"] or proof["head"] != head or not sha(proof["tree"])):
         return None
     if proof["tree"] != tree:
@@ -85,15 +88,19 @@ def reusable_pr_run(commit, tree):
         return None
     jobs = gh_api(f"actions/runs/{run['id']}/jobs", filter="latest", per_page=100)["jobs"]
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    if proof.get("library_checks_required") is False and any(
+            job["name"] == HOSTED_LIBRARY_CHECK and job["conclusion"] == "skipped" for job in jobs):
+        passed.add(HOSTED_LIBRARY_CHECK)
+    hosted_checks = {
+        "GitHub | Prepare and ktlint",
+        "GitHub | App unit tests",
+        "GitHub | Android lint",
+        "GitHub | Build APK",
+        "GitHub | Critical androidTest (API 35)",
+    }
     required_checks = (
-        {
-            "GitHub | Prepare and ktlint",
-            "GitHub | App unit tests",
-            "GitHub | Android lint",
-            "GitHub | Library unit tests",
-            "GitHub | Build APK",
-            "GitHub | Critical androidTest (API 35)",
-        },
+        hosted_checks | {HOSTED_LIBRARY_CHECK},
+        hosted_checks | {"GitHub | Library unit tests"},
         {"Hosted unit tests, ktlint & Android lint", "Critical androidTest (API 35)", "Build apk"},
     )
     return run["id"] if any(required <= passed for required in required_checks) else None

@@ -1,3 +1,24 @@
+pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == 'com.google.devtools.ksp') {
+                // CI 曾无法解析插件标记，直接使用 build.gradle 请求版本的实现构件。
+                useModule("com.google.devtools.ksp:symbol-processing-gradle-plugin:${requested.version}")
+            }
+        }
+    }
+    repositories {
+        maven {
+            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            content { includeGroup 'com.google.devtools.ksp' }
+        }
+        mavenCentral {
+            content { includeGroup 'com.google.devtools.ksp' }
+        }
+        gradlePluginPortal()
+    }
+}
+
 plugins {
     // Daemon JVM toolchain（gradle/gradle-daemon-jvm.properties）声明了 daemon 必须跑在
     // JDK 17 上；机器上没有匹配 JDK 时靠这个解析器按里面的 toolchainUrl 自动下载到
