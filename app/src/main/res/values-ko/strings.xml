@@ -772,6 +772,8 @@
     <string name="restore_history_uid_device">로그인 안 됨 / 기기</string>
     <string name="restore_history_to_source_uid">원래 계정(%1$d)으로 복원</string>
     <string name="restore_history_to_current_uid">현재 계정으로 복원</string>
+    <string name="backup_in_progress">백업 중…</string>
+    <string name="restore_in_progress">복원 중…</string>
     <string name="string_424">검색 유형 선택</string>
     <string name="string_425">검색 유형 선택(클립보드)</string>
     <string name="string_426">탐색 모음의 초기 위치</string>

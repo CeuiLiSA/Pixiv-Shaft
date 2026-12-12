@@ -772,6 +772,8 @@
     <string name="restore_history_uid_device">Не выполнен вход / Устройство</string>
     <string name="restore_history_to_source_uid">В исходный аккаунт (%1$d)</string>
     <string name="restore_history_to_current_uid">В текущий аккаунт</string>
+    <string name="backup_in_progress">Резервное копирование…</string>
+    <string name="restore_in_progress">Восстановление…</string>
     <string name="string_424">Выберите тип поиска</string>
     <string name="string_425">Выберите тип поиска из буфера обмена</string>
     <string name="string_426">Позиция панели навигации</string>

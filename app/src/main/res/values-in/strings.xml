@@ -767,6 +767,8 @@
     <string name="restore_history_uid_device">Belum masuk / Perangkat</string>
     <string name="restore_history_to_source_uid">Pulihkan ke akun asal (%1$d)</string>
     <string name="restore_history_to_current_uid">Pulihkan ke akun saat ini</string>
+    <string name="backup_in_progress">Mencadangkan…</string>
+    <string name="restore_in_progress">Memulihkan…</string>
     <string name="string_424">Pilih jenis pencarian</string>
     <string name="string_425">Pilih jenis pencarian (papan klip)</string>
     <string name="string_426">Posisi awal bilah navigasi</string>

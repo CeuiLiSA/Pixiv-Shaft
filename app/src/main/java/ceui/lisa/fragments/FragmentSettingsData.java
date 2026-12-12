@@ -88,6 +88,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     private CancellationSignal bulkSizeSignal;
     private CancellationSignal manageDialogSignal;
     private ceui.pixiv.witstudio.dialog.WitTipDialog manageLoadingDialog;
+    private ceui.pixiv.witstudio.dialog.WitTipDialog backupRestoreLoadingDialog;
     private boolean aiResultsBusy;
     private int aiStatsGeneration;
 
@@ -118,6 +119,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
 
         // 备份与还原
         baseBind.backupRela.setOnClickListener(v -> BackupDialogHelper.showLocalBackupDialog(this, historyMode -> {
+            showBackupRestoreLoadingDialog(R.string.backup_in_progress);
             // 走 fileWriter 流式导出:读库 + 序列化 + 落盘全在 IO 线程逐批直写文件,
             // 不再在主线程把整张历史表 toJson 成巨型 String(大历史库 OOM/ANR,#981)。
             IllustDownload.downloadBackupFile((BaseActivity<?>) mActivity, BACKUP_FILE_NAME, (Callback<File>) textFile -> {
@@ -132,7 +134,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
                     // mContext.getString:回调是异步回主线程的,fragment 可能已 detach
                     Common.showToast(mContext.getString(R.string.backup_success) + backupTargetFolder());
                 }
-            });
+            }, this::dismissBackupRestoreLoadingDialog);
             return kotlin.Unit.INSTANCE;
         }));
 
@@ -383,8 +385,10 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             }
             // 解析 + 入库挪去工作线程,并直接流式读 Uri —— 不再在主线程把整个备份文件
             // 读成 byte[] 再复制成 String 后全量解析(大备份 OOM/ANR,#981)。
+            showBackupRestoreLoadingDialog(R.string.restore_in_progress);
             final android.content.Context appContext = mContext.getApplicationContext();
             final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            final java.util.concurrent.atomic.AtomicBoolean restoreDone = new java.util.concurrent.atomic.AtomicBoolean(false);
             new Thread(() -> {
                 BackupEntity restored = null;
                 try (java.io.InputStream inputStream = appContext.getContentResolver().openInputStream(uri)) {
@@ -392,16 +396,27 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
                         restored = BackupUtils.restoreBackupEntity(
                                 appContext,
                                 inputStream,
-                                (sourceUid, currentUid) -> BackupDialogHelper.resolveSingleAccountUidOnRestore(
-                                        getActivity(), sourceUid, currentUid
-                                )
+                                (sourceUid, currentUid) -> {
+                                    main.post(this::dismissBackupRestoreLoadingDialog);
+                                    long chosen = BackupDialogHelper.resolveSingleAccountUidOnRestore(
+                                            getActivity(), sourceUid, currentUid
+                                    );
+                                    main.post(() -> {
+                                        if (!restoreDone.get()) {
+                                            showBackupRestoreLoadingDialog(R.string.restore_in_progress);
+                                        }
+                                    });
+                                    return chosen;
+                                }
                         );
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
+                restoreDone.set(true);
                 final BackupEntity result = restored;
                 main.post(() -> {
+                    dismissBackupRestoreLoadingDialog();
                     if (!isAdded()) {
                         return;
                     }
@@ -1066,10 +1081,34 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         cancelStorageStatsTasks();
     }
 
+    private void showBackupRestoreLoadingDialog(int tipResId) {
+        dismissBackupRestoreLoadingDialog();
+        if (!isAdded() || getActivity() == null || getActivity().isFinishing() || getActivity().isDestroyed()) {
+            return;
+        }
+        ceui.pixiv.witstudio.dialog.WitTipDialog dialog =
+                new ceui.pixiv.witstudio.dialog.WitTipDialog.Builder(getActivity())
+                        .setTipWord(getString(tipResId))
+                        .create(false);
+        dialog.show();
+        backupRestoreLoadingDialog = dialog;
+    }
+
+    private void dismissBackupRestoreLoadingDialog() {
+        if (backupRestoreLoadingDialog != null) {
+            try {
+                backupRestoreLoadingDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            backupRestoreLoadingDialog = null;
+        }
+    }
+
     @Override
     public void onDestroy() {
         super.onDestroy();
         cancelStorageStatsTasks();
+        dismissBackupRestoreLoadingDialog();
     }
 
     private void cancelStorageStatsTasks() {

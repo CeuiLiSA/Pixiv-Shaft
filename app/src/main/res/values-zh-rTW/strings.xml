@@ -771,6 +771,8 @@
     <string name="restore_history_uid_device">未登入 / 本機</string>
     <string name="restore_history_to_source_uid">還原到原帳號（%1$d）</string>
     <string name="restore_history_to_current_uid">還原到目前帳號</string>
+    <string name="backup_in_progress">正在備份…</string>
+    <string name="restore_in_progress">正在還原…</string>
     <string name="string_424">選擇搜尋類型</string>
     <string name="string_425">選擇搜尋類型（剪貼簿）</string>
     <string name="string_426">導航欄初始化位置</string>

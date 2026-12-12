@@ -772,6 +772,8 @@
     <string name="restore_history_uid_device">未ログイン / 端末</string>
     <string name="restore_history_to_source_uid">元のアカウント（%1$d）に復元</string>
     <string name="restore_history_to_current_uid">現在のアカウントに復元</string>
+    <string name="backup_in_progress">バックアップ中…</string>
+    <string name="restore_in_progress">復元中…</string>
     <string name="string_424">検索方法を選択</string>
     <string name="string_425">検索方法を選択（クリップボード）</string>
     <string name="string_426">ナビゲーションバーの初期位置</string>
