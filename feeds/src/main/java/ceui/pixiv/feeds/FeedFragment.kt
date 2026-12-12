@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.viewbinding.ViewBinding
 import ceui.pixiv.feeds.databinding.FragmentFeedBinding
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -51,6 +52,36 @@ abstract class FeedFragment(
     constructor() : this(R.layout.fragment_feed)
 
     protected abstract val feedViewModel: FeedViewModel<*>
+
+    /**
+     * 列表状态流的收集任务。切 VM 时必须整套重启：collect 已经订阅的是旧 VM 的 StateFlow，
+     * 只换字段的话新列表的数据永远到不了界面（旧 VM 也不再更新它）。
+     */
+    private var stateCollectJob: Job? = null
+
+    /**
+     * 视图是否已建。宿主拿到的 Fragment 数组可能含 FragmentManager 恢复的孤儿实例（从未 attach），
+     * 在它身上取 ViewModelStore 会抛 ISE——碰 [feedViewModel] 之前先问这里。
+     */
+    protected val hasFeedView: Boolean
+        get() = _binding != null
+
+    /**
+     * 重新订阅 [feedViewModel] 的状态流。默认只在 [onViewCreated] 订阅一次；子类把
+     * [feedViewModel] 做成「随状态返回不同 VM」的 getter 时（标签屏蔽页的黑名单 / 白名单
+     * 二级分段就是），切换后必须调本方法——旧订阅挂在旧 VM 的 StateFlow 上，收不到新数据。
+     * 视图未创建时安全 no-op：下次 [onViewCreated] 会自然订阅当下生效的那个。
+     */
+    protected fun restartStateCollect() {
+        if (!hasFeedView) return
+        stateCollectJob?.cancel()
+        stateCollectJob = viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // 块内重新求值：子类的 getter 可能返回不同的 VM
+                feedViewModel.uiState.collect { state -> render(state) }
+            }
+        }
+    }
 
     /** 每种条目类型一个 Renderer；只在 onViewCreated 时调用一次。 */
     protected abstract fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>>
@@ -268,11 +299,7 @@ abstract class FeedFragment(
         binding.feedEmptyImage.imageTintList =
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(theme.accent, EMPTY_IMAGE_ALPHA))
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                feedViewModel.uiState.collect { state -> render(state) }
-            }
-        }
+        restartStateCollect()
 
         // 网络恢复自动重试。「断网→有网」的迁移判定归宿主（[FeedHost.observeNetworkRestored]），
         // 本模块不认识任何网络状态实现；具体重试什么见 [onNetworkRestored]。

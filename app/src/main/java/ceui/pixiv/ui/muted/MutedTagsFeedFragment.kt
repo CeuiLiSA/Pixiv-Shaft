@@ -23,6 +23,7 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -40,13 +41,52 @@ import kotlinx.coroutines.withContext
  * **必须** implements [Toolbar.OnMenuItemClickListener]，原样复刻 legacy 的
  * action_delete（全部删除）/ action_add（新增，普通 + 正则两档）。导入 / 导出由宿主自理，与本页无关。
  *
- * 用裸 `FeedFragment()`（不自带 toolbar 骨架），默认 LinearLayoutManager 即本页所需。
+ * 一个 Fragment 管两份名单：黑名单与白名单只差 type，判定、去重、列表渲染、空态全部同构，
+ * 拆成两个 Fragment 会把这些一致性维护两遍。二级分段的点击由宿主经 [setAllowList] 传进来。
+ * 两份名单各自一个 [FeedViewModel]（key 不同），切回时直接用上次的结果、不重读库。
  */
 class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
 
-    override val feedViewModel by feedViewModels(autoLoad = true) {
-        // 零捕获：source 无参，DB 走 application context（见 MutedTagsFeedSource）。
-        MutedTagsFeedSource()
+    /** 当前在看白名单还是黑名单。默认黑名单——白名单是可选增强，没配过的人不该先看到空表。 */
+    private var allowMode = false
+
+    /**
+     * ⚠️ 零捕获约定（见 [feedViewModels] 文档）：两个 lambda 都只捕获字面量 Boolean，
+     * 不碰 Fragment 属性，否则 VM 会把旋转前的旧 Fragment 钉在内存里。
+     *
+     * 白名单那个 autoLoad = false：没点过「白名单」的用户不该在进页面时白读一次库，
+     * 首次切过去时由 [setAllowList] 调 [FeedViewModel.ensureLoaded] 补上。
+     */
+    private val blockVms by feedViewModels<Int>(key = KEY_BLOCK) {
+        MutedTagsFeedSource(allow = false)
+    }
+    private val allowVms by feedViewModels<Int>(key = KEY_ALLOW, autoLoad = false) {
+        MutedTagsFeedSource(allow = true)
+    }
+
+    /** 随 [allowMode] 指向对应名单的 VM；框架所有读写（刷新 / 改条目 / 空态）都走它。 */
+    override val feedViewModel: FeedViewModel<*>
+        get() = if (allowMode) allowVms else blockVms
+
+    /**
+     * 切换当前名单，由宿主的二级分段回调。
+     *
+     * 视图还没建也算成功：宿主的 {@code mFragments} 是它自己 new 的，而 pager 复用的可能是
+     * FragmentManager 恢复的旧实例、这份数组里的孤儿从未 attach。切换只改状态，真正订阅发生在
+     * 视图重建时的 [onViewCreated]——那时 getter 读到的已经是新状态。视图已建则必须重启订阅，
+     * 旧订阅挂在旧 VM 的 StateFlow 上，收不到新名单的数据。
+     *
+     * 重复传同一个值直接返回：分段控件会出现「点已选中那颗」，不该白重建一次列表。
+     */
+    fun setAllowList(allow: Boolean) {
+        if (allowMode == allow) return
+        allowMode = allow
+        // 视图未建就此打住：状态已改够，订阅与首屏留给 onViewCreated（那时 getter 读的是新状态）。
+        // 在这里往下走会在孤儿实例上取 ViewModelStore 抛 ISE。
+        if (!hasFeedView) return
+        // 懒加载：白名单首次被切到时补一次首屏（已加载过就 no-op）
+        if (allow) allowVms.ensureLoaded()
+        restartStateCollect()
     }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
@@ -58,18 +98,38 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
     }
 
     /**
+     * 两份名单的空态同构，只换名词（§4）。副行给成可点按钮：把「去哪加」写成一句话、
+     * 再让用户自己去右上角找那颗图标，等于把人堵在死胡同。
+     */
+    override val emptyStateText: CharSequence
+        get() = getString(
+            if (allowMode) R.string.tag_list_allow_empty else R.string.tag_list_block_empty
+        )
+
+    override val emptyStateAction: Pair<CharSequence, () -> Unit>
+        get() = getString(
+            if (allowMode) R.string.tag_list_allow_add_hint else R.string.tag_list_block_add_hint
+        ) to { showAddDialog() }
+
+    /**
      * recy_muted_tag 一行：标签名（`#name` / `#name/译名` / 空名走 string_155）、RE 角标（正则模式）、
-     * 生效开关、删除（取消屏蔽）按钮——逐条复刻 MutedTagAdapter.bindData。
+     * 生效开关、删除（移出名单）按钮——逐条复刻 MutedTagAdapter.bindData。
      */
     private fun mutedTagRenderer(): FeedRenderer<MutedTagFeedItem, RecyMutedTagBinding> =
         feedRenderer<MutedTagFeedItem, RecyMutedTagBinding>(
             inflate = RecyMutedTagBinding::inflate,
             create = { cell ->
-                // 删除 = 取消屏蔽：DB 写走 IO，回主线程把这一行摘掉（空了框架自然回落空态）。
+                // 删除 = 移出当前名单：DB 写走 IO，回主线程把这一行摘掉（空了框架自然回落空态）。
                 cell.binding.deleteItem.setOnClickListener {
                     val item = cell.itemOrNull ?: return@setOnClickListener
                     lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
-                        withContext(Dispatchers.IO) { PixivOperate.unMuteTag(item.tag) }
+                        withContext(Dispatchers.IO) {
+                            if (allowMode) {
+                                PixivOperate.unAllowTag(item.tag, false)
+                            } else {
+                                PixivOperate.unMuteTag(item.tag, false)
+                            }
+                        }
                         feedViewModel.removeItems {
                             it is MutedTagFeedItem && it.feedKey == item.feedKey
                         }
@@ -91,30 +151,37 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             cell.binding.isEffective.isChecked = tag.isEffective
             cell.binding.isEffective.setOnCheckedChangeListener { _, isChecked ->
                 tag.isEffective = isChecked
+                val allow = allowMode
                 lifecycleScope.launch(Dispatchers.IO + DbCallTracker.pageContextElement(this)) {
-                    PixivOperate.updateTag(tag)
+                    if (allow) PixivOperate.updateAllowTag(tag) else PixivOperate.updateTag(tag)
                 }
             }
         }
 
     /**
-     * 新增屏蔽标签（原 FragmentMutedTags.addMutedTag）：按 (name, filter_mode) 去重——
-     * 命中则 toast「name + 已存在」；否则落库（IO）后头插一条并回顶。
+     * 新增一条规则：按 (name, filter_mode) 去重——命中则 toast「已存在于屏蔽列表」；
+     * 否则落库（IO）后头插一条并回顶。
+     *
+     * 只在当前名单内去重：同一条规则可以黑白各存一行（主键是 (name.hashCode(), type)），
+     * 那是用户明确的两份意思，不该被当成重复。跨名单的打架由 M4 的冲突弹窗负责提示。
      */
-    private fun addMutedTag(tagName: String, filterMode: Int) {
+    private fun addTagRule(tagName: String, filterMode: Int) {
         val exists = feedViewModel.uiState.value.items.any {
             it is MutedTagFeedItem && it.tag.name == tagName && it.tag.filter_mode == filterMode
         }
         if (exists) {
-            Common.showToast(tagName + getString(R.string.string_209))
+            Common.showToast(tagName + getString(R.string.tag_list_already_exists))
             return
         }
         val bean = TagsBean().apply {
             name = tagName
             filter_mode = filterMode
         }
+        val allow = allowMode
         lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
-            withContext(Dispatchers.IO) { PixivOperate.muteTag(bean) }
+            withContext(Dispatchers.IO) {
+                if (allow) PixivOperate.allowTag(bean) else PixivOperate.muteTag(bean)
+            }
             feedViewModel.mutateItems { listOf(MutedTagFeedItem(bean)) + it }
             scrollToTop()
         }
@@ -129,11 +196,22 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         when (item.itemId) {
             R.id.action_delete -> {
                 if (feedViewModel.uiState.value.items.isEmpty()) {
-                    Common.showToast(getString(R.string.string_215))
+                    Common.showToast(
+                        getString(
+                            if (allowMode) R.string.tag_list_allow_delete_empty
+                            else R.string.tag_list_block_delete_empty
+                        )
+                    )
                 } else {
+                    val allow = allowMode
                     WitDialog.MessageDialogBuilder(activity)
                         .setTitle(getString(R.string.string_216))
-                        .setMessage(getString(R.string.string_217))
+                        .setMessage(
+                            getString(
+                                if (allow) R.string.tag_list_allow_delete_all
+                                else R.string.tag_list_block_delete_all
+                            )
+                        )
                         .addAction(getString(R.string.string_218)) { dialog, _ -> dialog.dismiss() }
                         .addAction(
                             0,
@@ -143,12 +221,17 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                             dialog.dismiss()
                             lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                                 withContext(Dispatchers.IO) {
-                                    AppDatabase.getAppDatabase(Shaft.getContext())
-                                        .searchDao().deleteAllMutedTags()
-                                    // 判定读的是进程级缓存，清库后必须作废，否则标签仍在生效
+                                    val dao = AppDatabase.getAppDatabase(Shaft.getContext()).searchDao()
+                                    if (allow) dao.deleteAllAllowTags() else dao.deleteAllMutedTags()
+                                    // 判定读的是进程级缓存，清库后必须作废，否则名单仍在生效
                                     IllustNovelFilter.invalidateMutedTags()
                                 }
-                                Common.showToast(getString(R.string.string_220))
+                                Common.showToast(
+                                    getString(
+                                        if (allow) R.string.tag_list_allow_delete_done
+                                        else R.string.tag_list_block_delete_done
+                                    )
+                                )
                                 feedViewModel.refresh()
                             }
                         }
@@ -157,41 +240,55 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                 }
             }
 
-            R.id.action_add -> {
-                val builder = WitDialog.EditTextDialogBuilder(activity)
-                builder.setTitle(getString(R.string.string_210))
-                    .setPlaceholder(getString(R.string.string_211))
-                    .setInputType(InputType.TYPE_CLASS_TEXT)
-                    .setActionContainerOrientation(WitDialogBuilder.VERTICAL)
-                    .addAction(getString(R.string.string_212)) { dialog, _ -> dialog.dismiss() }
-                    .addAction(getString(R.string.string_437)) { dialog, _ ->
-                        val text = builder.editText.text?.toString().orEmpty()
-                        if (text.isNotEmpty()) {
-                            addMutedTag(text, 1)
-                            dialog.dismiss()
-                        } else {
-                            Common.showToast(getString(R.string.string_214))
-                        }
-                    }
-                    .addAction(getString(R.string.string_213)) { dialog, _ ->
-                        val text = builder.editText.text?.toString().orEmpty()
-                        if (text.isNotEmpty()) {
-                            addMutedTag(text, 0)
-                            dialog.dismiss()
-                        } else {
-                            Common.showToast(getString(R.string.string_214))
-                        }
-                    }
-                    .show()
-            }
+            R.id.action_add -> showAddDialog()
         }
         return true
+    }
+
+    /** 新增规则弹窗：标题随名单走，两颗按钮分别是「添加正则」「添加」（普通模式）。 */
+    private fun showAddDialog() {
+        val activity = activity ?: return
+        val builder = WitDialog.EditTextDialogBuilder(activity)
+        builder.setTitle(
+            getString(
+                if (allowMode) R.string.add_allow_tag_title else R.string.add_mute_tag_title
+            )
+        )
+            .setPlaceholder(getString(R.string.string_211))
+            .setInputType(InputType.TYPE_CLASS_TEXT)
+            .setActionContainerOrientation(WitDialogBuilder.VERTICAL)
+            .addAction(getString(R.string.string_212)) { dialog, _ -> dialog.dismiss() }
+            .addAction(getString(R.string.string_437)) { dialog, _ ->
+                val text = builder.editText.text?.toString().orEmpty()
+                if (text.isNotEmpty()) {
+                    addTagRule(text, 1)
+                    dialog.dismiss()
+                } else {
+                    Common.showToast(getString(R.string.string_214))
+                }
+            }
+            .addAction(getString(R.string.string_213)) { dialog, _ ->
+                val text = builder.editText.text?.toString().orEmpty()
+                if (text.isNotEmpty()) {
+                    addTagRule(text, 0)
+                    dialog.dismiss()
+                } else {
+                    Common.showToast(getString(R.string.string_214))
+                }
+            }
+            .show()
+    }
+
+    private companion object {
+        /** 两个 VM 的 key 必须显式不同：同 key 会直接抛「key 撞车」（见 feedViewModels）。 */
+        const val KEY_BLOCK = "muted_tags_block"
+        const val KEY_ALLOW = "muted_tags_allow"
     }
 }
 
 /**
- * 单条屏蔽标签。屏蔽标签没有 id，身份 = 标签名 + 过滤模式（0 普通 / 1 正则）——
- * 这也正是 addMutedTag 的去重键。生效开关是对 [tag] 的就地翻转，不改 [feedKey]，不触发 diff 重排。
+ * 单条标签规则。规则没有 id，身份 = 标签名 + 过滤模式（0 普通 / 1 正则）——
+ * 这也正是 addTagRule 的去重键。生效开关是对 [tag] 的就地翻转，不改 [feedKey]，不触发 diff 重排。
  */
 data class MutedTagFeedItem(val tag: TagsBean) : FeedItem {
     override val feedKey: Any
@@ -199,16 +296,17 @@ data class MutedTagFeedItem(val tag: TagsBean) : FeedItem {
 }
 
 /**
- * 屏蔽标签数据源：[IllustNovelFilter.getMutedTags] 全量单页，无翻页（nextCursor 恒为 null，
- * 对齐 legacy LocalRepo.next() 返回 null）。游标类型 Int 只是占位、从不使用。
+ * 标签规则数据源：[IllustNovelFilter.getMutedTags] / [IllustNovelFilter.getAllowTags] 全量单页，
+ * 无翻页（nextCursor 恒为 null，对齐 legacy LocalRepo.next() 返回 null）。游标类型 Int 只是占位、从不使用。
  *
- * 零 Fragment 捕获：无参构造，DB 读走 [Shaft.getContext] 的 application context。
+ * 零 Fragment 捕获：只持有 [allow] 这个 Boolean，DB 读走 [Shaft.getContext] 的 application context。
  */
-class MutedTagsFeedSource : FeedSource<Int> {
+class MutedTagsFeedSource(private val allow: Boolean) : FeedSource<Int> {
 
     override suspend fun load(cursor: Int?): FeedPage<Int> {
         val items: List<FeedItem> = withContext(Dispatchers.IO) {
-            IllustNovelFilter.getMutedTags().map { MutedTagFeedItem(it) }
+            val rules = if (allow) IllustNovelFilter.getAllowTags() else IllustNovelFilter.getMutedTags()
+            rules.map { MutedTagFeedItem(it) }
         }
         return FeedPage(items, null)
     }

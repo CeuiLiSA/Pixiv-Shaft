@@ -4040,4 +4040,19 @@
     <string name="history_search_return_local">Back to on-device results</string>
     <string name="history_search_online_results">Cloud browsing history</string>
     <string name="history_search_online_partial">Cloud search is incomplete. Try again.</string>
+    <string name="tag_list_block">Blocked</string>
+    <string name="tag_list_allow">Allowed</string>
+    <string name="tag_list_block_empty">No blocked tags</string>
+    <string name="tag_list_allow_empty">No allowed tags</string>
+    <string name="tag_list_block_add_hint">Tap “Add blocked tag” in the top right</string>
+    <string name="tag_list_allow_add_hint">Tap “Add allowed tag” in the top right</string>
+    <string name="tag_list_block_delete_all">This will delete every blocked tag</string>
+    <string name="tag_list_allow_delete_all">This will delete every allowed tag</string>
+    <string name="tag_list_block_delete_empty">There are no blocked tags to delete</string>
+    <string name="tag_list_allow_delete_empty">There are no allowed tags to delete</string>
+    <string name="tag_list_block_delete_done">Deleted</string>
+    <string name="tag_list_allow_delete_done">Allow list cleared</string>
+    <string name="add_mute_tag_title">Add blocked tag</string>
+    <string name="add_allow_tag_title">Add allowed tag</string>
+    <string name="tag_list_already_exists">Already in the blocked list</string>
 </resources>

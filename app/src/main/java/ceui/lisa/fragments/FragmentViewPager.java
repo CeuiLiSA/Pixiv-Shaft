@@ -63,6 +63,12 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
      */
     private Fragment[] mFragments = null;
 
+    /**
+     * 标签屏蔽 tab 正在看白名单（{@code true}）还是黑名单。二级分段的状态住在这里而不是子
+     * Fragment：分段的可见性与菜单文案都由本类控制，状态散在两处只会互相追着改。
+     */
+    private boolean tagListAllow = false;
+
     public static FragmentViewPager newInstance(String title) {
         Bundle args = new Bundle();
         args.putString(Params.TITLE, title);
@@ -105,6 +111,12 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
             tintMoreIcon();
             setMuteMenuListener(mFragments[0]);
             baseBind.toolbarTitle.setText(R.string.muted_history);
+            setUpTagListSwitch();
+            // 开页就停在 tab 0，但监听是在 setupWithViewPager 之后才注册的、onPageSelected 不会补发
+            // 一次，所以初始态在这里显式摆好。
+            baseBind.tagListSwitch.setVisibility(View.VISIBLE);
+            renderTagListSwitch();
+            syncTagListMenuTitle();
             baseBind.viewPager.setAdapter(new FragmentPagerAdapter(getChildFragmentManager()) {
                 @NonNull
                 @Override
@@ -144,6 +156,11 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
                             }
                         }
                     }
+                    // 二级分段只属于「标签屏蔽」这一个 tab：切到屏蔽用户 / 屏蔽作品时整行收起，
+                    // 那两页没有黑白名单之分，留着两颗按钮只会让人以为点了会换一份名单。
+                    baseBind.tagListSwitch.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
+                    renderTagListSwitch();
+                    syncTagListMenuTitle();
                     tintMoreIcon();
                 }
 
@@ -205,6 +222,59 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
         MyOnTabSelectedListener listener = new MyOnTabSelectedListener(mFragments);
         baseBind.tabLayout.addOnTabSelectedListener(listener);
         baseBind.toolbar.setNavigationOnClickListener(v -> mActivity.finish());
+    }
+
+    /**
+     * 二级分段（黑名单 / 白名单）的点击接线。
+     *
+     * 分段本身在布局里默认 gone：只有本页是「屏蔽记录」分支、且停在第 0 个 tab 时才显示
+     * （见 {@code onPageSelected} 与 {@link #renderTagListSwitch()}）。
+     */
+    private void setUpTagListSwitch() {
+        baseBind.tagListBlock.setOnClickListener(v -> switchTagList(false));
+        baseBind.tagListAllow.setOnClickListener(v -> switchTagList(true));
+    }
+
+    /** 切名单：改状态、重画分段、把新状态交给子 Fragment，并同步菜单文案。 */
+    private void switchTagList(boolean allow) {
+        if (tagListAllow == allow) {
+            return;
+        }
+        tagListAllow = allow;
+        renderTagListSwitch();
+        syncTagListMenuTitle();
+        if (mFragments != null && mFragments[0] instanceof MutedTagsFeedFragment) {
+            ((MutedTagsFeedFragment) mFragments[0]).setAllowList(allow);
+        }
+    }
+
+    /**
+     * 菜单文案随名单改：黑名单 →「添加屏蔽标签 / 清空黑名单」，白名单 → 白名单说法。
+     * 两颗都是图标按钮，title 只是无障碍朗读与长按提示用；真正显示给用户的是列表里的空态与
+     * 删除确认框，那些在子 Fragment 里按当前模式取字符串。
+     */
+    private void syncTagListMenuTitle() {
+        boolean showingTags = mFragments != null
+                && baseBind.viewPager.getCurrentItem() == 0;
+        if (!showingTags) {
+            return;
+        }
+        MenuItem addItem = baseBind.toolbar.getMenu().findItem(R.id.action_add);
+        if (addItem != null) {
+            addItem.setTitle(tagListAllow
+                    ? R.string.add_allow_tag_title
+                    : R.string.add_mute_tag_title);
+        }
+        MenuItem deleteItem = baseBind.toolbar.getMenu().findItem(R.id.action_delete);
+        if (deleteItem != null) {
+            deleteItem.setTitle(tagListAllow ? R.string.tag_list_allow : R.string.tag_list_block);
+        }
+    }
+
+    /** 分段选中态：选中那颗是纯白胶囊，未选那颗压在主题色上。 */
+    private void renderTagListSwitch() {
+        baseBind.tagListBlock.setSelected(!tagListAllow);
+        baseBind.tagListAllow.setSelected(tagListAllow);
     }
 
     public void forceRefresh() {

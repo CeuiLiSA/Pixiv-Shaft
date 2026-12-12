@@ -52,6 +52,51 @@
 
         </com.google.android.material.tabs.TabLayout>
 
+        <!--
+          二级分段：黑名单 / 白名单，只在本页第一个 tab（标签屏蔽）出现，其余 tab 由宿主收起。
+
+          放在 AppBarLayout 内、紧贴 tab_layout，是为了跟 tab 连成一片主题色。分段那套 drawable
+          （半透明白轨道 + 纯白胶囊 + 白字，见 bg_toolbar_segment_option）本来就是给彩色 toolbar
+          配的：压在浅色内容区上会整块糊白，读不出是个控件。
+        -->
+        <LinearLayout
+            android:id="@+id/tag_list_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_toolbar_segment_track"
+            android:orientation="horizontal"
+            android:padding="3dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tag_list_block"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_toolbar_segment_option"
+                android:gravity="center"
+                android:minWidth="88dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="7dp"
+                android:text="@string/tag_list_block"
+                android:textColor="@color/toolbar_segment_text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tag_list_allow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_toolbar_segment_option"
+                android:gravity="center"
+                android:minWidth="88dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="7dp"
+                android:text="@string/tag_list_allow"
+                android:textColor="@color/toolbar_segment_text"
+                android:textSize="13sp" />
+        </LinearLayout>
+
     </com.google.android.material.appbar.AppBarLayout>
 
     <androidx.viewpager.widget.ViewPager
