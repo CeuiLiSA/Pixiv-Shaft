@@ -220,7 +220,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
             view.layoutParams = chipLayoutParams(position == visible.lastIndex, edge)
             if (view !is TextView || !showRemoveIcon) {
                 view.setOnClickListener { click(item, position) }
-                view.setOnLongClickListener { WitHaptics.prepareLongClick(it); longClick(item, position) }
+                view.setOnLongClickListener {
+                    WitHaptics.prepareLongClick(it)
+                    longClick(item, position)
+                }
                 applyTouchScale(view)
             }
             view.isFocusable = true
@@ -247,7 +250,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
                         setOnClickListener { onOverflowClick?.invoke() }
                     }
                     if (onOverflowLongClick != null) {
-                        setOnLongClickListener { WitHaptics.prepareLongClick(it); onOverflowLongClick?.invoke() ?: false }
+                        setOnLongClickListener {
+                            WitHaptics.prepareLongClick(it)
+                            onOverflowLongClick?.invoke() ?: false
+                        }
                     }
                     applyTouchScale(this)
                 }

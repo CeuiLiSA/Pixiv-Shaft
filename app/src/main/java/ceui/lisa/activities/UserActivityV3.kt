@@ -1,7 +1,5 @@
 package ceui.lisa.activities
 
-import ceui.pixiv.witstudio.haptic.WitHaptics
-
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.PorterDuff
@@ -913,7 +911,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 unfollowUser(it, userId)
             }
             baseBind.unfollow.setOnLongClickListener {
-                WitHaptics.prepareLongClick(it)
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 PixivActions.switchFollowVisibility(userId)
                 true
             }
@@ -925,7 +923,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 followUser(it, userId, PixivActions.defaultFollowRestrict())
             }
             baseBind.follow.setOnLongClickListener {
-                WitHaptics.prepareLongClick(it)
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 followUser(it as ProgressTextButton, userId, Params.TYPE_PRIVATE)
                 true
             }
@@ -1027,7 +1025,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
 
         baseBind.userName.setOnClickListener { Common.copy(mContext, user.id.toString()) }
         baseBind.userName.setOnLongClickListener {
-            WitHaptics.prepareLongClick(it)
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             Common.copy(mContext, user.name)
             true
         }

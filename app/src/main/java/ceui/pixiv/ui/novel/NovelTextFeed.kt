@@ -1,7 +1,5 @@
 package ceui.pixiv.ui.novel
 
-import ceui.pixiv.witstudio.haptic.WitHaptics
-
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -78,6 +76,7 @@ import ceui.pixiv.ui.user.UserActionReceiver
 import ceui.pixiv.utils.extractPixivId
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp

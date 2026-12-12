@@ -644,7 +644,11 @@ internal fun ArtworkV3Fragment.artistRenderer() =
         }
         b.artistCard.setOnClickListener(openUser)
         b.artistName.setOnClickListener(openUser)
-        b.artistName.setOnLongClickListener { ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it); Common.copy(ctx, user.name.orEmpty()); true }
+        b.artistName.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+            Common.copy(ctx, user.name.orEmpty())
+            true
+        }
         b.artistHandle.setOnClickListener(openUser)
         b.artistHandle.setOnLongClickListener {
             ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)

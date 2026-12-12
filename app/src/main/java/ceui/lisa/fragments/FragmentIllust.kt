@@ -406,7 +406,11 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         baseBind.download.setOnLongClickListener(null)
 
         baseBind.postLike.setOnClickListener { snapshotUnsupportedToast() }
-        baseBind.postLike.setOnLongClickListener { WitHaptics.prepareLongClick(it); snapshotUnsupportedToast(); true }
+        baseBind.postLike.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
+            snapshotUnsupportedToast()
+            true
+        }
         // 信息区是 ViewStub。本函数在 bindSnapshotView 里紧跟 updateIllust 之后跑，通常已经建好；
         // 万一视图还没 RESUMED（会被延后一个消息），它建好时会自己补上这条拦截（见 setupInfoSection）。
         if (secondLinearView != null) {
@@ -416,7 +420,11 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         baseBind.unfollow.setOnClickListener { snapshotUnsupportedToast() }
         baseBind.relaIllustBrief.setOnClickListener { snapshotUnsupportedToast() }
         baseBind.userName.setOnClickListener { snapshotUnsupportedToast() }
-        baseBind.userName.setOnLongClickListener { WitHaptics.prepareLongClick(it); snapshotUnsupportedToast(); true }
+        baseBind.userName.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
+            snapshotUnsupportedToast()
+            true
+        }
         baseBind.related.setOnClickListener { snapshotUnsupportedToast() }
 
         baseBind.comment.setOnClickListener {

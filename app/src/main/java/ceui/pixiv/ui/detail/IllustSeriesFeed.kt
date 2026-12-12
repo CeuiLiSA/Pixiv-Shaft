@@ -183,7 +183,11 @@ fun mangaHeroRenderer(): FeedRenderer<MangaHeroFeedItem, CellMangaSeriesHeroBind
 
         b.title.text = series.title ?: ""
         b.title.setOnClick { Common.copy(it.context, series.title) }
-        b.title.setOnLongClickListener { ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it); Common.copy(it.context, series.title); true }
+        b.title.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+            Common.copy(it.context, series.title)
+            true
+        }
 
         val added = series.watchlist_added == true
         b.bookmark.setImageResource(if (added) R.drawable.icon_liked else R.drawable.icon_not_liked)
@@ -241,7 +245,11 @@ fun seriesAuthorRenderer(): FeedRenderer<SeriesAuthorFeedItem, SectionV3ArtistBi
         }
         b.artistCard.setOnClickListener(openUser)
         b.artistName.setOnClickListener(openUser)
-        b.artistName.setOnLongClickListener { ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it); Common.copy(ctx, user.name.orEmpty()); true }
+        b.artistName.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+            Common.copy(ctx, user.name.orEmpty())
+            true
+        }
         b.artistHandle.setOnClickListener(openUser)
         b.artistHandle.setOnLongClickListener {
             ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)

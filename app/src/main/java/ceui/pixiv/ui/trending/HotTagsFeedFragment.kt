@@ -142,7 +142,10 @@ class HotTagsFeedFragment : FeedFragment() {
             // 在 ViewHolder 创建时一次性设置高宽比，避免每次 bind 触发 requestLayout 与重复排版
             cell.binding.illustImage.setHeightRatio(ratio)
             cell.binding.root.setOnClick { openSearch(cell.item.trendingTag) }
-            cell.binding.root.setOnLongClickListener { ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it); openIllustDetail(cell.item.bean) }
+            cell.binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                openIllustDetail(cell.item.bean)
+            }
         },
         recycle = { cell ->
             // 屏外缓存命中不会进这里；只有真正回收时才释放请求，不影响往复滚动复用。
