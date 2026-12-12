@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import ceui.lisa.R
 import ceui.pixiv.witstudio.theme.V3Palette
+import kotlin.math.ceil
 
 /**
  * 瀑布流卡片的角标行（站长推荐 score / 已关注 / R-18 / 页数 / W / GIF / AI / NEW）。
@@ -192,22 +193,27 @@ class IllustBadgeRowView @JvmOverloads constructor(
         val contentW = 2f * rowPadding + maxLineWidth
         val contentH = 2f * rowPadding + lines * badgeHeight + (lines - 1) * lineGap
         setMeasuredDimension(
-            resolveSize(contentW.toInt(), widthMeasureSpec),
-            resolveSize(contentH.toInt(), heightMeasureSpec),
+            resolveSize(ceil(contentW).toInt(), widthMeasureSpec),
+            resolveSize(ceil(contentH).toInt(), heightMeasureSpec),
         )
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (badges.isEmpty()) return
-        val maxRight = (width - rowPadding).coerceAtLeast(rowPadding)
+        val maxAvailWidth = (width - 2f * rowPadding).coerceAtLeast(0f)
         var top = rowPadding
-        var x = rowPadding
+        var lineWidth = 0f
         for ((i, badge) in badges.withIndex()) {
             val w = widths[i]
-            if (x > rowPadding && x + w > maxRight) {
-                x = rowPadding
+            val x: Float
+            if (lineWidth > 0f && lineWidth + gap + w > maxAvailWidth) {
                 top += badgeHeight + lineGap
+                x = rowPadding
+                lineWidth = w
+            } else {
+                x = rowPadding + if (lineWidth == 0f) 0f else lineWidth + gap
+                lineWidth = if (lineWidth == 0f) w else lineWidth + gap + w
             }
             rect.set(x, top, x + w, top + badgeHeight)
             val padStart: Float
@@ -245,7 +251,6 @@ class IllustBadgeRowView @JvmOverloads constructor(
             // 与原 TextView（includeFontPadding=false）一致的垂直居中：按字形高居中再回推 baseline。
             val baseline = rect.top + (badgeHeight - (descent - ascent)) / 2f - ascent
             canvas.drawText(badge.text, x + padStart, baseline, paint)
-            x += w + gap
         }
     }
 }
