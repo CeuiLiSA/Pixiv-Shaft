@@ -4013,4 +4013,34 @@
     <string name="history_search_return_local">기기 내 검색 결과로 돌아가기</string>
     <string name="history_search_online_results">클라우드 열람 기록</string>
     <string name="history_search_online_partial">클라우드 검색을 완료하지 못했습니다. 다시 시도해 주세요.</string>
+    <!-- 태그 허용 목록 / 충돌 처리 -->
+    <string name="tag_list_block">차단 태그</string>
+    <string name="tag_list_allow">허용 태그</string>
+    <string name="tag_list_block_empty">차단 태그가 없습니다</string>
+    <string name="tag_list_allow_empty">허용 태그가 없습니다</string>
+    <string name="tag_list_block_add_hint">오른쪽 위의 차단 태그 추가를 눌러 주세요</string>
+    <string name="tag_list_allow_add_hint">오른쪽 위의 허용 태그 추가를 눌러 주세요</string>
+    <string name="tag_list_block_delete_all">모든 차단 태그를 삭제합니다</string>
+    <string name="tag_list_allow_delete_all">모든 허용 태그를 삭제합니다</string>
+    <string name="tag_list_block_delete_empty">삭제할 차단 태그가 없습니다</string>
+    <string name="tag_list_allow_delete_empty">삭제할 허용 태그가 없습니다</string>
+    <string name="tag_list_block_delete_done">삭제했습니다</string>
+    <string name="tag_list_allow_delete_done">허용 태그를 모두 삭제했습니다</string>
+    <string name="add_mute_tag_title">차단 태그 추가</string>
+    <string name="add_allow_tag_title">허용 태그 추가</string>
+    <string name="tag_list_already_exists">차단 목록에 이미 있습니다</string>
+    <string name="tag_conflict_title">태그 충돌</string>
+    <string name="tag_conflict_title_dup">태그 중복</string>
+    <string name="tag_conflict_keep_new">새로 추가한 항목 유지</string>
+    <string name="tag_conflict_keep_block">차단 유지</string>
+    <string name="tag_conflict_keep_allow">허용 유지</string>
+    <string name="tag_conflict_keep_old">기존 항목 유지</string>
+    <string name="tag_conflict_body_cross">「%1$s」이(가) %2$s에 이미 있으며 %3$s의 「%4$s」와 겹칩니다. 두 규칙 중 하나만 남길 수 있습니다:</string>
+    <string name="tag_conflict_body_dup">%1$s에 「%2$s」이(가) 있고 새로 추가한 「%3$s」와 겹칩니다. 하나만 유지할 수 있습니다:</string>
+    <string name="tag_conflict_body_batch">선택한 항목 중 %1$d개가 %2$s와 겹칩니다:</string>
+    <string name="tag_conflict_line">%1$s「%2$s」↔ %3$s「%4$s」</string>
+    <string name="tag_conflict_more">같은 종류의 중복이 %1$d개 더 있어 함께 처리합니다.</string>
+    <string name="tag_conflict_mixed_hint">이번 목록에는 목록 간 충돌과 같은 목록 내 중복이 모두 있습니다. 위의 선택이 모두에 적용됩니다.</string>
+    <string name="tag_rename_title_block">차단 태그 수정</string>
+    <string name="tag_rename_title_allow">허용 태그 수정</string>
 </resources>

@@ -4013,4 +4013,34 @@
     <string name="history_search_return_local">端末の検索結果に戻る</string>
     <string name="history_search_online_results">クラウドの閲覧履歴</string>
     <string name="history_search_online_partial">クラウドの検索が完了していません。再試行してください。</string>
+    <!-- タグ許可リスト / 競合処理 -->
+    <string name="tag_list_block">ミュートタグ</string>
+    <string name="tag_list_allow">許可タグ</string>
+    <string name="tag_list_block_empty">ミュートタグはありません</string>
+    <string name="tag_list_allow_empty">許可タグはありません</string>
+    <string name="tag_list_block_add_hint">右上の「ミュートタグを追加」をタップしてください</string>
+    <string name="tag_list_allow_add_hint">右上の「許可タグを追加」をタップしてください</string>
+    <string name="tag_list_block_delete_all">すべてのミュートタグを削除します</string>
+    <string name="tag_list_allow_delete_all">すべての許可タグを削除します</string>
+    <string name="tag_list_block_delete_empty">削除できるミュートタグがありません</string>
+    <string name="tag_list_allow_delete_empty">削除できる許可タグがありません</string>
+    <string name="tag_list_block_delete_done">削除しました</string>
+    <string name="tag_list_allow_delete_done">許可タグをすべて削除しました</string>
+    <string name="add_mute_tag_title">ミュートタグを追加</string>
+    <string name="add_allow_tag_title">許可タグを追加</string>
+    <string name="tag_list_already_exists">ミュートリストにすでにあります</string>
+    <string name="tag_conflict_title">タグの競合</string>
+    <string name="tag_conflict_title_dup">タグの重複</string>
+    <string name="tag_conflict_keep_new">追加したものを残す</string>
+    <string name="tag_conflict_keep_block">ミュートを残す</string>
+    <string name="tag_conflict_keep_allow">許可を残す</string>
+    <string name="tag_conflict_keep_old">既存のものを残す</string>
+    <string name="tag_conflict_body_cross">「%1$s」は%2$sにすでにあり、%3$sの「%4$s」と重複しています。どちらか一方だけ残せます：</string>
+    <string name="tag_conflict_body_dup">%1$sに「%2$s」があり、追加した「%3$s」と重複しています。どちらか一方だけ残せます：</string>
+    <string name="tag_conflict_body_batch">選択した項目のうち %1$d 件が%2$sと重複しています：</string>
+    <string name="tag_conflict_line">%1$s「%2$s」↔ %3$s「%4$s」</string>
+    <string name="tag_conflict_more">ほかに %1$d 件の重複があり、同じ選択でまとめて処理します。</string>
+    <string name="tag_conflict_mixed_hint">この一覧にはリスト間の競合と同一リスト内の重複の両方があります。上の選択はすべてに適用されます。</string>
+    <string name="tag_rename_title_block">ミュートタグを編集</string>
+    <string name="tag_rename_title_allow">許可タグを編集</string>
 </resources>
