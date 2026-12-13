@@ -51,8 +51,8 @@ interface SearchDao {
     @Query("DELETE FROM tag_mute_table WHERE type = 0")
     fun deleteAllMutedTags()
 
-    //标签白名单（type = 5）。语义同下面那一批，只是换了个 type——表结构、TagsBean JSON
-    //都没有新增列，所以不需要 Room schema 迁移。
+    // 标签白名单（type = 5）。语义同下面那一批，只是换了个 type——表结构、TagsBean JSON
+    // 都没有新增列，所以不需要 Room schema 迁移。
     @Query("DELETE FROM tag_mute_table WHERE type = 5")
     fun deleteAllAllowTags()
 
