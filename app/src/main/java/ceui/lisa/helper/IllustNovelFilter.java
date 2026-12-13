@@ -279,8 +279,12 @@ public class IllustNovelFilter {
      * <p>给纯 JVM 单测用：走 {@link #isTagNameMuted(String, List)} 会去读白名单缓存，那要
      * {@code Shaft.getContext()}，在单元测试里直接炸（同 {@link #judgeNovelSpam(Novel, int, int, int)}
      * 拆出阈值参数的理由）。
+     *
+     * <p>也是异步调用方的正确入口：上面那个两参重载会**自己读库**（白名单冷缓存时
+     * {@link #getAllowTags()} 会查一遍 Room），在主线程回调里调它就是一次主线程 IO。
+     * 调用方要在 IO 阶段先把两份名单取齐，再拿着它们进主线程判定。
      */
-    static boolean isTagNameMuted(String tagName, List<TagsBean> mutedTags, List<TagsBean> allowTags) {
+    public static boolean isTagNameMuted(String tagName, List<TagsBean> mutedTags, List<TagsBean> allowTags) {
         if (tagName == null || tagName.isEmpty()) {
             return false;
         }
