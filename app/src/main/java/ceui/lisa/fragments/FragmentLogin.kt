@@ -63,7 +63,6 @@ import ceui.pixiv.login.invitePlanDisplayLabel
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialog.MenuDialogBuilder
-import ceui.pixiv.witstudio.dialog.WitDialog.MessageDialogBuilder
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import com.hjq.toast.Toaster
 import dagger.hilt.android.AndroidEntryPoint
@@ -995,20 +994,16 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
 
         page.loginButton.setOnClickListener {
             checkAndNext {
-                openProxyHint {
-                    pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
-                    trackLoginBegin(Analytics.LoginMethod.OAUTH)
-                    openOAuthTab(ceui.pixiv.login.PixivLogin.startLoginUrl())
-                }
+                pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_LOGIN)
+                trackLoginBegin(Analytics.LoginMethod.OAUTH)
+                openOAuthTab(ceui.pixiv.login.PixivLogin.startLoginUrl())
             }
         }
         page.signButton.setOnClickListener {
             checkAndNext {
-                openProxyHint {
-                    pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_SIGNUP)
-                    trackLoginBegin(Analytics.LoginMethod.SIGNUP)
-                    openOAuthTab(ceui.pixiv.login.PixivLogin.startSignUrl())
-                }
+                pendingInviteStore.markLoginInitiated(PendingLoginInviteStore.ENTRY_SIGNUP)
+                trackLoginBegin(Analytics.LoginMethod.SIGNUP)
+                openOAuthTab(ceui.pixiv.login.PixivLogin.startSignUrl())
             }
         }
 
@@ -1143,20 +1138,6 @@ class FragmentLogin : BaseFragment<ActivityLoginBinding>() {
 
     private fun openOAuthTab(url: String) {
         ceui.lisa.helper.WebLinkHelper.openInCustomTab(requireContext(), url)
-    }
-
-    private fun openProxyHint(onConfirm: () -> Unit) {
-        val dialog = MessageDialogBuilder(mContext)
-            .setTitle(getString(R.string.string_143))
-            .setMessage(getString(R.string.string_360))
-            .addAction(getString(R.string.cancel)) { d, _ -> d.dismiss() }
-            .addAction(getString(R.string.string_361)) { d, _ ->
-                onConfirm()
-                d.dismiss()
-            }
-            .create()
-        dialog.window?.setWindowAnimations(R.style.dialog_animation_scale)
-        dialog.show()
     }
 
     private fun checkAndNext(block: () -> Unit) {

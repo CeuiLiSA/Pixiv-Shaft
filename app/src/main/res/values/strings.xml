@@ -38,10 +38,10 @@
     <string name="webview_handler_open_image">打开图片</string>
     <string name="webview_handler_search_with_ggl">在 Google 中搜索此图片</string>
     <string name="copy_to_clipboard">已复制</string>
-    <string name="now_login">登录（需要开代理）</string>
+    <string name="now_login">登录</string>
     <string name="has_no_account">没有账号?</string>
     <string name="go_to_login">我要登录</string>
-    <string name="now_sign">注册（需要开代理）</string>
+    <string name="now_sign">注册</string>
 
 
     <string name="website_users">users</string>
@@ -734,8 +734,6 @@
     <string name="string_358">显示密码</string>
     <string name="string_r">R</string>
     <string name="string_359">APP主页显示R页面</string>
-    <string name="string_360">由于技术限制，中国大陆地区用户进行登录/注册操作需要自行开启代理（即梯子，非APP内置代理）</string>
-    <string name="string_361">我开了</string>
     <string name="string_362">文件下载模式</string>
     <string name="string_363">传统模式</string>
     <string name="string_364">SAF模式</string>

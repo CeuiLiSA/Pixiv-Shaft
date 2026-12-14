@@ -37,10 +37,10 @@
     <string name="webview_handler_open_image">Buka gambar</string>
     <string name="webview_handler_search_with_ggl">Cari gambar ini di Google</string>
     <string name="copy_to_clipboard">Tersalin</string>
-    <string name="now_login">Masuk (perlu proxy)</string>
+    <string name="now_login">Masuk</string>
     <string name="has_no_account">Belum punya akun?</string>
     <string name="go_to_login">Saya mau masuk</string>
-    <string name="now_sign">Daftar (perlu proxy)</string>
+    <string name="now_sign">Daftar</string>
     <string name="website_users">users</string>
     <string name="website_illust">illusts</string>
     <string name="see_download_task">Lihat tugas</string>
@@ -696,8 +696,6 @@
     <string name="string_358">Tampilkan kata sandi</string>
     <string name="string_r">R</string>
     <string name="string_359">Tampilkan halaman R di beranda aplikasi</string>
-    <string name="string_360">Karena keterbatasan teknis, pengguna di Tiongkok daratan perlu mengaktifkan proxy sendiri (VPN, bukan proxy bawaan aplikasi) untuk masuk/mendaftar</string>
-    <string name="string_361">Sudah saya aktifkan</string>
     <string name="string_362">Mode unduhan file</string>
     <string name="string_363">Mode tradisional</string>
     <string name="string_364">Mode SAF</string>
