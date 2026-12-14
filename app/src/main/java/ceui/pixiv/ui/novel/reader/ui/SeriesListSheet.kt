@@ -251,7 +251,7 @@ class SeriesListSheet : BottomSheetDialogFragment() {
         if (scrolledToCurrent || currentIndex < 0) return
         scrolledToCurrent = true
         binding.list.post {
-            (binding.list.layoutManager as? LinearLayoutManager)
+            (bindingRef?.list?.layoutManager as? LinearLayoutManager)
                 ?.scrollToPositionWithOffset(currentIndex, 0)
         }
     }

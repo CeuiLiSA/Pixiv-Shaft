@@ -159,6 +159,71 @@ class NovelSeriesLoaderTest {
         assertEquals(1, fetches.get())
     }
 
+    @Test
+    fun `invalidate detaches in-flight session and prevents stale cache writeback`() = runTest {
+        val seriesId = 508L
+        val staleGate = CompletableDeferred<Unit>()
+        val staleFinished = CompletableDeferred<Unit>()
+        val pageOneCalls = AtomicInteger(0)
+        val loader = NovelSeriesLoader(backgroundScope) { _, lastOrder ->
+            if (lastOrder == null) {
+                if (pageOneCalls.getAndIncrement() == 0) {
+                    page(seriesId, novels = listOf(novel(1)), next = "next", total = 2, firstId = 1L)
+                } else {
+                    page(seriesId, novels = listOf(novel(10)), next = null, total = 1, firstId = 10L)
+                }
+            } else {
+                staleGate.await()
+                staleFinished.complete(Unit)
+                page(seriesId, novels = listOf(novel(2)), next = null, total = 2, firstId = 1L)
+            }
+        }
+
+        val staleLoad = async { loader.load(seriesId) }
+        assertEquals(listOf(1L), loader.observe(seriesId).first().items.map { it.id })
+
+        loader.invalidate(seriesId)
+
+        val fresh = loader.load(seriesId)
+        assertEquals(listOf(10L), fresh.items.map { it.id })
+        assertEquals(listOf(10L), loader.peek(seriesId)?.items?.map { it.id })
+
+        staleGate.complete(Unit)
+        staleFinished.await()
+        assertEquals(listOf(1L, 2L), staleLoad.await().items.map { it.id })
+        assertEquals(listOf(10L), loader.peek(seriesId)?.items?.map { it.id })
+    }
+
+    @Test
+    fun `forceRefresh starts a new session while an older fetch is in flight`() = runTest {
+        val seriesId = 509L
+        val staleGate = CompletableDeferred<Unit>()
+        val pageOneCalls = AtomicInteger(0)
+        val loader = NovelSeriesLoader(backgroundScope) { _, lastOrder ->
+            if (lastOrder == null) {
+                if (pageOneCalls.getAndIncrement() == 0) {
+                    page(seriesId, novels = listOf(novel(1)), next = "next", total = 2, firstId = 1L)
+                } else {
+                    page(seriesId, novels = listOf(novel(20)), next = null, total = 1, firstId = 20L)
+                }
+            } else {
+                staleGate.await()
+                page(seriesId, novels = listOf(novel(2)), next = null, total = 2, firstId = 1L)
+            }
+        }
+
+        val staleLoad = async { loader.load(seriesId) }
+        assertEquals(listOf(1L), loader.observe(seriesId).first().items.map { it.id })
+
+        val refreshed = loader.load(seriesId, forceRefresh = true)
+        assertEquals(listOf(20L), refreshed.items.map { it.id })
+        assertEquals(listOf(20L), loader.peek(seriesId)?.items?.map { it.id })
+
+        staleGate.complete(Unit)
+        assertEquals(listOf(1L, 2L), staleLoad.await().items.map { it.id })
+        assertEquals(listOf(20L), loader.peek(seriesId)?.items?.map { it.id })
+    }
+
     private fun novel(id: Long) = Novel(id = id, title = "n$id")
 
     private fun page(

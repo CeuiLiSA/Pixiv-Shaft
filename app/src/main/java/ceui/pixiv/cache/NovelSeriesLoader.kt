@@ -43,7 +43,10 @@ internal class NovelSeriesLoader(
         synchronized(lock) { store[seriesId] }
 
     fun invalidate(seriesId: Long) {
-        synchronized(lock) { store.remove(seriesId) }
+        synchronized(lock) {
+            store.remove(seriesId)
+            sessions.remove(seriesId)
+        }
     }
 
     /** 等整次拉取结束（或撞页上限）；半截进度不会经此返回。 */
@@ -67,7 +70,10 @@ internal class NovelSeriesLoader(
 
     private fun ensureSession(seriesId: Long, maxPages: Int, forceRefresh: Boolean): Session =
         synchronized(lock) {
-            if (forceRefresh) store.remove(seriesId)
+            if (forceRefresh) {
+                store.remove(seriesId)
+                sessions.remove(seriesId)
+            }
             sessions[seriesId]?.let { return@synchronized it }
             val session = Session(maxPages)
             val cached = store[seriesId]
@@ -85,7 +91,12 @@ internal class NovelSeriesLoader(
     private suspend fun run(seriesId: Long, maxPages: Int, session: Session) {
         try {
             val final = paginate(seriesId, maxPages) { session.progress.tryEmit(it) }
-            synchronized(lock) { store[seriesId] = final }
+            synchronized(lock) {
+                if (sessions[seriesId] === session) {
+                    store[seriesId] = final
+                    sessions.remove(seriesId)
+                }
+            }
             session.result.complete(final)
         } catch (e: Throwable) {
             session.result.completeExceptionally(e)
