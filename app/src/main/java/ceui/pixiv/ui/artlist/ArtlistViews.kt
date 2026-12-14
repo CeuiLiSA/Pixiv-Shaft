@@ -324,10 +324,7 @@ internal class ArtlistCardView(
         orientation = LinearLayout.VERTICAL
     }
     private val noteBar = View(context).apply {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(palette.primary, palette.scrollProgressMid),
-        ).apply { cornerRadius = context.dpF(99f) }
+        background = artlistAccentBarDrawable(palette, context.dpF(99f), palette.cardFill)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val descriptionView = context.label("", 13.5f, 400, context.color(R.color.v3_text_2)).apply {

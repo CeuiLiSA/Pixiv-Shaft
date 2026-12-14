@@ -846,7 +846,7 @@ internal class ArtlistStickyTabBarView(
     ) as TabLayout).apply {
         val gradient = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(palette.primary, palette.scrollProgressMid),
+            artlistThemeAccentGradientColors(palette, context.color(R.color.v3_bg)),
         ).apply {
             cornerRadius = context.dpF(99f)
             setSize(-1, context.dp(3))
@@ -1005,10 +1005,7 @@ internal class ArtlistWorksHeaderView(
         isClickable = true
         isFocusable = true
         val bar = View(context).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(palette.primary, palette.scrollProgressMid),
-            ).apply { cornerRadius = context.dpF(99f) }
+            background = artlistAccentBarDrawable(palette, context.dpF(99f), palette.cardFill)
         }
         addView(bar, LinearLayout.LayoutParams(context.dp(3), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginEnd = context.dp(11) })
         val textCol = LinearLayout(context).apply {

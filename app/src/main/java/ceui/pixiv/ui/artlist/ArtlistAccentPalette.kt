@@ -235,10 +235,34 @@ internal fun artlistCompositionColors(palette: V3Palette): Triple<Int, Int, Int>
     return Triple(illust, manga, ugoira)
 }
 
-internal fun artlistAccentBarDrawable(palette: V3Palette, cornerRadiusPx: Float): GradientDrawable =
+internal fun artlistThemeAccentColor(palette: V3Palette, surfaceBg: Int): Int {
+    val opaqueBg = surfaceBg or (0xFF shl 24)
+    val opaquePrimary = palette.primary or (0xFF shl 24)
+    return if (ColorUtils.calculateContrast(opaquePrimary, opaqueBg) >= 2.6) {
+        opaquePrimary
+    } else {
+        palette.textAccent
+    }
+}
+
+internal fun artlistThemeAccentGradientColors(palette: V3Palette, surfaceBg: Int): IntArray {
+    val opaqueBg = surfaceBg or (0xFF shl 24)
+    val opaquePrimary = palette.primary or (0xFF shl 24)
+    return if (ColorUtils.calculateContrast(opaquePrimary, opaqueBg) >= 2.6) {
+        intArrayOf(opaquePrimary, palette.scrollProgressMid)
+    } else {
+        intArrayOf(palette.textAccent, V3Palette.withAlpha(palette.textAccent, 0.72f))
+    }
+}
+
+internal fun artlistAccentBarDrawable(
+    palette: V3Palette,
+    cornerRadiusPx: Float,
+    surfaceBg: Int = palette.cardFill,
+): GradientDrawable =
     GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(palette.primary, shiftHue(palette.primary, 36f)),
+        artlistThemeAccentGradientColors(palette, surfaceBg),
     ).apply {
         cornerRadius = cornerRadiusPx
     }

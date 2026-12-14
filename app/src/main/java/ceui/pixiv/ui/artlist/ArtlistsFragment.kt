@@ -1,8 +1,11 @@
 package ceui.pixiv.ui.artlist
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.text.method.ScrollingMovementMethod
@@ -10,6 +13,7 @@ import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -18,7 +22,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -51,7 +57,6 @@ import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.notification.CommunityBellActionView
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
-import ceui.pixiv.ui.v3.V3FilterPillBar
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.haptic.WitHaptics
@@ -68,6 +73,7 @@ import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.setTextWithIcon
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import com.bumptech.glide.Glide
@@ -88,9 +94,17 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.lists }
 
     private var chromeBinding: FragmentArtlistsBinding? = null
-    private var filters: V3FilterPillBar? = null
-    private var subFilterScroll: HorizontalScrollView? = null
-    private var subFilterStrip: LinearLayout? = null
+    private var scopeTabBar: ArtlistScopeTabBar? = null
+    private var subFilterRow: LinearLayout? = null
+    private var subFilterStartHost: FrameLayout? = null
+    private var subFilterEndHost: LinearLayout? = null
+    private var subFilterLayoutKey: String? = null
+    private var activeRatingSegment: ArtlistRatingSegmentedControl? = null
+    private var activeSortTrigger: ArtlistDropdownTrigger? = null
+    private var activeRatingTrigger: ArtlistDropdownTrigger? = null
+    private var activeSearchCountView: TextView? = null
+    private var personalGroupsStrip: LinearLayout? = null
+    private var activeDropdownMenu: WitLiquidGlassMenu? = null
     private var groupManagerSheet: ArtlistGroupManagerSheet? = null
     private var groupAssignSheet: ArtlistGroupAssignSheet? = null
     private var searchDebounceJob: Job? = null
@@ -105,6 +119,10 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private var dockHiddenByScroll = false
     private var dockShown = false
     private var pendingLayoutSync: Runnable? = null
+    private var subFilterCollapsePx = 0f
+    private var subFilterCollapseAnimator: ValueAnimator? = null
+    private val subFilterClipRect = Rect()
+    private var lastScrollDy = 0
 
     override val emptyStateText: CharSequence
         get() {
@@ -213,24 +231,55 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = !palette.isDark
         }
 
-        // Top navigation header (frosted circular back pill + editorial title + search pill + optional bell pill)
-        val pillFill = V3Palette.withAlpha(palette.cardFill, 0.88f)
+        // Top navigation header:
+        // Browse mode: clean borderless back + full-span recessed search capsule + borderless bell (no redundant title)
+        // Picker mode: clean borderless back + "加入画单" title
+        val surfaceBg = ctx.color(R.color.v3_bg)
         val fgColor = ctx.color(R.color.v3_text_1)
-        b.navBackPill.background = shape(ctx.dpF(999f), pillFill, palette.cardHairline, ctx.hairlinePx())
+        val mutedColor = ctx.color(R.color.v3_text_2)
+        b.navBackContainer.background = ZeroPaddingInsetDrawable(
+            RippleDrawable(
+                ColorStateList.valueOf(palette.alpha15),
+                null,
+                shape(ctx.dpF(999f), Color.WHITE),
+            ),
+            ctx.dp(4),
+            ctx.dp(4),
+            ctx.dp(4),
+            ctx.dp(4),
+        )
         b.navBackIcon.imageTintList = ColorStateList.valueOf(fgColor)
         b.navBackContainer.pressScale(0.92f)
         b.navBackContainer.setOnClickListener { v ->
             WitHaptics.tick(v)
             requireActivity().onBackPressedDispatcher.onBackPressed()
         }
-        b.topBarTitle.text = getString(if (picking) R.string.artlist_add else R.string.artlist_title)
+        b.topBarTitle.isVisible = picking
+        if (picking) {
+            b.topBarTitle.text = getString(R.string.artlist_add)
+            b.topBarTitle.updateLayoutParams<LinearLayout.LayoutParams> {
+                width = 0
+                weight = 1f
+                marginEnd = ctx.dp(12)
+            }
+        }
 
-        // Search trigger button & expanded glass search capsule (browse mode only)
+        // Inline recessed search capsule & expanded glass search bar (browse mode only)
+        val showBell = !picking && !BuildConfig.IS_LITE
         b.topSearchContainer.isVisible = !picking
         if (!picking) {
-            b.topSearchPill.background = shape(ctx.dpF(999f), pillFill, palette.cardHairline, ctx.hairlinePx())
-            b.topSearchIcon.imageTintList = ColorStateList.valueOf(fgColor)
-            b.topSearchContainer.pressScale(0.92f)
+            b.topSearchContainer.updateLayoutParams<LinearLayout.LayoutParams> {
+                marginStart = ctx.dp(4)
+                marginEnd = if (showBell) ctx.dp(4) else ctx.dp(12)
+            }
+            val searchFill = ColorUtils.compositeColors(palette.alpha08, surfaceBg)
+            b.topSearchPill.background = ctx.ripple(
+                shape(ctx.dpF(999f), searchFill, palette.cardHairline, ctx.hairlinePx()),
+                shape(ctx.dpF(999f), Color.WHITE),
+            )
+            b.topSearchIcon.imageTintList = ColorStateList.valueOf(mutedColor)
+            b.topSearchHint.typeface = ctx.v3Font(500)
+            b.topSearchContainer.pressScale(0.97f)
             b.topSearchContainer.setOnClickListener { v ->
                 WitHaptics.tick(v)
                 enterSearchMode(focusKeyboard = true)
@@ -238,9 +287,9 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             setupSearchBar(b, palette)
         }
 
-        val bellAction = if (!picking && !BuildConfig.IS_LITE) {
+        val bellAction = if (showBell) {
             CommunityBellActionView(ctx).also { bell ->
-                bell.applyFrostedPillStyle(fgColor, pillFill, palette.cardHairline, ctx.hairlinePx())
+                bell.applyBorderlessStyle(fgColor, palette.alpha15)
                 b.topBellHost.isVisible = true
                 b.topBellHost.removeAllViews()
                 b.topBellHost.addView(bell, FrameLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
@@ -250,11 +299,11 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             null
         }
 
-        // Scope pill bar (browse) vs sleek V3 status banner (picker)
+        // Editorial primary destination tab bar (browse) vs sleek V3 status banner (picker)
         b.artlistFilters.isVisible = !picking
         b.artlistPickerBannerHost.isVisible = picking
         if (!picking) {
-            filters = V3FilterPillBar(
+            scopeTabBar = ArtlistScopeTabBar(
                 context = ctx,
                 labels = listOf(
                     R.string.artlist_explore,
@@ -262,11 +311,16 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                     R.string.artlist_created,
                     R.string.artlist_saved,
                 ).map(::getString),
-                showDivider = false,
-            ) { selectScope(scopes[it]) }.also {
+                showDivider = true,
+                onSelect = { selectScope(scopes[it]) },
+                onReselect = {
+                    resetSubFilterCollapse(animate = true)
+                    feedBinding.feedListView.smoothScrollToPosition(0)
+                },
+            ).also {
                 b.artlistFilters.removeAllViews()
                 b.artlistFilters.addView(it, FrameLayout.LayoutParams(-1, -2))
-                it.select(scopes.indexOf(model.scope))
+                it.select(scopes.indexOf(model.scope), animate = false)
             }
         } else {
             b.artlistPickerBanner.background = shape(ctx.dpF(16f), palette.alpha08, palette.cardHairline, ctx.hairlinePx())
@@ -276,26 +330,39 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 movementMethod = ScrollingMovementMethod.getInstance()
                 isVerticalScrollBarEnabled = true
             }
-            b.artlistBatchProgressBar.progressTintList = ColorStateList.valueOf(palette.primary)
+            b.artlistBatchProgressBar.progressTintList =
+                ColorStateList.valueOf(artlistThemeAccentColor(palette, surfaceBg))
             b.artlistBatchProgressBar.progressBackgroundTintList = ColorStateList.valueOf(palette.alpha15)
         }
 
-        // Contextual sub-filter & personal group rail
-        val strip = LinearLayout(ctx).apply {
+        // Split contextual utility bar (Left = rating segmented control / groups / result count, Right = pinned menus)
+        val startHost = FrameLayout(ctx)
+        val endHost = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val scroller = HorizontalScrollView(ctx).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            clipToPadding = false
-            setPadding(ctx.dp(16), 0, ctx.dp(16), ctx.dp(4))
-            addView(strip, FrameLayout.LayoutParams(-2, -2))
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = ctx.dp(44)
+            setPaddingRelative(ctx.dp(16), ctx.dp(1), ctx.dp(16), ctx.dp(3))
+            addView(startHost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                endHost,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = ctx.dp(8)
+                },
+            )
         }
-        subFilterStrip = strip
-        subFilterScroll = scroller
+        subFilterRow = row
+        subFilterStartHost = startHost
+        subFilterEndHost = endHost
+        subFilterLayoutKey = null
         b.artlistSubFilters.removeAllViews()
-        b.artlistSubFilters.addView(scroller, FrameLayout.LayoutParams(-1, -2))
+        b.artlistSubFilters.addView(
+            row,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL),
+        )
 
         // Primary Create Action: floating Liquid Glass pill in browse mode, docked bar in picker mode.
         val pickerCreateBtn = if (picking) {
@@ -349,6 +416,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         listView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 updateScrollHairline(recyclerView)
+                handleSubFilterScroll(recyclerView, dy)
                 if (!picking) {
                     when {
                         !recyclerView.canScrollVertically(-1) -> dockHiddenByScroll = false
@@ -356,6 +424,12 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                         dy < -DOCK_SCROLL_SLOP_PX -> dockHiddenByScroll = false
                     }
                     updateCreateDockVisibility()
+                }
+            }
+
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    snapSubFilterCollapse(recyclerView)
                 }
             }
         })
@@ -637,6 +711,8 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun enterSearchMode(focusKeyboard: Boolean) {
         if (model.picking) return
+        dismissActiveDropdownMenu(animated = false)
+        resetSubFilterCollapse(animate = false)
         searchResultsVisible = model.searchQuery.value.isNotBlank()
         model.setSearchActive(true)
         syncSearchChrome(focusKeyboard = focusKeyboard)
@@ -646,6 +722,8 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun exitSearchMode() {
         val b = chromeBinding ?: return
+        dismissActiveDropdownMenu(animated = false)
+        resetSubFilterCollapse(animate = false)
         searchDebounceJob?.cancel()
         searchResultsVisible = false
         hideKeyboard(b.searchInputEdit)
@@ -847,10 +925,10 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun rebuildSubFilters() {
         val b = chromeBinding ?: return
-        val strip = subFilterStrip ?: return
+        val startHost = subFilterStartHost ?: return
+        val endHost = subFilterEndHost ?: return
         val ctx = requireContext()
         val palette = V3Palette.from(ctx)
-        strip.removeAllViews()
 
         val searching = model.searchActive.value && !model.picking
         val picking = model.picking
@@ -861,231 +939,680 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         val sort = model.sortOrder.value
         val selectedGid = model.selectedGroupId.value
         val groupsPayload = model.groups.value
+        val signedIn = SessionManager.loggedInUid > 0L
 
-        fun addChip(
-            text: CharSequence,
-            selected: Boolean,
-            roseAccent: Boolean = false,
-            iconRes: Int? = null,
-            clickable: Boolean = true,
-            onClick: (() -> Unit)? = null,
-        ) {
-            val fg = when {
-                selected && roseAccent -> ArtlistRoseAccent.textColor(palette)
-                selected -> palette.textAccent
-                roseAccent -> ArtlistRoseAccent.textColor(palette)
-                else -> ctx.color(R.color.v3_text_2)
-            }
-            val fill = when {
-                selected && roseAccent -> ArtlistRoseAccent.badgeFill(palette)
-                selected -> palette.alpha20
-                else -> palette.alpha08
-            }
-            val stroke = when {
-                selected && roseAccent -> ArtlistRoseAccent.badgeStroke(palette)
-                selected -> palette.alpha30
-                roseAccent -> ArtlistRoseAccent.badgeStroke(palette)
-                else -> palette.alpha15
-            }
-            val chip = ctx.label(text, 12.5f, if (selected) 700 else 500, fg).apply {
-                fontFeatureSettings = "tnum"
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                minHeight = ctx.dp(44)
-                setPadding(ctx.dp(12), ctx.dp(5), ctx.dp(12), ctx.dp(5))
-                val pillBg = shape(ctx.dpF(999f), fill, stroke, ctx.hairlinePx())
-                background = ZeroPaddingInsetDrawable(
-                    if (clickable) ctx.ripple(pillBg, shape(ctx.dpF(999f), Color.WHITE)) else pillBg,
-                    0,
-                    ctx.dp(6),
-                    0,
-                    ctx.dp(6),
-                )
-                if (iconRes != null) {
-                    ContextCompat.getDrawable(ctx, iconRes)?.mutate()?.let { icon ->
-                        icon.setTint(fg)
-                        icon.setBounds(0, 0, ctx.dp(14), ctx.dp(14))
-                        setCompoundDrawablesRelative(icon, null, null, null)
-                        compoundDrawablePadding = ctx.dp(4)
-                    }
-                }
-                isClickable = clickable
-                isFocusable = clickable
-                if (clickable) {
-                    pressScale(0.95f)
-                    setOnClickListener { v ->
-                        WitHaptics.selection(v)
-                        onClick?.invoke()
-                    }
-                }
-            }
-            strip.addView(
-                chip,
-                LinearLayout.LayoutParams(-2, -2).apply {
-                    if (strip.childCount > 0) marginStart = ctx.dp(7)
-                },
+        fun resetHosts(newKey: String) {
+            subFilterLayoutKey = newKey
+            startHost.removeAllViews()
+            endHost.removeAllViews()
+            activeRatingSegment = null
+            activeSortTrigger = null
+            activeRatingTrigger = null
+            activeSearchCountView = null
+            personalGroupsStrip = null
+        }
+
+        fun wrapOverflowSafe(child: View): HorizontalScrollView = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(ctx.dp(16))
+            addView(
+                child,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
         }
 
-        fun addThinSeparator() {
-            if (strip.childCount == 0) return
-            val sep = View(ctx).apply {
-                setBackgroundColor(palette.cardHairline)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        fun ratingOptions(): List<ArtlistRatingSegmentedControl.Option> = listOf(
+            ArtlistRatingSegmentedControl.Option("all", getString(R.string.artlist_rating_all), roseAccent = false),
+            ArtlistRatingSegmentedControl.Option("sfw", getString(R.string.artlist_rating_sfw), roseAccent = false),
+            ArtlistRatingSegmentedControl.Option("nsfw", getString(R.string.artlist_rating_nsfw), roseAccent = true),
+        )
+
+        fun renderRatingDropdown(trigger: ArtlistDropdownTrigger, currentRating: String) {
+            val (labelRes, tone) = when (currentRating) {
+                "sfw" -> R.string.artlist_rating_sfw to ArtlistDropdownTrigger.Tone.ACCENT
+                "nsfw" -> R.string.artlist_rating_nsfw to ArtlistDropdownTrigger.Tone.ROSE
+                else -> R.string.artlist_rating_all to ArtlistDropdownTrigger.Tone.NEUTRAL
             }
-            strip.addView(
-                sep,
-                LinearLayout.LayoutParams(ctx.dp(1).coerceAtLeast(1), ctx.dp(16)).apply {
-                    marginStart = ctx.dp(8)
-                    marginEnd = ctx.dp(1)
-                },
+            trigger.render(
+                label = getString(labelRes),
+                tone = tone,
+                contentDescriptionText = getString(labelRes),
             )
+        }
+
+        fun renderSortDropdown(trigger: ArtlistDropdownTrigger, currentSort: String, isSearch: Boolean) {
+            val defaultKey = if (isSearch) "relevance" else "recent"
+            val effective = when {
+                isSearch && currentSort in listOf("relevance", "popular", "recent", "updated") -> currentSort
+                !isSearch && currentSort in listOf("recent", "popular", "updated") -> currentSort
+                else -> defaultKey
+            }
+            val labelRes = when (effective) {
+                "relevance" -> R.string.artlist_sort_relevance
+                "popular" -> R.string.artlist_sort_popular
+                "updated" -> R.string.artlist_sort_updated
+                else -> R.string.artlist_sort_recent
+            }
+            val tone = if (effective == defaultKey) {
+                ArtlistDropdownTrigger.Tone.NEUTRAL
+            } else {
+                ArtlistDropdownTrigger.Tone.ACCENT
+            }
+            trigger.render(
+                label = getString(labelRes),
+                tone = tone,
+                leadingIconRes = R.drawable.ic_v3_sort_24,
+                contentDescriptionText = getString(labelRes),
+            )
+        }
+
+        fun buildPersonalGroupChip(
+            text: CharSequence,
+            selected: Boolean,
+            roseDot: Boolean = false,
+            onClick: () -> Unit,
+        ): View {
+            val surfaceBg = ctx.color(R.color.v3_bg)
+            val fg = when {
+                selected && roseDot -> ArtlistRoseAccent.textColor(palette)
+                selected -> palette.textAccent
+                else -> ctx.color(R.color.v3_text_2)
+            }
+            val fill = when {
+                selected && roseDot -> ColorUtils.compositeColors(ArtlistRoseAccent.badgeFill(palette), surfaceBg)
+                selected -> ColorUtils.compositeColors(palette.alpha15, surfaceBg)
+                else -> ColorUtils.compositeColors(palette.alpha08, surfaceBg)
+            }
+            val stroke = when {
+                selected && roseDot -> ArtlistRoseAccent.badgeStroke(palette)
+                selected -> palette.alpha30
+                else -> palette.cardHairline
+            }
+            val pill = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isDuplicateParentStateEnabled = true
+                minimumHeight = ctx.dp(32)
+                setPadding(ctx.dp(11), ctx.dp(5), ctx.dp(11), ctx.dp(5))
+                background = ctx.ripple(
+                    shape(ctx.dpF(999f), fill, stroke, ctx.hairlinePx()),
+                    shape(ctx.dpF(999f), Color.WHITE),
+                )
+                if (roseDot) {
+                    val dot = View(ctx).apply {
+                        background = shape(ctx.dpF(99f), ArtlistRoseAccent.dotColor(palette))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                    addView(
+                        dot,
+                        LinearLayout.LayoutParams(ctx.dp(6), ctx.dp(6)).apply {
+                            marginEnd = ctx.dp(6)
+                        },
+                    )
+                }
+                addView(
+                    ctx.label(text, 12.5f, if (selected) 700 else 500, fg).apply {
+                        fontFeatureSettings = "tnum"
+                        isSingleLine = true
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                )
+            }
+            return FrameLayout(ctx).apply {
+                minimumHeight = ctx.dp(44)
+                isClickable = true
+                isFocusable = true
+                isSelected = selected
+                pressScale(0.95f)
+                addView(
+                    pill,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER_VERTICAL,
+                    ),
+                )
+                setOnClickListener { v ->
+                    WitHaptics.selection(v)
+                    onClick()
+                }
+            }
+        }
+
+        fun buildGroupManageAction(compactIconOnly: Boolean): View {
+            val surfaceBg = ctx.color(R.color.v3_bg)
+            val fill = ColorUtils.compositeColors(palette.alpha08, surfaceBg)
+            val fg = ctx.color(R.color.v3_text_2)
+            val desc = getString(R.string.artlist_group_manage_short)
+            val pill = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                isDuplicateParentStateEnabled = true
+                background = ctx.ripple(
+                    shape(ctx.dpF(999f), fill, palette.cardHairline, ctx.hairlinePx()),
+                    shape(ctx.dpF(999f), Color.WHITE),
+                )
+                val icon = ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_local_folder)
+                    imageTintList = ColorStateList.valueOf(fg)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                if (compactIconOnly) {
+                    addView(icon, LinearLayout.LayoutParams(ctx.dp(16), ctx.dp(16)))
+                } else {
+                    minimumHeight = ctx.dp(32)
+                    setPadding(ctx.dp(10), ctx.dp(5), ctx.dp(11), ctx.dp(5))
+                    addView(
+                        icon,
+                        LinearLayout.LayoutParams(ctx.dp(15), ctx.dp(15)).apply {
+                            marginEnd = ctx.dp(5)
+                        },
+                    )
+                    addView(
+                        ctx.label(desc, 12.5f, 600, ctx.color(R.color.v3_text_1)).apply {
+                            isSingleLine = true
+                            maxLines = 1
+                        },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                    )
+                }
+            }
+            return FrameLayout(ctx).apply {
+                minimumWidth = ctx.dp(40)
+                minimumHeight = ctx.dp(44)
+                contentDescription = desc
+                TooltipCompat.setTooltipText(this, desc)
+                isClickable = true
+                isFocusable = true
+                pressScale(0.94f)
+                addView(
+                    pill,
+                    FrameLayout.LayoutParams(
+                        if (compactIconOnly) ctx.dp(34) else ViewGroup.LayoutParams.WRAP_CONTENT,
+                        if (compactIconOnly) ctx.dp(32) else ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER,
+                    ),
+                )
+                setOnClickListener { v ->
+                    WitHaptics.tick(v)
+                    openGroupManager()
+                }
+            }
+        }
+
+        fun updateVisibility(visible: Boolean) {
+            val wasVisible = b.artlistSubFilters.isVisible
+            b.artlistSubFilters.isVisible = visible
+            scopeTabBar?.setDividerVisible(visible)
+            if (!visible || !wasVisible) {
+                resetSubFilterCollapse(animate = false)
+            }
+            view?.let(::scheduleChromeLayoutSync)
         }
 
         if (searching) {
             if (model.searchQuery.value.isBlank()) {
-                b.artlistSubFilters.isVisible = false
-                view?.let(::scheduleChromeLayoutSync)
+                subFilterLayoutKey = null
+                startHost.removeAllViews()
+                endHost.removeAllViews()
+                updateVisibility(false)
                 return
             }
-            model.searchTotalCount.value?.let { total ->
-                addChip(
-                    text = getString(R.string.artlist_search_result_count, total),
-                    selected = false,
-                    clickable = false,
-                )
-                addThinSeparator()
-            }
-            val effectiveSort = sort.takeIf { it in listOf("relevance", "popular", "recent", "updated") } ?: "relevance"
-            listOf(
-                "relevance" to R.string.artlist_sort_relevance,
-                "popular" to R.string.artlist_sort_popular,
-                "recent" to R.string.artlist_sort_recent,
-                "updated" to R.string.artlist_sort_updated,
-            ).forEach { (key, res) ->
-                addChip(getString(res), selected = effectiveSort == key) {
-                    if (model.sortOrder.value != key) {
-                        model.setSortOrder(key)
-                        triggerSearchRefresh()
-                    }
+            val layoutKey = "search:$allowR18"
+            if (subFilterLayoutKey != layoutKey) {
+                resetHosts(layoutKey)
+                val countView = ctx.label("", 12.5f, 500, ctx.color(R.color.v3_text_2)).apply {
+                    fontFeatureSettings = "tnum"
+                    isSingleLine = true
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL
                 }
-            }
-            if (allowR18) {
-                addThinSeparator()
-                listOf(
-                    Triple("all", R.string.artlist_rating_all, false),
-                    Triple("sfw", R.string.artlist_rating_sfw, false),
-                    Triple("nsfw", R.string.artlist_rating_nsfw, true),
-                ).forEach { (key, res, rose) ->
-                    addChip(getString(res), selected = rating == key, roseAccent = rose) {
-                        if (model.ratingFilter.value != key) {
-                            model.setRatingFilter(key)
-                            triggerSearchRefresh()
+                activeSearchCountView = countView
+                startHost.addView(
+                    countView,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+                )
+
+                if (allowR18) {
+                    val ratingTrigger = ArtlistDropdownTrigger(ctx).apply {
+                        setOnClickListener { v ->
+                            WitHaptics.tick(v)
+                            showRatingDropdownMenu(this, forSearch = true)
                         }
                     }
+                    activeRatingTrigger = ratingTrigger
+                    endHost.addView(ratingTrigger, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
-            }
-        } else if (personalMode) {
-            val signedIn = SessionManager.loggedInUid > 0L
-            // 1. SFW / NSFW rating pills (instant separation even before creating custom groups)
-            if (allowR18 || groupsPayload.nsfwCount > 0 || groupsPayload.groups.any { it.isNsfw } || rating != "all") {
-                addChip(getString(R.string.artlist_rating_all), selected = rating == "all" && selectedGid == null) {
-                    applyPersonalFilter(rating = "all", groupId = null)
-                }
-                addChip(getString(R.string.artlist_rating_sfw), selected = rating == "sfw") {
-                    applyPersonalFilter(rating = if (rating == "sfw") "all" else "sfw", groupId = null)
-                }
-                addChip(getString(R.string.artlist_rating_nsfw), selected = rating == "nsfw", roseAccent = true) {
-                    applyPersonalFilter(rating = if (rating == "nsfw") "all" else "nsfw", groupId = null)
-                }
-            }
-            // 2. Personal custom groups
-            if (signedIn && groupsPayload.groups.isNotEmpty()) {
-                addThinSeparator()
-                groupsPayload.groups.forEach { group ->
-                    val labelText = if (group.artlistCount > 0) "${group.name} · ${group.artlistCount}" else group.name
-                    addChip(
-                        text = labelText,
-                        selected = selectedGid == group.id,
-                        roseAccent = group.isNsfw,
-                        iconRes = R.drawable.ic_local_folder,
-                    ) {
-                        val nextGroup = if (selectedGid == group.id) null else group.id
-                        applyPersonalFilter(rating = "all", groupId = nextGroup)
+
+                val sortTrigger = ArtlistDropdownTrigger(ctx).apply {
+                    setOnClickListener { v ->
+                        WitHaptics.tick(v)
+                        showSortDropdownMenu(this, isSearch = true)
                     }
                 }
-                if (groupsPayload.ungroupedCount > 0 || selectedGid == 0L) {
-                    val ungroupedLabel = if (groupsPayload.ungroupedCount > 0) {
-                        "${getString(R.string.artlist_group_ungrouped)} · ${groupsPayload.ungroupedCount}"
-                    } else {
-                        getString(R.string.artlist_group_ungrouped)
+                activeSortTrigger = sortTrigger
+                endHost.addView(
+                    sortTrigger,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (endHost.childCount > 0) marginStart = ctx.dp(6)
+                    },
+                )
+            }
+            val total = model.searchTotalCount.value
+            activeSearchCountView?.let { tv ->
+                tv.text = if (total != null) getString(R.string.artlist_search_result_count, total) else ""
+                tv.isVisible = total != null
+            }
+            activeRatingTrigger?.let { renderRatingDropdown(it, rating) }
+            activeSortTrigger?.let { renderSortDropdown(it, sort, isSearch = true) }
+            endHost.isVisible = endHost.childCount > 0
+            updateVisibility(true)
+            return
+        }
+
+        if (personalMode) {
+            val hasCustomGroups = signedIn && groupsPayload.groups.isNotEmpty()
+            val showRating = allowR18 || groupsPayload.nsfwCount > 0 || groupsPayload.groups.any { it.isNsfw } || rating != "all"
+            if (!hasCustomGroups && !showRating && !signedIn) {
+                subFilterLayoutKey = null
+                startHost.removeAllViews()
+                endHost.removeAllViews()
+                updateVisibility(false)
+                return
+            }
+
+            if (hasCustomGroups) {
+                val layoutKey = "personal_groups:$showRating"
+                if (subFilterLayoutKey != layoutKey) {
+                    resetHosts(layoutKey)
+                    val groupStrip = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
                     }
-                    addChip(
-                        text = ungroupedLabel,
-                        selected = selectedGid == 0L,
-                    ) {
-                        val nextGroup = if (selectedGid == 0L) null else 0L
-                        applyPersonalFilter(rating = "all", groupId = nextGroup)
+                    val groupScroll = HorizontalScrollView(ctx).apply {
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        isHorizontalFadingEdgeEnabled = true
+                        setFadingEdgeLength(ctx.dp(20))
+                        addView(
+                            groupStrip,
+                            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                        )
+                    }
+                    personalGroupsStrip = groupStrip
+                    startHost.addView(
+                        groupScroll,
+                        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+                    )
+                    if (showRating) {
+                        val ratingTrigger = ArtlistDropdownTrigger(ctx).apply {
+                            setOnClickListener { v ->
+                                WitHaptics.tick(v)
+                                showRatingDropdownMenu(this, forSearch = false)
+                            }
+                        }
+                        activeRatingTrigger = ratingTrigger
+                        endHost.addView(ratingTrigger, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    }
+                    endHost.addView(
+                        buildGroupManageAction(compactIconOnly = true),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            if (endHost.childCount > 0) marginStart = ctx.dp(6)
+                        },
+                    )
+                }
+
+                // Populate personal group pills inside the scrollable start strip
+                personalGroupsStrip?.let { strip ->
+                    strip.removeAllViews()
+                    fun addGroupPill(view: View) {
+                        strip.addView(
+                            view,
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                if (strip.childCount > 0) marginStart = ctx.dp(6)
+                            },
+                        )
+                    }
+                    addGroupPill(
+                        buildPersonalGroupChip(
+                            text = getString(R.string.artlist_rating_all),
+                            selected = selectedGid == null && rating == "all",
+                        ) {
+                            applyPersonalFilter(rating = "all", groupId = null)
+                        },
+                    )
+                    groupsPayload.groups.forEach { group ->
+                        val labelText = if (group.artlistCount > 0) "${group.name} · ${group.artlistCount}" else group.name
+                        addGroupPill(
+                            buildPersonalGroupChip(
+                                text = labelText,
+                                selected = selectedGid == group.id,
+                                roseDot = group.isNsfw,
+                            ) {
+                                val nextGroup = if (selectedGid == group.id) null else group.id
+                                applyPersonalFilter(rating = "all", groupId = nextGroup)
+                            },
+                        )
+                    }
+                    if (groupsPayload.ungroupedCount > 0 || selectedGid == 0L) {
+                        val ungroupedLabel = if (groupsPayload.ungroupedCount > 0) {
+                            "${getString(R.string.artlist_group_ungrouped)} · ${groupsPayload.ungroupedCount}"
+                        } else {
+                            getString(R.string.artlist_group_ungrouped)
+                        }
+                        addGroupPill(
+                            buildPersonalGroupChip(
+                                text = ungroupedLabel,
+                                selected = selectedGid == 0L,
+                            ) {
+                                val nextGroup = if (selectedGid == 0L) null else 0L
+                                applyPersonalFilter(rating = "all", groupId = nextGroup)
+                            },
+                        )
                     }
                 }
-            }
-            // 3. Manage groups button
-            if (signedIn) {
-                addThinSeparator()
-                addChip(
-                    text = getString(R.string.artlist_group_manage_short),
-                    selected = false,
-                    iconRes = R.drawable.ic_local_folder,
-                ) {
-                    openGroupManager()
+                activeRatingTrigger?.let { renderRatingDropdown(it, rating) }
+            } else {
+                val layoutKey = "personal_simple:$signedIn:$showRating"
+                if (subFilterLayoutKey != layoutKey) {
+                    resetHosts(layoutKey)
+                    if (showRating) {
+                        val seg = ArtlistRatingSegmentedControl(ctx, ratingOptions()) { key ->
+                            applyPersonalFilter(rating = key, groupId = null)
+                        }
+                        activeRatingSegment = seg
+                        startHost.addView(
+                            wrapOverflowSafe(seg),
+                            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+                        )
+                    }
+                    if (signedIn) {
+                        endHost.addView(
+                            buildGroupManageAction(compactIconOnly = false),
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                        )
+                    }
                 }
+                activeRatingSegment?.selectKey(rating, animate = true)
             }
-        } else if (scope == "all") {
-            if (allowR18) {
-                listOf(
-                    Triple("all", R.string.artlist_rating_all, false),
-                    Triple("sfw", R.string.artlist_rating_sfw, false),
-                    Triple("nsfw", R.string.artlist_rating_nsfw, true),
-                ).forEach { (key, res, rose) ->
-                    addChip(getString(res), selected = rating == key, roseAccent = rose) {
+            endHost.isVisible = endHost.childCount > 0
+            updateVisibility(true)
+            return
+        }
+
+        if (scope == "all") {
+            val layoutKey = "all:$allowR18"
+            if (subFilterLayoutKey != layoutKey) {
+                resetHosts(layoutKey)
+                if (allowR18) {
+                    val seg = ArtlistRatingSegmentedControl(ctx, ratingOptions()) { key ->
                         if (model.ratingFilter.value != key) {
                             model.setRatingFilter(key)
                             refreshWithReset()
                         }
                     }
+                    activeRatingSegment = seg
+                    startHost.addView(
+                        wrapOverflowSafe(seg),
+                        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+                    )
                 }
-                addThinSeparator()
-            }
-            val effectiveSort = sort.takeIf { it in listOf("recent", "popular", "updated") } ?: "recent"
-            listOf(
-                "recent" to R.string.artlist_sort_recent,
-                "popular" to R.string.artlist_sort_popular,
-                "updated" to R.string.artlist_sort_updated,
-            ).forEach { (key, res) ->
-                addChip(getString(res), selected = effectiveSort == key) {
-                    if (model.sortOrder.value != key) {
-                        model.setSortOrder(key)
-                        refreshWithReset()
+                val sortTrigger = ArtlistDropdownTrigger(ctx).apply {
+                    setOnClickListener { v ->
+                        WitHaptics.tick(v)
+                        showSortDropdownMenu(this, isSearch = false)
                     }
                 }
+                activeSortTrigger = sortTrigger
+                endHost.addView(sortTrigger, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-        } else if (scope == "recommended" && allowR18) {
-            listOf(
-                Triple("all", R.string.artlist_rating_all, false),
-                Triple("sfw", R.string.artlist_rating_sfw, false),
-                Triple("nsfw", R.string.artlist_rating_nsfw, true),
-            ).forEach { (key, res, rose) ->
-                addChip(getString(res), selected = rating == key, roseAccent = rose) {
+            activeRatingSegment?.selectKey(rating, animate = true)
+            activeSortTrigger?.let { renderSortDropdown(it, sort, isSearch = false) }
+            endHost.isVisible = true
+            updateVisibility(true)
+            return
+        }
+
+        if (scope == "recommended" && allowR18) {
+            val layoutKey = "recommended:true"
+            if (subFilterLayoutKey != layoutKey) {
+                resetHosts(layoutKey)
+                val seg = ArtlistRatingSegmentedControl(ctx, ratingOptions()) { key ->
                     if (model.ratingFilter.value != key) {
                         model.setRatingFilter(key)
                         refreshWithReset()
                     }
                 }
+                activeRatingSegment = seg
+                startHost.addView(
+                    wrapOverflowSafe(seg),
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+                )
             }
+            activeRatingSegment?.selectKey(rating, animate = true)
+            endHost.isVisible = false
+            updateVisibility(true)
+            return
         }
 
-        b.artlistSubFilters.isVisible = strip.childCount > 0
-        view?.let(::scheduleChromeLayoutSync)
+        subFilterLayoutKey = null
+        startHost.removeAllViews()
+        endHost.removeAllViews()
+        endHost.isVisible = false
+        updateVisibility(false)
+    }
+
+    private fun showSortDropdownMenu(trigger: ArtlistDropdownTrigger, isSearch: Boolean) {
+        val ctx = context ?: return
+        resetSubFilterCollapse(animate = false)
+        val currentSort = model.sortOrder.value
+        val options = if (isSearch) {
+            listOf(
+                "relevance" to R.string.artlist_sort_relevance,
+                "popular" to R.string.artlist_sort_popular,
+                "recent" to R.string.artlist_sort_recent,
+                "updated" to R.string.artlist_sort_updated,
+            )
+        } else {
+            listOf(
+                "recent" to R.string.artlist_sort_recent,
+                "popular" to R.string.artlist_sort_popular,
+                "updated" to R.string.artlist_sort_updated,
+            )
+        }
+        val effective = currentSort.takeIf { key -> options.any { it.first == key } } ?: options.first().first
+        var openedMenu: WitLiquidGlassMenu? = null
+        val menu = WitLiquidGlassMenu.show(trigger.anchorSurface) {
+            borderless = true
+            startPlatterColor = trigger.platterColor
+            palette = V3Palette.from(ctx)
+            onDismiss = {
+                if (activeDropdownMenu === openedMenu) {
+                    activeDropdownMenu = null
+                }
+                if (view != null) trigger.setExpanded(false)
+            }
+            options.forEach { (key, res) ->
+                item(
+                    label = getString(res),
+                    checked = effective == key,
+                ) {
+                    if (model.sortOrder.value != key) {
+                        model.setSortOrder(key)
+                        if (isSearch) triggerSearchRefresh() else refreshWithReset()
+                    }
+                }
+            }
+        }
+        openedMenu = menu
+        activeDropdownMenu = menu
+        trigger.setExpanded(menu != null)
+    }
+
+    private fun showRatingDropdownMenu(trigger: ArtlistDropdownTrigger, forSearch: Boolean) {
+        val ctx = context ?: return
+        resetSubFilterCollapse(animate = false)
+        val currentRating = model.ratingFilter.value
+        val options = listOf(
+            "all" to R.string.artlist_rating_all,
+            "sfw" to R.string.artlist_rating_sfw,
+            "nsfw" to R.string.artlist_rating_nsfw,
+        )
+        var openedMenu: WitLiquidGlassMenu? = null
+        val menu = WitLiquidGlassMenu.show(trigger.anchorSurface) {
+            borderless = true
+            startPlatterColor = trigger.platterColor
+            palette = V3Palette.from(ctx)
+            onDismiss = {
+                if (activeDropdownMenu === openedMenu) {
+                    activeDropdownMenu = null
+                }
+                if (view != null) trigger.setExpanded(false)
+            }
+            options.forEach { (key, res) ->
+                item(
+                    label = getString(res),
+                    checked = currentRating == key,
+                ) {
+                    if (forSearch) {
+                        if (model.ratingFilter.value != key) {
+                            model.setRatingFilter(key)
+                            triggerSearchRefresh()
+                        }
+                    } else {
+                        applyPersonalFilter(rating = key, groupId = null)
+                    }
+                }
+            }
+        }
+        openedMenu = menu
+        activeDropdownMenu = menu
+        trigger.setExpanded(menu != null)
+    }
+
+    private fun dismissActiveDropdownMenu(animated: Boolean) {
+        activeDropdownMenu?.dismiss(animated = animated)
+        activeDropdownMenu = null
+        activeSortTrigger?.setExpanded(false)
+        activeRatingTrigger?.setExpanded(false)
+    }
+
+    private fun canCollapseSubFilters(): Boolean {
+        val b = chromeBinding ?: return false
+        return !model.picking &&
+            !model.searchActive.value &&
+            activeDropdownMenu == null &&
+            b.artlistSubFilters.isVisible &&
+            b.artlistSubFilters.height > 0
+    }
+
+    private fun handleSubFilterScroll(recyclerView: RecyclerView, dy: Int) {
+        val b = chromeBinding ?: return
+        if (!canCollapseSubFilters()) return
+        val maxCollapse = b.artlistSubFilters.height.toFloat()
+        if (maxCollapse <= 0f) return
+        if (dy != 0) lastScrollDy = dy
+        if (recyclerView.scrollState == RecyclerView.SCROLL_STATE_DRAGGING) {
+            subFilterCollapseAnimator?.cancel()
+            subFilterCollapseAnimator = null
+        }
+
+        val firstChild = recyclerView.getChildAt(0)
+        val firstPos = if (firstChild != null) recyclerView.getChildAdapterPosition(firstChild) else 0
+        val scrolledFromTop = when {
+            firstChild == null -> 0f
+            firstPos > 0 -> Float.MAX_VALUE
+            else -> (recyclerView.paddingTop - firstChild.top).coerceAtLeast(0).toFloat()
+        }
+        val cap = minOf(maxCollapse, scrolledFromTop)
+        val next = (subFilterCollapsePx + dy).coerceIn(0f, cap)
+        if (next != subFilterCollapsePx) {
+            subFilterCollapsePx = next
+            applySubFilterCollapse()
+        }
+    }
+
+    private fun snapSubFilterCollapse(recyclerView: RecyclerView) {
+        val b = chromeBinding ?: return
+        if (!canCollapseSubFilters()) return
+        val maxCollapse = b.artlistSubFilters.height.toFloat()
+        if (maxCollapse <= 0f || subFilterCollapsePx <= 0f || subFilterCollapsePx >= maxCollapse) return
+        val target = when {
+            !recyclerView.canScrollVertically(-1) -> 0f
+            lastScrollDy > 0 && subFilterCollapsePx >= maxCollapse * 0.35f && recyclerView.canScrollVertically(1) -> maxCollapse
+            lastScrollDy < 0 && subFilterCollapsePx <= maxCollapse * 0.65f -> 0f
+            subFilterCollapsePx >= maxCollapse * 0.5f && recyclerView.canScrollVertically(1) -> maxCollapse
+            else -> 0f
+        }
+        animateSubFilterCollapseTo(target)
+    }
+
+    private fun resetSubFilterCollapse(animate: Boolean) {
+        if (animate && motionEnabled() && subFilterCollapsePx > 0f) {
+            animateSubFilterCollapseTo(0f)
+        } else {
+            subFilterCollapseAnimator?.cancel()
+            subFilterCollapseAnimator = null
+            subFilterCollapsePx = 0f
+            applySubFilterCollapse()
+        }
+    }
+
+    private fun animateSubFilterCollapseTo(target: Float) {
+        subFilterCollapseAnimator?.cancel()
+        subFilterCollapseAnimator = null
+        if (!motionEnabled()) {
+            subFilterCollapsePx = target
+            applySubFilterCollapse()
+            return
+        }
+        val start = subFilterCollapsePx
+        if (start == target) return
+        subFilterCollapseAnimator = ValueAnimator.ofFloat(start, target).apply {
+            duration = 180L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                subFilterCollapsePx = anim.animatedValue as Float
+                applySubFilterCollapse()
+            }
+            start()
+        }
+    }
+
+    private fun applySubFilterCollapse() {
+        val b = chromeBinding ?: return
+        val sub = b.artlistSubFilters
+        val row = subFilterRow
+        val h = sub.height
+        if (!sub.isVisible || h <= 0) {
+            sub.translationY = 0f
+            sub.alpha = 1f
+            sub.clipBounds = null
+            row?.visibility = View.VISIBLE
+            b.topScrollEdge.visualAnchorHeightPx = -1
+            return
+        }
+        val offset = subFilterCollapsePx.coerceIn(0f, h.toFloat())
+        val progress = (offset / h.toFloat()).coerceIn(0f, 1f)
+        sub.translationY = -offset
+        sub.alpha = (1f - progress * 1.15f).coerceIn(0f, 1f)
+        if (offset <= 0.5f) {
+            sub.clipBounds = null
+            row?.visibility = View.VISIBLE
+            b.topScrollEdge.visualAnchorHeightPx = -1
+        } else {
+            val clipTop = offset.toInt().coerceIn(0, h)
+            subFilterClipRect.set(0, clipTop, sub.width, h)
+            sub.clipBounds = subFilterClipRect
+            row?.visibility = if (progress >= 0.98f) View.INVISIBLE else View.VISIBLE
+            val baseChrome = topChromeHeightPx.takeIf { it > 0 } ?: b.topChromeContainer.height
+            b.topScrollEdge.visualAnchorHeightPx = (baseChrome - clipTop).coerceAtLeast(0)
+        }
     }
 
     private fun applyPersonalFilter(rating: String, groupId: Long?) {
@@ -1236,6 +1763,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         if (chromeH > 0 && chromeH != topChromeHeightPx) {
             topChromeHeightPx = chromeH
             b.topScrollEdge.anchorHeightPx = chromeH
+            applySubFilterCollapse()
             setTopContentInset(chromeH + ctx.dp(4))
             updateStateContainerPadding()
             updateSearchPanelPadding()
@@ -1257,13 +1785,28 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             if (b.artlistSearchPanelInner.layoutParams.width != targetWidth) {
                 b.artlistSearchPanelInner.updateLayoutParams { width = targetWidth }
             }
-            val edgePad = maxOf(ctx.dp(16), (w - maxCol) / 2 + ctx.dp(16))
-            subFilterScroll?.let { scroller ->
-                if (scroller.paddingStart != edgePad || scroller.paddingEnd != edgePad) {
-                    scroller.setPaddingRelative(edgePad, 0, edgePad, ctx.dp(4))
+            subFilterRow?.let { row ->
+                if (row.layoutParams.width != targetWidth) {
+                    row.updateLayoutParams { width = targetWidth }
                 }
             }
             val capped = minOf(w, maxCol)
+            if (!model.picking) {
+                val searchAvail = b.topSearchContainer.width
+                if (searchAvail > 0) {
+                    val showHint = searchAvail >= ctx.dp(112)
+                    if (b.topSearchHint.isVisible != showHint) {
+                        b.topSearchHint.isVisible = showHint
+                        b.topSearchPill.updateLayoutParams<FrameLayout.LayoutParams> {
+                            width = if (showHint) ViewGroup.LayoutParams.MATCH_PARENT else ctx.dp(36)
+                            gravity = if (showHint) Gravity.CENTER_VERTICAL else Gravity.CENTER_VERTICAL or Gravity.END
+                        }
+                        b.topSearchPill.gravity = if (showHint) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                        val padH = if (showHint) ctx.dp(12) else 0
+                        b.topSearchPill.setPadding(padH, 0, padH, 0)
+                    }
+                }
+            }
             val edgeMargin = (w - capped) / 2 + ctx.dp(16)
             val dockLp = b.createDockGlass.layoutParams as FrameLayout.LayoutParams
             if (dockLp.marginEnd != edgeMargin) {
@@ -1333,6 +1876,8 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun selectScope(scope: String) {
         if (scope == model.scope) return
+        dismissActiveDropdownMenu(animated = false)
+        resetSubFilterCollapse(animate = false)
         val wasPersonal = model.scope == "mine" || model.scope == "saved"
         val isPersonal = scope == "mine" || scope == "saved"
         model.scope = scope
@@ -1344,7 +1889,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             model.setSortOrder("recent")
         }
         dockHiddenByScroll = false
-        filters?.select(scopes.indexOf(scope))
+        scopeTabBar?.select(scopes.indexOf(scope), animate = true)
         if (shouldLoadGroupsForCurrentMode()) {
             model.loadGroups(force = true)
         }
@@ -1395,15 +1940,27 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         searchDebounceJob = null
         searchBackCallback?.remove()
         searchBackCallback = null
+        dismissActiveDropdownMenu(animated = false)
+        subFilterCollapseAnimator?.cancel()
+        subFilterCollapseAnimator = null
+        subFilterCollapsePx = 0f
+        lastScrollDy = 0
         groupManagerSheet?.dismiss()
         groupManagerSheet = null
         groupAssignSheet?.dismiss()
         groupAssignSheet = null
         pendingLayoutSync?.let { view?.removeCallbacks(it) }
         pendingLayoutSync = null
-        filters = null
-        subFilterScroll = null
-        subFilterStrip = null
+        scopeTabBar = null
+        subFilterRow = null
+        subFilterStartHost = null
+        subFilterEndHost = null
+        subFilterLayoutKey = null
+        activeRatingSegment = null
+        activeSortTrigger = null
+        activeRatingTrigger = null
+        activeSearchCountView = null
+        personalGroupsStrip = null
         chromeBinding = null
         topChromeHeightPx = 0
         dockShown = false

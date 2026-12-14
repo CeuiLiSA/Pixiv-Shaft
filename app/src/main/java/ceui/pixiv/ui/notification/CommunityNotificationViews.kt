@@ -588,6 +588,37 @@ internal class CommunityBellActionView(context: Context) : FrameLayout(context) 
         }
     }
 
+    /** Styles the bell as a clean borderless top-bar icon action with circular touch ripple. */
+    fun applyBorderlessStyle(
+        @androidx.annotation.ColorInt iconColor: Int,
+        @androidx.annotation.ColorInt rippleColor: Int,
+    ) {
+        pillBackdrop.isVisible = false
+        pillBackdrop.background = null
+        background = ZeroPaddingInsetDrawable(
+            android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(rippleColor),
+                null,
+                shape(context.dpF(999f), Color.WHITE),
+            ),
+            context.dp(4),
+            context.dp(4),
+            context.dp(4),
+            context.dp(4),
+        )
+        icon.imageTintList = ColorStateList.valueOf(iconColor)
+        (icon.layoutParams as? LayoutParams)?.let { lp ->
+            lp.width = context.dp(22)
+            lp.height = context.dp(22)
+            icon.layoutParams = lp
+        }
+        (badge.layoutParams as? LayoutParams)?.let { lp ->
+            lp.topMargin = context.dp(7)
+            lp.marginEnd = context.dp(6)
+            badge.layoutParams = lp
+        }
+    }
+
     fun updateUnread(count: Int) {
         if (count <= 0) {
             badge.isVisible = false

@@ -8,7 +8,10 @@ import android.graphics.Canvas
 import android.text.Spanned
 import android.util.LruCache
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
 import ceui.lisa.R
@@ -21,6 +24,8 @@ import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.MetaSinglePage
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.color
 import com.bumptech.glide.Glide
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.Dispatchers
@@ -498,5 +503,171 @@ class ArtlistSearchGroupsAndBookmarkPickerTest {
         assertNull(model.selectedGroupId.value)
         assertEquals(listOf<Long?>(99L, null), queriedGroupIds)
         assertEquals(1, page.items.size)
+    }
+
+    @Test
+    fun `modern top chrome widgets measure layout and draw cleanly across themes widths and enlarged font`() {
+        val app = RuntimeEnvironment.getApplication()
+        val configs = listOf(
+            Triple(320, 1.6f, Configuration.UI_MODE_NIGHT_NO),
+            Triple(412, 1.0f, Configuration.UI_MODE_NIGHT_NO),
+            Triple(412, 1.0f, Configuration.UI_MODE_NIGHT_YES),
+            Triple(840, 1.0f, Configuration.UI_MODE_NIGHT_YES),
+        )
+
+        configs.forEach { (widthDp, fontScaleVal, nightMode) ->
+            val cfg = Configuration(app.resources.configuration).apply {
+                densityDpi = 160
+                fontScale = fontScaleVal
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+            }
+            val ctx = ContextThemeWrapper(app.createConfigurationContext(cfg), R.style.AppTheme)
+
+            var selectedScope = -1
+            var reselectedScope = -1
+            val tabBar = ArtlistScopeTabBar(
+                context = ctx,
+                labels = listOf("发现画单", "为你推荐", "我创建的", "我收藏的"),
+                showDivider = true,
+                onSelect = { selectedScope = it },
+                onReselect = { reselectedScope = it },
+            )
+            tabBar.select(0, animate = false)
+            measureLayoutAndDraw(tabBar, widthDp)
+            assertAllVisibleLabelsHaveWidth(tabBar)
+
+            // Re-tapping active tab triggers onReselect; tapping another triggers onSelect
+            val tabLabels = collectVisibleTextViews(tabBar)
+            assertEquals(4, tabLabels.size)
+            tabLabels[0].performClick()
+            assertEquals(0, reselectedScope)
+            tabLabels[2].performClick()
+            assertEquals(2, selectedScope)
+            assertTrue(tabLabels[2].isSelected)
+            assertFalse(tabLabels[0].isSelected)
+            tabBar.setDividerVisible(false)
+            measureLayoutAndDraw(tabBar, widthDp)
+
+            // Sliding rating segmented control
+            var pickedRating: String? = null
+            val seg = ArtlistRatingSegmentedControl(
+                context = ctx,
+                options = listOf(
+                    ArtlistRatingSegmentedControl.Option("all", "全部", roseAccent = false),
+                    ArtlistRatingSegmentedControl.Option("sfw", "全年龄", roseAccent = false),
+                    ArtlistRatingSegmentedControl.Option("nsfw", "NSFW", roseAccent = true),
+                ),
+                onSelect = { pickedRating = it },
+            )
+            seg.selectKey("all", animate = false)
+            measureLayoutAndDraw(seg, widthDp, exactWidth = false)
+            assertAllVisibleLabelsHaveWidth(seg)
+
+            val segLabels = collectVisibleTextViews(seg)
+            assertEquals(3, segLabels.size)
+            segLabels[2].performClick()
+            assertEquals("nsfw", pickedRating)
+            assertTrue(segLabels[2].isSelected)
+            measureLayoutAndDraw(seg, widthDp, exactWidth = false)
+
+            // Dropdown trigger across Neutral / Accent / Rose tones and expanded states
+            val trigger = ArtlistDropdownTrigger(ctx)
+            listOf(
+                Triple("最新发布", ArtlistDropdownTrigger.Tone.NEUTRAL, R.drawable.ic_v3_sort_24),
+                Triple("最多收藏", ArtlistDropdownTrigger.Tone.ACCENT, R.drawable.ic_v3_sort_24),
+                Triple("NSFW", ArtlistDropdownTrigger.Tone.ROSE, 0),
+            ).forEach { (label, tone, iconRes) ->
+                trigger.render(label = label, tone = tone, leadingIconRes = iconRes)
+                trigger.setExpanded(true)
+                measureLayoutAndDraw(trigger, widthDp, exactWidth = false)
+                assertAllVisibleLabelsHaveWidth(trigger)
+                assertTrue(trigger.anchorSurface.width > 0)
+                trigger.setExpanded(false)
+            }
+        }
+    }
+
+    @Test
+    fun `colored artlist components dynamically follow active app theme colors with contrast safety`() {
+        val app = RuntimeEnvironment.getApplication()
+        val themeStyles = listOf(
+            R.style.AppTheme_Index0, // Indigo (#686bdd)
+            R.style.AppTheme_Index4, // Bright Yellow (#fee65e) - needs light-mode contrast guard
+            R.style.AppTheme_Index5, // Cherry Pink (#fe83a2)
+            R.style.AppTheme_Index8, // Green (#4CAF50)
+            R.style.AppTheme_Index10, // Snow White (#4A4F5A)
+        )
+
+        val resolvedRoleColors = mutableSetOf<Int>()
+        val resolvedIndicatorStarts = mutableSetOf<Int>()
+
+        themeStyles.forEach { styleRes ->
+            val cfg = Configuration(app.resources.configuration).apply {
+                densityDpi = 160
+                fontScale = 1.0f
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+            }
+            val ctx = ContextThemeWrapper(app.createConfigurationContext(cfg), styleRes)
+            val palette = V3Palette.from(ctx)
+            val surfaceBg = ctx.color(R.color.v3_bg)
+
+            val gradient = artlistThemeAccentGradientColors(palette, surfaceBg)
+            assertEquals(2, gradient.size)
+            val contrast = ColorUtils.calculateContrast(gradient[0] or (0xFF shl 24), surfaceBg or (0xFF shl 24))
+            assertTrue("Expected visible accent contrast on theme $styleRes, got $contrast", contrast >= 2.6)
+            resolvedIndicatorStarts += gradient[0]
+
+            val card = ArtlistCardView(ctx, glide = Glide.with(app))
+            card.bind(
+                item = sampleArtlist(id = 1L),
+                picker = false,
+                isOwner = false,
+                showCuratorRow = true,
+                onClick = {},
+            )
+            measureLayoutAndDraw(card, 412)
+            val roleLabel = collectVisibleTextViews(card).first {
+                it.text.toString() == ctx.getString(R.string.artlist_detail_curator_badge)
+            }
+            assertEquals(palette.textAccent, roleLabel.currentTextColor)
+            resolvedRoleColors += roleLabel.currentTextColor
+            card.recycle()
+        }
+
+        // Distinct app themes must produce distinct accent colors (never stuck on one hardcoded purple)
+        assertEquals(themeStyles.size, resolvedRoleColors.size)
+        assertEquals(themeStyles.size, resolvedIndicatorStarts.size)
+    }
+
+    private fun measureLayoutAndDraw(view: View, widthPx: Int, exactWidth: Boolean = true) {
+        val wSpec = View.MeasureSpec.makeMeasureSpec(
+            widthPx,
+            if (exactWidth) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST,
+        )
+        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        view.measure(wSpec, hSpec)
+        val w = view.measuredWidth.coerceAtLeast(1)
+        val h = view.measuredHeight.coerceAtLeast(1)
+        view.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bmp))
+        bmp.recycle()
+    }
+
+    private fun collectVisibleTextViews(root: View, out: MutableList<TextView> = mutableListOf()): List<TextView> {
+        if (root.visibility != View.VISIBLE) return out
+        if (root is TextView && root.text.isNotEmpty()) out.add(root)
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                collectVisibleTextViews(root.getChildAt(i), out)
+            }
+        }
+        return out
+    }
+
+    private fun assertAllVisibleLabelsHaveWidth(root: View) {
+        collectVisibleTextViews(root).forEach { tv ->
+            assertTrue("Expected visible label '${tv.text}' to have width > 0", tv.width > 0)
+        }
     }
 }
