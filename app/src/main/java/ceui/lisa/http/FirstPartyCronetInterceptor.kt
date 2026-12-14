@@ -479,6 +479,9 @@ class FirstPartyCronetInterceptor(
                 throw InterruptedIOException("timeout")
             }
             if (phaseDeadlineNanos != null && now >= phaseDeadlineNanos) {
+                if (hopGeneration.get() != seenHop) {
+                    continue
+                }
                 urlRequest.cancel()
                 throw PreResponseFailure(SocketTimeoutException("timeout"))
             }

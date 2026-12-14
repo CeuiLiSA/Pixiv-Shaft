@@ -697,59 +697,64 @@ class FirstPartyCronetInterceptorTest {
 
     @Test
     fun `late status callback from previous hop does not pollute next hop timeout`() {
-        val statusExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val hop1Polled = java.util.concurrent.CountDownLatch(1)
+        val hop2Recognized = java.util.concurrent.CountDownLatch(1)
+        val lateDelivered = java.util.concurrent.CountDownLatch(1)
         val redirected = java.util.concurrent.atomic.AtomicBoolean(false)
-        val deliveredLateHop1 = java.util.concurrent.atomic.AtomicBoolean(false)
+        val hop1ListenerRef = java.util.concurrent.atomic.AtomicReference<UrlRequest.StatusListener?>(null)
+
         val engine = FakeCronetEngine { _, callback, executor ->
             FakeUrlRequest(callback, executor) { req, cb ->
-                Thread.sleep(20)
+                assertTrue("hop1 should be polled", hop1Polled.await(2, TimeUnit.SECONDS))
                 redirected.set(true)
                 cb.onRedirectReceived(
                     req,
                     fakeResponseInfo(302, "Found", "h2", mapOf("Location" to listOf("https://pixshaft.com/v1/hop2"))),
                     "https://pixshaft.com/v1/hop2",
                 )
-                // Sleep 90ms in hop 2 CONNECTING: < 180ms connectTimeout, but > 40ms readTimeout.
+                assertTrue("hop2 should be recognized by awaitHeaders", hop2Recognized.await(2, TimeUnit.SECONDS))
+                // Deliver hop 1's stale WAITING_FOR_RESPONSE AFTER hop 2 was recognized and cleared statusRef.
+                hop1ListenerRef.get()?.onStatus(UrlRequest.Status.WAITING_FOR_RESPONSE)
+                lateDelivered.countDown()
+                // Sleep 90ms in hop 2 CONNECTING: < 200ms connectTimeout, but > 40ms readTimeout.
                 Thread.sleep(90)
                 cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
             }.apply {
                 customGetStatus = { listener ->
-                    if (!redirected.get() && deliveredLateHop1.compareAndSet(false, true)) {
-                        statusExecutor.execute {
-                            Thread.sleep(45) // Fires after hop 2 has started
-                            listener?.onStatus(UrlRequest.Status.WAITING_FOR_RESPONSE)
+                    if (!redirected.get()) {
+                        hop1ListenerRef.compareAndSet(null, listener)
+                        hop1Polled.countDown()
+                    } else {
+                        // First hop 2 poll signals recognition without overwriting statusRef before lateDelivered.
+                        hop2Recognized.countDown()
+                        if (lateDelivered.count == 0L) {
+                            listener?.onStatus(UrlRequest.Status.CONNECTING)
                         }
-                    } else if (redirected.get()) {
-                        listener?.onStatus(UrlRequest.Status.CONNECTING)
                     }
                 }
                 responseChunks = listOf("clean-hop2".toByteArray())
             }
         }
-        try {
-            val client =
-                OkHttpClient.Builder()
-                    .connectTimeout(180, TimeUnit.MILLISECONDS)
-                    .readTimeout(40, TimeUnit.MILLISECONDS)
-                    .addInterceptor(
-                        FirstPartyCronetInterceptor(
-                            context = dummyContext(),
-                            followRedirects = true,
-                            engineProvider = FakeEngineProvider { engine },
-                        )
+        val client =
+            OkHttpClient.Builder()
+                .connectTimeout(200, TimeUnit.MILLISECONDS)
+                .readTimeout(40, TimeUnit.MILLISECONDS)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        engineProvider = FakeEngineProvider { engine },
                     )
-                    .build()
+                )
+                .build()
 
-            client.newCall(Request.Builder().url("https://pixshaft.com/v1/hop1").build())
-                .execute()
-                .use { resp ->
-                    assertEquals(200, resp.code)
-                    assertEquals("clean-hop2", resp.body?.string())
-                    assertTrue(deliveredLateHop1.get())
-                }
-        } finally {
-            statusExecutor.shutdownNow()
-        }
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/hop1").build())
+            .execute()
+            .use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("clean-hop2", resp.body?.string())
+                assertEquals(0L, lateDelivered.count)
+            }
     }
 
     private fun dummyContext(): Context = RuntimeEnvironment.getApplication()
