@@ -35,6 +35,7 @@ import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.discovery.DiscoverViewModel
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.cardSurface
@@ -1261,7 +1262,7 @@ internal class DiscoverArtlistCardView(
             lastSavedState = saved
             quickActionBtn.setOnClickListener { v ->
                 if (!saveBusy) {
-                    WitHaptics.toggle(v, !saved)
+                    playToggleHaptic(v, !saved)
                     onQuickActionClick()
                 }
             }

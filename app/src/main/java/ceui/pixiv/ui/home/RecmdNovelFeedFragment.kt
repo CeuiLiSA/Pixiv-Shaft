@@ -32,6 +32,7 @@ import ceui.pixiv.ui.common.showNovelCardMenu
 import ceui.pixiv.ui.novel.reader.ReaderProgressStore
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import com.bumptech.glide.Glide
 
 private val PAYLOAD_RANK_TITLE = Any()
@@ -253,6 +254,7 @@ private class RecmdNovelRankAdapter(
             .placeholder(R.color.v3_surface_2).into(b.userHead)
         b.root.setOnClick { onClickNovel(novel.id) }
         b.root.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
             onLongClickNovel(novel)
             true
         }

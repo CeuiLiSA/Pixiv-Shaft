@@ -38,6 +38,7 @@ import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.SkeletonBlock
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.*
 import com.bumptech.glide.Glide
@@ -799,7 +800,7 @@ internal class ArtlistCardView(
             lastSavedState = saved
             quickActionBtn.setOnClickListener { v ->
                 if (!saveBusy) {
-                    WitHaptics.toggle(v, !saved)
+                    playToggleHaptic(v, !saved)
                     onQuickActionClick()
                 }
             }
