@@ -57,13 +57,17 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 internal data class CommunityNotificationFeedItem(
     val notification: CommunityNotificationItem,
@@ -72,6 +76,16 @@ internal data class CommunityNotificationFeedItem(
 ) : FeedItem {
     override val feedKey: Any get() = notification.id
 }
+
+internal data class PendingCommunityAutoRead(
+    val token: Long,
+    val viewerUid: Long,
+    val category: String,
+    val categoryUnreadCount: Int,
+    val unreadIds: List<String>,
+    val idToCategory: Map<String, String>,
+    val partial: Boolean,
+)
 
 @HiltViewModel
 internal class CommunityNotificationViewModel @Inject constructor(
@@ -91,17 +105,54 @@ internal class CommunityNotificationViewModel @Inject constructor(
     private val _busyFollowUids = MutableStateFlow<Set<Long>>(emptySet())
     val busyFollowUids: StateFlow<Set<Long>> = _busyFollowUids.asStateFlow()
 
+    private val _pendingAutoRead = MutableStateFlow<PendingCommunityAutoRead?>(null)
+    val pendingAutoRead: StateFlow<PendingCommunityAutoRead?> = _pendingAutoRead.asStateFlow()
+
+    private val ackedIds: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    private val autoReadSeq = AtomicLong(0L)
+
     val source: FeedSource<String> = object : FeedSource<String> {
         override suspend fun load(cursor: String?): FeedPage<String> {
             val activeCat = category
+            val viewerUid = center.currentViewerUid()
             val page = center.loadNotifications(category = activeCat, cursor = cursor, limit = 20)
             if (category != activeCat) throw CancellationException("category_changed")
             _partial.value = page.partial
+            if (cursor == null) {
+                val unreadIds = mutableListOf<String>()
+                val idToCategory = linkedMapOf<String, String>()
+                for (item in page.items) {
+                    if (!item.read) {
+                        for (id in item.effectiveGroupedIds) {
+                            unreadIds.add(id)
+                            if (item.category.isNotBlank()) {
+                                idToCategory[id] = item.category
+                            }
+                        }
+                    }
+                }
+                val categoryUnread = page.toUnreadSummary().countFor(activeCat)
+                _pendingAutoRead.value = if (unreadIds.isNotEmpty() || categoryUnread > 0) {
+                    PendingCommunityAutoRead(
+                        token = autoReadSeq.incrementAndGet(),
+                        viewerUid = viewerUid,
+                        category = activeCat,
+                        categoryUnreadCount = categoryUnread,
+                        unreadIds = unreadIds,
+                        idToCategory = idToCategory,
+                        partial = page.partial,
+                    )
+                } else {
+                    null
+                }
+            }
             val cachedFollows = center.followStates.value
             val items = page.items.map { item ->
                 val following = cachedFollows[item.actorUid] ?: item.actorFollowing
+                val alreadyAcked = !item.read &&
+                    item.effectiveGroupedIds.let { it.isNotEmpty() && it.all(ackedIds::contains) }
                 CommunityNotificationFeedItem(
-                    notification = item,
+                    notification = if (alreadyAcked) item.copy(read = true) else item,
                     followingActor = following,
                     followBusy = item.actorUid in _busyFollowUids.value,
                 )
@@ -113,24 +164,71 @@ internal class CommunityNotificationViewModel @Inject constructor(
     fun selectCategory(next: String): Boolean {
         if (category == next) return false
         category = next
+        _pendingAutoRead.value = null
         return true
+    }
+
+    /**
+     * Clears the viewed category's unread badge as soon as the first page has loaded while the
+     * `互动` tab is actively resumed, while preserving per-row unread highlights for the current
+     * visit so the user can still see which items are new.
+     */
+    fun acknowledgeLoadedPage(pending: PendingCommunityAutoRead) {
+        if (!_pendingAutoRead.compareAndSet(pending, null)) return
+        if (pending.viewerUid <= 0L || center.currentViewerUid() != pending.viewerUid) return
+        val unackedIds = pending.unreadIds.filter { it !in ackedIds }
+        val allCategoryUnreadsOnPage = pending.unreadIds.isNotEmpty() &&
+            pending.unreadIds.size >= pending.categoryUnreadCount &&
+            pending.unreadIds.size <= MAX_MARK_READ_IDS
+
+        when {
+            allCategoryUnreadsOnPage || pending.partial -> {
+                if (unackedIds.isEmpty()) return
+                val unackedCounts = linkedMapOf<String, Int>()
+                for (id in unackedIds) {
+                    val cat = pending.idToCategory[id]
+                    if (!cat.isNullOrBlank()) {
+                        unackedCounts[cat] = (unackedCounts[cat] ?: 0) + 1
+                    }
+                }
+                ackedIds.addAll(unackedIds)
+                val deferred = center.markNotificationsReadDurable(
+                    ids = unackedIds,
+                    optimisticCountsByCategory = unackedCounts,
+                )
+                releaseTrackedIdsOnFailure(deferred, unackedIds)
+            }
+            pending.categoryUnreadCount > 0 -> {
+                ackedIds.addAll(unackedIds)
+                val deferred = center.markNotificationsReadDurable(
+                    category = pending.category,
+                )
+                releaseTrackedIdsOnFailure(deferred, unackedIds)
+            }
+        }
     }
 
     fun markItemRead(item: CommunityNotificationItem) {
         if (item.read) return
-        val ids = item.effectiveGroupedIds
+        val ids = item.effectiveGroupedIds.filter { it !in ackedIds }
         if (ids.isEmpty()) return
-        center.applyOptimisticUnreadDecrement(item.category, ids.size)
-        viewModelScope.launch {
-            runCatching { center.markNotificationsRead(ids = ids) }
-        }
+        ackedIds.addAll(ids)
+        val counts = if (item.category.isNotBlank()) mapOf(item.category to ids.size) else null
+        val deferred = center.markNotificationsReadDurable(
+            ids = ids,
+            optimisticCountsByCategory = counts,
+        )
+        releaseTrackedIdsOnFailure(deferred, ids)
     }
 
     fun markAllRead(onDone: (Boolean) -> Unit) {
+        _pendingAutoRead.value = null
+        val deferred = center.markNotificationsReadDurable(
+            category = CommunityUnreadSummary.CATEGORY_ALL,
+        )
         viewModelScope.launch {
             val ok = try {
-                center.markNotificationsRead(category = CommunityUnreadSummary.CATEGORY_ALL)
-                true
+                deferred.await()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -138,6 +236,22 @@ internal class CommunityNotificationViewModel @Inject constructor(
             }
             onDone(ok)
         }
+    }
+
+    private fun releaseTrackedIdsOnFailure(deferred: Deferred<Boolean>, ids: List<String>) {
+        if (ids.isEmpty()) return
+        deferred.invokeOnCompletion { cause ->
+            val succeeded = cause == null &&
+                !deferred.isCancelled &&
+                runCatching { deferred.getCompleted() }.getOrDefault(false)
+            if (!succeeded) {
+                ackedIds.removeAll(ids.toSet())
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_MARK_READ_IDS = 200
     }
 
     fun toggleFollowActor(targetUid: Long, currentlyFollowing: Boolean, onError: () -> Unit) {
@@ -236,8 +350,12 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
                 blurR18 = blurR18,
                 glide = glide,
                 onRowClick = { openNotification(notif) },
-                onAvatarClick = { openUserProfile(notif.actorUid) },
+                onAvatarClick = {
+                    markRowReadLocallyAndSync(notif)
+                    openUserProfile(notif.actorUid)
+                },
                 onFollowClick = {
+                    markRowReadLocallyAndSync(notif)
                     vm.toggleFollowActor(notif.actorUid, item.followingActor) {
                         if (isAdded) Common.showToast(getString(R.string.community_follow_failed))
                     }
@@ -288,8 +406,12 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
                                 val updated = followMap[raw.notification.actorUid]
                                 if (updated != null && updated != raw.followingActor) {
                                     raw.copy(followingActor = updated)
-                                } else raw
-                            } else raw
+                                } else {
+                                    raw
+                                }
+                            } else {
+                                raw
+                            }
                         }
                     }
                 }
@@ -299,8 +421,22 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
                             if (raw.notification.type == "community_follow") {
                                 val isBusy = raw.notification.actorUid in busy
                                 if (isBusy != raw.followBusy) raw.copy(followBusy = isBusy) else raw
-                            } else raw
+                            } else {
+                                raw
+                            }
                         }
+                    }
+                }
+            }
+        }
+
+        // Only acknowledge unreads once this tab is actually resumed (BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT),
+        // so opening NotificationPagerFragment directly on Pixiv/Info tabs never silently clears community unreads.
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                vm.pendingAutoRead.collect { pending ->
+                    if (pending != null) {
+                        vm.acknowledgeLoadedPage(pending)
                     }
                 }
             }
@@ -319,23 +455,32 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
             if (!isAdded) return@markAllRead
             Common.showToast(
                 getString(
-                    if (ok) R.string.community_notif_marked_all_read
-                    else R.string.community_notif_mark_read_failed,
+                    if (ok) {
+                        R.string.community_notif_marked_all_read
+                    } else {
+                        R.string.community_notif_mark_read_failed
+                    },
                 ),
             )
             if (!ok) feedViewModel.refresh()
         }
     }
 
-    private fun openNotification(item: CommunityNotificationItem) {
+    private fun markRowReadLocallyAndSync(item: CommunityNotificationItem) {
         if (!item.read) {
             feedViewModel.updateItems<CommunityNotificationFeedItem> { raw ->
                 if (raw.notification.id == item.id) {
                     raw.copy(notification = raw.notification.copy(read = true))
-                } else raw
+                } else {
+                    raw
+                }
             }
             vm.markItemRead(item)
         }
+    }
+
+    private fun openNotification(item: CommunityNotificationItem) {
+        markRowReadLocallyAndSync(item)
         val ctx = requireContext()
         when (item.type) {
             "plaza_reply", "plaza_comment_reply", "plaza_like", "plaza_react" -> {

@@ -29,17 +29,25 @@ import ceui.pixiv.ui.artlist.ArtlistApi
 import ceui.pixiv.ui.artlist.ArtlistPage
 import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.ui.artlist.ArtlistSaveActor
+import ceui.pixiv.ui.notification.CommunityNotificationFeedItem
 import ceui.pixiv.ui.notification.CommunityNotificationRowView
+import ceui.pixiv.ui.notification.CommunityNotificationViewModel
 import com.bumptech.glide.Glide
 import com.google.gson.Gson
+import java.lang.reflect.Proxy
+import java.util.Locale
+import javax.inject.Provider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -50,9 +58,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import retrofit2.Response
-import java.lang.reflect.Proxy
-import java.util.Locale
-import javax.inject.Provider
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = Application::class)
@@ -203,7 +208,9 @@ class CommunityCenterAndSocialTest {
             if (method.name == "feed") {
                 capturedScopes += (args?.get(7) as? String) to (args?.get(4) as? String)
                 PlazaPage(emptyList(), null)
-            } else error("unexpected ${method.name}")
+            } else {
+                error("unexpected ${method.name}")
+            }
         } as PlazaApi
 
         val source = PlazaFeedSource(
@@ -226,7 +233,9 @@ class CommunityCenterAndSocialTest {
             if (method.name == "feed") {
                 activeScope = PlazaScope.ALL
                 PlazaPage(emptyList(), null)
-            } else error("unexpected ${method.name}")
+            } else {
+                error("unexpected ${method.name}")
+            }
         } as PlazaApi
         val raceSource = PlazaFeedSource(
             api = switchingApi,
@@ -720,5 +729,331 @@ class CommunityCenterAndSocialTest {
         account.value = AccountResponse(user = User(id = 99L, name = "Other"))
         assertNull(center.cachedUserCommunity(88L))
         assertNull(center.cachedUserCommunity(77L))
+    }
+
+    @Test
+    fun `CommunityNotificationViewModel auto-marks loaded unread page read when resumed while preserving row highlight and deduplicating taps`() = runTest {
+        val readRequests = mutableListOf<CommunityMarkReadRequest>()
+        val unreadSave = CommunityNotificationItem(
+            id = "artlist:42",
+            source = "artlist",
+            type = "artlist_save",
+            category = CommunityUnreadSummary.CATEGORY_ARTLIST,
+            actorUid = 88L,
+            actorName = "baimo",
+            groupedIds = listOf("artlist:42"),
+            artlistId = 7L,
+            targetTitle = "桌面端壁纸",
+            createdAt = 1_000_000L,
+            read = false,
+        )
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long) = Response.success(UserCommunitySummary(uid = uid))
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) = Response.success(
+                CommunityNotificationPage(
+                    items = listOf(unreadSave),
+                    nextCursor = null,
+                    unreadCount = 1,
+                    byCategory = CommunityUnreadByCategory(artlist = 1),
+                ),
+            )
+            override suspend fun unreadNotifications() = Response.success(
+                CommunityUnreadSummary(unreadCount = 1, byCategory = CommunityUnreadByCategory(artlist = 1)),
+            )
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest): Response<CommunityUnreadSummary> {
+                readRequests += body
+                return Response.success(CommunityUnreadSummary.EMPTY)
+            }
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(CommunityFollowResult())
+            override suspend fun unfollow(uid: Long) = Response.success(CommunityFollowResult())
+            override suspend fun follows(kind: String, before: Long?, limit: Int) = Response.success(CommunityFollowPage())
+        }
+
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply {
+            isLiteOverride = false
+            writeScope = this@runTest
+        }
+        val vm = CommunityNotificationViewModel(SavedStateHandle(), center)
+
+        // Loading page 1 keeps row highlighted and stages pendingAutoRead without clearing before resume
+        val feedPage = vm.source.load(null)
+        val firstRow = feedPage.items.single() as CommunityNotificationFeedItem
+        assertFalse(firstRow.notification.read)
+        assertEquals(1, center.unread.value.unreadCount)
+        val pending = vm.pendingAutoRead.value
+        assertNotNull(pending)
+        assertEquals(listOf("artlist:42"), pending?.unreadIds)
+        assertTrue(readRequests.isEmpty())
+
+        // Once the tab resumes, auto-ack clears the external red badge synchronously and posts exact IDs
+        vm.acknowledgeLoadedPage(pending!!)
+        assertNull(vm.pendingAutoRead.value)
+        assertEquals(0, center.unread.value.unreadCount)
+        assertEquals(0, center.unread.value.byCategory.artlist)
+
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, readRequests.size)
+        assertEquals(listOf("artlist:42"), readRequests.single().ids)
+        assertNull(readRequests.single().category)
+
+        // Tapping the already-acknowledged row must not fire a duplicate POST /read
+        vm.markItemRead(firstRow.notification)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, readRequests.size)
+    }
+
+    @Test
+    fun `CommunityNotificationViewModel auto-mark falls back to category when unreads exceed page 1 and respects partial loads`() = runTest {
+        val readRequests = mutableListOf<CommunityMarkReadRequest>()
+        var nextPage = CommunityNotificationPage(
+            items = listOf(
+                CommunityNotificationItem(
+                    id = "artlist:1",
+                    source = "artlist",
+                    type = "artlist_save",
+                    category = CommunityUnreadSummary.CATEGORY_ARTLIST,
+                    groupedIds = listOf("artlist:1"),
+                    read = false,
+                ),
+            ),
+            unreadCount = 5,
+            byCategory = CommunityUnreadByCategory(reply = 2, artlist = 3),
+            partial = false,
+        )
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long) = Response.success(UserCommunitySummary(uid = uid))
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) = Response.success(nextPage)
+            override suspend fun unreadNotifications() = Response.success(CommunityUnreadSummary.EMPTY)
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest): Response<CommunityUnreadSummary> {
+                readRequests += body
+                val remaining = if (body.category == CommunityUnreadSummary.CATEGORY_ARTLIST) {
+                    CommunityUnreadSummary(unreadCount = 2, byCategory = CommunityUnreadByCategory(reply = 2))
+                } else {
+                    CommunityUnreadSummary.EMPTY
+                }
+                return Response.success(remaining)
+            }
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(CommunityFollowResult())
+            override suspend fun unfollow(uid: Long) = Response.success(CommunityFollowResult())
+            override suspend fun follows(kind: String, before: Long?, limit: Int) = Response.success(CommunityFollowPage())
+        }
+
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply {
+            isLiteOverride = false
+            writeScope = this@runTest
+        }
+        val vm = CommunityNotificationViewModel(SavedStateHandle(), center)
+
+        // Case A: 5 total unreads with only 1 on page 1 -> falls back to category="all"
+        vm.source.load(null)
+        vm.acknowledgeLoadedPage(vm.pendingAutoRead.value!!)
+        assertEquals(0, center.unread.value.unreadCount)
+        testScheduler.advanceUntilIdle()
+        assertEquals(CommunityMarkReadRequest(category = CommunityUnreadSummary.CATEGORY_ALL, ids = null), readRequests.last())
+
+        // Case B: partial degraded load -> marks only loaded IDs, never wipes unseen plaza unreads
+        nextPage = CommunityNotificationPage(
+            items = listOf(
+                CommunityNotificationItem(
+                    id = "artlist:2",
+                    source = "artlist",
+                    type = "artlist_save",
+                    category = CommunityUnreadSummary.CATEGORY_ARTLIST,
+                    groupedIds = listOf("artlist:2"),
+                    read = false,
+                ),
+            ),
+            unreadCount = 3,
+            byCategory = CommunityUnreadByCategory(artlist = 3),
+            partial = true,
+        )
+        vm.source.load(null)
+        vm.acknowledgeLoadedPage(vm.pendingAutoRead.value!!)
+        testScheduler.advanceUntilIdle()
+        assertEquals(CommunityMarkReadRequest(category = null, ids = listOf("artlist:2")), readRequests.last())
+
+        // Case C: single-category filter clears only the viewed category, keeping other categories intact
+        assertTrue(vm.selectCategory(CommunityUnreadSummary.CATEGORY_ARTLIST))
+        nextPage = CommunityNotificationPage(
+            items = listOf(
+                CommunityNotificationItem(
+                    id = "artlist:3",
+                    source = "artlist",
+                    type = "artlist_save",
+                    category = CommunityUnreadSummary.CATEGORY_ARTLIST,
+                    groupedIds = listOf("artlist:3"),
+                    read = false,
+                ),
+            ),
+            unreadCount = 5,
+            byCategory = CommunityUnreadByCategory(reply = 2, artlist = 3),
+            partial = false,
+        )
+        vm.source.load(null)
+        vm.acknowledgeLoadedPage(vm.pendingAutoRead.value!!)
+        assertEquals(2, center.unread.value.unreadCount)
+        assertEquals(2, center.unread.value.byCategory.reply)
+        assertEquals(0, center.unread.value.byCategory.artlist)
+        testScheduler.advanceUntilIdle()
+        assertEquals(CommunityMarkReadRequest(category = CommunityUnreadSummary.CATEGORY_ARTLIST, ids = null), readRequests.last())
+    }
+
+    @Test
+    fun `CommunityCenter durable mark-read blocks stale refreshUnread while in flight and rolls back on failure`() = runTest {
+        val readGate = CompletableDeferred<Response<CommunityUnreadSummary>>()
+        var unreadPollCalls = 0
+        var failNextRead = false
+        var now = 2_000_000L
+
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long) = Response.success(UserCommunitySummary(uid = uid))
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) =
+                Response.success(CommunityNotificationPage())
+            override suspend fun unreadNotifications(): Response<CommunityUnreadSummary> {
+                unreadPollCalls++
+                return Response.success(
+                    CommunityUnreadSummary(unreadCount = 2, byCategory = CommunityUnreadByCategory(artlist = 2)),
+                )
+            }
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest): Response<CommunityUnreadSummary> {
+                if (failNextRead) {
+                    return Response.error(503, """{"error":"unavailable"}""".toResponseBody("application/json".toMediaType()))
+                }
+                return readGate.await()
+            }
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(CommunityFollowResult())
+            override suspend fun unfollow(uid: Long) = Response.success(CommunityFollowResult())
+            override suspend fun follows(kind: String, before: Long?, limit: Int) = Response.success(CommunityFollowPage())
+        }
+
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply {
+            isLiteOverride = false
+            clock = { now }
+            writeScope = this@runTest
+        }
+
+        // Seed 2 unread artlist notifications
+        assertEquals(2, center.refreshUnread(force = true)?.unreadCount)
+        assertEquals(1, unreadPollCalls)
+
+        // Start durable read write -> badge clears synchronously to 0
+        val inFlight = center.markNotificationsReadDurable(
+            ids = listOf("artlist:10", "artlist:11"),
+            optimisticCountsByCategory = mapOf(CommunityUnreadSummary.CATEGORY_ARTLIST to 2),
+        )
+        assertEquals(0, center.unread.value.unreadCount)
+
+        // Returning to Artlists/MainActivity triggers refreshUnread while POST is still in flight ->
+        // must NOT hit server or resurrect the old count of 2
+        now += CommunityCenter.UNREAD_POLL_MIN_INTERVAL_MS + 1_000L
+        assertEquals(0, center.refreshUnread(force = true)?.unreadCount)
+        assertEquals(1, unreadPollCalls)
+        assertEquals(0, center.unread.value.unreadCount)
+
+        // Complete POST /read -> authoritative 0 sticks
+        readGate.complete(Response.success(CommunityUnreadSummary.EMPTY))
+        assertTrue(inFlight.await())
+        assertEquals(0, center.unread.value.unreadCount)
+
+        // Failure case: rollback restores previous summary and resets poll throttle
+        now += CommunityCenter.UNREAD_POLL_MIN_INTERVAL_MS + 1_000L
+        assertEquals(2, center.refreshUnread(force = false)?.unreadCount)
+        assertEquals(2, unreadPollCalls)
+
+        failNextRead = true
+        val failed = center.markNotificationsReadDurable(category = CommunityUnreadSummary.CATEGORY_ALL)
+        assertEquals(0, center.unread.value.unreadCount)
+        assertFalse(failed.await())
+        assertEquals(2, center.unread.value.unreadCount)
+        // Throttle was reset on failure, so an immediate non-forced refresh hits network again
+        assertEquals(2, center.refreshUnread(force = false)?.unreadCount)
+        assertEquals(3, unreadPollCalls)
+    }
+
+    @Test
+    fun `CommunityNotificationViewModel retries after failed auto-ack and drops pending auto-ack across account switch`() = runTest {
+        var readCalls = 0
+        var failFirst = true
+        var currentItem = CommunityNotificationItem(
+            id = "artlist:99",
+            source = "artlist",
+            type = "artlist_save",
+            category = CommunityUnreadSummary.CATEGORY_ARTLIST,
+            groupedIds = listOf("artlist:99"),
+            read = false,
+        )
+        val fakeCommunityApi = object : CommunityApi {
+            override suspend fun userCommunity(uid: Long) = Response.success(UserCommunitySummary(uid = uid))
+            override suspend fun notifications(category: String, cursor: String?, limit: Int) = Response.success(
+                CommunityNotificationPage(
+                    items = listOf(currentItem),
+                    unreadCount = 1,
+                    byCategory = CommunityUnreadByCategory(artlist = 1),
+                ),
+            )
+            override suspend fun unreadNotifications() = Response.success(CommunityUnreadSummary.EMPTY)
+            override suspend fun markNotificationsRead(body: CommunityMarkReadRequest): Response<CommunityUnreadSummary> {
+                readCalls++
+                if (failFirst) {
+                    failFirst = false
+                    return Response.error(503, """{"error":"down"}""".toResponseBody("application/json".toMediaType()))
+                }
+                return Response.success(CommunityUnreadSummary.EMPTY)
+            }
+        }
+        val fakePlazaSocialApi = object : CommunityPlazaApi {
+            override suspend fun follow(uid: Long, body: CommunityActorMeta) = Response.success(CommunityFollowResult())
+            override suspend fun unfollow(uid: Long) = Response.success(CommunityFollowResult())
+            override suspend fun follows(kind: String, before: Long?, limit: Int) = Response.success(CommunityFollowPage())
+        }
+
+        val center = CommunityCenter(
+            communityApiProvider = Provider { fakeCommunityApi },
+            communityPlazaApiProvider = Provider { fakePlazaSocialApi },
+            sessionManager = SessionManager,
+        ).apply {
+            isLiteOverride = false
+            writeScope = this@runTest
+        }
+        val vm = CommunityNotificationViewModel(SavedStateHandle(), center)
+
+        // First auto-ack fails -> rolls back unread count and releases tracked ID so tapping retries
+        vm.source.load(null)
+        vm.acknowledgeLoadedPage(vm.pendingAutoRead.value!!)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, readCalls)
+        assertEquals(1, center.unread.value.unreadCount)
+
+        vm.markItemRead(currentItem)
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, readCalls)
+        assertEquals(0, center.unread.value.unreadCount)
+
+        // Pending auto-ack staged for a fresh item on account 42 must be ignored after switching to account 99
+        currentItem = currentItem.copy(id = "artlist:100", groupedIds = listOf("artlist:100"))
+        vm.source.load(null)
+        val pendingFromOldAccount = vm.pendingAutoRead.value!!
+        account.value = AccountResponse(user = User(id = 99L, name = "Other"))
+        vm.acknowledgeLoadedPage(pendingFromOldAccount)
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, readCalls)
     }
 }

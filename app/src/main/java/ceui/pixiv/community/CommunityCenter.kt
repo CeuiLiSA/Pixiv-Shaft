@@ -6,7 +6,21 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.BuildConfig
 import ceui.pixiv.session.SessionManager
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.function.IntConsumer
+import javax.inject.Inject
+import javax.inject.Provider
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,12 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicLong
-import java.util.function.IntConsumer
-import javax.inject.Inject
-import javax.inject.Provider
-import javax.inject.Singleton
+import timber.log.Timber
 
 data class CommunityFollowChange(
     val viewerUid: Long,
@@ -46,6 +55,30 @@ class CommunityCenter @Inject constructor(
     private val unreadMutex = Mutex()
     private val followMutex = Mutex()
     private val userCommunityCacheLock = Any()
+    private val pendingReadWritesLock = Any()
+    private val pendingReadWritesByUid = HashMap<Long, Int>()
+
+    private val writeExceptionHandler = CoroutineExceptionHandler { _, error ->
+        Timber.w(error, "CommunityCenter background write failed")
+    }
+    internal var writeScope: CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO + writeExceptionHandler)
+
+    private fun hasPendingReadWrites(uid: Long): Boolean =
+        synchronized(pendingReadWritesLock) { (pendingReadWritesByUid[uid] ?: 0) > 0 }
+
+    private fun incrementPendingReadWrites(uid: Long) {
+        synchronized(pendingReadWritesLock) {
+            pendingReadWritesByUid[uid] = (pendingReadWritesByUid[uid] ?: 0) + 1
+        }
+    }
+
+    private fun decrementPendingReadWrites(uid: Long) {
+        synchronized(pendingReadWritesLock) {
+            val next = (pendingReadWritesByUid[uid] ?: 0) - 1
+            if (next <= 0) pendingReadWritesByUid.remove(uid) else pendingReadWritesByUid[uid] = next
+        }
+    }
 
     private data class CachedUserCommunity(
         val summary: UserCommunitySummary,
@@ -145,6 +178,7 @@ class CommunityCenter @Inject constructor(
         if (!isCommunityEnabled) return null
         val uid = syncAccountScope()
         if (uid <= 0L) return null
+        if (hasPendingReadWrites(uid)) return _unread.value
         val now = clock()
         if (!force && lastUnreadFetchedAt > 0L && now - lastUnreadFetchedAt < UNREAD_POLL_MIN_INTERVAL_MS) {
             return _unread.value
@@ -152,6 +186,7 @@ class CommunityCenter @Inject constructor(
         return unreadMutex.withLock {
             val lockedUid = syncAccountScope()
             if (lockedUid <= 0L) return@withLock null
+            if (hasPendingReadWrites(lockedUid)) return@withLock _unread.value
             val lockedNow = clock()
             if (!force && lastUnreadFetchedAt > 0L && lockedNow - lastUnreadFetchedAt < UNREAD_POLL_MIN_INTERVAL_MS) {
                 return@withLock _unread.value
@@ -167,7 +202,9 @@ class CommunityCenter @Inject constructor(
             if (currentViewerUid() != lockedUid) return@withLock null
             if (!resp.isSuccessful) return@withLock null
             val body = resp.body() ?: return@withLock null
-            if (unreadVersion.get() != startRev) return@withLock _unread.value
+            if (unreadVersion.get() != startRev || hasPendingReadWrites(lockedUid)) {
+                return@withLock _unread.value
+            }
             lastUnreadFetchedAt = clock()
             _unread.value = body
             body
@@ -186,7 +223,7 @@ class CommunityCenter @Inject constructor(
         if (currentViewerUid() != uid) throw CancellationException("account_changed")
         if (!resp.isSuccessful) throw IOException("http_${resp.code()}")
         val page = resp.body() ?: throw IOException("empty_body")
-        if (unreadVersion.get() == startRev) {
+        if (unreadVersion.get() == startRev && !hasPendingReadWrites(uid)) {
             lastUnreadFetchedAt = clock()
             _unread.value = page.toUnreadSummary()
         }
@@ -207,18 +244,146 @@ class CommunityCenter @Inject constructor(
     ): CommunityUnreadSummary {
         val uid = syncAccountScope()
         if (!isCommunityEnabled || uid <= 0L) return CommunityUnreadSummary.EMPTY
-        val writeRev = bumpUnreadVersion()
-        val resp = communityApiProvider.get().markNotificationsRead(
-            CommunityMarkReadRequest(category = category, ids = ids),
-        )
-        if (currentViewerUid() != uid) return CommunityUnreadSummary.EMPTY
-        if (!resp.isSuccessful) throw IOException("http_${resp.code()}")
-        val summary = resp.body() ?: CommunityUnreadSummary.EMPTY
-        if (unreadVersion.get() == writeRev) {
-            lastUnreadFetchedAt = clock()
-            _unread.value = summary
+        incrementPendingReadWrites(uid)
+        try {
+            val writeRev = bumpUnreadVersion()
+            val resp = communityApiProvider.get().markNotificationsRead(
+                CommunityMarkReadRequest(category = category, ids = ids),
+            )
+            if (currentViewerUid() != uid) return CommunityUnreadSummary.EMPTY
+            if (!resp.isSuccessful) throw IOException("http_${resp.code()}")
+            val summary = resp.body() ?: CommunityUnreadSummary.EMPTY
+            if (unreadVersion.compareAndSet(writeRev, writeRev + 1L)) {
+                _unreadRevision.value = writeRev + 1L
+                lastUnreadFetchedAt = clock()
+                _unread.value = summary
+            }
+            return summary
+        } finally {
+            decrementPendingReadWrites(uid)
         }
-        return summary
+    }
+
+    /**
+     * Optimistically clears the local unread count synchronously and persists the read receipt on
+     * [writeScope] so navigating back immediately never cancels the HTTP call or resurrects stale
+     * badges via a concurrent [refreshUnread]. If the request fails and no newer unread mutation
+     * superseded it, rolls back the optimistic count and clears the poll throttle.
+     */
+    fun markNotificationsReadDurable(
+        ids: List<String>? = null,
+        category: String? = null,
+        optimisticCountsByCategory: Map<String, Int>? = null,
+    ): Deferred<Boolean> {
+        val uid = syncAccountScope()
+        if (!isCommunityEnabled || uid <= 0L) return CompletableDeferred(false)
+        if (category == null && ids.isNullOrEmpty()) return CompletableDeferred(false)
+
+        var previousSummary = _unread.value
+        _unread.update { cur ->
+            previousSummary = cur
+            computeOptimisticUnread(
+                cur = cur,
+                category = category,
+                idsCount = ids?.size ?: 0,
+                optimisticCountsByCategory = optimisticCountsByCategory,
+            )
+        }
+        val writeRev = bumpUnreadVersion()
+        lastUnreadFetchedAt = clock()
+        incrementPendingReadWrites(uid)
+        val released = AtomicBoolean(false)
+        fun releasePendingWrite() {
+            if (released.compareAndSet(false, true)) {
+                decrementPendingReadWrites(uid)
+            }
+        }
+        fun rollbackIfStillLatest() {
+            if (currentViewerUid() == uid && unreadVersion.compareAndSet(writeRev, writeRev + 1L)) {
+                _unreadRevision.value = writeRev + 1L
+                lastUnreadFetchedAt = 0L
+                _unread.value = previousSummary
+            }
+        }
+
+        val deferred = try {
+            writeScope.async {
+                var ok = false
+                try {
+                    if (currentViewerUid() == uid) {
+                        val resp = communityApiProvider.get().markNotificationsRead(
+                            CommunityMarkReadRequest(category = category, ids = ids),
+                        )
+                        if (currentViewerUid() == uid && resp.isSuccessful) {
+                            val summary = resp.body() ?: CommunityUnreadSummary.EMPTY
+                            if (unreadVersion.compareAndSet(writeRev, writeRev + 1L)) {
+                                _unreadRevision.value = writeRev + 1L
+                                lastUnreadFetchedAt = clock()
+                                _unread.value = summary
+                            }
+                            ok = true
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "CommunityCenter markNotificationsReadDurable failed")
+                } finally {
+                    if (!ok) rollbackIfStillLatest()
+                    releasePendingWrite()
+                }
+                ok
+            }
+        } catch (t: Throwable) {
+            rollbackIfStillLatest()
+            releasePendingWrite()
+            throw t
+        }
+        deferred.invokeOnCompletion { cause ->
+            if (cause != null) rollbackIfStillLatest()
+            releasePendingWrite()
+        }
+        return deferred
+    }
+
+    private fun computeOptimisticUnread(
+        cur: CommunityUnreadSummary,
+        category: String?,
+        idsCount: Int,
+        optimisticCountsByCategory: Map<String, Int>?,
+    ): CommunityUnreadSummary {
+        if (category != null) {
+            val nextCat = when (category) {
+                CommunityUnreadSummary.CATEGORY_ALL -> CommunityUnreadByCategory()
+                CommunityUnreadSummary.CATEGORY_REPLY -> cur.byCategory.copy(reply = 0)
+                CommunityUnreadSummary.CATEGORY_LIKE -> cur.byCategory.copy(like = 0)
+                CommunityUnreadSummary.CATEGORY_ARTLIST -> cur.byCategory.copy(artlist = 0)
+                CommunityUnreadSummary.CATEGORY_FOLLOW -> cur.byCategory.copy(follow = 0)
+                else -> cur.byCategory
+            }
+            val total = nextCat.reply + nextCat.like + nextCat.artlist + nextCat.follow
+            return cur.copy(unreadCount = total, byCategory = nextCat)
+        }
+        if (!optimisticCountsByCategory.isNullOrEmpty()) {
+            val replyDec = (optimisticCountsByCategory[CommunityUnreadSummary.CATEGORY_REPLY] ?: 0).coerceAtLeast(0)
+            val likeDec = (optimisticCountsByCategory[CommunityUnreadSummary.CATEGORY_LIKE] ?: 0).coerceAtLeast(0)
+            val artlistDec = (optimisticCountsByCategory[CommunityUnreadSummary.CATEGORY_ARTLIST] ?: 0).coerceAtLeast(0)
+            val followDec = (optimisticCountsByCategory[CommunityUnreadSummary.CATEGORY_FOLLOW] ?: 0).coerceAtLeast(0)
+            val nextCat = cur.byCategory.copy(
+                reply = (cur.byCategory.reply - replyDec).coerceAtLeast(0),
+                like = (cur.byCategory.like - likeDec).coerceAtLeast(0),
+                artlist = (cur.byCategory.artlist - artlistDec).coerceAtLeast(0),
+                follow = (cur.byCategory.follow - followDec).coerceAtLeast(0),
+            )
+            val knownSum = replyDec + likeDec + artlistDec + followDec
+            val unknownDec = (idsCount - knownSum).coerceAtLeast(0)
+            val total = (nextCat.reply + nextCat.like + nextCat.artlist + nextCat.follow - unknownDec).coerceAtLeast(0)
+            return cur.copy(unreadCount = total, byCategory = nextCat)
+        }
+        if (idsCount > 0) {
+            return cur.copy(unreadCount = (cur.unreadCount - idsCount).coerceAtLeast(0))
+        }
+        return cur
     }
 
     fun applyOptimisticUnreadDecrement(category: String, count: Int = 1) {
