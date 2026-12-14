@@ -350,7 +350,11 @@ class ClientManager {
                                 )
                     }
                 )
-                .authenticator(TokenAuthenticator(sessions))
+                .authenticator(
+                    TokenAuthenticator(sessions) { req ->
+                        AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
+                    }
+                )
                 .addInterceptor(TranslateUserAgentInterceptor())
                 // X-Shaft-Sign = HMAC-SHA256(被签消息, native SHAFT_EVENTS_HMAC)。签名规则集中在这里，
                 // 而不是散到各个 Retrofit 接口上：接口只声明「调什么」，不该顺带背着密码学。
@@ -419,7 +423,9 @@ class ClientManager {
             httpBuilder,
             followRedirects = !BuildConfig.DEBUG,
             retryOnConnectionFailure = true,
-            authenticator = TokenAuthenticator(sessions),
+            authenticator = TokenAuthenticator(sessions) { req ->
+                AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
+            },
         )
         return Retrofit.Builder()
             .baseUrl(baseUrl)
@@ -492,12 +498,18 @@ class ClientManager {
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .followRedirects(false)
                 .addInterceptor(BearerInterceptor(AuthSessionManager))
-                .authenticator(TokenAuthenticator(AuthSessionManager))
+                .authenticator(
+                    TokenAuthenticator(AuthSessionManager) { req ->
+                        AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
+                    }
+                )
         FirstPartyCronetInterceptor.installOn(
             httpBuilder,
             followRedirects = false,
             retryOnConnectionFailure = true,
-            authenticator = TokenAuthenticator(AuthSessionManager),
+            authenticator = TokenAuthenticator(AuthSessionManager) { req ->
+                AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
+            },
         )
         return Retrofit.Builder()
             .baseUrl(MOON_API_HOST)

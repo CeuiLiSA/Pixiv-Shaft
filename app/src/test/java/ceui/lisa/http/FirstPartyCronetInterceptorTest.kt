@@ -470,8 +470,7 @@ class FirstPartyCronetInterceptorTest {
         val attempts = AtomicInteger(0)
         lateinit var call: okhttp3.Call
         val engine = FakeCronetEngine { _, callback, executor ->
-            FakeUrlRequest(callback, executor) { req, cb ->
-                attempts.incrementAndGet()
+            FakeUrlRequest(callback, executor, onStartSync = { attempts.incrementAndGet() }) { req, cb ->
                 cb.onResponseStarted(req, fakeResponseInfo(401, "Unauthorized", "h2", emptyMap()))
             }
         }
@@ -497,6 +496,97 @@ class FirstPartyCronetInterceptorTest {
         } catch (_: IOException) {
             assertEquals(1, attempts.get())
         }
+    }
+
+    @Test
+    fun `same-origin 303 POST redirect then 401 replays as GET without body`() {
+        val methods = mutableListOf<String>()
+        val hasBodies = mutableListOf<Boolean>()
+        var callIndex = 0
+        val engine = FakeCronetEngine { _, callback, executor ->
+            var sawMethod = "GET"
+            var sawBody = false
+            FakeUrlRequest(callback, executor) { req, cb ->
+                callIndex++
+                if (callIndex == 1) {
+                    cb.onRedirectReceived(
+                        req,
+                        fakeResponseInfo(303, "See Other", "h2", mapOf("Location" to listOf("https://pixshaft.com/v1/target"))),
+                        "https://pixshaft.com/v1/target",
+                    )
+                    cb.onResponseStarted(
+                        req,
+                        fakeResponseInfo(401, "Unauthorized", "h2", emptyMap(), finalUrl = "https://pixshaft.com/v1/target"),
+                    )
+                } else {
+                    cb.onResponseStarted(
+                        req,
+                        fakeResponseInfo(200, "OK", "h2", emptyMap(), finalUrl = "https://pixshaft.com/v1/target"),
+                    )
+                }
+            }.apply {
+                onFollowRedirect = { }
+            }
+        }
+        val authenticator = okhttp3.Authenticator { _, response ->
+            methods.add(response.request.method)
+            hasBodies.add(response.request.body != null)
+            response.request.newBuilder().header("Authorization", "Bearer fresh").build()
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        authenticator = authenticator,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        val postBody = okhttp3.RequestBody.create(null, "payload".toByteArray())
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/submit").post(postBody).build())
+            .execute()
+            .use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals(listOf("GET"), methods)
+                assertEquals(listOf(false), hasBodies)
+            }
+    }
+
+    @Test
+    fun `separate connect and read phases each get full timeout budget`() {
+        var currentStatus = UrlRequest.Status.CONNECTING
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                Thread.sleep(90)
+                currentStatus = UrlRequest.Status.WAITING_FOR_RESPONSE
+                Thread.sleep(90)
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+            }.apply {
+                statusProvider = { currentStatus }
+                responseChunks = listOf("ok".toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .connectTimeout(150, TimeUnit.MILLISECONDS)
+                .readTimeout(150, TimeUnit.MILLISECONDS)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/slow-but-valid").build())
+            .execute()
+            .use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("ok", resp.body?.string())
+            }
     }
 
     private fun dummyContext(): Context = RuntimeEnvironment.getApplication()
@@ -546,17 +636,20 @@ class FirstPartyCronetInterceptorTest {
     private class FakeUrlRequest(
         private val callback: UrlRequest.Callback,
         private val executor: Executor,
+        private val onStartSync: (() -> Unit)? = null,
         private val startAction: (UrlRequest, UrlRequest.Callback) -> Unit,
     ) : UrlRequest() {
         var onFollowRedirect: (() -> Unit)? = null
         var responseChunks: List<ByteArray> = emptyList()
         var stallOnRead: Boolean = false
+        var statusProvider: () -> Int = { -1 }
         private var chunkIndex = 0
 
         @Volatile
         private var canceled = false
 
         override fun start() {
+            onStartSync?.invoke()
             executor.execute { startAction.invoke(this, callback) }
         }
 
@@ -586,7 +679,12 @@ class FirstPartyCronetInterceptorTest {
         }
 
         override fun isDone(): Boolean = canceled
-        override fun getStatus(listener: StatusListener?) = Unit
+        override fun getStatus(listener: StatusListener?) {
+            val status = statusProvider()
+            if (status >= 0) {
+                listener?.onStatus(status)
+            }
+        }
     }
 
     private fun fakeResponseInfo(

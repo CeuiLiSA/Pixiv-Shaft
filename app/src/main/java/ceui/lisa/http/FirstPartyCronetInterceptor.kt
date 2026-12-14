@@ -192,6 +192,9 @@ class FirstPartyCronetInterceptor(
             val responseStarted = AtomicBoolean(false)
             val urlRequestRef = arrayOfNulls<UrlRequest>(1)
 
+            val effectiveMethodRef = java.util.concurrent.atomic.AtomicReference(method)
+            val droppedBodyOnRedirect = AtomicBoolean(false)
+
             val readTimeoutMs = chain.readTimeoutMillis().toLong()
             val streamingSource =
                 CronetStreamingSource(
@@ -209,6 +212,11 @@ class FirstPartyCronetInterceptor(
                         newLocationUrl: String,
                     ) {
                         if (followRedirects) {
+                            val status = info.httpStatusCode
+                            if (status == 303 || ((status == 301 || status == 302) && effectiveMethodRef.get().equals("POST", ignoreCase = true))) {
+                                effectiveMethodRef.set("GET")
+                                droppedBodyOnRedirect.set(true)
+                            }
                             req.followRedirect()
                         } else {
                             responseInfoRef[0] = info
@@ -306,12 +314,11 @@ class FirstPartyCronetInterceptor(
             urlRequest.start()
             requestStarted = true
 
-            val preResponseDeadlineNanos = computePreResponseDeadlineNanos(chain, startNanos)
             awaitHeaders(
                 chain = chain,
                 urlRequest = urlRequest,
                 headersLatch = headersLatch,
-                preResponseDeadlineNanos = preResponseDeadlineNanos,
+                startNanos = startNanos,
                 callDeadlineNanos = callDeadlineNanos,
             )
 
@@ -347,10 +354,19 @@ class FirstPartyCronetInterceptor(
                     streamingSource.buffer().asResponseBody(contentTypeOf(info), contentLength)
                 }
 
+            val finalUrl = info.url?.toHttpUrlOrNull() ?: request.url
+            val finalMethod = effectiveMethodRef.get()
+            val dropBody = droppedBodyOnRedirect.get()
             val effectiveRequest =
-                info.url?.toHttpUrlOrNull()?.let { finalUrl ->
-                    if (finalUrl != request.url) request.newBuilder().url(finalUrl).build() else request
-                } ?: request
+                if (finalUrl != request.url || finalMethod != method || dropBody) {
+                    val nextBody = if (dropBody) null else request.body
+                    request.newBuilder()
+                        .url(finalUrl)
+                        .method(finalMethod, nextBody)
+                        .build()
+                } else {
+                    request
+                }
 
             return Response.Builder()
                 .request(effectiveRequest)
@@ -372,24 +388,64 @@ class FirstPartyCronetInterceptor(
         chain: Interceptor.Chain,
         urlRequest: UrlRequest,
         headersLatch: CountDownLatch,
-        preResponseDeadlineNanos: Long?,
+        startNanos: Long,
         callDeadlineNanos: Long?,
     ) {
+        val connectMs = chain.connectTimeoutMillis().toLong()
+        val writeMs = if (chain.request().body != null) chain.writeTimeoutMillis().toLong() else 0L
+        val readMs = chain.readTimeoutMillis().toLong()
+
+        val statusRef = AtomicInteger(-1)
+        var currentPhase = -1
+        var phaseDeadlineNanos: Long? =
+            when {
+                connectMs > 0L -> startNanos + TimeUnit.MILLISECONDS.toNanos(connectMs)
+                readMs > 0L -> startNanos + TimeUnit.MILLISECONDS.toNanos(readMs)
+                else -> null
+            }
+
         while (headersLatch.count != 0L) {
             if (chain.call().isCanceled()) {
                 urlRequest.cancel()
                 throw IOException("Canceled")
             }
+            urlRequest.getStatus(
+                object : UrlRequest.StatusListener() {
+                    override fun onStatus(status: Int) {
+                        statusRef.set(status)
+                    }
+                }
+            )
             val now = System.nanoTime()
+            val status = statusRef.get()
+            if (status >= 0) {
+                val nextPhase =
+                    when {
+                        status >= UrlRequest.Status.WAITING_FOR_RESPONSE -> 2
+                        status == UrlRequest.Status.SENDING_REQUEST -> 1
+                        else -> 0
+                    }
+                if (nextPhase > currentPhase) {
+                    currentPhase = nextPhase
+                    val phaseMs =
+                        when (nextPhase) {
+                            2 -> readMs
+                            1 -> if (writeMs > 0L) writeMs else readMs
+                            else -> connectMs
+                        }
+                    phaseDeadlineNanos = if (phaseMs > 0L) now + TimeUnit.MILLISECONDS.toNanos(phaseMs) else null
+                }
+            }
+
             if (callDeadlineNanos != null && now >= callDeadlineNanos) {
                 urlRequest.cancel()
                 throw InterruptedIOException("timeout")
             }
-            if (preResponseDeadlineNanos != null && now >= preResponseDeadlineNanos) {
+            if (phaseDeadlineNanos != null && now >= phaseDeadlineNanos) {
                 urlRequest.cancel()
                 throw PreResponseFailure(SocketTimeoutException("timeout"))
             }
-            val waitMs = computeWaitMillis(CANCEL_POLL_MILLIS, now, preResponseDeadlineNanos, callDeadlineNanos)
+            val waitMs = computeWaitMillis(CANCEL_POLL_MILLIS, now, phaseDeadlineNanos, callDeadlineNanos)
             try {
                 headersLatch.await(waitMs, TimeUnit.MILLISECONDS)
             } catch (e: InterruptedException) {
@@ -725,13 +781,9 @@ class FirstPartyCronetInterceptor(
         private fun isSameOrigin(a: okhttp3.HttpUrl, b: okhttp3.HttpUrl): Boolean =
             a.scheme == b.scheme && a.host == b.host && a.port == b.port
 
-        private fun computePreResponseDeadlineNanos(chain: Interceptor.Chain, startNanos: Long): Long? {
-            val connectMs = chain.connectTimeoutMillis().toLong()
-            val readMs = chain.readTimeoutMillis().toLong()
-            val writeMs = if (chain.request().body != null) chain.writeTimeoutMillis().toLong() else 0L
-            val budgetMs = maxOf(connectMs, writeMs, readMs)
-            return if (budgetMs > 0L) startNanos + TimeUnit.MILLISECONDS.toNanos(budgetMs) else null
-        }
+        @JvmStatic
+        fun isTrustedOrigin(url: okhttp3.HttpUrl): Boolean =
+            url.isHttps && url.port == 443 && shouldInterceptHost(url.host)
 
         private fun computeWaitMillis(
             pollMillis: Long,
