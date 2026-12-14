@@ -36,6 +36,7 @@ import ceui.pixiv.ui.history.HistoryV2Api
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.effectiveOwnedTier
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okio.Buffer
@@ -313,6 +314,11 @@ class ClientManager {
         baseUrl: String,
         sessions: SessionProvider,
     ): T {
+        val expectedOrigin = baseUrl.toHttpUrl()
+        val firstPartyAuthenticator =
+            TokenAuthenticator(sessions) { req ->
+                AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isSameOrigin(req.url, expectedOrigin)
+            }
         val httpBuilder =
             (
                 if (baseUrl == MEDIA_API_HOST) {
@@ -350,11 +356,7 @@ class ClientManager {
                                 )
                     }
                 )
-                .authenticator(
-                    TokenAuthenticator(sessions) { req ->
-                        AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
-                    }
-                )
+                .authenticator(firstPartyAuthenticator)
                 .addInterceptor(TranslateUserAgentInterceptor())
                 // X-Shaft-Sign = HMAC-SHA256(被签消息, native SHAFT_EVENTS_HMAC)。签名规则集中在这里，
                 // 而不是散到各个 Retrofit 接口上：接口只声明「调什么」，不该顺带背着密码学。
@@ -423,9 +425,7 @@ class ClientManager {
             httpBuilder,
             followRedirects = !BuildConfig.DEBUG,
             retryOnConnectionFailure = true,
-            authenticator = TokenAuthenticator(sessions) { req ->
-                AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
-            },
+            authenticator = firstPartyAuthenticator,
         )
         return Retrofit.Builder()
             .baseUrl(baseUrl)
@@ -500,7 +500,8 @@ class ClientManager {
                 .addInterceptor(BearerInterceptor(AuthSessionManager))
                 .authenticator(
                     TokenAuthenticator(AuthSessionManager) { req ->
-                        AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
+                        AuthRoutes.requiresSession(req) &&
+                            FirstPartyCronetInterceptor.isSameOrigin(req.url, MOON_API_HOST.toHttpUrl())
                     }
                 )
         FirstPartyCronetInterceptor.installOn(
@@ -508,7 +509,8 @@ class ClientManager {
             followRedirects = false,
             retryOnConnectionFailure = true,
             authenticator = TokenAuthenticator(AuthSessionManager) { req ->
-                AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isTrustedOrigin(req.url)
+                AuthRoutes.requiresSession(req) &&
+                    FirstPartyCronetInterceptor.isSameOrigin(req.url, MOON_API_HOST.toHttpUrl())
             },
         )
         return Retrofit.Builder()

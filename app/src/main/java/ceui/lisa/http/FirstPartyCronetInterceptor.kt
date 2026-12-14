@@ -194,6 +194,7 @@ class FirstPartyCronetInterceptor(
 
             val effectiveMethodRef = java.util.concurrent.atomic.AtomicReference(method)
             val droppedBodyOnRedirect = AtomicBoolean(false)
+            val hopGeneration = AtomicInteger(0)
 
             val readTimeoutMs = chain.readTimeoutMillis().toLong()
             val streamingSource =
@@ -213,10 +214,15 @@ class FirstPartyCronetInterceptor(
                     ) {
                         if (followRedirects) {
                             val status = info.httpStatusCode
-                            if (status == 303 || ((status == 301 || status == 302) && effectiveMethodRef.get().equals("POST", ignoreCase = true))) {
+                            val curMethod = effectiveMethodRef.get()
+                            val convertToGet =
+                                (status == 303 && !curMethod.equals("GET", ignoreCase = true) && !curMethod.equals("HEAD", ignoreCase = true)) ||
+                                    ((status == 301 || status == 302) && curMethod.equals("POST", ignoreCase = true))
+                            if (convertToGet) {
                                 effectiveMethodRef.set("GET")
                                 droppedBodyOnRedirect.set(true)
                             }
+                            hopGeneration.incrementAndGet()
                             req.followRedirect()
                         } else {
                             responseInfoRef[0] = info
@@ -318,6 +324,7 @@ class FirstPartyCronetInterceptor(
                 chain = chain,
                 urlRequest = urlRequest,
                 headersLatch = headersLatch,
+                hopGeneration = hopGeneration,
                 startNanos = startNanos,
                 callDeadlineNanos = callDeadlineNanos,
             )
@@ -363,6 +370,16 @@ class FirstPartyCronetInterceptor(
                     request.newBuilder()
                         .url(finalUrl)
                         .method(finalMethod, nextBody)
+                        .apply {
+                            if (dropBody) {
+                                removeHeader("Content-Length")
+                                removeHeader("Content-Type")
+                                removeHeader("Content-Encoding")
+                                removeHeader("Content-Language")
+                                removeHeader("Content-Location")
+                                removeHeader("Transfer-Encoding")
+                            }
+                        }
                         .build()
                 } else {
                     request
@@ -388,6 +405,7 @@ class FirstPartyCronetInterceptor(
         chain: Interceptor.Chain,
         urlRequest: UrlRequest,
         headersLatch: CountDownLatch,
+        hopGeneration: AtomicInteger,
         startNanos: Long,
         callDeadlineNanos: Long?,
     ) {
@@ -396,6 +414,7 @@ class FirstPartyCronetInterceptor(
         val readMs = chain.readTimeoutMillis().toLong()
 
         val statusRef = AtomicInteger(-1)
+        var seenHop = hopGeneration.get()
         var currentPhase = -1
         var phaseDeadlineNanos: Long? =
             when {
@@ -408,6 +427,19 @@ class FirstPartyCronetInterceptor(
             if (chain.call().isCanceled()) {
                 urlRequest.cancel()
                 throw IOException("Canceled")
+            }
+            val currentHop = hopGeneration.get()
+            if (currentHop != seenHop) {
+                seenHop = currentHop
+                currentPhase = -1
+                statusRef.set(-1)
+                val hopStartNanos = System.nanoTime()
+                phaseDeadlineNanos =
+                    when {
+                        connectMs > 0L -> hopStartNanos + TimeUnit.MILLISECONDS.toNanos(connectMs)
+                        readMs > 0L -> hopStartNanos + TimeUnit.MILLISECONDS.toNanos(readMs)
+                        else -> null
+                    }
             }
             urlRequest.getStatus(
                 object : UrlRequest.StatusListener() {
@@ -778,7 +810,8 @@ class FirstPartyCronetInterceptor(
             }
         }
 
-        private fun isSameOrigin(a: okhttp3.HttpUrl, b: okhttp3.HttpUrl): Boolean =
+        @JvmStatic
+        fun isSameOrigin(a: okhttp3.HttpUrl, b: okhttp3.HttpUrl): Boolean =
             a.scheme == b.scheme && a.host == b.host && a.port == b.port
 
         @JvmStatic

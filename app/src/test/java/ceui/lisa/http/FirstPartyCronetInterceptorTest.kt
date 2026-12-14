@@ -499,13 +499,18 @@ class FirstPartyCronetInterceptorTest {
     }
 
     @Test
-    fun `same-origin 303 POST redirect then 401 replays as GET without body`() {
-        val methods = mutableListOf<String>()
-        val hasBodies = mutableListOf<Boolean>()
+    fun `same-origin 303 POST redirect then 401 replays as GET without body or upload provider`() {
+        val authSeenMethods = mutableListOf<String>()
+        val authSeenBodies = mutableListOf<Boolean>()
+        val builtMethods = mutableListOf<String>()
+        val builtUploadProviders = mutableListOf<Boolean>()
         var callIndex = 0
-        val engine = FakeCronetEngine { _, callback, executor ->
-            var sawMethod = "GET"
-            var sawBody = false
+        val engine = FakeCronetEngine(
+            onBuild = { method, hasUpload ->
+                builtMethods.add(method)
+                builtUploadProviders.add(hasUpload)
+            },
+        ) { _, callback, executor ->
             FakeUrlRequest(callback, executor) { req, cb ->
                 callIndex++
                 if (callIndex == 1) {
@@ -529,8 +534,8 @@ class FirstPartyCronetInterceptorTest {
             }
         }
         val authenticator = okhttp3.Authenticator { _, response ->
-            methods.add(response.request.method)
-            hasBodies.add(response.request.body != null)
+            authSeenMethods.add(response.request.method)
+            authSeenBodies.add(response.request.body != null)
             response.request.newBuilder().header("Authorization", "Bearer fresh").build()
         }
         val client =
@@ -546,12 +551,113 @@ class FirstPartyCronetInterceptorTest {
                 .build()
 
         val postBody = okhttp3.RequestBody.create(null, "payload".toByteArray())
-        client.newCall(Request.Builder().url("https://pixshaft.com/v1/submit").post(postBody).build())
+        client.newCall(
+            Request.Builder()
+                .url("https://pixshaft.com/v1/submit")
+                .header("Content-Type", "text/plain")
+                .post(postBody)
+                .build(),
+        )
             .execute()
             .use { resp ->
                 assertEquals(200, resp.code)
-                assertEquals(listOf("GET"), methods)
-                assertEquals(listOf(false), hasBodies)
+                assertEquals(listOf("GET"), authSeenMethods)
+                assertEquals(listOf(false), authSeenBodies)
+                assertEquals(listOf("POST", "GET"), builtMethods)
+                assertEquals(listOf(true, false), builtUploadProviders)
+            }
+    }
+
+    @Test
+    fun `same-origin 303 HEAD redirect preserves HEAD on 401 replay`() {
+        val builtMethods = mutableListOf<String>()
+        var callIndex = 0
+        val engine = FakeCronetEngine(
+            onBuild = { method, _ -> builtMethods.add(method) },
+        ) { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                callIndex++
+                if (callIndex == 1) {
+                    cb.onRedirectReceived(
+                        req,
+                        fakeResponseInfo(303, "See Other", "h2", mapOf("Location" to listOf("https://pixshaft.com/v1/head2"))),
+                        "https://pixshaft.com/v1/head2",
+                    )
+                    cb.onResponseStarted(
+                        req,
+                        fakeResponseInfo(401, "Unauthorized", "h2", emptyMap(), finalUrl = "https://pixshaft.com/v1/head2"),
+                    )
+                } else {
+                    cb.onResponseStarted(
+                        req,
+                        fakeResponseInfo(200, "OK", "h2", emptyMap(), finalUrl = "https://pixshaft.com/v1/head2"),
+                    )
+                }
+            }
+        }
+        val authenticator = okhttp3.Authenticator { _, response ->
+            response.request.newBuilder().header("Authorization", "Bearer fresh").build()
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        authenticator = authenticator,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/head1").head().build())
+            .execute()
+            .use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals(listOf("HEAD", "HEAD"), builtMethods)
+            }
+    }
+
+    @Test
+    fun `redirect hop resets phase timeout budget`() {
+        var currentStatus = UrlRequest.Status.CONNECTING
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                currentStatus = UrlRequest.Status.WAITING_FOR_RESPONSE
+                Thread.sleep(90)
+                cb.onRedirectReceived(
+                    req,
+                    fakeResponseInfo(302, "Found", "h2", mapOf("Location" to listOf("https://pixshaft.com/v1/hop2"))),
+                    "https://pixshaft.com/v1/hop2",
+                )
+                currentStatus = UrlRequest.Status.CONNECTING
+                Thread.sleep(90)
+                currentStatus = UrlRequest.Status.WAITING_FOR_RESPONSE
+                Thread.sleep(90)
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+            }.apply {
+                statusProvider = { currentStatus }
+                responseChunks = listOf("hop-ok".toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .connectTimeout(150, TimeUnit.MILLISECONDS)
+                .readTimeout(150, TimeUnit.MILLISECONDS)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/hop1").build())
+            .execute()
+            .use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("hop-ok", resp.body?.string())
             }
     }
 
@@ -603,6 +709,7 @@ class FirstPartyCronetInterceptorTest {
 
     private class FakeCronetEngine(
         private val onUploadProviderSet: () -> Unit = {},
+        private val onBuild: (method: String, hasUploadProvider: Boolean) -> Unit = { _, _ -> },
         private val factory: (String, UrlRequest.Callback, Executor) -> UrlRequest,
     ) : CronetEngine() {
         override fun getVersionString(): String = "fake"
@@ -619,17 +726,27 @@ class FirstPartyCronetInterceptorTest {
             executor: Executor,
         ): UrlRequest.Builder =
             object : UrlRequest.Builder() {
-                override fun setHttpMethod(method: String?) = this
+                private var recordedMethod = "GET"
+                private var hasUpload = false
+                override fun setHttpMethod(method: String?) = apply {
+                    if (method != null) recordedMethod = method
+                }
                 override fun addHeader(header: String?, value: String?) = this
                 override fun disableCache() = this
                 override fun setPriority(priority: Int) = this
                 override fun setUploadDataProvider(
                     uploadDataProvider: org.chromium.net.UploadDataProvider?,
                     executor: Executor?,
-                ) = apply { onUploadProviderSet() }
+                ) = apply {
+                    hasUpload = uploadDataProvider != null
+                    onUploadProviderSet()
+                }
 
                 override fun allowDirectExecutor() = this
-                override fun build(): UrlRequest = factory(url, callback, executor)
+                override fun build(): UrlRequest {
+                    onBuild(recordedMethod, hasUpload)
+                    return factory(url, callback, executor)
+                }
             }
     }
 
