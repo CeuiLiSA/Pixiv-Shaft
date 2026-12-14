@@ -4054,7 +4054,7 @@
     <string name="tag_list_allow_delete_done">Allow list cleared</string>
     <string name="add_mute_tag_title">Add blocked tag</string>
     <string name="add_allow_tag_title">Add allowed tag</string>
-    <string name="tag_list_already_exists">Already in the blocked list</string>
+    <string name="tag_list_already_exists">“%1$s” is already in %2$s</string>
     <string name="tag_conflict_title">Tag conflict</string>
     <string name="tag_conflict_title_dup">Duplicate tag</string>
     <string name="tag_conflict_keep_new">Keep new</string>

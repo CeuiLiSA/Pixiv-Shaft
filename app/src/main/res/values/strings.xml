@@ -4352,7 +4352,7 @@
     <string name="tag_list_allow_delete_done">白名单已清空</string>
     <string name="add_mute_tag_title">添加屏蔽标签</string>
     <string name="add_allow_tag_title">添加白名单标签</string>
-    <string name="tag_list_already_exists">已存在于屏蔽列表</string>
+    <string name="tag_list_already_exists">「%1$s」已存在于%2$s</string>
     <string name="tag_conflict_title">标签冲突</string>
     <string name="tag_conflict_title_dup">标签重复</string>
     <string name="tag_conflict_keep_new">保留新增</string>

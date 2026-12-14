@@ -74,6 +74,10 @@ abstract class FeedFragment(
      */
     protected fun restartStateCollect() {
         if (!hasFeedView) return
+        // 切到另一份 VM 时两个 VM 的 refreshGeneration 编号各自从 0 起步、可能恰好相等；
+        // 清掉旧代号与可见性锚点，避免把两份无关名单当成同一代做跨名单 DiffUtil 动画且不回顶。
+        lastCommittedGeneration = null
+        pendingVisibilityAnchor = null
         stateCollectJob?.cancel()
         stateCollectJob = viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -437,6 +441,8 @@ abstract class FeedFragment(
     }
 
     override fun onDestroyView() {
+        stateCollectJob?.cancel()
+        stateCollectJob = null
         feedAdapter = null
         _binding = null
         // 视图没了，这次提交也不会再来：锚点留着只会在重建后的第一次提交上莫名滚一下

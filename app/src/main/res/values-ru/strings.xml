@@ -4066,7 +4066,7 @@
     <string name="tag_list_allow_delete_done">Список разрешённых очищен</string>
     <string name="add_mute_tag_title">Добавить заблокированный тег</string>
     <string name="add_allow_tag_title">Добавить разрешённый тег</string>
-    <string name="tag_list_already_exists">Уже есть в списке заблокированных</string>
+    <string name="tag_list_already_exists">«%1$s» уже есть в %2$s</string>
     <string name="tag_conflict_title">Конфликт тегов</string>
     <string name="tag_conflict_title_dup">Дубликат тега</string>
     <string name="tag_conflict_keep_new">Оставить новый</string>

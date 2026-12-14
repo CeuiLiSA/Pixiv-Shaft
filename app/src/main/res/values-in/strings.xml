@@ -3991,7 +3991,7 @@
     <string name="tag_list_allow_delete_done">Daftar putih telah dikosongkan</string>
     <string name="add_mute_tag_title">Tambah tag blokir</string>
     <string name="add_allow_tag_title">Tambah tag daftar putih</string>
-    <string name="tag_list_already_exists">Sudah ada di daftar blokir</string>
+    <string name="tag_list_already_exists">«%1$s» sudah ada di %2$s</string>
     <string name="tag_conflict_title">Konflik tag</string>
     <string name="tag_conflict_title_dup">Tag duplikat</string>
     <string name="tag_conflict_keep_new">Pertahankan yang baru</string>

@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -55,6 +56,7 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
 
     private static final int REQUEST_CODE_IMPORT_MUTE = 20082;
     private static final String MUTE_RECORDS_FILE_NAME = "Shaft-MuteRecords.json";
+    private static final String STATE_TAG_LIST_ALLOW = "state_tag_list_allow";
 
     private String title;
     /**
@@ -75,6 +77,28 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
         FragmentViewPager fragment = new FragmentViewPager();
         fragment.setArguments(args);
         return fragment;
+    }
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            tagListAllow = savedInstanceState.getBoolean(STATE_TAG_LIST_ALLOW, false);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_TAG_LIST_ALLOW, tagListAllow);
+    }
+
+    @Override
+    public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
+        super.onViewStateRestored(savedInstanceState);
+        if (savedInstanceState != null && TextUtils.equals(title, Params.VIEW_PAGER_MUTED)) {
+            syncMutedPageChrome(baseBind.viewPager.getCurrentItem());
+        }
     }
 
     @Override
@@ -124,6 +148,23 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
                     return mFragments[position];
                 }
 
+                @NonNull
+                @Override
+                public Object instantiateItem(@NonNull ViewGroup container, int position) {
+                    // 旋转/配置变更后 FragmentPagerAdapter 会直接复用 FragmentManager 恢复的旧子实例而
+                    // 不再调用 getItem()：必须把真实挂载的实例回填到 mFragments，否则 mFragments[0]
+                    // 是未 attach 的孤儿，白名单切换与顶栏菜单都会打空。
+                    Fragment fragment = (Fragment) super.instantiateItem(container, position);
+                    mFragments[position] = fragment;
+                    if (position == 0 && fragment instanceof MutedTagsFeedFragment) {
+                        ((MutedTagsFeedFragment) fragment).setAllowList(tagListAllow);
+                    }
+                    if (baseBind.viewPager.getCurrentItem() == position) {
+                        setMuteMenuListener(fragment);
+                    }
+                    return fragment;
+                }
+
                 @Override
                 public int getCount() {
                     return CHINESE_TITLES.length;
@@ -143,25 +184,7 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
 
                 @Override
                 public void onPageSelected(int position) {
-                    setMuteMenuListener(mFragments[position]);
-                    baseBind.toolbar.getMenu().clear();
-                    if (position == 0) {
-                        baseBind.toolbar.inflateMenu(R.menu.delete_and_add);
-                    } else {
-                        baseBind.toolbar.inflateMenu(R.menu.delete_muted_history);
-                        if (position == 2) {
-                            MenuItem deleteItem = baseBind.toolbar.getMenu().findItem(R.id.action_delete);
-                            if (deleteItem != null) {
-                                deleteItem.setVisible(false);
-                            }
-                        }
-                    }
-                    // 二级分段只属于「标签屏蔽」这一个 tab：切到屏蔽用户 / 屏蔽作品时整行收起，
-                    // 那两页没有黑白名单之分，留着两颗按钮只会让人以为点了会换一份名单。
-                    baseBind.tagListSwitch.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
-                    renderTagListSwitch();
-                    syncTagListMenuTitle();
-                    tintMoreIcon();
+                    syncMutedPageChrome(position);
                 }
 
                 @Override
@@ -222,6 +245,32 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
         MyOnTabSelectedListener listener = new MyOnTabSelectedListener(mFragments);
         baseBind.tabLayout.addOnTabSelectedListener(listener);
         baseBind.toolbar.setNavigationOnClickListener(v -> mActivity.finish());
+    }
+
+    /** 同步屏蔽记录页的顶栏菜单与黑白名单分段可见性（切 tab 与配置变更恢复共用）。 */
+    private void syncMutedPageChrome(int position) {
+        if (mFragments == null || position < 0 || position >= mFragments.length) {
+            return;
+        }
+        setMuteMenuListener(mFragments[position]);
+        baseBind.toolbar.getMenu().clear();
+        if (position == 0) {
+            baseBind.toolbar.inflateMenu(R.menu.delete_and_add);
+        } else {
+            baseBind.toolbar.inflateMenu(R.menu.delete_muted_history);
+            if (position == 2) {
+                MenuItem deleteItem = baseBind.toolbar.getMenu().findItem(R.id.action_delete);
+                if (deleteItem != null) {
+                    deleteItem.setVisible(false);
+                }
+            }
+        }
+        // 二级分段只属于「标签屏蔽」这一个 tab：切到屏蔽用户 / 屏蔽作品时整行收起，
+        // 那两页没有黑白名单之分，留着两颗按钮只会让人以为点了会换一份名单。
+        baseBind.tagListSwitch.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
+        renderTagListSwitch();
+        syncTagListMenuTitle();
+        tintMoreIcon();
     }
 
     /**
@@ -300,7 +349,9 @@ public class FragmentViewPager extends BaseFragment<ViewpagerWithTablayoutBindin
             return;
         }
         for (Fragment fragment : mFragments) {
-            if (fragment instanceof FeedFragment) {
+            if (fragment instanceof MutedTagsFeedFragment) {
+                ((MutedTagsFeedFragment) fragment).refreshLoadedLists();
+            } else if (fragment instanceof FeedFragment) {
                 ((FeedFragment) fragment).forceRefresh();
             }
         }

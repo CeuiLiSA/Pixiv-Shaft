@@ -27,12 +27,12 @@ import dregex.Regex;
  *       「这两条是同一个话题」。只作提示。</li>
  * </ol>
  *
- * <p>dregex 只在「双方都是正则、且互相都没命中对方名字」时上场，判两条正则语言的交集。依据是它
- * README 的 Not supported 一节：<b>dregex 只做整串匹配</b>（原话 "the engine matches only against
- * the full input string"），而线上判定是 {@code find()} 子串命中，所以喂给它的每一侧都要包成
- * {@code .*(X).*} 才对得上口径。包一层会让开头的内联 flag（{@code (?i)}）不再位于串首而编译失败，
- * 这时退回不包装的整串判交——它是 find 判交的子集（能整串同时命中，就必然都能 find 到），
- * 只漏报不误报，正好当降级用。
+ * <p>dregex 只在「双方都是正则」时上场，判两条正则语言的精确交集。不要把两侧都包成
+ * {@code .*(X).*} 再判交：只要两侧正则语言各自非空（存在 {@code x ∈ L(a)}、{@code y ∈ L(b)}），
+ * 拼接串 {@code xy} 必然同时匹配 {@code .*(a).*} 与 {@code .*(b).*}，交集恒为 {@code true}，
+ * 会把任意两条无关正则误报成冲突。直接判原正则的整串交集能命中 {@code 罗小黑.*} ↔ {@code .*战记}
+ * 这类真实重叠，且不误伤无关正则；裸子串形式的重叠由第二层语义子串兜底，dregex 不支持的语法
+ * （锚点、反向引用、懒惰量词等）降级到「拿对方名字当串试命中」的近似层。
  *
  * <p>文本侧不经过 dregex：文本 vs 文本走 {@code String.contains}，正则 vs 文本走 {@link Pattern}
  * 的 {@code find()}——那就是线上判定本身。计划书里提过的 {@code Pattern.quote()} + dregex 判文本，
@@ -99,8 +99,14 @@ public final class TagRuleConflict {
         if (a == null || b == null) {
             return false;
         }
-        return a.getFilter_mode() == b.getFilter_mode()
-                && nameOf(a).equalsIgnoreCase(nameOf(b));
+        if (a.getFilter_mode() != b.getFilter_mode()) {
+            return false;
+        }
+        String an = nameOf(a);
+        String bn = nameOf(b);
+        // 正则区分大小写（\d 与 \D、[a-z] 与 [A-Z] 语义完全不同，云同步 regex: key 也保留大小写）；
+        // 普通文本忽略大小写，与云同步 tag: key 同口径。
+        return isRegex(a) ? an.equals(bn) : an.equalsIgnoreCase(bn);
     }
 
     /** 两条规则的重叠层级；{@code null} = 不重叠。 */
@@ -289,25 +295,19 @@ public final class TagRuleConflict {
     }
 
     /**
-     * 两条正则语言的 {@code find()} 交集是否非空——即「是否存在某个标签串，两条规则都会命中」。
+     * 两条正则语言的交集是否非空——即「是否存在同一个字符串同时被两条正则整串匹配」。
      *
      * <p>必须<b>同批</b>编译：dregex README 的集合运算示例就是一次 {@code Regex.compile(List)}
      * 再按索引互运算；各自单独 compile 之后无法互相运算。
      *
-     * <p>包 {@code .*(X).*} 对齐 find 语义；内联 flag 等只允许出现在串首的写法包不得（README：
-     * 内联 flag 只支持写在 pattern 开头），编译失败就退回不包装的整串判交——整串同时命中必然
-     * 也 find 得到，所以那是 find 判交的子集，只会漏报、不会误报。
+     * <p>不能把两侧都包成 {@code .*(X).*}：任意两条非空正则语言 {@code L(a), L(b)} 任取
+     * {@code x ∈ L(a), y ∈ L(b)}，拼接串 {@code xy} 必然同时匹配 {@code .*(a).*} 与
+     * {@code .*(b).*}，导致所有无关正则永远误报冲突。直接判原正则的整串交集可避免该退化；
+     * 裸子串形式的重叠由外层语义子串层兜底。
      *
-     * <p>返回 {@code null} 表示「dregex 判不出来」（两侧语法都不被支持），由调用方决定怎么退。
-     *
-     * <p>口径差一点：dregex 的 {@code .} 连换行也吃（README 说它总是多行模式），而 Java 的默认
-     * {@code .} 不含行终止符。标签串 {@code *#a,*#b,} 里不会有换行，这个差只影响人为构造的串。
+     * <p>返回 {@code null} 表示「dregex 判不出来」（任一侧语法不被支持），由调用方决定怎么退。
      */
     static Boolean regexIntersects(String a, String b) {
-        Boolean strict = intersect(".*(" + a + ").*", ".*(" + b + ").*");
-        if (strict != null) {
-            return strict;
-        }
         return intersect(a, b);
     }
 

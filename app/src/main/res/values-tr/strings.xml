@@ -4038,7 +4038,7 @@
     <string name="tag_list_allow_delete_done">İzin verilenler listesi temizlendi</string>
     <string name="add_mute_tag_title">Engellenen etiket ekle</string>
     <string name="add_allow_tag_title">İzin verilen etiket ekle</string>
-    <string name="tag_list_already_exists">Engellenenler listesinde zaten var</string>
+    <string name="tag_list_already_exists">“%1$s” %2$s içinde zaten var</string>
     <string name="tag_conflict_title">Etiket çakışması</string>
     <string name="tag_conflict_title_dup">Yinelenen etiket</string>
     <string name="tag_conflict_keep_new">Yenisini koru</string>

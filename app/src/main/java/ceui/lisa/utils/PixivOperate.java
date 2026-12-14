@@ -384,14 +384,18 @@ public class PixivOperate {
         }
         String oldName = oldBean.getName();
         String newName = newBean.getName();
-        if (newName == null || newName.isEmpty() || newName.equals(oldName)) {
+        if (newName == null || newName.isEmpty()) {
+            return;
+        }
+        if (newName.equals(oldName)) {
             // 名字没变就是普通的字段更新（比如同时改了生效态），不该走插入
             updateTag(newBean, type);
             return;
         }
         saveTagRule(newBean, type);
-        if (oldName != null && !oldName.isEmpty()) {
-            // 主键不同，删旧行不会碰到刚插进去的那条
+        if (oldName != null && !oldName.isEmpty() && oldName.hashCode() != newName.hashCode()) {
+            // 仅当主键不同才删旧行；若恰好发生 String.hashCode() 碰撞（如 "Aa" 与 "BB"），
+            // saveTagRule 的 REPLACE 已覆盖该主键行，再删旧主键会把刚插进去的新行一起删掉。
             deleteTagRule(oldBean, type, false);
         }
     }

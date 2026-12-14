@@ -59,6 +59,29 @@ class TagRuleConflictTest {
             TagRuleConflict.Level.HITS_EACH_OTHER,
             levelOf(rule("罗小黑.*", regex = true), rule(".*战记", regex = true)),
         )
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("[0-9]+users入り", regex = true), rule("5000users入り", regex = true)),
+        )
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("(?i)abc", regex = true), rule("ABC", regex = true)),
+        )
+    }
+
+    @Test
+    fun `disjoint regexes do not falsely conflict with each other`() {
+        assertNull(levelOf(rule("初音未来", regex = true), rule("明日方舟", regex = true)))
+        assertNull(levelOf(rule("原神.*", regex = true), rule("明日方舟.*", regex = true)))
+        assertNull(levelOf(rule("[0-9]+users入り", regex = true), rule("AI生成", regex = true)))
+        assertNull(levelOf(rule(".*小黑", regex = true), rule(".*原神", regex = true)))
+        val hits = TagRuleConflict.findIncomingConflicts(
+            listOf(rule("明日方舟.*", regex = true)),
+            false,
+            listOf(rule("原神.*", regex = true)),
+            listOf(rule("初音未来", regex = true)),
+        )
+        assertTrue(hits.isEmpty())
     }
 
     // ── 第二层：语义重叠 ─────────────────────────────────────────────
@@ -89,6 +112,10 @@ class TagRuleConflictTest {
         assertTrue(TagRuleConflict.isSameRule(rule("ABC"), rule("abc")))
         // 同名字但一个当文本一个当正则，是两条不同的规则。
         assertFalse(TagRuleConflict.isSameRule(rule("罗小黑"), rule("罗小黑", regex = true)))
+        // 正则区分大小写：\d 与 \D、[a-z] 与 [A-Z] 语义完全不同。
+        assertFalse(TagRuleConflict.isSameRule(rule("\\d+", regex = true), rule("\\D+", regex = true)))
+        assertFalse(TagRuleConflict.isSameRule(rule("[a-z]+", regex = true), rule("[A-Z]+", regex = true)))
+        assertTrue(TagRuleConflict.isSameRule(rule("\\d+", regex = true), rule("\\d+", regex = true)))
     }
 
     // ── 不支持的语法必须降级，不抛 ────────────────────────────────────

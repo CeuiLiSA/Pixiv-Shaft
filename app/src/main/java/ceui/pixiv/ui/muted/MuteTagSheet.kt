@@ -399,11 +399,18 @@ class MuteTagSheet : BottomSheetDialogFragment() {
         val hits = if (toMute.isEmpty()) {
             emptyList()
         } else {
+            // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
+            // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
+            val remainingMuted = if (toUnMute.isEmpty()) {
+                IllustNovelFilter.getMutedTags()
+            } else {
+                IllustNovelFilter.getMutedTags().filter { it.name !in toUnMute }
+            }
             // Java 方法的参数名对 Kotlin 不可见，只能按位置传。
             TagRuleConflict.findIncomingConflicts(
                 toMute,
                 false,
-                IllustNovelFilter.getMutedTags(),
+                remainingMuted,
                 IllustNovelFilter.getAllowTags(),
             )
         }
@@ -411,7 +418,7 @@ class MuteTagSheet : BottomSheetDialogFragment() {
         // 所以先抓住再关 sheet。
         val host = activity
         dismissAllowingStateLoss()
-        if (hits.isEmpty() || host == null) {
+        if (hits.isEmpty() || host == null || host.isFinishing || host.isDestroyed) {
             commit(toMute, toUnMute, user)
             return
         }

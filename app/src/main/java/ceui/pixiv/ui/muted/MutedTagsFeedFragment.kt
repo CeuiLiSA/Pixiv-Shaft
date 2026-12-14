@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.muted
 
+import android.os.Bundle
 import android.text.InputType
 import android.view.MenuItem
 import androidx.appcompat.widget.Toolbar
@@ -13,11 +14,10 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.RecyMutedTagBinding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.models.TagsBean
-import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.view.LinearItemDecoration
-import ceui.pixiv.utils.ppppx
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -26,6 +26,7 @@ import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.utils.ppppx
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.dialog.WitDialogBuilder
@@ -50,6 +51,18 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
     /** 当前在看白名单还是黑名单。默认黑名单——白名单是可选增强，没配过的人不该先看到空表。 */
     private var allowMode = false
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            allowMode = savedInstanceState.getBoolean(STATE_ALLOW_MODE, allowMode)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_ALLOW_MODE, allowMode)
+    }
+
     /**
      * ⚠️ 零捕获约定（见 [feedViewModels] 文档）：两个 lambda 都只捕获字面量 Boolean，
      * 不碰 Fragment 属性，否则 VM 会把旋转前的旧 Fragment 钉在内存里。
@@ -66,7 +79,23 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
 
     /** 随 [allowMode] 指向对应名单的 VM；框架所有读写（刷新 / 改条目 / 空态）都走它。 */
     override val feedViewModel: FeedViewModel<*>
-        get() = if (allowMode) allowVms else blockVms
+        get() = vmFor(allowMode)
+
+    private fun vmFor(allow: Boolean): FeedViewModel<Int> = if (allow) allowVms else blockVms
+
+    /**
+     * 刷新已加载过的黑白两份名单（导入屏蔽记录等外部整体写库场景）。
+     * 未首次切入过的懒加载白名单保持不主动查库。
+     */
+    fun refreshLoadedLists() {
+        if (!hasFeedView) return
+        scrollToTop()
+        feedViewModel.refresh()
+        val other = vmFor(!allowMode)
+        if (other.uiState.value.hasLoadedOnce) {
+            other.refresh()
+        }
+    }
 
     /**
      * 切换当前名单，由宿主的二级分段回调。
@@ -128,15 +157,17 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                 // 删除 = 移出当前名单：DB 写走 IO，回主线程把这一行摘掉（空了框架自然回落空态）。
                 cell.binding.deleteItem.setOnClickListener {
                     val item = cell.itemOrNull ?: return@setOnClickListener
+                    val allow = allowMode
+                    val targetVm = vmFor(allow)
                     lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
                         withContext(Dispatchers.IO) {
-                            if (allowMode) {
+                            if (allow) {
                                 PixivOperate.unAllowTag(item.tag, false)
                             } else {
                                 PixivOperate.unMuteTag(item.tag, false)
                             }
                         }
-                        feedViewModel.removeItems {
+                        targetVm.removeItems {
                             it is MutedTagFeedItem && it.feedKey == item.feedKey
                         }
                     }
@@ -177,48 +208,49 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
      * 所以本名单内的去重管不着对面——对面那份正是冲突弹窗要问的。
      */
     private fun addTagRule(tagName: String, filterMode: Int) {
-        val exists = feedViewModel.uiState.value.items.any {
-            it is MutedTagFeedItem && it.tag.name == tagName && it.tag.filter_mode == filterMode
-        }
-        if (exists) {
-            Common.showToast(tagName + getString(R.string.tag_list_already_exists))
-            return
-        }
+        val allow = allowMode
+        val targetVm = vmFor(allow)
         val bean = TagsBean().apply {
             name = tagName
             filter_mode = filterMode
         }
-        val allow = allowMode
-        // 两份名单都读一次：跨类比较必须看对面，而对面那份未必已经加载进它的 VM（白名单懒加载）。
-        val hits = TagRuleConflict.findIncomingConflicts(
-            listOf(bean),
-            allow,
-            IllustNovelFilter.getMutedTags(),
-            IllustNovelFilter.getAllowTags(),
-        )
-        if (hits.isNotEmpty()) {
-            val activity = activity ?: return
-            TagRuleConflictDialog.show(activity, hits) { keep ->
-                lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
-                    val toWrite = withContext(Dispatchers.IO) {
-                        TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
-                    }
-                    if (toWrite.isEmpty()) {
-                        // 留了原有的那条：名单不变，刷新一下别让人以为刚才什么都没发生。
-                        feedViewModel.refresh()
-                    } else {
-                        withContext(Dispatchers.IO) { writeRules(toWrite, allow) }
-                        feedViewModel.refresh()
-                        scrollToTop()
-                    }
-                }
-            }
+        val exists = targetVm.uiState.value.items.any {
+            it is MutedTagFeedItem && TagRuleConflict.isSameRule(bean, it.tag)
+        }
+        if (exists) {
+            showAlreadyExistsToast(tagName, allow)
             return
         }
         lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+            // 两份名单都读一次：跨类比较必须看对面，而对面那份未必已经加载进它的 VM（白名单懒加载）；
+            // 冷缓存查库与 dregex DFA 判交统一放到 IO 线程，避免阻塞主线程。
+            val hits = withContext(Dispatchers.IO) {
+                TagRuleConflict.findIncomingConflicts(
+                    listOf(bean),
+                    allow,
+                    IllustNovelFilter.getMutedTags(),
+                    IllustNovelFilter.getAllowTags(),
+                )
+            }
+            if (hits.isNotEmpty()) {
+                val host = activity ?: return@launch
+                if (host.isFinishing || host.isDestroyed) return@launch
+                TagRuleConflictDialog.show(host, hits) { keep ->
+                    lifecycleScope.launch(DbCallTracker.pageContextElement(this@MutedTagsFeedFragment)) {
+                        val toWrite = withContext(Dispatchers.IO) {
+                            TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
+                        }
+                        if (toWrite.isNotEmpty()) {
+                            withContext(Dispatchers.IO) { writeRules(toWrite, allow) }
+                        }
+                        refreshAfterConflict(allow, hits, scrollTop = toWrite.isNotEmpty())
+                    }
+                }
+                return@launch
+            }
             withContext(Dispatchers.IO) { writeRules(listOf(bean), allow) }
-            feedViewModel.mutateItems { listOf(MutedTagFeedItem(bean)) + it }
-            scrollToTop()
+            targetVm.mutateItems { listOf(MutedTagFeedItem(bean)) + it }
+            if (allowMode == allow) scrollToTop()
         }
     }
 
@@ -271,6 +303,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
 
     private fun submitRename(oldTag: TagsBean, newName: String, isRegex: Boolean) {
         val allow = allowMode
+        val targetVm = vmFor(allow)
         val newBean = TagsBean().apply {
             name = newName
             filter_mode = if (isRegex) 1 else 0
@@ -278,24 +311,26 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         }
         // 与本名单里另一条完全同规则时，rename 会把那行覆盖掉（主键相同），看起来像「改成功了」
         // 但其实是两条并成一条。这种也按「已存在」处理，与新增的 §2.5.4 口径一致。
-        val duplicated = feedViewModel.uiState.value.items.any { other ->
+        val duplicated = targetVm.uiState.value.items.any { other ->
             other is MutedTagFeedItem &&
                 other.tag !== oldTag &&
                 TagRuleConflict.isSameRule(newBean, other.tag)
         }
         if (duplicated) {
-            Common.showToast(newName + getString(R.string.tag_list_already_exists))
+            showAlreadyExistsToast(newName, allow)
             return
         }
-        val hits = TagRuleConflict.findRenameConflicts(
-            oldTag,
-            newBean,
-            allow,
-            IllustNovelFilter.getMutedTags(),
-            IllustNovelFilter.getAllowTags(),
-        )
-        if (hits.isEmpty()) {
-            lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+        lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
+            val hits = withContext(Dispatchers.IO) {
+                TagRuleConflict.findRenameConflicts(
+                    oldTag,
+                    newBean,
+                    allow,
+                    IllustNovelFilter.getMutedTags(),
+                    IllustNovelFilter.getAllowTags(),
+                )
+            }
+            if (hits.isEmpty()) {
                 withContext(Dispatchers.IO) {
                     if (allow) {
                         PixivOperate.renameAllowTag(oldTag, newBean)
@@ -303,20 +338,46 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                         PixivOperate.renameTag(oldTag, newBean)
                     }
                 }
-                feedViewModel.refresh()
+                targetVm.refresh()
+                return@launch
             }
-            return
-        }
-        val host = activity ?: return
-        TagRuleConflictDialog.show(host, hits) { keep ->
-            lifecycleScope.launch(DbCallTracker.pageContextElement(this)) {
-                val toWrite = withContext(Dispatchers.IO) {
-                    TagRuleConflictDialog.resolve(hits, keep, listOf(newBean), oldTag, allow)
+            val host = activity ?: return@launch
+            if (host.isFinishing || host.isDestroyed) return@launch
+            TagRuleConflictDialog.show(host, hits) { keep ->
+                lifecycleScope.launch(DbCallTracker.pageContextElement(this@MutedTagsFeedFragment)) {
+                    val toWrite = withContext(Dispatchers.IO) {
+                        TagRuleConflictDialog.resolve(hits, keep, listOf(newBean), oldTag, allow)
+                    }
+                    if (toWrite.isNotEmpty()) {
+                        withContext(Dispatchers.IO) { writeRules(toWrite, allow) }
+                    }
+                    refreshAfterConflict(allow, hits, scrollTop = false)
                 }
-                withContext(Dispatchers.IO) { writeRules(toWrite, allow) }
-                feedViewModel.refresh()
             }
         }
+    }
+
+    /** 冲突裁决后同步刷新目标名单；涉及跨名单删行时连同已加载的对侧名单一并刷新。 */
+    private fun refreshAfterConflict(
+        targetAllow: Boolean,
+        hits: List<TagRuleConflict.Hit>,
+        scrollTop: Boolean,
+    ) {
+        vmFor(targetAllow).refresh()
+        if (hits.any { !it.sameList() }) {
+            val oppositeVm = vmFor(!targetAllow)
+            if (oppositeVm.uiState.value.hasLoadedOnce) {
+                oppositeVm.refresh()
+            }
+        }
+        if (scrollTop && allowMode == targetAllow) {
+            scrollToTop()
+        }
+    }
+
+    private fun showAlreadyExistsToast(tagName: String, allow: Boolean) {
+        val listName = getString(if (allow) R.string.tag_list_allow else R.string.tag_list_block)
+        Common.showToast(getString(R.string.tag_list_already_exists, tagName, listName))
     }
 
     /** 把一批规则写进指定名单。IO 线程调用。 */
@@ -342,6 +403,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                     )
                 } else {
                     val allow = allowMode
+                    val targetVm = vmFor(allow)
                     WitDialog.MessageDialogBuilder(activity)
                         .setTitle(getString(R.string.string_216))
                         .setMessage(
@@ -362,13 +424,17 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                                     if (allow) dao.deleteAllAllowTags() else dao.deleteAllMutedTags()
                                     // 判定读的是进程级缓存，清库后必须作废，否则名单仍在生效
                                     IllustNovelFilter.invalidateMutedTags()
+                                    ceui.pixiv.sync.notifyCloudSyncChanged(
+                                        Shaft.getContext(),
+                                        ceui.pixiv.sync.SyncCollections.MUTES,
+                                    )
                                 }
                                 Common.showToast(
                                     getString(
                                         if (allow) R.string.tag_list_allow_delete_done else R.string.tag_list_block_delete_done
                                     )
                                 )
-                                feedViewModel.refresh()
+                                targetVm.refresh()
                             }
                         }
                         .create()
@@ -395,7 +461,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
             .setActionContainerOrientation(WitDialogBuilder.VERTICAL)
             .addAction(getString(R.string.string_212)) { dialog, _ -> dialog.dismiss() }
             .addAction(getString(R.string.string_437)) { dialog, _ ->
-                val text = builder.editText.text?.toString().orEmpty()
+                val text = builder.editText.text?.toString()?.trim().orEmpty()
                 if (text.isNotEmpty()) {
                     addTagRule(text, 1)
                     dialog.dismiss()
@@ -404,7 +470,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
                 }
             }
             .addAction(getString(R.string.string_213)) { dialog, _ ->
-                val text = builder.editText.text?.toString().orEmpty()
+                val text = builder.editText.text?.toString()?.trim().orEmpty()
                 if (text.isNotEmpty()) {
                     addTagRule(text, 0)
                     dialog.dismiss()
@@ -419,6 +485,7 @@ class MutedTagsFeedFragment : FeedFragment(), Toolbar.OnMenuItemClickListener {
         /** 两个 VM 的 key 必须显式不同：同 key 会直接抛「key 撞车」（见 feedViewModels）。 */
         const val KEY_BLOCK = "muted_tags_block"
         const val KEY_ALLOW = "muted_tags_allow"
+        const val STATE_ALLOW_MODE = "state_allow_mode"
     }
 }
 

@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.muted
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
@@ -7,6 +8,7 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import androidx.annotation.StringRes
 import ceui.lisa.R
 import ceui.lisa.models.TagsBean
 import ceui.lisa.utils.PixivOperate
@@ -46,14 +48,15 @@ object TagRuleConflictDialog {
      */
     fun show(context: Context, hits: List<Hit>, onDecision: (Keep) -> Unit) {
         if (hits.isEmpty()) return
+        if (context is Activity && (context.isFinishing || context.isDestroyed)) return
         val palette = V3Palette.from(context)
 
         // 只要有一条是跨名单的，就用「保留黑名单 / 保留白名单」那套文案：那是更严重的一种，
         // 用户的注意力该先落在它上面。混批时同类那几条也跟着同一次裁决走。
         val cross = hits.firstOrNull { !it.sameList() }
         val mixed = cross != null && hits.any { it.sameList() }
-        // 左永远是「主动」那一格，右是它的反面；哪一边是黑名单由 leftKeep 按方向决定。
-        val leftChoice = leftKeep(hits[0].incomingAllow, hits[0].sameList())
+        // 左永远是「主动」那一格，右是它的反面；混批时按钮按跨名单口径展示，Keep 也必须按跨名单方向计算。
+        val leftChoice = resolveLeftChoice(hits)
         val rightChoice = if (leftChoice == Keep.INCOMING) Keep.EXISTING else Keep.INCOMING
 
         val title = if (cross != null) {
@@ -121,7 +124,7 @@ object TagRuleConflictDialog {
         // 改名：老名字那一行在这里就删掉，不等调用方看返回值。调用方拿到空表（用户选了
         // 「保留原有」）会直接返回不落库，旧行要是留到那时才删，就永远删不掉了——用户看到
         // 的是「改名没生效」，实际库多了一条他以为早换掉的规则。
-        if (stale != null && !displayName(stale).isEmpty()) remove(stale, staleAllow)
+        if (stale != null && !stale.name.isNullOrEmpty()) remove(stale, staleAllow)
         if (hits.isEmpty()) return incoming
         val affected = hits.groupBy { keyOf(it.incoming, it.incomingAllow) }
         return when (keep) {
@@ -144,14 +147,31 @@ object TagRuleConflictDialog {
             (if (isRegexRule(bean)) ":re" else ":txt")
 
     private fun remove(bean: TagsBean, allow: Boolean) {
-        val name = displayName(bean)
-        if (name.isEmpty()) return
-        val payload = TagsBean().apply { this.name = name }
+        val rawName = bean.name
+        if (rawName.isNullOrEmpty()) return
+        val payload = TagsBean().apply { this.name = rawName }
         if (allow) {
             PixivOperate.unAllowTag(payload, false)
         } else {
             PixivOperate.unMuteTag(payload, false)
         }
+    }
+
+    /** 左按钮对应的裁决方向；混批含跨名单冲突时统一按跨名单口径（黑名单在左）。 */
+    internal fun resolveLeftChoice(hits: List<Hit>): Keep {
+        val hasCross = hits.any { !it.sameList() }
+        return leftKeep(hits[0].incomingAllow, !hasCross)
+    }
+
+    /** 构造弹窗正文；供单测直接验证多语言换序模板与批量文案着色。 */
+    internal fun buildMessage(
+        context: Context,
+        palette: V3Palette,
+        hits: List<Hit>,
+    ): CharSequence {
+        val cross = hits.any { !it.sameList() }
+        val mixed = cross && hits.any { it.sameList() }
+        return body(context, palette, hits, cross, mixed)
     }
 
     // ── 正文 ────────────────────────────────────────────────────────────
@@ -181,20 +201,14 @@ object TagRuleConflictDialog {
     ): CharSequence {
         val existing = sideOf(context, palette, hit.existingAllow)
         val incoming = sideOf(context, palette, hit.incomingAllow)
-        val text = context.getString(
+        val builder = formatStyled(
+            context,
             R.string.tag_conflict_body_cross,
-            displayName(hit.existing),
-            existing.label,
-            incoming.label,
-            displayName(hit.incoming),
-        )
-        val spans = listOf(
             existing.paint(displayName(hit.existing)),
             existing.paint(existing.label),
             incoming.paint(incoming.label),
             incoming.paint(displayName(hit.incoming)),
         )
-        val builder = paint(text, spans)
         if (mixed) {
             builder.append("\n")
             builder.append(context.getString(R.string.tag_conflict_mixed_hint))
@@ -210,18 +224,13 @@ object TagRuleConflictDialog {
     ): CharSequence {
         val side = sideOf(context, palette, hits[0].incomingAllow)
         val first = hits[0]
-        val text = context.getString(
+        val builder = formatStyled(
+            context,
             R.string.tag_conflict_body_dup,
-            side.label,
-            displayName(first.existing),
-            displayName(first.incoming),
-        )
-        val spans = listOf(
             side.paint(side.label),
             side.paint(displayName(first.existing)),
             side.paint(displayName(first.incoming)),
         )
-        val builder = paint(text, spans)
         if (hits.size > 1) {
             builder.append("\n")
             builder.append(context.getString(R.string.tag_conflict_more, hits.size - 1))
@@ -237,27 +246,24 @@ object TagRuleConflictDialog {
         mixed: Boolean,
     ): CharSequence {
         val incoming = sideOf(context, palette, hits[0].incomingAllow)
-        val text = context.getString(R.string.tag_conflict_body_batch, hits.size, incoming.label)
-        val builder = paint(text, listOf(incoming.paint(incoming.label)))
+        val opposite = sideOf(context, palette, !hits[0].incomingAllow)
+        val builder = formatStyled(
+            context,
+            R.string.tag_conflict_body_batch,
+            hits.size,
+            opposite.paint(opposite.label),
+        )
         hits.forEach { hit ->
             val existing = sideOf(context, palette, hit.existingAllow)
-            val line = context.getString(
-                R.string.tag_conflict_line,
-                existing.label,
-                displayName(hit.existing),
-                incoming.label,
-                displayName(hit.incoming),
-            )
             builder.append("\n")
             builder.append(
-                paint(
-                    line,
-                    listOf(
-                        existing.paint(existing.label),
-                        existing.paint(displayName(hit.existing)),
-                        incoming.paint(incoming.label),
-                        incoming.paint(displayName(hit.incoming)),
-                    ),
+                formatStyled(
+                    context,
+                    R.string.tag_conflict_line,
+                    existing.paint(existing.label),
+                    existing.paint(displayName(hit.existing)),
+                    incoming.paint(incoming.label),
+                    incoming.paint(displayName(hit.incoming)),
                 ),
             )
         }
@@ -294,27 +300,46 @@ object TagRuleConflictDialog {
     private class Token(val text: String, val bg: Int, val fg: Int)
 
     /**
-     * 把模板整句里的若干 token 逐段贴底色 / 加粗 / 上色。
+     * 把模板整句里的若干 [Token] 逐段贴底色 / 加粗 / 上色。
      *
      * 为什么不「拆成多段 string 再逐段拼」：那样一句话会碎成七八个资源键，翻译者拼不出语序，
-     * 换语言就散架。整句 + 事后贴 span 保住了整句可译，代价是这里得按出现顺序查找。
-     *
-     * 查找从上次命中的末尾继续，所以同一个词出现两次（跨类同名时两侧都叫「罗小黑」）也能各自命中。
+     * 换语言就散架。这里把私有区唯一哨兵传给 [Context.getString] 让 `String.format` 按各语言真实语序
+     * 落位（英/俄语的 `tag_conflict_body_cross` 会把 `%4$s` 排在 `%3$s` 之前），再从右向左替换为
+     * 真实文案并贴 span——既保住整句可译，也不受占位符顺序或短标签名与正文重合的影响。
      *
      * [BackgroundColorSpan] 画的是紧贴文字的矩形、没有内边距，所以底色 span 向两侧各扩一个
      * 半角空格——空格本身也带底色，于是小括号内外有了呼吸。这是权衡后的取巧：自绘圆角
      * LineBackgroundSpan 在一句话里套四段不同底色会很啰嗦。
      */
-    private fun paint(full: String, tokens: List<Token>): SpannableStringBuilder {
-        val builder = SpannableStringBuilder(full)
-        var from = 0
-        tokens.forEach { token ->
+    private fun formatStyled(
+        context: Context,
+        @StringRes resId: Int,
+        vararg args: Any,
+    ): SpannableStringBuilder {
+        val markers = ArrayList<Pair<String, Token>>(args.size)
+        val formatArgs = Array<Any>(args.size) { index ->
+            val arg = args[index]
+            if (arg is Token) {
+                val marker = "\uE000$index\uE001"
+                markers.add(marker to arg)
+                marker
+            } else {
+                arg
+            }
+        }
+        val formatted = context.getString(resId, *formatArgs)
+        val builder = SpannableStringBuilder(formatted)
+        val placements = markers.mapNotNull { (marker, token) ->
+            val start = formatted.indexOf(marker)
+            if (start < 0) null else Triple(start, start + marker.length, token)
+        }.sortedByDescending { it.first }
+
+        placements.forEach { (start, end, token) ->
+            builder.replace(start, end, token.text)
             if (token.text.isEmpty()) return@forEach
-            val start = full.indexOf(token.text, from)
-            if (start < 0) return@forEach
-            val end = start + token.text.length
-            val bgStart = if (start > 0 && full[start - 1] == ' ') start - 1 else start
-            val bgEnd = if (end < full.length && full[end] == ' ') end + 1 else end
+            val tokenEnd = start + token.text.length
+            val bgStart = if (start > 0 && builder[start - 1] == ' ') start - 1 else start
+            val bgEnd = if (tokenEnd < builder.length && builder[tokenEnd] == ' ') tokenEnd + 1 else tokenEnd
             builder.setSpan(
                 BackgroundColorSpan(token.bg),
                 bgStart,
@@ -324,16 +349,15 @@ object TagRuleConflictDialog {
             builder.setSpan(
                 ForegroundColorSpan(token.fg),
                 start,
-                end,
+                tokenEnd,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             builder.setSpan(
                 StyleSpan(Typeface.BOLD),
                 start,
-                end,
+                tokenEnd,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
-            from = end
         }
         return builder
     }

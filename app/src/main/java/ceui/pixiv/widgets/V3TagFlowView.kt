@@ -160,7 +160,6 @@ class V3TagFlowView @JvmOverloads constructor(
             labels.add(context.getString(R.string.v3_tag_menu_mute))
             actions.add {
                 muteTag(name, translated)
-                onTagActionsChanged?.run()
             }
         }
 
@@ -224,6 +223,7 @@ class V3TagFlowView @JvmOverloads constructor(
         if (hits.isEmpty()) {
             PixivOperate.muteTag(bean)
             Toaster.showShort(R.string.string_382)
+            onTagActionsChanged?.run()
             return
         }
         TagRuleConflictDialog.show(context, hits) { keep ->
