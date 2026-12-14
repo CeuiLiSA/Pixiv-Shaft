@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
     private val model: ArtlistEditorModel by viewModels()
     private var coverSourceSheet: WitBottomSheet? = null
+    private var groupAssignSheet: WitBottomSheet? = null
 
     private val pickCover =
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -259,6 +260,100 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
         }
         add(description, 10)
 
+        // ── Content Rating (SFW vs NSFW) & Optional Personal Group ──
+        add(context.label(getString(R.string.artlist_editor_rating_section), 18f, 600, context.color(R.color.v3_text_1)), 28)
+        val ratingSelector = ArtlistRatingSelectorView(
+            context = context,
+            sfwTitle = getString(R.string.artlist_editor_rating_sfw_title),
+            sfwDesc = getString(R.string.artlist_editor_rating_sfw_desc),
+            nsfwTitle = getString(R.string.artlist_editor_rating_nsfw_title),
+            nsfwDesc = getString(R.string.artlist_editor_rating_nsfw_desc),
+            initialNsfw = model.state.value.isNsfw,
+        ) { selectedNsfw ->
+            model.setIsNsfw(selectedNsfw)
+        }
+        add(ratingSelector, 10)
+
+        add(context.label(getString(R.string.artlist_editor_group_section), 18f, 600, context.color(R.color.v3_text_1)), 28)
+        val groupIconHost = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(palette.alpha15)
+                val r = context.dpF(13f)
+                val cut = context.dpF(5f)
+                cornerRadii = floatArrayOf(r, r, r, r, cut, cut, r, r)
+            }
+        }
+        val groupIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_local_folder)
+            imageTintList = ColorStateList.valueOf(palette.textAccent)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        groupIconHost.addView(groupIcon, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
+        val groupNameView = context.label(getString(R.string.artlist_group_ungrouped), 15.5f, 600, context.color(R.color.v3_text_1)).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val groupSubView = context.label(getString(R.string.artlist_editor_group_hint), 12.5f, 400, context.color(R.color.v3_text_2)).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val groupNsfwChip = context.label(
+            getString(R.string.artlist_badge_nsfw),
+            10f,
+            700,
+            ArtlistRoseAccent.textColor(palette),
+        ).apply {
+            setPadding(context.dp(7), context.dp(3), context.dp(7), context.dp(3))
+            background = shape(
+                context.dpF(99f),
+                ArtlistRoseAccent.badgeFill(palette),
+                ArtlistRoseAccent.badgeStroke(palette),
+                context.hairlinePx(),
+            )
+            isVisible = false
+        }
+        val groupChevron = ImageView(context).apply {
+            setImageResource(R.drawable.ic_v3_chevron_24)
+            imageTintList = ColorStateList.valueOf(context.color(R.color.v3_text_2))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val groupCard = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(64)
+            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
+            background = context.ripple(context.card(22), shape(context.dpF(22f), Color.WHITE))
+            isClickable = true
+            isFocusable = true
+            pressScale(0.98f)
+            addView(groupIconHost, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(groupNameView, LinearLayout.LayoutParams(-1, -2))
+                addView(groupSubView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(2) })
+            }
+            addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(12); marginEnd = context.dp(8) })
+            addView(groupNsfwChip, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(6) })
+            addView(groupChevron, LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
+            setOnClickListener {
+                val cur = model.state.value
+                if (cur.loading || cur.saving) return@setOnClickListener
+                groupAssignSheet?.dismiss()
+                groupAssignSheet = showArtlistGroupAssignSheet(
+                    context = context,
+                    targetList = null,
+                    currentGroupId = cur.groupId,
+                    groups = cur.availableGroups,
+                    onSelectGroup = { picked -> model.setSelectedGroup(picked) },
+                    onCreateGroup = { newName, newNsfw, onCreated, onErr ->
+                        model.createGroupAndSelect(newName, newNsfw, onCreated, onErr)
+                    },
+                )
+            }
+        }
+        add(groupCard, 10)
+        model.loadAvailableGroups()
+
         val error = context.label("", 14f, 400, context.color(R.color.v3_danger)).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             lineHeightRatio(1.5f)
@@ -280,6 +375,25 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
                     val interactive = !state.loading && !state.saving
                     name.isEnabled = interactive
                     description.isEnabled = interactive
+                    ratingSelector.setInteractive(interactive)
+                    ratingSelector.setNsfw(state.isNsfw)
+                    groupCard.isEnabled = interactive
+                    groupCard.alpha = if (interactive) 1f else 0.58f
+                    val groupDisplayName = state.groupName?.takeIf { it.isNotBlank() }
+                    groupNameView.text = groupDisplayName ?: getString(R.string.artlist_group_ungrouped)
+                    groupNsfwChip.isVisible = groupDisplayName != null && state.groupNsfw
+                    val iconTint = if (groupDisplayName != null && state.groupNsfw) {
+                        ArtlistRoseAccent.textColor(palette)
+                    } else {
+                        palette.textAccent
+                    }
+                    val iconFill = if (groupDisplayName != null && state.groupNsfw) {
+                        ArtlistRoseAccent.badgeFill(palette)
+                    } else {
+                        palette.alpha15
+                    }
+                    (groupIconHost.background as? GradientDrawable)?.setColor(iconFill)
+                    groupIcon.imageTintList = ColorStateList.valueOf(iconTint)
                     coverFrame.isEnabled = interactive
                     chooseCoverButton.isEnabled = interactive
                     restoreDefaultButton.isEnabled = interactive
@@ -357,6 +471,8 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
     override fun onDestroyView() {
         coverSourceSheet?.dismiss()
         coverSourceSheet = null
+        groupAssignSheet?.dismiss()
+        groupAssignSheet = null
         super.onDestroyView()
     }
 

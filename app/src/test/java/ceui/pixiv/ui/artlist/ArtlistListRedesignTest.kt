@@ -479,7 +479,24 @@ class ArtlistListRedesignTest {
         override suspend fun unsave(id: Long, uid: Long, r18: Int): Response<Artlist> =
             onSave(id, uid, false)?.let { Response.success(it) } ?: fail()
 
-        override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) =
+        override suspend fun lists(
+            scope: String,
+            before: Long?,
+            r18: Int,
+            contains: Long?,
+            author: Long?,
+            q: String?,
+            groupId: Long?,
+            rating: String?,
+            sort: String?,
+            offset: Int?,
+        ) = throw UnsupportedOperationException()
+
+        override suspend fun groups(scope: String) = throw UnsupportedOperationException()
+        override suspend fun createGroup(uid: Long, body: ArtlistGroupCreate) = throw UnsupportedOperationException()
+        override suspend fun updateGroup(groupId: Long, uid: Long, body: ArtlistGroupEdit) = throw UnsupportedOperationException()
+        override suspend fun deleteGroup(groupId: Long, uid: Long) = throw UnsupportedOperationException()
+        override suspend fun assignGroup(id: Long, uid: Long, r18: Int, body: ArtlistGroupAssign) =
             throw UnsupportedOperationException()
 
         override suspend fun discover(r18: Int, limit: Int) = throw UnsupportedOperationException()
@@ -490,6 +507,7 @@ class ArtlistListRedesignTest {
 
         override suspend fun related(id: Long, limit: Int, r18: Int) = throw UnsupportedOperationException()
         override suspend fun detail(id: Long, r18: Int) = throw UnsupportedOperationException()
+        override suspend fun workIds(id: Long, r18: Int) = throw UnsupportedOperationException()
         override suspend fun works(id: Long, r18: Int, artist: Long?, type: String?, tag: String?) =
             throw UnsupportedOperationException()
 
@@ -501,6 +519,8 @@ class ArtlistListRedesignTest {
         override suspend fun delete(id: Long, uid: Long): Response<Unit> =
             onDelete?.invoke(id, uid) ?: throw UnsupportedOperationException()
         override suspend fun add(id: Long, uid: Long, r18: Int, body: ArtlistAdd) =
+            throw UnsupportedOperationException()
+        override suspend fun addBatch(id: Long, uid: Long, r18: Int, body: ArtlistBatchAddRequest) =
             throw UnsupportedOperationException()
 
         override suspend fun remove(id: Long, workId: Long, uid: Long, r18: Int) =

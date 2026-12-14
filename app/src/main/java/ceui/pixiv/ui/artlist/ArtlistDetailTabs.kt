@@ -184,7 +184,8 @@ internal class ArtlistWorksTabFragment : IllustFeedFragment(), ArtlistScrollable
             val emptyMsg = getString(
                 if (header.list.workCount == 0) R.string.artlist_works_empty else R.string.artlist_filtered_empty,
             )
-            out.add(ArtlistEmptyItem(message = emptyMsg, canResetFilter = false))
+            val isOwnerEmpty = header.list.workCount == 0 && header.list.uid == SessionManager.loggedInUid
+            out.add(ArtlistEmptyItem(message = emptyMsg, canResetFilter = false, showQuickAdd = isOwnerEmpty))
         }
         if (state.reachedEnd && related.isNotEmpty() && !model.hasActiveFilter()) {
             out.add(ArtlistRelatedItem(header.list.id, related))
@@ -226,6 +227,7 @@ internal class ArtlistWorksTabFragment : IllustFeedFragment(), ArtlistScrollable
                     selectedTag = model.selectedTag.value,
                     selectedArtistId = model.selectedArtistId.value,
                     descriptionExpanded = model.descriptionExpanded.value,
+                    isOwner = list.uid == SessionManager.loggedInUid,
                 ),
                 callbacks = parent.worksHeaderCallbacks,
             )
@@ -248,7 +250,16 @@ internal class ArtlistWorksTabFragment : IllustFeedFragment(), ArtlistScrollable
             },
             fullSpan = true,
         ) { cell ->
-            cell.binding.root.bind(cell.item.message, cell.item.canResetFilter) {
+            cell.binding.root.bind(
+                text = cell.item.message,
+                canResetFilter = cell.item.canResetFilter,
+                primaryActionText = if (cell.item.showQuickAdd) getString(R.string.artlist_quick_add_bookmarks) else null,
+                onPrimaryAction = if (cell.item.showQuickAdd) {
+                    { parentDetail?.openBookmarkPicker() }
+                } else {
+                    null
+                },
+            ) {
                 parentDetail?.onClearFiltersFromWorks()
             }
         },

@@ -47,8 +47,75 @@ object ArtlistRepository {
         return result
     }
 
-    suspend fun lists(uid: Long, scope: String, before: Long?, workId: Long?, authorUid: Long? = null) =
-        call(uid) { api.lists(scope, before, r18, workId, authorUid) }
+    suspend fun lists(
+        uid: Long,
+        scope: String,
+        before: Long?,
+        workId: Long?,
+        authorUid: Long? = null,
+        query: String? = null,
+        groupId: Long? = null,
+        rating: String? = null,
+        sort: String? = null,
+        offset: Int? = null,
+    ) = call(uid) {
+        api.lists(
+            scope = scope,
+            before = before,
+            r18 = r18,
+            contains = workId,
+            author = authorUid,
+            q = query?.trim()?.takeIf { it.isNotEmpty() },
+            groupId = groupId,
+            rating = rating?.takeIf { it != "all" },
+            sort = sort?.takeIf { it.isNotBlank() && (it != "recent" || !query.isNullOrBlank()) },
+            offset = offset,
+        )
+    }
+
+    /**
+     * Fetches the current user's personal artlist groups and SFW/NSFW counts.
+     * Degrades cleanly to an empty response when talking to a pre-groups backend.
+     */
+    suspend fun groups(uid: Long, scope: String = "all"): ArtlistGroupsResponse {
+        checkAccount(uid)
+        if (uid <= 0L) return ArtlistGroupsResponse()
+        val response = try {
+            api.groups(scope)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw IOException(message(R.string.artlist_network_error), e)
+        }
+        checkAccount(uid)
+        if (response.isSuccessful) {
+            return response.body() ?: ArtlistGroupsResponse()
+        }
+        val code = response.errorCode()
+        if (response.code() == 404 || (response.code() == 400 && code == "invalid_parameter")) {
+            return ArtlistGroupsResponse()
+        }
+        throw buildHttpError(response, code)
+    }
+
+    suspend fun createGroup(uid: Long, name: String, isNsfw: Boolean): ArtlistGroup =
+        call(uid, true) { api.createGroup(uid, ArtlistGroupCreate(name = name, isNsfw = isNsfw)) }
+
+    suspend fun updateGroup(
+        uid: Long,
+        groupId: Long,
+        name: String? = null,
+        isNsfw: Boolean? = null,
+        sortOrder: Int? = null,
+    ): ArtlistGroup = call(uid, true) {
+        api.updateGroup(groupId, uid, ArtlistGroupEdit(name = name, isNsfw = isNsfw, sortOrder = sortOrder))
+    }
+
+    suspend fun deleteGroup(uid: Long, groupId: Long) =
+        call(uid, true) { api.deleteGroup(groupId, uid) }
+
+    suspend fun assignGroup(uid: Long, listId: Long, groupId: Long?): Artlist =
+        call(uid, true) { api.assignGroup(listId, uid, r18, ArtlistGroupAssign(groupId = groupId ?: 0L)) }
 
     /**
      * Fetches the multi-lane discovery showcase payload from `GET /v1/artlists/discover`.
@@ -140,6 +207,9 @@ object ArtlistRepository {
             response.code() == 403 -> R.string.artlist_forbidden
             response.code() == 404 -> R.string.artlist_not_found
             response.code() == 429 -> R.string.artlist_busy_error
+            code == "artlist_group_duplicate" -> R.string.artlist_group_duplicate_error
+            code == "artlist_group_limit" -> R.string.artlist_group_limit_error
+            code == "artlist_group_not_found" -> R.string.artlist_not_found
             code == "artlist_limit" || code == "artlist_work_limit" -> R.string.artlist_limit_error
             code == "artlist_work_unavailable" -> R.string.artlist_work_unavailable
             code == "invalid_cover_media" -> R.string.artlist_cover_invalid
@@ -192,12 +262,120 @@ object ArtlistRepository {
 
     suspend fun create(uid: Long, body: ArtlistCreate) = call(uid, true) { api.create(uid, body) }
     suspend fun edit(uid: Long, id: Long, body: ArtlistEdit) = call(uid, true) { api.edit(id, uid, r18, body) }
+    suspend fun workIds(uid: Long, id: Long): Set<Long>? {
+        checkAccount(uid)
+        val response = try {
+            api.workIds(id, r18)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            return null
+        }
+        checkAccount(uid)
+        return if (response.isSuccessful) {
+            response.body()?.workIds?.toSet()
+        } else {
+            null
+        }
+    }
+
     suspend fun add(uid: Long, id: Long, illust: Illust): Artlist {
         checkAccount(uid)
         // The picker passes a small Bundle; restore all page URLs before publishing the work.
         val full = if (illust.isFullDetail()) illust else fetchFullIllustDetail(illust.id, toUpdate = false)
             ?: throw IOException(message(R.string.artlist_work_unavailable))
         return call(uid, true) { api.add(id, uid, r18, ArtlistAdd(full)) }
+    }
+
+    /**
+     * Adds up to 50 works to an artlist in a single atomic transaction via `POST /v1/artlists/:id/works/batch`.
+     * Gracefully falls back to sequential `add()` calls if the backend has not been upgraded yet.
+     */
+    suspend fun addBatch(uid: Long, id: Long, illusts: List<Illust>): ArtlistBatchAddResponse {
+        require(illusts.isNotEmpty())
+        checkAccount(uid)
+        if (uid <= 0L) throw IOException(message(R.string.artlist_login_required))
+        val prepared = ArrayList<Illust>(illusts.size)
+        val unavailable = ArrayList<Long>()
+        for (item in illusts) {
+            checkAccount(uid)
+            if ((item.restrict ?: 0) != 0 || item.visible == false) {
+                unavailable.add(item.id)
+                continue
+            }
+            val full = if (item.isFullDetail()) {
+                item
+            } else {
+                fetchFullIllustDetail(item.id, toUpdate = false)
+            }
+            if (full == null || (full.restrict ?: 0) != 0 || full.visible == false) {
+                unavailable.add(item.id)
+            } else {
+                prepared.add(full)
+            }
+        }
+        if (prepared.isEmpty()) {
+            val current = detail(uid, id)
+            return ArtlistBatchAddResponse(
+                artlist = current,
+                addedCount = 0,
+                skippedCount = 0,
+                unavailableCount = unavailable.size,
+                unavailableIds = unavailable,
+            )
+        }
+        val response = try {
+            api.addBatch(id, uid, r18, ArtlistBatchAddRequest(prepared))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw IOException(message(R.string.artlist_network_error), e)
+        }
+        checkAccount(uid)
+        if (response.isSuccessful) {
+            val body = response.body() ?: throw IOException(message(R.string.artlist_network_error))
+            if (body.addedCount > 0) changes.update { it + 1 }
+            return body.copy(
+                unavailableCount = body.unavailableCount + unavailable.size,
+                unavailableIds = body.unavailableIds + unavailable,
+            )
+        }
+        val code = response.errorCode()
+        if (response.code() != 404) {
+            throw buildHttpError(response, code)
+        }
+        // Fallback for pre-batch backends: add one by one.
+        var latestArtlist: Artlist? = null
+        val addedIds = ArrayList<Long>(prepared.size)
+        var limitReached = false
+        for ((index, work) in prepared.withIndex()) {
+            if (index > 0) kotlinx.coroutines.delay(1100L)
+            try {
+                latestArtlist = call(uid, true) { api.add(id, uid, r18, ArtlistAdd(work)) }
+                addedIds.add(work.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                if (e.message == message(R.string.artlist_work_unavailable)) {
+                    unavailable.add(work.id)
+                } else if (e.message == message(R.string.artlist_limit_error)) {
+                    limitReached = true
+                    break
+                } else {
+                    throw e
+                }
+            }
+        }
+        val resolved = latestArtlist ?: detail(uid, id)
+        return ArtlistBatchAddResponse(
+            artlist = resolved,
+            addedCount = addedIds.size,
+            skippedCount = 0,
+            unavailableCount = unavailable.size,
+            limitReached = limitReached,
+            addedIds = addedIds,
+            unavailableIds = unavailable,
+        )
     }
     suspend fun remove(uid: Long, id: Long, workId: Long) = call(uid, true) { api.remove(id, workId, uid, r18) }
     suspend fun save(uid: Long, id: Long, saved: Boolean, apiClient: ArtlistApi? = null) = call(uid, true) {

@@ -281,6 +281,24 @@ internal class ArtlistCardView(
         ellipsize = TextUtils.TruncateAt.END
         setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
     }
+    private val nsfwPill = context.label(context.getString(R.string.artlist_badge_nsfw), 10f, 700, ArtlistRoseAccent.glassBadgeText()).apply {
+        letterSpacing = 0.04f
+        maxLines = 1
+        setPadding(context.dp(7), context.dp(3), context.dp(7), context.dp(3))
+        background = shape(
+            context.dpF(999f),
+            ArtlistRoseAccent.glassBadgeFill(),
+            ArtlistRoseAccent.glassBadgeStroke(),
+            context.hairlinePx(),
+        )
+        isVisible = false
+    }
+    private val groupPill = context.label("", 10.5f, 600, Color.WHITE).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
+        isVisible = false
+    }
     private val updatedView = context.label("", 11f, 500, 0xD6FFFFFF.toInt()).apply {
         setPadding(0, context.dp(3), 0, context.dp(3))
         maxLines = 1
@@ -440,6 +458,31 @@ internal class ArtlistCardView(
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
+    private val pickerBadgeRow = ArtlistWrapLayout(context, hGapPx = context.dp(5), vGapPx = context.dp(3)).apply {
+        isVisible = false
+    }
+    private val pickerNsfwChip = context.label(
+        context.getString(R.string.artlist_badge_nsfw),
+        9.5f,
+        700,
+        ArtlistRoseAccent.textColor(palette),
+    ).apply {
+        setPadding(context.dp(6), context.dp(2), context.dp(6), context.dp(2))
+        background = shape(
+            context.dpF(99f),
+            ArtlistRoseAccent.badgeFill(palette),
+            ArtlistRoseAccent.badgeStroke(palette),
+            context.hairlinePx(),
+        )
+        maxLines = 1
+        isVisible = false
+    }
+    private val pickerGroupChip = context.label("", 10f, 600, palette.textAccent).apply {
+        setPadding(context.dp(6), context.dp(2), context.dp(6), context.dp(2))
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        isVisible = false
+    }
     private val pickerStatusPill = context.label("", 12f, 600, palette.textAccent).apply {
         gravity = Gravity.CENTER
         maxLines = 1
@@ -468,6 +511,8 @@ internal class ArtlistCardView(
         // single-line titles stay tightly grouped with metaWrapRow and metricsView while making
         // horizontal collisions with metaWrapRow/metricsView mathematically impossible at any scale.
         metaWrapRow.addView(contextPill)
+        metaWrapRow.addView(nsfwPill)
+        metaWrapRow.addView(groupPill)
         metaWrapRow.addView(updatedView)
 
         val identityCol = LinearLayout(context).apply {
@@ -502,10 +547,13 @@ internal class ArtlistCardView(
         browseContent.addView(footerBody, LinearLayout.LayoutParams(-1, -2))
 
         // Assemble Picker Row
+        pickerBadgeRow.addView(pickerNsfwChip)
+        pickerBadgeRow.addView(pickerGroupChip)
         val pickerCenter = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(pickerTitle, LinearLayout.LayoutParams(-1, -2))
             addView(pickerDesc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(3) })
+            addView(pickerBadgeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
             addView(pickerMeta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
         }
         pickerRoot.addView(pickerCoverDeck, LinearLayout.LayoutParams(context.dp(64), context.dp(68)))
@@ -539,8 +587,10 @@ internal class ArtlistCardView(
         saveBusy: Boolean = false,
         showCuratorRow: Boolean = true,
         ownerAvatarUrl: String? = null,
+        highlightQuery: String? = null,
         onQuickActionClick: (() -> Unit)? = null,
         onOwnerClick: (() -> Unit)? = null,
+        onLongClick: (() -> Unit)? = null,
         onClick: (() -> Unit)? = null,
     ) {
         if (picker) {
@@ -556,8 +606,10 @@ internal class ArtlistCardView(
                 saveBusy = saveBusy,
                 showCuratorRow = showCuratorRow,
                 ownerAvatarUrl = ownerAvatarUrl,
+                highlightQuery = highlightQuery,
                 onQuickActionClick = onQuickActionClick,
                 onOwnerClick = onOwnerClick,
+                onLongClick = onLongClick,
                 onClick = onClick,
             )
         }
@@ -569,8 +621,10 @@ internal class ArtlistCardView(
         saveBusy: Boolean,
         showCuratorRow: Boolean,
         ownerAvatarUrl: String?,
+        highlightQuery: String?,
         onQuickActionClick: (() -> Unit)?,
         onOwnerClick: (() -> Unit)?,
+        onLongClick: (() -> Unit)?,
         onClick: (() -> Unit)?,
     ) {
         // 1. Cover deck & atmospheric backdrop
@@ -590,10 +644,10 @@ internal class ArtlistCardView(
         }
 
         // 2. Title & quick action (heart save or owner edit)
-        titleView.text = item.name
+        titleView.text = highlightArtlistMatch(item.name, highlightQuery, 0xFFFFE082.toInt())
         bindQuickAction(item, isOwner, saveBusy, onQuickActionClick)
 
-        // 3. Context pill (overlap > owner > #ID) & relative updated time
+        // 3. Context pill (overlap > owner > #ID), NSFW & Group micro-pills, and relative updated time
         when {
             item.overlapCount > 0 -> {
                 contextPill.text = context.getString(R.string.artlist_overlap_badge, item.overlapCount)
@@ -611,6 +665,25 @@ internal class ArtlistCardView(
                 contextPill.background = shape(context.dpF(999f), 0x26FFFFFF, 0x36FFFFFF, context.hairlinePx())
             }
         }
+        val showNsfw = item.isNsfw && (ArtlistRepository.r18 > 0 || isOwner || item.saved)
+        nsfwPill.isVisible = showNsfw
+        val gName = item.groupName?.takeIf { it.isNotBlank() }
+        groupPill.isVisible = gName != null
+        if (gName != null) {
+            groupPill.text = gName
+            if (item.groupNsfw) {
+                groupPill.setTextColor(ArtlistRoseAccent.glassBadgeText())
+                groupPill.background = shape(
+                    context.dpF(999f),
+                    0x4CE11D48,
+                    0x80FB7185.toInt(),
+                    context.hairlinePx(),
+                )
+            } else {
+                groupPill.setTextColor(Color.WHITE)
+                groupPill.background = shape(context.dpF(999f), 0x36FFFFFF, 0x52FFFFFF, context.hairlinePx())
+            }
+        }
         val ts = if (item.updatedAt > 0L) item.updatedAt else item.createdAt
         val rel = formatArtlistRelativeTime(context, ts)
         updatedView.isVisible = rel.isNotBlank()
@@ -625,7 +698,7 @@ internal class ArtlistCardView(
         val hasDesc = item.description.isNotBlank()
         noteRow.isVisible = hasDesc
         if (hasDesc) {
-            descriptionView.text = item.description
+            descriptionView.text = highlightArtlistMatch(item.description, highlightQuery, palette.textAccent)
             noteRow.setPadding(
                 context.dp(14),
                 context.dp(12),
@@ -637,7 +710,7 @@ internal class ArtlistCardView(
         curatorRow.isVisible = showCuratorRow
         if (showCuratorRow) {
             val author = item.ownerName.ifBlank { context.getString(R.string.artlist_creator_uid, item.uid) }
-            curatorName.text = author
+            curatorName.text = highlightArtlistMatch(author, highlightQuery, palette.textAccent)
             curatorMonogram.text = curatorInitial(author)
             if (boundAvatarUrl != ownerAvatarUrl) {
                 boundAvatarUrl = ownerAvatarUrl
@@ -670,6 +743,15 @@ internal class ArtlistCardView(
         }
         footerBody.isVisible = hasDesc || showCuratorRow
         browseContent.setOnClickListener { onClick?.invoke() }
+        if (onLongClick != null) {
+            browseContent.setOnLongClickListener { v ->
+                WitHaptics.prepareLongClick(v)
+                onLongClick()
+                true
+            }
+        } else {
+            browseContent.setOnLongClickListener(null)
+        }
     }
 
     private fun bindBrowseCover(coverModel: Any?, coverKey: String?) {
@@ -854,6 +936,31 @@ internal class ArtlistCardView(
         pickerTitle.text = item.name
         pickerDesc.text = item.description
         pickerDesc.isVisible = item.description.isNotBlank()
+        val showPickerNsfw = item.isNsfw
+        val pickerGroup = item.groupName?.takeIf { it.isNotBlank() }
+        pickerNsfwChip.isVisible = showPickerNsfw
+        pickerGroupChip.isVisible = pickerGroup != null
+        if (pickerGroup != null) {
+            pickerGroupChip.text = pickerGroup
+            if (item.groupNsfw) {
+                pickerGroupChip.setTextColor(ArtlistRoseAccent.textColor(palette))
+                pickerGroupChip.background = shape(
+                    context.dpF(99f),
+                    ArtlistRoseAccent.badgeFill(palette),
+                    ArtlistRoseAccent.badgeStroke(palette),
+                    context.hairlinePx(),
+                )
+            } else {
+                pickerGroupChip.setTextColor(palette.textAccent)
+                pickerGroupChip.background = shape(
+                    context.dpF(99f),
+                    palette.alpha10,
+                    palette.alpha20,
+                    context.hairlinePx(),
+                )
+            }
+        }
+        pickerBadgeRow.isVisible = showPickerNsfw || pickerGroup != null
         pickerMeta.text = context.getString(R.string.artlist_counts, item.workCount, item.saveCount)
 
         if (item.containsWork) {
@@ -932,11 +1039,36 @@ internal class ArtlistCardView(
     }
 }
 
+internal fun highlightArtlistMatch(text: String, query: String?, highlightColor: Int): CharSequence {
+    val tokens = query?.trim()
+        ?.split(Regex("\\s+"))
+        ?.filter { it.isNotBlank() && !it.startsWith("#") }
+        ?.take(5)
+        .orEmpty()
+    if (tokens.isEmpty() || text.isEmpty()) return text
+    val lowerText = text.lowercase()
+    var sb: SpannableStringBuilder? = null
+    for (tok in tokens) {
+        val needle = tok.lowercase()
+        var from = 0
+        while (true) {
+            val idx = lowerText.indexOf(needle, from)
+            if (idx < 0) break
+            val end = (idx + needle.length).coerceAtMost(text.length)
+            val builder = sb ?: SpannableStringBuilder(text).also { sb = it }
+            builder.setSpan(ForegroundColorSpan(highlightColor), idx, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            builder.setSpan(StyleSpan(Typeface.BOLD), idx, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            from = end
+        }
+    }
+    return sb ?: text
+}
+
 /**
  * Single-line horizontal row that keeps a shrinkable primary label snug against a trailing badge,
  * guaranteeing the badge is never clipped on 320dp screens or 1.6x/2.0x enlarged fonts.
  */
-private class SnugTrailingRow(
+internal class SnugTrailingRow(
     context: Context,
     private val gapPx: Int,
 ) : ViewGroup(context) {
@@ -1137,15 +1269,20 @@ internal class ArtlistDetailEmptyView(context: Context) : FrameLayout(context) {
         gravity = Gravity.CENTER
         lineHeightRatio(1.6f)
     }
+    private val primaryBtn = context.artlistButton("", primary = true) {
+        onPrimary?.invoke()
+    }.apply { isVisible = false }
     private val resetBtn = context.artlistButton(context.getString(R.string.artlist_detail_filter_reset), primary = false) {
         onReset?.invoke()
     }.apply { isVisible = false }
+    private var onPrimary: (() -> Unit)? = null
     private var onReset: (() -> Unit)? = null
 
     init {
         layoutParams = ViewGroup.LayoutParams(-1, -2)
         body.addView(iconTile, LinearLayout.LayoutParams(context.dp(56), context.dp(56)))
         body.addView(message, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+        body.addView(primaryBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(16) })
         body.addView(resetBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(14) })
         addView(body, LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
     }
@@ -1159,8 +1296,19 @@ internal class ArtlistDetailEmptyView(context: Context) : FrameLayout(context) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    fun bind(text: CharSequence, canResetFilter: Boolean, onResetFilter: () -> Unit) {
+    fun bind(
+        text: CharSequence,
+        canResetFilter: Boolean,
+        primaryActionText: CharSequence? = null,
+        onPrimaryAction: (() -> Unit)? = null,
+        onResetFilter: () -> Unit,
+    ) {
         message.text = text
+        primaryBtn.isVisible = !primaryActionText.isNullOrBlank() && onPrimaryAction != null
+        if (primaryBtn.isVisible) {
+            primaryBtn.setTextWithIcon(primaryActionText!!, R.drawable.ic_add_black_24dp, sizeDp = 18, gapDp = 6)
+        }
+        onPrimary = onPrimaryAction
         resetBtn.isVisible = canResetFilter
         onReset = onResetFilter
     }

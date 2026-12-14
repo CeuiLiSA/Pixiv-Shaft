@@ -23,6 +23,27 @@
         app:wit_edgeScrimColor="@color/v3_bg"
         app:wit_scrollEdgeStyle="hard" />
 
+    <!-- Child 1.5: Search Discovery Landing Panel (shown in search mode when query is empty) -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/artlist_search_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/v3_bg"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/artlist_search_panel_inner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="28dp" />
+    </androidx.core.widget.NestedScrollView>
+
     <!-- Child 2: Pinned V3 top header + scope filter pills (or picker status banner) -->
     <LinearLayout
         android:id="@+id/top_chrome_container"
@@ -31,65 +52,183 @@
         android:layout_gravity="top"
         android:orientation="vertical">
 
-        <LinearLayout
-            android:id="@+id/top_header_row"
+        <FrameLayout
+            android:id="@+id/top_header_host"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_gravity="center_horizontal"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal">
 
-            <FrameLayout
-                android:id="@+id/nav_back_container"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:clickable="true"
-                android:contentDescription="@string/artlist_detail_back"
-                android:focusable="true">
+            <LinearLayout
+                android:id="@+id/top_header_row"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp">
 
-                <View
-                    android:id="@+id/nav_back_pill"
-                    android:layout_width="38dp"
-                    android:layout_height="38dp"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no" />
+                <FrameLayout
+                    android:id="@+id/nav_back_container"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/artlist_detail_back"
+                    android:focusable="true">
 
-                <ImageView
-                    android:id="@+id/nav_back_icon"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_toolbar_back_24" />
-            </FrameLayout>
+                    <View
+                        android:id="@+id/nav_back_pill"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no" />
 
-            <TextView
-                android:id="@+id/top_bar_title"
-                style="@style/textMontserratBold"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:letterSpacing="-0.02"
-                android:maxLines="1"
-                android:textColor="@color/v3_text_1"
-                android:textSize="21sp" />
+                    <ImageView
+                        android:id="@+id/nav_back_icon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_toolbar_back_24" />
+                </FrameLayout>
 
-            <FrameLayout
-                android:id="@+id/top_bell_host"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:visibility="gone" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/top_bar_title"
+                    style="@style/textMontserratBold"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:letterSpacing="-0.02"
+                    android:maxLines="1"
+                    android:textColor="@color/v3_text_1"
+                    android:textSize="21sp" />
+
+                <FrameLayout
+                    android:id="@+id/top_search_container"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/artlist_search_action"
+                    android:focusable="true"
+                    android:visibility="gone">
+
+                    <View
+                        android:id="@+id/top_search_pill"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no" />
+
+                    <ImageView
+                        android:id="@+id/top_search_icon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_search_black_24dp" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/top_bell_host"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Expanded Glass Search Header (Plaza Artlist Search) -->
+            <LinearLayout
+                android:id="@+id/top_search_bar_row"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="8dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/search_input_pill"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="4dp">
+
+                    <ImageView
+                        android:id="@+id/search_leading_icon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_search_black_24dp" />
+
+                    <EditText
+                        android:id="@+id/search_input_edit"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="@string/artlist_search_hint"
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:maxLength="80"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:textColor="@color/v3_text_1"
+                        android:textColorHint="@color/v3_text_2"
+                        android:textSize="14.5sp" />
+
+                    <FrameLayout
+                        android:id="@+id/search_clear_btn"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:clickable="true"
+                        android:contentDescription="@string/artlist_search_clear"
+                        android:focusable="true"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/search_clear_icon"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_close_black_24dp" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/search_cancel_btn"
+                    style="@style/textMontserratSemiBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="4dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="@string/artlist_search_cancel"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </FrameLayout>
 
         <FrameLayout
             android:id="@+id/artlist_filters"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+
+        <FrameLayout
+            android:id="@+id/artlist_sub_filters"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
 
         <FrameLayout
             android:id="@+id/artlist_picker_banner_host"

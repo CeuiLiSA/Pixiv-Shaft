@@ -12,6 +12,7 @@ object ArtlistNavigation {
     const val SCOPE = "artlist_scope"
     const val TAB = "artlist_tab"
     const val WORK = "artlist_work"
+    const val START_SEARCH = "artlist_start_search"
     internal const val WORK_IDS = "artlist_work_ids"
     internal const val RETURN_TO_PICKER = "artlist_return_to_picker"
 
@@ -21,6 +22,14 @@ object ArtlistNavigation {
 
     @JvmStatic fun openScope(context: Context, scope: String = "all") {
         context.startActivity(intent(context, TemplateRoute.ARTLISTS).putExtra(SCOPE, scope))
+    }
+
+    @JvmStatic @JvmOverloads fun search(context: Context, scope: String = "all") {
+        context.startActivity(
+            intent(context, TemplateRoute.ARTLISTS)
+                .putExtra(SCOPE, scope)
+                .putExtra(START_SEARCH, true),
+        )
     }
 
     @JvmStatic @JvmOverloads fun open(context: Context, id: Long, initialTab: String? = null) {

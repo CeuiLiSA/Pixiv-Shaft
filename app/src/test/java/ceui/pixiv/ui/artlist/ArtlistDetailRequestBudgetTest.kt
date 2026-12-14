@@ -181,15 +181,33 @@ class ArtlistDetailRequestBudgetTest {
                 return Response.success(ArtlistRelatedPage(listOf(sampleArtlist(id = 999L))))
             }
 
-            override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun lists(
+                scope: String,
+                before: Long?,
+                r18: Int,
+                contains: Long?,
+                author: Long?,
+                q: String?,
+                groupId: Long?,
+                rating: String?,
+                sort: String?,
+                offset: Int?,
+            ) = error("unused")
+            override suspend fun groups(scope: String) = error("unused")
+            override suspend fun createGroup(uid: Long, body: ArtlistGroupCreate) = error("unused")
+            override suspend fun updateGroup(groupId: Long, uid: Long, body: ArtlistGroupEdit) = error("unused")
+            override suspend fun deleteGroup(groupId: Long, uid: Long) = error("unused")
+            override suspend fun assignGroup(id: Long, uid: Long, r18: Int, body: ArtlistGroupAssign) = error("unused")
             override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
+            override suspend fun workIds(id: Long, r18: Int) = error("unused")
             override suspend fun nextWorks(url: String) = error("unused")
             override suspend fun create(uid: Long, body: ArtlistCreate) = error("unused")
             override suspend fun edit(id: Long, uid: Long, r18: Int, body: ArtlistEdit) = error("unused")
             override suspend fun delete(id: Long, uid: Long) = error("unused")
             override suspend fun add(id: Long, uid: Long, r18: Int, body: ArtlistAdd) = error("unused")
+            override suspend fun addBatch(id: Long, uid: Long, r18: Int, body: ArtlistBatchAddRequest) = error("unused")
             override suspend fun remove(id: Long, workId: Long, uid: Long, r18: Int) = error("unused")
             override suspend fun save(id: Long, uid: Long, r18: Int, body: ArtlistSaveActor) = error("unused")
             override suspend fun unsave(id: Long, uid: Long, r18: Int) = error("unused")
@@ -391,17 +409,35 @@ class ArtlistDetailRequestBudgetTest {
                 return Response.success(ArtlistRelatedPage(listOf(sampleArtlist(id = 555L))))
             }
 
-            override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun lists(
+                scope: String,
+                before: Long?,
+                r18: Int,
+                contains: Long?,
+                author: Long?,
+                q: String?,
+                groupId: Long?,
+                rating: String?,
+                sort: String?,
+                offset: Int?,
+            ) = error("unused")
+            override suspend fun groups(scope: String) = error("unused")
+            override suspend fun createGroup(uid: Long, body: ArtlistGroupCreate) = error("unused")
+            override suspend fun updateGroup(groupId: Long, uid: Long, body: ArtlistGroupEdit) = error("unused")
+            override suspend fun deleteGroup(groupId: Long, uid: Long) = error("unused")
+            override suspend fun assignGroup(id: Long, uid: Long, r18: Int, body: ArtlistGroupAssign) = error("unused")
             override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun detail(id: Long, r18: Int) = error("unused")
+            override suspend fun workIds(id: Long, r18: Int) = error("unused")
             override suspend fun works(id: Long, r18: Int, artist: Long?, type: String?, tag: String?) = error("unused")
             override suspend fun nextWorks(url: String) = error("unused")
             override suspend fun create(uid: Long, body: ArtlistCreate) = error("unused")
             override suspend fun edit(id: Long, uid: Long, r18: Int, body: ArtlistEdit) = error("unused")
             override suspend fun delete(id: Long, uid: Long) = error("unused")
             override suspend fun add(id: Long, uid: Long, r18: Int, body: ArtlistAdd) = error("unused")
+            override suspend fun addBatch(id: Long, uid: Long, r18: Int, body: ArtlistBatchAddRequest) = error("unused")
             override suspend fun remove(id: Long, workId: Long, uid: Long, r18: Int) = error("unused")
             override suspend fun save(id: Long, uid: Long, r18: Int, body: ArtlistSaveActor) = error("unused")
             override suspend fun unsave(id: Long, uid: Long, r18: Int) = error("unused")
@@ -550,16 +586,34 @@ class ArtlistDetailRequestBudgetTest {
                 )
             }
 
-            override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun lists(
+                scope: String,
+                before: Long?,
+                r18: Int,
+                contains: Long?,
+                author: Long?,
+                q: String?,
+                groupId: Long?,
+                rating: String?,
+                sort: String?,
+                offset: Int?,
+            ) = error("unused")
+            override suspend fun groups(scope: String) = error("unused")
+            override suspend fun createGroup(uid: Long, body: ArtlistGroupCreate) = error("unused")
+            override suspend fun updateGroup(groupId: Long, uid: Long, body: ArtlistGroupEdit) = error("unused")
+            override suspend fun deleteGroup(groupId: Long, uid: Long) = error("unused")
+            override suspend fun assignGroup(id: Long, uid: Long, r18: Int, body: ArtlistGroupAssign) = error("unused")
             override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun related(id: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun detail(id: Long, r18: Int) = error("unused")
+            override suspend fun workIds(id: Long, r18: Int) = error("unused")
             override suspend fun create(uid: Long, body: ArtlistCreate) = error("unused")
             override suspend fun edit(id: Long, uid: Long, r18: Int, body: ArtlistEdit) = error("unused")
             override suspend fun delete(id: Long, uid: Long) = error("unused")
             override suspend fun add(id: Long, uid: Long, r18: Int, body: ArtlistAdd) = error("unused")
+            override suspend fun addBatch(id: Long, uid: Long, r18: Int, body: ArtlistBatchAddRequest) = error("unused")
             override suspend fun remove(id: Long, workId: Long, uid: Long, r18: Int) = error("unused")
             override suspend fun save(id: Long, uid: Long, r18: Int, body: ArtlistSaveActor) = error("unused")
             override suspend fun unsave(id: Long, uid: Long, r18: Int) = error("unused")
@@ -633,16 +687,34 @@ class ArtlistDetailRequestBudgetTest {
                 )
             }
 
-            override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun lists(
+                scope: String,
+                before: Long?,
+                r18: Int,
+                contains: Long?,
+                author: Long?,
+                q: String?,
+                groupId: Long?,
+                rating: String?,
+                sort: String?,
+                offset: Int?,
+            ) = error("unused")
+            override suspend fun groups(scope: String) = error("unused")
+            override suspend fun createGroup(uid: Long, body: ArtlistGroupCreate) = error("unused")
+            override suspend fun updateGroup(groupId: Long, uid: Long, body: ArtlistGroupEdit) = error("unused")
+            override suspend fun deleteGroup(groupId: Long, uid: Long) = error("unused")
+            override suspend fun assignGroup(id: Long, uid: Long, r18: Int, body: ArtlistGroupAssign) = error("unused")
             override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun related(id: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun detail(id: Long, r18: Int) = error("unused")
+            override suspend fun workIds(id: Long, r18: Int) = error("unused")
             override suspend fun create(uid: Long, body: ArtlistCreate) = error("unused")
             override suspend fun edit(id: Long, uid: Long, r18: Int, body: ArtlistEdit) = error("unused")
             override suspend fun delete(id: Long, uid: Long) = error("unused")
             override suspend fun add(id: Long, uid: Long, r18: Int, body: ArtlistAdd) = error("unused")
+            override suspend fun addBatch(id: Long, uid: Long, r18: Int, body: ArtlistBatchAddRequest) = error("unused")
             override suspend fun remove(id: Long, workId: Long, uid: Long, r18: Int) = error("unused")
             override suspend fun save(id: Long, uid: Long, r18: Int, body: ArtlistSaveActor) = error("unused")
             override suspend fun unsave(id: Long, uid: Long, r18: Int) = error("unused")
@@ -693,17 +765,35 @@ class ArtlistDetailRequestBudgetTest {
                     ),
                 )
 
-            override suspend fun lists(scope: String, before: Long?, r18: Int, contains: Long?, author: Long?) = error("unused")
+            override suspend fun lists(
+                scope: String,
+                before: Long?,
+                r18: Int,
+                contains: Long?,
+                author: Long?,
+                q: String?,
+                groupId: Long?,
+                rating: String?,
+                sort: String?,
+                offset: Int?,
+            ) = error("unused")
+            override suspend fun groups(scope: String) = error("unused")
+            override suspend fun createGroup(uid: Long, body: ArtlistGroupCreate) = error("unused")
+            override suspend fun updateGroup(groupId: Long, uid: Long, body: ArtlistGroupEdit) = error("unused")
+            override suspend fun deleteGroup(groupId: Long, uid: Long) = error("unused")
+            override suspend fun assignGroup(id: Long, uid: Long, r18: Int, body: ArtlistGroupAssign) = error("unused")
             override suspend fun discover(r18: Int, limit: Int) = error("unused")
             override suspend fun byWork(workId: Long, limit: Int, r18: Int) = error("unused")
             override suspend fun workCommunity(workId: Long, objectType: String, artlistLimit: Int, plazaLimit: Int, r18: Int) = error("unused")
             override suspend fun detail(id: Long, r18: Int) = error("unused")
+            override suspend fun workIds(id: Long, r18: Int) = error("unused")
             override suspend fun works(id: Long, r18: Int, artist: Long?, type: String?, tag: String?) = error("unused")
             override suspend fun nextWorks(url: String) = error("unused")
             override suspend fun create(uid: Long, body: ArtlistCreate) = error("unused")
             override suspend fun edit(id: Long, uid: Long, r18: Int, body: ArtlistEdit) = error("unused")
             override suspend fun delete(id: Long, uid: Long) = error("unused")
             override suspend fun add(id: Long, uid: Long, r18: Int, body: ArtlistAdd) = error("unused")
+            override suspend fun addBatch(id: Long, uid: Long, r18: Int, body: ArtlistBatchAddRequest) = error("unused")
             override suspend fun remove(id: Long, workId: Long, uid: Long, r18: Int) = error("unused")
             override suspend fun save(id: Long, uid: Long, r18: Int, body: ArtlistSaveActor) = error("unused")
             override suspend fun unsave(id: Long, uid: Long, r18: Int) = error("unused")

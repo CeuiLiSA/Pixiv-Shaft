@@ -4,12 +4,20 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
+import android.text.TextUtils
 import android.text.method.ScrollingMovementMethod
 import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -17,6 +25,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -41,7 +50,9 @@ import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.notification.CommunityBellActionView
+import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.ui.v3.V3FilterPillBar
+import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.haptic.WitHaptics
@@ -50,18 +61,21 @@ import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.label
 import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
-import ceui.pixiv.witstudio.theme.setTextWithIcon
 import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.theme.setTextWithIcon
 import ceui.pixiv.witstudio.theme.v3Font
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import com.bumptech.glide.Glide
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -76,6 +90,13 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private var chromeBinding: FragmentArtlistsBinding? = null
     private var filters: V3FilterPillBar? = null
+    private var subFilterScroll: HorizontalScrollView? = null
+    private var subFilterStrip: LinearLayout? = null
+    private var groupManagerSheet: ArtlistGroupManagerSheet? = null
+    private var groupAssignSheet: WitBottomSheet? = null
+    private var searchDebounceJob: Job? = null
+    private var searchBackCallback: OnBackPressedCallback? = null
+    private var suppressSearchTextEvent = false
     private val scopes = listOf("all", "recommended", "mine", "saved")
     private val accentCache = LruCache<String, Int>(96)
 
@@ -86,15 +107,26 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private var pendingLayoutSync: Runnable? = null
 
     override val emptyStateText: CharSequence
-        get() = getString(
-            if (model.scope == "saved") R.string.artlist_saved_empty else R.string.artlist_empty,
-        )
+        get() {
+            val q = model.searchQuery.value.trim()
+            return when {
+                model.searchActive.value && q.isNotEmpty() -> getString(R.string.artlist_search_empty, q)
+                model.hasActiveListFilter() -> getString(R.string.artlist_group_empty_filtered)
+                model.scope == "saved" -> getString(R.string.artlist_saved_empty)
+                else -> getString(R.string.artlist_empty)
+            }
+        }
 
     override val emptyStateAction: Pair<CharSequence, () -> Unit>
-        get() = if (model.scope == "saved") {
-            getString(R.string.artlist_explore) to { selectScope("all") }
-        } else {
-            getString(R.string.artlist_create) to { create() }
+        get() = when {
+            model.searchActive.value && model.searchQuery.value.isNotBlank() ->
+                getString(R.string.artlist_search_clear) to { clearSearchInput() }
+            model.hasActiveListFilter() ->
+                getString(R.string.artlist_group_reset_filter) to { resetFiltersAndRefresh() }
+            model.scope == "saved" ->
+                getString(R.string.artlist_explore) to { selectScope("all") }
+            else ->
+                getString(R.string.artlist_create) to { create() }
         }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out androidx.viewbinding.ViewBinding>> =
@@ -116,6 +148,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 val picking = model.picking
                 val viewerUid = SessionManager.loggedInUid
                 val isOwner = viewerUid > 0L && item.uid == viewerUid
+                val canOrganize = !picking && viewerUid > 0L && (isOwner || item.saved)
                 val saveBusy = item.id in model.savingIds.value
                 val quickAction: (() -> Unit)? = when {
                     picking -> null
@@ -136,6 +169,12 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 } else {
                     null
                 }
+                val longClick: (() -> Unit)? = if (canOrganize) {
+                    { openQuickAssignGroup(item) }
+                } else {
+                    null
+                }
+                val activeQuery = if (model.searchActive.value) model.searchQuery.value.trim().takeIf { it.isNotEmpty() } else null
                 cell.binding.root.bind(
                     item = item,
                     picker = picking,
@@ -143,8 +182,10 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                     saveBusy = saveBusy,
                     showCuratorRow = !picking,
                     ownerAvatarUrl = if (picking) null else resolveCachedCuratorAvatar(item, viewerUid),
+                    highlightQuery = activeQuery,
                     onQuickActionClick = quickAction,
                     onOwnerClick = ownerClick,
+                    onLongClick = longClick,
                 ) {
                     if (model.busy.value) return@bind
                     if (!picking) {
@@ -172,7 +213,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = !palette.isDark
         }
 
-        // Top navigation header (frosted circular back pill + editorial title + optional bell pill)
+        // Top navigation header (frosted circular back pill + editorial title + search pill + optional bell pill)
         val pillFill = V3Palette.withAlpha(palette.cardFill, 0.88f)
         val fgColor = ctx.color(R.color.v3_text_1)
         b.navBackPill.background = shape(ctx.dpF(999f), pillFill, palette.cardHairline, ctx.hairlinePx())
@@ -183,6 +224,19 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             requireActivity().onBackPressedDispatcher.onBackPressed()
         }
         b.topBarTitle.text = getString(if (picking) R.string.artlist_add else R.string.artlist_title)
+
+        // Search trigger button & expanded glass search capsule (browse mode only)
+        b.topSearchContainer.isVisible = !picking
+        if (!picking) {
+            b.topSearchPill.background = shape(ctx.dpF(999f), pillFill, palette.cardHairline, ctx.hairlinePx())
+            b.topSearchIcon.imageTintList = ColorStateList.valueOf(fgColor)
+            b.topSearchContainer.pressScale(0.92f)
+            b.topSearchContainer.setOnClickListener { v ->
+                WitHaptics.tick(v)
+                enterSearchMode(focusKeyboard = true)
+            }
+            setupSearchBar(b, palette)
+        }
 
         val bellAction = if (!picking && !BuildConfig.IS_LITE) {
             CommunityBellActionView(ctx).also { bell ->
@@ -226,6 +280,23 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             b.artlistBatchProgressBar.progressBackgroundTintList = ColorStateList.valueOf(palette.alpha15)
         }
 
+        // Contextual sub-filter & personal group rail
+        val strip = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val scroller = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            setPadding(ctx.dp(16), 0, ctx.dp(16), ctx.dp(4))
+            addView(strip, FrameLayout.LayoutParams(-2, -2))
+        }
+        subFilterStrip = strip
+        subFilterScroll = scroller
+        b.artlistSubFilters.removeAllViews()
+        b.artlistSubFilters.addView(scroller, FrameLayout.LayoutParams(-1, -2))
+
         // Primary Create Action: floating Liquid Glass pill in browse mode, docked bar in picker mode.
         val pickerCreateBtn = if (picking) {
             b.artlistActions.isVisible = true
@@ -258,6 +329,15 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             null
         }
 
+        // Back button cleanly exits search mode before leaving the screen.
+        val backCb = object : OnBackPressedCallback(model.searchActive.value) {
+            override fun handleOnBackPressed() {
+                exitSearchMode()
+            }
+        }
+        searchBackCallback = backCb
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCb)
+
         syncGlassQuality()
         styleStateViews()
 
@@ -280,8 +360,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             }
         })
 
-        // Coalesce post-layout metric updates (scroll edge blur, top inset, 720dp tablet column,
-        // and picker banner height) outside the active layout pass to avoid nested requestLayout().
+        // Coalesce post-layout metric updates outside the active layout pass to avoid nested requestLayout().
         val onChromeMetricsChanged = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             scheduleChromeLayoutSync(view)
         }
@@ -299,6 +378,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             b.artlistActions.updatePadding(bottom = bars.bottom)
             updateListBottomPadding()
             updateStateContainerPadding()
+            updateSearchPanelPadding()
             insets
         }
         ViewCompat.requestApplyInsets(view)
@@ -316,10 +396,18 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                     requireActivity().finish()
                 } else {
                     dockHiddenByScroll = false
+                    model.loadGroups(force = true)
                     feedViewModel.mutateItems { emptyList() }
                     feedViewModel.refresh()
                 }
             }
+        }
+
+        // Initial chrome sync + load groups if relevant
+        syncSearchChrome(focusKeyboard = model.searchActive.value && model.searchQuery.value.isBlank())
+        rebuildSubFilters()
+        if (shouldLoadGroupsForCurrentMode()) {
+            model.loadGroups()
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -331,6 +419,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                             b.createDockBtn.isEnabled = !busy
                             feedBinding.feedListView.isEnabled = !busy
                             if (picking) {
+                                val workIsNsfw = (model.work?.x_restrict ?: 0) > 0
                                 b.artlistPickerHint.text = buildString {
                                     if (progress != null) {
                                         append(
@@ -347,21 +436,35 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                                             append("\n").append(getString(R.string.artlist_bulk_retry))
                                         }
                                         append("\n\n")
+                                    } else if (workIsNsfw) {
+                                        append(getString(R.string.artlist_picker_nsfw_hint))
+                                        append("\n")
                                     }
                                     append(getString(R.string.artlist_public_hint))
                                 }
                                 val hasErr = progress?.error != null
                                 val danger = ctx.color(R.color.v3_danger)
-                                b.artlistPickerHint.setTextColor(if (hasErr) danger else ctx.color(R.color.v3_text_2))
-                                b.artlistPickerBanner.background = if (hasErr) {
-                                    shape(
+                                b.artlistPickerHint.setTextColor(
+                                    when {
+                                        hasErr -> danger
+                                        workIsNsfw -> ArtlistRoseAccent.textColor(palette)
+                                        else -> ctx.color(R.color.v3_text_2)
+                                    },
+                                )
+                                b.artlistPickerBanner.background = when {
+                                    hasErr -> shape(
                                         ctx.dpF(16f),
                                         V3Palette.withAlpha(danger, 0.12f),
                                         V3Palette.withAlpha(danger, 0.34f),
                                         ctx.hairlinePx(),
                                     )
-                                } else {
-                                    shape(ctx.dpF(16f), palette.alpha08, palette.cardHairline, ctx.hairlinePx())
+                                    workIsNsfw -> shape(
+                                        ctx.dpF(16f),
+                                        ArtlistRoseAccent.badgeFill(palette),
+                                        ArtlistRoseAccent.badgeStroke(palette),
+                                        ctx.hairlinePx(),
+                                    )
+                                    else -> shape(ctx.dpF(16f), palette.alpha08, palette.cardHairline, ctx.hairlinePx())
                                 }
                                 val showProgress = progress != null && progress.total > 0
                                 b.artlistBatchProgressBar.isVisible = showProgress
@@ -415,11 +518,28 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                     }
                 }
                 launch {
+                    combine(
+                        model.groups,
+                        model.selectedGroupId,
+                        model.ratingFilter,
+                        model.sortOrder,
+                        model.searchTotalCount,
+                    ) { _, _, _, _, _ -> Unit }.collect {
+                        rebuildSubFilters()
+                        groupManagerSheet?.render(model.groups.value.groups)
+                    }
+                }
+                launch {
                     combine(ArtlistRepository.revision, model.busy) { revision, busy -> revision to busy }
                         .collect { (revision, busy) ->
                             // Each successful batch item invalidates the repository. Refresh once after
                             // the batch stops, rather than reloading the picker for every added work.
-                            if (!busy && model.consumeRevisionChange(revision)) feedViewModel.refresh()
+                            if (!busy && model.consumeRevisionChange(revision)) {
+                                if (shouldLoadGroupsForCurrentMode()) model.loadGroups(force = true)
+                                if (!showingSearchLandingPanel()) {
+                                    feedViewModel.refresh()
+                                }
+                            }
                         }
                 }
                 if (bellAction != null) {
@@ -444,6 +564,589 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         super.onListCommitted(state)
         updateCreateDockVisibility(state)
         view?.let { updateScrollHairline(feedBinding.feedListView) }
+    }
+
+    private fun setupSearchBar(b: FragmentArtlistsBinding, palette: V3Palette) {
+        val ctx = requireContext()
+        b.searchInputPill.background = shape(
+            ctx.dpF(999f),
+            palette.alpha08,
+            palette.alpha30,
+            ctx.hairlinePx(),
+        )
+        b.searchLeadingIcon.imageTintList = ColorStateList.valueOf(palette.textAccent)
+        b.searchClearIcon.imageTintList = ColorStateList.valueOf(ctx.color(R.color.v3_text_2))
+        b.searchCancelBtn.setTextColor(palette.textAccent)
+        b.searchCancelBtn.pressScale(0.95f)
+        b.searchCancelBtn.setOnClickListener { v ->
+            WitHaptics.tick(v)
+            exitSearchMode()
+        }
+        b.searchClearBtn.pressScale(0.90f)
+        b.searchClearBtn.setOnClickListener { v ->
+            WitHaptics.tick(v)
+            clearSearchInput()
+        }
+        b.searchInputEdit.typeface = ctx.v3Font(500)
+        b.searchInputEdit.doAfterTextChanged { editable ->
+            if (suppressSearchTextEvent) return@doAfterTextChanged
+            val text = editable?.toString().orEmpty()
+            b.searchClearBtn.isVisible = text.isNotEmpty()
+            model.setSearchQuery(text)
+            searchDebounceJob?.cancel()
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) {
+                syncSearchLandingVisibility()
+                rebuildSubFilters()
+                return@doAfterTextChanged
+            }
+            if (model.sortOrder.value == "recent") {
+                model.setSortOrder("relevance")
+            }
+            syncSearchLandingVisibility()
+            rebuildSubFilters()
+            searchDebounceJob = viewLifecycleOwner.lifecycleScope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                triggerSearchRefresh()
+            }
+        }
+        b.searchInputEdit.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                val term = b.searchInputEdit.text?.toString().orEmpty().trim()
+                searchDebounceJob?.cancel()
+                if (term.isNotEmpty()) {
+                    ArtlistSearchHistoryStore.record(ctx, term)
+                    hideKeyboard(b.searchInputEdit)
+                    if (model.sortOrder.value == "recent") {
+                        model.setSortOrder("relevance")
+                    }
+                    model.setSearchQuery(term)
+                    syncSearchLandingVisibility()
+                    rebuildSubFilters()
+                    triggerSearchRefresh()
+                }
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun enterSearchMode(focusKeyboard: Boolean) {
+        if (model.picking) return
+        model.setSearchActive(true)
+        syncSearchChrome(focusKeyboard = focusKeyboard)
+        rebuildSubFilters()
+        updateCreateDockVisibility()
+    }
+
+    private fun exitSearchMode() {
+        val b = chromeBinding ?: return
+        searchDebounceJob?.cancel()
+        hideKeyboard(b.searchInputEdit)
+        model.setSearchActive(false)
+        suppressSearchTextEvent = true
+        b.searchInputEdit.setText("")
+        suppressSearchTextEvent = false
+        syncSearchChrome(focusKeyboard = false)
+        rebuildSubFilters()
+        if (shouldLoadGroupsForCurrentMode()) {
+            model.loadGroups()
+        }
+        feedViewModel.mutateItems { emptyList() }
+        feedViewModel.refresh()
+        updateCreateDockVisibility()
+    }
+
+    private fun clearSearchInput() {
+        val b = chromeBinding ?: return
+        searchDebounceJob?.cancel()
+        model.setSearchQuery("")
+        suppressSearchTextEvent = true
+        b.searchInputEdit.setText("")
+        suppressSearchTextEvent = false
+        b.searchClearBtn.isVisible = false
+        syncSearchLandingVisibility()
+        rebuildSubFilters()
+        showKeyboard(b.searchInputEdit)
+    }
+
+    private fun applySearchTerm(term: String) {
+        val b = chromeBinding ?: return
+        val cleaned = term.trim()
+        if (cleaned.isEmpty()) return
+        searchDebounceJob?.cancel()
+        ArtlistSearchHistoryStore.record(requireContext(), cleaned)
+        model.setSearchQuery(cleaned)
+        if (model.sortOrder.value == "recent") {
+            model.setSortOrder("relevance")
+        }
+        suppressSearchTextEvent = true
+        b.searchInputEdit.setText(cleaned)
+        b.searchInputEdit.setSelection(cleaned.length)
+        suppressSearchTextEvent = false
+        b.searchClearBtn.isVisible = true
+        hideKeyboard(b.searchInputEdit)
+        syncSearchLandingVisibility()
+        rebuildSubFilters()
+        triggerSearchRefresh()
+    }
+
+    private fun triggerSearchRefresh() {
+        dockHiddenByScroll = false
+        feedViewModel.mutateItems { emptyList() }
+        feedViewModel.refresh()
+    }
+
+    private fun syncSearchChrome(focusKeyboard: Boolean) {
+        val b = chromeBinding ?: return
+        val searching = model.searchActive.value && !model.picking
+        searchBackCallback?.isEnabled = searching
+        b.topHeaderRow.isVisible = !searching
+        b.topSearchBarRow.isVisible = searching
+        b.artlistFilters.isVisible = !model.picking && !searching
+
+        if (searching) {
+            val currentQ = model.searchQuery.value
+            if (b.searchInputEdit.text?.toString().orEmpty() != currentQ) {
+                suppressSearchTextEvent = true
+                b.searchInputEdit.setText(currentQ)
+                b.searchInputEdit.setSelection(currentQ.length)
+                suppressSearchTextEvent = false
+            }
+            b.searchClearBtn.isVisible = currentQ.isNotEmpty()
+            if (focusKeyboard) {
+                showKeyboard(b.searchInputEdit)
+            }
+        }
+        syncSearchLandingVisibility()
+        view?.let(::scheduleChromeLayoutSync)
+    }
+
+    private fun showingSearchLandingPanel(): Boolean =
+        model.searchActive.value && !model.picking && model.searchQuery.value.isBlank()
+
+    private fun syncSearchLandingVisibility() {
+        val b = chromeBinding ?: return
+        val showLanding = showingSearchLandingPanel()
+        b.artlistSearchPanel.isVisible = showLanding
+        if (showLanding) {
+            populateSearchLandingPanel()
+            updateSearchPanelPadding()
+        }
+        updateCreateDockVisibility()
+    }
+
+    private fun populateSearchLandingPanel() {
+        val b = chromeBinding ?: return
+        val ctx = requireContext()
+        val palette = V3Palette.from(ctx)
+        val container = b.artlistSearchPanelInner
+        container.removeAllViews()
+
+        // Prompt banner card
+        val promptCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(14), ctx.dp(13), ctx.dp(14), ctx.dp(13))
+            background = shape(ctx.dpF(18f), palette.alpha08, palette.cardHairline, ctx.hairlinePx())
+
+            addView(
+                ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_search_black_24dp)
+                    imageTintList = ColorStateList.valueOf(palette.textAccent)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)),
+            )
+            addView(
+                ctx.label(
+                    getString(R.string.artlist_search_empty_prompt),
+                    13.5f,
+                    400,
+                    ctx.color(R.color.v3_text_2),
+                ).apply { lineHeightRatio(1.48f) },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(10) },
+            )
+        }
+        container.addView(promptCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+
+        // Recent Search History
+        val recent = ArtlistSearchHistoryStore.list(ctx)
+        if (recent.isNotEmpty()) {
+            val headerRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    ctx.label(getString(R.string.artlist_search_recent), 15f, 700, ctx.color(R.color.v3_text_1)),
+                    LinearLayout.LayoutParams(0, -2, 1f),
+                )
+                addView(
+                    ctx.label(getString(R.string.artlist_search_clear_history), 12.5f, 600, ctx.color(R.color.v3_text_2)).apply {
+                        minHeight = ctx.dp(40)
+                        gravity = Gravity.CENTER
+                        setPadding(ctx.dp(10), ctx.dp(4), ctx.dp(6), ctx.dp(4))
+                        isClickable = true
+                        isFocusable = true
+                        pressScale(0.95f)
+                        setOnClickListener { v ->
+                            WitHaptics.tick(v)
+                            ArtlistSearchHistoryStore.clear(ctx)
+                            populateSearchLandingPanel()
+                        }
+                    },
+                    LinearLayout.LayoutParams(-2, -2),
+                )
+            }
+            container.addView(headerRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(20) })
+
+            val wrap = ArtlistWrapLayout(ctx, hGapPx = ctx.dp(8), vGapPx = ctx.dp(8))
+            recent.forEach { term ->
+                val chip = ctx.label(term, 13.5f, 500, ctx.color(R.color.v3_text_1)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = ctx.dp(36)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(ctx.dp(14), ctx.dp(7), ctx.dp(14), ctx.dp(7))
+                    background = ctx.ripple(
+                        shape(ctx.dpF(999f), palette.cardFill, palette.cardHairline, ctx.hairlinePx()),
+                        shape(ctx.dpF(999f), Color.WHITE),
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    pressScale(0.95f)
+                    setOnClickListener { v ->
+                        WitHaptics.selection(v)
+                        applySearchTerm(term)
+                    }
+                    setOnLongClickListener { v ->
+                        WitHaptics.prepareLongClick(v)
+                        ArtlistSearchHistoryStore.remove(ctx, term)
+                        populateSearchLandingPanel()
+                        true
+                    }
+                }
+                wrap.addView(chip, ViewGroup.LayoutParams(-2, -2))
+            }
+            container.addView(wrap, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) })
+        }
+    }
+
+    private fun shouldLoadGroupsForCurrentMode(): Boolean {
+        if (SessionManager.loggedInUid <= 0L) return false
+        return model.picking || model.scope == "mine" || model.scope == "saved"
+    }
+
+    private fun rebuildSubFilters() {
+        val b = chromeBinding ?: return
+        val strip = subFilterStrip ?: return
+        val ctx = requireContext()
+        val palette = V3Palette.from(ctx)
+        strip.removeAllViews()
+
+        val searching = model.searchActive.value && !model.picking
+        val picking = model.picking
+        val scope = model.scope
+        val allowR18 = ArtlistRepository.r18 > 0
+        val personalMode = !searching && (picking || scope == "mine" || scope == "saved")
+        val rating = model.ratingFilter.value
+        val sort = model.sortOrder.value
+        val selectedGid = model.selectedGroupId.value
+        val groupsPayload = model.groups.value
+
+        fun addChip(
+            text: CharSequence,
+            selected: Boolean,
+            roseAccent: Boolean = false,
+            iconRes: Int? = null,
+            clickable: Boolean = true,
+            onClick: (() -> Unit)? = null,
+        ) {
+            val fg = when {
+                selected && roseAccent -> ArtlistRoseAccent.textColor(palette)
+                selected -> palette.textAccent
+                roseAccent -> ArtlistRoseAccent.textColor(palette)
+                else -> ctx.color(R.color.v3_text_2)
+            }
+            val fill = when {
+                selected && roseAccent -> ArtlistRoseAccent.badgeFill(palette)
+                selected -> palette.alpha20
+                else -> palette.alpha08
+            }
+            val stroke = when {
+                selected && roseAccent -> ArtlistRoseAccent.badgeStroke(palette)
+                selected -> palette.alpha30
+                roseAccent -> ArtlistRoseAccent.badgeStroke(palette)
+                else -> palette.alpha15
+            }
+            val chip = ctx.label(text, 12.5f, if (selected) 700 else 500, fg).apply {
+                fontFeatureSettings = "tnum"
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                minHeight = ctx.dp(44)
+                setPadding(ctx.dp(12), ctx.dp(5), ctx.dp(12), ctx.dp(5))
+                val pillBg = shape(ctx.dpF(999f), fill, stroke, ctx.hairlinePx())
+                background = ZeroPaddingInsetDrawable(
+                    if (clickable) ctx.ripple(pillBg, shape(ctx.dpF(999f), Color.WHITE)) else pillBg,
+                    0,
+                    ctx.dp(6),
+                    0,
+                    ctx.dp(6),
+                )
+                if (iconRes != null) {
+                    ContextCompat.getDrawable(ctx, iconRes)?.mutate()?.let { icon ->
+                        icon.setTint(fg)
+                        icon.setBounds(0, 0, ctx.dp(14), ctx.dp(14))
+                        setCompoundDrawablesRelative(icon, null, null, null)
+                        compoundDrawablePadding = ctx.dp(4)
+                    }
+                }
+                isClickable = clickable
+                isFocusable = clickable
+                if (clickable) {
+                    pressScale(0.95f)
+                    setOnClickListener { v ->
+                        WitHaptics.selection(v)
+                        onClick?.invoke()
+                    }
+                }
+            }
+            strip.addView(
+                chip,
+                LinearLayout.LayoutParams(-2, -2).apply {
+                    if (strip.childCount > 0) marginStart = ctx.dp(7)
+                },
+            )
+        }
+
+        fun addThinSeparator() {
+            if (strip.childCount == 0) return
+            val sep = View(ctx).apply {
+                setBackgroundColor(palette.cardHairline)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            strip.addView(
+                sep,
+                LinearLayout.LayoutParams(ctx.dp(1).coerceAtLeast(1), ctx.dp(16)).apply {
+                    marginStart = ctx.dp(8)
+                    marginEnd = ctx.dp(1)
+                },
+            )
+        }
+
+        if (searching) {
+            if (model.searchQuery.value.isBlank()) {
+                b.artlistSubFilters.isVisible = false
+                view?.let(::scheduleChromeLayoutSync)
+                return
+            }
+            model.searchTotalCount.value?.let { total ->
+                addChip(
+                    text = getString(R.string.artlist_search_result_count, total),
+                    selected = false,
+                    clickable = false,
+                )
+                addThinSeparator()
+            }
+            val effectiveSort = sort.takeIf { it in listOf("relevance", "popular", "recent", "updated") } ?: "relevance"
+            listOf(
+                "relevance" to R.string.artlist_sort_relevance,
+                "popular" to R.string.artlist_sort_popular,
+                "recent" to R.string.artlist_sort_recent,
+                "updated" to R.string.artlist_sort_updated,
+            ).forEach { (key, res) ->
+                addChip(getString(res), selected = effectiveSort == key) {
+                    if (model.sortOrder.value != key) {
+                        model.setSortOrder(key)
+                        triggerSearchRefresh()
+                    }
+                }
+            }
+            if (allowR18) {
+                addThinSeparator()
+                listOf(
+                    Triple("all", R.string.artlist_rating_all, false),
+                    Triple("sfw", R.string.artlist_rating_sfw, false),
+                    Triple("nsfw", R.string.artlist_rating_nsfw, true),
+                ).forEach { (key, res, rose) ->
+                    addChip(getString(res), selected = rating == key, roseAccent = rose) {
+                        if (model.ratingFilter.value != key) {
+                            model.setRatingFilter(key)
+                            triggerSearchRefresh()
+                        }
+                    }
+                }
+            }
+        } else if (personalMode) {
+            val signedIn = SessionManager.loggedInUid > 0L
+            // 1. SFW / NSFW rating pills (instant separation even before creating custom groups)
+            if (allowR18 || groupsPayload.nsfwCount > 0 || groupsPayload.groups.any { it.isNsfw }) {
+                addChip(getString(R.string.artlist_rating_all), selected = rating == "all" && selectedGid == null) {
+                    applyPersonalFilter(rating = "all", groupId = null)
+                }
+                addChip(getString(R.string.artlist_rating_sfw), selected = rating == "sfw") {
+                    applyPersonalFilter(rating = if (rating == "sfw") "all" else "sfw", groupId = null)
+                }
+                addChip(getString(R.string.artlist_rating_nsfw), selected = rating == "nsfw", roseAccent = true) {
+                    applyPersonalFilter(rating = if (rating == "nsfw") "all" else "nsfw", groupId = null)
+                }
+            }
+            // 2. Personal custom groups
+            if (signedIn && groupsPayload.groups.isNotEmpty()) {
+                addThinSeparator()
+                groupsPayload.groups.forEach { group ->
+                    val labelText = if (group.artlistCount > 0) "${group.name} · ${group.artlistCount}" else group.name
+                    addChip(
+                        text = labelText,
+                        selected = selectedGid == group.id,
+                        roseAccent = group.isNsfw,
+                        iconRes = R.drawable.ic_local_folder,
+                    ) {
+                        val nextGroup = if (selectedGid == group.id) null else group.id
+                        applyPersonalFilter(rating = "all", groupId = nextGroup)
+                    }
+                }
+                if (groupsPayload.ungroupedCount > 0 || selectedGid == 0L) {
+                    val ungroupedLabel = if (groupsPayload.ungroupedCount > 0) {
+                        "${getString(R.string.artlist_group_ungrouped)} · ${groupsPayload.ungroupedCount}"
+                    } else {
+                        getString(R.string.artlist_group_ungrouped)
+                    }
+                    addChip(
+                        text = ungroupedLabel,
+                        selected = selectedGid == 0L,
+                    ) {
+                        val nextGroup = if (selectedGid == 0L) null else 0L
+                        applyPersonalFilter(rating = "all", groupId = nextGroup)
+                    }
+                }
+            }
+            // 3. Manage groups button
+            if (signedIn) {
+                addThinSeparator()
+                addChip(
+                    text = getString(R.string.artlist_group_manage_short),
+                    selected = false,
+                    iconRes = R.drawable.ic_local_folder,
+                ) {
+                    openGroupManager()
+                }
+            }
+        } else if (scope == "all") {
+            if (allowR18) {
+                listOf(
+                    Triple("all", R.string.artlist_rating_all, false),
+                    Triple("sfw", R.string.artlist_rating_sfw, false),
+                    Triple("nsfw", R.string.artlist_rating_nsfw, true),
+                ).forEach { (key, res, rose) ->
+                    addChip(getString(res), selected = rating == key, roseAccent = rose) {
+                        if (model.ratingFilter.value != key) {
+                            model.setRatingFilter(key)
+                            refreshWithReset()
+                        }
+                    }
+                }
+                addThinSeparator()
+            }
+            val effectiveSort = sort.takeIf { it in listOf("recent", "popular", "updated") } ?: "recent"
+            listOf(
+                "recent" to R.string.artlist_sort_recent,
+                "popular" to R.string.artlist_sort_popular,
+                "updated" to R.string.artlist_sort_updated,
+            ).forEach { (key, res) ->
+                addChip(getString(res), selected = effectiveSort == key) {
+                    if (model.sortOrder.value != key) {
+                        model.setSortOrder(key)
+                        refreshWithReset()
+                    }
+                }
+            }
+        } else if (scope == "recommended" && allowR18) {
+            listOf(
+                Triple("all", R.string.artlist_rating_all, false),
+                Triple("sfw", R.string.artlist_rating_sfw, false),
+                Triple("nsfw", R.string.artlist_rating_nsfw, true),
+            ).forEach { (key, res, rose) ->
+                addChip(getString(res), selected = rating == key, roseAccent = rose) {
+                    if (model.ratingFilter.value != key) {
+                        model.setRatingFilter(key)
+                        refreshWithReset()
+                    }
+                }
+            }
+        }
+
+        b.artlistSubFilters.isVisible = strip.childCount > 0
+        view?.let(::scheduleChromeLayoutSync)
+    }
+
+    private fun applyPersonalFilter(rating: String, groupId: Long?) {
+        val changed = model.ratingFilter.value != rating || model.selectedGroupId.value != groupId
+        model.setRatingFilter(rating)
+        model.setSelectedGroupId(groupId)
+        if (changed) {
+            refreshWithReset()
+        }
+    }
+
+    private fun resetFiltersAndRefresh() {
+        model.resetListFilters()
+        rebuildSubFilters()
+        refreshWithReset()
+    }
+
+    private fun refreshWithReset() {
+        dockHiddenByScroll = false
+        feedViewModel.mutateItems { emptyList() }
+        feedViewModel.refresh()
+    }
+
+    private fun openGroupManager() {
+        if (model.busy.value) return
+        groupManagerSheet?.dismiss()
+        val manager = ArtlistGroupManagerSheet(
+            context = requireContext(),
+            onCreateGroup = { name, isNsfw, onDone, onError ->
+                model.createGroup(name, isNsfw, onDone = { onDone() }, onError = onError)
+            },
+            onCreateStarterGroups = { sfwName, nsfwName, onDone, onError ->
+                model.createStarterGroups(sfwName, nsfwName, onDone = onDone, onError = onError)
+            },
+            onUpdateGroup = { groupId, name, isNsfw, onDone, onError ->
+                model.updateGroup(groupId, name, isNsfw, onDone = { onDone() }, onError = onError)
+            },
+            onDeleteGroup = { groupId, onDone, onError ->
+                model.deleteGroup(groupId, onDone = {
+                    onDone()
+                    if (!showingSearchLandingPanel()) feedViewModel.refresh()
+                }, onError = onError)
+            },
+        )
+        groupManagerSheet = manager
+        model.loadGroups(force = true)
+        manager.show(model.groups.value.groups)
+    }
+
+    private fun openQuickAssignGroup(list: Artlist) {
+        if (model.busy.value) return
+        groupAssignSheet?.dismiss()
+        model.loadGroups()
+        groupAssignSheet = showArtlistGroupAssignSheet(
+            context = requireContext(),
+            targetList = list,
+            currentGroupId = list.groupId,
+            groups = model.groups.value.groups,
+            onSelectGroup = { picked ->
+                model.assignGroupInList(list, picked?.id) {
+                    if (model.selectedGroupId.value != null) {
+                        feedViewModel.refresh()
+                    }
+                }
+            },
+            onCreateGroup = { name, isNsfw, onCreated, onError ->
+                model.createGroup(name, isNsfw, onDone = onCreated, onError = onError)
+            },
+        )
     }
 
     private fun syncGlassQuality() {
@@ -504,6 +1207,15 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         }
     }
 
+    private fun updateSearchPanelPadding() {
+        val b = chromeBinding ?: return
+        val topPad = topChromeHeightPx + requireContext().dp(4)
+        val bottomPad = navigationBarInset + requireContext().dp(24)
+        if (b.artlistSearchPanel.paddingTop != topPad || b.artlistSearchPanel.paddingBottom != bottomPad) {
+            b.artlistSearchPanel.updatePadding(top = topPad, bottom = bottomPad)
+        }
+    }
+
     private fun scheduleChromeLayoutSync(rootView: View) {
         if (pendingLayoutSync != null) return
         val task = Runnable {
@@ -525,20 +1237,30 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             b.topScrollEdge.anchorHeightPx = chromeH
             setTopContentInset(chromeH + ctx.dp(4))
             updateStateContainerPadding()
+            updateSearchPanelPadding()
         }
 
         val w = root.width
         if (w > 0) {
             val maxCol = ctx.dp(720)
             val targetWidth = if (w > maxCol) maxCol else ViewGroup.LayoutParams.MATCH_PARENT
-            if (b.topHeaderRow.layoutParams.width != targetWidth) {
-                b.topHeaderRow.updateLayoutParams { width = targetWidth }
+            if (b.topHeaderHost.layoutParams.width != targetWidth) {
+                b.topHeaderHost.updateLayoutParams { width = targetWidth }
             }
             if (b.artlistPickerBannerHost.layoutParams.width != targetWidth) {
                 b.artlistPickerBannerHost.updateLayoutParams { width = targetWidth }
             }
             if (b.artlistActionsInner.layoutParams.width != targetWidth) {
                 b.artlistActionsInner.updateLayoutParams { width = targetWidth }
+            }
+            if (b.artlistSearchPanelInner.layoutParams.width != targetWidth) {
+                b.artlistSearchPanelInner.updateLayoutParams { width = targetWidth }
+            }
+            val edgePad = maxOf(ctx.dp(16), (w - maxCol) / 2 + ctx.dp(16))
+            subFilterScroll?.let { scroller ->
+                if (scroller.paddingStart != edgePad || scroller.paddingEnd != edgePad) {
+                    scroller.setPaddingRelative(edgePad, 0, edgePad, ctx.dp(4))
+                }
             }
             val capped = minOf(w, maxCol)
             val edgeMargin = (w - capped) / 2 + ctx.dp(16)
@@ -569,9 +1291,6 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         } else {
             navigationBarInset
         }
-        // Padding on a Gravity.CENTER FrameLayout child places its inner content at the exact
-        // vertical midpoint of [topChromeHeightPx .. height - bottomInset] and prevents clipping
-        // beneath the frosted top chrome in compact landscape/split-screen heights.
         if (stateBox.paddingTop != topChromeHeightPx || stateBox.paddingBottom != bottomInset) {
             stateBox.updatePadding(top = topChromeHeightPx, bottom = bottomInset)
         }
@@ -579,13 +1298,13 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun updateCreateDockVisibility(state: FeedUiState = feedViewModel.uiState.value) {
         val dock = chromeBinding?.createDockGlass ?: return
-        if (model.picking) {
+        if (model.picking || model.searchActive.value) {
             dock.isVisible = false
             dockShown = false
             return
         }
         // Avoid duplicating the primary "Create artlist" CTA when the empty state already displays it.
-        val emptyHasCreateCta = state.showEmptyState && model.scope != "saved"
+        val emptyHasCreateCta = state.showEmptyState && model.scope != "saved" && !model.hasActiveListFilter()
         val show = !dockHiddenByScroll && !state.showFullscreenLoading && !state.showFullscreenError && !emptyHasCreateCta
         if (show == dockShown && dock.isVisible == show) return
         dockShown = show
@@ -614,11 +1333,33 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private fun selectScope(scope: String) {
         if (scope == model.scope) return
         model.scope = scope
+        model.setSelectedGroupId(null)
+        if (scope != "all" && model.sortOrder.value != "recent") {
+            model.setSortOrder("recent")
+        }
         dockHiddenByScroll = false
         filters?.select(scopes.indexOf(scope))
+        if (shouldLoadGroupsForCurrentMode()) {
+            model.loadGroups(force = true)
+        }
+        rebuildSubFilters()
         feedViewModel.mutateItems { emptyList() }
         feedViewModel.refresh()
         updateCreateDockVisibility()
+    }
+
+    private fun showKeyboard(target: View) {
+        target.requestFocus()
+        target.post {
+            val imm = context?.getSystemService(InputMethodManager::class.java)
+            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideKeyboard(target: View) {
+        target.clearFocus()
+        val imm = context?.getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(target.windowToken, 0)
     }
 
     private fun openUserProfile(uid: Long) {
@@ -644,9 +1385,19 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     override fun onDestroyView() {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        searchBackCallback?.remove()
+        searchBackCallback = null
+        groupManagerSheet?.dismiss()
+        groupManagerSheet = null
+        groupAssignSheet?.dismiss()
+        groupAssignSheet = null
         pendingLayoutSync?.let { view?.removeCallbacks(it) }
         pendingLayoutSync = null
         filters = null
+        subFilterScroll = null
+        subFilterStrip = null
         chromeBinding = null
         topChromeHeightPx = 0
         dockShown = false
@@ -657,5 +1408,6 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     companion object {
         private const val DOCK_SCROLL_SLOP_PX = 8
         private const val REST_HAIRLINE_ALPHA = 0.35f
+        private const val SEARCH_DEBOUNCE_MS = 320L
     }
 }

@@ -64,6 +64,7 @@ internal data class ArtlistOverviewItem(
 internal data class ArtlistEmptyItem(
     val message: String,
     val canResetFilter: Boolean = false,
+    val showQuickAdd: Boolean = false,
 ) : FeedItem {
     override val feedKey: Any = "artlist_empty"
 }
@@ -127,6 +128,228 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
     var scope: String
         get() = if (picking) "mine" else saved[ArtlistNavigation.SCOPE] ?: "all"
         set(value) { saved[ArtlistNavigation.SCOPE] = value }
+    private val mutableSearchActive = MutableStateFlow(
+        !picking && saved.get<Boolean>("list_search_active") ?: (saved.get<Boolean>(ArtlistNavigation.START_SEARCH) == true),
+    )
+    val searchActive = mutableSearchActive.asStateFlow()
+    private val mutableSearchQuery = MutableStateFlow(saved.get<String>("list_search_query") ?: "")
+    val searchQuery = mutableSearchQuery.asStateFlow()
+    private val mutableRatingFilter = MutableStateFlow(saved.get<String>("list_rating_filter") ?: "all")
+    val ratingFilter = mutableRatingFilter.asStateFlow()
+    private val mutableSortOrder = MutableStateFlow(saved.get<String>("list_sort_order") ?: "recent")
+    val sortOrder = mutableSortOrder.asStateFlow()
+    private val mutableSelectedGroupId = MutableStateFlow<Long?>(
+        saved.get<Long>("list_selected_group_id")?.takeIf { it >= 0L },
+    )
+    val selectedGroupId = mutableSelectedGroupId.asStateFlow()
+    private val mutableGroups = MutableStateFlow(ArtlistGroupsResponse())
+    val groups = mutableGroups.asStateFlow()
+    private val mutableGroupsLoading = MutableStateFlow(false)
+    val groupsLoading = mutableGroupsLoading.asStateFlow()
+    private val mutableSearchTotalCount = MutableStateFlow<Int?>(null)
+    val searchTotalCount = mutableSearchTotalCount.asStateFlow()
+    private var groupsJob: Job? = null
+    private var lastGroupsKey: Triple<Long, String, Long>? = null
+
+    fun setSearchActive(active: Boolean) {
+        val next = !picking && active
+        if (mutableSearchActive.value == next) return
+        mutableSearchActive.value = next
+        saved["list_search_active"] = next
+        if (!next) {
+            setSearchQuery("")
+            mutableSearchTotalCount.value = null
+            if (mutableSortOrder.value == "relevance") {
+                setSortOrder("recent")
+            }
+        } else if (mutableSortOrder.value == "recent" && mutableSearchQuery.value.isNotBlank()) {
+            setSortOrder("relevance")
+        }
+    }
+
+    fun setSearchQuery(query: String) {
+        if (mutableSearchQuery.value == query) return
+        mutableSearchQuery.value = query
+        saved["list_search_query"] = query
+        if (query.isBlank()) {
+            mutableSearchTotalCount.value = null
+        }
+    }
+
+    fun setRatingFilter(rating: String) {
+        val normalized = if (rating in listOf("all", "sfw", "nsfw")) rating else "all"
+        if (mutableRatingFilter.value == normalized) return
+        mutableRatingFilter.value = normalized
+        saved["list_rating_filter"] = normalized
+    }
+
+    fun setSortOrder(sort: String) {
+        val normalized = if (sort in listOf("recent", "popular", "updated", "relevance")) sort else "recent"
+        if (mutableSortOrder.value == normalized) return
+        mutableSortOrder.value = normalized
+        saved["list_sort_order"] = normalized
+    }
+
+    fun setSelectedGroupId(groupId: Long?) {
+        if (mutableSelectedGroupId.value == groupId) return
+        mutableSelectedGroupId.value = groupId
+        saved["list_selected_group_id"] = groupId ?: -1L
+    }
+
+    fun resetListFilters() {
+        setRatingFilter("all")
+        setSelectedGroupId(null)
+        if (!mutableSearchActive.value) {
+            setSortOrder("recent")
+        }
+    }
+
+    fun hasActiveListFilter(): Boolean =
+        mutableRatingFilter.value != "all" || mutableSelectedGroupId.value != null
+
+    fun loadGroups(force: Boolean = false) {
+        val uid = SessionManager.loggedInUid
+        if (uid <= 0L) {
+            mutableGroups.value = ArtlistGroupsResponse()
+            lastGroupsKey = null
+            return
+        }
+        val effectiveScope = when (scope) {
+            "mine", "saved" -> scope
+            else -> "all"
+        }
+        val key = Triple(uid, effectiveScope, ArtlistRepository.revision.value)
+        if (!force && lastGroupsKey == key) return
+        groupsJob?.cancel()
+        mutableGroupsLoading.value = true
+        groupsJob = viewModelScope.launch {
+            try {
+                val res = ArtlistRepository.groups(uid, effectiveScope)
+                if (SessionManager.loggedInUid == uid) {
+                    lastGroupsKey = key
+                    mutableGroups.value = res
+                    val activeGid = mutableSelectedGroupId.value
+                    if (activeGid != null && activeGid > 0L && res.groups.none { it.id == activeGid }) {
+                        setSelectedGroupId(null)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep previous cached groups on transient network failure.
+            } finally {
+                mutableGroupsLoading.value = false
+            }
+        }
+    }
+
+    fun createGroup(name: String, isNsfw: Boolean, onDone: ((ArtlistGroup) -> Unit)? = null, onError: ((String) -> Unit)? = null) {
+        val uid = account
+        if (uid <= 0L) {
+            onError?.invoke(Shaft.getContext().getString(R.string.artlist_login_required))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val created = ArtlistRepository.createGroup(uid, name, isNsfw)
+                loadGroups(force = true)
+                onDone?.invoke(created)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError?.invoke(e.message ?: Shaft.getContext().getString(R.string.artlist_network_error))
+            }
+        }
+    }
+
+    fun createStarterGroups(sfwName: String, nsfwName: String, onDone: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) {
+        val uid = account
+        if (uid <= 0L) {
+            onError?.invoke(Shaft.getContext().getString(R.string.artlist_login_required))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val existingNames = mutableGroups.value.groups.mapTo(HashSet()) { it.name.lowercase() }
+                if (sfwName.lowercase() !in existingNames) {
+                    ArtlistRepository.createGroup(uid, sfwName, isNsfw = false)
+                }
+                if (nsfwName.lowercase() !in existingNames) {
+                    ArtlistRepository.createGroup(uid, nsfwName, isNsfw = true)
+                }
+                loadGroups(force = true)
+                onDone?.invoke()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError?.invoke(e.message ?: Shaft.getContext().getString(R.string.artlist_network_error))
+            }
+        }
+    }
+
+    fun updateGroup(groupId: Long, name: String, isNsfw: Boolean, onDone: ((ArtlistGroup) -> Unit)? = null, onError: ((String) -> Unit)? = null) {
+        val uid = account
+        if (uid <= 0L) return
+        viewModelScope.launch {
+            try {
+                val updated = ArtlistRepository.updateGroup(uid, groupId, name = name, isNsfw = isNsfw)
+                loadGroups(force = true)
+                onDone?.invoke(updated)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError?.invoke(e.message ?: Shaft.getContext().getString(R.string.artlist_network_error))
+            }
+        }
+    }
+
+    fun deleteGroup(groupId: Long, onDone: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) {
+        val uid = account
+        if (uid <= 0L) return
+        viewModelScope.launch {
+            try {
+                ArtlistRepository.deleteGroup(uid, groupId)
+                if (mutableSelectedGroupId.value == groupId) {
+                    setSelectedGroupId(null)
+                }
+                loadGroups(force = true)
+                onDone?.invoke()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError?.invoke(e.message ?: Shaft.getContext().getString(R.string.artlist_network_error))
+            }
+        }
+    }
+
+    fun assignGroupInList(list: Artlist, groupId: Long?, onDone: ((Artlist) -> Unit)? = null) {
+        val uid = account
+        if (uid <= 0L) return
+        viewModelScope.launch {
+            try {
+                val raw = ArtlistRepository.assignGroup(uid, list.id, groupId)
+                val merged = withContext(computeDispatcher) { raw.withFilteredCover() }
+                loadGroups(force = true)
+                if (account == uid && SessionManager.loggedInUid == uid) {
+                    mutableQuickSaved.update { it + (merged.id to merged) }
+                }
+                val ctx = Shaft.getContext()
+                val msg = if (merged.groupName != null) {
+                    ctx.getString(R.string.artlist_group_assign_done, merged.groupName)
+                } else {
+                    ctx.getString(R.string.artlist_group_unassign_done)
+                }
+                mutableNotice.value = ArtlistNotice(msg)
+                onDone?.invoke(merged)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutableNotice.value = ArtlistNotice(
+                    e.message ?: Shaft.getContext().getString(R.string.artlist_network_error),
+                )
+            }
+        }
+    }
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     private val mutableSavingIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -642,6 +865,9 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
             saved["artlist_account"] = next
             mutableSavingIds.value = emptySet()
             mutableQuickSaved.value = emptyMap()
+            mutableGroups.value = ArtlistGroupsResponse()
+            lastGroupsKey = null
+            setSelectedGroupId(null)
             resetEnrichment()
             clearFilters()
         }
@@ -689,14 +915,66 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
 
     val lists = FeedSource<String> { cursor ->
         val uid = SessionManager.loggedInUid
-        val requestedScope = scope
-        val page = ArtlistRepository.lists(uid, requestedScope, cursor?.toLongOrNull(), work?.id)
-        if (scope != requestedScope) throw CancellationException("Artlist scope changed")
+        val inSearch = mutableSearchActive.value
+        val requestedScope = if (inSearch) "all" else scope
+        val requestedQuery = if (inSearch) mutableSearchQuery.value.trim().takeIf { it.isNotEmpty() } else null
+        if (inSearch && requestedQuery == null) {
+            mutableSearchTotalCount.value = null
+            return@FeedSource FeedPage(emptyList(), null)
+        }
+        val requestedRating = if (ArtlistRepository.r18 > 0 || requestedScope == "mine" || requestedScope == "saved") {
+            mutableRatingFilter.value
+        } else {
+            "all"
+        }
+        val requestedGroupId = if (!inSearch && (requestedScope == "mine" || requestedScope == "saved" || picking)) {
+            mutableSelectedGroupId.value
+        } else {
+            null
+        }
+        val requestedSort = when {
+            inSearch && requestedQuery != null -> mutableSortOrder.value.takeIf { it != "recent" } ?: "relevance"
+            inSearch -> mutableSortOrder.value.takeIf { it != "relevance" } ?: "popular"
+            requestedScope == "all" -> mutableSortOrder.value.takeIf { it != "relevance" } ?: "recent"
+            else -> "recent"
+        }
+        val (beforeCursor, offsetCursor) = when {
+            cursor == null -> null to null
+            cursor.startsWith("o:") -> null to cursor.removePrefix("o:").toIntOrNull()
+            cursor.startsWith("b:") -> cursor.removePrefix("b:").toLongOrNull() to null
+            else -> cursor.toLongOrNull() to null
+        }
+        val page = ArtlistRepository.lists(
+            uid = uid,
+            scope = requestedScope,
+            before = beforeCursor,
+            workId = work?.id,
+            query = requestedQuery,
+            groupId = requestedGroupId,
+            rating = requestedRating,
+            sort = requestedSort,
+            offset = offsetCursor,
+        )
+        val currentSearch = mutableSearchActive.value
+        val currentScope = if (currentSearch) "all" else scope
+        val currentQuery = if (currentSearch) mutableSearchQuery.value.trim().takeIf { it.isNotEmpty() } else null
+        if (currentSearch != inSearch || currentScope != requestedScope || currentQuery != requestedQuery ||
+            mutableRatingFilter.value != requestedRating && (ArtlistRepository.r18 > 0 || requestedScope == "mine" || requestedScope == "saved") ||
+            (!inSearch && (requestedScope == "mine" || requestedScope == "saved" || picking) && mutableSelectedGroupId.value != requestedGroupId)
+        ) {
+            throw CancellationException("Artlist query changed")
+        }
+        if (cursor == null && inSearch) {
+            mutableSearchTotalCount.value = page.totalCount ?: page.items.size
+        } else if (!inSearch) {
+            mutableSearchTotalCount.value = null
+        }
         val items = withContext(Dispatchers.Default) {
             page.items.map { it.withFilteredCover() }.map(::ArtlistCardItem)
         }
         ArtlistRepository.checkAccount(uid)
-        FeedPage(items, page.nextBefore?.toString())
+        val nextCursor = page.nextOffset?.let { "o:$it" } ?: page.nextBefore?.let { "b:$it" }
+        FeedPage(items, nextCursor)
     }
 
     val works = FeedSource<String> { cursor ->
@@ -811,6 +1089,11 @@ internal data class ArtlistEditorState(
     val serverCoverImage: ArtlistCoverImage? = null,
     val fallbackCover: Illust? = null,
     val coverCleared: Boolean = false,
+    val isNsfw: Boolean = false,
+    val groupId: Long? = null,
+    val groupName: String? = null,
+    val groupNsfw: Boolean = false,
+    val availableGroups: List<ArtlistGroup> = emptyList(),
     val error: String? = null,
     val completed: Artlist? = null,
 ) {
@@ -887,6 +1170,42 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
             saved["draft_work_count"] = value
         }
 
+    private var savedIsNsfw: Boolean
+        get() = saved["draft_is_nsfw"] ?: false
+        set(value) {
+            saved["draft_is_nsfw"] = value
+        }
+
+    private var savedGroupId: Long?
+        get() = saved.get<Long>("draft_group_id")?.takeIf { it > 0L }
+        set(value) {
+            saved["draft_group_id"] = value ?: 0L
+        }
+
+    private var savedGroupName: String?
+        get() = saved["draft_group_name"]
+        set(value) {
+            saved["draft_group_name"] = value
+        }
+
+    private var savedGroupNsfw: Boolean
+        get() = saved["draft_group_nsfw"] ?: false
+        set(value) {
+            saved["draft_group_nsfw"] = value
+        }
+
+    private var savedInitialGroupId: Long?
+        get() = saved.get<Long>("draft_initial_group_id")?.takeIf { it > 0L }
+        set(value) {
+            saved["draft_initial_group_id"] = value ?: 0L
+        }
+
+    private var savedInitialIsNsfw: Boolean
+        get() = saved["draft_initial_is_nsfw"] ?: false
+        set(value) {
+            saved["draft_initial_is_nsfw"] = value
+        }
+
     private fun savedCoverResume(): MediaUploadResume? =
         saved.get<String>("draft_cover_resume_json")?.let { json ->
             runCatching { gson.fromJson(json, MediaUploadResume::class.java) }.getOrNull()
@@ -899,12 +1218,80 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
         serverCoverImage = savedServerCoverImage,
         fallbackCover = savedFallbackCover,
         coverCleared = savedCoverCleared,
+        isNsfw = savedIsNsfw,
+        groupId = savedGroupId,
+        groupName = savedGroupName,
+        groupNsfw = savedGroupNsfw,
     )
 
     private val mutable = MutableStateFlow(initialState())
     val state = mutable.asStateFlow()
 
-    init { if (listId > 0 && saved.get<Boolean>("draft_loaded") != true) load() }
+    init {
+        if (listId > 0 && saved.get<Boolean>("draft_loaded") != true) load()
+    }
+
+    fun loadAvailableGroups() {
+        if (uid <= 0L) return
+        viewModelScope.launch {
+            try {
+                val res = ArtlistRepository.groups(uid, "mine")
+                mutable.value = mutable.value.copy(availableGroups = res.groups)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Groups are optional in the editor.
+            }
+        }
+    }
+
+    fun setIsNsfw(nsfw: Boolean) {
+        if (mutable.value.saving || savedIsNsfw == nsfw) return
+        savedIsNsfw = nsfw
+        mutable.value = mutable.value.copy(isNsfw = nsfw, error = null)
+    }
+
+    fun setSelectedGroup(group: ArtlistGroup?) {
+        if (mutable.value.saving) return
+        savedGroupId = group?.id
+        savedGroupName = group?.name
+        savedGroupNsfw = group?.isNsfw == true
+        // Selecting an NSFW group naturally suggests marking an empty artlist as NSFW.
+        val nextNsfw = if (group?.isNsfw == true) true else savedIsNsfw
+        savedIsNsfw = nextNsfw
+        mutable.value = mutable.value.copy(
+            groupId = group?.id,
+            groupName = group?.name,
+            groupNsfw = group?.isNsfw == true,
+            isNsfw = nextNsfw,
+            error = null,
+        )
+    }
+
+    fun createGroupAndSelect(
+        groupName: String,
+        isNsfw: Boolean,
+        onDone: ((ArtlistGroup) -> Unit)? = null,
+        onError: ((String) -> Unit)? = null,
+    ) {
+        if (uid <= 0L) {
+            onError?.invoke(Shaft.getContext().getString(R.string.artlist_login_required))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val created = ArtlistRepository.createGroup(uid, groupName, isNsfw)
+                val updatedList = (mutable.value.availableGroups + created).distinctBy { it.id }
+                mutable.value = mutable.value.copy(availableGroups = updatedList)
+                setSelectedGroup(created)
+                onDone?.invoke(created)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError?.invoke(e.message ?: Shaft.getContext().getString(R.string.artlist_network_error))
+            }
+        }
+    }
 
     fun load() {
         if (mutable.value.loading) return
@@ -919,6 +1306,12 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                 savedServerCoverImage = item.coverImage
                 savedFallbackCover = item.cover
                 savedWorkCount = item.workCount
+                savedIsNsfw = item.explicitNsfw || item.isNsfw
+                savedInitialIsNsfw = savedIsNsfw
+                savedGroupId = item.groupId
+                savedInitialGroupId = item.groupId
+                savedGroupName = item.groupName
+                savedGroupNsfw = item.groupNsfw
                 saved["draft_loaded"] = true
                 mutable.value = mutable.value.copy(
                     loading = false,
@@ -926,6 +1319,10 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                     serverCoverMediaId = item.coverMediaId,
                     serverCoverImage = item.coverImage,
                     fallbackCover = item.cover,
+                    isNsfw = savedIsNsfw,
+                    groupId = item.groupId,
+                    groupName = item.groupName,
+                    groupNsfw = item.groupNsfw,
                     error = null,
                 )
             } catch (e: CancellationException) {
@@ -1027,6 +1424,10 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                 }
 
                 val clearCover = savedCoverCleared && uploadedMediaId == null && !savedServerCoverMediaId.isNullOrBlank()
+                val desiredNsfw = savedIsNsfw
+                val desiredGroupId = savedGroupId
+                val groupChanged = desiredGroupId != savedInitialGroupId
+                val nsfwChanged = desiredNsfw != savedInitialIsNsfw
                 val existingId = if (listId > 0) listId else saved.get<Long>("created_list_id") ?: 0L
                 var item = if (existingId > 0) {
                     ArtlistRepository.edit(
@@ -1037,12 +1438,23 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                             description = body,
                             coverMediaId = uploadedMediaId,
                             clearCoverImage = if (clearCover) true else null,
+                            isNsfw = if (nsfwChanged || listId == 0L) desiredNsfw else null,
+                            groupId = if (groupChanged && desiredGroupId != null) desiredGroupId else null,
+                            clearGroup = if (groupChanged && desiredGroupId == null) true else null,
                         ),
                     )
                 } else {
                     ArtlistRepository.create(
                         uid,
-                        ArtlistCreate(title, body, owner, requestId, coverMediaId = uploadedMediaId),
+                        ArtlistCreate(
+                            name = title,
+                            description = body,
+                            ownerName = owner,
+                            requestId = requestId,
+                            coverMediaId = uploadedMediaId,
+                            isNsfw = if (desiredNsfw) true else null,
+                            groupId = desiredGroupId,
+                        ),
                     )
                 }
                 if (listId == 0L) {
@@ -1050,7 +1462,9 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                     // A lost create response can be replayed after the user has amended the draft.
                     if (item.name != title ||
                         item.description != body ||
-                        (uploadedMediaId != null && item.coverMediaId != uploadedMediaId)
+                        (uploadedMediaId != null && item.coverMediaId != uploadedMediaId) ||
+                        item.explicitNsfw != desiredNsfw ||
+                        item.groupId != desiredGroupId
                     ) {
                         item = ArtlistRepository.edit(
                             uid,
@@ -1059,6 +1473,9 @@ internal class ArtlistEditorModel(private val saved: SavedStateHandle) : ViewMod
                                 name = title,
                                 description = body,
                                 coverMediaId = uploadedMediaId,
+                                isNsfw = if (item.explicitNsfw != desiredNsfw) desiredNsfw else null,
+                                groupId = if (item.groupId != desiredGroupId) desiredGroupId else null,
+                                clearGroup = if (item.groupId != null && desiredGroupId == null) true else null,
                             ),
                         )
                     }
