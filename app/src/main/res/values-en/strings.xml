@@ -200,6 +200,10 @@
     <string name="secure_dns_domestic_confirm_message">Domestic DNS is enabled (%1$s). Domestic DNS is not recommended. Save anyway?</string>
     <string name="secure_dns_domestic_confirm_save">Save Anyway</string>
     <string name="secure_dns_domestic_confirm_back">Go Back</string>
+    <string name="secure_dns_alpn_hint">Try protocols from top to bottom and fall back in order</string>
+    <string name="secure_dns_h3_timeout_title">H3 timeout</string>
+    <string name="secure_dns_h3_timeout_decrease">Decrease H3 timeout</string>
+    <string name="secure_dns_h3_timeout_increase">Increase H3 timeout</string>
     <string name="show_original_image">Use original image</string>
     <string name="delete_star_illust">Hide bookmarked works in following feed</string>
     <string name="filter_bookmarked_title">Hide bookmarked works</string>

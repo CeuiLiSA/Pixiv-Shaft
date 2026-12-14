@@ -113,6 +113,7 @@ public class HttpDns implements Dns {
     // 设置项切换时调用：Glide 等持有的 OkHttpClient 仍引用同一个 HttpDns 实例，
     // 所以这里清空已缓存的 DoH 结果，并按当前设置重新预热，让切换立即生效。
     public static void invalidate() {
+        DohService.resetPathSelection();
         HttpDns instance = sHttpDns;
         if (instance == null) {
             return;

@@ -200,6 +200,10 @@
     <string name="secure_dns_domestic_confirm_message">中国本土の DNS（%1$s）が有効になっており、推奨されません。それでも保存しますか？</string>
     <string name="secure_dns_domestic_confirm_save">そのまま保存</string>
     <string name="secure_dns_domestic_confirm_back">戻る</string>
+    <string name="secure_dns_alpn_hint">上から順にプロトコルを試行し、失敗時は順次フォールバックします</string>
+    <string name="secure_dns_h3_timeout_title">H3 タイムアウト</string>
+    <string name="secure_dns_h3_timeout_decrease">H3 タイムアウトを減らす</string>
+    <string name="secure_dns_h3_timeout_increase">H3 タイムアウトを増やす</string>
     <string name="show_original_image">オリジナルの画質で表示</string>
     <string name="delete_star_illust">フォロー新着でブックマーク済みの作品を非表示</string>
     <string name="filter_bookmarked_title">ブックマーク済みを除外</string>

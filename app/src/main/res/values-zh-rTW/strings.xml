@@ -200,6 +200,10 @@
     <string name="secure_dns_domestic_confirm_message">目前已啟用中國大陸 DNS（%1$s），不建議使用。是否仍要儲存？</string>
     <string name="secure_dns_domestic_confirm_save">仍要儲存</string>
     <string name="secure_dns_domestic_confirm_back">返回修改</string>
+    <string name="secure_dns_alpn_hint">依由上到下的順序優先嘗試協定，失敗時依序回退</string>
+    <string name="secure_dns_h3_timeout_title">H3 逾時時間</string>
+    <string name="secure_dns_h3_timeout_decrease">減少 H3 逾時時間</string>
+    <string name="secure_dns_h3_timeout_increase">增加 H3 逾時時間</string>
     <string name="show_original_image">圖片詳情展示原圖</string>
     <string name="delete_star_illust">動態過濾已收藏</string>
     <string name="filter_bookmarked_title">過濾已收藏</string>

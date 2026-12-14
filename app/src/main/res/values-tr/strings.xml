@@ -200,6 +200,10 @@
     <string name="secure_dns_domestic_confirm_message">Çin yerel DNS\'si etkin (%1$s) ve önerilmez. Yine de kaydedilsin mi?</string>
     <string name="secure_dns_domestic_confirm_save">Yine de Kaydet</string>
     <string name="secure_dns_domestic_confirm_back">Geri Dön</string>
+    <string name="secure_dns_alpn_hint">Protokolleri yukarıdan aşağıya dene ve başarısız olursa sırayla geri dön</string>
+    <string name="secure_dns_h3_timeout_title">H3 zaman aşımı</string>
+    <string name="secure_dns_h3_timeout_decrease">H3 zaman aşımını azalt</string>
+    <string name="secure_dns_h3_timeout_increase">H3 zaman aşımını artır</string>
     <string name="show_original_image">Orijinal resmi kullan</string>
     <string name="delete_star_illust">Takip akışında favorilere eklenen eserleri gizle</string>
     <string name="filter_bookmarked_title">Yer imlerine eklenenleri gizle</string>
