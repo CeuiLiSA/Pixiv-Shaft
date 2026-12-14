@@ -251,9 +251,14 @@ class FirstPartyCronetInterceptor(
             val responseHeaders = buildResponseHeaders(info)
             val okProtocol = mapProtocol(info.negotiatedProtocol)
             val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
-            android.util.Log.d(
-                TAG,
-                "←── $method ${request.url.host}${request.url.encodedPath} ${info.httpStatusCode} ${info.negotiatedProtocol ?: "-"} [${elapsedMs}ms]",
+            Timber.tag(TAG).d(
+                "←── %s %s%s %d %s [%dms]",
+                method,
+                request.url.host,
+                request.url.encodedPath,
+                info.httpStatusCode,
+                info.negotiatedProtocol ?: "-",
+                elapsedMs,
             )
             val responseBody: ResponseBody =
                 if (redirectStopped.get()) {
