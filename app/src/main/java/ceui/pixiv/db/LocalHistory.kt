@@ -304,7 +304,6 @@ abstract class LocalHistoryDao {
         """
         SELECT target_type, target_id, MAX(viewed_at) AS viewed_at
         FROM browse_history
-        WHERE trim(payload) NOT IN ('', 'null', '{}')
         GROUP BY target_type, target_id
         """
     )
@@ -317,7 +316,7 @@ abstract class LocalHistoryDao {
         """
         SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name
         FROM browse_history
-        WHERE viewer_uid = :uid AND trim(payload) NOT IN ('', 'null', '{}')
+        WHERE viewer_uid = :uid
           AND """ + PAGE_CURSOR_FILTER + PAGE_ORDER
     )
     abstract fun localBackupPage(

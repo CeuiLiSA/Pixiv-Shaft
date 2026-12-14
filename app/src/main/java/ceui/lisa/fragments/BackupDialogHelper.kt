@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 object BackupDialogHelper {
 
@@ -48,21 +49,30 @@ object BackupDialogHelper {
     )
 
     @JvmStatic
+    @JvmOverloads
     fun showLocalBackupDialog(
         fragment: Fragment,
         onConfirm: (BackupHistoryMode) -> Unit,
+        onLoadingFinished: Runnable? = null,
     ) {
-        val activity = fragment.activity ?: return
-        if (activity.isFinishing || activity.isDestroyed) return
+        val activity = fragment.activity
+        if (activity == null || activity.isFinishing || activity.isDestroyed || fragment.view == null) {
+            onLoadingFinished?.run()
+            return
+        }
         val appContext = activity.applicationContext
         val currentUid = SessionManager.loggedInUid
 
         fragment.viewLifecycleOwner.lifecycleScope.launch {
-            val counts = withContext(Dispatchers.IO) {
-                val db = AppDatabase.getAppDatabase(appContext)
-                val legacyCount = db.downloadDao().viewHistoryCount
-                val currentCount = db.localHistoryDao().countByUid(currentUid)
-                BackupCounts(legacyCount, currentCount)
+            val counts = try {
+                withContext(Dispatchers.IO) {
+                    val db = AppDatabase.getAppDatabase(appContext)
+                    val legacyCount = db.downloadDao().viewHistoryCount
+                    val currentCount = db.localHistoryDao().countByUid(currentUid)
+                    BackupCounts(legacyCount, currentCount)
+                }
+            } finally {
+                onLoadingFinished?.run()
             }
             if (!fragment.isAdded || activity.isFinishing || activity.isDestroyed) return@launch
             showBackupOptionsDialog(activity, counts, onConfirm)
@@ -156,55 +166,67 @@ object BackupDialogHelper {
                 latch.countDown()
                 return@post
             }
-            val currentLabel = if (currentUid > 0L) {
-                "UID: $currentUid"
-            } else {
-                activity.getString(R.string.restore_history_uid_device)
-            }
-            val dialog = WitDialog.MessageDialogBuilder(activity)
-                .setCancelable(false)
-                .setCanceledOnTouchOutside(false)
-                .setTitle(R.string.restore_history_uid_mismatch_title)
-                .setMessage(
-                    activity.getString(
-                        R.string.restore_history_uid_mismatch_message,
-                        sourceUid,
-                        currentLabel,
+            var dialog: WitDialog? = null
+            var observer: LifecycleEventObserver? = null
+            try {
+                val currentLabel = if (currentUid > 0L) {
+                    "UID: $currentUid"
+                } else {
+                    activity.getString(R.string.restore_history_uid_device)
+                }
+                val created = WitDialog.MessageDialogBuilder(activity)
+                    .setCancelable(false)
+                    .setCanceledOnTouchOutside(false)
+                    .setStackedMultilineActions()
+                    .setTitle(R.string.restore_history_uid_mismatch_title)
+                    .setMessage(
+                        activity.getString(
+                            R.string.restore_history_uid_mismatch_message,
+                            sourceUid,
+                            currentLabel,
+                        )
                     )
-                )
-                .addAction(
-                    activity.getString(R.string.restore_history_to_source_uid, sourceUid)
-                ) { d, _ ->
-                    result.set(sourceUid)
-                    answered.set(true)
-                    d.dismiss()
-                    latch.countDown()
-                }
-                .addAction(
-                    0,
-                    R.string.restore_history_to_current_uid,
-                    WitDialogAction.ACTION_PROP_POSITIVE,
-                ) { d, _ ->
-                    result.set(currentUid)
-                    answered.set(true)
-                    d.dismiss()
-                    latch.countDown()
-                }
-                .create()
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_DESTROY) {
-                    if (dialog.isShowing) {
-                        dialog.dismiss()
+                    .addAction(
+                        activity.getString(R.string.restore_history_to_source_uid, sourceUid)
+                    ) { d, _ ->
+                        result.set(sourceUid)
+                        answered.set(true)
+                        d.dismiss()
+                        latch.countDown()
                     }
+                    .addAction(
+                        0,
+                        R.string.restore_history_to_current_uid,
+                        WitDialogAction.ACTION_PROP_POSITIVE,
+                    ) { d, _ ->
+                        result.set(currentUid)
+                        answered.set(true)
+                        d.dismiss()
+                        latch.countDown()
+                    }
+                    .create()
+                dialog = created
+                val lifecycleObserver = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_DESTROY) {
+                        if (created.isShowing) {
+                            runCatching { created.dismiss() }
+                        }
+                        latch.countDown()
+                    }
+                }
+                observer = lifecycleObserver
+                activity.lifecycle.addObserver(lifecycleObserver)
+                created.setOnDismissListener {
+                    activity.lifecycle.removeObserver(lifecycleObserver)
                     latch.countDown()
                 }
-            }
-            activity.lifecycle.addObserver(observer)
-            dialog.setOnDismissListener {
-                activity.lifecycle.removeObserver(observer)
+                created.show()
+            } catch (t: Throwable) {
+                Timber.w(t, "Failed to show restore UID mismatch dialog")
+                observer?.let { activity.lifecycle.removeObserver(it) }
+                dialog?.let { runCatching { it.dismiss() } }
                 latch.countDown()
             }
-            dialog.show()
         }
         try {
             latch.await()

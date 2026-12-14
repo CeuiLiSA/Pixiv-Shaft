@@ -450,7 +450,8 @@ public class BackupUtils {
                                 uidResolver,
                                 reader,
                                 transferCheck,
-                                ensureTx
+                                ensureTx,
+                                context.getCacheDir()
                         );
                         break;
                     case "browseHistory":

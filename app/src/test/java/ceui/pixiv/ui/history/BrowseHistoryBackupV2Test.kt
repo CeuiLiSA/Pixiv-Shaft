@@ -255,4 +255,107 @@ class BrowseHistoryBackupV2Test {
         assertNull(restored)
         assertEquals(0, db.localHistoryDao().countByUid(100L))
     }
+
+    @Test
+    fun `v2 export preserves summary-only rows while excluding them from legacy compat array`() {
+        setSessionUid(100L)
+        val summary = HistoryRecord(
+            viewerUid = 100L,
+            targetType = "manga",
+            targetId = 30L,
+            viewedAt = 3000L,
+            title = "summary-only",
+            payload = "",
+            thumbnailUrl = "https://example.invalid/cover.jpg",
+            name = "author",
+        )
+        db.localHistoryDao().record(workRecord(100L, 10L, 1000L), null)
+        db.localHistoryDao().record(summary, null)
+        assertEquals(2, db.localHistoryDao().countByUid(100L))
+
+        val file = File.createTempFile("backup-summary", ".json")
+        try {
+            BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_MERGED, file)
+            val root = JsonParser.parseString(file.readText()).asJsonObject
+            assertEquals(2, root.getAsJsonObject("browseHistoryV2").getAsJsonArray("records").size())
+            assertEquals(1, root.getAsJsonArray("illustHistoryEntityList").size())
+
+            db.clearAllTables()
+            setSessionUid(300L)
+            val restored = file.inputStream().use { BackupUtils.restoreBackupEntity(app, it) }
+            assertNotNull(restored)
+            assertEquals(2, db.localHistoryDao().countByUid(300L))
+            val restoredSummary = db.localHistoryDao().localBackupPage(300L, null, null, null, 10)
+                .first { it.targetId == 30L }
+            assertEquals("", restoredSummary.payload)
+            assertEquals("summary-only", restoredSummary.title)
+            assertEquals("https://example.invalid/cover.jpg", restoredSummary.thumbnailUrl)
+            assertEquals("author", restoredSummary.name)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `empty single-account v2 records do not prompt uid resolver`() {
+        val json = """
+            {
+              "browseHistoryV2": {
+                "mode": "single",
+                "sourceUid": 100,
+                "records": []
+              }
+            }
+        """.trimIndent()
+        setSessionUid(300L)
+        var prompted = false
+        val resolver = RestoreUidResolver { _, _ ->
+            prompted = true
+            100L
+        }
+        val restored = BackupUtils.restoreBackupEntity(app, json.byteInputStream(), resolver)
+        assertNotNull(restored)
+        assertFalse(prompted)
+        assertEquals(0, db.localHistoryDao().countByUid(100L))
+        assertEquals(0, db.localHistoryDao().countByUid(300L))
+    }
+
+    @Test
+    fun `mergedKeyTimes query uses covering index without reading payload blobs`() {
+        val details = mutableListOf<String>()
+        db.openHelper.readableDatabase.query(
+            "EXPLAIN QUERY PLAN SELECT target_type, target_id, MAX(viewed_at) AS viewed_at " +
+                "FROM browse_history GROUP BY target_type, target_id",
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                details += cursor.getString(cursor.getColumnIndexOrThrow("detail"))
+            }
+        }
+        assertTrue(
+            "Expected covering index scan, got: $details",
+            details.any { it.contains("COVERING INDEX", ignoreCase = true) },
+        )
+    }
+
+    @Test
+    fun `reordered v2 spooling creates temp file in cacheDir and cleans it up`() {
+        val cacheDir = app.cacheDir
+        cacheDir.deleteRecursively()
+        val json = """
+            {
+              "browseHistoryV2": {
+                "records": [
+                  {"viewerUid": 100, "targetType": "illust", "targetId": 10, "viewedAt": 1000, "title": "a", "payload": "{\"id\":10}"}
+                ],
+                "mode": "isolated",
+                "sourceUid": 100
+              }
+            }
+        """.trimIndent()
+        val restored = BackupUtils.restoreBackupEntity(app, json.byteInputStream())
+        assertNotNull(restored)
+        assertEquals(1, db.localHistoryDao().countByUid(100L))
+        val leftover = cacheDir.listFiles { _, name -> name.startsWith("browse-v2-records") }.orEmpty()
+        assertEquals(0, leftover.size)
+    }
 }

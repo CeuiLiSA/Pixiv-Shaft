@@ -16,9 +16,9 @@ import com.google.gson.JsonParser
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 enum class BackupHistoryMode {
     NONE,
@@ -230,7 +230,12 @@ object BrowseHistoryBackup {
         val dao = db.localHistoryDao()
         val gson = gson()
         val writeWork: (HistoryRecord) -> Unit = { row ->
-            if (row.targetType != "user" && row.payload.isNotBlank()) {
+            val trimmedPayload = row.payload.trim()
+            if (row.targetType != "user" &&
+                trimmedPayload.isNotEmpty() &&
+                trimmedPayload != "null" &&
+                trimmedPayload != "{}"
+            ) {
                 val entity = IllustHistoryEntity().apply {
                     illustID = row.targetId
                     illustJson = row.payload
@@ -323,6 +328,7 @@ object BrowseHistoryBackup {
         reader: JsonReader,
         checkActive: Runnable?,
         onBeforeWrite: Runnable? = null,
+        tempDir: File? = null,
     ) {
         var mode: String? = null
         var sourceUid: Long? = null
@@ -342,12 +348,14 @@ object BrowseHistoryBackup {
                     "records" -> {
                         val knownMode = mode
                         val knownSourceUid = sourceUid
-                        if (knownMode != null && knownSourceUid != null) {
+                        if (knownMode != null &&
+                            (knownMode == MODE_ISOLATED || knownMode == MODE_MERGED || knownSourceUid != null)
+                        ) {
                             readV2RecordsArray(
                                 db,
                                 currentUid,
                                 knownMode,
-                                knownSourceUid,
+                                knownSourceUid ?: 0L,
                                 resolver,
                                 reader,
                                 checkActive,
@@ -355,7 +363,7 @@ object BrowseHistoryBackup {
                             )
                         } else {
                             deferredRecordsFile?.delete()
-                            deferredRecordsFile = spoolArrayToTempFile(reader, checkActive)
+                            deferredRecordsFile = spoolArrayToTempFile(reader, checkActive, tempDir)
                         }
                     }
 
@@ -383,8 +391,19 @@ object BrowseHistoryBackup {
         }
     }
 
-    private fun spoolArrayToTempFile(reader: JsonReader, checkActive: Runnable?): File {
-        val temp = File.createTempFile("browse-v2-records", ".json")
+    private fun spoolArrayToTempFile(
+        reader: JsonReader,
+        checkActive: Runnable?,
+        tempDir: File? = null,
+    ): File {
+        if (tempDir != null && !tempDir.exists()) {
+            tempDir.mkdirs()
+        }
+        val temp = if (tempDir != null) {
+            File.createTempFile("browse-v2-records", ".json", tempDir)
+        } else {
+            File.createTempFile("browse-v2-records", ".json")
+        }
         val gson = gson()
         try {
             JsonWriter(temp.bufferedWriter(Charsets.UTF_8)).use { writer ->
@@ -417,6 +436,11 @@ object BrowseHistoryBackup {
         checkActive: Runnable?,
         onBeforeWrite: Runnable?,
     ) {
+        reader.beginArray()
+        if (!reader.hasNext()) {
+            reader.endArray()
+            return
+        }
         val dao = db.localHistoryDao()
         val gson = gson()
         val fixedTargetUid: Long? = when (mode) {
@@ -430,7 +454,6 @@ object BrowseHistoryBackup {
         }
         onBeforeWrite?.run()
         val batch = ArrayList<HistoryRecord>(BATCH_SIZE)
-        reader.beginArray()
         while (reader.hasNext()) {
             checkActive?.run()
             gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
