@@ -690,6 +690,25 @@ Android 的 `WitDialog` 菜单行以 52dp 为最小高度，长文案或字体�
 
 精华列表的插画与漫画系列预览图在就绪时检查系统动画设置。未命中内存缓存且动画开启时从 `v3_surface_2` 占位底淡入，命中内存缓存或关闭动画时直接显示。
 
+### 原生现代交互动效总则与共享元素转场（2026-12-14 起，全 App 推广标准）
+
+以画单浏览 ↔ 搜索转场（[`ArtlistSearchTransitionController.kt`](../app/src/main/java/ceui/pixiv/ui/artlist/ArtlistSearchTransitionController.kt)）作为首套 120Hz 真机验收标杆，后续全 App 的模式切换、搜索展开、筛选展开与列表返回交互均按本套体系推广，杜绝 `isVisible` 硬切闪现：
+
+- **单一物理进度驱动与可打断**：整套转场由单一 `SpringAnimation`（`0..1000` 映射到 `p ∈ [0, 1]`）统一驱动。中途反向点击直接对在途弹簧调 `animateToFinalPosition()` 保留真实速度动量，不重置位置；Android 14+ 接入 `OnBackPressedCallback` 的 `handleOnBackStarted / Progressed / Cancelled / Pressed`，支持边缘手势跟手搓动（如 `1.0 -> 0.44` 橡皮筋阻尼），取消弹回、提交顺势承接。
+- **弹簧与分段曲线解耦（禁止二次缓动叠弹簧）**：入场参考 `stiffness = 440, damping = 0.90`（约 280ms），退场参考 `stiffness = 380, damping = 0.92`（约 320ms），`minimumVisibleChange = 3.5f`（消灭尾部肉眼不可见的百毫秒空转）。因为物理弹簧在时间域已自带自然缓出，子元素进度映射一律用 `smoothstep` 或线性 `segmentProgress`，不要再叠加 `easeOutCubic`（会造成前 40ms 骤降、后 200ms 停滞）。
+- **共享胶囊形变不靠 `scaleX`**：宽窄切换（如导航栏内嵌搜索胶囊 ↔ 全宽搜索框，或窄屏圆按钮 ↔ 胶囊）严禁对容器做 `scaleX`（会压扁半圆端帽与内部图标）。应使用同层零分配自绘 `MorphView` 插值真实 `RectF` 并保持 `radius = min(w, h) / 2`，让唯一放大镜图标与输入文案共用同一条水平轨道（`iconDx * (1 - p)`），并叠加微弱主题聚焦光晕与入场单次斜向玻璃高光（起止端点严格归零，确保与稳态 Drawable 像素无缝交接）。
+- **非对称编排与列表错峰显现**：
+  - 入场时背景遮罩先行建立（`0.04..0.72`），前景引导卡/历史标签微错峰上浮入场，原列表轻度 Z 轴退远（`scale 1.0 -> 0.968`）；
+  - 退场时前景面板先轻柔收起（`0.96..0.62`），遮罩在 `0.86..0.04` 窗口内柔和溶出，顶栏标签与二级筛选按拍顺滑向下展开，**首屏可见列表卡片（前 5–6 项）同步做轻量错峰上浮渐显**（`translationY = +(24dp + idx * 8dp) -> 0`、`scale 0.962 -> 1.0`、`alpha` 错开 `0.08` 窗口），避免整块列表生硬砸出；
+  - 未产生实质查询/筛选改动时通过状态快照保留原列表与 ViewHolder，退出零清空、零重载；
+  - 磨砂顶栏（`WitScrollEdgeBlurView`）通过 `visualAnchorHeightPx` 零 `requestLayout` / 零 FBO 重建跟手伸缩，飞行中柔和淡出 `hairlineAlpha`，防止底部分割线横切移动中的标签栏。
+- **Android 视图与 120Hz 渲染硬约束**：
+  1. **`wrap_content` 父容器内禁止添加 `MATCH_PARENT` 高度的动画覆盖层**：`FrameLayout` 测绘 `AT_MOST` 时会将其撑爆到整屏高度，挤塌同级标签/筛选行、污染 IME Insets 边距，并在收尾瞬间因 `paddingTop` 暴涨触发 `RecyclerView` 整批回收造成 1–2 帧全屏白闪与封面重载；覆盖层必须显式给高度并在 `onMeasure()` 用 `resolveSize(defaultH, heightSpec)` 兜底。
+  2. 飞行中改用纯 RenderNode 属性（`translationY / scale / alpha`），不靠 `clipBounds` 裁剪动画行；收尾先切换 `isVisible = false` 再复位背景 alpha；`onSettled` 后的布局同步统一 `post` 调度，不在动画结束同步帧里强算尺寸。
+  3. 严格遵守 `motionEnabled()`：关闭动画时直接 `snapTo()` 精确终态；`destroy()` 中途销毁必须取消弹簧、恢复原始背景与所有被错峰卡片的 transform。
+  4. **单测必查项**：在 Robolectric 回归测试里，于动画中段覆盖层 `VISIBLE` 时主动再执行一次 `measure + layout`，断言顶栏与标签/筛选行高度未被撑高，且 `finishTransition()` / `destroy()` 后全部 transform 与背景零残留。
+- **全 App 铺开路径**：后续从画单模块抽离通用动效原语（弹簧数学、胶囊形变、可见卡片错峰器、预测性返回协调器）沉淀至 `witstudio`，依次推广至：首页/发现页搜索入口 ↔ 搜索页、榜单/插画/小说页顶部筛选与切换、详情页共享元素进出、以及底部弹窗/玻璃菜单的跟手交互。
+
 ## Android 接手地图
 
 | 设计角色 | 现有入口 | 实现注意 |

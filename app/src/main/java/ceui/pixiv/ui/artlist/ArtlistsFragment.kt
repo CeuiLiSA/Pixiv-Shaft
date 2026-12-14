@@ -21,6 +21,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
@@ -70,8 +71,8 @@ import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
-import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.setTextWithIcon
+import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
@@ -109,13 +110,18 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private var groupAssignSheet: ArtlistGroupAssignSheet? = null
     private var searchDebounceJob: Job? = null
     private var searchBackCallback: OnBackPressedCallback? = null
+    private var searchTransition: ArtlistSearchTransitionController? = null
     private var suppressSearchTextEvent = false
     private var searchResultsVisible = false
+    private var preSearchBrowseSnapshot: BrowseFeedSnapshot? = null
+    private var searchExecutedSinceEnter = false
+    private var pendingShowKeyboard: Runnable? = null
     private val scopes = listOf("all", "recommended", "mine", "saved")
     private val accentCache = LruCache<String, Int>(96)
 
     private var navigationBarInset = 0
     private var topChromeHeightPx = 0
+    private var appliedFeedTopInsetChromePx = 0
     private var dockHiddenByScroll = false
     private var dockShown = false
     private var pendingLayoutSync: Runnable? = null
@@ -123,6 +129,15 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private var subFilterCollapseAnimator: ValueAnimator? = null
     private val subFilterClipRect = Rect()
     private var lastScrollDy = 0
+
+    private data class BrowseFeedSnapshot(
+        val scope: String,
+        val ratingFilter: String,
+        val sortOrder: String,
+        val selectedGroupId: Long?,
+        val repositoryRevision: Long,
+        val hadItems: Boolean,
+    )
 
     override val emptyStateText: CharSequence
         get() {
@@ -285,6 +300,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 enterSearchMode(focusKeyboard = true)
             }
             setupSearchBar(b, palette)
+            searchTransition = ArtlistSearchTransitionController(b, palette)
         }
 
         val bellAction = if (showBell) {
@@ -396,8 +412,30 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             null
         }
 
-        // Back button cleanly exits search mode before leaving the screen.
+        // Back button & Android 14+ predictive back gesture smoothly scrub and exit search mode.
         val backCb = object : OnBackPressedCallback(model.searchActive.value) {
+            override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                if (!model.searchActive.value || model.picking) return
+                dismissActiveDropdownMenu(animated = false)
+                searchTransition?.onBackStarted(
+                    wasShowingLanding = showingSearchLandingPanel(),
+                    showBrowseSubFilters = willBrowseShowSubFilters(),
+                    dockShouldShowInBrowse = shouldShowCreateDockInBrowse(),
+                )
+            }
+
+            override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                if (!model.searchActive.value || model.picking) return
+                searchTransition?.onBackProgressed(backEvent.progress)
+            }
+
+            override fun handleOnBackCancelled() {
+                if (!model.searchActive.value || model.picking) return
+                searchTransition?.onBackCancelled {
+                    view?.let(::scheduleChromeLayoutSync)
+                }
+            }
+
             override fun handleOnBackPressed() {
                 exitSearchMode()
             }
@@ -470,6 +508,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                     requireActivity().finish()
                 } else {
                     dockHiddenByScroll = false
+                    preSearchBrowseSnapshot = null
                     model.loadGroups(force = true)
                     feedViewModel.mutateItems { emptyList() }
                     feedViewModel.refresh()
@@ -481,6 +520,9 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         searchResultsVisible = model.searchActive.value && model.searchQuery.value.isNotBlank()
         syncSearchChrome(focusKeyboard = model.searchActive.value && model.searchQuery.value.isBlank())
         rebuildSubFilters()
+        if (savedInstanceState == null && model.searchActive.value && showingSearchLandingPanel()) {
+            searchTransition?.playInitialSearchLandingEntrance()
+        }
         if (shouldLoadGroupsForCurrentMode()) {
             model.loadGroups()
         }
@@ -645,9 +687,10 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun setupSearchBar(b: FragmentArtlistsBinding, palette: V3Palette) {
         val ctx = requireContext()
+        val searchFill = ColorUtils.compositeColors(palette.alpha08, ctx.color(R.color.v3_bg))
         b.searchInputPill.background = shape(
             ctx.dpF(999f),
-            palette.alpha08,
+            searchFill,
             palette.alpha30,
             ctx.hairlinePx(),
         )
@@ -668,13 +711,18 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         b.searchInputEdit.doAfterTextChanged { editable ->
             if (suppressSearchTextEvent) return@doAfterTextChanged
             val text = editable?.toString().orEmpty()
-            b.searchClearBtn.isVisible = text.isNotEmpty()
+            val transition = searchTransition
+            if (transition != null) {
+                transition.animateClearButtonVisibility(text.isNotEmpty())
+            } else {
+                b.searchClearBtn.isVisible = text.isNotEmpty()
+            }
             model.setSearchQuery(text)
             searchDebounceJob?.cancel()
             val trimmed = text.trim()
             if (trimmed.isEmpty()) {
                 searchResultsVisible = false
-                syncSearchLandingVisibility()
+                syncSearchLandingVisibility(animate = true)
                 rebuildSubFilters()
                 return@doAfterTextChanged
             }
@@ -698,7 +746,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                         model.setSortOrder("relevance")
                     }
                     model.setSearchQuery(term)
-                    syncSearchLandingVisibility()
+                    syncSearchLandingVisibility(animate = true)
                     rebuildSubFilters()
                     triggerSearchRefresh()
                 }
@@ -710,35 +758,155 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     private fun enterSearchMode(focusKeyboard: Boolean) {
+        val b = chromeBinding ?: return
         if (model.picking) return
+        val wasSearching = model.searchActive.value
+        val transition = searchTransition
+        if (wasSearching && transition?.isActive != true) return
+
         dismissActiveDropdownMenu(animated = false)
-        resetSubFilterCollapse(animate = false)
+        subFilterCollapseAnimator?.cancel()
+        subFilterCollapseAnimator = null
+        val activeCollapsePx = subFilterCollapsePx
+
+        if (!wasSearching) {
+            preSearchBrowseSnapshot = BrowseFeedSnapshot(
+                scope = model.scope,
+                ratingFilter = model.ratingFilter.value,
+                sortOrder = model.sortOrder.value,
+                selectedGroupId = model.selectedGroupId.value,
+                repositoryRevision = ArtlistRepository.revision.value,
+                hadItems = feedViewModel.uiState.value.items.isNotEmpty(),
+            )
+            searchExecutedSinceEnter = false
+        }
+
+        val dockWasVisible = b.createDockGlass.isVisible || shouldShowCreateDockInBrowse()
         searchResultsVisible = model.searchQuery.value.isNotBlank()
         model.setSearchActive(true)
-        syncSearchChrome(focusKeyboard = focusKeyboard)
-        rebuildSubFilters()
-        updateCreateDockVisibility()
+        searchBackCallback?.isEnabled = true
+
+        val currentQ = model.searchQuery.value
+        if (b.searchInputEdit.text?.toString().orEmpty() != currentQ) {
+            suppressSearchTextEvent = true
+            b.searchInputEdit.setText(currentQ)
+            b.searchInputEdit.setSelection(currentQ.length)
+            suppressSearchTextEvent = false
+        }
+        b.searchClearBtn.isVisible = currentQ.isNotEmpty()
+
+        val showLanding = showingSearchLandingPanel()
+        if (showLanding) {
+            populateSearchLandingPanel()
+            updateSearchPanelPadding()
+        }
+
+        if (transition == null) {
+            resetSubFilterCollapse(animate = false)
+            syncSearchChrome(focusKeyboard = focusKeyboard)
+            rebuildSubFilters()
+            updateCreateDockVisibility()
+            return
+        }
+
+        dockShown = false
+        transition.animateToSearch(
+            showLanding = showLanding,
+            dockWasVisible = dockWasVisible,
+            currentSubFilterCollapsePx = activeCollapsePx,
+            onBeforeStart = {
+                if (focusKeyboard) {
+                    showKeyboard(b.searchInputEdit)
+                }
+            },
+            onSettled = {
+                if (view == null) return@animateToSearch
+                subFilterCollapsePx = 0f
+                if (model.searchActive.value) {
+                    rebuildSubFilters()
+                    updateCreateDockVisibility()
+                    view?.let(::scheduleChromeLayoutSync)
+                }
+            },
+        )
     }
 
     private fun exitSearchMode() {
         val b = chromeBinding ?: return
+        val wasShowingLanding = showingSearchLandingPanel()
         dismissActiveDropdownMenu(animated = false)
-        resetSubFilterCollapse(animate = false)
+        subFilterCollapseAnimator?.cancel()
+        subFilterCollapseAnimator = null
+        subFilterCollapsePx = 0f
         searchDebounceJob?.cancel()
         searchResultsVisible = false
         hideKeyboard(b.searchInputEdit)
         model.setSearchActive(false)
+        searchBackCallback?.isEnabled = false
         suppressSearchTextEvent = true
         b.searchInputEdit.setText("")
         suppressSearchTextEvent = false
-        syncSearchChrome(focusKeyboard = false)
-        rebuildSubFilters()
+        b.searchClearBtn.isVisible = false
+
+        val snap = preSearchBrowseSnapshot
+        val needsBrowseReload = searchExecutedSinceEnter ||
+            snap == null ||
+            !snap.hadItems ||
+            snap.scope != model.scope ||
+            snap.ratingFilter != model.ratingFilter.value ||
+            snap.sortOrder != model.sortOrder.value ||
+            snap.selectedGroupId != model.selectedGroupId.value ||
+            snap.repositoryRevision != ArtlistRepository.revision.value
+        preSearchBrowseSnapshot = null
+        searchExecutedSinceEnter = false
+
         if (shouldLoadGroupsForCurrentMode()) {
             model.loadGroups()
         }
-        feedViewModel.mutateItems { emptyList() }
-        feedViewModel.refresh()
-        updateCreateDockVisibility()
+
+        val transition = searchTransition
+        if (transition == null) {
+            syncSearchChrome(focusKeyboard = false)
+            rebuildSubFilters()
+            if (needsBrowseReload) {
+                feedViewModel.mutateItems { emptyList() }
+                feedViewModel.refresh()
+            }
+            updateCreateDockVisibility()
+            return
+        }
+
+        // Rebuild Browse sub-filters BEFORE pre-draw so their exact height & widgets unfurl cleanly.
+        rebuildSubFilters()
+        val showBrowseSubFilters = b.artlistSubFilters.isVisible
+        if (needsBrowseReload) {
+            feedViewModel.mutateItems { emptyList() }
+            feedViewModel.refresh()
+        }
+        val dockShouldShow = shouldShowCreateDockInBrowse()
+
+        transition.animateToBrowse(
+            wasShowingLanding = wasShowingLanding,
+            showBrowseSubFilters = showBrowseSubFilters,
+            dockShouldShowInBrowse = dockShouldShow,
+            feedWillReload = needsBrowseReload,
+            onBrowseChromeMeasured = { browseChromeH ->
+                if (view != null && browseChromeH > 0 && browseChromeH != appliedFeedTopInsetChromePx) {
+                    appliedFeedTopInsetChromePx = browseChromeH
+                    setTopContentInset(browseChromeH + requireContext().dp(4))
+                    updateStateContainerPadding()
+                }
+            },
+            onSettled = {
+                if (view == null) return@animateToBrowse
+                dockShown = b.createDockGlass.isVisible
+                if (!model.searchActive.value) {
+                    updateCreateDockVisibility()
+                    updateScrollHairline(feedBinding.feedListView)
+                    view?.let(::scheduleChromeLayoutSync)
+                }
+            },
+        )
     }
 
     private fun clearSearchInput() {
@@ -749,8 +917,13 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         suppressSearchTextEvent = true
         b.searchInputEdit.setText("")
         suppressSearchTextEvent = false
-        b.searchClearBtn.isVisible = false
-        syncSearchLandingVisibility()
+        val transition = searchTransition
+        if (transition != null) {
+            transition.animateClearButtonVisibility(false)
+        } else {
+            b.searchClearBtn.isVisible = false
+        }
+        syncSearchLandingVisibility(animate = true)
         rebuildSubFilters()
         showKeyboard(b.searchInputEdit)
     }
@@ -769,16 +942,22 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         b.searchInputEdit.setText(cleaned)
         b.searchInputEdit.setSelection(cleaned.length)
         suppressSearchTextEvent = false
-        b.searchClearBtn.isVisible = true
+        val transition = searchTransition
+        if (transition != null) {
+            transition.animateClearButtonVisibility(true)
+        } else {
+            b.searchClearBtn.isVisible = true
+        }
         hideKeyboard(b.searchInputEdit)
-        syncSearchLandingVisibility()
+        syncSearchLandingVisibility(animate = true)
         rebuildSubFilters()
         triggerSearchRefresh()
     }
 
     private fun triggerSearchRefresh() {
+        searchExecutedSinceEnter = true
         searchResultsVisible = model.searchActive.value && model.searchQuery.value.isNotBlank()
-        syncSearchLandingVisibility()
+        syncSearchLandingVisibility(animate = true)
         dockHiddenByScroll = false
         feedViewModel.mutateItems { emptyList() }
         feedViewModel.refresh()
@@ -788,9 +967,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         val b = chromeBinding ?: return
         val searching = model.searchActive.value && !model.picking
         searchBackCallback?.isEnabled = searching
-        b.topHeaderRow.isVisible = !searching
-        b.topSearchBarRow.isVisible = searching
-        b.artlistFilters.isVisible = !model.picking && !searching
+        val showLanding = showingSearchLandingPanel()
 
         if (searching) {
             val currentQ = model.searchQuery.value
@@ -801,24 +978,51 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 suppressSearchTextEvent = false
             }
             b.searchClearBtn.isVisible = currentQ.isNotEmpty()
-            if (focusKeyboard) {
-                showKeyboard(b.searchInputEdit)
-            }
         }
-        syncSearchLandingVisibility()
+
+        if (showLanding) {
+            populateSearchLandingPanel()
+            updateSearchPanelPadding()
+        }
+
+        val transition = searchTransition
+        if (transition != null) {
+            transition.snapTo(
+                searching = searching,
+                picking = model.picking,
+                showLanding = showLanding,
+                dockShouldShowInBrowse = shouldShowCreateDockInBrowse(),
+            )
+            dockShown = b.createDockGlass.isVisible
+        } else {
+            b.topHeaderRow.isVisible = !searching
+            b.topSearchBarRow.isVisible = searching
+            b.artlistFilters.isVisible = !model.picking && !searching
+            b.artlistSearchPanel.isVisible = showLanding
+        }
+
+        if (searching && focusKeyboard) {
+            showKeyboard(b.searchInputEdit)
+        }
+        updateCreateDockVisibility()
         view?.let(::scheduleChromeLayoutSync)
     }
 
     private fun showingSearchLandingPanel(): Boolean =
         model.searchActive.value && !model.picking && (model.searchQuery.value.isBlank() || !searchResultsVisible)
 
-    private fun syncSearchLandingVisibility() {
+    private fun syncSearchLandingVisibility(animate: Boolean = false) {
         val b = chromeBinding ?: return
         val showLanding = showingSearchLandingPanel()
-        b.artlistSearchPanel.isVisible = showLanding
         if (showLanding) {
             populateSearchLandingPanel()
             updateSearchPanelPadding()
+        }
+        val transition = searchTransition
+        if (animate && transition != null) {
+            transition.animateLandingPanelVisibility(showLanding)
+        } else {
+            b.artlistSearchPanel.isVisible = showLanding
         }
         updateCreateDockVisibility()
     }
@@ -1156,12 +1360,15 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
         if (searching) {
             if (model.searchQuery.value.isBlank()) {
+                // Keep Browse sub-filters intact while the Enter spring is collapsing them away.
+                if (searchTransition?.isActive == true) return
                 subFilterLayoutKey = null
                 startHost.removeAllViews()
                 endHost.removeAllViews()
                 updateVisibility(false)
                 return
             }
+            val wasVisible = b.artlistSubFilters.isVisible
             val layoutKey = "search:$allowR18"
             if (subFilterLayoutKey != layoutKey) {
                 resetHosts(layoutKey)
@@ -1212,6 +1419,9 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             activeSortTrigger?.let { renderSortDropdown(it, sort, isSearch = true) }
             endHost.isVisible = endHost.childCount > 0
             updateVisibility(true)
+            if (!wasVisible) {
+                searchTransition?.animateSearchSubFiltersReveal()
+            }
             return
         }
 
@@ -1506,6 +1716,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         val b = chromeBinding ?: return false
         return !model.picking &&
             !model.searchActive.value &&
+            searchTransition?.isActive != true &&
             activeDropdownMenu == null &&
             b.artlistSubFilters.isVisible &&
             b.artlistSubFilters.height > 0
@@ -1585,6 +1796,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     private fun applySubFilterCollapse() {
+        if (searchTransition?.isActive == true) return
         val b = chromeBinding ?: return
         val sub = b.artlistSubFilters
         val row = subFilterRow
@@ -1737,8 +1949,11 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun updateSearchPanelPadding() {
         val b = chromeBinding ?: return
-        val topPad = topChromeHeightPx + requireContext().dp(4)
-        val bottomPad = navigationBarInset + requireContext().dp(24)
+        val ctx = context ?: return
+        val headerH = b.topHeaderHost.height.takeIf { it > 0 } ?: ctx.dp(52)
+        val headerChromeH = b.topChromeContainer.paddingTop + headerH
+        val topPad = headerChromeH + ctx.dp(4)
+        val bottomPad = navigationBarInset + ctx.dp(24)
         if (b.artlistSearchPanel.paddingTop != topPad || b.artlistSearchPanel.paddingBottom != bottomPad) {
             b.artlistSearchPanel.updatePadding(top = topPad, bottom = bottomPad)
         }
@@ -1759,14 +1974,26 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         val root = view ?: return
         val ctx = context ?: return
 
+        val transitioning = searchTransition?.isActive == true
         val chromeH = b.topChromeContainer.height.coerceAtLeast(0)
-        if (chromeH > 0 && chromeH != topChromeHeightPx) {
-            topChromeHeightPx = chromeH
-            b.topScrollEdge.anchorHeightPx = chromeH
-            applySubFilterCollapse()
-            setTopContentInset(chromeH + ctx.dp(4))
-            updateStateContainerPadding()
-            updateSearchPanelPadding()
+        if (!transitioning && chromeH > 0) {
+            val landingOverlay = showingSearchLandingPanel()
+            val chromeChanged = chromeH != topChromeHeightPx
+            if (chromeChanged) {
+                topChromeHeightPx = chromeH
+                // Keep WitScrollEdgeBlurView's allocated blur height intact while the opaque Search
+                // Landing panel covers it, preventing an extra FBO reallocation & layout pass on exit.
+                if (!landingOverlay || chromeH > b.topScrollEdge.anchorHeightPx) {
+                    b.topScrollEdge.anchorHeightPx = chromeH
+                }
+                applySubFilterCollapse()
+                updateSearchPanelPadding()
+            }
+            if (!landingOverlay && chromeH != appliedFeedTopInsetChromePx) {
+                appliedFeedTopInsetChromePx = chromeH
+                setTopContentInset(chromeH + ctx.dp(4))
+                updateStateContainerPadding()
+            }
         }
 
         val w = root.width
@@ -1791,7 +2018,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 }
             }
             val capped = minOf(w, maxCol)
-            if (!model.picking) {
+            if (!model.picking && !transitioning) {
                 val searchAvail = b.topSearchContainer.width
                 if (searchAvail > 0) {
                     val showHint = searchAvail >= ctx.dp(112)
@@ -1840,22 +2067,58 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         }
     }
 
+    private fun shouldShowCreateDockInBrowse(state: FeedUiState = feedViewModel.uiState.value): Boolean {
+        if (model.picking) return false
+        val emptyHasCreateCta = state.showEmptyState && model.scope != "saved" && !model.hasActiveListFilter()
+        return !dockHiddenByScroll && !state.showFullscreenLoading && !state.showFullscreenError && !emptyHasCreateCta
+    }
+
+    private fun willBrowseShowSubFilters(): Boolean {
+        if (model.picking) return false
+        val scope = model.scope
+        val allowR18 = ArtlistRepository.r18 > 0
+        val signedIn = SessionManager.loggedInUid > 0L
+        val groupsPayload = model.groups.value
+        val rating = model.ratingFilter.value
+        return when (scope) {
+            "mine", "saved" -> {
+                val hasCustomGroups = signedIn && groupsPayload.groups.isNotEmpty()
+                val showRating = allowR18 ||
+                    groupsPayload.nsfwCount > 0 ||
+                    groupsPayload.groups.any { it.isNsfw } ||
+                    rating != "all"
+                hasCustomGroups || showRating || signedIn
+            }
+            "all" -> true
+            "recommended" -> allowR18
+            else -> false
+        }
+    }
+
     private fun updateCreateDockVisibility(state: FeedUiState = feedViewModel.uiState.value) {
         val dock = chromeBinding?.createDockGlass ?: return
+        val transition = searchTransition
+        if (transition != null && transition.isActive) {
+            // Defer dock animation to the shared search transition controller while in flight.
+            transition.updateDockBrowseEligibility(shouldShowCreateDockInBrowse(state))
+            return
+        }
         if (model.picking || model.searchActive.value) {
+            dock.animate().cancel()
             dock.isVisible = false
             dockShown = false
             return
         }
         // Avoid duplicating the primary "Create artlist" CTA when the empty state already displays it.
-        val emptyHasCreateCta = state.showEmptyState && model.scope != "saved" && !model.hasActiveListFilter()
-        val show = !dockHiddenByScroll && !state.showFullscreenLoading && !state.showFullscreenError && !emptyHasCreateCta
+        val show = shouldShowCreateDockInBrowse(state)
         if (show == dockShown && dock.isVisible == show) return
         dockShown = show
         dock.animate().cancel()
         if (!motionEnabled()) {
             dock.alpha = if (show) 1f else 0f
             dock.translationY = 0f
+            dock.scaleX = 1f
+            dock.scaleY = 1f
             dock.isVisible = show
             return
         }
@@ -1864,11 +2127,13 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             if (!dock.isVisible) {
                 dock.alpha = 0f
                 dock.translationY = offset
+                dock.scaleX = 0.94f
+                dock.scaleY = 0.94f
                 dock.isVisible = true
             }
-            dock.animate().alpha(1f).translationY(0f).setDuration(200).start()
+            dock.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(200).start()
         } else {
-            dock.animate().alpha(0f).translationY(offset).setDuration(180)
+            dock.animate().alpha(0f).translationY(offset).scaleX(0.94f).scaleY(0.94f).setDuration(180)
                 .withEndAction { if (!dockShown) dock.isVisible = false }
                 .start()
         }
@@ -1900,17 +2165,31 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     private fun showKeyboard(target: View) {
+        cancelPendingKeyboardShow(target)
         target.requestFocus()
-        target.post {
+        val task = Runnable {
+            pendingShowKeyboard = null
+            if (!isAdded || !target.isShown || !model.searchActive.value) return@Runnable
             val imm = context?.getSystemService(InputMethodManager::class.java)
             imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
         }
+        pendingShowKeyboard = task
+        target.post(task)
     }
 
     private fun hideKeyboard(target: View) {
+        cancelPendingKeyboardShow(target)
         target.clearFocus()
         val imm = context?.getSystemService(InputMethodManager::class.java)
         imm?.hideSoftInputFromWindow(target.windowToken, 0)
+    }
+
+    private fun cancelPendingKeyboardShow(target: View?) {
+        pendingShowKeyboard?.let { task ->
+            target?.removeCallbacks(task)
+            view?.removeCallbacks(task)
+        }
+        pendingShowKeyboard = null
     }
 
     private fun openUserProfile(uid: Long) {
@@ -1936,10 +2215,15 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     override fun onDestroyView() {
+        cancelPendingKeyboardShow(chromeBinding?.searchInputEdit)
+        searchTransition?.destroy()
+        searchTransition = null
         searchDebounceJob?.cancel()
         searchDebounceJob = null
         searchBackCallback?.remove()
         searchBackCallback = null
+        preSearchBrowseSnapshot = null
+        searchExecutedSinceEnter = false
         dismissActiveDropdownMenu(animated = false)
         subFilterCollapseAnimator?.cancel()
         subFilterCollapseAnimator = null
@@ -1963,6 +2247,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         personalGroupsStrip = null
         chromeBinding = null
         topChromeHeightPx = 0
+        appliedFeedTopInsetChromePx = 0
         dockShown = false
         dockHiddenByScroll = false
         super.onDestroyView()
