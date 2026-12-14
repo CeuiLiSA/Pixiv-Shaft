@@ -1322,7 +1322,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun attachPagesPreview() {
         val onLongPress = View.OnLongClickListener { v ->
             if (!openPagesPreview()) return@OnLongClickListener false
-            v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
+            WitHaptics.prepareLongClick(v)
             true
         }
         chromeBind.topEndPillRow.setOnLongClickListener(onLongPress)

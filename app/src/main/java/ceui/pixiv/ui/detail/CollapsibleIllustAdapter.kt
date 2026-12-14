@@ -153,7 +153,7 @@ open class ArtworkDetailIllustAdapter(
             applyPillTouchFeedback(pill)
             pill.setOnLongClickListener { v ->
                 if (collapsible?.onExpandPillLongClick?.invoke() != true) return@setOnLongClickListener false
-                v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
+                WitHaptics.prepareLongClick(v)
                 true
             }
             pill.setOnClickListener {

@@ -79,7 +79,6 @@ public class RAdapter extends BaseAdapter<Illust, RecyRankIllustHorizontalBindin
         if (mOnItemLongClickListener != null) {
             bindView.itemView.setOnLongClickListener(v -> {
                 ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
-                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
                 mOnItemLongClickListener.onItemLongClick(v, position, 0);
                 return true;
             });

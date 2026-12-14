@@ -566,7 +566,6 @@ internal class ArtlistOverviewView(
                 setOnClickListener { callbacks.onFilterByTag(tag) }
                 setOnLongClickListener {
                     ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
-                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     callbacks.onSearchTag(tag.name)
                     true
                 }

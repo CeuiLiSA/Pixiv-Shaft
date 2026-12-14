@@ -59,7 +59,6 @@ public class SearchHintAdapter extends BaseAdapter<ListTrendingtag.TrendTagsBean
                 @Override
                 public boolean onLongClick(View view) {
                     ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(view);
-                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(view);
                     mOnItemLongClickListener.onItemLongClick(view, position, 0);
                     return true;
                 }

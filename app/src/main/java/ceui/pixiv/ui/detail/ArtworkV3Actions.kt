@@ -120,10 +120,7 @@ internal class ArtworkV3Actions(
             }
         }
         fabBar.binding.fabDownloadContainer.setOnLongClickListener {
-            if (!WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)) {
-                it.isHapticFeedbackEnabled = false
-                it.post { it.isHapticFeedbackEnabled = true }
-            }
+            WitHaptics.prepareLongClick(it)
             val illust = currentIllust() ?: return@setOnLongClickListener true
             val baseAct = fragment.requireActivity() as? BaseActivity<*>
             val resNames =
@@ -201,10 +198,7 @@ internal class ArtworkV3Actions(
         }
 
         fabBar.binding.fabBookmark.setOnLongClickListener {
-            if (!WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)) {
-                it.isHapticFeedbackEnabled = false
-                it.post { it.isHapticFeedbackEnabled = true }
-            }
+            WitHaptics.prepareLongClick(it)
             val illust = currentIllust() ?: return@setOnLongClickListener true
             SelectTagBottomSheet.show(
                 fragment,

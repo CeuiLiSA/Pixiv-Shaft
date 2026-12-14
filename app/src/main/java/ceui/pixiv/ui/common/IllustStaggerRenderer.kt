@@ -180,6 +180,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             })
             // 爱心长按 → 按标签收藏（对齐 IAdapter）
             cell.binding.likeButton.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 val bean = cell.item.illust
                 SelectTagBottomSheet.show(
                     this@staggerIllustRenderer, bean.id, Params.TYPE_ILLUST, bean.tagNames.toTypedArray(),

@@ -314,7 +314,7 @@ abstract class NovelFeedFragment(
             // like 不挂：它自己的长按是「按标签收藏」，不能被顶掉。
             val onCardLongPress = View.OnLongClickListener { v ->
                 val pressed = cell.itemOrNull ?: return@OnLongClickListener false
-                v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
+                WitHaptics.prepareLongClick(v)
                 showNovelCardMenu(pressed)
                 true
             }
@@ -345,6 +345,7 @@ abstract class NovelFeedFragment(
             }
             cell.binding.like.setOnClick { toggleNovelLike(cell) }
             cell.binding.like.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 openNovelTagBookmark(cell.item.novel)
                 true
             }

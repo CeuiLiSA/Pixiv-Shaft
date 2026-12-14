@@ -526,7 +526,6 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if(longPressDownload && snapshotId == null && mActivity instanceof BaseActivity<?>){
             holder.itemView.setOnLongClickListener(v -> {
                 WitHaptics.prepareLongClick(v);
-                WitHaptics.prepareLongClick(v);
                 IllustDownload.downloadIllustCertainPage(allIllust, position, (BaseActivity<?>) mActivity);
                 if(Shaft.sSettings.isAutoPostLikeWhenDownload() && !allIllust.isBookmarked()){
                     PixivOperate.postLikeDefaultStarType(allIllust);

@@ -65,7 +65,6 @@ class FragmentAboutApp : BaseLazyFragment<FragmentAboutBinding>() {
                 // 在「已经是最新版」的机器上也能走完。
                 baseBind.checkUpdate.setOnLongClickListener {
                     ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
-                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     forceShowUpdateSheet()
                     true
                 }

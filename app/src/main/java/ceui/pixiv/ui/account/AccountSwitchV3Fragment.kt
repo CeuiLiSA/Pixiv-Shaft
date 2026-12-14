@@ -394,7 +394,6 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
                 b.isClickable = false
                 b.setOnLongClickListener {
                     ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
-                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     showClearWebLoginConfirm(uid)
                     true
                 }

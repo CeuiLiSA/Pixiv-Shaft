@@ -388,7 +388,6 @@ class FollowingSnapshotFragment : Fragment(R.layout.fragment_following_snapshot)
             }
             holder.itemView.setOnLongClickListener {
                 ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
-                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 onAuthorLongClick(author)
                 true
             }

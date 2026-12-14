@@ -1136,7 +1136,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 )) {
                 return@setOnLongClickListener false
             }
-            v.isHapticFeedbackEnabled = WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)
+            WitHaptics.prepareLongClick(v)
             true
         }
         childFragmentManager.setFragmentResultListener(

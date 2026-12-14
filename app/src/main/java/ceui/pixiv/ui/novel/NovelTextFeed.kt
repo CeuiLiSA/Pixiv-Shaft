@@ -410,7 +410,11 @@ fun novelHeaderRenderer(
             }
             val copyTitle = { Common.copy(b.root.context, novel()?.title) }
             b.title.setOnClick { copyTitle() }
-            b.title.setOnLongClickListener { copyTitle(); true }
+            b.title.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
+                copyTitle()
+                true
+            }
             b.authorRow.setOnClick { v ->
                 val userId = novel()?.user?.id?.takeIf { it > 0 } ?: return@setOnClick
                 v.findActionReceiverOrNull<UserActionReceiver>()?.onClickUser(userId)

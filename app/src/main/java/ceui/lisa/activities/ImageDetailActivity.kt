@@ -644,10 +644,7 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
         }
         fabBind.fabBookmark.setOnClickListener { /* 快照只读，不触发收藏 */ }
         fabBind.fabBookmark.setOnLongClickListener {
-            if (!WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS)) {
-                it.isHapticFeedbackEnabled = false
-                it.post { it.isHapticFeedbackEnabled = true }
-            }
+            WitHaptics.prepareLongClick(it)
             true
         }
         fabBar.setBookmarked(mIllust?.isBookmarked ?: false)

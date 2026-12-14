@@ -590,7 +590,6 @@ class DbStallRecordsFragment : Fragment() {
             }
             holder.itemView.setOnLongClickListener {
                 ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
-                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 val text = when (item) {
                     is RowItem.Raw -> DbStallRecordStore.formatForCopy(listOf(item.record), deduplicated = false)
                     is RowItem.Dedup -> item.group.normalizedSql

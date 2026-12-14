@@ -1255,7 +1255,6 @@ internal class ArtlistWorksHeaderView(
                 setOnClickListener { callbacks.onTagClick(tag) }
                 setOnLongClickListener {
                     WitHaptics.prepareLongClick(it)
-                    WitHaptics.prepareLongClick(it)
                     callbacks.onTagLongClick(tag)
                     true
                 }

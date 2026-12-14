@@ -34,7 +34,7 @@ private fun isSystemHapticEnabled(context: Context): Boolean = runCatching {
     ) != 0
 }.getOrDefault(true)
 
-private fun canPlayVibratorHaptic(view: View): Boolean {
+private fun canPlayLikeHaptic(view: View): Boolean {
     if (!isLikeHapticEnabled() || !view.isHapticFeedbackEnabled) return false
     return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || isSystemHapticEnabled(view.context)
 }
@@ -42,13 +42,15 @@ private fun canPlayVibratorHaptic(view: View): Boolean {
 @RequiresApi(Build.VERSION_CODES.O)
 @SuppressLint("MissingPermission")
 private fun vibrateTouchEffect(vibrator: Vibrator, effect: VibrationEffect) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val attrs = VibrationAttributes.Builder()
-            .setUsage(VibrationAttributes.USAGE_TOUCH)
-            .build()
-        vibrator.vibrate(effect, attrs)
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        vibrator.vibrate(effect)
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                .build()
+            vibrator.vibrate(effect, attrs)
+        } else {
+            vibrator.vibrate(effect)
+        }
     }
 }
 
@@ -61,14 +63,15 @@ private fun vibrateTouchEffect(vibrator: Vibrator, effect: VibrationEffect) {
  * 再往下退化成 KEYBOARD_TAP + 轻 CLOCK_TICK。
  */
 fun playLikePressHaptic(view: View) {
-    if (!isLikeHapticEnabled() || !view.isHapticFeedbackEnabled) return
+    if (!canPlayLikeHaptic(view)) return
     val vibrator = ContextCompat.getSystemService(view.context, Vibrator::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && vibrator != null &&
-        canPlayVibratorHaptic(view) &&
-        vibrator.areAllPrimitivesSupported(
-            VibrationEffect.Composition.PRIMITIVE_THUD,
-            VibrationEffect.Composition.PRIMITIVE_TICK,
-        )
+        runCatching {
+            vibrator.areAllPrimitivesSupported(
+                VibrationEffect.Composition.PRIMITIVE_THUD,
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+            )
+        }.getOrDefault(false)
     ) {
         Log.d(
             HAPTIC_TAG,
@@ -87,7 +90,7 @@ fun playLikePressHaptic(view: View) {
                 .compose()
         )
         view.postDelayed({
-            if (!view.isAttachedToWindow || !canPlayVibratorHaptic(view)) return@postDelayed
+            if (!view.isAttachedToWindow || !canPlayLikeHaptic(view)) return@postDelayed
             vibrateTouchEffect(
                 vibrator,
                 VibrationEffect.startComposition()
@@ -99,11 +102,12 @@ fun playLikePressHaptic(view: View) {
             )
         }, LIKE_HAPTIC_GAP_MS.toLong())
     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && vibrator != null &&
-        canPlayVibratorHaptic(view) &&
-        vibrator.areAllPrimitivesSupported(
-            VibrationEffect.Composition.PRIMITIVE_CLICK,
-            VibrationEffect.Composition.PRIMITIVE_TICK,
-        )
+        runCatching {
+            vibrator.areAllPrimitivesSupported(
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+            )
+        }.getOrDefault(false)
     ) {
         Log.d(
             HAPTIC_TAG,
@@ -119,7 +123,7 @@ fun playLikePressHaptic(view: View) {
                 .compose()
         )
         view.postDelayed({
-            if (!view.isAttachedToWindow || !canPlayVibratorHaptic(view)) return@postDelayed
+            if (!view.isAttachedToWindow || !canPlayLikeHaptic(view)) return@postDelayed
             vibrateTouchEffect(
                 vibrator,
                 VibrationEffect.startComposition()
@@ -130,8 +134,9 @@ fun playLikePressHaptic(view: View) {
                     .compose()
             )
         }, LIKE_HAPTIC_GAP_MS.toLong())
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator?.hasVibrator() == true &&
-        canPlayVibratorHaptic(view)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false) &&
+        vibrator != null
     ) {
         val effect = if (vibrator.hasAmplitudeControl()) {
             Log.d(HAPTIC_TAG, "waveform with amplitude: 30ms@255 + 100ms + 8ms@60")
@@ -149,7 +154,7 @@ fun playLikePressHaptic(view: View) {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         view.postDelayed(
             {
-                if (isLikeHapticEnabled()) {
+                if (view.isAttachedToWindow && canPlayLikeHaptic(view)) {
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
             }, 100L
@@ -159,7 +164,7 @@ fun playLikePressHaptic(view: View) {
 
 /** 取消收藏 / 取关的单下轻触感，与收藏共用设置开关。 */
 fun playUnlikeHaptic(view: View) {
-    if (!isLikeHapticEnabled()) return
+    if (!isLikeHapticEnabled() || !view.isHapticFeedbackEnabled) return
     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
 }
 
