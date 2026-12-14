@@ -23,13 +23,13 @@ import ceui.lisa.databinding.SheetReaderSeriesBinding
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.SeriesCache
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.novel.reader.ui.ReaderSheetUi
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 class ComicSeriesListViewModel(
     private val seriesId: Long,
@@ -38,6 +38,7 @@ class ComicSeriesListViewModel(
     sealed class State {
         object Idle : State()
         object Loading : State()
+
         // total = 系列总话数(series_work_count)，firstIllustId = 第1话 id。漫画系列一般
         // 「最新在前」降序，靠 first_illust 反查方向后把列表标成真实话号。
         data class Loaded(val illusts: List<Illust>, val total: Int, val firstIllustId: Long?) : State()
@@ -75,9 +76,8 @@ class ComicSeriesListViewModel(
 
         fun factory(seriesId: Long): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ComicSeriesListViewModel(seriesId) as T
-            }
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                ComicSeriesListViewModel(seriesId) as T
         }
     }
 }
@@ -87,8 +87,8 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetReaderSeriesBinding? = null
-    private val binding get() = _binding!!
+    private var bindingRef: SheetReaderSeriesBinding? = null
+    private val binding get() = bindingRef!!
 
     private val seriesId: Long by lazy { requireArguments().getLong(ARG_SERIES_ID) }
     private val currentIllustId: Long by lazy { requireArguments().getLong(ARG_CURRENT_ILLUST_ID) }
@@ -103,7 +103,7 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
-        _binding = SheetReaderSeriesBinding.inflate(inflater, container, false)
+        bindingRef = SheetReaderSeriesBinding.inflate(inflater, container, false)
         binding.title.text = seriesTitle?.takeIf { it.isNotBlank() }
             ?: getString(R.string.series_sheet_title)
 
@@ -119,7 +119,7 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
                 is ComicSeriesListViewModel.State.Loading -> {
                     binding.loading.isVisible = true
                     binding.empty.isVisible = false
-                    binding.list.isVisible = false
+                    binding.listContainer.isVisible = false
                     binding.count.isVisible = false
                 }
                 is ComicSeriesListViewModel.State.Loaded -> {
@@ -144,12 +144,12 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        _binding = null
+        bindingRef = null
     }
 
     private fun showEmpty(msg: String) {
         binding.loading.isVisible = false
-        binding.list.isVisible = false
+        binding.listContainer.isVisible = false
         binding.empty.text = msg
         binding.empty.isVisible = true
         binding.count.isVisible = false
@@ -160,13 +160,14 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
         binding.empty.isVisible = false
         binding.count.text = getString(R.string.series_sheet_count, illusts.size)
         binding.count.isVisible = true
+        binding.loadingMore.isVisible = false
         val currentIndex = illusts.indexOfFirst { it.id == currentIllustId }
         val accent = ceui.lisa.utils.Common.resolveThemeAttribute(requireContext(), androidx.appcompat.R.attr.colorPrimary)
         // 方向判定：漫画系列默认「最新在前」降序，列表首个若正好是第1话才当升序。
         val descending = firstIllustId == null || illusts.isEmpty() ||
-                illusts.first().id != firstIllustId
+            illusts.first().id != firstIllustId
         val effectiveTotal = if (total > 0) total else illusts.size
-        binding.list.isVisible = true
+        binding.listContainer.isVisible = true
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = SeriesAdapter(illusts, currentIndex, accent, descending, effectiveTotal) { illust ->
             val intent = Intent(requireContext(), TemplateActivity::class.java).apply {
@@ -195,7 +196,9 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val binding = ItemReaderSeriesRowBinding.inflate(
-                LayoutInflater.from(parent.context), parent, false,
+                LayoutInflater.from(parent.context),
+                parent,
+                false,
             )
             return VH(binding)
         }
