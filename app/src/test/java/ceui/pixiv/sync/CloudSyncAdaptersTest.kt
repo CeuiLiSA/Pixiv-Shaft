@@ -563,6 +563,110 @@ class CloudSyncAdaptersTest {
     }
 
     @Test
+    fun `mutes adapter syncs allow list under its own key prefix without touching block list payloads`() = runTest {
+        val mutesTable = LinkedHashMap<Pair<Long, Int>, MuteEntity>()
+        val searchDao = fakeSearchDao(mutesTable = mutesTable)
+        val adapter = MutesSyncAdapter(
+            searchDaoProvider = { searchDao },
+            settingsProvider = SettingsProvider { Settings() },
+            persistSettings = {},
+            onLocalMutesChanged = {},
+        )
+
+        fun tagEntity(type: Int, name: String, regex: Boolean) = MuteEntity().apply {
+            id = name.hashCode().toLong()
+            this.type = type
+            tagJson = CloudSyncJson.gson.toJson(
+                TagsBean().apply {
+                    this.name = name
+                    filter_mode = if (regex) 1 else 0
+                    isEffective = true
+                },
+            )
+            searchTime = 1_000L
+        }
+
+        // 同名标签在黑白两份名单里各存一行，必须编出两个不同的 key。
+        mutesTable["罗小黑".hashCode().toLong() to Params.MUTE_TAG] =
+            tagEntity(Params.MUTE_TAG, "罗小黑", false)
+        mutesTable["罗小黑".hashCode().toLong() to Params.MUTE_TAG_ALLOW] =
+            tagEntity(Params.MUTE_TAG_ALLOW, "罗小黑", false)
+        mutesTable["罗小黑.*".hashCode().toLong() to Params.MUTE_TAG_ALLOW] =
+            tagEntity(Params.MUTE_TAG_ALLOW, "罗小黑.*", true)
+
+        val exported = adapter.readAllLocal().associateBy { it.entityKey }
+        assertEquals(setOf("tag:罗小黑", "allow:罗小黑", "allow_regex:罗小黑.*"), exported.keys)
+
+        // payloadJson 类型是 String?（墓碑记录没有载荷），断言前先拍平成字符串。
+        val blockPayload = exported.getValue("tag:罗小黑").payloadJson.orEmpty()
+        val allowPayload = exported.getValue("allow:罗小黑").payloadJson.orEmpty()
+        val allowRegexPayload = exported.getValue("allow_regex:罗小黑.*").payloadJson.orEmpty()
+
+        // 黑名单 payload 里不能出现 allow —— 否则存量黑名单的内容哈希会变，触发全量重推。
+        assertFalse(blockPayload.contains("\"allow\""))
+        // 白名单必须是独立的 kind：老客户端认得 "tag"，会把它当成黑名单落库，等于把
+        // 用户「放行」的意图反转成「屏蔽」。独立 kind 在老客户端没有对应分支，整条跳过。
+        assertTrue(allowPayload.contains("\"kind\":\"tag_allow\""))
+        assertTrue(allowRegexPayload.contains("\"kind\":\"tag_allow\""))
+        assertFalse(allowPayload.contains("\"kind\":\"tag\""))
+
+        // 远端推来同名白名单：落到 type = 5，黑名单那行原样不动。
+        adapter.applyRemote(
+            listOf(
+                SyncRecord(
+                    collection = SyncCollections.MUTES,
+                    entityKey = "allow:罗小黑",
+                    deleted = false,
+                    updatedAt = 2_000L,
+                    payloadJson = """{"kind":"tag_allow","name":"罗小黑","regex":false,"allow":true,"effective":true}""",
+                ),
+            ),
+        )
+        assertEquals(1, mutesTable.values.count { it.type == Params.MUTE_TAG })
+        assertEquals(2, mutesTable.values.count { it.type == Params.MUTE_TAG_ALLOW })
+        assertEquals(3, mutesTable.size)
+
+        // 老客户端推上来的 tag payload（没有 allow 字段、kind 就是 "tag"）-> 仍按黑名单处理。
+        adapter.applyRemote(
+            listOf(
+                SyncRecord(
+                    collection = SyncCollections.MUTES,
+                    entityKey = "tag:旧客户端",
+                    deleted = false,
+                    updatedAt = 3_000L,
+                    payloadJson = """{"kind":"tag","name":"旧客户端","regex":false,"effective":true}""",
+                ),
+            ),
+        )
+        assertEquals(2, mutesTable.values.count { it.type == Params.MUTE_TAG })
+
+        // 墓碑：白名单的删除记录必须能删掉本地那行（靠 allAllowTags 反查 key）。
+        adapter.applyRemote(
+            listOf(SyncRecord(collection = SyncCollections.MUTES, entityKey = "allow:罗小黑", deleted = true)),
+        )
+        assertEquals(1, mutesTable.values.count { it.type == Params.MUTE_TAG_ALLOW })
+        assertEquals(3, mutesTable.size)
+    }
+
+    @Test
+    fun `mutes adapter ignores unknown allow keys instead of failing`() = runTest {
+        val mutesTable = LinkedHashMap<Pair<Long, Int>, MuteEntity>()
+        val searchDao = fakeSearchDao(mutesTable = mutesTable)
+        val adapter = MutesSyncAdapter(
+            searchDaoProvider = { searchDao },
+            settingsProvider = SettingsProvider { Settings() },
+            persistSettings = {},
+            onLocalMutesChanged = {},
+        )
+
+        // 本地没有对应行时的白名单删除记录：不能抛，也不能凭空造行。
+        adapter.applyRemote(
+            listOf(SyncRecord(collection = SyncCollections.MUTES, entityKey = "allow:不存在", deleted = true)),
+        )
+        assertTrue(mutesTable.isEmpty())
+    }
+
+    @Test
     fun `pinned adapter unpins whitespace or case variants sharing canonical tag key`() = runTest {
         val searchRows = LinkedHashMap<Int, SearchEntity>()
         val oldKeyword = "Genshin  HuTao"
@@ -708,6 +812,10 @@ class CloudSyncAdaptersTest {
                 mutesTable.remove(e.id to e.type)
                 Unit
             }
+            // 标签规则按 type 分表读取。白名单（type = 5）走 allAllowTags——
+            // 生产代码里 deleteTagRuleByKey 就是靠这两条反查 key 的。
+            "getAllMutedTags" -> mutesTable.values.filter { it.type == Params.MUTE_TAG }
+            "getAllAllowTags" -> mutesTable.values.filter { it.type == Params.MUTE_TAG_ALLOW }
             "getAllPinned" -> searchTable.values.filter { it.isPinned }
             "findSearchEntity", "getSearchEntity" -> searchTable[args[0] as Int]
             "insert" -> {

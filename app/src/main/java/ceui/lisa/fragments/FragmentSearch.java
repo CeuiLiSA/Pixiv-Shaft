@@ -49,6 +49,7 @@ import ceui.lisa.databinding.RecyPinnedUserBinding;
 import ceui.lisa.helper.IllustNovelFilter;
 import ceui.lisa.http.LegacyApiCalls;
 import ceui.lisa.model.ListTrendingtag;
+import ceui.lisa.models.TagsBean;
 import ceui.lisa.utils.ClipBoardUtils;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.GlideUtil;
@@ -376,20 +377,26 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         final List<ListTrendingtag.TrendTagsBean> source = hotTagSource;
         JavaAsync.run(
                 getViewLifecycleOwner(),
-                IllustNovelFilter::getMutedTags,
-                mutedTags -> {
-                    if (generation != hotTagsLoadGeneration || getView() == null) {
-                        return;
-                    }
+                () -> {
+                    // 黑白两份名单都要在这里取：判定用的是「白名单命中即放行，否则再看黑名单」，
+                    // 只取一份就得在主线程回调里回退到会自己读库的重载（见 isTagNameMuted 的注释）。
+                    List<TagsBean> mutedTags = IllustNovelFilter.getMutedTags();
+                    List<TagsBean> allowTags = IllustNovelFilter.getAllowTags();
                     List<WitTagItem> items = new ArrayList<>();
                     for (ListTrendingtag.TrendTagsBean tag : source) {
                         if (items.size() >= 15) {
                             break;
                         }
-                        if (IllustNovelFilter.isTagNameMuted(tag.getTag(), mutedTags)) {
+                        if (IllustNovelFilter.isTagNameMuted(tag.getTag(), mutedTags, allowTags)) {
                             continue;
                         }
                         items.add(new WitTagItem(tag.getTag(), tag.getTag(), tag.getTranslated_name()));
+                    }
+                    return items;
+                },
+                items -> {
+                    if (generation != hotTagsLoadGeneration || getView() == null) {
+                        return;
                     }
                     baseBind.hotTags.setItems(items);
                 },

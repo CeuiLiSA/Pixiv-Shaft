@@ -166,6 +166,8 @@
 | --- | --- | --- |
 | `tag:<lowercase_trimmed_name>` | `{ "kind":"tag", "name":"...", "translatedName":"...", "regex":false, "effective":true, "createdAt":ms }` | 普通屏蔽标签 |
 | `regex:<raw_pattern>` | `{ "kind":"tag", "name":"<raw_pattern>", "translatedName":"", "regex":true, "effective":true, "createdAt":ms }` | 正则屏蔽标签（保留大小写） |
+| `allow:<lowercase_trimmed_name>` | `{ "kind":"tag_allow", "name":"...", "translatedName":"...", "regex":false, "allow":true, "effective":true, "createdAt":ms }` | 白名单标签（普通模式） |
+| `allow_regex:<raw_pattern>` | `{ "kind":"tag_allow", "name":"<raw_pattern>", "translatedName":"", "regex":true, "allow":true, "effective":true, "createdAt":ms }` | 白名单标签（正则模式，保留大小写） |
 | `user:<userId>` | `{ "kind":"user", "userId":123, "name":"...", "account":"...", "avatarUrl":"...", "createdAt":ms }` | 屏蔽画师 |
 | `illust:<illustId>` | `{ "kind":"illust", "workId":123, "title":"...", "authorId":456, "authorName":"...", "thumbUrl":"...", "createdAt":ms }` | 屏蔽插画/漫画 |
 | `novel:<novelId>` | `{ "kind":"novel", "workId":123, "title":"...", "authorId":456, "authorName":"...", "thumbUrl":"...", "createdAt":ms }` | 屏蔽小说 |
@@ -173,6 +175,10 @@
 | `ai_tag:<lowercase_trimmed_tag>` | `{ "kind":"ai_tag", "tag":"...", "custom":true, "enabled":true }` | AI 标签识别的自定义标签与停用项 |
 
 合并策略：按 `updatedAt` 的 Add/Remove-LWW + 墓碑。
+
+白名单（`allow:` / `allow_regex:`）**必须是独立的 `kind:"tag_allow"`，不能复用 `"tag"` 加一个 `allow` 标志**。旧客户端的合并逻辑里只有 `"tag"` 分支，且 `when` 没有 `else`：它会拿白名单的 `name` 在本地落一条 **黑名单**，把用户「放行」的意图原地反转成「屏蔽」。换成独立 kind 后，旧客户端认不出这个 kind，整条记录原样跳过——白名单在旧设备上不生效（这正是可接受的降级），但绝不会写出错误的数据。
+
+同名标签可以同时存在于黑白两份名单，靠 key 前缀区分，不是同一条记录。黑名单的 payload 保持原样（不带 `allow`），这样存量黑名单的内容哈希不变，不会因为协议升级触发一轮全量重推。旧客户端的墓碑删除走 `deleteFallbackByKey` 的 `else -> null`，同样不会报错。
 
 ### 3.2 `synonyms`（同义词词典）
 

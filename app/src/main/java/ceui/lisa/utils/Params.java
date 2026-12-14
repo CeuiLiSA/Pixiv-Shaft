@@ -119,6 +119,18 @@ public class Params {
 
     public static final int    BLOCK_USER = 4;
 
+    /**
+     * 标签白名单，第四个屏蔽维度。
+     *
+     * <p>复用 {@code tag_mute_table} 与同一套 {@code TagsBean} JSON，只换 type：表主键是
+     * {@code (id, type)} 且 {@code id = tagName.hashCode()}，同一个标签名在同一 type 下只能有一行，
+     * 所以白名单不能靠给 {@link #MUTE_TAG} 加“方向”列实现。
+     *
+     * <p>{@link #MUTE_TAG} 的 0 一个字节都不改：存量库、云同步 key、备份 JSON 全都按
+     * {@code type = 0 == 黑名单} 解释。
+     */
+    public static final int    MUTE_TAG_ALLOW = 5;
+
     //hint
     public static final String HINT_MULTI_DOWNLOAD = "HINT_MULTI_DOWNLOAD";
     public static final String HINT_MULTI_DOWNLOAD_LONG_PRESS = "HINT_MULTI_DOWNLOAD_LONG_PRESS";

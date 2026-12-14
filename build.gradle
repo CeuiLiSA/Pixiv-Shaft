@@ -9,6 +9,11 @@ buildscript {
     // 它们只会让每个依赖多做几次注定失败的 HTTP 往返，并在域名彻底撤掉那天变成构建事故。
     repositories {
         google()
+        // mavenCentral() 的官方地址在 CI 共享出口上被大量并发下载打成 429
+        // (Too Many Requests)，lint/单测在拉 guava、robolectric 构件时随机失败。
+        // Google 托管的 Maven Central 镜像是同一份内容、不同出口，命中即停；
+        // mavenCentral() 留在后面只兜镜像缺失的极端情况。
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
         mavenCentral()
         maven { url = "https://plugins.gradle.org/m2/" }
         maven {
@@ -60,6 +65,11 @@ allprojects {
     // aliyun 保留在末位作为国内网络的兜底镜像。
     repositories {
         google()
+        // mavenCentral() 的官方地址在 CI 共享出口上被大量并发下载打成 429
+        // (Too Many Requests)，lint/单测在拉 guava、robolectric 构件时随机失败。
+        // Google 托管的 Maven Central 镜像是同一份内容、不同出口，命中即停；
+        // mavenCentral() 留在后面只兜镜像缺失的极端情况。
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
         mavenCentral()
         maven {
             url = 'https://jitpack.io'

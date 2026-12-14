@@ -333,15 +333,30 @@ public class PixivOperate {
         PixivOps.getGifPackage(illust.getId(), onSuccess);
     }
 
+    // ── 标签规则（黑名单 / 白名单）────────────────────────────────────────────
+    //
+    // 两个方向的写入逐行同构，只差 type：同一个 tag_mute_table，主键是 (name.hashCode(), type)，
+    // 所以同名规则可以黑白各存一行。判定那边也只需要把 type 换一换，逻辑一份。
+
     public static void muteTag(TagsBean tagsBean) {
+        saveTagRule(tagsBean, Params.MUTE_TAG);
+    }
+
+    /** 同 {@link #muteTag} 的白名单版：命中即放行。 */
+    public static void allowTag(TagsBean tagsBean) {
+        saveTagRule(tagsBean, Params.MUTE_TAG_ALLOW);
+    }
+
+    private static void saveTagRule(TagsBean tagsBean, int type) {
         MuteEntity muteEntity = new MuteEntity();
         String tagName = tagsBean.getName();
-        muteEntity.setType(Params.MUTE_TAG);
+        muteEntity.setType(type);
         muteEntity.setId(tagName.hashCode());
         muteEntity.setTagJson(Shaft.sGson.toJson(tagsBean));
         muteEntity.setSearchTime(System.currentTimeMillis());
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().insertMuteTag(muteEntity);
         // 标签名单现在是进程级缓存（判定在 mapper 热路径上，不能每条查一次全表）。
+        // 黑白两份缓存由同一处一并作废，这里不用分方向。
         IllustNovelFilter.invalidateMutedTags();
         ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
                 Shaft.getContext(),
@@ -349,18 +364,67 @@ public class PixivOperate {
         );
     }
 
+    /**
+     * 就地改一条既有规则的名字。
+     *
+     * <p>主键是 {@code (name.hashCode(), type)}，所以「改名」在存储层根本不是 UPDATE：
+     * 新名字算出一个新 id，旧行还在库里。这里先插新行再删旧行——顺序不能反，先删后插的话
+     * 中间那一瞬名单是空的，判定缓存会在那一刻被作废并被别处读到。
+     *
+     * <p>反过来的顺序也有代价：新名字恰好等于某个旧名字时，REPLACE 会把那行覆盖掉，然后
+     * 旧行的删除等于什么都没干。这正是改名前必须先判一遍重叠的原因（见调用方），
+     * 这里不重复判——判定属于 TagRuleConflict，落库只管落库。
+     *
+     * @param oldBean  改名前的规则，{@code bean.getName()} 用来定位要删的那一行
+     * @param newBean  改名后的规则，{@code filter_mode} / {@code effective} 原样保留
+     */
+    public static void renameTagRule(TagsBean oldBean, TagsBean newBean, int type) {
+        if (oldBean == null || newBean == null) {
+            return;
+        }
+        String oldName = oldBean.getName();
+        String newName = newBean.getName();
+        if (newName == null || newName.isEmpty()) {
+            return;
+        }
+        if (newName.equals(oldName)) {
+            // 名字没变就是普通的字段更新（比如同时改了生效态），不该走插入
+            updateTag(newBean, type);
+            return;
+        }
+        saveTagRule(newBean, type);
+        if (oldName != null && !oldName.isEmpty() && oldName.hashCode() != newName.hashCode()) {
+            // 仅当主键不同才删旧行；若恰好发生 String.hashCode() 碰撞（如 "Aa" 与 "BB"），
+            // saveTagRule 的 REPLACE 已覆盖该主键行，再删旧主键会把刚插进去的新行一起删掉。
+            deleteTagRule(oldBean, type, false);
+        }
+    }
+
+    public static void renameTag(TagsBean oldBean, TagsBean newBean) {
+        renameTagRule(oldBean, newBean, Params.MUTE_TAG);
+    }
+
+    /** 白名单版：同 {@link #renameTag}。 */
+    public static void renameAllowTag(TagsBean oldBean, TagsBean newBean) {
+        renameTagRule(oldBean, newBean, Params.MUTE_TAG_ALLOW);
+    }
+
     public static void updateTag(TagsBean tagsBean) {
+        updateTag(tagsBean, Params.MUTE_TAG);
+    }
+
+    /** 同 {@link #updateTag} 的白名单版（只改生效态 / 正则模式，不改名字）。 */
+    public static void updateAllowTag(TagsBean tagsBean) {
+        updateTag(tagsBean, Params.MUTE_TAG_ALLOW);
+    }
+
+    private static void updateTag(TagsBean tagsBean, int type) {
         MuteEntity muteEntity = new MuteEntity();
         String tagName = tagsBean.getName();
-        muteEntity.setType(Params.MUTE_TAG);
+        muteEntity.setType(type);
         muteEntity.setId(tagName.hashCode());
         muteEntity.setTagJson(Shaft.sGson.toJson(tagsBean));
         muteEntity.setSearchTime(System.currentTimeMillis());
-        if (tagsBean.isEffective()) {
-            Shaft.getContext().getResources().getString(R.string.string_356);
-        } else {
-            Shaft.getContext().getResources().getString(R.string.string_357);
-        }
         AppDatabase.getAppDatabase(Shaft.getContext()).searchDao().updateMuteTag(muteEntity);
         IllustNovelFilter.invalidateMutedTags();
         ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(
@@ -440,9 +504,18 @@ public class PixivOperate {
      * 由调用方在末尾统一发一条即可。见 {@code ceui.pixiv.ui.muted.MuteTagSheet.save()}。
      */
     public static void unMuteTag(TagsBean tagsBean, boolean showToast) {
+        deleteTagRule(tagsBean, Params.MUTE_TAG, showToast);
+    }
+
+    /** 白名单版：把标签从白名单移出。 */
+    public static void unAllowTag(TagsBean tagsBean, boolean showToast) {
+        deleteTagRule(tagsBean, Params.MUTE_TAG_ALLOW, showToast);
+    }
+
+    private static void deleteTagRule(TagsBean tagsBean, int type, boolean showToast) {
         MuteEntity muteEntity = new MuteEntity();
         String tagName = tagsBean.getName();
-        muteEntity.setType(Params.MUTE_TAG);
+        muteEntity.setType(type);
         muteEntity.setId(tagName.hashCode());
         muteEntity.setTagJson(Shaft.sGson.toJson(tagsBean));
         muteEntity.setSearchTime(System.currentTimeMillis());

@@ -36,5 +36,7 @@ dependencies {
     testImplementation libs.junit4
 }
 repositories {
+    // 与根项目同序：官方 mavenCentral 在 CI 共享出口会 429，镜像优先。
+    maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
     mavenCentral()
 }

@@ -380,6 +380,13 @@ class MuteTagSheet : BottomSheetDialogFragment() {
     /**
      * 差集落库：新勾上的 mute，被取消勾选的 unmute，没动的一个都不碰
      *（重新 mute 会把「未生效」记录重置回生效）。作者那一格同理，只是差集退化成一个布尔翻转。
+     *
+     * 落库前先问一句：这批新勾的标签里，有没有哪条跟白名单（或黑名单里已有的另一条）打架。
+     * 有就一次性全问完（计划书 §2.7），不做「关一个再来一个」——那样每关一次就丢一次上下文。
+     *
+     * ⚠️ 冲突弹窗取消时**整批什么都不写**，包括本来要取消勾选的那几条。用户点保存后又被问
+     * 「留哪一边」、然后选择关掉弹窗，表达的是「我刚才那一下不算数」，不是「勾选的照做、
+     * 只跳过吵架的那条」。
      */
     private fun save() {
         val toMute = tags.filter { it.name in selected && it.name !in originallyMuted }
@@ -389,9 +396,46 @@ class MuteTagSheet : BottomSheetDialogFragment() {
             dismissAllowingStateLoss()
             return
         }
+        val hits = if (toMute.isEmpty()) {
+            emptyList()
+        } else {
+            // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
+            // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
+            val remainingMuted = if (toUnMute.isEmpty()) {
+                IllustNovelFilter.getMutedTags()
+            } else {
+                IllustNovelFilter.getMutedTags().filter { it.name !in toUnMute }
+            }
+            // Java 方法的参数名对 Kotlin 不可见，只能按位置传。
+            TagRuleConflict.findIncomingConflicts(
+                toMute,
+                false,
+                remainingMuted,
+                IllustNovelFilter.getAllowTags(),
+            )
+        }
+        // Dialog 需要 Activity 的 window token；dismiss 之后 fragment 的 getActivity() 可能已经空了，
+        // 所以先抓住再关 sheet。
+        val host = activity
+        dismissAllowingStateLoss()
+        if (hits.isEmpty()) {
+            commit(toMute, toUnMute, user)
+            return
+        }
+        // 存在冲突但宿主已销毁、无法弹窗向用户确认时直接放弃整批写入，不绕过冲突裁决落库。
+        if (host == null || host.isFinishing || host.isDestroyed) {
+            return
+        }
+        TagRuleConflictDialog.show(host, hits) { keep ->
+            commit(TagRuleConflictDialog.resolve(hits, keep, toMute), toUnMute, user)
+        }
+    }
+
+    /** 真正落库。冲突裁决把 [toMute] 可能砍掉几条，其余部分与裁决无关，照常执行。 */
+    private fun commit(toMute: List<TagsBean>, toUnMute: Set<String>, user: User?) {
         toMute.forEach { PixivOperate.muteTag(it) }
         toUnMute.forEach { name ->
-            // 删除按主键 (name.hashCode(), MUTE_TAG) 走，只需要名字；toast 交给外面统一发一条。
+            // 删除按主键 (name.hashCode(), MUTE_TAG) 走，只需要名字；toast 交给这里统一发一条。
             PixivOperate.unMuteTag(TagsBean().apply { this.name = name }, false)
         }
         // 同样吞掉自带 toast：一次保存可能既动标签又动作者，连弹三条 toast 是噪音。
@@ -402,8 +446,7 @@ class MuteTagSheet : BottomSheetDialogFragment() {
                 PixivOperate.unMuteUser(it, false)
             }
         }
-        Common.showToast(getString(R.string.operate_success))
-        dismissAllowingStateLoss()
+        Common.showToast(Shaft.getContext().getString(R.string.operate_success))
     }
 
     override fun onStart() {
