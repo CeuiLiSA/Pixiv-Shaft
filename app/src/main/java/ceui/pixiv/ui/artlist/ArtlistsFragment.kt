@@ -52,7 +52,6 @@ import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.notification.CommunityBellActionView
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.ui.v3.V3FilterPillBar
-import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.haptic.WitHaptics
@@ -93,10 +92,11 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private var subFilterScroll: HorizontalScrollView? = null
     private var subFilterStrip: LinearLayout? = null
     private var groupManagerSheet: ArtlistGroupManagerSheet? = null
-    private var groupAssignSheet: WitBottomSheet? = null
+    private var groupAssignSheet: ArtlistGroupAssignSheet? = null
     private var searchDebounceJob: Job? = null
     private var searchBackCallback: OnBackPressedCallback? = null
     private var suppressSearchTextEvent = false
+    private var searchResultsVisible = false
     private val scopes = listOf("all", "recommended", "mine", "saved")
     private val accentCache = LruCache<String, Int>(96)
 
@@ -404,6 +404,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         }
 
         // Initial chrome sync + load groups if relevant
+        searchResultsVisible = model.searchActive.value && model.searchQuery.value.isNotBlank()
         syncSearchChrome(focusKeyboard = model.searchActive.value && model.searchQuery.value.isBlank())
         rebuildSubFilters()
         if (shouldLoadGroupsForCurrentMode()) {
@@ -526,7 +527,9 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                         model.searchTotalCount,
                     ) { _, _, _, _, _ -> Unit }.collect {
                         rebuildSubFilters()
-                        groupManagerSheet?.render(model.groups.value.groups)
+                        val loadedGroups = model.groups.value.groups
+                        groupManagerSheet?.render(loadedGroups)
+                        groupAssignSheet?.render(loadedGroups)
                     }
                 }
                 launch {
@@ -596,6 +599,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             searchDebounceJob?.cancel()
             val trimmed = text.trim()
             if (trimmed.isEmpty()) {
+                searchResultsVisible = false
                 syncSearchLandingVisibility()
                 rebuildSubFilters()
                 return@doAfterTextChanged
@@ -603,7 +607,6 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
             if (model.sortOrder.value == "recent") {
                 model.setSortOrder("relevance")
             }
-            syncSearchLandingVisibility()
             rebuildSubFilters()
             searchDebounceJob = viewLifecycleOwner.lifecycleScope.launch {
                 delay(SEARCH_DEBOUNCE_MS)
@@ -634,6 +637,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun enterSearchMode(focusKeyboard: Boolean) {
         if (model.picking) return
+        searchResultsVisible = model.searchQuery.value.isNotBlank()
         model.setSearchActive(true)
         syncSearchChrome(focusKeyboard = focusKeyboard)
         rebuildSubFilters()
@@ -643,6 +647,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private fun exitSearchMode() {
         val b = chromeBinding ?: return
         searchDebounceJob?.cancel()
+        searchResultsVisible = false
         hideKeyboard(b.searchInputEdit)
         model.setSearchActive(false)
         suppressSearchTextEvent = true
@@ -661,6 +666,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private fun clearSearchInput() {
         val b = chromeBinding ?: return
         searchDebounceJob?.cancel()
+        searchResultsVisible = false
         model.setSearchQuery("")
         suppressSearchTextEvent = true
         b.searchInputEdit.setText("")
@@ -693,6 +699,8 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     private fun triggerSearchRefresh() {
+        searchResultsVisible = model.searchActive.value && model.searchQuery.value.isNotBlank()
+        syncSearchLandingVisibility()
         dockHiddenByScroll = false
         feedViewModel.mutateItems { emptyList() }
         feedViewModel.refresh()
@@ -724,7 +732,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     }
 
     private fun showingSearchLandingPanel(): Boolean =
-        model.searchActive.value && !model.picking && model.searchQuery.value.isBlank()
+        model.searchActive.value && !model.picking && (model.searchQuery.value.isBlank() || !searchResultsVisible)
 
     private fun syncSearchLandingVisibility() {
         val b = chromeBinding ?: return
@@ -980,7 +988,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         } else if (personalMode) {
             val signedIn = SessionManager.loggedInUid > 0L
             // 1. SFW / NSFW rating pills (instant separation even before creating custom groups)
-            if (allowR18 || groupsPayload.nsfwCount > 0 || groupsPayload.groups.any { it.isNsfw }) {
+            if (allowR18 || groupsPayload.nsfwCount > 0 || groupsPayload.groups.any { it.isNsfw } || rating != "all") {
                 addChip(getString(R.string.artlist_rating_all), selected = rating == "all" && selectedGid == null) {
                     applyPersonalFilter(rating = "all", groupId = null)
                 }
@@ -1116,10 +1124,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 model.updateGroup(groupId, name, isNsfw, onDone = { onDone() }, onError = onError)
             },
             onDeleteGroup = { groupId, onDone, onError ->
-                model.deleteGroup(groupId, onDone = {
-                    onDone()
-                    if (!showingSearchLandingPanel()) feedViewModel.refresh()
-                }, onError = onError)
+                model.deleteGroup(groupId, onDone = onDone, onError = onError)
             },
         )
         groupManagerSheet = manager
@@ -1130,18 +1135,14 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
     private fun openQuickAssignGroup(list: Artlist) {
         if (model.busy.value) return
         groupAssignSheet?.dismiss()
-        model.loadGroups()
+        model.loadGroups(force = model.groups.value.groups.isEmpty())
         groupAssignSheet = showArtlistGroupAssignSheet(
             context = requireContext(),
             targetList = list,
             currentGroupId = list.groupId,
             groups = model.groups.value.groups,
             onSelectGroup = { picked ->
-                model.assignGroupInList(list, picked?.id) {
-                    if (model.selectedGroupId.value != null) {
-                        feedViewModel.refresh()
-                    }
-                }
+                model.assignGroupInList(list, picked?.id)
             },
             onCreateGroup = { name, isNsfw, onCreated, onError ->
                 model.createGroup(name, isNsfw, onDone = onCreated, onError = onError)
@@ -1332,8 +1333,13 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun selectScope(scope: String) {
         if (scope == model.scope) return
+        val wasPersonal = model.scope == "mine" || model.scope == "saved"
+        val isPersonal = scope == "mine" || scope == "saved"
         model.scope = scope
         model.setSelectedGroupId(null)
+        if (wasPersonal != isPersonal || (ArtlistRepository.r18 <= 0 && model.ratingFilter.value != "all")) {
+            model.setRatingFilter("all")
+        }
         if (scope != "all" && model.sortOrder.value != "recent") {
             model.setSortOrder("recent")
         }

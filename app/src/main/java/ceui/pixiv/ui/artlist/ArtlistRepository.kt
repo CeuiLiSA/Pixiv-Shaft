@@ -20,6 +20,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import retrofit2.Response
 import java.io.IOException
 
+internal class ArtlistGroupNotFoundException(message: String) : IOException(message)
+
 object ArtlistRepository {
     private val errorGson = Gson()
     private val changes = MutableStateFlow(0L)
@@ -201,6 +203,9 @@ object ArtlistRepository {
     }.getOrNull()
 
     private fun buildHttpError(response: Response<*>, code: String? = response.errorCode()): IOException {
+        if (code == "artlist_group_not_found") {
+            return ArtlistGroupNotFoundException(message(R.string.artlist_not_found))
+        }
         val resource = when {
             code == "uid_forbidden" -> R.string.artlist_account_changed
             response.code() == 401 -> R.string.artlist_login_required
@@ -209,7 +214,6 @@ object ArtlistRepository {
             response.code() == 429 -> R.string.artlist_busy_error
             code == "artlist_group_duplicate" -> R.string.artlist_group_duplicate_error
             code == "artlist_group_limit" -> R.string.artlist_group_limit_error
-            code == "artlist_group_not_found" -> R.string.artlist_not_found
             code == "artlist_limit" || code == "artlist_work_limit" -> R.string.artlist_limit_error
             code == "artlist_work_unavailable" -> R.string.artlist_work_unavailable
             code == "invalid_cover_media" -> R.string.artlist_cover_invalid
@@ -299,7 +303,7 @@ object ArtlistRepository {
         val unavailable = ArrayList<Long>()
         for (item in illusts) {
             checkAccount(uid)
-            if ((item.restrict ?: 0) != 0 || item.visible == false) {
+            if ((item.restrict ?: 0) != 0 || item.isUnavailable) {
                 unavailable.add(item.id)
                 continue
             }
@@ -308,7 +312,7 @@ object ArtlistRepository {
             } else {
                 fetchFullIllustDetail(item.id, toUpdate = false)
             }
-            if (full == null || (full.restrict ?: 0) != 0 || full.visible == false) {
+            if (full == null || (full.restrict ?: 0) != 0 || full.isUnavailable) {
                 unavailable.add(item.id)
             } else {
                 prepared.add(full)
@@ -324,6 +328,18 @@ object ArtlistRepository {
                 unavailableIds = unavailable,
             )
         }
+        val batchResult = submitPreparedBatch(uid, id, prepared)
+        return batchResult.copy(
+            unavailableCount = batchResult.unavailableCount + unavailable.size,
+            unavailableIds = batchResult.unavailableIds + unavailable,
+        )
+    }
+
+    private suspend fun submitPreparedBatch(
+        uid: Long,
+        id: Long,
+        prepared: List<Illust>,
+    ): ArtlistBatchAddResponse {
         val response = try {
             api.addBatch(id, uid, r18, ArtlistBatchAddRequest(prepared))
         } catch (e: CancellationException) {
@@ -335,9 +351,24 @@ object ArtlistRepository {
         if (response.isSuccessful) {
             val body = response.body() ?: throw IOException(message(R.string.artlist_network_error))
             if (body.addedCount > 0) changes.update { it + 1 }
-            return body.copy(
-                unavailableCount = body.unavailableCount + unavailable.size,
-                unavailableIds = body.unavailableIds + unavailable,
+            return body
+        }
+        // Large multi-page manga batches can exceed the server's 2MB bodyLimit (HTTP 413);
+        // bisect transparently so every valid work still lands cleanly.
+        if (response.code() == 413 && prepared.size > 1) {
+            val mid = prepared.size / 2
+            val first = submitPreparedBatch(uid, id, prepared.subList(0, mid))
+            if (first.limitReached) return first
+            val second = submitPreparedBatch(uid, id, prepared.subList(mid, prepared.size))
+            return ArtlistBatchAddResponse(
+                artlist = second.artlist,
+                addedCount = first.addedCount + second.addedCount,
+                skippedCount = first.skippedCount + second.skippedCount,
+                unavailableCount = first.unavailableCount + second.unavailableCount,
+                limitReached = first.limitReached || second.limitReached,
+                addedIds = first.addedIds + second.addedIds,
+                skippedIds = first.skippedIds + second.skippedIds,
+                unavailableIds = first.unavailableIds + second.unavailableIds,
             )
         }
         val code = response.errorCode()
@@ -347,6 +378,7 @@ object ArtlistRepository {
         // Fallback for pre-batch backends: add one by one.
         var latestArtlist: Artlist? = null
         val addedIds = ArrayList<Long>(prepared.size)
+        val unavailable = ArrayList<Long>()
         var limitReached = false
         for ((index, work) in prepared.withIndex()) {
             if (index > 0) kotlinx.coroutines.delay(1100L)

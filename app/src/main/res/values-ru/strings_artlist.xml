@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">Эта подборка SFW, но среди выбранных есть работы R-18 (%1$d). После добавления она станет NSFW.</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">Только SFW (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">Добавить все (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">Загрузить ещё закладки</string>
 </resources>

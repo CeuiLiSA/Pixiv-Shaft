@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">全年齢画単に対して %1$d 件の R-18 作品が選択されています。追加すると NSFW 区分になります。</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">全年齢のみ追加 (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">すべて追加 (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">さらに読み込む</string>
 </resources>

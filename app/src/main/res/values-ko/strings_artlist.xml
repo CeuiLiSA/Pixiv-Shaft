@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">전연령 화단에 R-18 작품 %1$d개가 포함되어 있습니다. 추가하면 NSFW 화단으로 분류됩니다.</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">전연령만 추가 (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">모두 추가 (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">북마크 더 불러오기</string>
 </resources>

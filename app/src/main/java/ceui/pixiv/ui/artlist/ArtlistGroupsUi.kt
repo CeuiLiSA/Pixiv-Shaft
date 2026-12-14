@@ -763,23 +763,189 @@ internal fun showArtlistGroupEditorSheet(
 }
 
 /**
- * Quick bottom sheet to assign an artlist (owned or saved) to a personal group or move it to ungrouped,
- * with inline "New group" creation.
+ * Live-updatable bottom sheet to assign an artlist (owned or saved) to a personal group or move it to ungrouped,
+ * with inline "New group" creation. Supports [render] when groups finish loading asynchronously and cleans up
+ * any child editor sheet on [dismiss].
  */
-internal fun showArtlistGroupAssignSheet(
-    context: Context,
-    targetList: Artlist?,
-    currentGroupId: Long?,
-    groups: List<ArtlistGroup>,
-    onSelectGroup: (ArtlistGroup?) -> Unit,
-    onCreateGroup: ((name: String, isNsfw: Boolean, onCreated: (ArtlistGroup) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
-): WitBottomSheet {
-    val palette = V3Palette.from(context)
-    val bgColor = context.color(R.color.v3_bg)
-    val sheet = WitBottomSheet(context, maxWidthDp = 600, cornerRadiusDp = 28, showDragHandle = true)
-    var picked = false
+internal class ArtlistGroupAssignSheet(
+    private val context: Context,
+    private val targetList: Artlist?,
+    private val currentGroupId: Long?,
+    private val onSelectGroup: (ArtlistGroup?) -> Unit,
+    private val onCreateGroup: ((name: String, isNsfw: Boolean, onCreated: (ArtlistGroup) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
+) {
+    private val palette = V3Palette.from(context)
+    private val bgColor = context.color(R.color.v3_bg)
+    private val sheet = WitBottomSheet(context, maxWidthDp = 600, cornerRadiusDp = 28, showDragHandle = true)
+    private val optionsHost = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private var renderedGroups: List<ArtlistGroup>? = null
+    private var editorSheet: WitBottomSheet? = null
+    private var picked = false
 
-    fun buildChoiceRow(
+    init {
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(20), context.dp(6), context.dp(20), context.dp(22))
+
+            addView(
+                context.label(
+                    context.getString(R.string.artlist_group_assign_title),
+                    20f,
+                    700,
+                    context.color(R.color.v3_text_1),
+                ).apply {
+                    ViewCompat.setAccessibilityHeading(this, true)
+                },
+            )
+            addView(
+                context.label(
+                    context.getString(R.string.artlist_group_assign_subtitle),
+                    13f,
+                    400,
+                    context.color(R.color.v3_text_2),
+                ).apply { lineHeightRatio(1.45f) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) },
+            )
+
+            if (targetList != null) {
+                val previewRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+                    background = shape(context.dpF(16f), palette.alpha08, palette.cardHairline, context.hairlinePx())
+
+                    val thumb = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = shape(context.dpF(10f), context.color(R.color.v3_surface_2))
+                        clipToOutline = true
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                    val coverModel = artlistCoverModel(targetList)
+                    if (coverModel != null) {
+                        Glide.with(context).load(coverModel).centerCrop()
+                            .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(thumb)
+                    }
+                    val infoCol = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(
+                            context.label(targetList.name, 14f, 600, context.color(R.color.v3_text_1)).apply {
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                            },
+                        )
+                        addView(
+                            context.label(
+                                context.getString(R.string.artlist_counts, targetList.workCount, targetList.saveCount),
+                                12f,
+                                500,
+                                context.color(R.color.v3_text_2),
+                            ).apply { fontFeatureSettings = "tnum" },
+                            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(2) },
+                        )
+                    }
+                    addView(thumb, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+                    addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(10) })
+                    if (targetList.isNsfw) {
+                        addView(
+                            context.label(
+                                context.getString(R.string.artlist_badge_nsfw),
+                                10.5f,
+                                700,
+                                ArtlistRoseAccent.textColor(palette),
+                            ).apply {
+                                setPadding(context.dp(7), context.dp(3), context.dp(7), context.dp(3))
+                                background = shape(
+                                    context.dpF(99f),
+                                    ArtlistRoseAccent.badgeFill(palette),
+                                    ArtlistRoseAccent.badgeStroke(palette),
+                                    context.hairlinePx(),
+                                )
+                            },
+                            LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) },
+                        )
+                    }
+                }
+                addView(previewRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+            }
+
+            addView(optionsHost, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+
+            if (onCreateGroup != null) {
+                val createRow = context.artlistButton(
+                    context.getString(R.string.artlist_group_create),
+                    primary = false,
+                ) {
+                    sheet.dismiss()
+                    editorSheet?.dismiss()
+                    editorSheet = showArtlistGroupEditorSheet(
+                        context = context,
+                        existing = null,
+                    ) { name, isNsfw, onSuccess, onError ->
+                        onCreateGroup.invoke(
+                            name,
+                            isNsfw,
+                            { created ->
+                                editorSheet = null
+                                onSuccess()
+                                onSelectGroup(created)
+                            },
+                            onError,
+                        )
+                    }
+                }
+                addView(createRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
+            }
+        }
+
+        val scroll = NestedScrollView(context).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        sheet.setSheetContent(scroll)
+    }
+
+    fun show(initialGroups: List<ArtlistGroup>) {
+        render(initialGroups)
+        sheet.show()
+    }
+
+    fun render(groups: List<ArtlistGroup>) {
+        if (renderedGroups == groups) return
+        renderedGroups = groups
+        optionsHost.removeAllViews()
+        optionsHost.addView(
+            buildChoiceRow(
+                title = context.getString(R.string.artlist_group_ungrouped),
+                subtitle = null,
+                isNsfw = false,
+                selected = currentGroupId == null,
+                iconRes = R.drawable.ic_collections_black_24dp,
+            ) { onSelectGroup(null) },
+            LinearLayout.LayoutParams(-1, -2),
+        )
+        groups.forEach { group ->
+            val ratingText = context.getString(
+                if (group.isNsfw) R.string.artlist_rating_nsfw else R.string.artlist_rating_sfw,
+            )
+            optionsHost.addView(
+                buildChoiceRow(
+                    title = group.name,
+                    subtitle = context.getString(R.string.artlist_group_count_meta, group.artlistCount, ratingText),
+                    isNsfw = group.isNsfw,
+                    selected = currentGroupId == group.id,
+                ) { onSelectGroup(group) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) },
+            )
+        }
+    }
+
+    fun dismiss() {
+        editorSheet?.dismiss()
+        editorSheet = null
+        sheet.dismiss()
+    }
+
+    private fun buildChoiceRow(
         title: String,
         subtitle: String?,
         isNsfw: Boolean,
@@ -908,7 +1074,7 @@ internal fun showArtlistGroupAssignSheet(
                 LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginStart = context.dp(12)
                     marginEnd = context.dp(8)
-                }
+                },
             )
             addView(indicator, LinearLayout.LayoutParams(context.dp(22), context.dp(22)))
             setOnClickListener { v ->
@@ -920,151 +1086,19 @@ internal fun showArtlistGroupAssignSheet(
             }
         }
     }
-
-    val content = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(context.dp(20), context.dp(6), context.dp(20), context.dp(22))
-
-        addView(
-            context.label(
-                context.getString(R.string.artlist_group_assign_title),
-                20f,
-                700,
-                context.color(R.color.v3_text_1),
-            ).apply {
-                ViewCompat.setAccessibilityHeading(this, true)
-            },
-        )
-        addView(
-            context.label(
-                context.getString(R.string.artlist_group_assign_subtitle),
-                13f,
-                400,
-                context.color(R.color.v3_text_2),
-            ).apply { lineHeightRatio(1.45f) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) },
-        )
-
-        if (targetList != null) {
-            val previewRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
-                background = shape(context.dpF(16f), palette.alpha08, palette.cardHairline, context.hairlinePx())
-
-                val thumb = ImageView(context).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = shape(context.dpF(10f), context.color(R.color.v3_surface_2))
-                    clipToOutline = true
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-                val coverModel = artlistCoverModel(targetList)
-                if (coverModel != null) {
-                    Glide.with(context).load(coverModel).centerCrop()
-                        .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(thumb)
-                }
-                val infoCol = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(
-                        context.label(targetList.name, 14f, 600, context.color(R.color.v3_text_1)).apply {
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                        },
-                    )
-                    addView(
-                        context.label(
-                            context.getString(R.string.artlist_counts, targetList.workCount, targetList.saveCount),
-                            12f,
-                            500,
-                            context.color(R.color.v3_text_2),
-                        ).apply { fontFeatureSettings = "tnum" },
-                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(2) },
-                    )
-                }
-                addView(thumb, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
-                addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(10) })
-                if (targetList.isNsfw) {
-                    addView(
-                        context.label(
-                            context.getString(R.string.artlist_badge_nsfw),
-                            10.5f,
-                            700,
-                            ArtlistRoseAccent.textColor(palette),
-                        ).apply {
-                            setPadding(context.dp(7), context.dp(3), context.dp(7), context.dp(3))
-                            background = shape(
-                                context.dpF(99f),
-                                ArtlistRoseAccent.badgeFill(palette),
-                                ArtlistRoseAccent.badgeStroke(palette),
-                                context.hairlinePx(),
-                            )
-                        },
-                        LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) },
-                    )
-                }
-            }
-            addView(previewRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
-        }
-
-        val optionsHost = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        optionsHost.addView(
-            buildChoiceRow(
-                title = context.getString(R.string.artlist_group_ungrouped),
-                subtitle = null,
-                isNsfw = false,
-                selected = currentGroupId == null,
-                iconRes = R.drawable.ic_collections_black_24dp,
-            ) { onSelectGroup(null) },
-            LinearLayout.LayoutParams(-1, -2),
-        )
-        groups.forEach { group ->
-            val ratingText = context.getString(
-                if (group.isNsfw) R.string.artlist_rating_nsfw else R.string.artlist_rating_sfw,
-            )
-            optionsHost.addView(
-                buildChoiceRow(
-                    title = group.name,
-                    subtitle = context.getString(R.string.artlist_group_count_meta, group.artlistCount, ratingText),
-                    isNsfw = group.isNsfw,
-                    selected = currentGroupId == group.id,
-                ) { onSelectGroup(group) },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) },
-            )
-        }
-        addView(optionsHost, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
-
-        if (onCreateGroup != null) {
-            val createRow = context.artlistButton(
-                context.getString(R.string.artlist_group_create),
-                primary = false,
-            ) {
-                sheet.dismiss()
-                showArtlistGroupEditorSheet(
-                    context = context,
-                    existing = null,
-                ) { name, isNsfw, onSuccess, onError ->
-                    onCreateGroup(
-                        name,
-                        isNsfw,
-                        { created ->
-                            onSuccess()
-                            onSelectGroup(created)
-                        },
-                        onError,
-                    )
-                }
-            }
-            addView(createRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
-        }
-    }
-
-    val scroll = NestedScrollView(context).apply {
-        isFillViewport = true
-        addView(content)
-    }
-    sheet.setSheetContent(scroll)
-    sheet.show()
-    return sheet
 }
+
+internal fun showArtlistGroupAssignSheet(
+    context: Context,
+    targetList: Artlist?,
+    currentGroupId: Long?,
+    groups: List<ArtlistGroup>,
+    onSelectGroup: (ArtlistGroup?) -> Unit,
+    onCreateGroup: ((name: String, isNsfw: Boolean, onCreated: (ArtlistGroup) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
+): ArtlistGroupAssignSheet = ArtlistGroupAssignSheet(
+    context = context,
+    targetList = targetList,
+    currentGroupId = currentGroupId,
+    onSelectGroup = onSelectGroup,
+    onCreateGroup = onCreateGroup,
+).apply { show(groups) }

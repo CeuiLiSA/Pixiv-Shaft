@@ -69,7 +69,6 @@ import ceui.pixiv.ui.slideshow.SlideshowLauncher
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.widgets.applyV3RefreshTheme
-import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -92,6 +91,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,7 +120,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     private var initialSkeletonView: ArtlistDetailSkeletonView? = null
     private var initialErrorView: PlazaStateView? = null
     private var commentBar: PlazaReplyBar? = null
-    private var groupAssignSheet: WitBottomSheet? = null
+    private var groupAssignSheet: ArtlistGroupAssignSheet? = null
+    private var groupAssignJob: Job? = null
     private var softInputLease: WindowSoftInputModeLease.Handle? = null
     private var imageViewerOpen = false
     private val imageViewer =
@@ -319,6 +320,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     }
 
     override fun onDestroyView() {
+        groupAssignJob?.cancel()
+        groupAssignJob = null
         groupAssignSheet?.dismiss()
         groupAssignSheet = null
         softInputLease?.release()
@@ -1428,7 +1431,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         ArtlistBookmarkPickerDialogFragment.newInstance(
             listId = list.id,
             listName = list.name,
-            listIsNsfw = list.isNsfw,
+            listIsNsfw = list.isNsfw || list.groupNsfw,
             knownWorkIds = loadedIds,
         ).show(childFragmentManager, ArtlistBookmarkPickerDialogFragment.TAG)
     }
@@ -1437,7 +1440,9 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         val list = currentList ?: return
         val uid = SessionManager.loggedInUid
         if (uid <= 0L || (list.uid != uid && !list.saved)) return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val appCtx = requireContext().applicationContext
+        groupAssignJob?.cancel()
+        groupAssignJob = viewLifecycleOwner.lifecycleScope.launch {
             val groups = try {
                 ArtlistRepository.groups(uid, if (list.uid == uid) "mine" else "saved").groups
             } catch (e: CancellationException) {
@@ -1445,7 +1450,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
             } catch (_: Exception) {
                 model.groups.value.groups
             }
-            if (!isAdded || view == null) return@launch
+            if (!isAdded || view == null || currentList?.id != list.id) return@launch
             groupAssignSheet?.dismiss()
             groupAssignSheet = showArtlistGroupAssignSheet(
                 context = requireContext(),
@@ -1453,12 +1458,14 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
                 currentGroupId = list.groupId,
                 groups = groups,
                 onSelectGroup = { picked ->
+                    val targetId = list.id
+                    val pickedId = picked?.id
                     model.mutate { actorUid ->
-                        val updated = ArtlistRepository.assignGroup(actorUid, list.id, picked?.id)
+                        val updated = ArtlistRepository.assignGroup(actorUid, targetId, pickedId)
                         if (updated.groupName != null) {
-                            getString(R.string.artlist_group_assign_done, updated.groupName)
+                            appCtx.getString(R.string.artlist_group_assign_done, updated.groupName)
                         } else {
-                            getString(R.string.artlist_group_unassign_done)
+                            appCtx.getString(R.string.artlist_group_unassign_done)
                         }
                     }
                 },

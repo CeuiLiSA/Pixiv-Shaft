@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
     private val model: ArtlistEditorModel by viewModels()
     private var coverSourceSheet: WitBottomSheet? = null
-    private var groupAssignSheet: WitBottomSheet? = null
+    private var groupAssignSheet: ArtlistGroupAssignSheet? = null
 
     private val pickCover =
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -373,6 +373,7 @@ class ArtlistEditorFragment : Fragment(R.layout.fragment_artlist_editor) {
                     if (description.text.toString() != model.description) description.setText(model.description)
 
                     val interactive = !state.loading && !state.saving
+                    groupAssignSheet?.render(state.availableGroups)
                     name.isEnabled = interactive
                     description.isEnabled = interactive
                     ratingSelector.setInteractive(interactive)

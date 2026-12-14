@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">Bu bir SFW listesi, ancak %1$d seçili eser R-18. Eklerseniz liste NSFW olarak sınıflandırılır.</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">Yalnızca SFW ekle (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">Tümünü ekle (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">Daha fazla yer imi yükle</string>
 </resources>

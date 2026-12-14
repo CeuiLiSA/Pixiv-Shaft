@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">Daftar ini bertipe SFW, tetapi ada %1$d karya R-18 yang dipilih. Menambahkannya akan menandai daftar ini sebagai NSFW.</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">Hanya SFW (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">Tambahkan semua (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">Muat lebih banyak markah</string>
 </resources>

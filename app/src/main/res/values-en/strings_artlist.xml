@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">This is an SFW artlist, and %1$d selected works are R-18. Adding them will classify this artlist as NSFW.</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">Add SFW only (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">Add all (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">Load more bookmarks</string>
 </resources>

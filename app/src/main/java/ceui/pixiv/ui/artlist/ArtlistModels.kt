@@ -944,23 +944,52 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
             cursor.startsWith("b:") -> cursor.removePrefix("b:").toLongOrNull() to null
             else -> cursor.toLongOrNull() to null
         }
-        val page = ArtlistRepository.lists(
-            uid = uid,
-            scope = requestedScope,
-            before = beforeCursor,
-            workId = work?.id,
-            query = requestedQuery,
-            groupId = requestedGroupId,
-            rating = requestedRating,
-            sort = requestedSort,
-            offset = offsetCursor,
-        )
+        var effectiveGroupId = requestedGroupId
+        val page = try {
+            ArtlistRepository.lists(
+                uid = uid,
+                scope = requestedScope,
+                before = beforeCursor,
+                workId = work?.id,
+                query = requestedQuery,
+                groupId = effectiveGroupId,
+                rating = requestedRating,
+                sort = requestedSort,
+                offset = offsetCursor,
+            )
+        } catch (e: ArtlistGroupNotFoundException) {
+            if (effectiveGroupId == null || effectiveGroupId <= 0L) throw e
+            // The filtered group was deleted remotely or on another screen: recover cleanly to All.
+            if (mutableSelectedGroupId.value == effectiveGroupId) {
+                setSelectedGroupId(null)
+            }
+            loadGroups(force = true)
+            effectiveGroupId = null
+            ArtlistRepository.lists(
+                uid = uid,
+                scope = requestedScope,
+                before = beforeCursor,
+                workId = work?.id,
+                query = requestedQuery,
+                groupId = null,
+                rating = requestedRating,
+                sort = requestedSort,
+                offset = offsetCursor,
+            )
+        }
         val currentSearch = mutableSearchActive.value
         val currentScope = if (currentSearch) "all" else scope
         val currentQuery = if (currentSearch) mutableSearchQuery.value.trim().takeIf { it.isNotEmpty() } else null
+        val currentSort = when {
+            currentSearch && currentQuery != null -> mutableSortOrder.value.takeIf { it != "recent" } ?: "relevance"
+            currentSearch -> mutableSortOrder.value.takeIf { it != "relevance" } ?: "popular"
+            currentScope == "all" -> mutableSortOrder.value.takeIf { it != "relevance" } ?: "recent"
+            else -> "recent"
+        }
         if (currentSearch != inSearch || currentScope != requestedScope || currentQuery != requestedQuery ||
-            mutableRatingFilter.value != requestedRating && (ArtlistRepository.r18 > 0 || requestedScope == "mine" || requestedScope == "saved") ||
-            (!inSearch && (requestedScope == "mine" || requestedScope == "saved" || picking) && mutableSelectedGroupId.value != requestedGroupId)
+            currentSort != requestedSort ||
+            (mutableRatingFilter.value != requestedRating && (ArtlistRepository.r18 > 0 || requestedScope == "mine" || requestedScope == "saved")) ||
+            (!inSearch && (requestedScope == "mine" || requestedScope == "saved" || picking) && mutableSelectedGroupId.value != effectiveGroupId)
         ) {
             throw CancellationException("Artlist query changed")
         }

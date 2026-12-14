@@ -259,4 +259,5 @@
     <string name="artlist_bookmark_picker_nsfw_guard_msg">当前画单为全年龄画单，所选作品中有 %1$d 幅 R-18 内容；加入后该画单将归入 NSFW 分级。</string>
     <string name="artlist_bookmark_picker_nsfw_guard_sfw_only">仅加入全年龄 (%1$d)</string>
     <string name="artlist_bookmark_picker_nsfw_guard_all">全部加入 (%1$d)</string>
+    <string name="artlist_bookmark_picker_load_more">加载更多收藏</string>
 </resources>

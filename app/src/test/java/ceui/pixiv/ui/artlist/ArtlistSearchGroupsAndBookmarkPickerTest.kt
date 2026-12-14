@@ -371,4 +371,132 @@ class ArtlistSearchGroupsAndBookmarkPickerTest {
             assertTrue(selector.measuredHeight >= 96)
         }
     }
+
+    @Test
+    fun `bookmark picker auto-advances pages when hide-already-added empties page 1 and marks visible-null unavailable`() = runTest(dispatcher) {
+        val page1 = (101L..115L).map { fullIllust(it) }
+        val page2 = listOf(fullIllust(201L), fullIllust(202L))
+        var nextLoads = 0
+        val vm = ArtlistBookmarkPickerModel(
+            saved = SavedStateHandle(
+                mapOf(
+                    ArtlistBookmarkPickerDialogFragment.ARG_LIST_ID to 88L,
+                    ArtlistBookmarkPickerDialogFragment.ARG_LIST_NAME to "精选",
+                    ArtlistBookmarkPickerDialogFragment.ARG_LIST_IS_NSFW to false,
+                    ArtlistBookmarkPickerDialogFragment.ARG_KNOWN_WORK_IDS to (101L..115L).toList().toLongArray(),
+                ),
+            ),
+            firstPageLoader = { _, _, _ ->
+                ListIllust().apply {
+                    illusts = page1
+                    next_url = "https://app-api.pixiv.net/v1/user/bookmarks/illust?page=2"
+                }
+            },
+            nextPageLoader = {
+                nextLoads++
+                ListIllust().apply {
+                    illusts = page2
+                    next_url = null
+                }
+            },
+            tagsLoader = { _, _ -> emptyList() },
+            existingIdsLoader = { _, _ -> (101L..115L).toSet() },
+            batchAdder = { _, _, _ -> error("not submitted") },
+            viewerUidProvider = { 42L },
+            stringProvider = { resId, args ->
+                val app = RuntimeEnvironment.getApplication()
+                if (args.isEmpty()) app.getString(resId) else app.getString(resId, *args)
+            },
+        ).apply {
+            maxR18Provider = { 2 }
+        }
+        advanceUntilIdle()
+
+        // Page 1 has 15 visible items (>= 12), so page 2 is NOT eagerly fetched yet.
+        assertEquals(0, nextLoads)
+        // Toggling "hide already added" empties page 1 -> automatically advances to page 2!
+        vm.toggleHideAlreadyAdded()
+        advanceUntilIdle()
+        assertEquals(1, nextLoads)
+        assertEquals(listOf(201L, 202L), vm.visibleItems().map { it.id })
+
+        val nullVisible = fullIllust(300L).copy(visible = null)
+        assertEquals(BookmarkTileEligibility.UNAVAILABLE, bookmarkEligibilityOf(nullVisible, emptySet()))
+    }
+
+    @Test
+    fun `addBatch transparently bisects HTTP 413 body_too_large chunks and merges counts`() = runTest(dispatcher) {
+        val attemptSizes = mutableListOf<Int>()
+        ArtlistRepository.apiOverride = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, args ->
+            check(method.name == "addBatch") { "unexpected ${method.name}" }
+            val body = args!![3] as ArtlistBatchAddRequest
+            attemptSizes += body.illusts.size
+            if (body.illusts.size > 2) {
+                Response.error<ArtlistBatchAddResponse>(
+                    413,
+                    """{"error":"body_too_large"}""".toResponseBody("application/json".toMediaType()),
+                )
+            } else {
+                Response.success(
+                    ArtlistBatchAddResponse(
+                        artlist = sampleArtlist(id = 77L),
+                        addedCount = body.illusts.size,
+                        addedIds = body.illusts.map { it.id },
+                    ),
+                )
+            }
+        } as ArtlistApi
+
+        val res = ArtlistRepository.addBatch(
+            42L,
+            77L,
+            listOf(fullIllust(1L), fullIllust(2L), fullIllust(3L), fullIllust(4L)),
+        )
+        assertEquals(listOf(4, 2, 2), attemptSizes)
+        assertEquals(4, res.addedCount)
+        assertEquals(listOf(1L, 2L, 3L, 4L), res.addedIds)
+    }
+
+    @Test
+    fun `lists source recovers from deleted group 404 by resetting groupId and retrying`() = runTest(dispatcher) {
+        val queriedGroupIds = mutableListOf<Long?>()
+        ArtlistRepository.apiOverride = Proxy.newProxyInstance(
+            ArtlistApi::class.java.classLoader,
+            arrayOf(ArtlistApi::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "lists" -> {
+                    val gid = args!![6] as? Long
+                    queriedGroupIds += gid
+                    if (gid == 99L) {
+                        Response.error<ArtlistPage>(
+                            404,
+                            """{"error":"artlist_group_not_found"}""".toResponseBody("application/json".toMediaType()),
+                        )
+                    } else {
+                        Response.success(
+                            ArtlistPage(
+                                items = listOf(sampleArtlist(id = 501L)),
+                                nextBefore = null,
+                            ),
+                        )
+                    }
+                }
+                "groups" -> Response.success(ArtlistGroupsResponse())
+                else -> error("unexpected ${method.name}")
+            }
+        } as ArtlistApi
+
+        val model = ArtlistModel(SavedStateHandle(mapOf(ArtlistNavigation.SCOPE to "mine")))
+        model.setSelectedGroupId(99L)
+
+        val page = model.lists.load(null)
+        advanceUntilIdle()
+        assertNull(model.selectedGroupId.value)
+        assertEquals(listOf<Long?>(99L, null), queriedGroupIds)
+        assertEquals(1, page.items.size)
+    }
 }

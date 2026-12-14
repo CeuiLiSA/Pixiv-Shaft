@@ -1253,7 +1253,7 @@ internal class ArtlistWorksHeaderView(
                 context.artlistSectionHeader(
                     title = context.getString(R.string.artlist_detail_section_works),
                     countText = countPill,
-                    trailingText = if (state.isOwner) context.getString(R.string.artlist_quick_add_bookmarks) else null,
+                    trailingText = if (state.isOwner) context.getString(R.string.artlist_quick_add_short) else null,
                     onTrailingClick = if (state.isOwner) callbacks::onQuickAddBookmarks else null,
                 ),
             )

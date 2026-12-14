@@ -128,7 +128,7 @@ internal enum class BookmarkTileEligibility {
 
 internal fun bookmarkEligibilityOf(illust: Illust, existingIds: Set<Long>): BookmarkTileEligibility = when {
     illust.id in existingIds -> BookmarkTileEligibility.ALREADY_IN_LIST
-    (illust.restrict ?: 0) != 0 || illust.visible == false -> BookmarkTileEligibility.UNAVAILABLE
+    (illust.restrict ?: 0) != 0 || illust.isUnavailable -> BookmarkTileEligibility.UNAVAILABLE
     else -> BookmarkTileEligibility.SELECTABLE
 }
 
@@ -198,6 +198,7 @@ internal class ArtlistBookmarkPickerModel internal constructor(
     private val selectedById = LinkedHashMap<Long, Illust>()
     private val tagsCacheByRestrict = HashMap<String, List<String>>()
     private var nextUrl: String? = null
+    private var autoHopCount = 0
     private var fetchJob: Job? = null
     private var tagsJob: Job? = null
     private var submitJob: Job? = null
@@ -239,6 +240,9 @@ internal class ArtlistBookmarkPickerModel internal constructor(
                         selectedIds = if (removedAny) selectedById.keys.toList() else cur.selectedIds,
                         selectedPreviewUrls = if (removedAny) buildPreviewUrls() else cur.selectedPreviewUrls,
                     )
+                }
+                if (mutableState.value.hideAlreadyAdded) {
+                    maybeAutoFillVisible()
                 }
             }
         }
@@ -288,12 +292,16 @@ internal class ArtlistBookmarkPickerModel internal constructor(
 
     fun setRatingFilter(rating: String) {
         if (mutableState.value.submitting || mutableState.value.ratingFilter == rating) return
+        autoHopCount = 0
         mutableState.update { it.copy(ratingFilter = rating) }
+        maybeAutoFillVisible()
     }
 
     fun toggleHideAlreadyAdded() {
         if (mutableState.value.submitting) return
+        autoHopCount = 0
         mutableState.update { it.copy(hideAlreadyAdded = !it.hideAlreadyAdded) }
+        maybeAutoFillVisible()
     }
 
     fun visibleItems(): List<Illust> {
@@ -311,6 +319,7 @@ internal class ArtlistBookmarkPickerModel internal constructor(
         if (viewerUid <= 0L) return
         fetchJob?.cancel()
         nextUrl = null
+        autoHopCount = 0
         val cur = mutableState.value
         mutableState.value = cur.copy(
             items = emptyList(),
@@ -331,10 +340,20 @@ internal class ArtlistBookmarkPickerModel internal constructor(
         val cursor = nextUrl
         if (cur.loadingInitial || cur.loadingMore || cursor.isNullOrBlank()) return
         if (fromScroll && cur.loadMoreError) return
+        if (!fromScroll) autoHopCount = 0
         mutableState.value = cur.copy(loadingMore = true, loadMoreError = false)
         fetchJob = viewModelScope.launch {
             fetchPage(reset = false)
         }
+    }
+
+    private fun maybeAutoFillVisible() {
+        val cur = mutableState.value
+        if (cur.loadingInitial || cur.loadingMore || cur.loadMoreError || !cur.hasMore) return
+        if (autoHopCount >= MAX_AUTO_FILTER_HOPS) return
+        if (visibleItems().size >= MIN_VISIBLE_AUTO_FILL) return
+        autoHopCount++
+        loadMore(fromScroll = true)
     }
 
     private suspend fun fetchPage(reset: Boolean) {
@@ -364,6 +383,7 @@ internal class ArtlistBookmarkPickerModel internal constructor(
                     loadMoreError = false,
                 )
             }
+            maybeAutoFillVisible()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -536,6 +556,8 @@ internal class ArtlistBookmarkPickerModel internal constructor(
 
     companion object {
         private const val BATCH_CHUNK_SIZE = 30
+        private const val MAX_AUTO_FILTER_HOPS = 4
+        private const val MIN_VISIBLE_AUTO_FILL = 12
     }
 }
 
@@ -802,11 +824,14 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
             lineHeightRatio(1.55f)
         }
         val stateActionBtn = ctx.artlistButton(getString(R.string.artlist_discover_retry), primary = true) {
-            if (model.state.value.initialError) {
-                model.loadInitial()
-            } else {
-                model.setRatingFilter("all")
-                if (model.state.value.hideAlreadyAdded) model.toggleHideAlreadyAdded()
+            val cur = model.state.value
+            when {
+                cur.initialError -> model.loadInitial()
+                cur.hasMore -> model.loadMore(fromScroll = false)
+                else -> {
+                    model.setRatingFilter("all")
+                    if (cur.hideAlreadyAdded) model.toggleHideAlreadyAdded()
+                }
             }
         }
         statePanel.addView(stateIcon, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(56)))
@@ -1178,9 +1203,10 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
                         },
                     )
 
-                    val showSkeleton = state.loadingInitial && state.items.isEmpty()
+                    val showSkeleton = (state.loadingInitial && state.items.isEmpty()) ||
+                        (visible.isEmpty() && state.loadingMore)
                     val showError = !state.loadingInitial && state.initialError && state.items.isEmpty()
-                    val showEmpty = !state.loadingInitial && !state.initialError && visible.isEmpty()
+                    val showEmpty = !state.loadingInitial && !state.loadingMore && !state.initialError && visible.isEmpty()
                     val showGrid = !showSkeleton && !showError && !showEmpty
 
                     skeleton.isVisible = showSkeleton
@@ -1200,14 +1226,20 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
                                 R.string.artlist_bookmark_picker_empty
                             },
                         )
-                        stateActionBtn.setText(R.string.artlist_group_reset_filter)
-                        stateActionBtn.isVisible = state.ratingFilter != "all" || state.hideAlreadyAdded
+                        if (state.hasMore) {
+                            stateActionBtn.setText(R.string.artlist_bookmark_picker_load_more)
+                            stateActionBtn.isVisible = true
+                        } else {
+                            stateActionBtn.setText(R.string.artlist_group_reset_filter)
+                            stateActionBtn.isVisible = state.ratingFilter != "all" || state.hideAlreadyAdded
+                        }
                     }
 
                     adapter.submit(
                         items = visible,
                         existingIds = state.existingWorkIds,
                         selectedIds = state.selectedIds,
+                        hasMore = state.hasMore,
                         loadingMore = state.loadingMore,
                         loadMoreError = state.loadMoreError,
                     )
@@ -1310,33 +1342,90 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
         private var items: List<Illust> = emptyList()
         private var existingIds: Set<Long> = emptySet()
         private var selectionOrderById: Map<Long, Int> = emptyMap()
+        private var hasMore = false
         private var loadingMore = false
         private var loadMoreError = false
+
+        init {
+            setHasStableIds(true)
+        }
 
         val workCount: Int get() = items.size
 
         fun isFooterPosition(position: Int): Boolean = hasFooter() && position == items.size
 
-        private fun hasFooter(): Boolean = loadingMore || loadMoreError
+        private fun hasFooter(): Boolean = loadingMore || loadMoreError || hasMore
 
         fun submit(
             items: List<Illust>,
             existingIds: Set<Long>,
             selectedIds: List<Long>,
+            hasMore: Boolean,
             loadingMore: Boolean,
             loadMoreError: Boolean,
         ) {
+            val oldItems = this.items
+            val oldExisting = this.existingIds
+            val oldOrderMap = this.selectionOrderById
+            val oldHadFooter = hasFooter()
+            val oldFooterState = Triple(this.loadingMore, this.loadMoreError, this.hasMore)
+
+            val newOrderMap = HashMap<Long, Int>(selectedIds.size)
+            selectedIds.forEachIndexed { idx, id -> newOrderMap[id] = idx + 1 }
+            val newHasFooter = loadingMore || loadMoreError || hasMore
+            val newFooterState = Triple(loadingMore, loadMoreError, hasMore)
+
+            val sameOrder = oldItems.size == items.size &&
+                oldItems.indices.all { oldItems[it].id == items[it].id }
+            val isTailAppend = !sameOrder &&
+                items.size > oldItems.size &&
+                oldItems.indices.all { oldItems[it].id == items[it].id }
+
             this.items = items
             this.existingIds = existingIds
-            val orderMap = HashMap<Long, Int>(selectedIds.size)
-            selectedIds.forEachIndexed { idx, id -> orderMap[id] = idx + 1 }
-            this.selectionOrderById = orderMap
+            this.selectionOrderById = newOrderMap
+            this.hasMore = hasMore
             this.loadingMore = loadingMore
             this.loadMoreError = loadMoreError
-            notifyDataSetChanged()
+
+            when {
+                sameOrder -> {
+                    for (i in items.indices) {
+                        val id = items[i].id
+                        val orderChanged = oldOrderMap[id] != newOrderMap[id]
+                        val existChanged = (id in oldExisting) != (id in existingIds)
+                        if (orderChanged || existChanged) {
+                            notifyItemChanged(i, PAYLOAD_SELECTION)
+                        }
+                    }
+                    when {
+                        !oldHadFooter && newHasFooter -> notifyItemInserted(items.size)
+                        oldHadFooter && !newHasFooter -> notifyItemRemoved(items.size)
+                        oldHadFooter && newHasFooter && oldFooterState != newFooterState ->
+                            notifyItemChanged(items.size)
+                    }
+                }
+                isTailAppend -> {
+                    if (oldHadFooter) notifyItemRemoved(oldItems.size)
+                    notifyItemRangeInserted(oldItems.size, items.size - oldItems.size)
+                    for (i in oldItems.indices) {
+                        val id = items[i].id
+                        val orderChanged = oldOrderMap[id] != newOrderMap[id]
+                        val existChanged = (id in oldExisting) != (id in existingIds)
+                        if (orderChanged || existChanged) {
+                            notifyItemChanged(i, PAYLOAD_SELECTION)
+                        }
+                    }
+                    if (newHasFooter) notifyItemInserted(items.size)
+                }
+                else -> notifyDataSetChanged()
+            }
         }
 
         override fun getItemCount(): Int = items.size + if (hasFooter()) 1 else 0
+
+        override fun getItemId(position: Int): Long =
+            if (isFooterPosition(position)) FOOTER_ITEM_ID else items[position].id
 
         override fun getItemViewType(position: Int): Int =
             if (isFooterPosition(position)) VIEW_FOOTER else VIEW_TILE
@@ -1362,8 +1451,27 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
                         onLongPress = { onLongPressPreview(item) },
                     )
                 }
-                is FooterHolder -> holder.footer.bind(loadingMore, loadMoreError, onRetryLoadMore)
+                is FooterHolder -> holder.footer.bind(loadingMore, loadMoreError, hasMore, onRetryLoadMore)
             }
+        }
+
+        override fun onBindViewHolder(
+            holder: RecyclerView.ViewHolder,
+            position: Int,
+            payloads: MutableList<Any>,
+        ) {
+            if (holder is TileHolder && position < items.size && payloads.contains(PAYLOAD_SELECTION)) {
+                val item = items[position]
+                val eligibility = bookmarkEligibilityOf(item, existingIds)
+                val order = selectionOrderById[item.id] ?: 0
+                holder.tile.bindSelectionState(
+                    eligibility = eligibility,
+                    selectionOrder = order,
+                    onToggle = { onToggle(item, holder.tile) },
+                )
+                return
+            }
+            super.onBindViewHolder(holder, position, payloads)
         }
 
         override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
@@ -1376,6 +1484,8 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
         companion object {
             private const val VIEW_TILE = 0
             private const val VIEW_FOOTER = 1
+            private const val FOOTER_ITEM_ID = -1L
+            private const val PAYLOAD_SELECTION = "selection"
         }
     }
 
@@ -1513,6 +1623,19 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
                 else -> metaBadge.isVisible = false
             }
 
+            bindSelectionState(eligibility, selectionOrder, onToggle)
+            setOnLongClickListener { v ->
+                WitHaptics.prepareLongClick(v)
+                onLongPress()
+                true
+            }
+        }
+
+        fun bindSelectionState(
+            eligibility: BookmarkTileEligibility,
+            selectionOrder: Int,
+            onToggle: () -> Unit,
+        ) {
             val selected = selectionOrder > 0 && eligibility == BookmarkTileEligibility.SELECTABLE
             frameBorder.isVisible = selected
             selectedTint.isVisible = selected
@@ -1567,11 +1690,6 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
                     setOnClickListener(null)
                 }
             }
-            setOnLongClickListener { v ->
-                WitHaptics.prepareLongClick(v)
-                onLongPress()
-                true
-            }
         }
 
         fun recycle() {
@@ -1605,9 +1723,14 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
             addView(retryBtn, LayoutParams(-2, -2, Gravity.CENTER))
         }
 
-        fun bind(loading: Boolean, error: Boolean, retry: () -> Unit) {
+        fun bind(loading: Boolean, error: Boolean, hasMore: Boolean, retry: () -> Unit) {
             progress.isVisible = loading
-            retryBtn.isVisible = !loading && error
+            retryBtn.isVisible = !loading && (error || hasMore)
+            if (retryBtn.isVisible) {
+                retryBtn.setText(
+                    if (error) R.string.artlist_cover_pick_load_more_retry else R.string.artlist_bookmark_picker_load_more,
+                )
+            }
             onRetry = retry
         }
     }
