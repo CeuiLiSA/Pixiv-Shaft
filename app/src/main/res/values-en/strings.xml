@@ -3114,6 +3114,8 @@
     <string name="drawer_section_discover">Browse &amp; discover</string>
     <string name="drawer_section_mine">Mine</string>
     <string name="drawer_section_records">Records &amp; management</string>
+    <string name="drawer_section_contact_developer">Contact the developer</string>
+    <string name="drawer_developer_feedback">Report a bug or suggest an idea</string>
     <!-- 约稿(request-plans)相关 -->
     <string name="request_tab_title">Requests</string>
     <string name="request_price_format">¥%1$s JPY</string>

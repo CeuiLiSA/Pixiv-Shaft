@@ -3077,6 +3077,8 @@
     <string name="drawer_section_discover">探索と発見</string>
     <string name="drawer_section_mine">マイコンテンツ</string>
     <string name="drawer_section_records">記録と管理</string>
+    <string name="drawer_section_contact_developer">開発者に連絡</string>
+    <string name="drawer_developer_feedback">バグ報告・改善の提案</string>
     <!-- 约稿(request-plans)相关 -->
     <string name="request_tab_title">リクエスト</string>
     <string name="request_price_format">¥%1$s JPY</string>

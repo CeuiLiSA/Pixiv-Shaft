@@ -3077,6 +3077,8 @@
     <string name="drawer_section_discover">탐색 및 발견</string>
     <string name="drawer_section_mine">내 콘텐츠</string>
     <string name="drawer_section_records">기록 및 관리</string>
+    <string name="drawer_section_contact_developer">개발자에게 문의</string>
+    <string name="drawer_developer_feedback">버그 신고 또는 제안</string>
     <!-- 约稿(request-plans)相关 -->
     <string name="request_tab_title">커미션</string>
     <string name="request_price_format">¥%1$s JPY</string>

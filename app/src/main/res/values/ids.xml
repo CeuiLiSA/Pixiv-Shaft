@@ -40,6 +40,7 @@
     <item type="id" name="nav_site_recommend"/>
     <item type="id" name="nav_event_history"/>
     <item type="id" name="nav_chat_room"/>
+    <item type="id" name="nav_developer_feedback"/>
     <item type="id" name="nav_plaza"/>
     <item type="id" name="nav_web_home"/>
     <item type="id" name="nav_fanbox"/>

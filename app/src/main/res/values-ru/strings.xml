@@ -3092,6 +3092,8 @@
     <string name="drawer_section_discover">Обзор и рекомендации</string>
     <string name="drawer_section_mine">Моё</string>
     <string name="drawer_section_records">Записи и управление</string>
+    <string name="drawer_section_contact_developer">Связь с разработчиком</string>
+    <string name="drawer_developer_feedback">Сообщить об ошибке или предложить идею</string>
     <!-- 约稿(request-plans)相关 -->
     <string name="request_tab_title">Заказы</string>
     <string name="request_price_format">¥%1$s JPY</string>

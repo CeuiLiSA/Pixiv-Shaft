@@ -3090,6 +3090,8 @@
     <string name="drawer_section_discover">瀏覽與探索</string>
     <string name="drawer_section_mine">我的</string>
     <string name="drawer_section_records">記錄與管理</string>
+    <string name="drawer_section_contact_developer">聯絡開發者</string>
+    <string name="drawer_developer_feedback">回報 Bug 或提供建議</string>
     <!-- 约稿(request-plans)相关 -->
     <string name="request_tab_title">委託中</string>
     <string name="request_price_format">¥%1$s JPY</string>

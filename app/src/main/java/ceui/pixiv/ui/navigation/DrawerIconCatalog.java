@@ -64,7 +64,7 @@ public final class DrawerIconCatalog {
             return R.drawable.ic_baseline_explore_24;
         } else if (actionId == R.id.nav_local_novel) {
             return R.drawable.ic_local_folder;
-        } else if (actionId == R.id.nav_chat_room) {
+        } else if (actionId == R.id.nav_chat_room || actionId == R.id.nav_developer_feedback) {
             return R.drawable.ic_chat_black_24dp;
         } else if (actionId == R.id.nav_plaza) {
             return R.drawable.ic_plaza_feed_24;

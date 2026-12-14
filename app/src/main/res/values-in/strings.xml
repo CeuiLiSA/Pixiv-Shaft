@@ -3043,6 +3043,8 @@
     <string name="drawer_section_discover">Jelajahi dan temukan</string>
     <string name="drawer_section_mine">Saya</string>
     <string name="drawer_section_records">Riwayat dan pengelolaan</string>
+    <string name="drawer_section_contact_developer">Hubungi pengembang</string>
+    <string name="drawer_developer_feedback">Laporkan bug atau beri saran</string>
     <string name="auto_refresh_home_feed">Segarkan rekomendasi beranda otomatis saat dibuka</string>
     <string name="auto_refresh_home_feed_desc">Jika dimatikan, saat dibuka langsung menampilkan rekomendasi terakhir; tarik ke bawah untuk mendapatkan yang baru</string>
     <string name="include_r18_in_home_feed">Sertakan karya R-18 di rekomendasi beranda</string>

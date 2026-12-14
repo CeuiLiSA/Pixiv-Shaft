@@ -101,6 +101,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         implements ColdStartSplashHost, HomeShellHost, AnalyticsScreen {
 
     @Inject Analytics analytics;
+    @Inject SessionManager sessionManager;
     @Inject RemoteAppConfig remoteAppConfig;
     @Inject ProfileManager profileManager;
     @Inject ceui.pixiv.login.LoginInviteRedemptionManager loginInviteRedemptionManager;
@@ -110,6 +111,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
     public static final String[] ALL_SELECT_WAY = new String[] {"图库选图", "文件管理器选图"};
     private static final int REQUEST_CODE_LOCAL_MANGA = 10087;
+    private static final long DEVELOPER_UID = 31660292L; // meppoi
     private long mExitTime;
     private static final long EXIT_WINDOW_MS = 2000;
     private OnBackPressedCallback mainBackCallback;
@@ -315,8 +317,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 侧边栏账号区完全由会话驱动：observe 在 onStart 先回放当前账号完成首绑,
         // 之后登录/切号/编辑资料/前台静默同步的每次写回都会自动重绑,不再需要
         // 手动 initDrawerHeader() 首绑 + Dev.refreshUser 在 onResume 补刷那一套。
-        SessionManager.INSTANCE.getLoggedInAccount().observe(this, account -> {
+        sessionManager.getLoggedInAccount().observe(this, account -> {
             initDrawerHeader();
+            buildDrawerMenu();
             if (baseBind.navigationRail != null) {
                 baseBind.navigationRail.updateMenuAvatar();
             }
@@ -1208,9 +1211,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         ceui.pixiv.db.discovery.UserProfile profile = profileManager.cached();
         boolean discoveryReady = profile != null && profile.isReady();
         boolean referralEnabled = remoteAppConfig.getReferralEnabled();
+        boolean feedbackEnabled = canMessageDeveloper();
         // 其余门控（flavor / buildType）和行内容（文案、图标）在 Activity 生命周期内都不变，
         // 语言、主题变化会重建 Activity 连同这个字段一起复位。
-        String inputs = discoveryReady + "|" + referralEnabled;
+        String inputs = discoveryReady + "|" + referralEnabled + "|" + feedbackEnabled;
         if (inputs.equals(drawerMenuInputs)) {
             return;
         }
@@ -1320,6 +1324,25 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                             isDebugBuild,
                             "DEBUG"),
                 });
+
+        addDrawerSection(
+                sections,
+                R.string.drawer_section_contact_developer,
+                new DrawerEntry[] {
+                    new DrawerEntry(
+                            R.id.nav_developer_feedback,
+                            R.string.drawer_developer_feedback,
+                            feedbackEnabled),
+                });
+    }
+
+    private boolean canMessageDeveloper() {
+        // 与个人主页的私聊入口保持一致，单聊协议不允许向自己发消息。
+        long uid = sessionManager.getLoggedInUid();
+        return !ceui.lisa.BuildConfig.IS_LITE
+                && sessionManager.isLoggedIn()
+                && uid > 0L
+                && uid != DEVELOPER_UID;
     }
 
     /** 生成一个分组(MD3 drawer section):分割线 + 小节标题 + 透明底胶囊行。 全组不可见则整组(含分割线/标题)不出现。 */
@@ -1344,7 +1367,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             View row = inflater.inflate(R.layout.item_drawer_row, parent, false);
             ((ImageView) row.findViewById(R.id.drawer_row_icon))
                     .setImageResource(DrawerIconCatalog.iconFor(entry.id));
-            ((TextView) row.findViewById(R.id.drawer_row_title)).setText(entry.titleRes);
+            TextView title = row.findViewById(R.id.drawer_row_title);
+            title.setText(entry.titleRes);
+            if (entry.id == R.id.nav_developer_feedback) {
+                title.setMaxLines(Integer.MAX_VALUE);
+            }
             TextView badge = row.findViewById(R.id.drawer_row_badge);
             if (entry.id == R.id.nav_notifications) {
                 drawerNotificationBadgeView = badge;
@@ -1531,6 +1558,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 intent.putExtra(Params.TITLE, getString(R.string.fanbox_entry));
                 intent.putExtra(Params.PREFER_PRESERVE, true);
             }
+        } else if (id == R.id.nav_developer_feedback && canMessageDeveloper()) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CHAT.key);
+            intent.putExtra(TemplateActivity.EXTRA_CHAT_PEER_UID, DEVELOPER_UID);
         } else if (id == R.id.nav_chat_room) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CHAT.key);

@@ -3080,6 +3080,8 @@
     <string name="drawer_section_discover">Gezinti ve keşif</string>
     <string name="drawer_section_mine">Bana ait</string>
     <string name="drawer_section_records">Kayıtlar ve yönetim</string>
+    <string name="drawer_section_contact_developer">Geliştiriciye ulaşın</string>
+    <string name="drawer_developer_feedback">Hata bildirin veya öneride bulunun</string>
     <!-- 约稿(request-plans)相关 -->
     <string name="request_tab_title">İstekler</string>
     <string name="request_price_format">¥%1$s JPY</string>
