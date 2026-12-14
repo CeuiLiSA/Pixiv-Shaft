@@ -4,20 +4,13 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import androidx.annotation.ColorInt
 import androidx.annotation.VisibleForTesting
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -27,78 +20,49 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentArtlistsBinding
+import ceui.pixiv.witstudio.motion.WitMorphPillView
+import ceui.pixiv.witstudio.motion.WitMotionCurves
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
 import ceui.pixiv.witstudio.theme.motionEnabled
-import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
+
+internal typealias ArtlistSearchMorphPillView = WitMorphPillView
 
 /**
  * Pure, deterministic choreography math for the Browse <-> Search shared-element transition in
- * [ArtlistsFragment]. Kept stateless so every timing envelope, asymmetric stage curve, and
- * predictive-back scrub mapping can be verified directly in fast JVM unit tests.
+ * [ArtlistsFragment], built on top of `:witstudio`'s shared [WitMotionCurves].
  */
 internal object ArtlistSearchMotionMath {
-    const val SPRING_SCALE = 1000f
-    const val SPRING_MIN_VISIBLE_CHANGE = 3.5f
-    const val ENTER_STIFFNESS = 440f
-    const val ENTER_DAMPING = 0.90f
-    const val EXIT_STIFFNESS = 380f
-    const val EXIT_DAMPING = 0.92f
+    const val SPRING_SCALE = WitMotionCurves.SPRING_SCALE
+    const val SPRING_MIN_VISIBLE_CHANGE = WitMotionCurves.SPRING_MIN_VISIBLE_CHANGE
+    const val ENTER_STIFFNESS = WitMotionCurves.ENTER_STIFFNESS
+    const val ENTER_DAMPING = WitMotionCurves.ENTER_DAMPING
+    const val EXIT_STIFFNESS = WitMotionCurves.EXIT_STIFFNESS
+    const val EXIT_DAMPING = WitMotionCurves.EXIT_DAMPING
     const val MAX_STAGGER_SLOTS = 8
     const val MAX_BROWSE_CARD_STAGGER = 5
 
-    fun lerp(start: Float, end: Float, fraction: Float): Float = start + (end - start) * fraction
+    fun lerp(start: Float, end: Float, fraction: Float): Float =
+        WitMotionCurves.lerp(start, end, fraction)
 
-    fun segmentProgress(p: Float, start: Float, end: Float): Float {
-        if (end <= start) return if (p >= end) 1f else 0f
-        return ((p.coerceIn(0f, 1f) - start) / (end - start)).coerceIn(0f, 1f)
-    }
+    fun segmentProgress(p: Float, start: Float, end: Float): Float =
+        WitMotionCurves.segmentProgress(p, start, end)
 
-    fun smoothstep(t: Float): Float {
-        val c = t.coerceIn(0f, 1f)
-        return c * c * (3f - 2f * c)
-    }
+    fun smoothstep(t: Float): Float = WitMotionCurves.smoothstep(t)
 
-    fun easeOutCubic(t: Float): Float {
-        val c = t.coerceIn(0f, 1f)
-        val inv = 1f - c
-        return 1f - inv * inv * inv
-    }
+    fun easeOutCubic(t: Float): Float = WitMotionCurves.easeOutCubic(t)
 
-    fun easeInOutCubic(t: Float): Float {
-        val c = t.coerceIn(0f, 1f)
-        return if (c < 0.5f) {
-            4f * c * c * c
-        } else {
-            val f = -2f * c + 2f
-            1f - (f * f * f) * 0.5f
-        }
-    }
+    fun easeInOutCubic(t: Float): Float = WitMotionCurves.easeInOutCubic(t)
 
-    /**
-     * Maps Android's predictive back gesture progress (`0..1`) into a rubber-banded live transition
-     * progress (`1.0 -> 0.44`) so the user physically scrubs the search pill, chrome tabs, and
-     * search landing veil under their finger before committing or cancelling.
-     */
-    fun predictiveBackScrubProgress(backProgress: Float): Float {
-        val eased = easeOutCubic(backProgress.coerceIn(0f, 1f))
-        return (1f - eased * 0.56f).coerceIn(0.44f, 1f)
-    }
+    fun predictiveBackScrubProgress(backProgress: Float): Float =
+        WitMotionCurves.predictiveBackScrubProgress(backProgress)
 
-    /**
-     * Asymmetric backdrop veil curve calibrated in spring space (`smoothstep` over damped spring
-     * progress avoids double ease-out slamming):
-     * - Entering: melts in smoothly (`0.04..0.72`) as Browse tabs fold up.
-     * - Exiting: clears search cards first, then dissolves the veil across `0.86..0.04` (~170ms)
-     *   in lockstep with the rising artlist cards before reaching 0 cleanly ahead of settle.
-     */
     fun asymmetricVeilAlpha(p: Float, entering: Boolean): Float =
         if (entering) {
             smoothstep(segmentProgress(p, 0.04f, 0.72f))
@@ -106,11 +70,6 @@ internal object ArtlistSearchMotionMath {
             smoothstep(segmentProgress(p, 0.04f, 0.86f))
         }
 
-    /**
-     * Staggered fade curve for search landing cards & recent history chips.
-     * On enter, items cascade smoothly upward; on exit, items soften and lift out before Browse
-     * cards begin emerging beneath the melting veil.
-     */
     fun asymmetricPanelContentAlpha(p: Float, entering: Boolean, staggerIndex: Int): Float =
         if (entering) {
             val slot = staggerIndex.coerceIn(0, MAX_STAGGER_SLOTS)
@@ -122,13 +81,6 @@ internal object ArtlistSearchMotionMath {
             smoothstep(segmentProgress(p, 0.62f, 0.96f))
         }
 
-    /**
-     * Direction-aware visibility curve (`1f` at Browse `p = 0`, `0f` at Search `p = 1`) for Browse
-     * chrome (tabs, sub-filters, flanking buttons, floating dock).
-     *
-     * Uses `smoothstep` rather than `easeOutCubic` because the driving [SpringAnimation] already
-     * provides physical ease-out deceleration in time — preventing front-loaded snapping.
-     */
     fun browseChromeVisibility(
         p: Float,
         entering: Boolean,
@@ -146,10 +98,6 @@ internal object ArtlistSearchMotionMath {
         }
     }
 
-    /**
-     * Direction-aware visibility curve (`0f` at Browse `p = 0`, `1f` at Search `p = 1`) for Search
-     * header text & Cancel button so outgoing text clears before incoming text appears.
-     */
     fun searchChromeVisibility(
         p: Float,
         entering: Boolean,
@@ -166,24 +114,18 @@ internal object ArtlistSearchMotionMath {
         }
     }
 
-    /**
-     * Staggered opacity (`0f` at Search `p = 1`, `1f` at Browse `p = 0`) for visible Browse
-     * artlist cards returning from the Search Landing overlay so the list blossoms in smoothly
-     * rather than snapping into place as a flat block.
-     */
     fun browseCardExitAlpha(p: Float, cardIndex: Int): Float {
         val u = (1f - p.coerceIn(0f, 1f))
-        val slot = cardIndex.coerceIn(0, MAX_BROWSE_CARD_STAGGER)
-        val start = 0.14f + slot * 0.08f
-        val end = (0.76f + slot * 0.08f).coerceAtMost(0.98f)
-        return smoothstep(segmentProgress(u, start, end))
+        return WitMotionCurves.staggerAlpha(
+            u = u,
+            slot = cardIndex,
+            maxSlots = MAX_BROWSE_CARD_STAGGER,
+            baseStart = 0.14f,
+            step = 0.08f,
+            window = 0.62f,
+        )
     }
 
-    /**
-     * Staggered vertical displacement multiplier (`1f` = tucked slightly below resting position at
-     * Search `p = 1`, `0f` = exact resting position at Browse `p = 0`). Uses linear mapping in
-     * spring progress so the spring's natural velocity deceleration cushions the card landing.
-     */
     fun browseCardExitOffsetFactor(p: Float, cardIndex: Int): Float {
         val u = (1f - p.coerceIn(0f, 1f))
         val slot = cardIndex.coerceIn(0, MAX_BROWSE_CARD_STAGGER)
@@ -192,10 +134,6 @@ internal object ArtlistSearchMotionMath {
         return 1f - segmentProgress(u, start, end)
     }
 
-    /**
-     * Hairline visibility multiplier for `WitScrollEdgeBlurView` during flight so the hard edge
-     * divider softens away while tabs/sub-filters are gliding instead of slicing across them.
-     */
     fun chromeHairlineMultiplier(p: Float, keepInSearch: Boolean): Float {
         val c = p.coerceIn(0f, 1f)
         val browseEnd = 1f - smoothstep(segmentProgress(c, 0f, 0.22f))
@@ -204,10 +142,6 @@ internal object ArtlistSearchMotionMath {
         return max(browseEnd, searchEnd)
     }
 
-    /**
-     * Returns vertical offset multiplier (`1f` = fully displaced, `0f` = resting position, tiny
-     * negative value during enter spring overshoot for tactile cushion).
-     */
     fun panelChildOffsetFactor(p: Float, entering: Boolean, staggerIndex: Int): Float {
         if (entering) {
             val slot = staggerIndex.coerceIn(0, MAX_STAGGER_SLOTS)
@@ -217,7 +151,6 @@ internal object ArtlistSearchMotionMath {
             val linear = ((p - start) / (end - start).coerceAtLeast(0.01f))
             if (linear <= 0f) return 1f
             if (linear >= 1f) {
-                // Preserve gentle spring follow-through past 1.0 without exaggerating displacement.
                 return (-(linear - 1f) * 0.45f).coerceAtLeast(-0.08f)
             }
             return 1f - easeOutCubic(linear)
@@ -226,255 +159,22 @@ internal object ArtlistSearchMotionMath {
         return (1f - t) * 0.52f
     }
 
-    /**
-     * Living magnifier pulse: starts at exact [baseScale] (`p = 0`), blooms gently mid-flight,
-     * and settles cleanly at `1.0f` (`p = 1`).
-     */
-    fun magnifierPulseScale(p: Float, baseScale: Float): Float {
-        val c = p.coerceIn(0f, 1f)
-        val linear = lerp(baseScale, 1f, easeOutCubic(c))
-        val pulse = sin(PI * c.toDouble()).toFloat() * 0.085f
-        return linear + pulse
-    }
+    fun magnifierPulseScale(p: Float, baseScale: Float): Float =
+        WitMotionCurves.magnifierPulseScale(p, baseScale)
 
-    /**
-     * Diagonal liquid-glass sheen progress in `[0, 1]` during Enter flight, or `-1f` when inactive.
-     */
-    fun sheenProgress(p: Float, entering: Boolean): Float {
-        if (!entering) return -1f
-        val c = p.coerceIn(0f, 1f)
-        if (c <= 0.14f || c >= 0.95f) return -1f
-        return ((c - 0.14f) / (0.95f - 0.14f)).coerceIn(0f, 1f)
-    }
+    fun sheenProgress(p: Float, entering: Boolean): Float =
+        WitMotionCurves.sheenProgress(p, entering)
 
-    fun sheenEnvelopeAlpha(sheenT: Float, isDark: Boolean): Float {
-        if (sheenT <= 0f || sheenT >= 1f) return 0f
-        val maxAlpha = if (isDark) 0.16f else 0.22f
-        return sin(PI * sheenT.toDouble()).toFloat() * maxAlpha
-    }
+    fun sheenEnvelopeAlpha(sheenT: Float, isDark: Boolean): Float =
+        WitMotionCurves.sheenEnvelopeAlpha(sheenT, isDark)
 
-    fun focusAuraAlpha(p: Float, entering: Boolean, isDark: Boolean): Float {
-        if (!entering) return 0f
-        val seg = segmentProgress(p, 0.18f, 1.0f)
-        if (seg <= 0f || seg >= 1f) return 0f
-        val peak = if (isDark) 0.24f else 0.16f
-        return sin(PI * seg.toDouble()).toFloat() * peak
-    }
+    fun focusAuraAlpha(p: Float, entering: Boolean, isDark: Boolean): Float =
+        WitMotionCurves.focusAuraAlpha(p, entering, isDark)
 
-    fun strokeBreathFactor(p: Float): Float {
-        val c = p.coerceIn(0f, 1f)
-        return 1f + 0.55f * sin(PI * c.toDouble()).toFloat()
-    }
+    fun strokeBreathFactor(p: Float): Float = WitMotionCurves.strokeBreathFactor(p)
 
-    /**
-     * Interpolates capsule bounds between [browse] and [search], keeping width at least height so
-     * stadium end-caps stay circular even under spring overshoot or narrow-screen circle morphs.
-     */
-    fun interpolatePillRect(browse: RectF, search: RectF, progress: Float, out: RectF) {
-        val top = lerp(browse.top, search.top, progress)
-        val bottom = lerp(browse.bottom, search.bottom, progress)
-        val minH = max(1f, bottom - top)
-        var left = lerp(browse.left, search.left, progress)
-        var right = lerp(browse.right, search.right, progress)
-        if (right - left < minH) {
-            val mid = (left + right) * 0.5f
-            left = mid - minH * 0.5f
-            right = mid + minH * 0.5f
-        }
-        out.set(left, top, right, bottom)
-    }
-}
-
-/**
- * Corner-preserving shared-element capsule overlay rendered directly inside `top_header_host`
- * during Browse <-> Search flight.
- *
- * Unlike `scaleX` on a pill ViewGroup (which distorts semicircular caps and squashes inner icons),
- * this view draws the live interpolated stadium rect with true `radius = height / 2`, smooth
- * fill/stroke interpolation, an ambient theme focus aura, and a subtle diagonal liquid-glass sheen.
- * At `progress = 0f` and `progress = 1f`, its output matches the steady-state Browse and Search
- * pill drawables to the exact pixel for zero handoff pop.
- */
-internal class ArtlistSearchMorphPillView(context: Context) : View(context) {
-
-    private val density = context.resources.displayMetrics.density
-    private val pillRect = RectF()
-    private val auraRect = RectF()
-    private val strokeRect = RectF()
-    private val pillPath = Path()
-    private val sheenMatrix = Matrix()
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-
-    @ColorInt
-    private var browseFillColor: Int = Color.TRANSPARENT
-
-    @ColorInt
-    private var searchFillColor: Int = Color.TRANSPARENT
-
-    @ColorInt
-    private var browseStrokeColor: Int = Color.TRANSPARENT
-
-    @ColorInt
-    private var searchStrokeColor: Int = Color.TRANSPARENT
-
-    @ColorInt
-    private var glowColor: Int = Color.TRANSPARENT
-
-    @ColorInt
-    private var sheenColor: Int = Color.WHITE
-
-    private var isDark: Boolean = false
-    private var baseStrokePx: Float = context.hairlinePx().toFloat()
-
-    private var active: Boolean = false
-    private var entering: Boolean = true
-    private var isRtl: Boolean = false
-    private var progress: Float = 0f
-    private var sheenWidthCache: Float = -1f
-    private var sheenColorCache: Int = 0
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        isClickable = false
-        isFocusable = false
-        visibility = GONE
-    }
-
-    fun configurePalette(
-        @ColorInt browseFill: Int,
-        @ColorInt searchFill: Int,
-        @ColorInt browseStroke: Int,
-        @ColorInt searchStroke: Int,
-        @ColorInt glow: Int,
-        @ColorInt sheen: Int,
-        dark: Boolean,
-        strokePx: Float,
-    ) {
-        browseFillColor = browseFill
-        searchFillColor = searchFill
-        browseStrokeColor = browseStroke
-        searchStrokeColor = searchStroke
-        glowColor = glow
-        sheenColor = sheen
-        isDark = dark
-        baseStrokePx = strokePx.coerceAtLeast(1f)
-        sheenWidthCache = -1f
-    }
-
-    fun render(
-        browseRect: RectF,
-        searchRect: RectF,
-        progress: Float,
-        entering: Boolean,
-        isRtl: Boolean,
-    ) {
-        if (browseRect.width() <= 0f || searchRect.width() <= 0f) return
-        this.progress = progress
-        this.entering = entering
-        this.isRtl = isRtl
-        this.active = true
-        ArtlistSearchMotionMath.interpolatePillRect(browseRect, searchRect, progress, pillRect)
-        invalidate()
-    }
-
-    fun clearRender() {
-        active = false
-        visibility = GONE
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Never allow AT_MOST measurement inside a wrap_content FrameLayout (top_header_host) to
-        // inflate the header container to full viewport height and crush sibling tab/filter rows.
-        val defaultHeight = (52f * density).roundToInt().coerceAtLeast(1)
-        setMeasuredDimension(
-            getDefaultSize(suggestedMinimumWidth, widthMeasureSpec),
-            resolveSize(defaultHeight, heightMeasureSpec),
-        )
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (!active || pillRect.width() <= 0f || pillRect.height() <= 0f) return
-        val pClamped = progress.coerceIn(0f, 1f)
-        val radius = min(pillRect.width(), pillRect.height()) * 0.5f
-
-        // 1. Subtle outer ambient theme focus aura (peaks mid-enter, returns cleanly to 0 on settle)
-        val auraAlpha = ArtlistSearchMotionMath.focusAuraAlpha(pClamped, entering, isDark)
-        if (auraAlpha > 0.004f) {
-            val auraWidth = 2.6f * density
-            val expand = 1.4f * density
-            auraRect.set(
-                pillRect.left - expand,
-                pillRect.top - expand,
-                pillRect.right + expand,
-                pillRect.bottom + expand,
-            )
-            auraPaint.strokeWidth = auraWidth
-            auraPaint.color = ColorUtils.setAlphaComponent(glowColor, (auraAlpha * 255f).roundToInt().coerceIn(0, 255))
-            val auraRadius = min(auraRect.width(), auraRect.height()) * 0.5f
-            canvas.drawRoundRect(auraRect, auraRadius, auraRadius, auraPaint)
-        }
-
-        // 2. Smoothly interpolated stadium pill fill
-        fillPaint.color = ColorUtils.blendARGB(browseFillColor, searchFillColor, pClamped)
-        canvas.drawRoundRect(pillRect, radius, radius, fillPaint)
-
-        // 3. Delicate diagonal liquid-glass specular sheen sweeping across the pill interior on enter
-        val sheenT = ArtlistSearchMotionMath.sheenProgress(pClamped, entering)
-        val sheenAlpha = ArtlistSearchMotionMath.sheenEnvelopeAlpha(sheenT, isDark)
-        if (sheenAlpha > 0.004f) {
-            val bandW = max(pillRect.width() * 0.42f, 56f * density)
-            ensureSheenShader(bandW)
-            val travelStart = if (isRtl) pillRect.right + bandW * 0.35f else pillRect.left - bandW * 1.15f
-            val travelEnd = if (isRtl) pillRect.left - bandW * 1.15f else pillRect.right + bandW * 0.35f
-            val offsetX = ArtlistSearchMotionMath.lerp(travelStart, travelEnd, sheenT)
-            sheenMatrix.setTranslate(offsetX, pillRect.top)
-            sheenPaint.shader?.setLocalMatrix(sheenMatrix)
-            sheenPaint.alpha = (sheenAlpha * 255f).roundToInt().coerceIn(0, 255)
-            pillPath.rewind()
-            pillPath.addRoundRect(pillRect, radius, radius, Path.Direction.CW)
-            val save = canvas.save()
-            canvas.clipPath(pillPath)
-            canvas.drawRect(pillRect, sheenPaint)
-            canvas.restoreToCount(save)
-        }
-
-        // 4. Breathing hairline stroke morphing from calm cardHairline -> focused accent alpha30
-        val strokeW = baseStrokePx * ArtlistSearchMotionMath.strokeBreathFactor(pClamped)
-        val halfStroke = strokeW * 0.5f
-        strokeRect.set(
-            pillRect.left + halfStroke,
-            pillRect.top + halfStroke,
-            pillRect.right - halfStroke,
-            pillRect.bottom - halfStroke,
-        )
-        strokePaint.strokeWidth = strokeW
-        strokePaint.color = ColorUtils.blendARGB(browseStrokeColor, searchStrokeColor, pClamped)
-        val strokeRadius = max(0f, min(strokeRect.width(), strokeRect.height()) * 0.5f)
-        canvas.drawRoundRect(strokeRect, strokeRadius, strokeRadius, strokePaint)
-    }
-
-    private fun ensureSheenShader(bandWidth: Float) {
-        if (sheenWidthCache == bandWidth && sheenColorCache == sheenColor && sheenPaint.shader != null) return
-        sheenWidthCache = bandWidth
-        sheenColorCache = sheenColor
-        val transparent = ColorUtils.setAlphaComponent(sheenColor, 0)
-        val softMid = ColorUtils.setAlphaComponent(sheenColor, 200)
-        val peak = ColorUtils.setAlphaComponent(sheenColor, 255)
-        // Slight vertical slant creates a refined diagonal glass glint.
-        sheenPaint.shader = LinearGradient(
-            0f,
-            0f,
-            bandWidth,
-            bandWidth * 0.32f,
-            intArrayOf(transparent, softMid, peak, softMid, transparent),
-            floatArrayOf(0f, 0.32f, 0.50f, 0.68f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
+    fun interpolatePillRect(browse: RectF, search: RectF, progress: Float, out: RectF) =
+        WitMotionCurves.interpolatePillRect(browse, search, progress, out)
 }
 
 /**

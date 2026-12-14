@@ -7,6 +7,7 @@ import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.core.content.res.use
 import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.RecyclerView
 
 /**
  * 宿主 app 注入给列表框架的那几件「本模块无从知晓」的事。
@@ -78,6 +79,18 @@ interface FeedHost {
      * 不再拼「点击重试」提示，断网恢复也不再自动重刷该错误。
      */
     fun errorAction(fragment: Fragment, throwable: Throwable): FeedErrorAction? = null
+
+    /**
+     * 首屏由加载/空态切入真实列表，或整代切换（切 tab / 切筛选）落地时的入场动效钩子。
+     * 返回可取消句柄供框架在销毁、重装或下一次刷新时立刻归位；默认 no-op，保持 `:feeds`
+     * 与具体动效库解耦。
+     */
+    fun animateFeedReveal(listView: RecyclerView, isFullSwap: Boolean): FeedRevealHandle? = null
+}
+
+/** 列表入场动效的可取消句柄。 */
+interface FeedRevealHandle {
+    fun cancel(resetViews: Boolean = true)
 }
 
 /** 全屏错误态的宿主操作按钮描述（文案 + 是否隐藏无意义的重试提示 + 点击回调）。 */

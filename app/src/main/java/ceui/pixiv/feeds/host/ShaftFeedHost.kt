@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.update.UpgradeRequiredPrompt
 import ceui.pixiv.chat.base.isNetworkClassError
 import ceui.pixiv.feeds.FeedErrorAction
 import ceui.pixiv.feeds.FeedFramework
 import ceui.pixiv.feeds.FeedHost
+import ceui.pixiv.feeds.FeedRevealHandle
 import ceui.pixiv.feeds.FeedTheme
 import ceui.pixiv.services.appServices
 import ceui.pixiv.services.requireNetworkStateManager
@@ -17,6 +19,7 @@ import ceui.pixiv.shaftapi.ClientVersionInterceptor
 import ceui.pixiv.ui.common.getHumanReadableMessage
 import ceui.pixiv.ui.debug.openNetworkTestPage
 import ceui.pixiv.utils.NetworkStateManager
+import ceui.pixiv.witstudio.motion.WitStaggerReveal
 import ceui.pixiv.witstudio.theme.V3Palette
 import com.hjq.toast.Toaster
 
@@ -106,5 +109,43 @@ object ShaftFeedHost : FeedHost {
                 (fragment.activity as? FragmentActivity)?.let(UpgradeRequiredPrompt::open)
             },
         )
+    }
+
+    /**
+     * 全 App 列表首屏加载 / 整代切换的统一弹簧错峰显现：
+     * - 用户开始手动拖动列表时立刻取消并归位，绝不与滚动手势打架；
+     * - 完整复用 `:witstudio` 的 [WitStaggerReveal]。
+     */
+    override fun animateFeedReveal(listView: RecyclerView, isFullSwap: Boolean): FeedRevealHandle {
+        val config = if (isFullSwap) WitStaggerReveal.SUBTLE_CONFIG else WitStaggerReveal.DEFAULT_CONFIG
+        var scrollListener: RecyclerView.OnScrollListener? = null
+        val revealHandle = WitStaggerReveal.playOnNextPreDraw(
+            container = listView,
+            config = config,
+            onFinished = {
+                scrollListener?.let(listView::removeOnScrollListener)
+                scrollListener = null
+            },
+        )
+        if (revealHandle.isActive) {
+            val listener = object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        recyclerView.removeOnScrollListener(this)
+                        scrollListener = null
+                        revealHandle.cancel(resetViews = true)
+                    }
+                }
+            }
+            scrollListener = listener
+            listView.addOnScrollListener(listener)
+        }
+        return object : FeedRevealHandle {
+            override fun cancel(resetViews: Boolean) {
+                scrollListener?.let(listView::removeOnScrollListener)
+                scrollListener = null
+                revealHandle.cancel(resetViews = resetViews)
+            }
+        }
     }
 }

@@ -2,7 +2,9 @@ package ceui.pixiv.feeds
 
 import android.content.res.ColorStateList
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
+import android.view.ViewPropertyAnimator
 import android.widget.FrameLayout
 import androidx.annotation.ColorInt
 import androidx.annotation.LayoutRes
@@ -148,6 +150,16 @@ abstract class FeedFragment(
      * 完全换批 / 重排仍按原有规则清空重填并回顶，不受此开关影响。
      */
     protected open val resetScrollOnRefresh: Boolean = false
+
+    /**
+     * 首屏由骨架/加载态切入内容，或整代切换（切 tab / 切筛选）落盘时是否播放轻量层叠显现动效。
+     * 横向货架会自动跳过；特定需要纯静态落盘的页面可覆写为 false。
+     */
+    protected open val revealMotionEnabled: Boolean = true
+
+    private var activeRevealHandle: FeedRevealHandle? = null
+    private var skeletonFadeOutAnimator: ViewPropertyAnimator? = null
+    private var stateFadeInAnimator: ViewPropertyAnimator? = null
 
     /**
      * 运行时开关下拉刷新。用于「页面进入某种临时态就不该整页重刷」的场景——收藏标签页进入
@@ -389,6 +401,7 @@ abstract class FeedFragment(
      */
     protected fun rebuildList() {
         val binding = _binding ?: return
+        cancelRevealAndChromeAnimations()
         installList(binding)
         render(feedViewModel.uiState.value)
     }
@@ -401,6 +414,7 @@ abstract class FeedFragment(
     protected fun relayoutList(rebindItems: () -> Unit) {
         val binding = _binding ?: return
         val adapter = feedAdapter ?: return
+        cancelRevealAndChromeAnimations()
         val listView = binding.feedListView
         listView.itemAnimator = null
         while (listView.itemDecorationCount > 0) {
@@ -441,6 +455,7 @@ abstract class FeedFragment(
     }
 
     override fun onDestroyView() {
+        cancelRevealAndChromeAnimations()
         stateCollectJob?.cancel()
         stateCollectJob = null
         feedAdapter = null
@@ -703,7 +718,13 @@ abstract class FeedFragment(
             // view 可能在这一帧后就销毁；listView 是捕获的强引用，post 照常跑，只是往一个已 detach
             // 的列表上设回 animator——无害且不泄漏（listView 随 view 一起回收）。
             listView.post { listView.itemAnimator = listItemAnimator }
-            afterListCommitted(adapter, state, resetScroll = true)
+            afterListCommitted(
+                adapter = adapter,
+                state = state,
+                resetScroll = true,
+                triggerReveal = displayList.isNotEmpty(),
+                isFullSwap = true,
+            )
         }
     }
 
@@ -714,6 +735,8 @@ abstract class FeedFragment(
         adapter: FeedAdapter,
         state: FeedUiState,
         resetScroll: Boolean = false,
+        triggerReveal: Boolean = false,
+        isFullSwap: Boolean = false,
     ) {
         // 旧 view / rebuildList 换下来的 adapter 仍可能有后台 diff 在收尾。
         if (feedAdapter !== adapter) return
@@ -726,8 +749,43 @@ abstract class FeedFragment(
         }
         lastCommittedGeneration = state.refreshGeneration
         restoreVisibilityAnchor(state)
+        if (triggerReveal) {
+            triggerFeedRevealIfEligible(feedBinding.feedListView, isFullSwap = isFullSwap)
+        }
         onListCommitted(state)
         rearmPaginationIfNearEnd()
+    }
+
+    private fun triggerFeedRevealIfEligible(listView: RecyclerView, isFullSwap: Boolean) {
+        if (!revealMotionEnabled || !isSystemMotionEnabled()) return
+        val lm = listView.layoutManager
+        if (lm is LinearLayoutManager && lm.orientation == RecyclerView.HORIZONTAL) return
+        if (lm is StaggeredGridLayoutManager && lm.orientation == StaggeredGridLayoutManager.HORIZONTAL) return
+        activeRevealHandle?.cancel(resetViews = true)
+        activeRevealHandle = FeedFramework.host.animateFeedReveal(listView, isFullSwap = isFullSwap)
+    }
+
+    private fun cancelRevealAndChromeAnimations() {
+        activeRevealHandle?.cancel(resetViews = true)
+        activeRevealHandle = null
+        skeletonFadeOutAnimator?.cancel()
+        skeletonFadeOutAnimator = null
+        stateFadeInAnimator?.cancel()
+        stateFadeInAnimator = null
+        _binding?.let { b ->
+            b.feedSkeleton.alpha = 1f
+            b.feedStateContainer.alpha = 1f
+            b.feedStateContainer.translationY = 0f
+        }
+    }
+
+    private fun isSystemMotionEnabled(): Boolean {
+        val ctx = context ?: return false
+        return Settings.Global.getFloat(
+            ctx.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) != 0f
     }
 
     /**
@@ -865,13 +923,22 @@ abstract class FeedFragment(
         // 整代替换（下拉刷新 / 冷启的缓存→网络）**且新旧两代真的会撕**时才绕开 DiffUtil，
         // 见 [FeedUiState.refreshGeneration] 和 [needsCleanSwapAcrossGenerations]。
         // adapter 还空着（首屏、旋转重建、rebuildList 换过 adapter）时没有「旧代」可撕。
+        val wasEmpty = adapter.itemCount == 0
         val newGeneration = state.refreshGeneration != lastCommittedGeneration
         if (newGeneration && adapter.itemCount > 0 && displayList.isNotEmpty() &&
             needsCleanSwapAcrossGenerations(adapter.currentList, displayList)
         ) {
             commitNewGeneration(adapter, displayList, state)
         } else {
-            adapter.submitList(displayList) { afterListCommitted(adapter, state) }
+            val revealFromEmpty = wasEmpty && displayList.isNotEmpty()
+            adapter.submitList(displayList) {
+                afterListCommitted(
+                    adapter = adapter,
+                    state = state,
+                    triggerReveal = revealFromEmpty,
+                    isFullSwap = false,
+                )
+            }
         }
 
         val binding = feedBinding
@@ -884,9 +951,9 @@ abstract class FeedFragment(
             prewarmFirstScreen(binding.feedListView)
         }
 
-        // 首屏加载：瀑布流 → 骨架图，其它 → 转圈圈。骨架 View 靠自身 isShown 自管 shimmer 动画。
+        // 首屏加载：瀑布流 → 骨架图，其它 → 转圈圈。骨架退场切入真实列表时做轻柔溶出，避免 0ms 硬切。
         val showSkeleton = skeletonEnabled && state.showFullscreenLoading
-        binding.feedSkeleton.isVisible = showSkeleton
+        updateSkeletonVisibility(binding, showSkeleton = showSkeleton, hasContent = displayList.isNotEmpty())
         val showSpinner = state.showFullscreenLoading && !showSkeleton
         binding.feedLoading.isVisible = showSpinner
 
@@ -955,7 +1022,8 @@ abstract class FeedFragment(
             binding.feedStateAction.setOnClickListener(null)
         }
 
-        binding.feedStateContainer.isVisible = showSpinner || stateText != null
+        val showStateBox = showSpinner || stateText != null
+        updateStateContainerVisibility(binding, showStateBox = showStateBox, animateIn = stateText != null)
 
         // 有内容兜底时的刷新失败只提示一次，不打断浏览；已消费标记在 VM（旋转重建不重复提示）
         val refreshError = state.refresh as? LoadState.Error
@@ -963,6 +1031,82 @@ abstract class FeedFragment(
             feedViewModel.shouldNotifyRefreshError(refreshError)
         ) {
             onRefreshFailedWithContent(refreshError.throwable)
+        }
+    }
+
+    private fun updateSkeletonVisibility(
+        binding: FragmentFeedBinding,
+        showSkeleton: Boolean,
+        hasContent: Boolean,
+    ) {
+        val skeleton = binding.feedSkeleton
+        if (showSkeleton) {
+            skeletonFadeOutAnimator?.cancel()
+            skeletonFadeOutAnimator = null
+            skeleton.alpha = 1f
+            skeleton.isVisible = true
+            return
+        }
+        if (!skeleton.isVisible) return
+        if (hasContent && revealMotionEnabled && isSystemMotionEnabled()) {
+            skeletonFadeOutAnimator?.cancel()
+            val anim = skeleton.animate()
+                .alpha(0f)
+                .setDuration(SKELETON_FADEOUT_MS)
+                .withEndAction {
+                    skeletonFadeOutAnimator = null
+                    if (_binding === binding) {
+                        skeleton.isVisible = false
+                        skeleton.alpha = 1f
+                    }
+                }
+            skeletonFadeOutAnimator = anim
+            anim.start()
+        } else {
+            skeletonFadeOutAnimator?.cancel()
+            skeletonFadeOutAnimator = null
+            skeleton.isVisible = false
+            skeleton.alpha = 1f
+        }
+    }
+
+    private fun updateStateContainerVisibility(
+        binding: FragmentFeedBinding,
+        showStateBox: Boolean,
+        animateIn: Boolean,
+    ) {
+        val container = binding.feedStateContainer
+        if (!showStateBox) {
+            stateFadeInAnimator?.cancel()
+            stateFadeInAnimator = null
+            container.isVisible = false
+            container.alpha = 1f
+            container.translationY = 0f
+            return
+        }
+        if (container.isVisible) return
+        container.isVisible = true
+        if (animateIn && revealMotionEnabled && isSystemMotionEnabled()) {
+            stateFadeInAnimator?.cancel()
+            val offsetPx = 8f * resources.displayMetrics.density
+            container.alpha = 0f
+            container.translationY = offsetPx
+            val anim = container.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(STATE_FADEIN_MS)
+                .withEndAction {
+                    stateFadeInAnimator = null
+                    if (_binding === binding) {
+                        container.alpha = 1f
+                        container.translationY = 0f
+                    }
+                }
+            stateFadeInAnimator = anim
+            anim.start()
+        } else {
+            container.alpha = 1f
+            container.translationY = 0f
         }
     }
 
@@ -1023,5 +1167,7 @@ abstract class FeedFragment(
 
         /** 每帧预建几张：建 1 张 ~20~30ms，2 张≈一帧多一点，不至于让骨架 shimmer 明显停住。 */
         private const val PREWARM_PER_FRAME = 2
+        private const val SKELETON_FADEOUT_MS = 140L
+        private const val STATE_FADEIN_MS = 170L
     }
 }
