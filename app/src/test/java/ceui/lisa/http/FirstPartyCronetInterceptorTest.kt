@@ -701,6 +701,7 @@ class FirstPartyCronetInterceptorTest {
         val hop2Recognized = java.util.concurrent.CountDownLatch(1)
         val lateDelivered = java.util.concurrent.CountDownLatch(1)
         val redirected = java.util.concurrent.atomic.AtomicBoolean(false)
+        val firstHop2Poll = java.util.concurrent.atomic.AtomicBoolean(true)
         val hop1ListenerRef = java.util.concurrent.atomic.AtomicReference<UrlRequest.StatusListener?>(null)
 
         val engine = FakeCronetEngine { _, callback, executor ->
@@ -724,12 +725,13 @@ class FirstPartyCronetInterceptorTest {
                     if (!redirected.get()) {
                         hop1ListenerRef.compareAndSet(null, listener)
                         hop1Polled.countDown()
-                    } else {
-                        // First hop 2 poll signals recognition without overwriting statusRef before lateDelivered.
+                    } else if (firstHop2Poll.compareAndSet(true, false)) {
+                        // First hop 2 poll signals recognition, waits for hop 1's stale callback, and returns
+                        // without writing CONNECTING so the waiting loop consumes whatever is in statusRef.
                         hop2Recognized.countDown()
-                        if (lateDelivered.count == 0L) {
-                            listener?.onStatus(UrlRequest.Status.CONNECTING)
-                        }
+                        assertTrue("late callback should finish", lateDelivered.await(2, TimeUnit.SECONDS))
+                    } else {
+                        listener?.onStatus(UrlRequest.Status.CONNECTING)
                     }
                 }
                 responseChunks = listOf("clean-hop2".toByteArray())

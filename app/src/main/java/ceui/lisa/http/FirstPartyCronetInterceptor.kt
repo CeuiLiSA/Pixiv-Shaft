@@ -195,6 +195,8 @@ class FirstPartyCronetInterceptor(
             val effectiveMethodRef = java.util.concurrent.atomic.AtomicReference(method)
             val droppedBodyOnRedirect = AtomicBoolean(false)
             val hopGeneration = AtomicInteger(0)
+            val hopLock = Any()
+            val phaseTimedOutHop = AtomicInteger(-1)
 
             val readTimeoutMs = chain.readTimeoutMillis().toLong()
             val streamingSource =
@@ -213,17 +215,22 @@ class FirstPartyCronetInterceptor(
                         newLocationUrl: String,
                     ) {
                         if (followRedirects) {
-                            val status = info.httpStatusCode
-                            val curMethod = effectiveMethodRef.get()
-                            val convertToGet =
-                                (status == 303 && !curMethod.equals("GET", ignoreCase = true) && !curMethod.equals("HEAD", ignoreCase = true)) ||
-                                    ((status == 301 || status == 302) && curMethod.equals("POST", ignoreCase = true))
-                            if (convertToGet) {
-                                effectiveMethodRef.set("GET")
-                                droppedBodyOnRedirect.set(true)
+                            synchronized(hopLock) {
+                                if (phaseTimedOutHop.get() == hopGeneration.get()) {
+                                    return
+                                }
+                                val status = info.httpStatusCode
+                                val curMethod = effectiveMethodRef.get()
+                                val convertToGet =
+                                    (status == 303 && !curMethod.equals("GET", ignoreCase = true) && !curMethod.equals("HEAD", ignoreCase = true)) ||
+                                        ((status == 301 || status == 302) && curMethod.equals("POST", ignoreCase = true))
+                                if (convertToGet) {
+                                    effectiveMethodRef.set("GET")
+                                    droppedBodyOnRedirect.set(true)
+                                }
+                                hopGeneration.incrementAndGet()
+                                req.followRedirect()
                             }
-                            hopGeneration.incrementAndGet()
-                            req.followRedirect()
                         } else {
                             responseInfoRef[0] = info
                             redirectStopped.set(true)
@@ -325,6 +332,8 @@ class FirstPartyCronetInterceptor(
                 urlRequest = urlRequest,
                 headersLatch = headersLatch,
                 hopGeneration = hopGeneration,
+                hopLock = hopLock,
+                phaseTimedOutHop = phaseTimedOutHop,
                 startNanos = startNanos,
                 callDeadlineNanos = callDeadlineNanos,
             )
@@ -406,6 +415,8 @@ class FirstPartyCronetInterceptor(
         urlRequest: UrlRequest,
         headersLatch: CountDownLatch,
         hopGeneration: AtomicInteger,
+        hopLock: Any,
+        phaseTimedOutHop: AtomicInteger,
         startNanos: Long,
         callDeadlineNanos: Long?,
     ) {
@@ -479,10 +490,19 @@ class FirstPartyCronetInterceptor(
                 throw InterruptedIOException("timeout")
             }
             if (phaseDeadlineNanos != null && now >= phaseDeadlineNanos) {
-                if (hopGeneration.get() != seenHop) {
+                val canceledForHop =
+                    synchronized(hopLock) {
+                        if (hopGeneration.get() != seenHop) {
+                            false
+                        } else {
+                            phaseTimedOutHop.set(seenHop)
+                            urlRequest.cancel()
+                            true
+                        }
+                    }
+                if (!canceledForHop) {
                     continue
                 }
-                urlRequest.cancel()
                 throw PreResponseFailure(SocketTimeoutException("timeout"))
             }
             val waitMs = computeWaitMillis(CANCEL_POLL_MILLIS, now, phaseDeadlineNanos, callDeadlineNanos)
