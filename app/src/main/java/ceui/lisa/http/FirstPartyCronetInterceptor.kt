@@ -413,7 +413,7 @@ class FirstPartyCronetInterceptor(
         val writeMs = if (chain.request().body != null) chain.writeTimeoutMillis().toLong() else 0L
         val readMs = chain.readTimeoutMillis().toLong()
 
-        val statusRef = AtomicInteger(-1)
+        val statusRef = java.util.concurrent.atomic.AtomicReference(-1L) // packed: (hop shl 32) | (status & 0xffffffffL)
         var seenHop = hopGeneration.get()
         var currentPhase = -1
         var phaseDeadlineNanos: Long? =
@@ -432,7 +432,7 @@ class FirstPartyCronetInterceptor(
             if (currentHop != seenHop) {
                 seenHop = currentHop
                 currentPhase = -1
-                statusRef.set(-1)
+                statusRef.set(-1L)
                 val hopStartNanos = System.nanoTime()
                 phaseDeadlineNanos =
                     when {
@@ -441,15 +441,20 @@ class FirstPartyCronetInterceptor(
                         else -> null
                     }
             }
+            val queryHop = seenHop
             urlRequest.getStatus(
                 object : UrlRequest.StatusListener() {
                     override fun onStatus(status: Int) {
-                        statusRef.set(status)
+                        if (status >= 0 && hopGeneration.get() == queryHop) {
+                            statusRef.set((queryHop.toLong() shl 32) or (status.toLong() and 0xFFFF_FFFFL))
+                        }
                     }
                 }
             )
             val now = System.nanoTime()
-            val status = statusRef.get()
+            val packed = statusRef.get()
+            val statusHop = if (packed >= 0L) (packed ushr 32).toInt() else -1
+            val status = if (statusHop == seenHop) packed.toInt() else -1
             if (status >= 0) {
                 val nextPhase =
                     when {

@@ -695,6 +695,63 @@ class FirstPartyCronetInterceptorTest {
             }
     }
 
+    @Test
+    fun `late status callback from previous hop does not pollute next hop timeout`() {
+        val statusExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val redirected = java.util.concurrent.atomic.AtomicBoolean(false)
+        val deliveredLateHop1 = java.util.concurrent.atomic.AtomicBoolean(false)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                Thread.sleep(20)
+                redirected.set(true)
+                cb.onRedirectReceived(
+                    req,
+                    fakeResponseInfo(302, "Found", "h2", mapOf("Location" to listOf("https://pixshaft.com/v1/hop2"))),
+                    "https://pixshaft.com/v1/hop2",
+                )
+                // Sleep 90ms in hop 2 CONNECTING: < 180ms connectTimeout, but > 40ms readTimeout.
+                Thread.sleep(90)
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+            }.apply {
+                customGetStatus = { listener ->
+                    if (!redirected.get() && deliveredLateHop1.compareAndSet(false, true)) {
+                        statusExecutor.execute {
+                            Thread.sleep(45) // Fires after hop 2 has started
+                            listener?.onStatus(UrlRequest.Status.WAITING_FOR_RESPONSE)
+                        }
+                    } else if (redirected.get()) {
+                        listener?.onStatus(UrlRequest.Status.CONNECTING)
+                    }
+                }
+                responseChunks = listOf("clean-hop2".toByteArray())
+            }
+        }
+        try {
+            val client =
+                OkHttpClient.Builder()
+                    .connectTimeout(180, TimeUnit.MILLISECONDS)
+                    .readTimeout(40, TimeUnit.MILLISECONDS)
+                    .addInterceptor(
+                        FirstPartyCronetInterceptor(
+                            context = dummyContext(),
+                            followRedirects = true,
+                            engineProvider = FakeEngineProvider { engine },
+                        )
+                    )
+                    .build()
+
+            client.newCall(Request.Builder().url("https://pixshaft.com/v1/hop1").build())
+                .execute()
+                .use { resp ->
+                    assertEquals(200, resp.code)
+                    assertEquals("clean-hop2", resp.body?.string())
+                    assertTrue(deliveredLateHop1.get())
+                }
+        } finally {
+            statusExecutor.shutdownNow()
+        }
+    }
+
     private fun dummyContext(): Context = RuntimeEnvironment.getApplication()
 
     private class FakeEngineProvider(
@@ -760,6 +817,7 @@ class FirstPartyCronetInterceptorTest {
         var responseChunks: List<ByteArray> = emptyList()
         var stallOnRead: Boolean = false
         var statusProvider: () -> Int = { -1 }
+        var customGetStatus: ((StatusListener?) -> Unit)? = null
         private var chunkIndex = 0
 
         @Volatile
@@ -797,6 +855,11 @@ class FirstPartyCronetInterceptorTest {
 
         override fun isDone(): Boolean = canceled
         override fun getStatus(listener: StatusListener?) {
+            val custom = customGetStatus
+            if (custom != null) {
+                custom(listener)
+                return
+            }
             val status = statusProvider()
             if (status >= 0) {
                 listener?.onStatus(status)
