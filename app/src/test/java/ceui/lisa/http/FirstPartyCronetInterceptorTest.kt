@@ -698,6 +698,7 @@ class FirstPartyCronetInterceptorTest {
     @Test
     fun `late status callback from previous hop does not pollute next hop timeout`() {
         val hop1Polled = java.util.concurrent.CountDownLatch(1)
+        val redirectCompleted = java.util.concurrent.CountDownLatch(1)
         val hop2Recognized = java.util.concurrent.CountDownLatch(1)
         val lateDelivered = java.util.concurrent.CountDownLatch(1)
         val redirected = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -707,12 +708,13 @@ class FirstPartyCronetInterceptorTest {
         val engine = FakeCronetEngine { _, callback, executor ->
             FakeUrlRequest(callback, executor) { req, cb ->
                 assertTrue("hop1 should be polled", hop1Polled.await(2, TimeUnit.SECONDS))
-                redirected.set(true)
                 cb.onRedirectReceived(
                     req,
                     fakeResponseInfo(302, "Found", "h2", mapOf("Location" to listOf("https://pixshaft.com/v1/hop2"))),
                     "https://pixshaft.com/v1/hop2",
                 )
+                redirected.set(true)
+                redirectCompleted.countDown()
                 assertTrue("hop2 should be recognized by awaitHeaders", hop2Recognized.await(2, TimeUnit.SECONDS))
                 // Deliver hop 1's stale WAITING_FOR_RESPONSE AFTER hop 2 was recognized and cleared statusRef.
                 hop1ListenerRef.get()?.onStatus(UrlRequest.Status.WAITING_FOR_RESPONSE)
@@ -725,6 +727,7 @@ class FirstPartyCronetInterceptorTest {
                     if (!redirected.get()) {
                         hop1ListenerRef.compareAndSet(null, listener)
                         hop1Polled.countDown()
+                        assertTrue("redirect should complete before hop2 poll", redirectCompleted.await(2, TimeUnit.SECONDS))
                     } else if (firstHop2Poll.compareAndSet(true, false)) {
                         // First hop 2 poll signals recognition, waits for hop 1's stale callback, and returns
                         // without writing CONNECTING so the waiting loop consumes whatever is in statusRef.
