@@ -4,8 +4,9 @@ import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
 import ceui.lisa.http.AppApiProxyInterceptor
 import ceui.lisa.http.AppApiTimeouts
-import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.CfPreferredDns
+import ceui.lisa.http.CronetInterceptor
+import ceui.lisa.http.FirstPartyCronetInterceptor
 import ceui.lisa.http.IPv4OnlyDns
 import ceui.lisa.http.WebApiTimeouts
 import ceui.pixiv.analytics.Analytics
@@ -35,6 +36,7 @@ import ceui.pixiv.ui.history.HistoryV2Api
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.effectiveOwnedTier
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okio.Buffer
@@ -312,9 +314,21 @@ class ClientManager {
         baseUrl: String,
         sessions: SessionProvider,
     ): T {
+        val expectedOrigin = baseUrl.toHttpUrl()
+        val firstPartyAuthenticator =
+            TokenAuthenticator(sessions) { req ->
+                AuthRoutes.requiresSession(req) && FirstPartyCronetInterceptor.isSameOrigin(req.url, expectedOrigin)
+            }
         val httpBuilder =
-            (if (baseUrl == MEDIA_API_HOST) MediaHttpTransport.apiClient.newBuilder()
-                else OkHttpClient.Builder().addInterceptor(ClientVersionInterceptor()))
+            (
+                if (baseUrl == MEDIA_API_HOST) {
+                    MediaHttpTransport.apiClient.newBuilder().apply {
+                        interceptors().removeAll { it is FirstPartyCronetInterceptor }
+                    }
+                } else {
+                    OkHttpClient.Builder().addInterceptor(ClientVersionInterceptor())
+                }
+                )
                 // Fail fast when the history backend is down/overloaded so the UI can
                 // fall back to the local DB quickly instead of hanging ~10s.
                 .dns(CfPreferredDns)
@@ -342,7 +356,7 @@ class ClientManager {
                                 )
                     }
                 )
-                .authenticator(TokenAuthenticator(sessions))
+                .authenticator(firstPartyAuthenticator)
                 .addInterceptor(TranslateUserAgentInterceptor())
                 // X-Shaft-Sign = HMAC-SHA256(被签消息, native SHAFT_EVENTS_HMAC)。签名规则集中在这里，
                 // 而不是散到各个 Retrofit 接口上：接口只声明「调什么」，不该顺带背着密码学。
@@ -404,10 +418,15 @@ class ClientManager {
                         else -> chain.proceed(request)
                     }
                 }
-        // pixshaft.com is our own backend, not a Pixiv host blocked by SNI. Sending it through
-        // Cronet used to bypass the 6/8-second OkHttp timeouts above (Cronet had its own 30-second
-        // wait) and also discarded OkHttp's connection retry behavior. Keep this client on the
-        // ordinary system DNS/TLS path regardless of Pixiv's "direct connect" preference.
+        // Route pixshaft.com / api.pixshaft.com through the dedicated lightweight first-party
+        // CronetEngine (H2 + H1.1, X25519MLKEM768) regardless of Pixiv's direct-connect toggle,
+        // while preserving OkHttp's timeouts, followRedirects, and retryOnConnectionFailure 1:1.
+        FirstPartyCronetInterceptor.installOn(
+            httpBuilder,
+            followRedirects = !BuildConfig.DEBUG,
+            retryOnConnectionFailure = true,
+            authenticator = firstPartyAuthenticator,
+        )
         return Retrofit.Builder()
             .baseUrl(baseUrl)
             .addConverterFactory(GsonConverterFactory.create())
@@ -479,7 +498,21 @@ class ClientManager {
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .followRedirects(false)
                 .addInterceptor(BearerInterceptor(AuthSessionManager))
-                .authenticator(TokenAuthenticator(AuthSessionManager))
+                .authenticator(
+                    TokenAuthenticator(AuthSessionManager) { req ->
+                        AuthRoutes.requiresSession(req) &&
+                            FirstPartyCronetInterceptor.isSameOrigin(req.url, MOON_API_HOST.toHttpUrl())
+                    }
+                )
+        FirstPartyCronetInterceptor.installOn(
+            httpBuilder,
+            followRedirects = false,
+            retryOnConnectionFailure = true,
+            authenticator = TokenAuthenticator(AuthSessionManager) { req ->
+                AuthRoutes.requiresSession(req) &&
+                    FirstPartyCronetInterceptor.isSameOrigin(req.url, MOON_API_HOST.toHttpUrl())
+            },
+        )
         return Retrofit.Builder()
             .baseUrl(MOON_API_HOST)
             .addConverterFactory(GsonConverterFactory.create())

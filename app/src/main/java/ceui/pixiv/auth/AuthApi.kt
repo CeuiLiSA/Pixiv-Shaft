@@ -2,6 +2,7 @@ package ceui.pixiv.auth
 
 import ceui.lisa.BuildConfig
 import ceui.lisa.http.CfPreferredDns
+import ceui.lisa.http.FirstPartyCronetInterceptor
 import ceui.pixiv.api.ClientManager
 import ceui.pixiv.safe.auth.AuthSession
 import ceui.pixiv.shaftapi.ShaftHmac
@@ -34,7 +35,8 @@ internal interface AuthApi {
         @Body body: RefreshSessionRequest,
     ): Call<TokenResponse>
 
-    @POST("v1/auth/logout") fun logout(@Body body: LogoutRequest): Call<Unit>
+    @POST("v1/auth/logout")
+    fun logout(@Body body: LogoutRequest): Call<Unit>
 
     @POST("v1/auth/debug/activate")
     suspend fun activateDebug(
@@ -132,9 +134,15 @@ internal object AuthNetwork {
 
     private fun createApi(baseUrl: String): AuthApi {
         val client =
-            (if (baseUrl == ClientManager.MEDIA_API_HOST)
-                    ceui.pixiv.shaftapi.MediaHttpTransport.apiClient.newBuilder()
-                else OkHttpClient.Builder().addInterceptor(ceui.pixiv.shaftapi.ClientVersionInterceptor()))
+            (
+                if (baseUrl == ClientManager.MEDIA_API_HOST) {
+                    ceui.pixiv.shaftapi.MediaHttpTransport.apiClient.newBuilder().apply {
+                        interceptors().removeAll { it is FirstPartyCronetInterceptor }
+                    }
+                } else {
+                    OkHttpClient.Builder().addInterceptor(ceui.pixiv.shaftapi.ClientVersionInterceptor())
+                }
+                )
                 .dns(CfPreferredDns)
                 .connectTimeout(6, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
@@ -164,6 +172,13 @@ internal object AuthNetwork {
                                 .build()
                         )
                     }
+                }
+                .apply {
+                    FirstPartyCronetInterceptor.installOn(
+                        this,
+                        followRedirects = !BuildConfig.DEBUG,
+                        retryOnConnectionFailure = true,
+                    )
                 }
                 .build()
 

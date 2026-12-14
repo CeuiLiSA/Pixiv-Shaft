@@ -1,6 +1,7 @@
 package ceui.pixiv.shaftapi
 
 import ceui.lisa.http.CfPreferredDns
+import ceui.lisa.http.FirstPartyCronetInterceptor
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,11 +26,14 @@ internal object MediaHttpTransport {
                     chain.proceed(request)
                 }
             }
-            .eventListenerFactory(MediaNetworkTiming.factory).build()
+            .eventListenerFactory(MediaNetworkTiming.factory)
+            .apply { FirstPartyCronetInterceptor.installOn(this) }
+            .build()
     val storageClient: OkHttpClient =
         OkHttpClient.Builder()
             .dns(CfPreferredDns)
             .eventListenerFactory(MediaNetworkTiming.factory)
+            .apply { FirstPartyCronetInterceptor.installOn(this) }
             .build()
     private val warmingApi = AtomicBoolean()
     private val warmingStorage = AtomicBoolean()
@@ -41,8 +45,9 @@ internal object MediaHttpTransport {
     }
 
     internal fun warm(client: OkHttpClient, url: String, running: AtomicBoolean) {
-        if (client.connectionPool.connectionCount() > 0 || !running.compareAndSet(false, true))
+        if (client.connectionPool.connectionCount() > 0 || !running.compareAndSet(false, true)) {
             return
+        }
         val trace = MediaUploadTrace("prewarm")
         val request =
             Request.Builder().url(url).head().tag(MediaUploadTrace::class.java, trace).build()
