@@ -88,6 +88,9 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     private CancellationSignal bulkSizeSignal;
     private CancellationSignal manageDialogSignal;
     private ceui.pixiv.witstudio.dialog.WitTipDialog manageLoadingDialog;
+    private ceui.pixiv.witstudio.dialog.WitTipDialog backupRestoreLoadingDialog;
+    private boolean backupDialogLoading;
+    private int backupRestoreActiveCount;
     private boolean aiResultsBusy;
     private int aiStatsGeneration;
 
@@ -118,43 +121,34 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
 
         // 备份与还原
         baseBind.backupRela.setOnClickListener(v -> {
-            WitDialog.CheckBoxMessageDialogBuilder builder = new WitDialog.CheckBoxMessageDialogBuilder(getActivity());
-            builder
-                    .setTitle(getString(R.string.string_420))
-                    .setMessage(getString(R.string.string_423))
-                    .addAction(getString(R.string.string_187), new WitDialogAction.ActionListener() {
-                        @Override
-                        public void onClick(WitDialog dialog, int index) {
-                            dialog.dismiss();
-                        }
-                    })
-                    .addAction(R.string.sure, new WitDialogAction.ActionListener() {
-                        @Override
-                        public void onClick(WitDialog dialog, int index) {
-                            final boolean backupViewHistory = builder.isChecked();
-                            // 走 fileWriter 流式导出:读库 + 序列化 + 落盘全在 IO 线程逐批直写文件,
-                            // 不再在主线程把整张历史表 toJson 成巨型 String(大历史库 OOM/ANR,#981)。
-                            IllustDownload.downloadBackupFile((BaseActivity<?>) mActivity, BACKUP_FILE_NAME, (Callback<File>) textFile -> {
-                                try {
-                                    BackupUtils.writeBackupToFile(mContext, backupViewHistory, textFile);
-                                } catch (IOException e) {
-                                    throw new RuntimeException(e);
-                                }
-                            }, new Callback<Uri>() {
-                                @Override
-                                public void doSomething(Uri t) {
-                                    // mContext.getString:回调是异步回主线程的,fragment 可能已 detach
-                                    Common.showToast(mContext.getString(R.string.backup_success) + backupTargetFolder());
-                                }
-                            });
-                            dialog.dismiss();
-                        }
-                    })
-                    .create()
-                    .show();
+            if (backupDialogLoading || backupRestoreActiveCount > 0) {
+                return;
+            }
+            backupDialogLoading = true;
+            BackupDialogHelper.showLocalBackupDialog(this, historyMode -> {
+                // 走 fileWriter 流式导出:读库 + 序列化 + 落盘全在 IO 线程逐批直写文件,
+                // 不再在主线程把整张历史表 toJson 成巨型 String(大历史库 OOM/ANR,#981)。
+                IllustDownload.downloadBackupFile((BaseActivity<?>) mActivity, BACKUP_FILE_NAME, (Callback<File>) textFile -> {
+                    try {
+                        BackupUtils.writeBackupToFile(mContext, historyMode, textFile);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                }, new Callback<Uri>() {
+                    @Override
+                    public void doSomething(Uri t) {
+                        // mContext.getString:回调是异步回主线程的,fragment 可能已 detach
+                        Common.showToast(mContext.getString(R.string.backup_success) + backupTargetFolder());
+                    }
+                }, () -> beginBackupRestoreLoading(R.string.backup_in_progress), this::endBackupRestoreLoading);
+                return kotlin.Unit.INSTANCE;
+            }, () -> backupDialogLoading = false);
         });
 
         baseBind.restoreRela.setOnClickListener(v -> {
+            if (backupRestoreActiveCount > 0) {
+                return;
+            }
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);//必须
             intent.setType("*/*");//必须
@@ -396,39 +390,59 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == Params.REQUEST_CODE_CHOOSE && resultCode == RESULT_OK && data != null) {
             Uri uri = data.getData();
-            if (uri == null) {
+            if (uri == null || backupRestoreActiveCount > 0) {
                 return;
             }
             // 解析 + 入库挪去工作线程,并直接流式读 Uri —— 不再在主线程把整个备份文件
             // 读成 byte[] 再复制成 String 后全量解析(大备份 OOM/ANR,#981)。
+            beginBackupRestoreLoading(R.string.restore_in_progress);
             final android.content.Context appContext = mContext.getApplicationContext();
             final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            final java.util.concurrent.atomic.AtomicBoolean restoreDone = new java.util.concurrent.atomic.AtomicBoolean(false);
             new Thread(() -> {
                 BackupEntity restored = null;
                 try (java.io.InputStream inputStream = appContext.getContentResolver().openInputStream(uri)) {
                     if (inputStream != null) {
-                        restored = BackupUtils.restoreBackupEntity(appContext, inputStream);
+                        restored = BackupUtils.restoreBackupEntity(
+                                appContext,
+                                inputStream,
+                                (sourceUid, currentUid) -> {
+                                    main.post(this::dismissBackupRestoreLoadingDialog);
+                                    long chosen = BackupDialogHelper.resolveSingleAccountUidOnRestore(
+                                            getActivity(), sourceUid, currentUid
+                                    );
+                                    main.post(() -> {
+                                        if (!restoreDone.get()) {
+                                            showBackupRestoreLoadingDialog(R.string.restore_in_progress);
+                                        }
+                                    });
+                                    return chosen;
+                                }
+                        );
                     }
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-                final BackupEntity result = restored;
-                main.post(() -> {
-                    if (!isAdded()) {
-                        return;
-                    }
-                    if (result != null) {
-                        // 备份已替换 Settings；同步额度及其重启前未生效状态。
-                        refreshImageCacheQuotaLabel();
-                        refreshOriginalCacheQuotaLabel();
-                        Common.showToast(getString(R.string.restore_success));
-                        if (!SessionManager.INSTANCE.isLoggedIn()) {
-                            maybePromptRestoreAccount(result.getUserEntityList());
+                } catch (Throwable t) {
+                    t.printStackTrace();
+                } finally {
+                    restoreDone.set(true);
+                    final BackupEntity result = restored;
+                    main.post(() -> {
+                        endBackupRestoreLoading();
+                        if (!isAdded()) {
+                            return;
                         }
-                    } else {
-                        Common.showToast(getString(R.string.restore_failed));
-                    }
-                });
+                        if (result != null) {
+                            // 备份已替换 Settings；同步额度及其重启前未生效状态。
+                            refreshImageCacheQuotaLabel();
+                            refreshOriginalCacheQuotaLabel();
+                            Common.showToast(getString(R.string.restore_success));
+                            if (!SessionManager.INSTANCE.isLoggedIn()) {
+                                maybePromptRestoreAccount(result.getUserEntityList());
+                            }
+                        } else {
+                            Common.showToast(getString(R.string.restore_failed));
+                        }
+                    });
+                }
             }, "backup-restore").start();
         }
     }
@@ -1076,12 +1090,54 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     public void onDestroyView() {
         super.onDestroyView();
         cancelStorageStatsTasks();
+        dismissBackupRestoreLoadingDialog();
+    }
+
+    private void beginBackupRestoreLoading(int tipResId) {
+        backupRestoreActiveCount++;
+        showBackupRestoreLoadingDialog(tipResId);
+    }
+
+    private void endBackupRestoreLoading() {
+        if (backupRestoreActiveCount > 0) {
+            backupRestoreActiveCount--;
+        }
+        if (backupRestoreActiveCount == 0) {
+            dismissBackupRestoreLoadingDialog();
+        }
+    }
+
+    private void showBackupRestoreLoadingDialog(int tipResId) {
+        dismissBackupRestoreLoadingDialog();
+        if (!isAdded() || getActivity() == null || getActivity().isFinishing() || getActivity().isDestroyed()) {
+            return;
+        }
+        ceui.pixiv.witstudio.dialog.WitTipDialog dialog =
+                new ceui.pixiv.witstudio.dialog.WitTipDialog.Builder(getActivity())
+                        .setTipWord(getString(tipResId))
+                        .create(false);
+        try {
+            dialog.show();
+            backupRestoreLoadingDialog = dialog;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void dismissBackupRestoreLoadingDialog() {
+        if (backupRestoreLoadingDialog != null) {
+            try {
+                backupRestoreLoadingDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            backupRestoreLoadingDialog = null;
+        }
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
         cancelStorageStatsTasks();
+        dismissBackupRestoreLoadingDialog();
     }
 
     private void cancelStorageStatsTasks() {

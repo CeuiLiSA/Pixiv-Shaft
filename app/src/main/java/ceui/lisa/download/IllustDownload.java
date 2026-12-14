@@ -332,10 +332,18 @@ public class IllustDownload {
      * {@link #BACKUP_EXECUTOR} 全局单线程,天然串行。
      */
     public static void downloadBackupFile(BaseActivity<?> activity, String displayName, Callback<File> fileWriter, Callback<Uri> targetCallback){
+        downloadBackupFile(activity, displayName, fileWriter, targetCallback, null, null);
+    }
+
+    public static void downloadBackupFile(BaseActivity<?> activity, String displayName, Callback<File> fileWriter, Callback<Uri> targetCallback, Runnable onStart, Runnable onFinished){
         // 外层 try/catch 与回调处的 try/catch 都是在保持旧行为:旧实现里整个
         // feedback(含 getUriForFile 和 targetCallback)都跑在 check() 自带的
         // try/catch 里,异步化后不能让这些异常变成工作线程未捕获异常 / 主线程崩溃
-        check(activity, () -> BACKUP_EXECUTOR.execute(() -> {
+        check(activity, () -> {
+            if (onStart != null) {
+                onStart.run();
+            }
+            BACKUP_EXECUTOR.execute(() -> {
             try {
                 File textFile = LegacyFile.textFile(activity, displayName);
                 boolean written = false;
@@ -367,8 +375,13 @@ public class IllustDownload {
                 }
             } catch (Exception e) {
                 e.printStackTrace();
+            } finally {
+                if (onFinished != null) {
+                    new Handler(Looper.getMainLooper()).post(onFinished);
+                }
             }
-        }));
+        });
+        });
     }
 
     public static String getUrl(Illust illust, int index) {
