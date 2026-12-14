@@ -4,10 +4,10 @@ import android.content.Context
 import ceui.lisa.activities.Shaft
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ProtocolException
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.Locale
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import okhttp3.Authenticator
@@ -30,7 +31,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
-import okio.BufferedSource
 import okio.Source
 import okio.Timeout
 import okio.buffer
@@ -97,18 +97,52 @@ class FirstPartyCronetInterceptor(
             if (callDeadlineNanos != null && System.nanoTime() >= callDeadlineNanos) {
                 throw InterruptedIOException("timeout")
             }
-            var response = executeWithRetries(chain, context, currentRequest, callDeadlineNanos)
-            if (priorResponse != null) {
-                response = response.newBuilder().priorResponse(priorResponse).build()
+            val result = executeWithRetries(chain, context, currentRequest, callDeadlineNanos)
+            val response = attachPriorResponse(result.response, priorResponse)
+            if (result.handledByFallback) {
+                return response
             }
+
+            val crossOriginLocation = result.crossOriginRedirectUrl
+            if (crossOriginLocation != null) {
+                val nextRequest = buildCrossOriginRedirectRequest(response, crossOriginLocation)
+                    ?: return response
+                if (chain.call().isCanceled()) {
+                    response.body?.close()
+                    throw IOException("Canceled")
+                }
+                if (callDeadlineNanos != null && System.nanoTime() >= callDeadlineNanos) {
+                    response.body?.close()
+                    throw InterruptedIOException("timeout")
+                }
+                if (++followUpCount > MAX_FOLLOW_UPS) {
+                    response.body?.close()
+                    throw ProtocolException("Too many follow-up requests: $followUpCount")
+                }
+                priorResponse = response.newBuilder().body(null).build()
+                response.body?.close()
+                if (!shouldInterceptHost(nextRequest.url.host)) {
+                    return attachPriorResponse(chain.proceed(nextRequest), priorResponse)
+                }
+                currentRequest = nextRequest
+                continue
+            }
+
             if (response.code != 401 ||
                 authenticator === Authenticator.NONE ||
                 !isSameOrigin(initialRequest.url, response.request.url)
             ) {
                 return response
             }
-            val followUp = authenticator.authenticate(null, response) ?: return response
-            if (!isSameOrigin(initialRequest.url, followUp.url) ||
+            val followUp =
+                try {
+                    authenticator.authenticate(null, response)
+                } catch (t: Throwable) {
+                    response.body?.close()
+                    throw t
+                } ?: return response
+            if (followUp.body?.isOneShot() == true ||
+                !isSameOrigin(initialRequest.url, followUp.url) ||
                 !shouldInterceptHost(followUp.url.host)
             ) {
                 return response
@@ -123,7 +157,7 @@ class FirstPartyCronetInterceptor(
             }
             if (++followUpCount > MAX_FOLLOW_UPS) {
                 response.body?.close()
-                throw IOException("Too many follow-up requests: $followUpCount")
+                throw ProtocolException("Too many follow-up requests: $followUpCount")
             }
             priorResponse = response.newBuilder().body(null).build()
             response.body?.close()
@@ -131,19 +165,27 @@ class FirstPartyCronetInterceptor(
         }
     }
 
+    private data class AttemptResult(
+        val response: Response,
+        val crossOriginRedirectUrl: String? = null,
+        val handledByFallback: Boolean = false,
+    )
+
     private fun executeWithRetries(
         chain: Interceptor.Chain,
         context: Context,
         request: Request,
         callDeadlineNanos: Long?,
-    ): Response {
+    ): AttemptResult {
         val canRetryBody = request.body == null || !request.body!!.isOneShot()
         val maxAttempts = if (retryOnConnectionFailure && canRetryBody) 2 else 1
 
         var attempt = 0
         while (true) {
             attempt++
-            val handle = engineProvider.acquire(context) ?: return chain.proceed(request)
+            val handle =
+                engineProvider.acquire(context)
+                    ?: return AttemptResult(response = chain.proceed(request), handledByFallback = true)
             try {
                 return executeAttempt(chain, request, handle, callDeadlineNanos)
             } catch (e: PreResponseFailure) {
@@ -171,7 +213,7 @@ class FirstPartyCronetInterceptor(
         request: Request,
         handle: EngineHandle,
         callDeadlineNanos: Long?,
-    ): Response {
+    ): AttemptResult {
         val handleReleased = AtomicBoolean(false)
         fun releaseHandleOnce() {
             if (handleReleased.compareAndSet(false, true)) {
@@ -180,19 +222,26 @@ class FirstPartyCronetInterceptor(
         }
 
         var requestStarted = false
+        var responseHandedOff = false
+        var activeUrlRequest: UrlRequest? = null
+        var activeStreamingSource: CronetStreamingSource? = null
         try {
             val url = request.url.toString()
             val method = request.method
             val startNanos = System.nanoTime()
 
             val headersLatch = CountDownLatch(1)
-            val responseInfoRef = arrayOfNulls<UrlResponseInfo>(1)
-            val preResponseErrorRef = arrayOfNulls<IOException>(1)
-            val redirectStopped = AtomicBoolean(false)
-            val responseStarted = AtomicBoolean(false)
-            val urlRequestRef = arrayOfNulls<UrlRequest>(1)
+            val callbackLock = Any()
+            var headersSettled = false
+            var responseInfo: UrlResponseInfo? = null
+            var preResponseError: IOException? = null
+            var redirectStopped = false
+            var responseStarted = false
+            var crossOriginRedirectTarget: String? = null
+            val urlRequestRef = AtomicReference<UrlRequest?>(null)
 
-            val effectiveMethodRef = java.util.concurrent.atomic.AtomicReference(method)
+            val currentHopUrl = AtomicReference(request.url)
+            val effectiveMethodRef = AtomicReference(method)
             val droppedBodyOnRedirect = AtomicBoolean(false)
             val hopGeneration = AtomicInteger(0)
             val hopLock = Any()
@@ -204,8 +253,9 @@ class FirstPartyCronetInterceptor(
                     readTimeoutMs = readTimeoutMs,
                     callDeadlineNanos = callDeadlineNanos,
                     isCallCanceled = { chain.call().isCanceled() },
-                    onCancelRequest = { urlRequestRef[0]?.cancel() },
+                    onCancelRequest = { urlRequestRef.get()?.cancel() },
                 )
+            activeStreamingSource = streamingSource
 
             val callback =
                 object : UrlRequest.Callback() {
@@ -215,35 +265,63 @@ class FirstPartyCronetInterceptor(
                         newLocationUrl: String,
                     ) {
                         if (followRedirects) {
-                            synchronized(hopLock) {
-                                if (phaseTimedOutHop.get() == hopGeneration.get()) {
-                                    return
+                            val hopUrl = currentHopUrl.get()
+                            val resolvedTarget =
+                                hopUrl.resolve(newLocationUrl) ?: newLocationUrl.toHttpUrlOrNull()
+                            if (resolvedTarget != null && isSameOrigin(hopUrl, resolvedTarget)) {
+                                synchronized(hopLock) {
+                                    if (phaseTimedOutHop.get() == hopGeneration.get()) {
+                                        return
+                                    }
+                                    val status = info.httpStatusCode
+                                    val curMethod = effectiveMethodRef.get()
+                                    if (shouldConvertRedirectToGet(status, curMethod)) {
+                                        effectiveMethodRef.set("GET")
+                                        droppedBodyOnRedirect.set(true)
+                                    }
+                                    currentHopUrl.set(resolvedTarget)
+                                    hopGeneration.incrementAndGet()
+                                    req.followRedirect()
                                 }
-                                val status = info.httpStatusCode
-                                val curMethod = effectiveMethodRef.get()
-                                val convertToGet =
-                                    (status == 303 && !curMethod.equals("GET", ignoreCase = true) && !curMethod.equals("HEAD", ignoreCase = true)) ||
-                                        ((status == 301 || status == 302) && curMethod.equals("POST", ignoreCase = true))
-                                if (convertToGet) {
-                                    effectiveMethodRef.set("GET")
-                                    droppedBodyOnRedirect.set(true)
-                                }
-                                hopGeneration.incrementAndGet()
-                                req.followRedirect()
+                                return
                             }
-                        } else {
-                            responseInfoRef[0] = info
-                            redirectStopped.set(true)
+                        }
+                        val settledHere =
+                            synchronized(callbackLock) {
+                                if (headersSettled) {
+                                    false
+                                } else {
+                                    headersSettled = true
+                                    responseInfo = info
+                                    redirectStopped = true
+                                    if (followRedirects) {
+                                        crossOriginRedirectTarget = newLocationUrl
+                                    }
+                                    true
+                                }
+                            }
+                        if (settledHere) {
                             headersLatch.countDown()
                             req.cancel()
                         }
                     }
 
                     override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
-                        responseInfoRef[0] = info
-                        responseStarted.set(true)
-                        headersLatch.countDown()
-                        req.read(ByteBuffer.allocateDirect(READ_BUFFER_BYTES))
+                        val shouldStartRead =
+                            synchronized(callbackLock) {
+                                if (headersSettled) {
+                                    false
+                                } else {
+                                    headersSettled = true
+                                    responseInfo = info
+                                    responseStarted = true
+                                    true
+                                }
+                            }
+                        if (shouldStartRead) {
+                            headersLatch.countDown()
+                            req.read(ByteBuffer.allocateDirect(READ_BUFFER_BYTES))
+                        }
                     }
 
                     override fun onReadCompleted(
@@ -265,25 +343,43 @@ class FirstPartyCronetInterceptor(
                         error: CronetException,
                     ) {
                         val ioError = IOException("Cronet failed: ${error.message}", error)
-                        if (!responseStarted.get() && !redirectStopped.get()) {
-                            preResponseErrorRef[0] = ioError
-                            headersLatch.countDown()
-                        } else {
+                        val reportToStream =
+                            synchronized(callbackLock) {
+                                if (!headersSettled) {
+                                    headersSettled = true
+                                    preResponseError = ioError
+                                    false
+                                } else {
+                                    responseStarted
+                                }
+                            }
+                        if (reportToStream) {
                             streamingSource.onError(ioError)
+                        } else {
+                            headersLatch.countDown()
                         }
                         releaseHandleOnce()
                     }
 
                     override fun onCanceled(req: UrlRequest, info: UrlResponseInfo?) {
-                        if (redirectStopped.get()) {
-                            streamingSource.onCompleted()
-                        } else if (!responseStarted.get()) {
-                            if (preResponseErrorRef[0] == null) {
-                                preResponseErrorRef[0] = IOException("Canceled")
+                        var reportCompleted = false
+                        var reportToStream = false
+                        synchronized(callbackLock) {
+                            when {
+                                redirectStopped -> reportCompleted = true
+                                !headersSettled -> {
+                                    headersSettled = true
+                                    if (preResponseError == null) {
+                                        preResponseError = IOException("Canceled")
+                                    }
+                                }
+                                responseStarted -> reportToStream = true
                             }
-                            headersLatch.countDown()
-                        } else {
-                            streamingSource.onError(IOException("Canceled"))
+                        }
+                        when {
+                            reportCompleted -> streamingSource.onCompleted()
+                            reportToStream -> streamingSource.onError(IOException("Canceled"))
+                            else -> headersLatch.countDown()
                         }
                         releaseHandleOnce()
                     }
@@ -304,10 +400,11 @@ class FirstPartyCronetInterceptor(
                 val buffer = Buffer()
                 body.writeTo(buffer)
                 val bytes = buffer.readByteArray()
-                val contentType = body.contentType()?.toString() ?: request.header("Content-Type")
+                val existingContentType = request.header("Content-Type")?.takeIf { it.isNotBlank() }
+                val contentType = body.contentType()?.toString() ?: existingContentType
                 if (bytes.isNotEmpty() || contentType != null) {
                     builder.setUploadDataProvider(UploadDataProviders.create(bytes), sExecutor)
-                    if (request.header("Content-Type") == null) {
+                    if (existingContentType == null) {
                         builder.addHeader("Content-Type", contentType ?: "application/octet-stream")
                     }
                 } else {
@@ -323,12 +420,14 @@ class FirstPartyCronetInterceptor(
                 throw InterruptedIOException("timeout")
             }
             val urlRequest = builder.build()
-            urlRequestRef[0] = urlRequest
+            urlRequestRef.set(urlRequest)
+            activeUrlRequest = urlRequest
             urlRequest.start()
             requestStarted = true
 
             awaitHeaders(
                 chain = chain,
+                hasRequestBody = request.body != null,
                 urlRequest = urlRequest,
                 headersLatch = headersLatch,
                 hopGeneration = hopGeneration,
@@ -338,15 +437,32 @@ class FirstPartyCronetInterceptor(
                 callDeadlineNanos = callDeadlineNanos,
             )
 
-            val preError = preResponseErrorRef[0]
+            val preError: IOException?
+            val settledInfo: UrlResponseInfo?
+            val stoppedForRedirect: Boolean
+            val crossOriginTarget: String?
+            synchronized(callbackLock) {
+                preError = preResponseError
+                settledInfo = responseInfo
+                stoppedForRedirect = redirectStopped
+                crossOriginTarget = crossOriginRedirectTarget
+            }
+
             if (preError != null) {
                 throw PreResponseFailure(preError)
             }
+            if (chain.call().isCanceled()) {
+                throw IOException("Canceled")
+            }
 
-            val info = responseInfoRef[0]
+            val info = settledInfo
                 ?: throw PreResponseFailure(IOException("No response received"))
 
-            val responseHeaders = buildResponseHeaders(info)
+            val finalUrl = info.url?.toHttpUrlOrNull() ?: request.url
+            val finalMethod = effectiveMethodRef.get()
+            val hasEmptyBody = stoppedForRedirect || hasEmptyResponseBody(finalMethod, info.httpStatusCode)
+            val transparentEncoding = !hasEmptyBody && hasTransparentContentEncoding(info)
+            val responseHeaders = buildResponseHeaders(info, stripEncodingAndLength = transparentEncoding)
             val okProtocol = mapProtocol(info.negotiatedProtocol)
             val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
             Timber.tag(TAG).d(
@@ -359,19 +475,24 @@ class FirstPartyCronetInterceptor(
                 elapsedMs,
             )
             val responseBody: ResponseBody =
-                if (redirectStopped.get()) {
+                if (stoppedForRedirect) {
                     streamingSource.close()
-                    ByteArray(0).let { empty ->
-                        Buffer().write(empty).asResponseBody(contentTypeOf(info), 0L)
-                    }
+                    Buffer().asResponseBody(contentTypeOf(info), 0L)
                 } else {
                     val contentLength =
-                        info.allHeaders["content-length"]?.firstOrNull()?.toLongOrNull() ?: -1L
+                        when {
+                            hasEmptyBody -> 0L
+                            transparentEncoding -> -1L
+                            else ->
+                                headerValues(info, "content-length")
+                                    .firstOrNull()
+                                    ?.toLongOrNull()
+                                    ?.takeIf { it >= 0L }
+                                    ?: -1L
+                        }
                     streamingSource.buffer().asResponseBody(contentTypeOf(info), contentLength)
                 }
 
-            val finalUrl = info.url?.toHttpUrlOrNull() ?: request.url
-            val finalMethod = effectiveMethodRef.get()
             val dropBody = droppedBodyOnRedirect.get()
             val effectiveRequest =
                 if (finalUrl != request.url || finalMethod != method || dropBody) {
@@ -394,17 +515,22 @@ class FirstPartyCronetInterceptor(
                     request
                 }
 
-            return Response.Builder()
-                .request(effectiveRequest)
-                .protocol(okProtocol)
-                .code(info.httpStatusCode)
-                .message(info.httpStatusText ?: "")
-                .headers(responseHeaders)
-                .body(responseBody)
-                .build()
+            val response =
+                Response.Builder()
+                    .request(effectiveRequest)
+                    .protocol(okProtocol)
+                    .code(info.httpStatusCode)
+                    .message(info.httpStatusText ?: "")
+                    .headers(responseHeaders)
+                    .body(responseBody)
+                    .build()
+            responseHandedOff = true
+            return AttemptResult(response = response, crossOriginRedirectUrl = crossOriginTarget)
         } catch (t: Throwable) {
             if (!requestStarted) {
                 releaseHandleOnce()
+            } else if (!responseHandedOff) {
+                activeStreamingSource?.close() ?: activeUrlRequest?.cancel()
             }
             throw t
         }
@@ -412,6 +538,7 @@ class FirstPartyCronetInterceptor(
 
     private fun awaitHeaders(
         chain: Interceptor.Chain,
+        hasRequestBody: Boolean,
         urlRequest: UrlRequest,
         headersLatch: CountDownLatch,
         hopGeneration: AtomicInteger,
@@ -421,10 +548,10 @@ class FirstPartyCronetInterceptor(
         callDeadlineNanos: Long?,
     ) {
         val connectMs = chain.connectTimeoutMillis().toLong()
-        val writeMs = if (chain.request().body != null) chain.writeTimeoutMillis().toLong() else 0L
+        val writeMs = if (hasRequestBody) chain.writeTimeoutMillis().toLong() else 0L
         val readMs = chain.readTimeoutMillis().toLong()
 
-        val statusRef = java.util.concurrent.atomic.AtomicReference(-1L) // packed: (hop shl 32) | (status & 0xffffffffL)
+        val statusRef = AtomicReference(-1L) // packed: (hop shl 32) | (status & 0xffffffffL)
         var seenHop = hopGeneration.get()
         var currentPhase = -1
         var phaseDeadlineNanos: Long? =
@@ -524,60 +651,89 @@ class FirstPartyCronetInterceptor(
         private val isCallCanceled: () -> Boolean,
         private val onCancelRequest: () -> Unit,
     ) : Source {
-        private val queue = ArrayBlockingQueue<Any>(MAX_QUEUED_CHUNKS)
         private val lock = ReentrantLock()
+        private val stateChanged = lock.newCondition()
+        private val chunks = ArrayDeque<ByteArray>()
         private var pausedReq: UrlRequest? = null
         private var pausedBuffer: ByteBuffer? = null
         private var closed = false
-
-        @Volatile private var eofReached = false
-
-        @Volatile private var terminalError: IOException? = null
+        private var completed = false
+        private var terminalError: IOException? = null
         private var pendingChunk: ByteArray? = null
         private var pendingOffset = 0
 
         fun onBytesRead(req: UrlRequest, buf: ByteBuffer) {
             buf.flip()
             val len = buf.remaining()
-            val bytes = ByteArray(len)
-            buf.get(bytes)
+            val bytes = if (len > 0) ByteArray(len).also { buf.get(it) } else null
             buf.clear()
 
+            var shouldCancel = false
+            var shouldReadMore = false
             lock.withLock {
-                if (closed) {
-                    req.cancel()
-                    return
-                }
-                if (len > 0) {
-                    queue.put(bytes)
-                }
-                if (queue.remainingCapacity() > 0) {
-                    req.read(buf)
+                if (closed || completed || terminalError != null) {
+                    shouldCancel = closed
                 } else {
-                    pausedReq = req
-                    pausedBuffer = buf
+                    if (bytes != null) {
+                        chunks.addLast(bytes)
+                        stateChanged.signalAll()
+                    }
+                    if (chunks.size < MAX_QUEUED_CHUNKS) {
+                        shouldReadMore = true
+                    } else {
+                        pausedReq = req
+                        pausedBuffer = buf
+                    }
                 }
+            }
+            if (shouldCancel) {
+                req.cancel()
+            } else if (shouldReadMore) {
+                req.read(buf)
             }
         }
 
         fun onCompleted() {
-            queue.offer(EOF_SENTINEL)
+            lock.withLock {
+                if (!completed && terminalError == null) {
+                    completed = true
+                    pausedReq = null
+                    pausedBuffer = null
+                    stateChanged.signalAll()
+                }
+            }
         }
 
         fun onError(error: IOException) {
-            queue.offer(error)
+            lock.withLock {
+                if (!completed && terminalError == null) {
+                    terminalError = error
+                    pausedReq = null
+                    pausedBuffer = null
+                    stateChanged.signalAll()
+                }
+            }
         }
 
         override fun read(sink: Buffer, byteCount: Long): Long {
             require(byteCount >= 0L) { "byteCount < 0: $byteCount" }
-            if (closed) throw IOException("closed")
-            if (byteCount == 0L) return 0L
-            terminalError?.let { throw it }
-            if (eofReached) return -1L
+            if (byteCount == 0L) {
+                lock.withLock {
+                    if (closed) throw IOException("closed")
+                }
+                return 0L
+            }
 
             while (true) {
                 val chunk = pendingChunk
                 if (chunk != null) {
+                    lock.withLock {
+                        if (closed) throw IOException("closed")
+                    }
+                    if (isCallCanceled()) {
+                        onCancelRequest()
+                        throw IOException("Canceled")
+                    }
                     val available = chunk.size - pendingOffset
                     val toRead = minOf(byteCount, available.toLong()).toInt()
                     sink.write(chunk, pendingOffset, toRead)
@@ -586,33 +742,16 @@ class FirstPartyCronetInterceptor(
                         pendingChunk = null
                         pendingOffset = 0
                     }
-                    maybeResumeCronetRead()
                     return toRead.toLong()
                 }
 
-                val item = pollNextItem()
-                when (item) {
-                    is ByteArray -> {
-                        pendingChunk = item
-                        pendingOffset = 0
-                    }
-
-                    EOF_SENTINEL -> {
-                        eofReached = true
-                        return -1L
-                    }
-
-                    is IOException -> {
-                        terminalError = item
-                        throw item
-                    }
-
-                    else -> throw IOException("Unexpected stream state")
-                }
+                val next = takeNextChunkOrThrow() ?: return -1L
+                pendingChunk = next
+                pendingOffset = 0
             }
         }
 
-        private fun pollNextItem(): Any {
+        private fun takeNextChunkOrThrow(): ByteArray? {
             val readDeadlineNanos =
                 if (readTimeoutMs > 0L) {
                     System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(readTimeoutMs)
@@ -620,63 +759,93 @@ class FirstPartyCronetInterceptor(
                     null
                 }
 
-            while (true) {
-                if (closed) throw IOException("closed")
-                if (isCallCanceled()) {
-                    onCancelRequest()
-                    throw IOException("Canceled")
-                }
-                val now = System.nanoTime()
-                if (callDeadlineNanos != null && now >= callDeadlineNanos) {
-                    onCancelRequest()
-                    throw InterruptedIOException("timeout")
-                }
-                if (readDeadlineNanos != null && now >= readDeadlineNanos) {
-                    onCancelRequest()
-                    throw SocketTimeoutException("Read timed out")
-                }
-
-                val waitMs = computeWaitMillis(CANCEL_POLL_MILLIS, now, readDeadlineNanos, callDeadlineNanos)
-                val item =
-                    try {
-                        queue.poll(waitMs, TimeUnit.MILLISECONDS)
-                    } catch (e: InterruptedException) {
-                        onCancelRequest()
-                        Thread.currentThread().interrupt()
-                        throw InterruptedIOException("interrupted").apply { initCause(e) }
-                    }
-                if (item != null) {
-                    return item
-                }
-            }
-        }
-
-        private fun maybeResumeCronetRead() {
+            var nextChunk: ByteArray? = null
+            var reachedEof = false
             var reqToResume: UrlRequest? = null
             var bufToResume: ByteBuffer? = null
+            var cancelReason: IOException? = null
+            var interrupted: InterruptedException? = null
+
             lock.withLock {
-                if (!closed && pausedReq != null && pausedBuffer != null && queue.remainingCapacity() > 0) {
-                    reqToResume = pausedReq
-                    bufToResume = pausedBuffer
-                    pausedReq = null
-                    pausedBuffer = null
+                while (true) {
+                    if (closed) throw IOException("closed")
+                    if (isCallCanceled()) {
+                        cancelReason = IOException("Canceled")
+                        break
+                    }
+                    if (chunks.isNotEmpty()) {
+                        nextChunk = chunks.removeFirst()
+                        if (!completed &&
+                            terminalError == null &&
+                            pausedReq != null &&
+                            pausedBuffer != null &&
+                            chunks.size < MAX_QUEUED_CHUNKS
+                        ) {
+                            reqToResume = pausedReq
+                            bufToResume = pausedBuffer
+                            pausedReq = null
+                            pausedBuffer = null
+                        }
+                        break
+                    }
+                    terminalError?.let { throw it }
+                    if (completed) {
+                        reachedEof = true
+                        break
+                    }
+                    val now = System.nanoTime()
+                    if (callDeadlineNanos != null && now >= callDeadlineNanos) {
+                        cancelReason = InterruptedIOException("timeout")
+                        break
+                    }
+                    if (readDeadlineNanos != null && now >= readDeadlineNanos) {
+                        cancelReason = SocketTimeoutException("Read timed out")
+                        break
+                    }
+
+                    val waitMs = computeWaitMillis(CANCEL_POLL_MILLIS, now, readDeadlineNanos, callDeadlineNanos)
+                    try {
+                        stateChanged.await(waitMs, TimeUnit.MILLISECONDS)
+                    } catch (e: InterruptedException) {
+                        interrupted = e
+                        break
+                    }
                 }
+            }
+
+            if (interrupted != null) {
+                onCancelRequest()
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("interrupted").apply { initCause(interrupted) }
+            }
+            if (cancelReason != null) {
+                onCancelRequest()
+                throw cancelReason!!
             }
             if (reqToResume != null && bufToResume != null) {
                 reqToResume!!.read(bufToResume!!)
             }
+            return if (reachedEof) null else nextChunk
         }
 
         override fun timeout(): Timeout = Timeout.NONE
 
         override fun close() {
-            lock.withLock {
-                if (closed) return
-                closed = true
-                pausedReq = null
-                pausedBuffer = null
+            val shouldCancel =
+                lock.withLock {
+                    if (closed) {
+                        false
+                    } else {
+                        closed = true
+                        pausedReq = null
+                        pausedBuffer = null
+                        stateChanged.signalAll()
+                        true
+                    }
+                }
+            if (shouldCancel) {
+                onCancelRequest()
             }
-            onCancelRequest()
         }
     }
 
@@ -705,7 +874,7 @@ class FirstPartyCronetInterceptor(
                 }
                 val created =
                     try {
-                        createEngineHandle(context.applicationContext, latestIp)
+                        createEngineHandle(context.applicationContext ?: context, latestIp)
                     } catch (t: Throwable) {
                         unavailable = true
                         Timber.tag(TAG).e(t, "First-party CronetEngine unavailable, falling back to OkHttp")
@@ -775,7 +944,6 @@ class FirstPartyCronetInterceptor(
         private const val READ_BUFFER_BYTES = 32 * 1024
         private const val MAX_QUEUED_CHUNKS = 32
         private const val MAX_FOLLOW_UPS = 20
-        private val EOF_SENTINEL = Any()
 
         internal val FIRST_PARTY_CF_HOSTS: List<String> =
             listOf("pixshaft.com", "api.pixshaft.com", "media.pixshaft.com")
@@ -881,17 +1049,95 @@ class FirstPartyCronetInterceptor(
             return false
         }
 
-        private fun buildResponseHeaders(info: UrlResponseInfo): Headers {
+        private fun shouldConvertRedirectToGet(status: Int, method: String): Boolean =
+            (status == 303 && !method.equals("GET", ignoreCase = true) && !method.equals("HEAD", ignoreCase = true)) ||
+                ((status == 301 || status == 302) && method.equals("POST", ignoreCase = true))
+
+        private fun buildCrossOriginRedirectRequest(response: Response, location: String): Request? {
+            val previousRequest = response.request
+            val targetUrl = previousRequest.url.resolve(location) ?: return null
+            val status = response.code
+            val method = previousRequest.method
+            val preserveMethodAndBody = status == 307 || status == 308
+            if (preserveMethodAndBody && previousRequest.body?.isOneShot() == true) {
+                return null
+            }
+            val keepOriginalMethod =
+                preserveMethodAndBody ||
+                    method.equals("GET", ignoreCase = true) ||
+                    method.equals("HEAD", ignoreCase = true)
+            val nextMethod = if (keepOriginalMethod) method else "GET"
+            val nextBody = if (preserveMethodAndBody) previousRequest.body else null
+            return previousRequest.newBuilder()
+                .url(targetUrl)
+                .method(nextMethod, nextBody)
+                .apply {
+                    if (nextBody == null && previousRequest.body != null) {
+                        removeHeader("Content-Length")
+                        removeHeader("Content-Type")
+                        removeHeader("Content-Encoding")
+                        removeHeader("Content-Language")
+                        removeHeader("Content-Location")
+                        removeHeader("Transfer-Encoding")
+                    }
+                    if (!isSameOrigin(previousRequest.url, targetUrl)) {
+                        removeHeader("Authorization")
+                        removeHeader("X-Pixshaft-Auth-Version")
+                        removeHeader("X-Shaft-App-Authorization")
+                        removeHeader("X-Shaft-Entitlement")
+                        removeHeader("X-Shaft-Sign")
+                    }
+                    if (!shouldInterceptHost(targetUrl.host)) {
+                        removeHeader("X-Shaft-App-Version")
+                    }
+                }
+                .build()
+        }
+
+        private fun attachPriorResponse(response: Response, prior: Response?): Response {
+            if (prior == null) return response
+            val existingPrior = response.priorResponse
+            val mergedPrior =
+                if (existingPrior != null) {
+                    attachPriorResponse(existingPrior, prior)
+                } else {
+                    prior
+                }
+            return response.newBuilder().priorResponse(mergedPrior).build()
+        }
+
+        private fun headerValues(info: UrlResponseInfo, name: String): List<String> =
+            info.allHeadersAsList.mapNotNull { entry ->
+                if (entry.key.equals(name, ignoreCase = true)) entry.value else null
+            }
+
+        private fun hasTransparentContentEncoding(info: UrlResponseInfo): Boolean =
+            headerValues(info, "content-encoding").any {
+                it.isNotBlank() && !it.equals("identity", ignoreCase = true)
+            }
+
+        private fun hasEmptyResponseBody(method: String, statusCode: Int): Boolean =
+            method.equals("HEAD", ignoreCase = true) ||
+                statusCode == 204 ||
+                statusCode == 304 ||
+                statusCode in 100..199
+
+        private fun buildResponseHeaders(
+            info: UrlResponseInfo,
+            stripEncodingAndLength: Boolean,
+        ): Headers {
             val builder = Headers.Builder()
-            for ((key, values) in info.allHeaders) {
-                if (key.equals("content-encoding", ignoreCase = true) ||
-                    key.equals("content-length", ignoreCase = true)
+            for (entry in info.allHeadersAsList) {
+                val key = entry.key
+                if (stripEncodingAndLength &&
+                    (
+                        key.equals("content-encoding", ignoreCase = true) ||
+                            key.equals("content-length", ignoreCase = true)
+                        )
                 ) {
                     continue
                 }
-                for (value in values) {
-                    builder.add(key, value)
-                }
+                builder.addUnsafeNonAscii(key, entry.value)
             }
             return builder.build()
         }
@@ -903,7 +1149,7 @@ class FirstPartyCronetInterceptor(
             }
 
         private fun contentTypeOf(info: UrlResponseInfo): MediaType? {
-            val raw = info.allHeaders["content-type"]?.firstOrNull() ?: return null
+            val raw = headerValues(info, "content-type").firstOrNull() ?: return null
             return raw.toMediaTypeOrNull()
         }
     }

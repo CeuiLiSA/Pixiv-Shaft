@@ -762,6 +762,444 @@ class FirstPartyCronetInterceptorTest {
             }
     }
 
+    @Test
+    fun `compressed response resets ResponseBody contentLength so bytes succeeds`() {
+        val decodedBody = """{"items":["alpha","beta","gamma","delta"]}"""
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(
+                    req,
+                    fakeResponseInfo(
+                        200,
+                        "OK",
+                        "h2",
+                        mapOf(
+                            "Content-Encoding" to listOf("br"),
+                            "Content-Length" to listOf("12"),
+                            "Content-Type" to listOf("application/json"),
+                        ),
+                    ),
+                )
+            }.apply {
+                responseChunks = listOf(decodedBody.toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/compressed").build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertNull(resp.header("Content-Encoding"))
+            assertNull(resp.header("Content-Length"))
+            assertEquals(-1L, resp.body?.contentLength())
+            assertEquals(decodedBody, String(resp.body!!.bytes()))
+        }
+    }
+
+    @Test
+    fun `HEAD response reports zero body length while preserving Content-Length header`() {
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(
+                    req,
+                    fakeResponseInfo(
+                        200,
+                        "OK",
+                        "h2",
+                        mapOf(
+                            "Content-Length" to listOf("4096"),
+                            "Content-Type" to listOf("image/jpeg"),
+                        ),
+                    ),
+                )
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://api.pixshaft.com/health").head().build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("4096", resp.header("Content-Length"))
+            assertEquals(0L, resp.body?.contentLength())
+            assertEquals(0, resp.body!!.bytes().size)
+        }
+    }
+
+    @Test
+    fun `uncompressed response preserves Content-Length for truncation checks`() {
+        val payload = "raw-image-bytes".toByteArray()
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(
+                    req,
+                    fakeResponseInfo(
+                        200,
+                        "OK",
+                        "h2",
+                        mapOf(
+                            "Content-Length" to listOf(payload.size.toString()),
+                            "Content-Type" to listOf("image/png"),
+                        ),
+                    ),
+                )
+            }.apply {
+                responseChunks = listOf(payload)
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://media.pixshaft.com/a.png").build()).execute().use { resp ->
+            assertEquals(payload.size.toString(), resp.header("Content-Length"))
+            assertEquals(payload.size.toLong(), resp.body?.contentLength())
+            assertEquals(payload.size, resp.body!!.bytes().size)
+        }
+    }
+
+    @Test
+    fun `stream error while backpressure queue is full surfaces real failure instead of readTimeout`() {
+        val deliveredChunks = AtomicInteger(0)
+        val queueFilled = java.util.concurrent.CountDownLatch(1)
+        val readsAfterFailure = AtomicInteger(0)
+        val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+            }.apply {
+                customRead = { buffer ->
+                    if (failed.get()) {
+                        readsAfterFailure.incrementAndGet()
+                    } else {
+                        val idx = deliveredChunks.incrementAndGet()
+                        executor.execute {
+                            buffer.put("chunk-$idx|".toByteArray())
+                            callback.onReadCompleted(this, fakeResponseInfo(200, "OK", "h2", emptyMap()), buffer)
+                            if (idx == 32) {
+                                failed.set(true)
+                                callback.onFailed(
+                                    this,
+                                    null,
+                                    fakeNetworkException(NetworkException.ERROR_CONNECTION_RESET, true),
+                                )
+                                queueFilled.countDown()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .readTimeout(200, TimeUnit.MILLISECONDS)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://media.pixshaft.com/large.bin").build()).execute().use { resp ->
+            assertTrue("Cronet should fill backpressure queue", queueFilled.await(2, TimeUnit.SECONDS))
+            try {
+                resp.body?.bytes()
+                fail("Expected Cronet IOException, not clean EOF")
+            } catch (e: SocketTimeoutException) {
+                fail("Must surface real Cronet failure instead of SocketTimeoutException: ${e.message}")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains("Cronet failed"))
+            }
+            assertEquals(0, readsAfterFailure.get())
+        }
+    }
+
+    @Test
+    fun `cross-origin redirect to external host strips first-party credentials and delegates to OkHttp`() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("external-ok"))
+        server.start()
+        try {
+            val externalUrl = server.url("/signed-object").toString()
+            val followCalled = AtomicInteger(0)
+            val engine = FakeCronetEngine { _, callback, executor ->
+                FakeUrlRequest(callback, executor) { req, cb ->
+                    cb.onRedirectReceived(
+                        req,
+                        fakeResponseInfo(
+                            302,
+                            "Found",
+                            "h2",
+                            mapOf("Location" to listOf(externalUrl)),
+                            finalUrl = "https://pixshaft.com/v1/redirect",
+                        ),
+                        externalUrl,
+                    )
+                }.also { it.onFollowRedirect = { followCalled.incrementAndGet() } }
+            }
+            val client =
+                OkHttpClient.Builder()
+                    .addInterceptor(
+                        FirstPartyCronetInterceptor(
+                            context = dummyContext(),
+                            followRedirects = true,
+                            engineProvider = FakeEngineProvider { engine },
+                        )
+                    )
+                    .build()
+
+            val request =
+                Request.Builder()
+                    .url("https://pixshaft.com/v1/redirect")
+                    .header("Authorization", "Bearer secret-token")
+                    .header("X-Pixshaft-Auth-Version", "2")
+                    .header("X-Shaft-App-Authorization", "dbg-secret")
+                    .header("X-Shaft-Entitlement", "rank-ticket")
+                    .header("X-Shaft-Sign", "hmac-sig")
+                    .header("X-Shaft-App-Version", "45000")
+                    .build()
+            client.newCall(request).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("external-ok", resp.body?.string())
+                assertEquals(302, resp.priorResponse?.code)
+            }
+            assertEquals(0, followCalled.get())
+            val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertNull(recorded.getHeader("Authorization"))
+            assertNull(recorded.getHeader("X-Pixshaft-Auth-Version"))
+            assertNull(recorded.getHeader("X-Shaft-App-Authorization"))
+            assertNull(recorded.getHeader("X-Shaft-Entitlement"))
+            assertNull(recorded.getHeader("X-Shaft-Sign"))
+            assertNull(recorded.getHeader("X-Shaft-App-Version"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `cross-origin redirect between first-party subdomains strips credentials and replays on Cronet`() {
+        val followCalled = AtomicInteger(0)
+        val seenHeadersByUrl = mutableListOf<Pair<String, Map<String, List<String>>>>()
+        val engine = FakeCronetEngine(
+            onBuildHeaders = { url, headers -> seenHeadersByUrl.add(url to headers) },
+        ) { url, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                if (url.startsWith("https://pixshaft.com/")) {
+                    cb.onRedirectReceived(
+                        req,
+                        fakeResponseInfo(
+                            302,
+                            "Found",
+                            "h2",
+                            mapOf("Location" to listOf("https://api.pixshaft.com/v1/next")),
+                            finalUrl = url,
+                        ),
+                        "https://api.pixshaft.com/v1/next",
+                    )
+                } else {
+                    cb.onResponseStarted(
+                        req,
+                        fakeResponseInfo(200, "OK", "h2", emptyMap(), finalUrl = url),
+                    )
+                }
+            }.apply {
+                onFollowRedirect = { followCalled.incrementAndGet() }
+                responseChunks = listOf("media-ok".toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        val request =
+            Request.Builder()
+                .url("https://pixshaft.com/v1/handoff")
+                .header("Authorization", "Bearer primary-token")
+                .header("X-Shaft-Entitlement", "rank-ticket")
+                .header("X-Shaft-App-Version", "45000")
+                .build()
+        client.newCall(request).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("media-ok", resp.body?.string())
+            assertEquals("api.pixshaft.com", resp.request.url.host)
+            assertEquals(302, resp.priorResponse?.code)
+        }
+        assertEquals(0, followCalled.get())
+        assertEquals(2, seenHeadersByUrl.size)
+        val secondHeaders = seenHeadersByUrl[1].second
+        assertNull(secondHeaders["Authorization"])
+        assertNull(secondHeaders["X-Shaft-Entitlement"])
+        assertEquals(listOf("45000"), secondHeaders["X-Shaft-App-Version"])
+    }
+
+    @Test
+    fun `non-ASCII response header does not throw IllegalArgumentException`() {
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(
+                    req,
+                    fakeResponseInfo(
+                        200,
+                        "OK",
+                        "h2",
+                        mapOf("Content-Disposition" to listOf("attachment; filename=\"作品.png\"")),
+                    ),
+                )
+            }.apply {
+                responseChunks = listOf("ok".toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://media.pixshaft.com/file").build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("attachment; filename=\"作品.png\"", resp.header("Content-Disposition"))
+            assertEquals("ok", resp.body?.string())
+        }
+    }
+
+    @Test
+    fun `fallback to OkHttp does not double-invoke interceptor authenticator on 401`() {
+        val authCalls = AtomicInteger(0)
+        val interceptor =
+            FirstPartyCronetInterceptor(
+                context = dummyContext(),
+                authenticator = okhttp3.Authenticator { _, _ ->
+                    authCalls.incrementAndGet()
+                    null
+                },
+                engineProvider = object : FirstPartyCronetInterceptor.EngineProvider {
+                    override fun acquire(context: Context): FirstPartyCronetInterceptor.EngineHandle? = null
+                },
+            )
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(interceptor)
+                .addInterceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_2)
+                        .code(401)
+                        .message("Unauthorized")
+                        .body(okhttp3.ResponseBody.create(null, "denied"))
+                        .build()
+                }
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/protected").build()).execute().use { resp ->
+            assertEquals(401, resp.code)
+            assertEquals("denied", resp.body?.string())
+        }
+        assertEquals(0, authCalls.get())
+    }
+
+    @Test
+    fun `concurrent onFailed and onResponseStarted does not hang response body read`() {
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                // Simulate onFailed settling before a late onResponseStarted arrives on another pool thread.
+                cb.onFailed(req, null, fakeNetworkException(NetworkException.ERROR_CONNECTION_CLOSED, false))
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .readTimeout(200, TimeUnit.MILLISECONDS)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        retryOnConnectionFailure = false,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        try {
+            client.newCall(Request.Builder().url("https://pixshaft.com/v1/race").build()).execute()
+            fail("Expected IOException from settled onFailed")
+        } catch (e: SocketTimeoutException) {
+            fail("Must not time out when onFailed already settled: ${e.message}")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("Cronet failed"))
+        }
+    }
+
+    @Test
+    fun `authenticator exception closes 401 response and releases engine handle`() {
+        val released = java.util.concurrent.CountDownLatch(1)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(req, fakeResponseInfo(401, "Unauthorized", "h2", emptyMap()))
+            }.apply {
+                stallOnRead = true
+            }
+        }
+        val provider =
+            object : FirstPartyCronetInterceptor.EngineProvider {
+                override fun acquire(context: Context): FirstPartyCronetInterceptor.EngineHandle =
+                    object : FirstPartyCronetInterceptor.EngineHandle {
+                        override val engine: CronetEngine = engine
+                        override fun release() {
+                            released.countDown()
+                        }
+                    }
+            }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        authenticator = okhttp3.Authenticator { _, _ -> throw IOException("refresh boom") },
+                        engineProvider = provider,
+                    )
+                )
+                .build()
+
+        try {
+            client.newCall(Request.Builder().url("https://pixshaft.com/v1/protected").build()).execute()
+            fail("Expected refresh IOException")
+        } catch (e: IOException) {
+            assertEquals("refresh boom", e.message)
+        }
+        assertTrue("EngineHandle must be released after authenticator throws", released.await(2, TimeUnit.SECONDS))
+    }
+
     private fun dummyContext(): Context = RuntimeEnvironment.getApplication()
 
     private class FakeEngineProvider(
@@ -777,6 +1215,7 @@ class FirstPartyCronetInterceptorTest {
     private class FakeCronetEngine(
         private val onUploadProviderSet: () -> Unit = {},
         private val onBuild: (method: String, hasUploadProvider: Boolean) -> Unit = { _, _ -> },
+        private val onBuildHeaders: (url: String, headers: Map<String, List<String>>) -> Unit = { _, _ -> },
         private val factory: (String, UrlRequest.Callback, Executor) -> UrlRequest,
     ) : CronetEngine() {
         override fun getVersionString(): String = "fake"
@@ -795,10 +1234,15 @@ class FirstPartyCronetInterceptorTest {
             object : UrlRequest.Builder() {
                 private var recordedMethod = "GET"
                 private var hasUpload = false
+                private val recordedHeaders = linkedMapOf<String, MutableList<String>>()
                 override fun setHttpMethod(method: String?) = apply {
                     if (method != null) recordedMethod = method
                 }
-                override fun addHeader(header: String?, value: String?) = this
+                override fun addHeader(header: String?, value: String?) = apply {
+                    if (header != null && value != null) {
+                        recordedHeaders.getOrPut(header) { mutableListOf() }.add(value)
+                    }
+                }
                 override fun disableCache() = this
                 override fun setPriority(priority: Int) = this
                 override fun setUploadDataProvider(
@@ -812,6 +1256,7 @@ class FirstPartyCronetInterceptorTest {
                 override fun allowDirectExecutor() = this
                 override fun build(): UrlRequest {
                     onBuild(recordedMethod, hasUpload)
+                    onBuildHeaders(url, recordedHeaders.mapValues { it.value.toList() })
                     return factory(url, callback, executor)
                 }
             }
@@ -826,6 +1271,7 @@ class FirstPartyCronetInterceptorTest {
         var onFollowRedirect: (() -> Unit)? = null
         var responseChunks: List<ByteArray> = emptyList()
         var stallOnRead: Boolean = false
+        var customRead: ((ByteBuffer) -> Unit)? = null
         var statusProvider: () -> Int = { -1 }
         var customGetStatus: ((StatusListener?) -> Unit)? = null
         private var chunkIndex = 0
@@ -843,6 +1289,11 @@ class FirstPartyCronetInterceptorTest {
         }
 
         override fun read(buffer: ByteBuffer) {
+            val custom = customRead
+            if (custom != null) {
+                custom(buffer)
+                return
+            }
             if (stallOnRead) return
             executor.execute {
                 if (canceled) return@execute
