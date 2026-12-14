@@ -104,6 +104,7 @@ class AnnotationsSheet : BottomSheetDialogFragment() {
                 dismiss()
             }
             holder.itemView.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 val options = arrayOf(
                     if (entry.note.isEmpty()) ctx.getString(R.string.note_add_title) else ctx.getString(R.string.note_edit_title),
                     ctx.getString(R.string.action_delete),

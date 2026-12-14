@@ -325,6 +325,7 @@ class SearchNovelFeedFragment : NovelFeedFragment() {
                 cell.binding.author.setOnClick { cell.itemOrNull?.let { openSeriesAuthor(it.novel) } }
                 val translateMenu = View.OnLongClickListener {
                     if (cell.itemOrNull == null) return@OnLongClickListener false
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     showV3Menu("NovelSeriesTitleMenu") { addNovelTitleTranslationMenu(this) }
                     true
                 }

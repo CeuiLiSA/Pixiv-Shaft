@@ -131,6 +131,7 @@ class ChildCommentViewHolder(
                 sender.findActionReceiverOrNull<CommentActionReceiver>()?.onClickComment(comment)
             }
             binding.root.setOnLongClickListener { sender ->
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(sender)
                 sender.findActionReceiverOrNull<CommentActionReceiver>()
                     ?.onLongClickComment(sender, comment, item.parentCommentId)
                 true

@@ -63,6 +63,7 @@ public class Local {
         editor.apply();
         Settings previous = Shaft.sSettings;
         Shaft.sSettings = settings;
+        Shaft.applyHapticSettings(settings);
         if (previous != settings && settings != null && (previous == null
                 || previous.isUseSecureDns() != settings.isUseSecureDns()
                 || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings)))) {

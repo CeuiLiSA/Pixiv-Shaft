@@ -12,7 +12,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
@@ -485,7 +485,7 @@ private class CommentEntryView(
         // Footer: relative time + Reply
         timeView.text = DateParse.getTimeAgo(context, comment.createdAt)
         replyBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            WitHaptics.tick(it)
             callbacks.onReply(comment)
         }
     }

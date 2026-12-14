@@ -359,7 +359,7 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         rv.onJumpTap = { jump -> handleJumpTap(jump.target) }
         rv.onEdgeHit = {
             if (settingsProvider.current()?.isScrollEdgeHapticEnable != false) {
-                WitHaptics.softBump(rv, 0.30f)
+                WitHaptics.softBump(rv, 0.30f, WitHaptics.Channel.SCROLL_EDGE)
             }
         }
         rv.onPageChanged = { index ->

@@ -10,7 +10,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -122,7 +122,7 @@ class YearInReviewFragment : Fragment(R.layout.fragment_year_in_review) {
             val clamped = position.coerceIn(0, currentPages.lastIndex)
             model.setCurrentPage(clamped)
             if (motionEnabled()) {
-                pager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                WitHaptics.tick(pager)
             }
             updateChromeForPage(clamped, animateProgress = true)
             triggerEntranceForPage(clamped)

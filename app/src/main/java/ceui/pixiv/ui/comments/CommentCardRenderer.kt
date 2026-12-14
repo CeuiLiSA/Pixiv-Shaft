@@ -48,6 +48,7 @@ fun CommentsFragment.commentCardRenderer(): FeedRenderer<CommentFeedItem, CellCo
                     }
                 }
                 binding.root.setOnLongClickListener { sender ->
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(sender)
                     cell.itemOrNull?.let { item ->
                         findActionReceiverOrNull<CommentActionReceiver>()
                             ?.onLongClickComment(sender, item.comment, 0L)

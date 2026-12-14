@@ -12,7 +12,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -124,7 +124,7 @@ internal class YearInReviewProgressBarView @JvmOverloads constructor(
             val relX = (event.x - paddingLeft).coerceIn(0f, usableW.toFloat())
             val tapped = ((relX / usableW) * segmentCount).toInt().coerceIn(0, segmentCount - 1)
             if (tapped != activeIndex) {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                WitHaptics.tick(this)
                 onSegmentSelected?.invoke(tapped)
             }
             performClick()
@@ -312,7 +312,7 @@ internal class YearInReviewMonthlyChartView @JvmOverloads constructor(
         val idx = (((x - left) / usableW) * 12f).toInt().coerceIn(0, 11)
         if (idx != selectedIndex) {
             selectedIndex = idx
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            WitHaptics.tick(this)
             onMonthSelected?.invoke(idx + 1, monthByIndex[idx])
             invalidate()
         }
@@ -687,7 +687,7 @@ internal class YearInReviewHeatmapView @JvmOverloads constructor(
         val match = cells.firstOrNull { it.col == col && it.row == row } ?: return
         if (match.date != selectedDate) {
             selectedDate = match.date
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            WitHaptics.tick(this)
             onDaySelected?.invoke(match.date, match.count)
             invalidate()
         }
@@ -880,7 +880,7 @@ internal class YearInReviewHourlyChartView @JvmOverloads constructor(
         val idx = (((x - left) / usableW) * 24f).toInt().coerceIn(0, 23)
         if (idx != selectedHour) {
             selectedHour = idx
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            WitHaptics.tick(this)
             onHourSelected?.invoke(idx, values[idx])
             invalidate()
         }

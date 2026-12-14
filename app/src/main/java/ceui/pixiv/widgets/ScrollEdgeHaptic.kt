@@ -57,7 +57,7 @@ private fun View.playScrollEdgeHaptic(stepPx: Int) {
     if (Shaft.sSettings?.isScrollEdgeHapticEnable == false) return
     val density = resources.displayMetrics.density.coerceAtLeast(0.5f)
     val intensity = VelocityImpactCurve.intensityFromStepDp(abs(stepPx) / density)
-    WitHaptics.softBump(this, intensity)
+    WitHaptics.softBump(this, intensity, WitHaptics.Channel.SCROLL_EDGE)
 }
 
 /** RecyclerView 版：只有经过 DRAGGING 的那一轮滚动（含松手后的惯性）才算用户手势。 */

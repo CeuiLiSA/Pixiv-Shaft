@@ -95,6 +95,7 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                     it.context.startActivity(intent)
                 }
                 cell.binding.root.setOnLongClickListener {
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     showTagQuickMenu(cell.item.tag.name)
                     true
                 }

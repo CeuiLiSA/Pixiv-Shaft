@@ -76,6 +76,7 @@ import ceui.pixiv.ui.user.UserActionReceiver
 import ceui.pixiv.utils.extractPixivId
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -409,7 +410,11 @@ fun novelHeaderRenderer(
             }
             val copyTitle = { Common.copy(b.root.context, novel()?.title) }
             b.title.setOnClick { copyTitle() }
-            b.title.setOnLongClickListener { copyTitle(); true }
+            b.title.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
+                copyTitle()
+                true
+            }
             b.authorRow.setOnClick { v ->
                 val userId = novel()?.user?.id?.takeIf { it > 0 } ?: return@setOnClick
                 v.findActionReceiverOrNull<UserActionReceiver>()?.onClickUser(userId)
@@ -426,6 +431,7 @@ fun novelHeaderRenderer(
             }
             b.bookmark.setOnLongClickListener { v ->
                 val novel = novel() ?: return@setOnLongClickListener false
+                WitHaptics.prepareLongClick(v)
                 openTagBookmarkForNovel(v, novel)
                 true
             }
@@ -435,6 +441,7 @@ fun novelHeaderRenderer(
             }
             b.download.setOnLongClickListener { v ->
                 val id = novelId() ?: return@setOnLongClickListener false
+                WitHaptics.prepareLongClick(v)
                 v.findActionReceiverOrNull<NovelActionsReceiver>()?.onLongClickDownloadNovel(v, id)
                 true
             }
@@ -778,6 +785,7 @@ fun novelAuthorRenderer(
             b.authorRow.setOnLongClickListener { v ->
                 val name = cell.itemOrNull?.user?.let { currentUser(it).name }
                     ?.takeIf { it.isNotBlank() } ?: return@setOnLongClickListener false
+                WitHaptics.prepareLongClick(v)
                 Common.copy(v.context, name)
                 true
             }
@@ -802,6 +810,7 @@ fun novelAuthorRenderer(
                     PixivOperate.postFollowUser(user.id, Params.TYPE_PRIVATE)
                     b.follow.renderFollowPill(palette, user.id, true)
                 }
+                WitHaptics.prepareLongClick(v)
                 true
             }
         },

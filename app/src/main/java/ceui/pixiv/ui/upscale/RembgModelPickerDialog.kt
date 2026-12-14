@@ -43,6 +43,7 @@ class RembgModelPickerDialog : PixivDialog(R.layout.dialog_rembg_model_picker) {
             selectModel(RembgModel.ISNET_ANIME)
         }
         binding.cardIsnetAnime.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             promptDeleteIsnetAnime()
             true
         }

@@ -309,6 +309,7 @@ internal fun WatchlistFeedFragment.watchlistMangaRenderer():
             SeriesCard.setup(cell.binding)
             cell.binding.root.setOnClick { openMangaSeries(cell.item.series) }
             cell.binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 if (cell.item.series.id > 0L) {
                     confirmUnfollowSeries(cell.item.series)
                     true
@@ -349,6 +350,7 @@ internal fun WatchlistFeedFragment.watchlistNovelRenderer():
             SeriesCard.setup(cell.binding)
             cell.binding.root.setOnClick { openNovelSeries(cell.item.series) }
             cell.binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 if (cell.item.series.id > 0L) {
                     confirmUnfollowSeries(cell.item.series)
                     true

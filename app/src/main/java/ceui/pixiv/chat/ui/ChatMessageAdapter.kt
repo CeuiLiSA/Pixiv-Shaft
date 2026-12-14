@@ -10,7 +10,7 @@ import android.view.animation.DecelerateInterpolator
 import android.text.method.LinkMovementMethod
 import android.text.util.Linkify
 import android.util.TypedValue
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -185,14 +185,17 @@ class ChatMessageAdapter(
             onQuoteClick = onQuoteClick,
         )
         holder.itemView.setOnLongClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            WitHaptics.prepareLongClick(v)
             onLongClick?.invoke(item)
             true
         }
         // The quote block is clickable (jump-to-original), so it owns touch events
         // over its area — forward its long-press to the row, otherwise long-pressing
         // on the quote of a reply bubble silently does nothing.
-        holder.quoteView.setOnLongClickListener { holder.itemView.performLongClick() }
+        holder.quoteView.setOnLongClickListener { v ->
+            WitHaptics.prepareLongClick(v)
+            holder.itemView.performLongClick()
+        }
         if (pendingFlashKey != null && pendingFlashKey == item.localKey) {
             pendingFlashKey = null
             holder.flash(palette)
@@ -214,7 +217,10 @@ class ChatMessageAdapter(
             container.addView(image, android.widget.FrameLayout.LayoutParams(
                 (240 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { gravity = if (isSent) android.view.Gravity.END else android.view.Gravity.START })
-            image.setOnLongClickListener { itemView.performLongClick() }
+            image.setOnLongClickListener { v ->
+                WitHaptics.prepareLongClick(v)
+                itemView.performLongClick()
+            }
         }
         private val stickerView = ceui.pixiv.sticker.StickerImageView(itemView.context).also { image ->
             val container = tvContent.parent as ChatMessageBodyLayout
@@ -267,7 +273,10 @@ class ChatMessageAdapter(
             attachmentView.bind(msg.takeIf { it.hasAttachment })
             stickerView.visibility = if (msg.stickerId != null) View.VISIBLE else View.GONE
             stickerView.bind(msg.stickerId, resourceSize = 128)
-            stickerView.setOnLongClickListener { itemView.performLongClick() }
+            stickerView.setOnLongClickListener { v ->
+                WitHaptics.prepareLongClick(v)
+                itemView.performLongClick()
+            }
             val contentMax = (ctx.resources.displayMetrics.widthPixels * BUBBLE_WIDTH_RATIO).toInt()
             tvContent.maxWidth = contentMax
             // A quoted message forces the bubble chrome even for pure-emoji text —

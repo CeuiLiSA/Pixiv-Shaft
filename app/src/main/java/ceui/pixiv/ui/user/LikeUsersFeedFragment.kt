@@ -124,6 +124,7 @@ class LikeUsersFeedFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             // 点按钮 → 关注 / 取关切换；长按按钮 → 私密关注（沿用 legacy 非 muted 分支）。
             cell.binding.postLikeUser.setOnClick { toggleFollow(cell) }
             cell.binding.postLikeUser.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 privateFollow(cell)
                 true
             }

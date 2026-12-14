@@ -119,6 +119,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
             viewModel.runTests()
         }
         btnRun.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             if (viewModel.running.value || scopeSheet?.isShowing == true) {
                 return@setOnLongClickListener true
             }

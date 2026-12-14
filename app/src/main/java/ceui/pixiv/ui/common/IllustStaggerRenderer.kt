@@ -18,6 +18,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.lisa.adapters.IllustAdapter
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.transformer.CpuBlurTransformation
@@ -139,6 +140,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                 }
             }
             cell.binding.root.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 showCardMenu(cell.item)
                 true
             }
@@ -178,6 +180,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             })
             // 爱心长按 → 按标签收藏（对齐 IAdapter）
             cell.binding.likeButton.setOnLongClickListener {
+                WitHaptics.prepareLongClick(it)
                 val bean = cell.item.illust
                 SelectTagBottomSheet.show(
                     this@staggerIllustRenderer, bean.id, Params.TYPE_ILLUST, bean.tagNames.toTypedArray(),

@@ -643,7 +643,10 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
             }
         }
         fabBind.fabBookmark.setOnClickListener { /* 快照只读，不触发收藏 */ }
-        fabBind.fabBookmark.setOnLongClickListener { true }
+        fabBind.fabBookmark.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
+            true
+        }
         fabBar.setBookmarked(mIllust?.isBookmarked ?: false)
         translationViewModel.displayedTranslatedPaths.observe(this) {
             baseBind?.viewPager?.currentItem?.let { page ->

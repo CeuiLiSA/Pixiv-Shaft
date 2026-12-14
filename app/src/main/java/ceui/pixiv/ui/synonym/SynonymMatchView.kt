@@ -562,6 +562,7 @@ class SynonymMatchView @JvmOverloads constructor(
                 setTextColor(palette.textAccent)
                 setPaddingRelative(0, if (showTopDivider) 8.ppppx else 2.ppppx, 0, 6.ppppx)
                 setOnLongClickListener {
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                     SynonymOperate.showTargetMenu(context, result.target, synonymCount)
                     true
                 }
@@ -659,6 +660,7 @@ class SynonymMatchView @JvmOverloads constructor(
                 flexShrink = 0f
             }
             setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 SynonymOperate.showSynonymMenu(context, item.synonym)
                 true
             }

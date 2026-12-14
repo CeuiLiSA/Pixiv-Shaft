@@ -801,6 +801,7 @@ private class DoneAdapterV3(
         h.author.setOnClickListener { onAction(group, DoneAction.OPEN_AUTHOR) }
         h.deleteBtn.setOnClickListener { onAction(group, DoneAction.DELETE) }
         h.itemView.setOnLongClickListener {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             onAction(group, DoneAction.DELETE)
             true
         }

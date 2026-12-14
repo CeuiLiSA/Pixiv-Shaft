@@ -621,11 +621,13 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                                       ImageButton increaseBtn,
                                       TextView scaleDisplay) {
         decreaseBtn.setOnLongClickListener(v -> {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
             startAutoAdjust(scaleDisplay, false);
             return true;
         });
 
         increaseBtn.setOnLongClickListener(v -> {
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(v);
             startAutoAdjust(scaleDisplay, true);
             return true;
         });

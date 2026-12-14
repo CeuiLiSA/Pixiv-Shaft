@@ -21,6 +21,7 @@ class ReaderTopBar(private val binding: LayoutReaderTopBarBinding) {
         binding.btnLike.setOnClickListener { onLikeClick?.invoke() }
         binding.btnLike.setOnLongClickListener {
             val cb = onLikeLongClick ?: return@setOnLongClickListener false
+            ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
             cb.invoke()
             true
         }

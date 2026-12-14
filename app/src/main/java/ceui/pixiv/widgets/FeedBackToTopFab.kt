@@ -138,6 +138,7 @@ object FeedBackToTopFab {
             expandHeader()
         }
         fab.setOnLongClickListener {
+            WitHaptics.prepareLongClick(it)
             fragment.forceRefresh()
             expandHeader()
             true

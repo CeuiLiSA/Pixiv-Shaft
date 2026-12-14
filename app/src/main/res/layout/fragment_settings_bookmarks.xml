@@ -114,6 +114,7 @@
                         android:text="@string/settings_like_haptic" />
 
                     <TextView
+                        android:id="@+id/like_haptic_desc"
                         style="@style/M3SetDesc"
                         android:text="@string/settings_like_haptic_desc" />
                 </LinearLayout>

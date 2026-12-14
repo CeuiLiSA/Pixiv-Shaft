@@ -499,6 +499,7 @@ public class Shaft extends Application implements ServicesProvider {
         initMMKV(this);
         sSettings = Local.getSettings();
         applyLiquidGlassQuality(sSettings.getLiquidGlassQuality());
+        applyHapticSettings(sSettings);
 
         if (sSettings.isLogFileEnabled()) {
             TimberFileLog.INSTANCE.maybeStart(this);
@@ -1212,6 +1213,17 @@ public class Shaft extends Application implements ServicesProvider {
     public static void applyLiquidGlassQuality(int qualityOrdinal) {
         ceui.pixiv.witstudio.widget.WitLiquidGlassQuality.setDefaultQuality(
                 ceui.pixiv.witstudio.widget.WitLiquidGlassQuality.fromOrdinal(qualityOrdinal)
+        );
+    }
+
+    public static void applyHapticSettings(@androidx.annotation.Nullable Settings settings) {
+        if (settings == null) return;
+        ceui.pixiv.witstudio.haptic.WitHaptics.configure(
+                settings.isHapticControlsEnable(),
+                settings.isHapticGesturesEnable(),
+                settings.isHapticContentSettledEnable(),
+                settings.isHapticOutcomesEnable(),
+                settings.isScrollEdgeHapticEnable()
         );
     }
 }

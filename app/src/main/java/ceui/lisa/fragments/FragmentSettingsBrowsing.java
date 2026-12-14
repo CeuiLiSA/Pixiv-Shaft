@@ -309,12 +309,15 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
         baseBind.feedBackToTopFabRela.setOnClickListener(v ->
                 baseBind.feedBackToTopFab.performClick());
 
-        // 列表滑到边缘振动反馈（#1193），默认开启，即时生效
-        baseBind.scrollEdgeHaptic.setChecked(Shaft.sSettings.isScrollEdgeHapticEnable());
+        // 列表滑到边缘振动反馈（#1193），与「界面 · 触感反馈」弹窗双向联动
+        syncScrollEdgeHapticRow();
         baseBind.scrollEdgeHaptic.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncingScrollEdgeHaptic) return;
                 Shaft.sSettings.setScrollEdgeHapticEnable(isChecked);
+
+                Shaft.applyHapticSettings(Shaft.sSettings);
                 Common.showToast(getString(R.string.string_428), 2);
                 Local.setSettings(Shaft.sSettings);
             }
@@ -516,6 +519,18 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
             baseBind.includeR18InHomeFeed.setChecked(false);
         }
         updateChromeCustomTabsRow();
+        syncScrollEdgeHapticRow();
+    }
+
+    private boolean syncingScrollEdgeHaptic = false;
+
+    private void syncScrollEdgeHapticRow() {
+        syncingScrollEdgeHaptic = true;
+        try {
+            baseBind.scrollEdgeHaptic.setChecked(Shaft.sSettings.isScrollEdgeHapticEnable());
+        } finally {
+            syncingScrollEdgeHaptic = false;
+        }
     }
 
     private boolean syncingChromeSwitch = false;

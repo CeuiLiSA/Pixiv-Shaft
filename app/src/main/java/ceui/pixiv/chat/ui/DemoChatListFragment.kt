@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -514,7 +514,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         replyBarShown = false
         binding.composer.replyBar.visibility = View.GONE
         binding.composer.btnReplyBarClose.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            WitHaptics.tick(it)
             viewModel.clearReplyTarget()
         }
     }
@@ -654,7 +654,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                 Toaster.showShort("发送失败,请稍后重试")
                 return@launch
             }
-            binding.composer.btnEmoji.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            WitHaptics.tick(binding.composer.btnEmoji)
             scrollToBottomOnNextUpdate = true
         }
     }
@@ -675,7 +675,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                 Toaster.showShort("发送失败,请稍后重试")
                 return@launch
             }
-            binding.composer.btnSend.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            WitHaptics.tick(binding.composer.btnSend)
             // `.clear()` triggers TextWatcher synchronously → the
             // doAfterTextChanged listener calls notifyTypingStop() in the
             // same call stack. No explicit follow-up call needed here.

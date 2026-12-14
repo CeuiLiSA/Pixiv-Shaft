@@ -31,10 +31,61 @@ import androidx.annotation.RequiresApi
  */
 public object WitHaptics {
 
+    /** 语义触感通道：由应用内「触感反馈」设置统一门控，默认全开。 */
+    public enum class Channel {
+        CONTROLS,
+        GESTURES,
+        CONTENT_SETTLED,
+        OUTCOMES,
+        SCROLL_EDGE,
+    }
+
+    @Volatile
+    private var controlsEnabled: Boolean = true
+
+    @Volatile
+    private var gesturesEnabled: Boolean = true
+
+    @Volatile
+    private var contentSettledEnabled: Boolean = true
+
+    @Volatile
+    private var outcomesEnabled: Boolean = true
+
+    @Volatile
+    private var scrollEdgeEnabled: Boolean = true
+
+    @JvmStatic
+    public fun isChannelEnabled(channel: Channel): Boolean = when (channel) {
+        Channel.CONTROLS -> controlsEnabled
+        Channel.GESTURES -> gesturesEnabled
+        Channel.CONTENT_SETTLED -> contentSettledEnabled
+        Channel.OUTCOMES -> outcomesEnabled
+        Channel.SCROLL_EDGE -> scrollEdgeEnabled
+    }
+
+    @JvmStatic
+    public fun configure(
+        controls: Boolean = controlsEnabled,
+        gestures: Boolean = gesturesEnabled,
+        contentSettled: Boolean = contentSettledEnabled,
+        outcomes: Boolean = outcomesEnabled,
+        scrollEdge: Boolean = scrollEdgeEnabled,
+    ) {
+        controlsEnabled = controls
+        gesturesEnabled = gestures
+        contentSettledEnabled = contentSettled
+        outcomesEnabled = outcomes
+        scrollEdgeEnabled = scrollEdge
+    }
+
+    private fun canPlay(view: View, channel: Channel): Boolean =
+        view.isHapticFeedbackEnabled && isChannelEnabled(channel)
+
     /** 极细机械微刻度：滑块表冠步进、时间轴跨帧、液态玻璃菜单/底栏横扫、重选当前项。 */
     @JvmStatic
     public fun tick(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTROLS)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.26f)) return
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_TICK, 0.22f)) return
@@ -50,7 +101,7 @@ public object WitHaptics {
     /** 清脆玻璃微动：Tab 切换、分段胶囊、筛选条选择、预设切换、把手吸附归位。 */
     @JvmStatic
     public fun selection(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTROLS)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_TICK, 0.40f)) return
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.38f)) return
@@ -66,7 +117,7 @@ public object WitHaptics {
     /** 精准单粒磁吸卡扣：滤镜双极滑块穿过 0 点，比普通刻度更清亮一档、绝无重影。 */
     @JvmStatic
     public fun snapCenter(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTROLS)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_TICK, 0.52f)) return
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_CLICK, 0.40f)) return
@@ -82,7 +133,7 @@ public object WitHaptics {
     /** 干脆不对称物理开关：开启清脆落锁（CLICK 0.45），关闭轻柔短收（LOW_TICK 0.30），零拖尾。 */
     @JvmStatic
     public fun toggle(view: View, on: Boolean) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTROLS)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (on) {
                 if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_CLICK, 0.45f)) return
@@ -107,7 +158,7 @@ public object WitHaptics {
      */
     @JvmStatic
     public fun thresholdActivate(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.GESTURES)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playRhythm(
                     view = view,
@@ -135,7 +186,7 @@ public object WitHaptics {
     /** 退回轻声解扣：越槛后又推回安全区，短促极轻，与 [thresholdActivate] 形成明显反差。 */
     @JvmStatic
     public fun thresholdDeactivate(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.GESTURES)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.24f)) return
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_TICK, 0.20f)) return
@@ -156,8 +207,12 @@ public object WitHaptics {
      */
     @JvmStatic
     @JvmOverloads
-    public fun softBump(view: View, intensity: Float = 0.30f) {
-        if (!view.isHapticFeedbackEnabled) return
+    public fun softBump(
+        view: View,
+        intensity: Float = 0.30f,
+        channel: Channel = Channel.CONTROLS,
+    ) {
+        if (!canPlay(view, channel)) return
         val clamped = intensity.coerceIn(0.15f, 0.50f)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (clamped >= ELASTIC_REBOUND_THRESHOLD && playRhythm(
@@ -185,7 +240,7 @@ public object WitHaptics {
     /** 轻盈腾空弹起：回顶悬浮钮出发、多图收起回顶——两粒由轻到亮的短促上扬珠。 */
     @JvmStatic
     public fun springLift(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTROLS)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playRhythm(
                     view = view,
@@ -206,7 +261,7 @@ public object WitHaptics {
     /** 清亮愉悦确认：批量入队、保存成功、书签打标——干净利落的上升双连珠。 */
     @JvmStatic
     public fun confirm(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.OUTCOMES)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playRhythm(
                     view = view,
@@ -232,7 +287,7 @@ public object WitHaptics {
     /** 轻短克制拦截：两粒递增变轻的短珠，绝不死沉嗡嗡连震。 */
     @JvmStatic
     public fun reject(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.OUTCOMES)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playRhythm(
                     view = view,
@@ -254,10 +309,29 @@ public object WitHaptics {
         view.performHapticFeedback(flag)
     }
 
+    /** 长按触发：受「控件与导航」开关与系统触感开关约束。 */
+    @JvmStatic
+    public fun longPress(view: View) {
+        if (!canPlay(view, Channel.CONTROLS)) return
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+
+    /**
+     * 拦截 Android `View.performLongClick()` 在 `onLongClick` 返回 `true` 后的默认 `LONG_PRESS` 振动：
+     * 当「控件与导航」关闭时临时关掉 `isHapticFeedbackEnabled` 并在下一帧恢复，避免影响同一 View 的短按触感。
+     */
+    @JvmStatic
+    public fun prepareLongClick(view: View) {
+        if (!isChannelEnabled(Channel.CONTROLS) && view.isHapticFeedbackEnabled) {
+            view.isHapticFeedbackEnabled = false
+            view.post { view.isHapticFeedbackEnabled = true }
+        }
+    }
+
     /** 水滴破壳轻弹：液态玻璃菜单、子菜单展开。 */
     @JvmStatic
     public fun contextOpen(view: View) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTROLS)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_TICK, 0.38f)) return
             if (playPrimitive(view, VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.36f)) return
@@ -280,7 +354,7 @@ public object WitHaptics {
     @JvmStatic
     @JvmOverloads
     public fun contentSettled(view: View, stillActive: (() -> Boolean)? = null) {
-        if (!view.isHapticFeedbackEnabled) return
+        if (!canPlay(view, Channel.CONTENT_SETTLED)) return
         if (stillActive != null && !stillActive()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (playRhythm(
@@ -323,7 +397,7 @@ public object WitHaptics {
         }
         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
         view.postDelayed({
-            if (!view.isAttachedToWindow || !view.isHapticFeedbackEnabled) return@postDelayed
+            if (!view.isAttachedToWindow || !canPlay(view, Channel.CONTENT_SETTLED)) return@postDelayed
             if (stillActive != null && !stillActive()) return@postDelayed
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }, 140L)

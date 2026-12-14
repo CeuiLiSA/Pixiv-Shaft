@@ -125,6 +125,7 @@ class CorpusTagsFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
         create = { cell ->
             cell.binding.root.setOnClickListener { openTag(cell.item.tag) }
             cell.binding.root.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 showTagQuickMenu(cell.item.tag.name)
                 true
             }

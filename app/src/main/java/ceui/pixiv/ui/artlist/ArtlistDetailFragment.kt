@@ -5,7 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -67,6 +67,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.settings.IllustListLayoutPicker
 import ceui.pixiv.ui.slideshow.SlideshowLauncher
 import ceui.pixiv.utils.pinHostGlide
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -915,7 +916,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
                 b.dockSecondaryBtn.setCompoundDrawablesRelative(heartIcon, null, null, null)
                 b.dockSecondaryBtn.compoundDrawablePadding = ctx.dp(5)
                 b.dockSecondaryBtn.setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    playToggleHaptic(it, !saved)
                     toggleSaveArtlist(list)
                 }
             }
@@ -944,7 +945,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
                 }
                 b.dockPrimaryBtn.background = ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE))
                 b.dockPrimaryBtn.setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    playToggleHaptic(it, !saved)
                     toggleSaveArtlist(list)
                 }
             }

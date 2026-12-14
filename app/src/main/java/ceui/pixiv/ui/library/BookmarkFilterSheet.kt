@@ -644,6 +644,7 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
                 refreshAll()
             }
             chip.setOnLongClickListener {
+                ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
                 applyChange { current ->
                     if (excluded) {
                         current.copy(excludedTagNames = current.excludedTagNames - entry.tagName)
