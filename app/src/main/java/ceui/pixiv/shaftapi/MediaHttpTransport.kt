@@ -1,6 +1,5 @@
 package ceui.pixiv.shaftapi
 
-import ceui.lisa.activities.Shaft
 import ceui.lisa.http.CfPreferredDns
 import ceui.lisa.http.FirstPartyCronetInterceptor
 import java.io.IOException
@@ -28,13 +27,13 @@ internal object MediaHttpTransport {
                 }
             }
             .eventListenerFactory(MediaNetworkTiming.factory)
-            .apply { FirstPartyCronetInterceptor.installOn(this, Shaft.getContext()) }
+            .apply { FirstPartyCronetInterceptor.installOn(this) }
             .build()
     val storageClient: OkHttpClient =
         OkHttpClient.Builder()
             .dns(CfPreferredDns)
             .eventListenerFactory(MediaNetworkTiming.factory)
-            .apply { FirstPartyCronetInterceptor.installOn(this, Shaft.getContext()) }
+            .apply { FirstPartyCronetInterceptor.installOn(this) }
             .build()
     private val warmingApi = AtomicBoolean()
     private val warmingStorage = AtomicBoolean()

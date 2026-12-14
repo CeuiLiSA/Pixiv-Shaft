@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import okhttp3.Authenticator
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -48,11 +50,26 @@ import timber.log.Timber
  * - 1:1 对齐 OkHttp 的超时（connect / write / read / call）、重定向（`followRedirects`）、失败重试（`retryOnConnectionFailure`）与流式响应语义。
  */
 class FirstPartyCronetInterceptor(
-    private val context: Context,
+    private val contextProvider: () -> Context? = { Shaft.getContext() },
     private val followRedirects: Boolean = true,
     private val retryOnConnectionFailure: Boolean = true,
+    private val authenticator: Authenticator = Authenticator.NONE,
     private val engineProvider: EngineProvider = DefaultEngineProvider,
 ) : Interceptor {
+
+    constructor(
+        context: Context,
+        followRedirects: Boolean = true,
+        retryOnConnectionFailure: Boolean = true,
+        authenticator: Authenticator = Authenticator.NONE,
+        engineProvider: EngineProvider = DefaultEngineProvider,
+    ) : this(
+        contextProvider = { context },
+        followRedirects = followRedirects,
+        retryOnConnectionFailure = retryOnConnectionFailure,
+        authenticator = authenticator,
+        engineProvider = engineProvider,
+    )
 
     interface EngineHandle {
         val engine: CronetEngine
@@ -64,12 +81,42 @@ class FirstPartyCronetInterceptor(
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        if (!shouldInterceptHost(request.url.host)) {
-            return chain.proceed(request)
+        val initialRequest = chain.request()
+        if (!shouldInterceptHost(initialRequest.url.host)) {
+            return chain.proceed(initialRequest)
         }
+        val context = contextProvider() ?: return chain.proceed(initialRequest)
 
         val callDeadlineNanos = computeCallDeadlineNanos(chain)
+        var currentRequest = initialRequest
+        var priorResponse: Response? = null
+        var followUpCount = 0
+
+        while (true) {
+            var response = executeWithRetries(chain, context, currentRequest, callDeadlineNanos)
+            if (priorResponse != null) {
+                response = response.newBuilder().priorResponse(priorResponse).build()
+            }
+            if (response.code != 401 || authenticator === Authenticator.NONE) {
+                return response
+            }
+            val followUp = authenticator.authenticate(null, response) ?: return response
+            if (++followUpCount > MAX_FOLLOW_UPS) {
+                response.body?.close()
+                throw IOException("Too many follow-up requests: $followUpCount")
+            }
+            priorResponse = response.newBuilder().body(null).build()
+            response.body?.close()
+            currentRequest = followUp
+        }
+    }
+
+    private fun executeWithRetries(
+        chain: Interceptor.Chain,
+        context: Context,
+        request: Request,
+        callDeadlineNanos: Long?,
+    ): Response {
         val canRetryBody = request.body == null || !request.body!!.isOneShot()
         val maxAttempts = if (retryOnConnectionFailure && canRetryBody) 2 else 1
 
@@ -216,10 +263,14 @@ class FirstPartyCronetInterceptor(
                 val buffer = Buffer()
                 body.writeTo(buffer)
                 val bytes = buffer.readByteArray()
-                builder.setUploadDataProvider(UploadDataProviders.create(bytes), sExecutor)
-                val contentType = body.contentType()
-                if (contentType != null && request.header("Content-Type") == null) {
-                    builder.addHeader("Content-Type", contentType.toString())
+                val contentType = body.contentType()?.toString() ?: request.header("Content-Type")
+                if (bytes.isNotEmpty() || contentType != null) {
+                    builder.setUploadDataProvider(UploadDataProviders.create(bytes), sExecutor)
+                    if (request.header("Content-Type") == null) {
+                        builder.addHeader("Content-Type", contentType ?: "application/octet-stream")
+                    }
+                } else {
+                    builder.addHeader("Content-Length", "0")
                 }
                 builder.setHttpMethod(method)
             } else if (!method.equals("GET", ignoreCase = true)) {
@@ -272,8 +323,13 @@ class FirstPartyCronetInterceptor(
                     streamingSource.buffer().asResponseBody(contentTypeOf(info), contentLength)
                 }
 
+            val effectiveRequest =
+                info.url?.toHttpUrlOrNull()?.let { finalUrl ->
+                    if (finalUrl != request.url) request.newBuilder().url(finalUrl).build() else request
+                } ?: request
+
             return Response.Builder()
-                .request(request)
+                .request(effectiveRequest)
                 .protocol(okProtocol)
                 .code(info.httpStatusCode)
                 .message(info.httpStatusText ?: "")
@@ -333,6 +389,10 @@ class FirstPartyCronetInterceptor(
         private var pausedReq: UrlRequest? = null
         private var pausedBuffer: ByteBuffer? = null
         private var closed = false
+
+        @Volatile private var eofReached = false
+
+        @Volatile private var terminalError: IOException? = null
         private var pendingChunk: ByteArray? = null
         private var pendingOffset = 0
 
@@ -372,6 +432,8 @@ class FirstPartyCronetInterceptor(
             require(byteCount >= 0L) { "byteCount < 0: $byteCount" }
             if (closed) throw IOException("closed")
             if (byteCount == 0L) return 0L
+            terminalError?.let { throw it }
+            if (eofReached) return -1L
 
             while (true) {
                 val chunk = pendingChunk
@@ -395,8 +457,16 @@ class FirstPartyCronetInterceptor(
                         pendingOffset = 0
                     }
 
-                    EOF_SENTINEL -> return -1L
-                    is IOException -> throw item
+                    EOF_SENTINEL -> {
+                        eofReached = true
+                        return -1L
+                    }
+
+                    is IOException -> {
+                        terminalError = item
+                        throw item
+                    }
+
                     else -> throw IOException("Unexpected stream state")
                 }
             }
@@ -564,6 +634,7 @@ class FirstPartyCronetInterceptor(
         private const val CANCEL_POLL_MILLIS = 50L
         private const val READ_BUFFER_BYTES = 32 * 1024
         private const val MAX_QUEUED_CHUNKS = 32
+        private const val MAX_FOLLOW_UPS = 20
         private val EOF_SENTINEL = Any()
 
         internal val FIRST_PARTY_CF_HOSTS: List<String> =
@@ -590,17 +661,20 @@ class FirstPartyCronetInterceptor(
         }
 
         @JvmStatic
+        @JvmOverloads
         fun installOn(
             builder: OkHttpClient.Builder,
-            context: Context = Shaft.getContext(),
+            contextProvider: () -> Context? = { Shaft.getContext() },
             followRedirects: Boolean = true,
             retryOnConnectionFailure: Boolean = true,
+            authenticator: Authenticator = Authenticator.NONE,
         ): OkHttpClient.Builder =
             builder.addInterceptor(
                 FirstPartyCronetInterceptor(
-                    context = context,
+                    contextProvider = contextProvider,
                     followRedirects = followRedirects,
                     retryOnConnectionFailure = retryOnConnectionFailure,
+                    authenticator = authenticator,
                 )
             )
 
@@ -649,20 +723,21 @@ class FirstPartyCronetInterceptor(
         }
 
         private fun isRetryablePreResponseError(error: IOException): Boolean {
-            if (error is InterruptedIOException && error !is SocketTimeoutException) return false
+            if (error is InterruptedIOException) return false
             var current: Throwable? = error
             var depth = 0
             while (current != null && depth < 8) {
                 if (current is NetworkException) {
                     val code = current.errorCode
                     return code != NetworkException.ERROR_INTERNET_DISCONNECTED &&
-                        code != NetworkException.ERROR_NETWORK_CHANGED
+                        code != NetworkException.ERROR_NETWORK_CHANGED &&
+                        current.immediatelyRetryable()
                 }
-                if (current is CronetException) return true
+                if (current is CronetException) return false
                 current = current.cause
                 depth++
             }
-            return error is SocketTimeoutException
+            return false
         }
 
         private fun buildResponseHeaders(info: UrlResponseInfo): Headers {

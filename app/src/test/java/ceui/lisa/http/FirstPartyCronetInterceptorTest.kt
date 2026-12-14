@@ -207,6 +207,178 @@ class FirstPartyCronetInterceptorTest {
         }
     }
 
+    @Test
+    fun `401 triggers authenticator replay and attaches priorResponse`() {
+        val attempts = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                if (attempts.incrementAndGet() == 1) {
+                    cb.onResponseStarted(req, fakeResponseInfo(401, "Unauthorized", "h2", emptyMap()))
+                } else {
+                    cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+                }
+            }.apply {
+                responseChunks = listOf("""{"ok":true}""".toByteArray())
+            }
+        }
+        val authenticator = okhttp3.Authenticator { _, response ->
+            response.request.newBuilder().header("Authorization", "Bearer fresh").build()
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        authenticator = authenticator,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/protected").build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("""{"ok":true}""", resp.body?.string())
+            assertEquals(401, resp.priorResponse?.code)
+            assertEquals(2, attempts.get())
+        }
+    }
+
+    @Test
+    fun `empty PUT body without Content-Type skips UploadDataProvider`() {
+        val uploadProviderSet = AtomicInteger(0)
+        val engine = FakeCronetEngine(
+            onUploadProviderSet = { uploadProviderSet.incrementAndGet() },
+        ) { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        val emptyBody = okhttp3.RequestBody.create(null, ByteArray(0))
+        client.newCall(Request.Builder().url("https://api.pixshaft.com/v1/plaza/blocks/123").put(emptyBody).build())
+            .execute()
+            .use { resp ->
+                assertEquals(200, resp.code)
+            }
+        assertEquals(0, uploadProviderSet.get())
+    }
+
+    @Test
+    fun `short error response after peekBody does not timeout on full read`() {
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(req, fakeResponseInfo(426, "Upgrade Required", "h2", emptyMap()))
+            }.apply {
+                responseChunks = listOf("""{"minVersionName":"4.9.99"}""".toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .readTimeout(200, TimeUnit.MILLISECONDS)
+                .addInterceptor { chain ->
+                    val resp = chain.proceed(chain.request())
+                    assertEquals("""{"minVersionName":"4.9.99"}""", resp.peekBody(4096).string())
+                    resp
+                }
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/probe/upgrade-required").build())
+            .execute()
+            .use { resp ->
+                assertEquals(426, resp.code)
+                assertEquals("""{"minVersionName":"4.9.99"}""", resp.body?.string())
+            }
+    }
+
+    @Test
+    fun `pre-response header timeout does not retry even when retryOnConnectionFailure is true`() {
+        val attempts = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { _, _ ->
+                attempts.incrementAndGet()
+                // Never call onResponseStarted so awaitHeaders times out
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .connectTimeout(50, TimeUnit.MILLISECONDS)
+                .readTimeout(50, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(true)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        retryOnConnectionFailure = true,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        try {
+            client.newCall(Request.Builder().url("https://pixshaft.com/v1/account/bind/request").build()).execute()
+            fail("Expected SocketTimeoutException")
+        } catch (_: SocketTimeoutException) {
+            assertEquals(1, attempts.get())
+        }
+    }
+
+    @Test
+    fun `redirected response updates Response request url to final location`() {
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(
+                    req,
+                    fakeResponseInfo(426, "Upgrade Required", "h2", emptyMap(), finalUrl = "https://external.example.com/blocked"),
+                )
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/go").build()).execute().use { resp ->
+            assertEquals("external.example.com", resp.request.url.host)
+        }
+    }
+
+    @Test
+    fun `null contextProvider falls back to OkHttp without crashing`() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("fallback-ok"))
+        server.start()
+        try {
+            val interceptor = FirstPartyCronetInterceptor(contextProvider = { null })
+            val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
+            client.newCall(Request.Builder().url(server.url("/v1/config")).build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("fallback-ok", resp.body?.string())
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
     private fun dummyContext(): Context = RuntimeEnvironment.getApplication()
 
     private class FakeEngineProvider(
@@ -220,6 +392,7 @@ class FirstPartyCronetInterceptorTest {
     }
 
     private class FakeCronetEngine(
+        private val onUploadProviderSet: () -> Unit = {},
         private val factory: (String, UrlRequest.Callback, Executor) -> UrlRequest,
     ) : CronetEngine() {
         override fun getVersionString(): String = "fake"
@@ -243,7 +416,7 @@ class FirstPartyCronetInterceptorTest {
                 override fun setUploadDataProvider(
                     uploadDataProvider: org.chromium.net.UploadDataProvider?,
                     executor: Executor?,
-                ) = this
+                ) = apply { onUploadProviderSet() }
 
                 override fun allowDirectExecutor() = this
                 override fun build(): UrlRequest = factory(url, callback, executor)
@@ -301,7 +474,8 @@ class FirstPartyCronetInterceptorTest {
         text: String,
         protocol: String,
         headers: Map<String, List<String>>,
-    ): UrlResponseInfo = buildResponseInfo(code, text, protocol, headers)
+        finalUrl: String = "https://pixshaft.com/",
+    ): UrlResponseInfo = buildResponseInfo(code, text, protocol, headers, finalUrl)
 
     companion object {
         private fun buildResponseInfo(
@@ -309,9 +483,10 @@ class FirstPartyCronetInterceptorTest {
             text: String,
             protocol: String,
             headers: Map<String, List<String>>,
+            finalUrl: String = "https://pixshaft.com/",
         ): UrlResponseInfo =
             object : UrlResponseInfo() {
-                override fun getUrl(): String = "https://pixshaft.com/"
+                override fun getUrl(): String = finalUrl
                 override fun getUrlChain(): List<String> = listOf(url)
                 override fun getHttpStatusCode(): Int = code
                 override fun getHttpStatusText(): String = text

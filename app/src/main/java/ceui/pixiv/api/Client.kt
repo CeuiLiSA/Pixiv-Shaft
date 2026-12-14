@@ -417,9 +417,9 @@ class ClientManager {
         // while preserving OkHttp's timeouts, followRedirects, and retryOnConnectionFailure 1:1.
         FirstPartyCronetInterceptor.installOn(
             httpBuilder,
-            Shaft.getContext(),
             followRedirects = !BuildConfig.DEBUG,
             retryOnConnectionFailure = true,
+            authenticator = TokenAuthenticator(sessions),
         )
         return Retrofit.Builder()
             .baseUrl(baseUrl)
@@ -493,6 +493,12 @@ class ClientManager {
                 .followRedirects(false)
                 .addInterceptor(BearerInterceptor(AuthSessionManager))
                 .authenticator(TokenAuthenticator(AuthSessionManager))
+        FirstPartyCronetInterceptor.installOn(
+            httpBuilder,
+            followRedirects = false,
+            retryOnConnectionFailure = true,
+            authenticator = TokenAuthenticator(AuthSessionManager),
+        )
         return Retrofit.Builder()
             .baseUrl(MOON_API_HOST)
             .addConverterFactory(GsonConverterFactory.create())

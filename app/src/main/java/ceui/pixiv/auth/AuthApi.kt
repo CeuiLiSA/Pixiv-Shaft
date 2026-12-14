@@ -1,7 +1,6 @@
 package ceui.pixiv.auth
 
 import ceui.lisa.BuildConfig
-import ceui.lisa.activities.Shaft
 import ceui.lisa.http.CfPreferredDns
 import ceui.lisa.http.FirstPartyCronetInterceptor
 import ceui.pixiv.api.ClientManager
@@ -177,7 +176,6 @@ internal object AuthNetwork {
                 .apply {
                     FirstPartyCronetInterceptor.installOn(
                         this,
-                        Shaft.getContext(),
                         followRedirects = !BuildConfig.DEBUG,
                         retryOnConnectionFailure = true,
                     )

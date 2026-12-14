@@ -1,6 +1,5 @@
 package ceui.lisa.network
 
-import ceui.lisa.activities.Shaft
 import ceui.lisa.http.FirstPartyCronetInterceptor
 import ceui.pixiv.api.Client
 import ceui.pixiv.auth.ShaftSourceAuthorization
@@ -27,7 +26,7 @@ object ShaftApiV2Client {
             .addInterceptor(ClientVersionInterceptor.forOrigin(BASE_URL))
             // 付费榜单票据：只对同源的受保护榜单路径附头（含 next_url 翻页），放在版本头之后以便重试沿用。
             .addInterceptor(Client.createRankTicketInterceptor())
-            .apply { FirstPartyCronetInterceptor.installOn(this, Shaft.getContext()) }
+            .apply { FirstPartyCronetInterceptor.installOn(this) }
             .build()
 
     val retrofit: Retrofit =
