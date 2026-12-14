@@ -311,16 +311,259 @@ public final class TagRuleConflict {
         return intersect(a, b);
     }
 
-    /** 判交；任一侧编译不过（dregex 遇到不支持的语法会抛 {@code InvalidRegexException}）返回 null。 */
+    private static final int MAX_DFA_REGEX_LENGTH = 128;
+    private static final int MAX_DFA_PAREN_DEPTH = 8;
+    private static final int MAX_DFA_QUANTIFIER_BOUND = 6;
+    private static final int MAX_DFA_TOTAL_BOUNDED_REPEATS = 12;
+    private static final int MAX_DFA_TRAILING_WILDCARDS = 5;
+
+    /**
+     * 判交；超出 DFA 安全预算或任一侧编译不过（dregex 遇到不支持的语法会抛
+     * {@code InvalidRegexException}）返回 null，交由外层近似与文本层兜底。
+     *
+     * <p>dregex 0.9.0 的 {@link Regex#compile(List)} 仅取第 0 个正则的 {@code CaseNormalization}
+     * 构造共享 {@code Universe}，且在解析阶段就把 {@code (?i)} 模式转成小写；若仅第 1 个正则带
+     * {@code (?i)}（如 {@code ("R-18", "(?i)r-?18g?")}），交集会误判为 {@code false}。
+     * 由于 dregex 仅允许在模式开头声明全局内联标志（不支持 {@code (?-i)} 或中段标志），
+     * 将带前导 {@code (?i)} 的一侧放第 0 位即可保持精确且对称。
+     */
     private static Boolean intersect(String a, String b) {
+        if (!isSafeForDfa(a) || !isSafeForDfa(b)) {
+            return null;
+        }
+        String first = a;
+        String second = b;
+        if (!hasLeadingCaseInsensitiveFlag(a) && hasLeadingCaseInsensitiveFlag(b)) {
+            first = b;
+            second = a;
+        }
         try {
-            List<Regex> pair = Regex.compile(Arrays.asList(a, b));
+            List<Regex> pair = Regex.compile(Arrays.asList(first, second));
             return pair.get(0).doIntersect(pair.get(1));
-        } catch (RuntimeException e) {
-            // InvalidRegexException：规则里有 dregex 不认的语法（锚点、反向引用、懒惰量词……）。
+        } catch (RuntimeException | StackOverflowError e) {
+            // InvalidRegexException（锚点、反向引用、懒惰量词……）或极端递归：
             // 判不出来就不判，不猜也不炸——外层还有两层文本判定兜着。
             return null;
         }
+    }
+
+    /** 是否以 dregex 支持的全局内联标志组开头且包含 {@code i}（如 {@code (?i)}、{@code (?is)}）。 */
+    static boolean hasLeadingCaseInsensitiveFlag(String regex) {
+        if (regex == null || !regex.startsWith("(?")) {
+            return false;
+        }
+        boolean hasI = false;
+        for (int i = 2; i < regex.length(); i++) {
+            char c = regex.charAt(i);
+            if (c == ')') {
+                return i > 2 && hasI;
+            }
+            if (c == 'i') {
+                hasI = true;
+            } else if (c != 'd' && c != 'm' && c != 's' && c != 'u' && c != 'x' && c != 'U') {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * DFA 编译前的轻量复杂度闸门，防止合法但病态的正则把 dregex 拖进 OOM / StackOverflow /
+     * 回溯卡死（例如 {@code a{50000}}、{@code .*a.{8}}、{@code .*a........}、数百层嵌套括号）。
+     * 超预算时返回 {@code false} 让外层退回近似层，不影响常规标签正则（如 {@code [0-9]{3,5}users入り}）。
+     */
+    static boolean isSafeForDfa(String regex) {
+        if (regex == null || regex.length() > MAX_DFA_REGEX_LENGTH) {
+            return false;
+        }
+        int parenDepth = 0;
+        int totalBoundedRepeats = 0;
+        int trailingWildcards = 0;
+        boolean inCharClass = false;
+        int charClassStart = -1;
+        boolean seenUnboundedRepeat = false;
+        boolean prevAtomWasWildcard = false;
+
+        for (int i = 0; i < regex.length(); i++) {
+            char c = regex.charAt(i);
+            if (c == '\\') {
+                if (i + 1 >= regex.length()) {
+                    return false;
+                }
+                char next = regex.charAt(++i);
+                if (!inCharClass) {
+                    boolean wildcardEscape = isWildcardEscape(next);
+                    if ((next == 'p' || next == 'P') && i + 1 < regex.length() && regex.charAt(i + 1) == '{') {
+                        int close = regex.indexOf('}', i + 2);
+                        if (close > i + 1) {
+                            i = close;
+                        }
+                    }
+                    prevAtomWasWildcard = wildcardEscape;
+                    if (wildcardEscape && seenUnboundedRepeat && !isFollowedByUnboundedQuantifier(regex, i + 1)) {
+                        trailingWildcards++;
+                        if (trailingWildcards > MAX_DFA_TRAILING_WILDCARDS) {
+                            return false;
+                        }
+                    }
+                }
+                continue;
+            }
+            if (inCharClass) {
+                boolean literalClose = (i == charClassStart + 1)
+                        || (i == charClassStart + 2 && regex.charAt(charClassStart + 1) == '^');
+                if (c == ']' && !literalClose) {
+                    inCharClass = false;
+                    prevAtomWasWildcard = true;
+                    if (seenUnboundedRepeat && !isFollowedByUnboundedQuantifier(regex, i + 1)) {
+                        trailingWildcards++;
+                        if (trailingWildcards > MAX_DFA_TRAILING_WILDCARDS) {
+                            return false;
+                        }
+                    }
+                }
+                continue;
+            }
+            switch (c) {
+                case '[':
+                    inCharClass = true;
+                    charClassStart = i;
+                    prevAtomWasWildcard = false;
+                    break;
+                case '(':
+                    parenDepth++;
+                    if (parenDepth > MAX_DFA_PAREN_DEPTH) {
+                        return false;
+                    }
+                    prevAtomWasWildcard = false;
+                    break;
+                case ')':
+                    if (parenDepth > 0) {
+                        parenDepth--;
+                    }
+                    prevAtomWasWildcard = false;
+                    break;
+                case '.':
+                    prevAtomWasWildcard = true;
+                    if (seenUnboundedRepeat && !isFollowedByUnboundedQuantifier(regex, i + 1)) {
+                        trailingWildcards++;
+                        if (trailingWildcards > MAX_DFA_TRAILING_WILDCARDS) {
+                            return false;
+                        }
+                    }
+                    break;
+                case '*':
+                case '+':
+                    seenUnboundedRepeat = true;
+                    prevAtomWasWildcard = false;
+                    break;
+                case '{': {
+                    int close = regex.indexOf('}', i + 1);
+                    if (close > i + 1) {
+                        int parsed = parseQuantifierWeight(regex, i + 1, close);
+                        if (parsed == QUANTIFIER_OVERFLOW) {
+                            return false;
+                        }
+                        if (parsed >= 0) {
+                            int bound = parsed & QUANTIFIER_BOUND_MASK;
+                            boolean openEnded = (parsed & QUANTIFIER_OPEN_BIT) != 0;
+                            if (bound > MAX_DFA_QUANTIFIER_BOUND) {
+                                return false;
+                            }
+                            totalBoundedRepeats += bound;
+                            if (totalBoundedRepeats > MAX_DFA_TOTAL_BOUNDED_REPEATS) {
+                                return false;
+                            }
+                            if (prevAtomWasWildcard && seenUnboundedRepeat && bound > 1) {
+                                // 前面已计入 1 次原子本身，这里补计多出的 (bound - 1) 次展开。
+                                trailingWildcards += (bound - 1);
+                                if (trailingWildcards > MAX_DFA_TRAILING_WILDCARDS) {
+                                    return false;
+                                }
+                            }
+                            if (openEnded) {
+                                seenUnboundedRepeat = true;
+                            }
+                            prevAtomWasWildcard = false;
+                            i = close;
+                            break;
+                        }
+                    }
+                    prevAtomWasWildcard = false;
+                    break;
+                }
+                default:
+                    prevAtomWasWildcard = false;
+                    break;
+            }
+        }
+        return true;
+    }
+
+    private static final int QUANTIFIER_NOT_A_QUANTIFIER = -1;
+    private static final int QUANTIFIER_OVERFLOW = -2;
+    private static final int QUANTIFIER_OPEN_BIT = 1 << 30;
+    private static final int QUANTIFIER_BOUND_MASK = QUANTIFIER_OPEN_BIT - 1;
+
+    /** 解析 {@code {m}}、{@code {m,}}、{@code {m,n}} 的展开上限；非量词返回 {@link #QUANTIFIER_NOT_A_QUANTIFIER}。 */
+    private static int parseQuantifierWeight(String regex, int start, int end) {
+        int comma = -1;
+        for (int i = start; i < end; i++) {
+            char c = regex.charAt(i);
+            if (c == ',') {
+                if (comma >= 0) {
+                    return QUANTIFIER_NOT_A_QUANTIFIER;
+                }
+                comma = i;
+            } else if (c < '0' || c > '9') {
+                return QUANTIFIER_NOT_A_QUANTIFIER;
+            }
+        }
+        int firstEnd = comma >= 0 ? comma : end;
+        if (firstEnd == start) {
+            return QUANTIFIER_NOT_A_QUANTIFIER;
+        }
+        int min = parseBoundedInt(regex, start, firstEnd);
+        if (min < 0) {
+            return QUANTIFIER_OVERFLOW;
+        }
+        if (comma < 0) {
+            return min;
+        }
+        if (comma + 1 == end) {
+            return min | QUANTIFIER_OPEN_BIT;
+        }
+        int max = parseBoundedInt(regex, comma + 1, end);
+        if (max < 0) {
+            return QUANTIFIER_OVERFLOW;
+        }
+        return Math.max(min, max);
+    }
+
+    private static int parseBoundedInt(String s, int start, int end) {
+        int value = 0;
+        for (int i = start; i < end; i++) {
+            value = value * 10 + (s.charAt(i) - '0');
+            if (value > MAX_DFA_QUANTIFIER_BOUND) {
+                return -1;
+            }
+        }
+        return value;
+    }
+
+    private static boolean isWildcardEscape(char escapedChar) {
+        return escapedChar == 'd' || escapedChar == 'D'
+                || escapedChar == 'w' || escapedChar == 'W'
+                || escapedChar == 's' || escapedChar == 'S'
+                || escapedChar == 'p' || escapedChar == 'P';
+    }
+
+    private static boolean isFollowedByUnboundedQuantifier(String regex, int nextIndex) {
+        if (nextIndex >= regex.length()) {
+            return false;
+        }
+        char next = regex.charAt(nextIndex);
+        return next == '*' || next == '+';
     }
 
     private static String nameOf(TagsBean bean) {

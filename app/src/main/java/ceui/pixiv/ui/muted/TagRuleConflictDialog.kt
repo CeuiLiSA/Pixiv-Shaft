@@ -129,10 +129,10 @@ object TagRuleConflictDialog {
         val affected = hits.groupBy { keyOf(it.incoming, it.incomingAllow) }
         return when (keep) {
             Keep.INCOMING -> {
-                // 对面那条逐条删除；同一行被多条命中时只删一次。
-                hits.map { keyOf(it.existing, it.existingAllow) to it }
-                    .distinctBy { it.first }
-                    .forEach { (_, hit) -> remove(hit.existing, hit.existingAllow) }
+                // 对面那条逐条删除；按原始库主键 (名单, 原始 name) 去重，避免把仅首尾空白不同的
+                // 两条历史行合并成一条而漏删其中一行。
+                hits.distinctBy { it.existingAllow to it.existing.name }
+                    .forEach { hit -> remove(hit.existing, hit.existingAllow) }
                 incoming
             }
             Keep.EXISTING -> incoming.filter { bean ->
@@ -141,9 +141,9 @@ object TagRuleConflictDialog {
         }
     }
 
-    /** 一条规则的身份：名单 + 名字 + 模式。同名同模式但分属两个名单是两条不同的记录。 */
+    /** 一条规则的精确身份：名单 + 原始名字 + 模式。 */
     private fun keyOf(bean: TagsBean, allow: Boolean): String =
-        (if (allow) "allow:" else "block:") + displayName(bean) +
+        (if (allow) "allow:" else "block:") + (bean.name ?: "") +
             (if (isRegexRule(bean)) ":re" else ":txt")
 
     private fun remove(bean: TagsBean, allow: Boolean) {

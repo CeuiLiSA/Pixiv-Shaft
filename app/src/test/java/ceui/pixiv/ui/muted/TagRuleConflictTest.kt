@@ -67,6 +67,48 @@ class TagRuleConflictTest {
             TagRuleConflict.Level.HITS_EACH_OTHER,
             levelOf(rule("(?i)abc", regex = true), rule("ABC", regex = true)),
         )
+        // dregex 0.9.0 仅按第 0 个正则决定 Universe 大小写折叠；带 (?i) 的一侧在后也必须对称命中。
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("R-18", regex = true), rule("(?i)r-?18g?", regex = true)),
+        )
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("(?i)r-?18g?", regex = true), rule("R-18", regex = true)),
+        )
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("[A-Z]+users", regex = true), rule("(?i)[a-z]+users", regex = true)),
+        )
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("(?s)A.*", regex = true), rule("(?i)a.*", regex = true)),
+        )
+        // 常见带小量词的 Pixiv 标签正则仍在 DFA 预算内，可精确判交。
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule("[0-9]{3,5}users入り", regex = true), rule("5000users入り", regex = true)),
+        )
+        assertEquals(
+            TagRuleConflict.Level.HITS_EACH_OTHER,
+            levelOf(rule(".*[0-9]{4}users入り", regex = true), rule(".*5000users入り", regex = true)),
+        )
+    }
+
+    @Test
+    fun `pathological regexes degrade safely without stack overflow, oom, or hang`() {
+        assertFalse(TagRuleConflict.isSafeForDfa("a{50000}"))
+        assertFalse(TagRuleConflict.isSafeForDfa(".*a.{8}"))
+        assertFalse(TagRuleConflict.isSafeForDfa(".*a........"))
+        val deep = "(".repeat(200) + "a" + ")".repeat(200)
+        assertFalse(TagRuleConflict.isSafeForDfa(deep))
+
+        // 超出 DFA 预算时退回近似层，不抛 StackOverflowError / OutOfMemoryError、不卡死。
+        assertNull(TagRuleConflict.regexIntersects("a{50000}", "a+"))
+        assertNull(TagRuleConflict.regexIntersects(".*a.{8}", ".*b.{8}"))
+        assertNull(TagRuleConflict.regexIntersects(".*a........", ".*b........"))
+        assertNull(TagRuleConflict.regexIntersects(deep, "a"))
+        assertNull(levelOf(rule(".*a.{8}", regex = true), rule(".*b.{8}", regex = true)))
     }
 
     @Test

@@ -418,8 +418,12 @@ class MuteTagSheet : BottomSheetDialogFragment() {
         // 所以先抓住再关 sheet。
         val host = activity
         dismissAllowingStateLoss()
-        if (hits.isEmpty() || host == null || host.isFinishing || host.isDestroyed) {
+        if (hits.isEmpty()) {
             commit(toMute, toUnMute, user)
+            return
+        }
+        // 存在冲突但宿主已销毁、无法弹窗向用户确认时直接放弃整批写入，不绕过冲突裁决落库。
+        if (host == null || host.isFinishing || host.isDestroyed) {
             return
         }
         TagRuleConflictDialog.show(host, hits) { keep ->

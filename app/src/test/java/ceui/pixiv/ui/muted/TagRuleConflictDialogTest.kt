@@ -151,9 +151,12 @@ class TagRuleConflictDialogTest {
     }
 
     @Test
-    fun `resolve deletes untrimmed existing rule by raw primary key`() {
+    fun `resolve deletes all untrimmed and trimmed conflicting rows by raw primary key`() {
+        val existingTrimmed = rule("原神")
         val existingUntrimmed = rule("原神 ")
+        PixivOperate.allowTag(existingTrimmed)
         PixivOperate.allowTag(existingUntrimmed)
+        assertNotNull(db.searchDao().getAllowTagEntityByID("原神".hashCode()))
         assertNotNull(db.searchDao().getAllowTagEntityByID("原神 ".hashCode()))
 
         val incoming = rule("原神")
@@ -163,9 +166,10 @@ class TagRuleConflictDialogTest {
             emptyList(),
             IllustNovelFilter.getAllowTags(),
         )
-        assertEquals(1, hits.size)
+        assertEquals(2, hits.size)
         val toWrite = TagRuleConflictDialog.resolve(hits, TagRuleConflict.Keep.INCOMING, listOf(incoming))
         assertEquals(1, toWrite.size)
+        assertNull(db.searchDao().getAllowTagEntityByID("原神".hashCode()))
         assertNull(db.searchDao().getAllowTagEntityByID("原神 ".hashCode()))
     }
 
