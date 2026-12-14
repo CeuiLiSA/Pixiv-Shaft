@@ -30,6 +30,7 @@ import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassPaint
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassPhysics
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassRenderer
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassShader
+import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassShadow
 import ceui.pixiv.witstudio.widget.internal.buildLiquidGlassMorphPath
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -197,6 +198,7 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
     private val platterBounds = RectF()
 
     private val materialPaint = WitLiquidGlassPaint()
+    private val outerShadow = WitLiquidGlassShadow()
     private var renderer: WitLiquidGlassRenderer? = null
     private var materialDirty = true
     private var opticsDirty = true
@@ -305,7 +307,9 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
                 } else {
                     outline.setRoundRect(0, 0, width, height, radius)
                 }
-                outline.alpha = if (effectiveQuality == WitLiquidGlassQuality.ULTRA) {
+                outline.alpha = if (useCustomShadow()) {
+                    0f
+                } else if (effectiveQuality == WitLiquidGlassQuality.ULTRA) {
                     if (isDark) 0.10f else 0.18f
                 } else {
                     if (isDark) 0.16f else 0.28f
@@ -534,9 +538,15 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
             radius
         }
         materialPaint.rimAlpha = rimAlpha
+        val drawOuterShadow = useCustomShadow()
         if (materialDirty) {
             materialPaint.update(w, h, scale, baseFill, tintColor, dark, clear, effectiveDimming)
             materialDirty = false
+        }
+        if (drawOuterShadow) {
+            outerShadow.update(w, h, activeRadius, scale, dark)
+        } else {
+            outerShadow.clear()
         }
         val needsAlphaLayer = pAlpha < 0.999f
         if (sRight > sLeft && sBottom > sTop) {
@@ -558,7 +568,11 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
             val layerPad = maxOf(2f, scale)
             platterBounds.inset(-layerPad, -layerPad)
         }
+        val surfaceStretch = if (drawOuterShadow) 0f else stretch
         canvas.withTranslation(scrollX.toFloat(), scrollY.toFloat()) {
+            if (drawOuterShadow) {
+                outerShadow.draw(this, pAlpha)
+            }
             val count = if (needsAlphaLayer) {
                 saveLayerAlpha(platterBounds, (pAlpha * 255f).roundToInt())
             } else {
@@ -578,14 +592,14 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
                             if (opticsDirty) {
                                 current.updateOptics(
                                     sLeft, sTop, sRight, sBottom, activeRadius, scale, dark, clear,
-                                    isLargeSurface, tintColor, effectiveDimming, touchX, touchY, press, stretch,
+                                    isLargeSurface, tintColor, effectiveDimming, touchX, touchY, press, surfaceStretch,
                                     activeTail,
                                 )
                                 opticsDirty = false
                             }
                             current.draw(
                                 this, materialPaint, sLeft, sTop, sRight, sBottom, activeRadius,
-                                touchX, touchY, press, stretch, activeTail,
+                                touchX, touchY, press, surfaceStretch, activeTail,
                             )
                         }
                         if (drawn != null) return@withTranslation
@@ -593,7 +607,7 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
                     }
                 }
                 materialPaint.drawFallback(
-                    this, sLeft, sTop, sRight, sBottom, activeRadius, touchX, touchY, press, stretch,
+                    this, sLeft, sTop, sRight, sBottom, activeRadius, touchX, touchY, press, surfaceStretch,
                     activeTail,
                 )
             } finally {
@@ -709,9 +723,13 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
         pressLoopRunning = false
         overlay?.onDetachedFromWindow()
         resetPress()
+        outerShadow.clear()
         if (Build.VERSION.SDK_INT >= 31) discardRenderer()
         super.onDetachedFromWindow()
     }
+
+    private fun useCustomShadow(): Boolean =
+        !morphActive && effectiveQuality != WitLiquidGlassQuality.NONE && elevation > 0f
 
     private fun invalidateMaterial() {
         materialDirty = true

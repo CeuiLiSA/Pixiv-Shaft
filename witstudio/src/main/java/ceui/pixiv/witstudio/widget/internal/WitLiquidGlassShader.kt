@@ -239,7 +239,16 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
                 vibrant = mix(vibrant, float3(tint.rgb), tint.a);
                 float3 color;
                 if (material.x > 0.5) {
-                    color = (vibrant * 0.99 + 0.015) * (1.0 - material.z);
+                    float vy = clamp((centered.y / max(halfSize.y, 1.0)) * 0.5 + 0.5, 0.0, 1.0);
+                    if (material.y > 0.5) {
+                        float dome = mix(0.008, 0.0, vy) + 0.003 * smoothstep(0.84, 1.0, vy);
+                        color = (vibrant * 0.96 + 0.012 + dome) * (1.0 - material.z);
+                    } else {
+                        // Clean, uniform luminous body matching iOS 26 (~252 on near-white bg) with
+                        // headroom for the razor-thin specular edge.
+                        float dome = mix(0.002, -0.002, smoothstep(0.45, 0.92, vy));
+                        color = (vibrant * 0.986 + 0.008 + dome) * (1.0 - material.z);
+                    }
                 } else if (isLarge > 0.5) {
                     if (material.y > 0.5) {
                         float transmission = mix(0.84, 0.58, smoothstep(0.18, 0.82, luma));
@@ -262,36 +271,36 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
                     color = mix(vibrant, float3(1.0), frost) + lift;
                 }
 
-                // Crisp dual-lobe specular rim and glossy inner meniscus sheen sit on the outer
-                // crystal surface so clearDimming dims transmitted light without dulling reflections.
+                // Crisp dual-lobe specular rim sits on the outer crystal surface so clearDimming
+                // dims transmitted light without dulling reflections. On light glass, keep a
+                // razor-thin (~0.55dp) specular rim and suppress broad inner sheen both at rest
+                // and during press so buttons never develop a thick white border ring.
                 float2 rawLight = mix(float2(-0.74, -0.67), -fromTouch / pressRadius, response * 0.45);
                 float2 light = rawLight / max(length(rawLight), 0.001);
                 float facing = dot(normal, light);
                 float key = facing > 0.0 ? pow(facing, 2.8) : 0.0;
                 float bounce = facing < 0.0 ? pow(-facing, 2.8) : 0.0;
-                float rimLine = 1.0 - smoothstep(0.0, 1.15, abs(depth - 0.55));
-                float innerSheen = exp(-depth * 0.40) * smoothstep(0.35, 1.8, depth);
-                float pressRimBoost = 1.0 + pressAmt * 0.45;
+                float lineCenter = mix(0.28, 0.42, material.y);
+                float lineWidth = mix(0.55, 0.85, material.y);
+                float rimLine = 1.0 - smoothstep(0.0, lineWidth, abs(depth - lineCenter));
+                float innerSheen = exp(-depth * 1.10) * smoothstep(0.25, 1.4, depth);
+                float sheenMask = material.y < 0.5 ? 0.0 : 1.0;
+                float pressRimBoost = 1.0 + pressAmt * (material.y < 0.5 ? 0.15 : 0.45);
                 float vertEdge = abs(normal.y);
-                float baseRim = mix(0.34, 0.18, material.y);
-                float lobeRim = mix(0.56, 0.58, material.y) * (key + bounce);
-                float gleam = (rimLine * (baseRim + 0.10 * vertEdge + 0.14 * pressAmt + lobeRim)
-                    + innerSheen * (0.070 + 0.065 * vertEdge + 0.10 * pressAmt + key * 0.24 + bounce * 0.14))
+                float baseRim = mix(0.22, 0.14, material.y);
+                float lobeRim = mix(0.46, 0.44, material.y) * (key + bounce);
+                float gleam = (rimLine * (baseRim + 0.14 * vertEdge + 0.14 * pressAmt + lobeRim)
+                    + innerSheen * sheenMask * (0.055 + 0.055 * vertEdge + 0.08 * pressAmt + key * 0.20 + bounce * 0.12))
                     * pressRimBoost;
                 float cornerMask = clamp(abs(normal.x * normal.y) * 2.2, 0.0, 1.0);
                 float3 prismTint = mix(
                     float3(1.0),
                     mix(float3(1.08, 1.01, 0.92), float3(0.90, 1.03, 1.12), step(0.0, normal.y)),
-                    cornerMask * (0.14 + pressAmt * 0.40)
+                    cornerMask * (0.10 + pressAmt * 0.35)
                 );
-                // Hairline outer refractive contrast on very bright light-mode backgrounds keeps
-                // the pure-white specular rim crisp even directly over #FFFFFF cards.
-                float brightEdge = (1.0 - material.y) * smoothstep(0.72, 0.96, luma)
-                    * (1.0 - smoothstep(0.0, 0.65, depth)) * 0.065;
-                float contactGlow = response * mix(0.045, 0.065, material.y);
-                color = color * (1.0 - brightEdge)
-                    + prismTint * (gleam * mix(1.0, 0.84, material.y * (1.0 - material.x)))
-                    + contactGlow;
+                float contactGlow = response * mix(0.045, 0.062, material.y);
+                float gleamScale = material.y > 0.5 ? mix(0.52, 0.28, material.x) : 1.0;
+                color += prismTint * (gleam * gleamScale) + contactGlow;
 
                 return half4(half3(clamp(color, 0.0, 1.0) * coverage), half(coverage));
             }

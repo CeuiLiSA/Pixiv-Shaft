@@ -412,7 +412,9 @@ internal class WitLiquidGlassPaint {
     private var solidFill = Color.TRANSPARENT
     private var fallbackFill = Color.TRANSPARENT
     private var blurWash = Color.TRANSPARENT
+    private var fallbackShader: LinearGradient? = null
     private var rim: LinearGradient? = null
+    private var clearSurface = false
     internal var rimAlpha: Float = 1f
 
     internal fun update(
@@ -420,7 +422,8 @@ internal class WitLiquidGlassPaint {
         dark: Boolean, clear: Boolean, clearDimming: Float,
     ) {
         this.density = density
-        rimWidth = maxOf(1f, density * 0.55f)
+        clearSurface = clear
+        rimWidth = maxOf(1f, density * if (dark) 0.95f else 0.65f)
         lightRadius = maxOf(1f, minOf(width, height) * 0.80f)
         lightX = Float.NaN
 
@@ -442,12 +445,41 @@ internal class WitLiquidGlassPaint {
             val washAlpha = maxOf(if (dark) 118 else 108, Color.alpha(tint))
             ColorUtils.setAlphaComponent(tintedBase, washAlpha)
         }
+        fallbackShader = if (width > 0 && height > 0 && clearDimming <= 0.001f) {
+            val isNeutral = Color.red(base) == Color.green(base) && Color.green(base) == Color.blue(base)
+            val stops = floatArrayOf(0f, 0.50f, 0.88f, 1f)
+            val colors = if (dark && clear && isNeutral) {
+                // Airy translucent dark Liquid Glass matching iOS 26 dark mode.
+                intArrayOf(0x16FFFFFF, 0x0BFFFFFF, 0x08FFFFFF, 0x10FFFFFF)
+            } else if (dark) {
+                val baseRgb = tintedBase and 0x00FFFFFF
+                val bodyAlpha = if (clear) 198 else 224
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(tintedBase, Color.WHITE, 0.08f), bodyAlpha + 12),
+                    ColorUtils.setAlphaComponent(baseRgb, bodyAlpha),
+                    ColorUtils.setAlphaComponent(baseRgb, bodyAlpha - 6),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(tintedBase, Color.WHITE, 0.05f), bodyAlpha + 6),
+                )
+            } else {
+                // Clean, uniform luminous light Liquid Glass (~#FCFCFC over light bg) matching iOS 26.
+                val body = ColorUtils.blendARGB(tintedBase, 0xFFFCFCFC.toInt(), 0.35f)
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(body, Color.WHITE, 0.25f), 235),
+                    ColorUtils.setAlphaComponent(body, 230),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(body, 0xFFF7F8FA.toInt(), 0.12f), 228),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(body, Color.WHITE, 0.20f), 232),
+                )
+            }
+            LinearGradient(0f, 0f, 0f, 1f, colors, stops, Shader.TileMode.CLAMP)
+        } else null
         rim = if (width > 0 && height > 0) {
-            LinearGradient(
-                0f, 0f, 1f, 1f,
-                intArrayOf(if (dark) 0x64FFFFFF else 0xBBFFFFFF.toInt(), 0x1FFFFFFF, 0x59000000, 0x73FFFFFF),
-                floatArrayOf(0f, 0.35f, 0.66f, 1f), Shader.TileMode.CLAMP,
-            )
+            // Paired diagonal specular catchlights (top-left key + bottom-right bounce), no dark ring.
+            val rimColors = if (dark) {
+                intArrayOf(0x58FFFFFF, 0x1EFFFFFF, 0x0CFFFFFF, 0x1CFFFFFF, 0x3EFFFFFF)
+            } else {
+                intArrayOf(0xFFFFFFFF.toInt(), 0x7AFFFFFF, 0x26FFFFFF, 0x70FFFFFF, 0xF2FFFFFF.toInt())
+            }
+            LinearGradient(0f, 0f, 1f, 1f, rimColors, floatArrayOf(0f, 0.26f, 0.50f, 0.74f, 1f), Shader.TileMode.CLAMP)
         } else null
     }
 
@@ -506,11 +538,10 @@ internal class WitLiquidGlassPaint {
             deformedBounds.top
         }
         if (dw > 0f && dh > 0f) {
-            rim?.let {
-                rimMatrix.setScale(dw, dh)
-                rimMatrix.postTranslate(rimLeft, rimTop)
-                it.setLocalMatrix(rimMatrix)
-            }
+            rimMatrix.setScale(dw, dh)
+            rimMatrix.postTranslate(rimLeft, rimTop)
+            rim?.setLocalMatrix(rimMatrix)
+            fallbackShader?.setLocalMatrix(rimMatrix)
         }
 
         if (touchX != lightX || touchY != lightY) {
@@ -531,7 +562,7 @@ internal class WitLiquidGlassPaint {
         tail: WitLiquidGlassMorphTail? = null,
     ) {
         updateDeformation(left, top, right, bottom, cornerRadius, touchX, touchY, stretch, tail)
-        drawSurface(canvas, fallbackFill, press)
+        drawSurface(canvas, fallbackFill, press, fillShader = fallbackShader)
     }
 
     internal fun drawBlurOverlay(canvas: Canvas, press: Float) {
@@ -581,15 +612,23 @@ internal class WitLiquidGlassPaint {
         }
     }
 
-    private fun drawSurface(canvas: Canvas, fill: Int, press: Float) {
+    private fun drawSurface(canvas: Canvas, fill: Int, press: Float, fillShader: Shader? = null) {
         val hasBounds = deformedBounds.width() > 0f && deformedBounds.height() > 0f
         if (!hasBounds && !(hasMorphTail && !clip.isEmpty)) return
-        paint.color = fill
+        if (fillShader != null) {
+            paint.color = Color.WHITE
+            paint.alpha = 255
+            paint.shader = fillShader
+        } else {
+            paint.shader = null
+            paint.color = fill
+        }
         if (hasMorphTail && !clip.isEmpty) {
             canvas.drawPath(clip, paint)
         } else {
             canvas.drawRoundRect(deformedBounds, deformedRadius, deformedRadius, paint)
         }
+        paint.shader = null
         if (press > 0f) {
             paint.shader = light
             paint.alpha = (press * 72f).toInt().coerceIn(0, 255)
