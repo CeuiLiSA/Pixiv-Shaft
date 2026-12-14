@@ -1,0 +1,335 @@
+package ceui.lisa.http
+
+import android.content.Context
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.URLStreamHandlerFactory
+import java.nio.ByteBuffer
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.chromium.net.CronetEngine
+import org.chromium.net.ExperimentalCronetEngine
+import org.chromium.net.NetworkException
+import org.chromium.net.UrlRequest
+import org.chromium.net.UrlResponseInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FirstPartyCronetInterceptorTest {
+
+    @Test
+    fun `shouldInterceptHost matches pixshaft and subdomains only`() {
+        assertTrue(FirstPartyCronetInterceptor.shouldInterceptHost("pixshaft.com"))
+        assertTrue(FirstPartyCronetInterceptor.shouldInterceptHost("API.PIXSHAFT.COM"))
+        assertTrue(FirstPartyCronetInterceptor.shouldInterceptHost("media.pixshaft.com"))
+        assertFalse(FirstPartyCronetInterceptor.shouldInterceptHost("app-api.pixiv.net"))
+        assertFalse(FirstPartyCronetInterceptor.shouldInterceptHost("mypixshaft.com"))
+        assertFalse(FirstPartyCronetInterceptor.shouldInterceptHost("pixshaft.com.example.com"))
+        assertFalse(FirstPartyCronetInterceptor.shouldInterceptHost(null))
+    }
+
+    @Test
+    fun `buildExperimentalOptions is null by default and maps all first-party hosts when pinned`() {
+        assertNull(FirstPartyCronetInterceptor.buildExperimentalOptions(null))
+        assertNull(FirstPartyCronetInterceptor.buildExperimentalOptions("  "))
+        val json = FirstPartyCronetInterceptor.buildExperimentalOptions("104.18.0.1")!!
+        assertTrue(json.contains("MAP pixshaft.com 104.18.0.1"))
+        assertTrue(json.contains("MAP api.pixshaft.com 104.18.0.1"))
+        assertTrue(json.contains("MAP media.pixshaft.com 104.18.0.1"))
+    }
+
+    @Test
+    fun `non-pixshaft host bypasses Cronet and proceeds to OkHttp`() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("from-okhttp"))
+        server.start()
+        try {
+            val cronetCalls = AtomicInteger(0)
+            val interceptor =
+                FirstPartyCronetInterceptor(
+                    context = dummyContext(),
+                    engineProvider = FakeEngineProvider {
+                        cronetCalls.incrementAndGet()
+                        error("Should not acquire CronetEngine for non-pixshaft host")
+                    },
+                )
+            val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
+            val response = client.newCall(Request.Builder().url(server.url("/upload")).build()).execute()
+            response.use {
+                assertEquals(200, it.code)
+                assertEquals("from-okhttp", it.body?.string())
+            }
+            assertEquals(0, cronetCalls.get())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `followRedirects false returns 302 without following redirect`() {
+        val followCalled = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onRedirectReceived(
+                    req,
+                    fakeResponseInfo(302, "Found", "h2", mapOf("Location" to listOf("https://pixshaft.com/next"))),
+                    "https://pixshaft.com/next",
+                )
+            }.also { it.onFollowRedirect = { followCalled.incrementAndGet() } }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = false,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/redirect").build()).execute().use { resp ->
+            assertEquals(302, resp.code)
+            assertEquals("https://pixshaft.com/next", resp.header("Location"))
+            assertEquals(Protocol.HTTP_2, resp.protocol)
+            assertEquals(0, followCalled.get())
+        }
+    }
+
+    @Test
+    fun `retryOnConnectionFailure true retries transient pre-response NetworkException`() {
+        val attempts = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                if (attempts.incrementAndGet() == 1) {
+                    cb.onFailed(req, null, fakeNetworkException(NetworkException.ERROR_CONNECTION_RESET, true))
+                } else {
+                    cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "h2", emptyMap()))
+                }
+            }.apply {
+                responseChunks = listOf("ok-after-retry".toByteArray())
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .retryOnConnectionFailure(true)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        retryOnConnectionFailure = true,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://api.pixshaft.com/health").build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("ok-after-retry", resp.body?.string())
+            assertEquals(2, attempts.get())
+        }
+    }
+
+    @Test
+    fun `retryOnConnectionFailure false does not retry`() {
+        val attempts = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                attempts.incrementAndGet()
+                cb.onFailed(req, null, fakeNetworkException(NetworkException.ERROR_CONNECTION_RESET, true))
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .retryOnConnectionFailure(false)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        retryOnConnectionFailure = false,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        try {
+            client.newCall(Request.Builder().url("https://pixshaft.com/v1/fail").build()).execute()
+            fail("Expected IOException")
+        } catch (_: IOException) {
+            assertEquals(1, attempts.get())
+        }
+    }
+
+    @Test
+    fun `streaming body enforces readTimeout`() {
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(req, fakeResponseInfo(200, "OK", "http/1.1", emptyMap()))
+            }.apply {
+                stallOnRead = true
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .readTimeout(120, TimeUnit.MILLISECONDS)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/slow-stream").build()).execute().use { resp ->
+            assertEquals(Protocol.HTTP_1_1, resp.protocol)
+            try {
+                resp.body?.string()
+                fail("Expected SocketTimeoutException")
+            } catch (_: SocketTimeoutException) {
+                // expected
+            }
+        }
+    }
+
+    private fun dummyContext(): Context = RuntimeEnvironment.getApplication()
+
+    private class FakeEngineProvider(
+        private val supplier: () -> CronetEngine,
+    ) : FirstPartyCronetInterceptor.EngineProvider {
+        override fun acquire(context: Context): FirstPartyCronetInterceptor.EngineHandle =
+            object : FirstPartyCronetInterceptor.EngineHandle {
+                override val engine: CronetEngine = supplier()
+                override fun release() = Unit
+            }
+    }
+
+    private class FakeCronetEngine(
+        private val factory: (String, UrlRequest.Callback, Executor) -> UrlRequest,
+    ) : CronetEngine() {
+        override fun getVersionString(): String = "fake"
+        override fun shutdown() = Unit
+        override fun startNetLogToFile(fileName: String?, logAll: Boolean) = Unit
+        override fun startNetLogToDisk(dirPath: String?, logAll: Boolean, maxSize: Int) = Unit
+        override fun stopNetLog() = Unit
+        override fun getGlobalMetricsDeltas(): ByteArray = ByteArray(0)
+        override fun openConnection(url: java.net.URL?) = throw UnsupportedOperationException()
+        override fun createURLStreamHandlerFactory(): URLStreamHandlerFactory = throw UnsupportedOperationException()
+        override fun newUrlRequestBuilder(
+            url: String,
+            callback: UrlRequest.Callback,
+            executor: Executor,
+        ): UrlRequest.Builder =
+            object : UrlRequest.Builder() {
+                override fun setHttpMethod(method: String?) = this
+                override fun addHeader(header: String?, value: String?) = this
+                override fun disableCache() = this
+                override fun setPriority(priority: Int) = this
+                override fun setUploadDataProvider(
+                    uploadDataProvider: org.chromium.net.UploadDataProvider?,
+                    executor: Executor?,
+                ) = this
+
+                override fun allowDirectExecutor() = this
+                override fun build(): UrlRequest = factory(url, callback, executor)
+            }
+    }
+
+    private class FakeUrlRequest(
+        private val callback: UrlRequest.Callback,
+        private val executor: Executor,
+        private val startAction: (UrlRequest, UrlRequest.Callback) -> Unit,
+    ) : UrlRequest() {
+        var onFollowRedirect: (() -> Unit)? = null
+        var responseChunks: List<ByteArray> = emptyList()
+        var stallOnRead: Boolean = false
+        private var chunkIndex = 0
+
+        @Volatile
+        private var canceled = false
+
+        override fun start() {
+            executor.execute { startAction.invoke(this, callback) }
+        }
+
+        override fun followRedirect() {
+            onFollowRedirect?.invoke()
+        }
+
+        override fun read(buffer: ByteBuffer) {
+            if (stallOnRead) return
+            executor.execute {
+                if (canceled) return@execute
+                if (chunkIndex < responseChunks.size) {
+                    val chunk = responseChunks[chunkIndex++]
+                    buffer.put(chunk)
+                    callback.onReadCompleted(this, buildResponseInfo(200, "OK", "h2", emptyMap()), buffer)
+                } else {
+                    callback.onSucceeded(this, buildResponseInfo(200, "OK", "h2", emptyMap()))
+                }
+            }
+        }
+
+        override fun cancel() {
+            canceled = true
+            executor.execute {
+                callback.onCanceled(this, null)
+            }
+        }
+
+        override fun isDone(): Boolean = canceled
+        override fun getStatus(listener: StatusListener?) = Unit
+    }
+
+    private fun fakeResponseInfo(
+        code: Int,
+        text: String,
+        protocol: String,
+        headers: Map<String, List<String>>,
+    ): UrlResponseInfo = buildResponseInfo(code, text, protocol, headers)
+
+    companion object {
+        private fun buildResponseInfo(
+            code: Int,
+            text: String,
+            protocol: String,
+            headers: Map<String, List<String>>,
+        ): UrlResponseInfo =
+            object : UrlResponseInfo() {
+                override fun getUrl(): String = "https://pixshaft.com/"
+                override fun getUrlChain(): List<String> = listOf(url)
+                override fun getHttpStatusCode(): Int = code
+                override fun getHttpStatusText(): String = text
+                override fun getAllHeadersAsList(): List<Map.Entry<String, String>> =
+                    headers.entries.flatMap { (k, vs) -> vs.map { java.util.AbstractMap.SimpleEntry(k, it) } }
+
+                override fun getAllHeaders(): Map<String, List<String>> = headers
+                override fun wasCached(): Boolean = false
+                override fun getNegotiatedProtocol(): String = protocol
+                override fun getProxyServer(): String = ""
+                override fun getReceivedByteCount(): Long = 0L
+            }
+    }
+
+    private fun fakeNetworkException(code: Int, retryable: Boolean): NetworkException =
+        object : NetworkException("network error $code", null) {
+            override fun getErrorCode(): Int = code
+            override fun getCronetInternalErrorCode(): Int = -1
+            override fun immediatelyRetryable(): Boolean = retryable
+        }
+}

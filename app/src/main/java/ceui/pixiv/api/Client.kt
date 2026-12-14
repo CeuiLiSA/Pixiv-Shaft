@@ -4,8 +4,9 @@ import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
 import ceui.lisa.http.AppApiProxyInterceptor
 import ceui.lisa.http.AppApiTimeouts
-import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.CfPreferredDns
+import ceui.lisa.http.CronetInterceptor
+import ceui.lisa.http.FirstPartyCronetInterceptor
 import ceui.lisa.http.IPv4OnlyDns
 import ceui.lisa.http.WebApiTimeouts
 import ceui.pixiv.analytics.Analytics
@@ -313,8 +314,15 @@ class ClientManager {
         sessions: SessionProvider,
     ): T {
         val httpBuilder =
-            (if (baseUrl == MEDIA_API_HOST) MediaHttpTransport.apiClient.newBuilder()
-                else OkHttpClient.Builder().addInterceptor(ClientVersionInterceptor()))
+            (
+                if (baseUrl == MEDIA_API_HOST) {
+                    MediaHttpTransport.apiClient.newBuilder().apply {
+                        interceptors().removeAll { it is FirstPartyCronetInterceptor }
+                    }
+                } else {
+                    OkHttpClient.Builder().addInterceptor(ClientVersionInterceptor())
+                }
+                )
                 // Fail fast when the history backend is down/overloaded so the UI can
                 // fall back to the local DB quickly instead of hanging ~10s.
                 .dns(CfPreferredDns)
@@ -404,10 +412,15 @@ class ClientManager {
                         else -> chain.proceed(request)
                     }
                 }
-        // pixshaft.com is our own backend, not a Pixiv host blocked by SNI. Sending it through
-        // Cronet used to bypass the 6/8-second OkHttp timeouts above (Cronet had its own 30-second
-        // wait) and also discarded OkHttp's connection retry behavior. Keep this client on the
-        // ordinary system DNS/TLS path regardless of Pixiv's "direct connect" preference.
+        // Route pixshaft.com / api.pixshaft.com through the dedicated lightweight first-party
+        // CronetEngine (H2 + H1.1, X25519MLKEM768) regardless of Pixiv's direct-connect toggle,
+        // while preserving OkHttp's timeouts, followRedirects, and retryOnConnectionFailure 1:1.
+        FirstPartyCronetInterceptor.installOn(
+            httpBuilder,
+            Shaft.getContext(),
+            followRedirects = !BuildConfig.DEBUG,
+            retryOnConnectionFailure = true,
+        )
         return Retrofit.Builder()
             .baseUrl(baseUrl)
             .addConverterFactory(GsonConverterFactory.create())

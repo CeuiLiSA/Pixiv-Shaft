@@ -417,6 +417,7 @@ class CfPreferredEdgeController @Inject constructor(
 
     private fun notifyNetworkLayerChanged() {
         CronetInterceptor.onPreferredEdgeChanged(context)
+        FirstPartyCronetInterceptor.onPreferredEdgeChanged()
         HttpDns.invalidate()
     }
 }
