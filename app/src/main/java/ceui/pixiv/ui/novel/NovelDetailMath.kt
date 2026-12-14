@@ -59,3 +59,20 @@ fun novelReadingPercent(
     }
     return raw.coerceIn(1, 100)
 }
+
+/**
+ * 顶部渐进模糊层的保护高度（px）：有状态栏 inset 时为其高度加上下方缓冲余量，
+ * 与插画 V3 一级详情页无顶栏信息栏的 `statusBarTop + 16dp` 一致；分屏下窗等无状态栏场景返回 0。
+ */
+internal fun novelTopScrollEdgeAnchorPx(statusBarTopPx: Int, extraAnchorPx: Int): Int {
+    if (statusBarTopPx <= 0) return 0
+    return statusBarTopPx + extraAnchorPx.coerceAtLeast(0)
+}
+
+/**
+ * 顶部渐进模糊层透明度（`0..1`）：首屏静止在顶时为 `0`，开始向下滚动后在 [fadeRangePx] 内线性渐显至 `1`。
+ */
+internal fun novelTopScrollEdgeAlpha(scrolledPx: Int, fadeRangePx: Int): Float {
+    if (fadeRangePx <= 0 || scrolledPx <= 0) return 0f
+    return (scrolledPx.toFloat() / fadeRangePx.toFloat()).coerceIn(0f, 1f)
+}

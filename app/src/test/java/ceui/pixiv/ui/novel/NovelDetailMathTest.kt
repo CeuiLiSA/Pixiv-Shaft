@@ -94,4 +94,23 @@ class NovelDetailMathTest {
             novelReadingPercent(charIndex = 2800, pageIndex = 11, totalPages = 30, textLength = 6940, scrollPercent = 99),
         )
     }
+
+    @Test
+    fun `顶部渐进模糊保护高度按状态栏与缓冲余量计算，无状态栏时归零`() {
+        assertEquals(0, novelTopScrollEdgeAnchorPx(statusBarTopPx = 0, extraAnchorPx = 48))
+        assertEquals(0, novelTopScrollEdgeAnchorPx(statusBarTopPx = -10, extraAnchorPx = 48))
+        assertEquals(180, novelTopScrollEdgeAnchorPx(statusBarTopPx = 132, extraAnchorPx = 48))
+        assertEquals(132, novelTopScrollEdgeAnchorPx(statusBarTopPx = 132, extraAnchorPx = -12))
+    }
+
+    @Test
+    fun `顶部渐进模糊透明度在滚顶归零并在行程内线性夹到 1`() {
+        assertEquals(0f, novelTopScrollEdgeAlpha(scrolledPx = 0, fadeRangePx = 120), 1e-6f)
+        assertEquals(0f, novelTopScrollEdgeAlpha(scrolledPx = -20, fadeRangePx = 120), 1e-6f)
+        assertEquals(0f, novelTopScrollEdgeAlpha(scrolledPx = 40, fadeRangePx = 0), 1e-6f)
+        assertEquals(0.25f, novelTopScrollEdgeAlpha(scrolledPx = 30, fadeRangePx = 120), 1e-6f)
+        assertEquals(0.5f, novelTopScrollEdgeAlpha(scrolledPx = 60, fadeRangePx = 120), 1e-6f)
+        assertEquals(1f, novelTopScrollEdgeAlpha(scrolledPx = 120, fadeRangePx = 120), 1e-6f)
+        assertEquals(1f, novelTopScrollEdgeAlpha(scrolledPx = 360, fadeRangePx = 120), 1e-6f)
+    }
 }

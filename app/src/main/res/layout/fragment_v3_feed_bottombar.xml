@@ -1,17 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  全屏 feeds 详情页骨架 + 底部浮层（TemplateActivity 宿主，edge-to-edge）：根底色 v3_bg，
-  内嵌标准 fragment_feed（id 保持 feed_root），底部 bottom_bar 供承载页挂「阅读 / 下载」等
-  浮动按钮（对齐旧 fragment_pixiv_list 的 bottom_covered 用途）。inset 由承载页处理。
+  全屏 feeds 详情页骨架 + 底部浮层（TemplateActivity 宿主，edge-to-edge）：根容器为 WitLiquidGlassLayout，
+  Child 0 为 <include feed_root=fragment_feed>（底色 v3_bg 在代码里设到 feed_root，供液态玻璃采样），
+  Child 1 为 iOS 26 UIScrollEdgeEffect.Style.soft 顶部渐进模糊层，
+  Child 2 为底部浮层宿主 bottom_bar（供承载页挂「阅读 / 多选下载」等浮动按钮）。inset 由承载页处理。
 -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ceui.pixiv.witstudio.widget.WitLiquidGlassLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/glass_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/v3_bg">
+    android:layout_height="match_parent">
 
     <include
         android:id="@+id/feed_root"
-        layout="@layout/fragment_feed" />
+        layout="@layout/fragment_feed"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- iOS 26 UIScrollEdgeEffect.Style.soft 顶部渐进模糊层：位于列表之上，
+         首屏静止时 alpha=0 保持顶部完整通透，开始滚动后在 40dp 内平滑渐显保护状态栏可读性。 -->
+    <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
+        android:id="@+id/top_scroll_edge"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:alpha="0"
+        app:wit_edgeFeatherHeight="20dp"
+        app:wit_edgeOpaqueHeaderFallback="false"
+        app:wit_edgeScrimColor="@color/v3_bg" />
 
     <FrameLayout
         android:id="@+id/bottom_bar"
@@ -19,4 +35,4 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom" />
 
-</FrameLayout>
+</ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>

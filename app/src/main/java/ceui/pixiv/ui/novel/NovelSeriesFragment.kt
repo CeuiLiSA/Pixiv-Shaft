@@ -28,20 +28,24 @@ import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellNovelSeriesHeroBinding
+import ceui.lisa.databinding.FragmentV3FeedBottombarBinding
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
-import ceui.pixiv.api.model.Illust
+import ceui.lisa.utils.Settings
 import ceui.loxia.Novel
 import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.api.Client
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.SeriesCache
 import ceui.pixiv.chat.base.viewModels as directViewModel
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSkeletonView
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.bulk.FetchProgressDialog
 import ceui.pixiv.ui.common.IllustCardActionReceiver
 import ceui.pixiv.ui.common.NovelActionReceiver
@@ -64,7 +68,6 @@ import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.widgets.ProgressIndicator
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
@@ -73,13 +76,15 @@ import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
 import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** 系列下载的待确认动作，跨旋转保留在 Fragment ViewModel 中。 */
 class NovelSeriesDownloadRequestViewModel : ViewModel() {
@@ -101,6 +106,7 @@ class NovelSeriesDownloadRequestViewModel : ViewModel() {
  * （跨配置存活），变化时经 [notifyNovelCardSelectionChanged] 只重绑小说卡的勾选框。
  * 下载入口在操作行；多选时底部浮出「全选 / 下载 (N)」操作条，返回键退出多选。
  */
+@AndroidEntryPoint
 class NovelSeriesFragment :
     NovelFeedFragment(R.layout.fragment_v3_feed_bottombar),
     NovelMultiSelectReceiver,
@@ -110,6 +116,13 @@ class NovelSeriesFragment :
     NovelActionReceiver,
     IllustCardActionReceiver,
     UserActionReceiver {
+
+    @Inject lateinit var settingsProvider: SettingsProvider
+
+    private val currentSettings: Settings?
+        get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
+
+    private var topScrollEdge: NovelTopScrollEdgeController? = null
 
     private val seriesId: Long by lazy { arguments?.getLong(ARG_SERIES_ID, 0L) ?: 0L }
 
@@ -163,11 +176,19 @@ class NovelSeriesFragment :
     override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView? =
         null
 
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        topScrollEdge?.syncAlpha()
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val binding = FragmentV3FeedBottombarBinding.bind(view)
+        // 液态玻璃采样底图子树：把 v3_bg 画在 Child 0（feed_root）上，避免模糊采样混入透明底。
+        feedBinding.feedRoot.setBackgroundColor(feedRootBackgroundColor)
         val ctx = requireContext()
         val listView = feedBinding.feedListView
-        val bottomBar = view.findViewById<FrameLayout>(R.id.bottom_bar)
+        val bottomBar = binding.bottomBar
 
         addMultiSelectActionBar(bottomBar)
 
@@ -177,13 +198,22 @@ class NovelSeriesFragment :
             if (oldWidth != 0 && right - left != oldWidth) (v as RecyclerView).invalidateItemDecorations()
         }
 
-        // 页头没有铺进状态栏的背景，内容滚上去时会从状态栏底下穿过：盖一条不透明的页面底色
-        val root = view as ViewGroup
-        val scrim = View(ctx).apply {
-            setBackgroundColor(ctx.color(R.color.v3_bg))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        // 顶部渐进模糊（对齐插画 V3 一级详情页与小说一级详情页）：首屏静止 alpha=0，开始滚动后在 40dp 内平滑渐显。
+        val edgeController = NovelTopScrollEdgeController(
+            host = binding.glassRoot,
+            edge = binding.topScrollEdge,
+            listView = listView,
+            settings = { currentSettings },
+        ).also {
+            it.syncQuality()
+            it.syncAnchor()
         }
-        root.addView(scrim, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
+        topScrollEdge = edgeController
+        listView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                edgeController.syncAlpha()
+            }
+        })
 
         // Edge-to-edge：列表顶不留 padding（页头自己让状态栏），底部让出导航栏（多选时再让出操作条）；
         // 下拉刷新的圈从状态栏之下出来。
@@ -195,11 +225,11 @@ class NovelSeriesFragment :
             multiSelectBar?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 bottomMargin = bars.bottom + ctx.dp(12)
             }
-            scrim.updateLayoutParams { height = bars.top }
             if (bars.top != statusBarInset) {
                 statusBarInset = bars.top
                 heroBinding()?.applyStatusBarInset(bars.top)
             }
+            edgeController.syncAnchor(bars.top)
             // 挡住「没变就别重设」：setProgressViewOffset 内部会 requestLayout（同小说详情）
             if (bars.top != appliedRefreshTop) {
                 appliedRefreshTop = bars.top
@@ -244,6 +274,7 @@ class NovelSeriesFragment :
 
     override fun onResume() {
         super.onResume()
+        topScrollEdge?.syncQuality()
         // 从阅读器返回时进度已经变了：主按钮的「继续阅读 · 第 N 篇」要跟上
         refreshReadTarget()
     }
@@ -252,6 +283,7 @@ class NovelSeriesFragment :
         multiSelectBar = null
         multiSelectDownloadBtn = null
         multiSelectSelectAllBtn = null
+        topScrollEdge = null
         super.onDestroyView()
     }
 
@@ -316,13 +348,18 @@ class NovelSeriesFragment :
         val chapters = if (cached != null && cached.size > cards.size) {
             cached.mapIndexed { i, novel ->
                 SeriesChapterProgress(
-                    novel.id, i + 1, novelSeriesReadPercent(novel), ReaderProgressStore.loadLastReadTime(novel.id),
+                    novel.id,
+                    i + 1,
+                    novelSeriesReadPercent(novel),
+                    ReaderProgressStore.loadLastReadTime(novel.id),
                 )
             }
         } else {
             cards.mapIndexed { i, card ->
                 SeriesChapterProgress(
-                    card.novel.id, i + 1, novelSeriesReadPercent(card.novel),
+                    card.novel.id,
+                    i + 1,
+                    novelSeriesReadPercent(card.novel),
                     ReaderProgressStore.loadLastReadTime(card.novel.id),
                 )
             }
@@ -340,6 +377,7 @@ class NovelSeriesFragment :
     private fun allNovelIds(): List<Long> = loadedNovels().map { it.id }
 
     // ── 多选操作条 ──────────────────────────────────────────────────────
+
     /** 「全选 / 下载 (N)」：悬浮在目录上，两颗 48dp 胶囊，主次分明（下载实色、全选不透明浅底）。 */
     private fun addMultiSelectActionBar(bottomBar: FrameLayout) {
         val ctx = requireContext()
@@ -392,8 +430,11 @@ class NovelSeriesFragment :
         val selected = selectionModel.selectedIds.value.orEmpty()
         val allIds = allNovelIds()
         if (allIds.isEmpty()) return
-        if (selected.containsAll(allIds)) selectionModel.clearSelection()
-        else selectionModel.selectAll(allIds)
+        if (selected.containsAll(allIds)) {
+            selectionModel.clearSelection()
+        } else {
+            selectionModel.selectAll(allIds)
+        }
     }
 
     private fun showDownloadOptionsSheet() {
@@ -603,10 +644,12 @@ class NovelSeriesFragment :
     // ── NovelSeriesHeroActionReceiver ───────────────────────────────────
     override fun onClickSeriesRead(sender: View) {
         val novelId = readTarget.value?.novelId ?: heroItem()?.firstNovelId ?: return
-        startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
-            putExtra(Params.NOVEL_ID, novelId)
-        })
+        startActivity(
+            Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
+                putExtra(Params.NOVEL_ID, novelId)
+            },
+        )
     }
 
     override fun onClickSeriesDownload(sender: View) = showDownloadOptionsSheet()
@@ -625,10 +668,12 @@ class NovelSeriesFragment :
     override fun onClickSeriesCover(sender: View) {
         val cover = heroItem()?.coverUrl ?: return
         val url = novelCoverMasterUrl(cover) ?: cover
-        startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
-            putExtra(Params.URL, GlideUtil.getUrl(url).toStringUrl())
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.IMAGE_DETAIL.key)
-        })
+        startActivity(
+            Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(Params.URL, GlideUtil.getUrl(url).toStringUrl())
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.IMAGE_DETAIL.key)
+            },
+        )
     }
 
     // ── NovelSeriesHeaderActionReceiver ─────────────────────────────────
@@ -639,8 +684,11 @@ class NovelSeriesFragment :
             try {
                 val nowAdded = detail.watchlist_added == true
                 val seriesIdInt = detail.id.toInt()
-                if (nowAdded) Client.appApi.postWatchlistNovelDelete(seriesIdInt)
-                else Client.appApi.postWatchlistNovelAdd(seriesIdInt)
+                if (nowAdded) {
+                    Client.appApi.postWatchlistNovelDelete(seriesIdInt)
+                } else {
+                    Client.appApi.postWatchlistNovelAdd(seriesIdInt)
+                }
                 feedViewModel.updateItems<NovelSeriesHeroFeedItem> {
                     it.copy(series = it.series.copy(watchlist_added = !nowAdded))
                 }

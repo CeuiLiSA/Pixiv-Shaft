@@ -2,9 +2,7 @@ package ceui.pixiv.ui.novel
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
@@ -22,24 +20,24 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellNovelHeaderBinding
+import ceui.lisa.databinding.FragmentV3FeedBottombarBinding
 import ceui.lisa.databinding.ViewV3ReadPillBinding
 import ceui.lisa.utils.Params
-import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.color
-import ceui.pixiv.witstudio.theme.dp
+import ceui.lisa.utils.Settings
+import ceui.loxia.Novel
+import ceui.loxia.Series
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
-import ceui.loxia.Novel
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.download.toast.DownloadToastKind
 import ceui.pixiv.download.toast.DownloadToasts
-import ceui.pixiv.widgets.ProgressIndicator
-import ceui.loxia.Series
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSkeletonView
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.common.IllustCardActionReceiver
 import ceui.pixiv.ui.common.IllustIdActionReceiver
 import ceui.pixiv.ui.common.NovelActionReceiver
@@ -51,6 +49,7 @@ import ceui.pixiv.ui.common.shareNovel
 import ceui.pixiv.ui.common.toggleIllustBookmark
 import ceui.pixiv.ui.common.toggleNovelBookmark
 import ceui.pixiv.ui.detail.SectionLoader
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.novel.reader.NovelTextCache
 import ceui.pixiv.ui.novel.reader.ReaderProgressStore
 import ceui.pixiv.ui.novel.reader.export.EpubImageRetryPolicy
@@ -62,13 +61,15 @@ import ceui.pixiv.ui.novel.reader.ui.ExportFormatCallback
 import ceui.pixiv.ui.novel.reader.ui.ExportSheet
 import ceui.pixiv.ui.user.UserActionReceiver
 import ceui.pixiv.utils.setOnClick
-import ceui.pixiv.widgets.RateAppManager
+import ceui.pixiv.widgets.ProgressIndicator
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.dp
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.util.UUID
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * 小说详情页（feeds 框架版，V3「小说详情」，见 docs/v3-design-philosophy.md）。
@@ -83,6 +84,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  * 入口：[TemplateActivity] 路由「小说详情」+ NOVEL_ID(Long)。跳转一律走 Intent
  * （TemplateActivity 无 NavHost，pushFragment 会崩）。
  */
+@AndroidEntryPoint
 class NovelTextFragment :
     NovelFeedFragment(R.layout.fragment_v3_feed_bottombar),
     NovelActionsReceiver,
@@ -93,6 +95,13 @@ class NovelTextFragment :
     IllustIdActionReceiver,
     UserActionReceiver,
     ExportFormatCallback {
+
+    @Inject lateinit var settingsProvider: SettingsProvider
+
+    private val currentSettings: Settings?
+        get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
+
+    private var topScrollEdge: NovelTopScrollEdgeController? = null
 
     private val novelId: Long by lazy { arguments?.getLong(Params.NOVEL_ID, 0L) ?: 0L }
     private var viewHistoryInserted = false
@@ -114,9 +123,6 @@ class NovelTextFragment :
 
     /** 往下滑过 → 胶囊让开（#1177「滑动隐藏」，别挡长简介）；往上滑或回到顶再放回。 */
     private var readPillHiddenByScroll = false
-
-    /** hero 滚走后盖住状态栏的页面底色条，透明度随滚动渐显。 */
-    private var statusScrim: View? = null
 
     override val feedViewModel by feedViewModels {
         val id = novelId
@@ -148,8 +154,18 @@ class NovelTextFragment :
     override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView? =
         null
 
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        if (topScrollEdge != null) {
+            updateFloatingChrome()
+        }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val binding = FragmentV3FeedBottombarBinding.bind(view)
+        // 液态玻璃采样底图子树：把 v3_bg 画在 Child 0（feed_root）上，避免模糊采样混入透明底。
+        feedBinding.feedRoot.setBackgroundColor(feedRootBackgroundColor)
         val density = resources.displayMetrics.density
         val listView = feedBinding.feedListView
 
@@ -178,19 +194,20 @@ class NovelTextFragment :
             if (oldWidth != 0 && right - left != oldWidth) (v as RecyclerView).invalidateItemDecorations()
         }
 
-        // hero 铺进状态栏下面；滚走之后内容会从状态栏底下穿过，用一条页面底色渐显盖住
-        val root = view as ViewGroup
-        val scrim = View(ctx).apply {
-            setBackgroundColor(ctx.color(R.color.v3_bg))
-            alpha = 0f
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        // 顶部渐进模糊（对齐插画 V3 一级详情页）：首屏静止 alpha=0，开始滚动后在 40dp 内平滑渐显。
+        topScrollEdge = NovelTopScrollEdgeController(
+            host = binding.glassRoot,
+            edge = binding.topScrollEdge,
+            listView = listView,
+            settings = { currentSettings },
+        ).also {
+            it.syncQuality()
+            it.syncAnchor()
         }
-        root.addView(scrim, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
-        statusScrim = scrim
 
         // 底部悬浮「阅读」胶囊（#1177）：半透明、和插画详情的悬浮胶囊同尺寸、下滑让开上滑放回。
         // 只在头卡主按钮滚出屏幕后出现，文案与主按钮一致（阅读正文 / 继续阅读 · N%）。
-        val bottomBar = view.findViewById<FrameLayout>(R.id.bottom_bar)
+        val bottomBar = binding.bottomBar
         val pill = ViewV3ReadPillBinding.inflate(layoutInflater, bottomBar, false).root
         pill.background = palette.floatingPillBg(999f * density)
         pill.setTextColor(palette.floatingPillContent)
@@ -235,11 +252,11 @@ class NovelTextFragment :
             pill.updateLayoutParams<FrameLayout.LayoutParams> {
                 bottomMargin = bars.bottom + (24 * density).toInt()
             }
-            scrim.updateLayoutParams { height = bars.top }
             if (bars.top != statusBarInset) {
                 statusBarInset = bars.top
                 headerBinding()?.applyStatusBarInset(bars.top)
             }
+            topScrollEdge?.syncAnchor(bars.top)
             // 挡住「没变就别重设」：setProgressViewOffset 内部会 requestLayout（同 UserActivityV3）
             if (bars.top != appliedRefreshTop) {
                 appliedRefreshTop = bars.top
@@ -285,6 +302,7 @@ class NovelTextFragment :
 
     override fun onResume() {
         super.onResume()
+        topScrollEdge?.syncQuality()
         // 从阅读器返回时进度已经变了
         refreshReadingProgress()
     }
@@ -292,7 +310,7 @@ class NovelTextFragment :
     override fun onDestroyView() {
         sectionLoader = null
         readPill = null
-        statusScrim = null
+        topScrollEdge = null
         super.onDestroyView()
     }
 
@@ -324,26 +342,20 @@ class NovelTextFragment :
     }
 
     /**
-     * 跟着滚动走的两件事：头卡主按钮滚到状态栏之下、且不在往下滑 → 浮出阅读胶囊；hero 往上滚 →
-     * 状态栏底色渐显。头卡不在屏幕上（已滚远被回收）时两者都是「完全出现」；列表还空着（首屏加载 /
-     * 出错）不出胶囊。
+     * 跟着滚动走的两件事：头卡主按钮滚到状态栏之下、且不在往下滑 → 浮出阅读胶囊；列表开始上滚 →
+     * 顶部渐进模糊层平滑渐显。头卡不在屏幕上（已滚远被回收）时两者都是「完全出现」；列表还空着
+     * （首屏加载 / 出错）不出胶囊也不显示顶部模糊。
      */
     private fun updateFloatingChrome() {
         val list = view?.let { feedBinding.feedListView } ?: return
         val header = headerBinding()
-        val readOffscreen: Boolean
-        val heroScrolled: Float
-        if (header != null) {
-            val top = header.root.top
-            readOffscreen = top + header.ctaRow.bottom < statusBarInset
-            heroScrolled = (-top).toFloat()
+        val readOffscreen = if (header != null) {
+            header.root.top + header.ctaRow.bottom < statusBarInset
         } else {
-            readOffscreen = (list.adapter?.itemCount ?: 0) > 0
-            heroScrolled = Float.MAX_VALUE
+            (list.adapter?.itemCount ?: 0) > 0
         }
         setReadPillShown(readOffscreen && !readPillHiddenByScroll)
-        statusScrim?.alpha = (heroScrolled / (STATUS_SCRIM_FADE_DP * resources.displayMetrics.density))
-            .coerceIn(0f, 1f)
+        topScrollEdge?.syncAlpha()
     }
 
     private fun setReadPillShown(show: Boolean) {
@@ -388,10 +400,12 @@ class NovelTextFragment :
     // ─── NovelActionsReceiver ──────────────────────────────────────────────
 
     override fun onClickReadNovel(sender: View, novelId: Long) {
-        startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
-            putExtra(Params.NOVEL_ID, novelId)
-        })
+        startActivity(
+            Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
+                putExtra(Params.NOVEL_ID, novelId)
+            },
+        )
     }
 
     override fun onClickNovelCover(sender: View, novelId: Long) {
@@ -499,10 +513,12 @@ class NovelTextFragment :
     override fun visitNovelById(novelId: Long) = onClickNovel(novelId)
 
     override fun onClickNovelSeries(sender: View, series: Series) {
-        startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_SERIES.key)
-            putExtra(NovelSeriesFragment.ARG_SERIES_ID, series.id)
-        })
+        startActivity(
+            Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_SERIES.key)
+                putExtra(NovelSeriesFragment.ARG_SERIES_ID, series.id)
+            },
+        )
     }
 
     override fun onClickIllustCard(illust: Illust) = onClickIllust(illust.id)
@@ -534,9 +550,6 @@ class NovelTextFragment :
 
         /** 收起时胶囊往下沉的距离（够它整个沉出屏幕底边）。 */
         private const val READ_PILL_HIDDEN_OFFSET_DP = 120f
-
-        /** hero 上滚这么多之后状态栏底色完全不透明（≈ 分享那一行滚进状态栏的行程）。 */
-        private const val STATUS_SCRIM_FADE_DP = 48f
 
         fun newInstance(novelId: Long): NovelTextFragment = NovelTextFragment().apply {
             arguments = Bundle().apply { putLong(Params.NOVEL_ID, novelId) }
