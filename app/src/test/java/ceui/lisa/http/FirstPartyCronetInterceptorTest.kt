@@ -363,19 +363,139 @@ class FirstPartyCronetInterceptorTest {
     }
 
     @Test
-    fun `null contextProvider falls back to OkHttp without crashing`() {
-        val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200).setBody("fallback-ok"))
-        server.start()
-        try {
-            val interceptor = FirstPartyCronetInterceptor(contextProvider = { null })
-            val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
-            client.newCall(Request.Builder().url(server.url("/v1/config")).build()).execute().use { resp ->
-                assertEquals(200, resp.code)
-                assertEquals("fallback-ok", resp.body?.string())
+    fun `null contextProvider on first-party host falls back to OkHttp without crashing`() {
+        val contextCalls = AtomicInteger(0)
+        val downstreamCalls = AtomicInteger(0)
+        val interceptor =
+            FirstPartyCronetInterceptor(
+                contextProvider = {
+                    contextCalls.incrementAndGet()
+                    null
+                },
+            )
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(interceptor)
+                .addInterceptor { chain ->
+                    downstreamCalls.incrementAndGet()
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_2)
+                        .code(200)
+                        .message("OK")
+                        .body(okhttp3.ResponseBody.create(null, "fallback-ok"))
+                        .build()
+                }
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/v1/config").build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("fallback-ok", resp.body?.string())
+        }
+        assertEquals(1, contextCalls.get())
+        assertEquals(1, downstreamCalls.get())
+    }
+
+    @Test
+    fun `cross-origin redirect 401 does not invoke authenticator or replay bearer`() {
+        val authCalls = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                cb.onResponseStarted(
+                    req,
+                    fakeResponseInfo(
+                        401,
+                        "Unauthorized",
+                        "h2",
+                        emptyMap(),
+                        finalUrl = "https://external.example.com/private",
+                    ),
+                )
             }
-        } finally {
-            server.shutdown()
+        }
+        val authenticator = okhttp3.Authenticator { _, _ ->
+            authCalls.incrementAndGet()
+            error("Must not authenticate cross-origin 401")
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        followRedirects = true,
+                        authenticator = authenticator,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        client.newCall(Request.Builder().url("https://pixshaft.com/go").build()).execute().use { resp ->
+            assertEquals(401, resp.code)
+            assertEquals("external.example.com", resp.request.url.host)
+        }
+        assertEquals(0, authCalls.get())
+    }
+
+    @Test
+    fun `native Cronet ERROR_TIMED_OUT does not retry even when immediatelyRetryable is true`() {
+        val attempts = AtomicInteger(0)
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                attempts.incrementAndGet()
+                cb.onFailed(req, null, fakeNetworkException(NetworkException.ERROR_TIMED_OUT, true))
+            }
+        }
+        val client =
+            OkHttpClient.Builder()
+                .retryOnConnectionFailure(true)
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        retryOnConnectionFailure = true,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        try {
+            client.newCall(Request.Builder().url("https://pixshaft.com/v1/account/bind/request").build()).execute()
+            fail("Expected IOException")
+        } catch (_: IOException) {
+            assertEquals(1, attempts.get())
+        }
+    }
+
+    @Test
+    fun `call canceled during authenticator refresh does not start replay`() {
+        val attempts = AtomicInteger(0)
+        lateinit var call: okhttp3.Call
+        val engine = FakeCronetEngine { _, callback, executor ->
+            FakeUrlRequest(callback, executor) { req, cb ->
+                attempts.incrementAndGet()
+                cb.onResponseStarted(req, fakeResponseInfo(401, "Unauthorized", "h2", emptyMap()))
+            }
+        }
+        val authenticator = okhttp3.Authenticator { _, response ->
+            call.cancel()
+            response.request.newBuilder().header("Authorization", "Bearer fresh").build()
+        }
+        val client =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    FirstPartyCronetInterceptor(
+                        context = dummyContext(),
+                        authenticator = authenticator,
+                        engineProvider = FakeEngineProvider { engine },
+                    )
+                )
+                .build()
+
+        call = client.newCall(Request.Builder().url("https://pixshaft.com/v1/protected").build())
+        try {
+            call.execute()
+            fail("Expected IOException for canceled call")
+        } catch (_: IOException) {
+            assertEquals(1, attempts.get())
         }
     }
 

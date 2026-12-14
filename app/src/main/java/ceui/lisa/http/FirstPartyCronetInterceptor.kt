@@ -93,14 +93,34 @@ class FirstPartyCronetInterceptor(
         var followUpCount = 0
 
         while (true) {
+            if (chain.call().isCanceled()) throw IOException("Canceled")
+            if (callDeadlineNanos != null && System.nanoTime() >= callDeadlineNanos) {
+                throw InterruptedIOException("timeout")
+            }
             var response = executeWithRetries(chain, context, currentRequest, callDeadlineNanos)
             if (priorResponse != null) {
                 response = response.newBuilder().priorResponse(priorResponse).build()
             }
-            if (response.code != 401 || authenticator === Authenticator.NONE) {
+            if (response.code != 401 ||
+                authenticator === Authenticator.NONE ||
+                !isSameOrigin(initialRequest.url, response.request.url)
+            ) {
                 return response
             }
             val followUp = authenticator.authenticate(null, response) ?: return response
+            if (!isSameOrigin(initialRequest.url, followUp.url) ||
+                !shouldInterceptHost(followUp.url.host)
+            ) {
+                return response
+            }
+            if (chain.call().isCanceled()) {
+                response.body?.close()
+                throw IOException("Canceled")
+            }
+            if (callDeadlineNanos != null && System.nanoTime() >= callDeadlineNanos) {
+                response.body?.close()
+                throw InterruptedIOException("timeout")
+            }
             if (++followUpCount > MAX_FOLLOW_UPS) {
                 response.body?.close()
                 throw IOException("Too many follow-up requests: $followUpCount")
@@ -277,6 +297,10 @@ class FirstPartyCronetInterceptor(
                 builder.setHttpMethod(method)
             }
 
+            if (chain.call().isCanceled()) throw IOException("Canceled")
+            if (callDeadlineNanos != null && System.nanoTime() >= callDeadlineNanos) {
+                throw InterruptedIOException("timeout")
+            }
             val urlRequest = builder.build()
             urlRequestRef[0] = urlRequest
             urlRequest.start()
@@ -698,12 +722,15 @@ class FirstPartyCronetInterceptor(
             }
         }
 
+        private fun isSameOrigin(a: okhttp3.HttpUrl, b: okhttp3.HttpUrl): Boolean =
+            a.scheme == b.scheme && a.host == b.host && a.port == b.port
+
         private fun computePreResponseDeadlineNanos(chain: Interceptor.Chain, startNanos: Long): Long? {
             val connectMs = chain.connectTimeoutMillis().toLong()
             val readMs = chain.readTimeoutMillis().toLong()
             val writeMs = if (chain.request().body != null) chain.writeTimeoutMillis().toLong() else 0L
-            val totalMs = connectMs + writeMs + readMs
-            return if (totalMs > 0L) startNanos + TimeUnit.MILLISECONDS.toNanos(totalMs) else null
+            val budgetMs = maxOf(connectMs, writeMs, readMs)
+            return if (budgetMs > 0L) startNanos + TimeUnit.MILLISECONDS.toNanos(budgetMs) else null
         }
 
         private fun computeWaitMillis(
@@ -731,6 +758,7 @@ class FirstPartyCronetInterceptor(
                     val code = current.errorCode
                     return code != NetworkException.ERROR_INTERNET_DISCONNECTED &&
                         code != NetworkException.ERROR_NETWORK_CHANGED &&
+                        code != NetworkException.ERROR_TIMED_OUT &&
                         current.immediatelyRetryable()
                 }
                 if (current is CronetException) return false
