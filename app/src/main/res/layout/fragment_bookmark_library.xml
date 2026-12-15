@@ -62,7 +62,7 @@
                   MD3-E connected segmented button：半透明白轨道 + 纯白实底选中段。压在主题色 toolbar
                   上，10 套主题色都读得出（配色理由见两个 drawable 的注释）。
                 -->
-                <LinearLayout
+                <ceui.pixiv.witstudio.motion.WitGlidingSegmentLayout
                     android:id="@+id/shelf_switch"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -75,7 +75,7 @@
                         android:id="@+id/shelf_all"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_toolbar_segment_option"
+                        android:background="@drawable/bg_toolbar_segment_option_gliding"
                         android:gravity="center"
                         android:minWidth="68dp"
                         android:paddingHorizontal="12dp"
@@ -89,7 +89,7 @@
                         android:id="@+id/shelf_public"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_toolbar_segment_option"
+                        android:background="@drawable/bg_toolbar_segment_option_gliding"
                         android:gravity="center"
                         android:minWidth="104dp"
                         android:paddingHorizontal="16dp"
@@ -102,7 +102,7 @@
                         android:id="@+id/shelf_private"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_toolbar_segment_option"
+                        android:background="@drawable/bg_toolbar_segment_option_gliding"
                         android:gravity="center"
                         android:minWidth="104dp"
                         android:paddingHorizontal="16dp"
@@ -110,7 +110,7 @@
                         android:text="@string/private_like_illust"
                         android:textColor="@color/toolbar_segment_text"
                         android:textSize="13sp" />
-                </LinearLayout>
+                </ceui.pixiv.witstudio.motion.WitGlidingSegmentLayout>
 
             </androidx.appcompat.widget.Toolbar>
 

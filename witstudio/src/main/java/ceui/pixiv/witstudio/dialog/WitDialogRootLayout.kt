@@ -26,6 +26,8 @@ public class WitDialogRootLayout internal constructor(
     private val maxWidthPx = WitDisplay.dp2px(context, WitDialogMetrics.MAX_WIDTH_DP)
 
     init {
+        clipChildren = false
+        clipToPadding = false
         addView(dialogView, layoutParams)
     }
 

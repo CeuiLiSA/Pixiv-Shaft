@@ -1,11 +1,14 @@
 package ceui.pixiv.ui.motion
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -17,7 +20,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.pixiv.feeds.host.ShaftFeedHost
+import ceui.pixiv.ui.navigation.WitPageTransitions
+import ceui.pixiv.ui.search.SearchMotionHelper
 import ceui.pixiv.ui.v3.V3FilterPillBar
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogView
+import ceui.pixiv.witstudio.motion.WitGlidingSegmentLayout
 import ceui.pixiv.witstudio.motion.WitMorphPillView
 import ceui.pixiv.witstudio.motion.WitStaggerReveal
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -26,9 +34,13 @@ import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -38,9 +50,30 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 class WitFluidMotionTest {
 
+    @Before
+    fun setUp() {
+        resetDynamicAnimationHandler()
+    }
+
     @After
     fun tearDown() {
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
+        resetDynamicAnimationHandler()
+    }
+
+    /**
+     * Robolectric resets `Choreographer` across test methods, but AndroidX's static
+     * `AnimationHandler.sAnimatorHandler` ThreadLocal caches the first test's Choreographer
+     * instance unless cleared, causing subsequent tests' `SpringAnimation`s to post to a dead
+     * Choreographer and never tick.
+     */
+    private fun resetDynamicAnimationHandler() {
+        runCatching {
+            val field = Class.forName("androidx.dynamicanimation.animation.AnimationHandler")
+                .getDeclaredField("sAnimatorHandler")
+            field.isAccessible = true
+            (field.get(null) as? ThreadLocal<*>)?.remove()
+        }
     }
 
     private fun themedContext(dark: Boolean = false, rtl: Boolean = false): ContextThemeWrapper {
@@ -257,5 +290,225 @@ class WitFluidMotionTest {
             assertEquals(0f, child.translationY, 0.001f)
             assertEquals(1f, child.scaleX, 0.001f)
         }
+    }
+
+    @Test
+    fun `WitStaggerReveal HORIZONTAL_RAIL_CONFIG offsets translationX respecting RTL and resets cleanly`() {
+        for (rtl in listOf(false, true)) {
+            val ctx = themedContext(rtl = rtl)
+            val container = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            }
+            val cards = List(3) {
+                View(ctx).also { container.addView(it, LinearLayout.LayoutParams(120, 160)) }
+            }
+            container.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+            )
+            container.layout(0, 0, 400, 200)
+
+            val handle = WitStaggerReveal.playOnNextPreDraw(
+                container = container,
+                config = WitStaggerReveal.HORIZONTAL_RAIL_CONFIG,
+                motionEnabledProvider = { true },
+            )
+            container.viewTreeObserver.dispatchOnPreDraw()
+            val tx = cards[0].translationX
+            if (rtl) {
+                assertTrue("RTL horizontal rail should start offset toward negative X (was $tx)", tx < -8f)
+            } else {
+                assertTrue("LTR horizontal rail should start offset toward positive X (was $tx)", tx > 8f)
+            }
+            handle.cancel(resetViews = true)
+            for (c in cards) {
+                assertEquals(0f, c.translationX, 0.001f)
+                assertEquals(0f, c.translationY, 0.001f)
+                assertEquals(1f, c.alpha, 0.001f)
+            }
+        }
+    }
+
+    @Test
+    fun `WitGlidingSegmentLayout snaps initial selection, glides on switch, and draws without crash`() {
+        val ctx = themedContext()
+        val segment = WitGlidingSegmentLayout(ctx).apply {
+            configureGlidingPill(
+                fillColor = Color.WHITE,
+                strokeColor = Color.LTGRAY,
+                strokeWidthPx = 1f,
+                cornerRadiusPx = 14f,
+            )
+        }
+        val tab0 = TextView(ctx).apply {
+            text = "公开"
+            isSelected = true
+        }
+        val tab1 = TextView(ctx).apply {
+            text = "悄悄"
+            isSelected = false
+        }
+        segment.addView(tab0, LinearLayout.LayoutParams(120, 44))
+        segment.addView(tab1, LinearLayout.LayoutParams(120, 44))
+        segment.measure(
+            View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(44, View.MeasureSpec.EXACTLY),
+        )
+        segment.layout(0, 0, 240, 44)
+        segment.syncSelection(animate = false)
+
+        val firstBounds = RectF()
+        assertTrue(segment.currentPillBoundsForTest(firstBounds))
+        assertEquals(0f, firstBounds.left, 1f)
+        assertEquals(120f, firstBounds.right, 1f)
+
+        tab0.isSelected = false
+        tab1.isSelected = true
+        segment.syncSelection(animate = true)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+
+        val secondBounds = RectF()
+        assertTrue(segment.currentPillBoundsForTest(secondBounds))
+        assertEquals(120f, secondBounds.left, 1f)
+        assertEquals(240f, secondBounds.right, 1f)
+
+        val bmp = Bitmap.createBitmap(240, 44, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        try {
+            segment.draw(canvas)
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    @Test
+    fun `WitDialog attaches spring entrance card and cleans up transforms on dismiss`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setTheme(R.style.AppTheme)
+        val dialog = WitDialog.MessageDialogBuilder(activity)
+            .setTitle("Test Title")
+            .setMessage("Test Body")
+            .addAction("Cancel") { d, _ -> d.dismiss() }
+            .addAction("OK") { d, _ -> d.dismiss() }
+            .create()
+
+        dialog.show()
+        val card = findDescendant(dialog.window!!.decorView, WitDialogView::class.java)
+        assertNotNull("WitDialogView should be attached inside dialog window", card)
+
+        card!!.measure(
+            View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.AT_MOST),
+        )
+        card.layout(0, 0, 320, card.measuredHeight.coerceAtLeast(100))
+        card.viewTreeObserver.dispatchOnPreDraw()
+
+        // Frame 0 pre-draw pose applied before first paint.
+        assertEquals(0f, card.alpha, 0.01f)
+        assertTrue(card.scaleX < 0.95f)
+        assertTrue(card.translationY > 5f)
+
+        // Settle or dismiss must restore identity cleanly.
+        dialog.dismiss()
+        assertEquals(1f, card.alpha, 0.001f)
+        assertEquals(1f, card.scaleX, 0.001f)
+        assertEquals(1f, card.scaleY, 0.001f)
+        assertEquals(0f, card.translationY, 0.001f)
+    }
+
+    @Test
+    fun `SearchMotionHelper handles clear button, hint dropdown, inline notice, and search bar entrance`() {
+        val ctx = themedContext()
+        val clearBtn = View(ctx).apply { visibility = View.INVISIBLE }
+        SearchMotionHelper.animateClearButton(clearBtn, true, View.INVISIBLE) { false }
+        assertEquals(View.VISIBLE, clearBtn.visibility)
+        assertEquals(1f, clearBtn.alpha, 0.001f)
+
+        SearchMotionHelper.animateClearButton(clearBtn, false, View.INVISIBLE) { false }
+        assertEquals(View.INVISIBLE, clearBtn.visibility)
+
+        val hintList = View(ctx).apply { visibility = View.GONE }
+        var hiddenCalls = 0
+        SearchMotionHelper.animateHintDropdown(hintList, true, null) { false }
+        assertEquals(View.VISIBLE, hintList.visibility)
+        SearchMotionHelper.animateHintDropdown(hintList, false, { hiddenCalls++ }) { false }
+        assertEquals(View.GONE, hintList.visibility)
+        assertEquals(1, hiddenCalls)
+
+        // Inline notice hides synchronously even when motion is enabled so filter checks never race.
+        val notice = TextView(ctx).apply { visibility = View.GONE }
+        SearchMotionHelper.showInlineNotice(notice, true) { true }
+        assertEquals(View.VISIBLE, notice.visibility)
+        SearchMotionHelper.showInlineNotice(notice, false) { true }
+        assertEquals(View.GONE, notice.visibility)
+        assertEquals(1f, notice.alpha, 0.001f)
+        assertEquals(0f, notice.translationY, 0.001f)
+
+        // Search bar entrance pre-draw & cancel reset.
+        val searchBar = TextView(ctx)
+        val moreAction = TextView(ctx)
+        searchBar.layout(0, 0, 300, 44)
+        moreAction.layout(308, 0, 360, 44)
+        val entrance = SearchMotionHelper.animateSearchBarEntrance(searchBar, moreAction) { true }
+        assertTrue(entrance.isActive)
+        searchBar.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(0f, searchBar.alpha, 0.01f)
+        assertTrue(searchBar.scaleX < 0.98f)
+        entrance.cancel(resetViews = true)
+        assertFalse(entrance.isActive)
+        assertEquals(1f, searchBar.alpha, 0.001f)
+        assertEquals(1f, searchBar.scaleX, 0.001f)
+        assertEquals(1f, moreAction.alpha, 0.001f)
+        assertEquals(0f, moreAction.translationX, 0.001f)
+    }
+
+    @Test
+    fun `WitPageTransitions selects open anims safely and skips recreation, reduced motion, and special hosts`() {
+        val regular = Robolectric.buildActivity(Activity::class.java).setup().get()
+        regular.setTheme(R.style.AppTheme)
+
+        // Default open transition -> depth push
+        assertEquals(
+            R.anim.wit_page_open_enter to R.anim.wit_page_open_exit,
+            WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true },
+        )
+
+        // Modal style -> modal rise
+        regular.intent = Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_MODAL)
+        assertEquals(
+            R.anim.wit_page_modal_enter to R.anim.wit_page_modal_exit_behind,
+            WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true },
+        )
+
+        // Origin reveal -> must NOT override ActivityOptions.makeClipRevealAnimation
+        regular.intent = Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_ORIGIN_REVEAL)
+        assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true })
+
+        // Recreation (savedInstanceState != null) & reduced motion -> skipped
+        regular.intent = Intent()
+        assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = Bundle()) { true })
+        assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { false })
+
+        // Special hosts (translucent image viewer, launcher, trampoline) -> skipped
+        val translucent = Robolectric.buildActivity(Activity::class.java).setup().get()
+        translucent.setTheme(R.style.ImageViewerTheme)
+        assertNull(WitPageTransitions.resolveOpenAnimPair(translucent, savedInstanceState = null) { true })
+
+        // Detached / zero-size origin view degrades cleanly without throwing
+        val detached = View(regular)
+        assertNull(WitPageTransitions.buildOriginRevealOptions(detached) { true })
+        assertNull(WitPageTransitions.buildOriginRevealOptions(null) { true })
+    }
+
+    private fun <T : View> findDescendant(root: View, clazz: Class<T>): T? {
+        if (clazz.isInstance(root)) return clazz.cast(root)
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val found = findDescendant(root.getChildAt(i), clazz)
+                if (found != null) return found
+            }
+        }
+        return null
     }
 }

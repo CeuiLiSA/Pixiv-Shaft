@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 现代推入入场：短位移水平滑入 + 轻微景深缩放 + 快速淡入（不覆盖 CLOSE，保护系统预测式返回）。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false">
+    <translate
+        android:duration="280"
+        android:fromXDelta="7%"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:toXDelta="0%" />
+    <scale
+        android:duration="280"
+        android:fromXScale="0.982"
+        android:fromYScale="0.982"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+    <alpha
+        android:duration="140"
+        android:fromAlpha="0.0"
+        android:interpolator="@android:anim/decelerate_interpolator"
+        android:toAlpha="1.0" />
+</set>

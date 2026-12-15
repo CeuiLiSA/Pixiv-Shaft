@@ -106,7 +106,7 @@ public fun View.pressScale(scale: Float = .96f) {
         if (motionEnabled()) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN ->
-                    v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+                    if (v.isEnabled) v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                     v.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
             }

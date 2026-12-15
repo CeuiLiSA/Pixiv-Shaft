@@ -37,6 +37,9 @@ import ceui.pixiv.ui.discovery.DiscoverViewModel
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.motion.WitGlidingSegmentLayout
+import ceui.pixiv.witstudio.motion.WitMotionHandle
+import ceui.pixiv.witstudio.motion.WitStaggerReveal
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.cardSurface
 import ceui.pixiv.witstudio.theme.color
@@ -80,6 +83,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
 
     interface Callbacks {
         fun onOpenArtlist(item: Artlist)
+        fun onOpenArtlist(item: Artlist, originView: View?) = onOpenArtlist(item)
         fun onToggleSave(item: Artlist)
         fun onEditArtlist(item: Artlist)
         fun onOpenOwner(uid: Long)
@@ -110,6 +114,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     private var currentCardWidthPx: Int = computeCardWidthPx(0)
     private var currentStageHeightPx: Int = 0
     private var currentCardHeightPx: Int = ViewGroup.LayoutParams.WRAP_CONTENT
+    private var railRevealHandle: WitMotionHandle? = null
     private val measurePrototype by lazy(LazyThreadSafetyMode.NONE) {
         DiscoverArtlistCardView(context = context, glide = null, accentCache = null)
     }
@@ -185,9 +190,16 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     }
 
     // ── Lane Filter Strip ───────────────────────────────────────────────────────
-    private val lanePillRow = LinearLayout(context).apply {
+    private val lanePillRow = WitGlidingSegmentLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        configureGlidingPill(
+            fillColor = palette.alpha20,
+            strokeColor = palette.alpha30,
+            strokeWidthPx = context.hairlinePx().toFloat(),
+            cornerRadiusPx = context.dpF(999f),
+            insetVerticalPx = context.dpF(7f),
+        )
     }
     private val laneScroller = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
@@ -214,7 +226,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         },
         glideProvider = { glide ?: Glide.with(this) },
         accentCache = accentCache,
-        onOpenArtlist = { callbacks?.onOpenArtlist(it) },
+        onOpenArtlist = { item, origin -> callbacks?.onOpenArtlist(item, origin) },
         onToggleSave = { callbacks?.onToggleSave(it) },
         onEditArtlist = { callbacks?.onEditArtlist(it) },
         onOpenOwner = { callbacks?.onOpenOwner(it) },
@@ -238,6 +250,14 @@ class DiscoverArtlistSection @JvmOverloads constructor(
                 val pos = parent.getChildAdapterPosition(view)
                 if (pos >= 0 && pos < state.itemCount - 1) {
                     outRect.right = context.dp(12)
+                }
+            }
+        })
+        addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    railRevealHandle?.cancel(resetViews = true)
+                    railRevealHandle = null
                 }
             }
         })
@@ -445,9 +465,17 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     }
 
     fun clearOnDestroyView() {
+        railRevealHandle?.cancel(resetViews = true)
+        railRevealHandle = null
         galleryRail.adapter = null
         glide = null
         callbacks = null
+    }
+
+    override fun onDetachedFromWindow() {
+        railRevealHandle?.cancel(resetViews = true)
+        railRevealHandle = null
+        super.onDetachedFromWindow()
     }
 
     @VisibleForTesting
@@ -495,6 +523,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         val laneChanged = renderedLane != lane
         activeLane = lane
         laneChips.forEach { (k, chip) -> applyLaneChipStyle(chip, selected = k == lane) }
+        lanePillRow.syncSelection(animate = laneChanged && !showingSkeleton)
 
         val items = itemsForLane(latestState, lane)
         val savingIds = latestState.savingIds
@@ -536,6 +565,13 @@ class DiscoverArtlistSection @JvmOverloads constructor(
             galleryAdapter.submit(items, savingIds, totalCount)
             if (scrollToStart || laneChanged) {
                 railLayoutManager.scrollToPositionWithOffset(0, 0)
+            }
+            if (switchingFromSkeleton || laneChanged) {
+                railRevealHandle?.cancel(resetViews = true)
+                railRevealHandle = WitStaggerReveal.playOnNextPreDraw(
+                    container = galleryRail,
+                    config = WitStaggerReveal.HORIZONTAL_RAIL_CONFIG,
+                )
             }
         }
     }
@@ -611,6 +647,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
             }
             applyLaneChipStyle(chip, selected = lane == activeLane)
         }
+        lanePillRow.syncSelection(animate = false)
     }
 
     private fun bindFallbackCard(error: String?) {
@@ -643,8 +680,8 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         val stroke = context.hairlinePx()
         val pill = shape(
             context.dpF(999f),
-            if (selected) palette.alpha20 else palette.alpha08,
-            if (selected) palette.alpha30 else palette.alpha15,
+            if (selected) Color.TRANSPARENT else palette.alpha08,
+            if (selected) Color.TRANSPARENT else palette.alpha15,
             stroke,
         )
         chip.background = ZeroPaddingInsetDrawable(pill, 0, insetY, 0, insetY)
@@ -672,7 +709,7 @@ private class DiscoverArtlistAdapter(
     private val layoutSpecProvider: () -> DiscoverCardLayoutSpec,
     private val glideProvider: () -> RequestManager,
     private val accentCache: LruCache<String, Int>,
-    private val onOpenArtlist: (Artlist) -> Unit,
+    private val onOpenArtlist: (Artlist, View) -> Unit,
     private val onToggleSave: (Artlist) -> Unit,
     private val onEditArtlist: (Artlist) -> Unit,
     private val onOpenOwner: (Long) -> Unit,
@@ -806,7 +843,7 @@ private class DiscoverArtlistAdapter(
             ownerAvatarUrl = resolveCachedCuratorAvatar(item, viewerUid),
             onQuickActionClick = quickActionFor(item, viewerUid, isOwner),
             onOwnerClick = if (item.uid > 0L) ({ onOpenOwner(item.uid) }) else null,
-            onClick = { onOpenArtlist(item) },
+            onClick = { onOpenArtlist(item, card) },
         )
     }
 

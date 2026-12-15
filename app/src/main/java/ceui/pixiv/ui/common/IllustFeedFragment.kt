@@ -35,6 +35,7 @@ import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.feeds.FeedIndexedLayoutManager
+import ceui.pixiv.ui.navigation.WitPageTransitions
 import ceui.pixiv.utils.pinHostGlide
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
@@ -648,7 +649,7 @@ abstract class IllustFeedFragment(
 
     protected open fun createDetailFeedPagination(): IllustDetailFeedPagination? = null
 
-    internal fun openDetail(item: IllustFeedItem) {
+    internal fun openDetail(item: IllustFeedItem, originView: View? = null) {
         val illustItems = currentIllustItems()
         val position = illustItems.indexOfFirst { it.illust.id == item.illust.id }
         // uuid 使用单次会话专属的随机 UUID，保证 Container 的所有权随单个 VActivity 生命周期绑定，
@@ -670,11 +671,12 @@ abstract class IllustFeedFragment(
             PageData(sessionUuid, null, listOf(item.illust))
         }
         Container.get().addPageToMap(pageData)
-        startActivity(Intent(requireContext(), VActivity::class.java).apply {
+        val intent = Intent(requireContext(), VActivity::class.java).apply {
             putExtra(Params.POSITION, position.coerceAtLeast(0))
             putExtra(Params.PAGE_UUID, sessionUuid)
             putExtra(Params.ORIGIN_PAGE_UUID, syncViewModel.listPageUuid)
-        })
+        }
+        WitPageTransitions.startFromOrigin(requireContext(), intent, originView)
     }
 
     /** 打开卡片上那枚快照标记指向的离线详情页；实现见 [ceui.pixiv.snapshot.openSnapshotViewer]（浏览记录卡共用）。 */

@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -21,9 +22,14 @@ import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import ceui.pixiv.witstudio.R
 import ceui.pixiv.witstudio.dialog.internal.WitMenuItemView
+import ceui.pixiv.witstudio.motion.WitMotionCurves
 import ceui.pixiv.witstudio.theme.WitDisplay
+import ceui.pixiv.witstudio.theme.motionEnabled
 import java.util.BitSet
 
 /**
@@ -43,6 +49,96 @@ public class WitDialog @JvmOverloads constructor(
     context: Context,
     @StyleRes styleRes: Int = R.style.ThemeOverlay_Wit_Dialog,
 ) : AppCompatDialog(context, styleRes) {
+
+    internal var springContentView: View? = null
+    private var enterSpring: SpringAnimation? = null
+    private var enterPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+
+    override fun onStart() {
+        super.onStart()
+        installDialogEntranceMotion()
+    }
+
+    override fun onStop() {
+        clearDialogEntranceMotion()
+        super.onStop()
+    }
+
+    private fun installDialogEntranceMotion() {
+        clearDialogEntranceMotion()
+        val card = springContentView ?: return
+        if (!motionEnabled()) return
+
+        val travelPx = WitDisplay.dp2pxF(card.context, ENTRANCE_TRAVEL_DP)
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val vto = card.viewTreeObserver
+                if (vto.isAlive) vto.removeOnPreDrawListener(this)
+                if (enterPreDrawListener === this) enterPreDrawListener = null
+
+                if (card.width > 0 && card.height > 0) {
+                    card.pivotX = card.width * 0.5f
+                    card.pivotY = card.height * 0.5f
+                }
+                card.alpha = 0f
+                card.scaleX = ENTRANCE_SCALE_FROM
+                card.scaleY = ENTRANCE_SCALE_FROM
+                card.translationY = travelPx
+
+                val holder = FloatValueHolder(0f)
+                enterSpring = SpringAnimation(holder).apply {
+                    spring = SpringForce(WitMotionCurves.SPRING_SCALE).apply {
+                        stiffness = WitMotionCurves.DIALOG_STIFFNESS
+                        dampingRatio = WitMotionCurves.DIALOG_DAMPING
+                    }
+                    minimumVisibleChange = WitMotionCurves.SPRING_MIN_VISIBLE_CHANGE
+                    addUpdateListener { _, value, _ ->
+                        val p = value / WitMotionCurves.SPRING_SCALE
+                        val alphaP = WitMotionCurves.segmentProgress(p, 0f, 0.52f)
+                        card.alpha = WitMotionCurves.smoothstep(alphaP)
+                        val scale = WitMotionCurves.lerp(ENTRANCE_SCALE_FROM, 1f, p)
+                        card.scaleX = scale
+                        card.scaleY = scale
+                        card.translationY = travelPx * (1f - p)
+                    }
+                    addEndListener { _, _, _, _ ->
+                        card.alpha = 1f
+                        card.scaleX = 1f
+                        card.scaleY = 1f
+                        card.translationY = 0f
+                        enterSpring = null
+                    }
+                    start()
+                }
+                return true
+            }
+        }
+        enterPreDrawListener = listener
+        card.viewTreeObserver.addOnPreDrawListener(listener)
+    }
+
+    private fun clearDialogEntranceMotion() {
+        enterSpring?.cancel()
+        enterSpring = null
+        val card = springContentView
+        val preDraw = enterPreDrawListener
+        if (card != null && preDraw != null) {
+            val vto = card.viewTreeObserver
+            if (vto.isAlive) vto.removeOnPreDrawListener(preDraw)
+        }
+        enterPreDrawListener = null
+        card?.let {
+            it.alpha = 1f
+            it.scaleX = 1f
+            it.scaleY = 1f
+            it.translationY = 0f
+        }
+    }
+
+    private companion object {
+        const val ENTRANCE_SCALE_FROM = 0.925f
+        const val ENTRANCE_TRAVEL_DP = 10f
+    }
 
     // ── Message ─────────────────────────────────────────────────────
 

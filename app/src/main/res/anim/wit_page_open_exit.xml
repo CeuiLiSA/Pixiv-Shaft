@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 现代推入退后层：背景页轻微左移 + 退后缩放，营造空间层次。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/wit_emphasized_decelerate"
+    android:shareInterpolator="true">
+    <translate
+        android:duration="280"
+        android:fromXDelta="0%"
+        android:toXDelta="-3%" />
+    <scale
+        android:duration="280"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="0.976"
+        android:toYScale="0.976" />
+    <alpha
+        android:duration="280"
+        android:fromAlpha="1.0"
+        android:toAlpha="0.92" />
+</set>

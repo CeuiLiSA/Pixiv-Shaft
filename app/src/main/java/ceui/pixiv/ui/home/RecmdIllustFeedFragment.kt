@@ -41,6 +41,7 @@ import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.navigation.WitPageTransitions
 import ceui.pixiv.ui.common.JustifiedItemDecoration
 import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.showCardMenu
@@ -492,14 +493,15 @@ open class RecmdIllustFeedFragment(
         if (cell.binding.ranking.tag == batchKey) return
         cell.binding.ranking.tag = batchKey
         val adapter = RAdapter(beans, requireContext())
-        adapter.setOnItemClickListener { _, position, _ ->
+        adapter.setOnItemClickListener { v, position, _ ->
             // 一次性 PageData（同 legacy IllustHeader）：排行榜预览无 nextUrl，与主列表互不认领
             val pageData = PageData(beans)
             Container.get().addPageToMap(pageData)
-            startActivity(Intent(requireContext(), VActivity::class.java).apply {
+            val intent = Intent(requireContext(), VActivity::class.java).apply {
                 putExtra(Params.POSITION, position)
                 putExtra(Params.PAGE_UUID, pageData.getUUID())
-            })
+            }
+            WitPageTransitions.startFromOrigin(requireContext(), intent, v)
         }
         adapter.setOnItemLongClickListener { _, position, _ ->
             val bean = beans.getOrNull(position) ?: return@setOnItemLongClickListener

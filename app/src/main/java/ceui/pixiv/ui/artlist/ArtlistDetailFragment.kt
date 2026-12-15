@@ -18,6 +18,9 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -71,6 +74,7 @@ import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.motion.WitMotionCurves
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
@@ -141,6 +145,9 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     private var topChromeOverHero: Boolean? = null
     private var dockHiddenByScroll = false
     private var dockShown = false
+    private var revealedDetailContent = false
+    private var commentComposerShown = false
+    private var detailRevealSpring: SpringAnimation? = null
 
     private var cachedInsightsServer: ArtlistServerInsights? = null
     private var cachedInsightsIds: List<Long>? = null
@@ -324,6 +331,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         groupAssignJob = null
         groupAssignSheet?.dismiss()
         groupAssignSheet = null
+        cancelDetailRevealMotion()
+        chromeBinding?.commentComposerHost?.animate()?.cancel()
         softInputLease?.release()
         softInputLease = null
         tabMediator?.detach()
@@ -343,6 +352,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         topChromeOverHero = null
         dockShown = false
         dockHiddenByScroll = false
+        revealedDetailContent = false
+        commentComposerShown = false
         appliedToolbarHeightPx = -1
         lastAppBarOffset = 0
         viewPagerScrollState = ViewPager2.SCROLL_STATE_IDLE
@@ -507,8 +518,12 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         val list = state.visibleItems.filterIsInstance<ArtlistHeaderItem>().firstOrNull()?.list
 
         if (list == null) {
+            cancelDetailRevealMotion()
+            revealedDetailContent = false
             b.artlistCoordinator.visibility = View.INVISIBLE
             b.initialStateHost.isVisible = true
+            b.initialStateHost.alpha = 1f
+            b.initialStateHost.isClickable = true
             val isError = state.showFullscreenError
             initialSkeletonView?.isVisible = !isError
             if (isError) {
@@ -531,9 +546,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
             return
         }
 
-        b.initialStateHost.isVisible = false
         initialErrorView?.hide()
-        b.artlistCoordinator.visibility = View.VISIBLE
+        revealDetailContentIfNeeded(b)
 
         val allWorks = state.visibleItems.filterIsInstance<IllustFeedItem>()
         model.ensureEnrichmentLoaded(list, communityCenter, allWorks)
@@ -557,6 +571,84 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
                 ?.takeIf { it.isNotBlank() }
                 ?: getString(R.string.artlist_network_error)
             ShaftFeedHost.showMessage(ctx, msg)
+        }
+    }
+
+    private fun revealDetailContentIfNeeded(b: FragmentArtlistDetailBinding) {
+        if (revealedDetailContent) {
+            if (b.artlistCoordinator.visibility != View.VISIBLE) {
+                b.artlistCoordinator.visibility = View.VISIBLE
+            }
+            return
+        }
+        revealedDetailContent = true
+        val hadInitialOverlay = b.initialStateHost.isVisible && b.artlistCoordinator.visibility != View.VISIBLE
+        if (!hadInitialOverlay || !motionEnabled()) {
+            cancelDetailRevealMotion()
+            b.initialStateHost.isVisible = false
+            b.initialStateHost.alpha = 1f
+            b.initialStateHost.isClickable = true
+            b.artlistCoordinator.visibility = View.VISIBLE
+            b.artlistCoordinator.alpha = 1f
+            b.artlistCoordinator.translationY = 0f
+            return
+        }
+
+        cancelDetailRevealMotion()
+        val travelPx = requireContext().dpF(DETAIL_REVEAL_TRAVEL_DP)
+        b.artlistCoordinator.alpha = 0f
+        b.artlistCoordinator.translationY = travelPx
+        b.artlistCoordinator.visibility = View.VISIBLE
+
+        b.initialStateHost.isClickable = false
+        b.initialStateHost.animate()
+            .alpha(0f)
+            .setDuration(DETAIL_SKELETON_FADE_MS)
+            .withEndAction {
+                val binding = chromeBinding ?: return@withEndAction
+                if (currentList != null) {
+                    binding.initialStateHost.isVisible = false
+                    binding.initialStateHost.alpha = 1f
+                    binding.initialStateHost.isClickable = true
+                }
+            }
+            .start()
+
+        val holder = FloatValueHolder(0f)
+        detailRevealSpring = SpringAnimation(holder).apply {
+            spring = SpringForce(WitMotionCurves.SPRING_SCALE).apply {
+                stiffness = WitMotionCurves.REVEAL_STIFFNESS
+                dampingRatio = WitMotionCurves.REVEAL_DAMPING
+            }
+            minimumVisibleChange = WitMotionCurves.SPRING_MIN_VISIBLE_CHANGE
+            addUpdateListener { _, value, _ ->
+                val binding = chromeBinding ?: return@addUpdateListener
+                val p = (value / WitMotionCurves.SPRING_SCALE).coerceIn(0f, 1f)
+                binding.artlistCoordinator.alpha = WitMotionCurves.smoothstep(
+                    WitMotionCurves.segmentProgress(p, 0f, 0.72f),
+                )
+                binding.artlistCoordinator.translationY = travelPx * (1f - p)
+            }
+            addEndListener { _, _, _, _ ->
+                chromeBinding?.artlistCoordinator?.let {
+                    it.alpha = 1f
+                    it.translationY = 0f
+                }
+                detailRevealSpring = null
+            }
+            start()
+        }
+    }
+
+    private fun cancelDetailRevealMotion() {
+        detailRevealSpring?.cancel()
+        detailRevealSpring = null
+        chromeBinding?.let { b ->
+            b.initialStateHost.animate().cancel()
+            b.initialStateHost.alpha = 1f
+            b.initialStateHost.isClickable = true
+            b.artlistCoordinator.alpha = 1f
+            b.artlistCoordinator.translationY = 0f
         }
     }
 
@@ -745,7 +837,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     private fun renderCommentComposer() {
         val b = chromeBinding ?: return
         val showComposer = currentList != null && model.activeTab.value == ArtlistDetailTab.COMMENTS
-        b.commentComposerHost.isVisible = showComposer
+        setCommentComposerVisible(b, showComposer)
         dispatchTabBottomPaddings()
 
         val input = commentBar?.composer ?: return
@@ -761,6 +853,46 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         if (replyTarget != null) {
             input.tvReplyBarName.text = getString(R.string.chat_reply_bar_title, replyTarget.displayName)
             input.tvReplyBarText.text = replyTarget.preview.replace('\n', ' ')
+        }
+    }
+
+    private fun setCommentComposerVisible(b: FragmentArtlistDetailBinding, show: Boolean) {
+        val host = b.commentComposerHost
+        if (show == commentComposerShown && host.isVisible == show) return
+        commentComposerShown = show
+        host.animate().cancel()
+        if (!motionEnabled()) {
+            host.alpha = if (show) 1f else 0f
+            host.translationY = 0f
+            host.isVisible = show
+            return
+        }
+        val offset = requireContext().dpF(16f)
+        if (show) {
+            if (!host.isVisible) {
+                host.alpha = 0f
+                host.translationY = offset
+                host.isVisible = true
+            }
+            host.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(190L)
+                .start()
+        } else {
+            if (!host.isVisible) return
+            host.animate()
+                .alpha(0f)
+                .translationY(offset)
+                .setDuration(140L)
+                .withEndAction {
+                    if (!commentComposerShown) {
+                        host.isVisible = false
+                        host.alpha = 1f
+                        host.translationY = 0f
+                    }
+                }
+                .start()
         }
     }
 
@@ -1523,6 +1655,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     companion object {
         private const val TOOLBAR_ROW_HEIGHT_DP = 52
         private const val DOCK_SCROLL_SLOP_PX = 8
+        private const val DETAIL_REVEAL_TRAVEL_DP = 12f
+        private const val DETAIL_SKELETON_FADE_MS = 160L
     }
 }
 

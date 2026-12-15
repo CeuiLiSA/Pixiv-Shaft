@@ -64,4 +64,20 @@ class WitMotionCurvesTest {
         assertEquals(1f, WitMotionCurves.strokeBreathFactor(0f), 0.0001f)
         assertEquals(1f, WitMotionCurves.strokeBreathFactor(1f), 0.0001f)
     }
+
+    @Test
+    fun springPresets_stayInSanePhysicalBounds() {
+        val presets = listOf(
+            WitMotionCurves.ENTER_STIFFNESS to WitMotionCurves.ENTER_DAMPING,
+            WitMotionCurves.EXIT_STIFFNESS to WitMotionCurves.EXIT_DAMPING,
+            WitMotionCurves.REVEAL_STIFFNESS to WitMotionCurves.REVEAL_DAMPING,
+            WitMotionCurves.SHEET_STIFFNESS to WitMotionCurves.SHEET_DAMPING,
+            WitMotionCurves.DIALOG_STIFFNESS to WitMotionCurves.DIALOG_DAMPING,
+            WitMotionCurves.PILL_STIFFNESS to WitMotionCurves.PILL_DAMPING,
+        )
+        for ((stiffness, damping) in presets) {
+            assertTrue("Stiffness $stiffness should be responsive", stiffness in 250f..700f)
+            assertTrue("Damping $damping should avoid sloppy oscillation", damping in 0.80f..1.0f)
+        }
+    }
 }

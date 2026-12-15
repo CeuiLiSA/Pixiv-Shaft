@@ -39,6 +39,7 @@ public object WitStaggerReveal {
         val maxItems: Int = 8,
         val baseTravelDp: Float = 18f,
         val stepTravelDp: Float = 4f,
+        val horizontalTravelDp: Float = 0f,
         val scaleFrom: Float = 0.972f,
         val alphaStep: Float = 0.055f,
         val alphaWindow: Float = 0.56f,
@@ -58,6 +59,18 @@ public object WitStaggerReveal {
         offsetStep = 0.036f,
         stiffness = 460f,
         dampingRatio = 0.93f,
+    )
+    public val HORIZONTAL_RAIL_CONFIG: Config = Config(
+        maxItems = 5,
+        baseTravelDp = 4f,
+        stepTravelDp = 0f,
+        horizontalTravelDp = 16f,
+        scaleFrom = 0.976f,
+        alphaStep = 0.06f,
+        alphaWindow = 0.56f,
+        offsetStep = 0.045f,
+        stiffness = 440f,
+        dampingRatio = 0.92f,
     )
 
     /**
@@ -190,6 +203,8 @@ public object WitStaggerReveal {
             val ctx = container.context
             val baseTravelPx = ctx.dpF(config.baseTravelDp)
             val stepTravelPx = ctx.dpF(config.stepTravelDp)
+            val horizontalTravelPx = ctx.dpF(config.horizontalTravelDp)
+            val horizontalDir = if (container.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1f else 1f
             val maxSlot = (config.maxItems - 1).coerceAtLeast(0)
             for (i in animatedViews.indices) {
                 val view = animatedViews[i]
@@ -216,6 +231,9 @@ public object WitStaggerReveal {
                     view.invalidate()
                 }
                 view.translationY = (baseTravelPx + i * stepTravelPx) * offsetFactor
+                if (horizontalTravelPx != 0f) {
+                    view.translationX = horizontalDir * horizontalTravelPx * offsetFactor
+                }
                 val scale = config.scaleFrom + (1f - config.scaleFrom) * (1f - offsetFactor)
                 view.scaleX = scale
                 view.scaleY = scale
@@ -254,6 +272,7 @@ public object WitStaggerReveal {
             for (i in animatedViews.indices) {
                 val v = animatedViews[i]
                 v.alpha = 1f
+                v.translationX = 0f
                 v.translationY = 0f
                 v.scaleX = 1f
                 v.scaleY = 1f

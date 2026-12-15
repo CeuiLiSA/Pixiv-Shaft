@@ -66,6 +66,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
         super.onCreate(savedInstanceState);
         try {
             updateTheme();
+            ceui.pixiv.ui.navigation.WitPageTransitions.applyOpenTransition(this, savedInstanceState);
 
             mLayoutID = initLayout();
 

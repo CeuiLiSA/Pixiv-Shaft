@@ -707,7 +707,10 @@ Android 的 `WitDialog` 菜单行以 52dp 为最小高度，长文案或字体�
   2. 飞行中改用纯 RenderNode 属性（`translationY / scale / alpha`），不靠 `clipBounds` 裁剪动画行；收尾先切换 `isVisible = false` 再复位背景 alpha；`onSettled` 后的布局同步统一 `post` 调度，不在动画结束同步帧里强算尺寸。
   3. 严格遵守 `motionEnabled()`：关闭动画时直接 `snapTo()` 精确终态；`destroy()` 中途销毁必须取消弹簧、恢复原始背景与所有被错峰卡片的 transform。
   4. **单测必查项**：在 Robolectric 回归测试里，于动画中段覆盖层 `VISIBLE` 时主动再执行一次 `measure + layout`，断言顶栏与标签/筛选行高度未被撑高，且 `finishTransition()` / `destroy()` 后全部 transform 与背景零残留。
-- **全 App 铺开路径**：后续从画单模块抽离通用动效原语（弹簧数学、胶囊形变、可见卡片错峰器、预测性返回协调器）沉淀至 `witstudio`，依次推广至：首页/发现页搜索入口 ↔ 搜索页、榜单/插画/小说页顶部筛选与切换、详情页共享元素进出、以及底部弹窗/玻璃菜单的跟手交互。
+- **全 App 铺开体系（2026-12-15 起落地）**：通用原语已沉淀至 `:witstudio`（`WitMotionCurves`、`WitStaggerReveal`、`WitMorphPillView`、`WitGlidingSegmentLayout`），并接入全 App 高频交互面：
+  - **列表与详情显现**：`FeedFragment`（经 `FeedHost` → `ShaftFeedHost` 覆盖 80+ 列表页）首屏与整代切换走 `WitStaggerReveal` 读序错峰上浮 + 骨架/空态交叉淡入；`ArtlistDetailFragment` 骨架→详情内容采用弹簧交叉溶出；`DiscoverArtlistSection` 横向画单货架在首次到达与切换视角时走 `HORIZONTAL_RAIL_CONFIG` 横向错峰显现。
+  - **弹窗与底栏组件**：`WitBottomSheet` 接入内容区弹簧落位与拖拽把手拉伸回弹；`WitDialog`（覆盖全 App 275 处弹窗）接入卡片弹簧入场与按钮 `pressScale`；`V3FilterPillBar`、本地库书架切换（`BookmarkLibraryUi`）与发现页画单视角条统一接入弹簧滑动胶囊指示器（`WitGlidingSegmentLayout`）。
+  - **全局搜索与跨页转场**：`SearchMotionHelper` 统一 `FragmentSearch` / `SearchActivity` 的搜索框入场、清除按钮缩放显隐、补全浮层展开与首次分节错峰（返回 `onResume` 不重播不闪烁）；`WitPageTransitions` 为插画卡 → `VActivity`、画单卡 → `ArtlistDetailFragment`、搜索图标 → `FragmentSearch` 提供锚点展开（`makeClipRevealAnimation`），并为常规 `BaseActivity` 入场提供景深推入 / 模态轻抬（仅覆写 `OVERRIDE_TRANSITION_OPEN`，**严禁覆写 `CLOSE`** 以保持 Android 14+ 原生预测式返回完好无损，自动跳过 `MainActivity`、`ImageDetailActivity`、`OutWakeActivity` 及配置重建）。
 
 ## Android 接手地图
 

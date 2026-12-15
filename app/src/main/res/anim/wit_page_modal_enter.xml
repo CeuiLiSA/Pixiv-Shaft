@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 模态/搜索/编辑页轻抬入场。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false">
+    <translate
+        android:duration="250"
+        android:fromYDelta="4%"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:toYDelta="0%" />
+    <scale
+        android:duration="250"
+        android:fromXScale="0.976"
+        android:fromYScale="0.976"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:pivotX="50%"
+        android:pivotY="45%"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+    <alpha
+        android:duration="130"
+        android:fromAlpha="0.0"
+        android:interpolator="@android:anim/decelerate_interpolator"
+        android:toAlpha="1.0" />
+</set>

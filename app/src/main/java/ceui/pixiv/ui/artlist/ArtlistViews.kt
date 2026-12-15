@@ -1240,7 +1240,7 @@ internal class ArtlistRelatedView(context: Context) : FrameLayout(context) {
             meta.text = "$author · ${context.getString(R.string.artlist_counts, item.workCount, item.saveCount)}"
             Glide.with(this).load(artlistCoverModel(item)).centerCrop()
                 .placeholder(ColorDrawable(context.color(R.color.v3_surface_2))).into(cover)
-            setOnClickListener { ArtlistNavigation.open(context, item.id) }
+            setOnClickListener { v -> ArtlistNavigation.open(context, item.id, originView = v) }
         }
 
         fun recycle() {

@@ -47,6 +47,7 @@ import ceui.lisa.utils.SearchTypeUtil;
 import ceui.lisa.viewmodel.SearchModel;
 import ceui.pixiv.api.model.ObjectType;
 import ceui.pixiv.ui.search.SearchHintViewModel;
+import ceui.pixiv.ui.search.SearchMotionHelper;
 import ceui.pixiv.ui.search.v3.SearchFilterV3BottomSheet;
 import ceui.pixiv.ui.search.v3.SearchFilterV3LegacyBridge;
 import ceui.pixiv.widgets.FeedBackToTopFab;
@@ -578,38 +579,19 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
     private void animateHintList(boolean show) {
         if (mHintListShown == show) return;
         mHintListShown = show;
-        // 取消旧动画及其结束回调，避免快速切换显隐时旧回调隐藏新提示或释放搜索栏。
-        baseBind.hintList.animate().cancel();
         if (show) {
             // 浮层马上要露出来：把搜索栏钉住。浮层的 topMargin 是 toolbar.getBottom() 的静态
             // 快照，搜索栏一被滚动收起，锚点就落空、浮层与搜索栏脱钩。
             setSearchBarCollapsible(false);
-            if (baseBind.hintList.getVisibility() != View.VISIBLE) {
-                baseBind.hintList.setAlpha(0f);
-                baseBind.hintList.setTranslationY(-24f);
-            }
-            baseBind.hintList.setVisibility(View.VISIBLE);
-            baseBind.hintList.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(220)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                    .start();
-        } else {
-            // 淡出期间浮层仍可见，直到动画结束才释放锚点。
-            baseBind.hintList.animate()
-                    .alpha(0f)
-                    .translationY(-16f)
-                    .setDuration(160)
-                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (mHintListShown) return;
-                        baseBind.hintList.setVisibility(View.GONE);
-                        baseBind.hintList.setTranslationY(0f);
-                        setSearchBarCollapsible(true);
-                    })
-                    .start();
         }
+        SearchMotionHelper.animateHintDropdown(
+                baseBind.hintList,
+                show,
+                () -> {
+                    if (!mHintListShown) {
+                        setSearchBarCollapsible(true);
+                    }
+                });
     }
 
     /**

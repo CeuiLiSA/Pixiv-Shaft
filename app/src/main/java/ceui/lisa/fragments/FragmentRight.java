@@ -48,6 +48,7 @@ import ceui.pixiv.ui.user.RecmdUserRailFeedFragment;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.navigation.WitPageTransitions;
 
 /**
  * 「动态」tab 的外壳:固定 header(抽屉 + 标题 + 搜索) + 推荐用户货架 + 内容 sheet(插画/漫画·小说
@@ -190,7 +191,7 @@ public class FragmentRight extends BaseLazyFragment<FragmentNewRightBinding> {
         baseBind.searchBar.setOnClickListener(v -> {
             Intent intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SEARCH.key);
-            startActivity(intent);
+            WitPageTransitions.startFromOrigin(mContext, intent, v);
         });
         // 宽窗口下侧边导航栏自带菜单入口，标题行不再放抽屉按钮（#1087）
         HomeShellHost.observe(

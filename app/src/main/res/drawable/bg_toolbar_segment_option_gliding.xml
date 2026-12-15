@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  配合 WitGlidingSegmentLayout 使用的彩色 toolbar 分段选项背景：
+  选中态纯白胶囊由父容器 WitGlidingSegmentLayout 弹簧滑动绘制，这里只保留同圆角按压涟漪。
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/shaftToolbarSegmentTrack">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <solid android:color="@android:color/white" />
+        </shape>
+    </item>
+</ripple>

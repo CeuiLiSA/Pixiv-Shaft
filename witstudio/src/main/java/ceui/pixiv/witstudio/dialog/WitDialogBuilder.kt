@@ -219,6 +219,7 @@ public abstract class WitDialogBuilder<T : WitDialogBuilder<T>>(
             )
         }
 
+        dialog.springContentView = dialogView
         dialog.addContentView(
             rootLayout,
             ViewGroup.LayoutParams(

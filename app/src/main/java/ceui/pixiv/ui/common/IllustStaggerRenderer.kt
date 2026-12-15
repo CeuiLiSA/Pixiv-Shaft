@@ -136,7 +136,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                 if (locallySpoilered) {
                     setIllustMuted(tapped, false)
                 } else {
-                    openDetail(tapped)
+                    openDetail(tapped, cell.binding.root)
                 }
             }
             cell.binding.root.setOnLongClickListener {

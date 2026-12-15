@@ -13,6 +13,7 @@ import androidx.core.graphics.drawable.DrawableCompat
 import ceui.pixiv.witstudio.R
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.WitDisplay
+import ceui.pixiv.witstudio.theme.pressScale
 
 /**
  * 弹窗底部的操作按钮，替代 `QMUIDialogAction`。
@@ -98,6 +99,7 @@ public class WitDialogAction @JvmOverloads constructor(
             isFocusable = true
             isEnabled = this@WitDialogAction.enabled
             alpha = if (this@WitDialogAction.enabled) 1f else DISABLED_ALPHA
+            pressScale(0.95f)
         }
         if (iconRes != 0) {
             // 图标跟文字同色：本项目今天没有一处传图标（iconRes 恒为 0），保留只为签名对齐。

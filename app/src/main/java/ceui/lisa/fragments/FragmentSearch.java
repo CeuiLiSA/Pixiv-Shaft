@@ -67,6 +67,8 @@ import ceui.pixiv.ui.prime.CorpusTopicSupport;
 import ceui.pixiv.ui.prime.PersonalTopicSourceKind;
 import ceui.pixiv.ui.prime.TopicUpdatesBannerBinder;
 import ceui.pixiv.ui.search.SearchHintViewModel;
+import ceui.pixiv.ui.search.SearchMotionHelper;
+import ceui.pixiv.witstudio.motion.WitMotionHandle;
 import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.usage.PlanEntitlements;
@@ -93,6 +95,11 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
     private int historyLoadGeneration = 0;
     private int pinnedUsersGeneration = 0;
     private int hotTagsLoadGeneration = 0;
+    private WitMotionHandle searchEntranceHandle = null;
+    private boolean revealedPinnedUsersSection = false;
+    private boolean revealedPinnedSection = false;
+    private boolean revealedHistorySection = false;
+    private boolean revealedHotTagsSection = false;
 
     private static final class HistorySnapshot {
         final List<User> pinnedUsers;
@@ -157,7 +164,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             @Override
             public void onTextChanged(CharSequence charSequence, int i, int i1, int i2) {
                 String inputs = String.valueOf(charSequence);
-                baseBind.clear.setVisibility(inputs.length() > 0 ? View.VISIBLE : View.INVISIBLE);
+                SearchMotionHelper.animateClearButton(baseBind.clear, inputs.length() > 0, View.INVISIBLE);
 
                 boolean shouldAutocomplete = inputs.length() > 0 && !inputs.endsWith(" ")
                         && (searchType == 0 || (searchType == 5 && !Common.isNumeric(inputs)));
@@ -208,7 +215,36 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             }
         });
         baseBind.inputBox.setHint(SEARCH_TYPE[searchType]);
+        SearchMotionHelper.installPressScale(baseBind.clear, baseBind.more);
+        if (searchEntranceHandle != null) {
+            searchEntranceHandle.cancel(true);
+        }
+        searchEntranceHandle = SearchMotionHelper.animateSearchBarEntrance(baseBind.inputBox, baseBind.more);
         getHotTags();
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (searchEntranceHandle != null) {
+            searchEntranceHandle.cancel(true);
+            searchEntranceHandle = null;
+        }
+        if (baseBind != null) {
+            SearchMotionHelper.clearViewMotion(
+                    baseBind.inputBox,
+                    baseBind.clear,
+                    baseBind.more,
+                    baseBind.hintList,
+                    baseBind.pinnedUsersSection,
+                    baseBind.pinnedSection,
+                    baseBind.historySection,
+                    baseBind.hotTags);
+        }
+        revealedPinnedUsersSection = false;
+        revealedPinnedSection = false;
+        revealedHistorySection = false;
+        revealedHotTagsSection = false;
+        super.onDestroyView();
     }
 
     private void dispatchClick(String keyWord, int searchType) {
@@ -321,30 +357,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
     }
 
     private void animateHintList(boolean show) {
-        if (show) {
-            if (baseBind.hintList.getVisibility() == View.VISIBLE) return;
-            baseBind.hintList.setAlpha(0f);
-            baseBind.hintList.setTranslationY(-24f);
-            baseBind.hintList.setVisibility(View.VISIBLE);
-            baseBind.hintList.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(220)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                    .start();
-        } else {
-            if (baseBind.hintList.getVisibility() != View.VISIBLE) return;
-            baseBind.hintList.animate()
-                    .alpha(0f)
-                    .translationY(-16f)
-                    .setDuration(160)
-                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
-                    .withEndAction(() -> {
-                        baseBind.hintList.setVisibility(View.GONE);
-                        baseBind.hintList.setTranslationY(0f);
-                    })
-                    .start();
-        }
+        SearchMotionHelper.animateHintDropdown(baseBind.hintList, show, null);
     }
 
     private void getHotTags() {
@@ -399,6 +412,10 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                         return;
                     }
                     baseBind.hotTags.setItems(items);
+                    if (!revealedHotTagsSection && !items.isEmpty()) {
+                        revealedHotTagsSection = true;
+                        SearchMotionHelper.revealSectionOnce(baseBind.hotTags, 3);
+                    }
                 },
                 err -> Timber.w(err, "FragmentSearch.bindHotTags failed")
         );
@@ -508,6 +525,10 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             return;
         }
         baseBind.pinnedUsersSection.setVisibility(View.VISIBLE);
+        if (!revealedPinnedUsersSection) {
+            revealedPinnedUsersSection = true;
+            SearchMotionHelper.revealSectionOnce(baseBind.pinnedUsersSection, 0);
+        }
         baseBind.pinnedUsersFlow.setShowHashPrefix(false);
         baseBind.pinnedUsersFlow.setItemViewFactory((parent, item, position, palette) -> {
             User user = users.get(position);
@@ -560,6 +581,10 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             return;
         }
         baseBind.pinnedSection.setVisibility(View.VISIBLE);
+        if (!revealedPinnedSection) {
+            revealedPinnedSection = true;
+            SearchMotionHelper.revealSectionOnce(baseBind.pinnedSection, 1);
+        }
         bindHistoryFlow(baseBind.pinnedTagsFlow, pinned);
         if (CorpusTopicSupport.isAvailable() && !topicTags.isEmpty()) {
             String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, PersonalTopicSourceKind.PINNED);
@@ -610,6 +635,10 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             return;
         }
         baseBind.historySection.setVisibility(View.VISIBLE);
+        if (!revealedHistorySection) {
+            revealedHistorySection = true;
+            SearchMotionHelper.revealSectionOnce(baseBind.historySection, 2);
+        }
         bindHistoryFlow(baseBind.searchHistory, history);
         if (CorpusTopicSupport.isAvailable() && !recentTopicTags.isEmpty()) {
             String title = CorpusTopicSupport.INSTANCE.titleFor(mContext, PersonalTopicSourceKind.RECENT_SEARCH);
@@ -803,7 +832,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     public void onClick(DialogInterface dialog, int which) {
                         if (searchType != which) {
                             searchType = which;
-                            baseBind.inputBox.setHint(SEARCH_TYPE[which]);
+                            SearchMotionHelper.animateHintTextSwap(baseBind.inputBox, SEARCH_TYPE[which]);
                         }
                         // 只要选中过任何选项，就不再进行相同内容的剪贴板预测
                         if (fromClipboard) {

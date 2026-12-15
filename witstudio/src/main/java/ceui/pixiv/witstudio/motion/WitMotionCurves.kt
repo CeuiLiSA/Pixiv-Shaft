@@ -33,6 +33,10 @@ public object WitMotionCurves {
     public const val SHEET_STIFFNESS: Float = 400f
     public const val SHEET_DAMPING: Float = 0.92f
 
+    /** Modal dialog card spring entrance (~240ms settle, lively yet disciplined). */
+    public const val DIALOG_STIFFNESS: Float = 480f
+    public const val DIALOG_DAMPING: Float = 0.86f
+
     /** Segmented / filter pill gliding indicator spring. */
     public const val PILL_STIFFNESS: Float = 520f
     public const val PILL_DAMPING: Float = 0.88f

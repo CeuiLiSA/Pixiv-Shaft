@@ -2,9 +2,11 @@ package ceui.pixiv.ui.artlist
 
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.navigation.WitPageTransitions
 import com.google.gson.Gson
 
 object ArtlistNavigation {
@@ -25,20 +27,27 @@ object ArtlistNavigation {
     }
 
     @JvmStatic @JvmOverloads fun search(context: Context, scope: String = "all") {
-        context.startActivity(
+        WitPageTransitions.startModal(
+            context,
             intent(context, TemplateRoute.ARTLISTS)
                 .putExtra(SCOPE, scope)
                 .putExtra(START_SEARCH, true),
         )
     }
 
-    @JvmStatic @JvmOverloads fun open(context: Context, id: Long, initialTab: String? = null) {
+    @JvmStatic
+    @JvmOverloads
+    fun open(
+        context: Context,
+        id: Long,
+        initialTab: String? = null,
+        originView: View? = null,
+    ) {
         if (id <= 0) return
-        context.startActivity(
-            intent(context, TemplateRoute.ARTLIST_DETAIL)
-                .putExtra(ID, id)
-                .apply { if (!initialTab.isNullOrBlank()) putExtra(TAB, initialTab) },
-        )
+        val launchIntent = intent(context, TemplateRoute.ARTLIST_DETAIL)
+            .putExtra(ID, id)
+            .apply { if (!initialTab.isNullOrBlank()) putExtra(TAB, initialTab) }
+        WitPageTransitions.startFromOrigin(context, launchIntent, originView)
     }
 
     fun add(context: Context, illust: Illust) {
@@ -58,9 +67,12 @@ object ArtlistNavigation {
     }
 
     @JvmStatic @JvmOverloads fun edit(context: Context, id: Long = 0, work: Illust? = null, returnToPicker: Boolean = false) {
-        context.startActivity(intent(context, TemplateRoute.ARTLIST_EDIT).putExtra(ID, id)
-            .putExtra(RETURN_TO_PICKER, returnToPicker)
-            .apply { if (work != null) putExtra(WORK, Gson().toJson(work)) })
+        WitPageTransitions.startModal(
+            context,
+            intent(context, TemplateRoute.ARTLIST_EDIT).putExtra(ID, id)
+                .putExtra(RETURN_TO_PICKER, returnToPicker)
+                .apply { if (work != null) putExtra(WORK, Gson().toJson(work)) },
+        )
     }
 
     private fun intent(context: Context, route: TemplateRoute) =

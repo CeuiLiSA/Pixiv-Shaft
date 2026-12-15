@@ -222,7 +222,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 ) {
                     if (model.busy.value) return@bind
                     if (!picking) {
-                        ArtlistNavigation.open(requireContext(), item.id)
+                        ArtlistNavigation.open(requireContext(), item.id, originView = cell.binding.root)
                     } else if (!item.containsWork) {
                         if (model.batchPicking) confirmBatchAdd(item) else model.addTo(item)
                     }

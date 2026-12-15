@@ -60,7 +60,9 @@ import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.LoadState
 import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
 import ceui.pixiv.ui.common.downloadedMarkerStoreOrNull
+import ceui.pixiv.ui.search.SearchMotionHelper
 import ceui.pixiv.utils.NetworkStateManager
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -239,6 +241,7 @@ internal class BookmarkLibraryUi(
         listView.removeOnScrollListener(scrollListener)
         pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
         pendingSearch = null
+        SearchMotionHelper.clearViewMotion(binding.searchSyntaxError)
         sortChip = null
         reverseChip = null
         randomChip = null
@@ -415,6 +418,17 @@ internal class BookmarkLibraryUi(
      * 注册进镜像（`trackBookmarkShelfVisit` 同款的隐私边界：没主动看过就不会去拉）。
      */
     private fun setUpShelfSwitch() {
+        val strokeColor = MaterialColors.getColor(
+            binding.shelfSwitch,
+            R.attr.shaftToolbarSegmentPillStroke,
+            Color.TRANSPARENT,
+        )
+        binding.shelfSwitch.configureGlidingPill(
+            fillColor = Color.WHITE,
+            strokeColor = strokeColor,
+            strokeWidthPx = context.hairlinePx().toFloat(),
+            cornerRadiusPx = context.dpF(14f),
+        )
         if (contentType == MirrorContentType.USER) {
             binding.shelfAll.visibility = View.VISIBLE
             binding.shelfAll.setText(R.string.following_shelf_all)
@@ -433,9 +447,12 @@ internal class BookmarkLibraryUi(
             binding.shelfPublic.setText(profile.publicShelf)
             binding.shelfPrivate.setText(profile.privateShelf)
         }
+        binding.shelfAll.pressScale(0.96f)
+        binding.shelfPublic.pressScale(0.96f)
+        binding.shelfPrivate.pressScale(0.96f)
         binding.shelfPublic.setOnClickListener { switchShelf(MirrorRestrict.PUBLIC) }
         binding.shelfPrivate.setOnClickListener { switchShelf(MirrorRestrict.PRIVATE) }
-        renderShelfSwitch()
+        renderShelfSwitch(animate = false)
     }
 
     private fun switchShelf(restrict: MirrorRestrict) {
@@ -486,13 +503,14 @@ internal class BookmarkLibraryUi(
         applyFilterChange()
     }
 
-    private fun renderShelfSwitch() {
+    private fun renderShelfSwitch(animate: Boolean = true) {
         val allMode = contentType == MirrorContentType.USER && viewModel.allFollowingShelves
         val isPublic = !allMode && viewModel.shelf.restrict == MirrorRestrict.PUBLIC
         val isPrivate = !allMode && viewModel.shelf.restrict == MirrorRestrict.PRIVATE
         binding.shelfAll.isSelected = allMode
         binding.shelfPublic.isSelected = isPublic
         binding.shelfPrivate.isSelected = isPrivate
+        binding.shelfSwitch.syncSelection(animate = animate)
     }
 
     private fun setUpSearch() {
@@ -512,11 +530,11 @@ internal class BookmarkLibraryUi(
                     if (destroyed || !isShelfComplete()) return@Runnable
                     when (val parsed = BooleanQueryParser.parse(keyword)) {
                         is BooleanQueryResult.Invalid -> {
-                            binding.searchSyntaxError.visibility = View.VISIBLE
                             binding.searchSyntaxError.text = syntaxErrorText(parsed.error)
+                            SearchMotionHelper.showInlineNotice(binding.searchSyntaxError, true)
                         }
                         BooleanQueryResult.Empty, is BooleanQueryResult.Parsed -> {
-                            binding.searchSyntaxError.visibility = View.GONE
+                            SearchMotionHelper.showInlineNotice(binding.searchSyntaxError, false)
                             if (viewModel.updateFilter { it.copy(keyword = keyword) }) applyFilterChange()
                         }
                     }
@@ -663,6 +681,7 @@ internal class BookmarkLibraryUi(
             )
             isClickable = true
             isFocusable = true
+            pressScale(0.95f)
             setOnClickListener { onClick() }
             layoutParams = ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT

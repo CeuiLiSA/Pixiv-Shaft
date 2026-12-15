@@ -64,6 +64,7 @@ import ceui.pixiv.ui.navigation.BottomSafeInsets;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.navigation.WitPageTransitions;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
 import kotlin.Unit;
@@ -136,7 +137,11 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                 ((MainActivity) mActivity).getDrawer().openDrawer(GravityCompat.START, true);
             }
         });
-        baseBind.searchBar.setOnClickListener(v -> openFragment(TemplateRoute.SEARCH));
+        baseBind.searchBar.setOnClickListener(v -> {
+            Intent intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SEARCH.key);
+            WitPageTransitions.startFromOrigin(mContext, intent, v);
+        });
         ViewCompat.setScreenReaderFocusable(baseBind.yearInReviewBanner, true);
         baseBind.yearInReviewBanner.setOnClickListener(v -> openFragment(TemplateRoute.YEAR_IN_REVIEW));
         DrawerAvatarHelper.bindImageView(baseBind.drawerButton, getViewLifecycleOwner());
@@ -321,6 +326,11 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             }
 
             @Override
+            public void onOpenArtlist(@NonNull Artlist item, @Nullable View originView) {
+                ArtlistNavigation.open(mContext, item.getId(), null, originView);
+            }
+
+            @Override
             public void onToggleSave(@NonNull Artlist item) {
                 if (discoverVM != null) {
                     discoverVM.toggleArtlistSave(item);
@@ -406,7 +416,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             Intent intent = new Intent(mContext, VActivity.class);
             intent.putExtra(Params.POSITION, position);
             intent.putExtra(Params.PAGE_UUID, pageData.getUUID());
-            startActivity(intent);
+            WitPageTransitions.startFromOrigin(mContext, intent, v);
         });
         crossfadeSwap(rv, adapter);
     }
@@ -456,7 +466,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                 Intent intent = new Intent(mContext, VActivity.class);
                 intent.putExtra(Params.POSITION, position);
                 intent.putExtra(Params.PAGE_UUID, pageData.getUUID());
-                startActivity(intent);
+                WitPageTransitions.startFromOrigin(mContext, intent, v);
             });
             baseBind.topicUpdatesRail.animate().cancel();
             baseBind.topicUpdatesRail.setAdapter(adapter);

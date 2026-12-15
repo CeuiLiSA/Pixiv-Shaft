@@ -270,7 +270,7 @@ internal class ArtworkArtlistsSectionView(context: Context) : LinearLayout(conte
             Glide.with(this).load(artlistCoverModel(item)).centerCrop()
                 .placeholder(ColorDrawable(context.color(R.color.v3_surface_2)))
                 .into(cover)
-            setOnClickListener { ArtlistNavigation.open(context, item.id) }
+            setOnClickListener { v -> ArtlistNavigation.open(context, item.id, originView = v) }
         }
 
         fun recycle() {
