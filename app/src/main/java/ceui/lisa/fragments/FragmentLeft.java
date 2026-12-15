@@ -114,12 +114,12 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
 
     @Override
     public void initView() {
+        baseBind.head.setOutlineProvider(null);
         if (Dev.hideMainActivityStatus) {
             statusBarHeightPx = SystemBarMetrics.statusBarHeight(mContext);
             ViewGroup.LayoutParams headParams = baseBind.head.getLayoutParams();
             headParams.height = statusBarHeightPx;
             baseBind.head.setLayoutParams(headParams);
-            setTopMargin(baseBind.appBar, statusBarHeightPx);
             setTopMargin(baseBind.wideHeader, statusBarHeightPx);
         }
 
@@ -253,6 +253,12 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
         CoordinatorLayout.LayoutParams pagerLp =
                 (CoordinatorLayout.LayoutParams) baseBind.viewPager.getLayoutParams();
         if (softEdge) {
+            setTopPadding(baseBind.appBar, 0);
+            boolean appBarLpChanged = false;
+            if (appBarLp.topMargin != statusBarHeightPx) {
+                appBarLp.topMargin = statusBarHeightPx;
+                appBarLpChanged = true;
+            }
             // 切进悬浮态前把经典 AppBarLayout.Behavior 的内部 topOffset 归零，再换成空 Behavior：
             // 避免 AppBarLayout.Behavior 在 onNestedPreScroll 抢走列表前 50dp 滚动导致顶栏单独上移、列表卡住。
             if (appBarLp.getBehavior() instanceof AppBarLayout.Behavior) {
@@ -260,6 +266,9 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
             }
             if (!(appBarLp.getBehavior() instanceof FloatingPassthroughBehavior)) {
                 appBarLp.setBehavior(new FloatingPassthroughBehavior());
+                appBarLpChanged = true;
+            }
+            if (appBarLpChanged) {
                 baseBind.appBar.setLayoutParams(appBarLp);
             }
             if (pagerLp.getBehavior() != null) {
@@ -267,6 +276,7 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
                 baseBind.viewPager.setLayoutParams(pagerLp);
             }
             baseBind.head.setBackgroundColor(Color.TRANSPARENT);
+            baseBind.head.setTranslationZ(0f);
             baseBind.appBar.setBackgroundColor(Color.TRANSPARENT);
             baseBind.appBar.setElevation(0f);
             baseBind.appBar.setStateListAnimator(null);
@@ -286,22 +296,39 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
             tintToolbarIcons(textPrimary, !useAvatar);
         } else {
             resetFloatingCollapse();
+            // 经典实底态把状态栏高度放进 AppBarLayout 的 paddingTop 而非 topMargin，配合标准
+            // AppBarLayout.ScrollingViewBehavior：既让 ViewPager 底缘精确对齐屏幕底，又使
+            // AppBarLayout.BaseBehavior.canScrollChildren() 中
+            // parent.height - viewPager.height (= statusBarH + tabH) <= appBar.height (= statusBarH + toolbarH + tabH)
+            // 恒成立，避免高状态栏机型（> 50dp）直接拒绝嵌套滚动导致 Toolbar 无法收起。
+            setTopPadding(baseBind.appBar, statusBarHeightPx);
+            boolean appBarLpChanged = false;
+            if (appBarLp.topMargin != 0) {
+                appBarLp.topMargin = 0;
+                appBarLpChanged = true;
+            }
             if (!(appBarLp.getBehavior() instanceof AppBarLayout.Behavior)) {
-                appBarLp.setBehavior(new AppBarLayout.Behavior());
+                appBarLp.setBehavior(baseBind.appBar.getBehavior());
+                appBarLpChanged = true;
+            }
+            if (appBarLpChanged) {
                 baseBind.appBar.setLayoutParams(appBarLp);
             }
-            if (!(pagerLp.getBehavior() instanceof StatusBarAwareScrollingBehavior)) {
-                pagerLp.setBehavior(new StatusBarAwareScrollingBehavior(statusBarHeightPx));
+            if (!(pagerLp.getBehavior() instanceof AppBarLayout.ScrollingViewBehavior)) {
+                pagerLp.setBehavior(new AppBarLayout.ScrollingViewBehavior());
                 baseBind.viewPager.setLayoutParams(pagerLp);
             }
             int onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(mContext);
             int onBarMuted = ceui.pixiv.ui.common.ToolbarThemeColors.mutedForeground(mContext);
+            float appBarElevation = ceui.pixiv.ui.common.ToolbarThemeColors.isLightBackground(barBg)
+                    ? ceui.lisa.utils.DensityUtil.dp2px(2.0f)
+                    : 0f;
             baseBind.head.setBackgroundColor(barBg);
+            // 浅色顶栏（初雪白）有 2dp elevation，head 与之同 Z 且排在后方，才能稳稳遮住上滑进入状态栏区的 Toolbar。
+            baseBind.head.setTranslationZ(appBarElevation);
             baseBind.appBar.setBackgroundColor(barBg);
-            baseBind.appBar.setElevation(
-                    ceui.pixiv.ui.common.ToolbarThemeColors.isLightBackground(barBg)
-                            ? ceui.lisa.utils.DensityUtil.dp2px(2.0f)
-                            : 0f);
+            baseBind.appBar.setStateListAnimator(null);
+            baseBind.appBar.setElevation(appBarElevation);
             baseBind.appBar.setClipBounds(null);
             baseBind.toolbar.setBackgroundColor(Color.TRANSPARENT);
             baseBind.toolbar.setAlpha(1f);
@@ -348,7 +375,7 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
             baseBind.topScrollEdge.setAnchorHeightPx(chromeHeight);
             baseBind.topScrollEdge.setVisualAnchorHeightPx(-1);
         } else {
-            int appBarH = baseBind.appBar.getHeight();
+            int appBarH = resolveFloatingAppBarHeight();
             chromeHeight = statusBarHeightPx + (appBarH > 0 ? appBarH : DensityUtil.dp2px(98f));
             baseBind.topScrollEdge.setAnchorHeightPx(chromeHeight);
             applyFloatingCollapse(isFloatingCollapseActive() ? floatingCollapsePx : 0f);
@@ -356,11 +383,20 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
         applyTopInsetToFeeds(chromeHeight);
     }
 
+    private int resolveFloatingAppBarHeight() {
+        int contentH = baseBind.toolbar.getHeight() + baseBind.tabLayout.getHeight();
+        if (contentH > 0) {
+            return contentH;
+        }
+        int appBarH = baseBind.appBar.getHeight();
+        return appBarH > 0 ? Math.max(0, appBarH - baseBind.appBar.getPaddingTop()) : 0;
+    }
+
     private void applyFloatingCollapse(float targetOffsetPx) {
         if (baseBind == null || railModeShown || !isSoftEdgeFloatingMode()) {
             return;
         }
-        int appBarH = baseBind.appBar.getHeight();
+        int appBarH = resolveFloatingAppBarHeight();
         int toolbarH = baseBind.toolbar.getHeight();
         float clamped = (toolbarH > 0 && Shaft.sSettings.isTopBarHideOnScroll())
                 ? clampFloat(targetOffsetPx, -toolbarH, 0f)
@@ -406,9 +442,11 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
         baseBind.appBar.setTranslationY(0f);
         baseBind.appBar.setClipBounds(null);
         baseBind.toolbar.setAlpha(1f);
-        if (!railModeShown && isSoftEdgeFloatingMode() && baseBind.appBar.getHeight() > 0) {
-            baseBind.topScrollEdge.setVisualAnchorHeightPx(
-                    statusBarHeightPx + baseBind.appBar.getHeight());
+        if (!railModeShown && isSoftEdgeFloatingMode()) {
+            int appBarH = resolveFloatingAppBarHeight();
+            if (appBarH > 0) {
+                baseBind.topScrollEdge.setVisualAnchorHeightPx(statusBarHeightPx + appBarH);
+            }
         }
     }
 
@@ -589,35 +627,6 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
             extends CoordinatorLayout.Behavior<AppBarLayout> {
     }
 
-    /**
-     * 经典实底模式下 AppBarLayout 顶部带有 statusBarHeightPx 外边距，将传给父类测量的可用高度
-     * 扣除该状态栏高度，使 ViewPager 底缘精确对齐屏幕底部而非向下多出 statusBarHeightPx。
-     */
-    private static final class StatusBarAwareScrollingBehavior extends AppBarLayout.ScrollingViewBehavior {
-        private final int statusBarHeightPx;
-
-        StatusBarAwareScrollingBehavior(int statusBarHeightPx) {
-            this.statusBarHeightPx = Math.max(0, statusBarHeightPx);
-        }
-
-        @Override
-        public boolean onMeasureChild(
-                @NonNull CoordinatorLayout parent,
-                @NonNull View child,
-                int parentWidthMeasureSpec,
-                int widthUsed,
-                int parentHeightMeasureSpec,
-                int heightUsed) {
-            int mode = View.MeasureSpec.getMode(parentHeightMeasureSpec);
-            int size = View.MeasureSpec.getSize(parentHeightMeasureSpec);
-            int adjustedSpec = mode == View.MeasureSpec.UNSPECIFIED
-                    ? parentHeightMeasureSpec
-                    : View.MeasureSpec.makeMeasureSpec(Math.max(0, size - statusBarHeightPx), mode);
-            return super.onMeasureChild(
-                    parent, child, parentWidthMeasureSpec, widthUsed, adjustedSpec, heightUsed);
-        }
-    }
-
     private void applyTopInsetToFeeds(int topInsetPx) {
         currentTopInsetPx = Math.max(0, topInsetPx);
         if (mFragments == null) {
@@ -638,6 +647,16 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
                 mlp.topMargin = topMarginPx;
                 view.setLayoutParams(mlp);
             }
+        }
+    }
+
+    private static void setTopPadding(View view, int topPaddingPx) {
+        if (view.getPaddingTop() != topPaddingPx) {
+            view.setPadding(
+                    view.getPaddingLeft(),
+                    topPaddingPx,
+                    view.getPaddingRight(),
+                    view.getPaddingBottom());
         }
     }
 

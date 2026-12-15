@@ -83,7 +83,7 @@
 
     </LinearLayout>
 
-    <!-- Child 3: 手机排版 AppBarLayout（marginTop = statusBarHeight，收起 Toolbar 时由 clipBounds 精确裁在状态栏底缘） -->
+    <!-- Child 3: 手机排版 AppBarLayout（液态玻璃态 marginTop = statusBarHeight + clipBounds 裁切；经典实底态 paddingTop = statusBarHeight，配合原生 ScrollingViewBehavior 收起 Toolbar） -->
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/app_bar"
         android:layout_width="match_parent"
