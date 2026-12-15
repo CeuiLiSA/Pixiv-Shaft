@@ -1049,7 +1049,8 @@ abstract class FeedFragment(
         }
         if (!skeleton.isVisible) return
         if (hasContent && revealMotionEnabled && isSystemMotionEnabled()) {
-            skeletonFadeOutAnimator?.cancel()
+            // 淡出已在播时不要因首屏二次 render（补页/收藏态同步）重启计时器。
+            if (skeletonFadeOutAnimator != null) return
             val anim = skeleton.animate()
                 .alpha(0f)
                 .setDuration(SKELETON_FADEOUT_MS)

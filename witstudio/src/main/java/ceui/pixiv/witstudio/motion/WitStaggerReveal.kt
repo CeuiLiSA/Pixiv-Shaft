@@ -1,5 +1,6 @@
 package ceui.pixiv.witstudio.motion
 
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -276,6 +277,12 @@ public object WitStaggerReveal {
                 v.translationY = 0f
                 v.scaleX = 1f
                 v.scaleY = 1f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    v.resetPivot()
+                } else if (v.width > 0 && v.height > 0) {
+                    v.pivotX = v.width * 0.5f
+                    v.pivotY = v.height * 0.5f
+                }
             }
         }
 

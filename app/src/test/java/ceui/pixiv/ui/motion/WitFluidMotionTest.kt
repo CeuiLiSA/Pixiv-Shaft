@@ -109,6 +109,8 @@ class WitFluidMotionTest {
             View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
         )
         container.layout(0, 0, 400, 800)
+        val initialPivotX = children[0].pivotX
+        val initialPivotY = children[0].pivotY
 
         var finished = false
         val handle = WitStaggerReveal.playOnNextPreDraw(
@@ -122,11 +124,13 @@ class WitFluidMotionTest {
         // with staggered vertical displacement growing down the reading order.
         container.viewTreeObserver.dispatchOnPreDraw()
         assertEquals(0f, children[0].alpha, 0.01f)
+        assertEquals(200f, children[0].pivotX, 0.01f)
+        assertEquals(0f, children[0].pivotY, 0.01f)
         assertTrue(children[0].translationY > 10f)
         assertTrue(children[0].scaleX < 0.99f)
         assertTrue(children[3].translationY > children[0].translationY)
 
-        // Settle completely -> every card must reset cleanly to identity.
+        // Settle completely -> every card must reset cleanly to identity (including pivot).
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
         assertTrue(finished)
         assertFalse(handle.isActive)
@@ -135,18 +139,24 @@ class WitFluidMotionTest {
             assertEquals(0f, c.translationY, 0.001f)
             assertEquals(1f, c.scaleX, 0.001f)
             assertEquals(1f, c.scaleY, 0.001f)
+            assertEquals("Settled reveal must restore initial pivotX", initialPivotX, c.pivotX, 0.01f)
+            assertEquals("Settled reveal must restore initial pivotY", initialPivotY, c.pivotY, 0.01f)
         }
 
-        // Mid-flight cancel immediately resets all transforms.
+        // Mid-flight cancel immediately resets all transforms and pivot.
         val cancelHandle = WitStaggerReveal.playOnNextPreDraw(container, motionEnabledProvider = { true })
         container.viewTreeObserver.dispatchOnPreDraw()
         assertTrue(children[0].translationY > 10f)
+        assertEquals(200f, children[0].pivotX, 0.01f)
+        assertEquals(0f, children[0].pivotY, 0.01f)
         cancelHandle.cancel(resetViews = true)
         assertFalse(cancelHandle.isActive)
         for (c in children) {
             assertEquals(1f, c.alpha, 0.001f)
             assertEquals(0f, c.translationY, 0.001f)
             assertEquals(1f, c.scaleX, 0.001f)
+            assertEquals("Cancelled reveal must restore initial pivotX", initialPivotX, c.pivotX, 0.01f)
+            assertEquals("Cancelled reveal must restore initial pivotY", initialPivotY, c.pivotY, 0.01f)
         }
     }
 
@@ -256,6 +266,42 @@ class WitFluidMotionTest {
         bar.select(0)
         val snapped = bar.activePillBoundsForTest()
         assertEquals(initialBounds.left, snapped.left, 1f)
+    }
+
+    @Test
+    fun `V3FilterPillBar rapid mid-flight A-B-C taps reset abandoned chip text colors to idle`() {
+        val ctx = themedContext()
+        val palette = V3Palette.from(ctx)
+        val idleColor = androidx.core.content.ContextCompat.getColor(ctx, R.color.v3_text_2)
+        val activeColor = palette.textAccent
+
+        val bar = V3FilterPillBar(
+            context = ctx,
+            labels = listOf("全部", "评论", "点赞", "关注"),
+        ) {}
+        bar.motionEnabledProvider = { true }
+        bar.measure(
+            View.MeasureSpec.makeMeasureSpec(412, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.AT_MOST),
+        )
+        bar.layout(0, 0, 412, bar.measuredHeight)
+
+        val chips = collectDescendants(bar, TextView::class.java)
+        assertEquals(4, chips.size)
+
+        bar.select(0)
+        assertEquals(activeColor, chips[0].currentTextColor)
+
+        // Start 0 -> 1 glide, interrupt mid-flight with 2, then let spring settle.
+        bar.select(1)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
+        bar.select(2)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+
+        assertEquals("Abandoned chip 0 must return to idle text color", idleColor, chips[0].currentTextColor)
+        assertEquals("Intermediate chip 1 must return to idle text color", idleColor, chips[1].currentTextColor)
+        assertEquals("Final chip 2 must settle at active text color", activeColor, chips[2].currentTextColor)
+        assertEquals("Untouched chip 3 must stay idle", idleColor, chips[3].currentTextColor)
     }
 
     @Test
@@ -465,6 +511,28 @@ class WitFluidMotionTest {
         assertEquals(1f, searchBar.scaleX, 0.001f)
         assertEquals(1f, moreAction.alpha, 0.001f)
         assertEquals(0f, moreAction.translationX, 0.001f)
+
+        // Duplicate hide emissions mid-fade-out must not restart the hide timer, and clearViewMotion
+        // must clear the target-visibility tag so subsequent animations re-arm deterministically.
+        SearchMotionHelper.animateClearButton(clearBtn, true, View.INVISIBLE) { true }
+        assertEquals(View.VISIBLE, clearBtn.visibility)
+        SearchMotionHelper.animateClearButton(clearBtn, false, View.INVISIBLE) { true }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
+        SearchMotionHelper.animateClearButton(clearBtn, false, View.INVISIBLE) { true }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(90))
+        assertEquals("Duplicate hide must not extend 120ms fade-out beyond 138ms", View.INVISIBLE, clearBtn.visibility)
+
+        SearchMotionHelper.animateHintDropdown(hintList, true, null) { true }
+        assertEquals(View.VISIBLE, hintList.visibility)
+        SearchMotionHelper.animateHintDropdown(hintList, false, null) { true }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
+        SearchMotionHelper.animateHintDropdown(hintList, false, null) { true }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        assertEquals("Duplicate dropdown hide must not extend 140ms fade-out beyond 160ms", View.GONE, hintList.visibility)
+
+        SearchMotionHelper.clearViewMotion(clearBtn, hintList)
+        assertNull(clearBtn.getTag(ceui.pixiv.witstudio.R.id.wit_motion_target_visible))
+        assertNull(hintList.getTag(ceui.pixiv.witstudio.R.id.wit_motion_target_visible))
     }
 
     @Test
@@ -528,6 +596,31 @@ class WitFluidMotionTest {
         val detached = View(regular)
         assertNull(WitPageTransitions.buildOriginRevealOptions(detached) { true })
         assertNull(WitPageTransitions.buildOriginRevealOptions(null) { true })
+
+        // Trampoline forwarding downgrades STYLE_ORIGIN_REVEAL (cannot forward ActivityOptions)
+        // to STYLE_DEFAULT while keeping modal / opt-out / default intact.
+        assertEquals(
+            WitPageTransitions.STYLE_DEFAULT,
+            WitPageTransitions.resolveTrampolineForwardedStyle(
+                Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_ORIGIN_REVEAL),
+            ),
+        )
+        assertEquals(
+            WitPageTransitions.STYLE_MODAL,
+            WitPageTransitions.resolveTrampolineForwardedStyle(
+                Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_MODAL),
+            ),
+        )
+        assertEquals(
+            WitPageTransitions.STYLE_NONE,
+            WitPageTransitions.resolveTrampolineForwardedStyle(
+                Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_NONE),
+            ),
+        )
+        assertEquals(
+            WitPageTransitions.STYLE_DEFAULT,
+            WitPageTransitions.resolveTrampolineForwardedStyle(null),
+        )
     }
 
     @Test
@@ -553,5 +646,19 @@ class WitFluidMotionTest {
             }
         }
         return null
+    }
+
+    private fun <T : View> collectDescendants(root: View, clazz: Class<T>): List<T> {
+        val out = ArrayList<T>()
+        fun walk(v: View) {
+            if (clazz.isInstance(v)) out.add(clazz.cast(v)!!)
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    walk(v.getChildAt(i))
+                }
+            }
+        }
+        walk(root)
+        return out
     }
 }

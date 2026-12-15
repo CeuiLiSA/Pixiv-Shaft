@@ -127,6 +127,11 @@ internal class V3FilterPillBar(
                 chip.setTextColor(if (selected) activeTextColor else idleTextColor)
                 applyChipBackground(chip, selected = selected)
             } else {
+                // Any chip outside the active transition pair (e.g., from an interrupted prior
+                // glide A -> B -> C) must immediately settle back to idle instead of staying tinted.
+                if (i != index && i != previousIndex) {
+                    chip.setTextColor(idleTextColor)
+                }
                 // Keep inactive pill stroke calm while the spring highlight capsule glides into place.
                 applyChipBackground(chip, selected = false)
             }
@@ -260,13 +265,18 @@ internal class V3FilterPillBar(
                 currentLeft = targetLeft
                 currentRight = targetRight
                 updatePillRect(target)
-                target.setTextColor(activeTextColor)
-                applyChipBackground(target, selected = true)
+                chips.forEach { chip ->
+                    val isTarget = chip === target
+                    chip.setTextColor(if (isTarget) activeTextColor else idleTextColor)
+                    applyChipBackground(chip, selected = isTarget)
+                }
                 invalidate()
                 return
             }
             val startLeft = currentLeft
             val startRight = currentRight
+            val targetStartColor = target.currentTextColor
+            val fromStartColor = fromChip?.currentTextColor ?: activeTextColor
             val holder = FloatValueHolder(0f)
             val anim = SpringAnimation(holder).apply {
                 spring = SpringForce(WitMotionCurves.SPRING_SCALE).apply {
@@ -284,9 +294,9 @@ internal class V3FilterPillBar(
                     }
                     updatePillRect(target)
                     val colorT = WitMotionCurves.smoothstep(pClamped)
-                    target.setTextColor(ColorUtils.blendARGB(idleTextColor, activeTextColor, colorT))
+                    target.setTextColor(ColorUtils.blendARGB(targetStartColor, activeTextColor, colorT))
                     if (fromChip != null && fromChip !== target) {
-                        fromChip.setTextColor(ColorUtils.blendARGB(activeTextColor, idleTextColor, colorT))
+                        fromChip.setTextColor(ColorUtils.blendARGB(fromStartColor, idleTextColor, colorT))
                     }
                     invalidate()
                 }
@@ -296,10 +306,10 @@ internal class V3FilterPillBar(
                         currentLeft = target.left.toFloat()
                         currentRight = target.right.toFloat()
                         updatePillRect(target)
-                        target.setTextColor(activeTextColor)
-                        applyChipBackground(target, selected = true)
-                        if (fromChip != null && fromChip !== target) {
-                            fromChip.setTextColor(idleTextColor)
+                        chips.forEach { chip ->
+                            val isTarget = chip === target
+                            chip.setTextColor(if (isTarget) activeTextColor else idleTextColor)
+                            if (isTarget) applyChipBackground(chip, selected = true)
                         }
                         invalidate()
                     }

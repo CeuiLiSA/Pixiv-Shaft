@@ -61,7 +61,7 @@ internal object SearchMotionHelper {
         motionEnabledProvider: () -> Boolean = ::motionEnabled,
     ) {
         val currentTarget = view.getTag(WitR.id.wit_motion_target_visible) as? Boolean
-        if (currentTarget == show && (show == (view.visibility == View.VISIBLE))) return
+        if (currentTarget == show && (!show || view.visibility == View.VISIBLE)) return
         view.setTag(WitR.id.wit_motion_target_visible, show)
         view.animate().cancel()
 
@@ -126,9 +126,16 @@ internal object SearchMotionHelper {
         motionEnabledProvider: () -> Boolean = ::motionEnabled,
     ) {
         val currentTarget = hintList.getTag(WitR.id.wit_motion_target_visible) as? Boolean
-        if (currentTarget == show && (show == (hintList.visibility == View.VISIBLE))) {
-            if (!show) onHidden?.run()
-            return
+        if (currentTarget == show) {
+            if (show && hintList.visibility == View.VISIBLE) return
+            if (!show) {
+                if (hintList.visibility != View.VISIBLE) {
+                    onHidden?.run()
+                    return
+                }
+                // Already fading out to GONE; avoid restarting the hide timer on duplicate LiveData emissions.
+                if (onHidden == null) return
+            }
         }
         hintList.setTag(WitR.id.wit_motion_target_visible, show)
         hintList.animate().cancel()
@@ -285,6 +292,7 @@ internal object SearchMotionHelper {
         for (v in views) {
             v ?: continue
             v.animate().cancel()
+            v.setTag(WitR.id.wit_motion_target_visible, null)
             v.alpha = 1f
             v.translationX = 0f
             v.translationY = 0f

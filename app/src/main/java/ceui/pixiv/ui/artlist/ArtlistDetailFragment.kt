@@ -147,6 +147,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     private var dockShown = false
     private var revealedDetailContent = false
     private var commentComposerShown = false
+    private var commentComposerAnimatingOut = false
     private var detailRevealSpring: SpringAnimation? = null
 
     private var cachedInsightsServer: ArtlistServerInsights? = null
@@ -354,6 +355,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
         dockHiddenByScroll = false
         revealedDetailContent = false
         commentComposerShown = false
+        commentComposerAnimatingOut = false
         appliedToolbarHeightPx = -1
         lastAppBarOffset = 0
         viewPagerScrollState = ViewPager2.SCROLL_STATE_IDLE
@@ -858,11 +860,12 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
 
     private fun setCommentComposerVisible(b: FragmentArtlistDetailBinding, show: Boolean) {
         val host = b.commentComposerHost
-        if (show == commentComposerShown && host.isVisible == show) return
+        if (show == commentComposerShown && (host.isVisible == show || (!show && commentComposerAnimatingOut))) return
         commentComposerShown = show
+        commentComposerAnimatingOut = false
         host.animate().cancel()
         if (!motionEnabled()) {
-            host.alpha = if (show) 1f else 0f
+            host.alpha = 1f
             host.translationY = 0f
             host.isVisible = show
             return
@@ -881,15 +884,18 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
                 .start()
         } else {
             if (!host.isVisible) return
+            commentComposerAnimatingOut = true
             host.animate()
                 .alpha(0f)
                 .translationY(offset)
                 .setDuration(140L)
                 .withEndAction {
-                    if (!commentComposerShown) {
+                    commentComposerAnimatingOut = false
+                    if (!commentComposerShown && chromeBinding === b) {
                         host.isVisible = false
                         host.alpha = 1f
                         host.translationY = 0f
+                        dispatchTabBottomPaddings()
                     }
                 }
                 .start()
@@ -926,7 +932,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
     internal fun currentTabBottomPaddingPx(tab: ArtlistDetailTab): Int {
         val ctx = context ?: return 0
         val b = chromeBinding
-        return if (tab == ArtlistDetailTab.COMMENTS && b?.commentComposerHost?.isVisible == true) {
+        return if (tab == ArtlistDetailTab.COMMENTS && commentComposerShown && b?.commentComposerHost?.isVisible == true) {
             val composerHeight = b.commentComposerHost.height.takeIf { it > 0 }
                 ?: (maxOf(navigationBarInset, imeBottomInset) + ctx.dp(72))
             composerHeight + ctx.dp(8)

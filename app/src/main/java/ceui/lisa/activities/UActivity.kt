@@ -181,13 +181,10 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
     }
 
     override fun initData() {
-        if (Shaft.sSettings.isUseArtworkV3) {
+        if (Shaft.sSettings?.isUseArtworkV3 == true) {
             val intent = Intent(mContext, UserActivityV3::class.java)
             intent.putExtra(Params.USER_ID, userId)
-            val style = getIntent().getIntExtra(
-                WitPageTransitions.EXTRA_TRANSITION_STYLE,
-                WitPageTransitions.STYLE_DEFAULT,
-            )
+            val style = WitPageTransitions.resolveTrampolineForwardedStyle(getIntent())
             intent.putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, style)
             startActivity(intent)
             finish()

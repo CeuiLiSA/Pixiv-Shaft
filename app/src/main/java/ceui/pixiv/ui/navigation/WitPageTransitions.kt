@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.ContextCompat
@@ -70,6 +71,17 @@ object WitPageTransitions {
     fun startModal(context: Context, intent: Intent) {
         intent.putExtra(EXTRA_TRANSITION_STYLE, STYLE_MODAL)
         context.startActivity(intent)
+    }
+
+    /**
+     * Resolves the transition style to forward from a trampoline Activity (e.g. `UActivity` ->
+     * `UserActivityV3`). Since an origin `makeClipRevealAnimation` `ActivityOptions` bundle cannot
+     * be forwarded across a second bare `startActivity()`, `STYLE_ORIGIN_REVEAL` is downgraded to
+     * `STYLE_DEFAULT` so the destination still receives a smooth open animation instead of a cut.
+     */
+    internal fun resolveTrampolineForwardedStyle(sourceIntent: Intent?): Int {
+        val style = sourceIntent?.getIntExtra(EXTRA_TRANSITION_STYLE, STYLE_DEFAULT) ?: STYLE_DEFAULT
+        return if (style == STYLE_ORIGIN_REVEAL) STYLE_DEFAULT else style
     }
 
     internal fun buildOriginRevealOptions(
@@ -180,19 +192,17 @@ object WitPageTransitions {
     }
 
     private fun isTranslucentOrUnanimatedWindow(activity: Activity): Boolean {
-        val attrs = intArrayOf(
-            android.R.attr.windowIsTranslucent,
-            android.R.attr.windowAnimationStyle,
-        )
-        val ta = activity.obtainStyledAttributes(attrs)
+        val theme = activity.theme ?: return false
+        val tv = TypedValue()
         return try {
-            val translucent = ta.getBoolean(0, false)
-            val animDisabled = ta.hasValue(1) && ta.getResourceId(1, -1) == 0
-            translucent || animDisabled
+            val translucent = theme.resolveAttribute(android.R.attr.windowIsTranslucent, tv, true) &&
+                tv.type == TypedValue.TYPE_INT_BOOLEAN &&
+                tv.data != 0
+            if (translucent) return true
+            val hasAnimStyle = theme.resolveAttribute(android.R.attr.windowAnimationStyle, tv, true)
+            hasAnimStyle && (tv.type == TypedValue.TYPE_NULL || (tv.resourceId == 0 && tv.data == 0))
         } catch (_: RuntimeException) {
             false
-        } finally {
-            ta.recycle()
         }
     }
 }
