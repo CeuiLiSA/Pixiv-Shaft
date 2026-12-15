@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discover_rank_hero_daily_badge">DAILY</string>
+
+    <string name="discover_rank_quick_bookmark">Bookmark</string>
+    <string name="discover_rank_quick_view">Tayangan</string>
+    <string name="discover_rank_quick_artist">Top Ilustrator</string>
+
+    <string name="discover_rank_tab_featured">Pilihan</string>
+    <string name="discover_rank_tab_works">Karya</string>
+    <string name="discover_rank_tab_artists">Ilustrator</string>
+    <string name="discover_rank_tab_tags">Tag</string>
+    <string name="discover_rank_tab_time">Waktu</string>
+
+    <string name="discover_rank_desc_daily">Pilihan harian yang diperbarui dari bookmark dan ikutan Anda</string>
+    <string name="discover_rank_desc_conversion">Karya dengan rasio bookmark tinggi dan permata tersembunyi</string>
+    <string name="discover_rank_desc_single">Ilustrasi tunggal selesai tanpa kompilasi acak</string>
+    <string name="discover_rank_desc_gallery">Galeri multi-halaman hingga komik pendek mandiri</string>
+    <string name="discover_rank_desc_consistent_artists">Ilustrator konsisten berdasarkan median dan rasio populer</string>
+    <string name="discover_rank_desc_wallpaper">Wallpaper ponsel vertikal dan desktop pilihan</string>
+    <string name="discover_rank_desc_ugoira">Animasi Ugoira dengan bookmark tertinggi</string>
+    <string name="discover_rank_desc_series">Seri manga dan novel menurut total bookmark</string>
+    <string name="discover_rank_desc_novel_length">Peringkat novel berdasarkan panjang pendek, sedang, dan panjang</string>
+    <string name="discover_rank_desc_ai">Peringkat bookmark karya buatan AI</string>
+    <string name="discover_rank_desc_artist">Ilustrator menurut total bookmark seluruh karya</string>
+    <string name="discover_rank_desc_trending_artists">Ilustrator yang sedang naik daun hari, minggu, dan bulan ini</string>
+    <string name="discover_rank_desc_artist_avg">Ilustrator berkualitas dengan rata-rata bookmark tinggi</string>
+    <string name="discover_rank_desc_tag">Tag terpopuler dan dinding karya pilihan per tema</string>
+    <string name="discover_rank_desc_corpus">Direktori tag populer yang terus tumbuh dari pencarian</string>
+    <string name="discover_rank_desc_month">Karya baru terbaik per bulan selama 36 bulan terakhir</string>
+    <string name="discover_rank_desc_year">Karya terbaik sepanjang masa dikelompokkan per tahun</string>
+</resources>

@@ -379,13 +379,15 @@ class RankUpgradeSheetTest {
     fun `daily recommendations sits first in Shaft rankings section and is absent from MAX perks copy`() {
         val ctx = themedContext(dark = false)
         val root = LayoutInflater.from(ctx).inflate(R.layout.fragment_new_center, null)
-        val shaftSection = root.findViewById<ViewGroup>(R.id.shaftRankSection)
+        val shaftSection = root.findViewById<ceui.pixiv.ui.discovery.DiscoverRankingsSection>(R.id.shaftRankSection)
         assertNotNull(shaftSection)
-        val chipContainer = (0 until shaftSection.childCount)
-            .map { shaftSection.getChildAt(it) }
-            .filterIsInstance<ViewGroup>()
-            .first()
-        assertEquals(R.id.catDailyRecommendations, chipContainer.getChildAt(0).id)
+        var clickedHero: TemplateRoute? = null
+        shaftSection.setOnRankClickListener { route -> clickedHero = route }
+        val hero = shaftSection.findViewById<View>(R.id.discover_rank_hero)
+        assertNotNull(hero)
+        assertEquals(hero, shaftSection.getChildAt(1))
+        hero.performClick()
+        assertEquals(TemplateRoute.DAILY_RECOMMENDATIONS, clickedHero)
 
         assertFalse(ctx.getString(R.string.rank_gate_sheet_perk_ranks_max).contains("每日推荐"))
         assertFalse(ctx.getString(R.string.rank_gate_sheet_perk_ranks_max_excluded).contains("每日推荐"))

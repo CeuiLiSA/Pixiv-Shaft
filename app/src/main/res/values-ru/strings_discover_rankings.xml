@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discover_rank_hero_daily_badge">DAILY</string>
+
+    <string name="discover_rank_quick_bookmark">Закладки</string>
+    <string name="discover_rank_quick_view">Просмотры</string>
+    <string name="discover_rank_quick_artist">Топ авторов</string>
+
+    <string name="discover_rank_tab_featured">Подборка</string>
+    <string name="discover_rank_tab_works">Работы</string>
+    <string name="discover_rank_tab_artists">Авторы</string>
+    <string name="discover_rank_tab_tags">Теги</string>
+    <string name="discover_rank_tab_time">Период</string>
+
+    <string name="discover_rank_desc_daily">Ежедневная подборка на основе ваших закладок и подписок</string>
+    <string name="discover_rank_desc_conversion">Работы с высокой конверсией в закладки и редкие находки</string>
+    <string name="discover_rank_desc_single">Законченные одиночные иллюстрации без сборников</string>
+    <string name="discover_rank_desc_gallery">Многостраничные сеты и короткие комиксы</string>
+    <string name="discover_rank_desc_consistent_artists">Авторы со стабильно высоким медианным уровнем</string>
+    <string name="discover_rank_desc_wallpaper">Отобранные обои для смартфона и рабочего стола</string>
+    <string name="discover_rank_desc_ugoira">Лучшие анимации Ugoira по числу закладок</string>
+    <string name="discover_rank_desc_series">Серии манги и новелл по сумме закладок</string>
+    <string name="discover_rank_desc_novel_length">Топ новелл по объёму: короткие, средние и длинные</string>
+    <string name="discover_rank_desc_ai">Рейтинг работ, созданных с помощью ИИ</string>
+    <string name="discover_rank_desc_artist">Рейтинг авторов по сумме закладок всех работ</string>
+    <string name="discover_rank_desc_trending_artists">Авторы с быстрым ростом подписок за день, неделю и месяц</string>
+    <string name="discover_rank_desc_artist_avg">Авторы с высоким средним числом закладок на работу</string>
+    <string name="discover_rank_desc_tag">Популярные теги и лучшие работы по темам</string>
+    <string name="discover_rank_desc_corpus">Пополняемый каталог популярных поисковых тегов</string>
+    <string name="discover_rank_desc_month">Лучшие новинки по месяцам за последние 36 месяцев</string>
+    <string name="discover_rank_desc_year">Главные работы по годам публикации</string>
+</resources>

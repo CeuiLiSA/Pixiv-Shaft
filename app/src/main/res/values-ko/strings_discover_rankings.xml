@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discover_rank_hero_daily_badge">DAILY</string>
+
+    <string name="discover_rank_quick_bookmark">북마크 랭킹</string>
+    <string name="discover_rank_quick_view">조회수 랭킹</string>
+    <string name="discover_rank_quick_artist">작가 종합</string>
+
+    <string name="discover_rank_tab_featured">추천</string>
+    <string name="discover_rank_tab_works">작품</string>
+    <string name="discover_rank_tab_artists">작가</string>
+    <string name="discover_rank_tab_tags">태그</string>
+    <string name="discover_rank_tab_time">기간</string>
+
+    <string name="discover_rank_desc_daily">북마크와 팔로우를 바탕으로 매일 업데이트되는 추천 일러스트</string>
+    <string name="discover_rank_desc_conversion">높은 북마크 전환율 작품과 숨은 명작</string>
+    <string name="discover_rank_desc_single">모음집을 제외한 완성도 높은 단편 일러스트</string>
+    <string name="discover_rank_desc_gallery">다중 페이지 일러스트와 단편 만화 모음</string>
+    <string name="discover_rank_desc_consistent_artists">중앙값과 높은 반응률로 선정한 꾸준한 작가</string>
+    <string name="discover_rank_desc_wallpaper">해상도와 테마로 엄선한 모바일·데스크톱 배경화면</string>
+    <string name="discover_rank_desc_ugoira">높은 북마크를 기록한 우고이라 애니메이션</string>
+    <string name="discover_rank_desc_series">만화·소설 시리즈 누적 북마크 랭킹</string>
+    <string name="discover_rank_desc_novel_length">단편·중편·장편별 인기 소설 랭킹</string>
+    <string name="discover_rank_desc_ai">AI 생성 작품 북마크 랭킹</string>
+    <string name="discover_rank_desc_artist">전체 작품 누적 북마크 기준 작가 종합 순위</string>
+    <string name="discover_rank_desc_trending_artists">오늘·이번 주·이번 달 팔로우 급상승 작가</string>
+    <string name="discover_rank_desc_artist_avg">작품당 평균 북마크가 높은 실력파 작가</string>
+    <string name="discover_rank_desc_tag">인기 태그 순위와 테마별 고평가 작품 모음</string>
+    <string name="discover_rank_desc_corpus">검색 기록으로 매일 쌓이는 인기 태그 디렉터리</string>
+    <string name="discover_rank_desc_month">최근 36개월간 월별 인기 신작 돌아보기</string>
+    <string name="discover_rank_desc_year">연도별 명예의 전당 대표작 돌아보기</string>
+</resources>

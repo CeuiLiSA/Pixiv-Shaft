@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discover_rank_hero_daily_badge">DAILY</string>
+
+    <string name="discover_rank_quick_bookmark">作品收藏榜</string>
+    <string name="discover_rank_quick_view">作品瀏覽榜</string>
+    <string name="discover_rank_quick_artist">畫師總榜</string>
+
+    <string name="discover_rank_tab_featured">精選</string>
+    <string name="discover_rank_tab_works">作品</string>
+    <string name="discover_rank_tab_artists">畫師</string>
+    <string name="discover_rank_tab_tags">標籤</string>
+    <string name="discover_rank_tab_time">時間</string>
+
+    <string name="discover_rank_desc_daily">依你的收藏與關注每日更新一組精選插畫</string>
+    <string name="discover_rank_desc_conversion">高收藏轉換率作品與冷門佳作</string>
+    <string name="discover_rank_desc_single">過濾雜圖合集，用一張畫講完一個故事</string>
+    <string name="discover_rank_desc_gallery">從多圖插畫到獨立短漫的精選圖集</string>
+    <string name="discover_rank_desc_consistent_artists">依中位數與高藏佔比篩選穩定產出畫師</string>
+    <string name="discover_rank_desc_wallpaper">依解析度與語義精選的手機與桌面桌布</string>
+    <string name="discover_rank_desc_ugoira">全站高收藏動圖與動畫佳作</string>
+    <string name="discover_rank_desc_series">漫畫與小說系列累計收藏總榜</string>
+    <string name="discover_rank_desc_novel_length">依短篇、中篇與長篇分類的小說收藏榜</string>
+    <string name="discover_rank_desc_ai">AI 生成作品收藏排行</string>
+    <string name="discover_rank_desc_artist">依全部作品累計收藏排名的畫師總榜</string>
+    <string name="discover_rank_desc_trending_artists">今日、本週與本月關注飆升的畫師</string>
+    <string name="discover_rank_desc_artist_avg">依單作平均收藏篩選的高品質畫師</string>
+    <string name="discover_rank_desc_tag">熱門標籤排行與對應高收藏作品牆</string>
+    <string name="discover_rank_desc_corpus">由站內搜尋逐日沉澱的熱門標籤語料庫</string>
+    <string name="discover_rank_desc_month">按月回顧近 36 個月的高收藏新作</string>
+    <string name="discover_rank_desc_year">按年份回顧歷年殿堂收藏代表作</string>
+</resources>

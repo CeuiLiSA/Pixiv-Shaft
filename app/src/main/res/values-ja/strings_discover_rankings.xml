@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discover_rank_hero_daily_badge">DAILY</string>
+
+    <string name="discover_rank_quick_bookmark">ブクマ総数</string>
+    <string name="discover_rank_quick_view">閲覧数</string>
+    <string name="discover_rank_quick_artist">絵師総合</string>
+
+    <string name="discover_rank_tab_featured">厳選</string>
+    <string name="discover_rank_tab_works">作品</string>
+    <string name="discover_rank_tab_artists">絵師</string>
+    <string name="discover_rank_tab_tags">タグ</string>
+    <string name="discover_rank_tab_time">期間</string>
+
+    <string name="discover_rank_desc_daily">ブクマとフォロー傾向から毎日更新されるおすすめ</string>
+    <string name="discover_rank_desc_conversion">高いブックマーク率の作品と隠れた名作</string>
+    <string name="discover_rank_desc_single">まとめ投稿を除いた完成度の高い一枚絵</string>
+    <string name="discover_rank_desc_gallery">複数枚イラストから独立短編漫画まで厳選</string>
+    <string name="discover_rank_desc_consistent_artists">中央値と高評価率で選ぶ安定実力派の絵師</string>
+    <string name="discover_rank_desc_wallpaper">比率と内容で厳選したスマホ・PC向け壁紙</string>
+    <string name="discover_rank_desc_ugoira">高ブックマークのうごイラ名作集</string>
+    <string name="discover_rank_desc_series">漫画・小説シリーズの累計ブックマーク順位</string>
+    <string name="discover_rank_desc_novel_length">短編・中編・長編ごとの人気小説ランキング</string>
+    <string name="discover_rank_desc_ai">AI生成作品のブックマークランキング</string>
+    <string name="discover_rank_desc_artist">全作品の累計ブックマーク数による絵師総合順位</string>
+    <string name="discover_rank_desc_trending_artists">日・週・月ごとにフォロー急上昇中の絵師</string>
+    <string name="discover_rank_desc_artist_avg">作品あたりの平均ブクマ数が高い実力派絵師</string>
+    <string name="discover_rank_desc_tag">人気タグ順位とテーマ別の高評価作品一覧</string>
+    <string name="discover_rank_desc_corpus">検索キャッシュから日々蓄積されるタグ辞典</string>
+    <string name="discover_rank_desc_month">過去36か月ごとの高ブクマ新作を振り返る</string>
+    <string name="discover_rank_desc_year">投稿年ごとの殿堂入り代表作を振り返る</string>
+</resources>

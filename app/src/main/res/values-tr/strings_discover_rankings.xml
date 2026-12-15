@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discover_rank_hero_daily_badge">DAILY</string>
+
+    <string name="discover_rank_quick_bookmark">Yer İmleri</string>
+    <string name="discover_rank_quick_view">Görüntülenme</string>
+    <string name="discover_rank_quick_artist">Çizerler</string>
+
+    <string name="discover_rank_tab_featured">Seçki</string>
+    <string name="discover_rank_tab_works">Eserler</string>
+    <string name="discover_rank_tab_artists">Çizerler</string>
+    <string name="discover_rank_tab_tags">Etiketler</string>
+    <string name="discover_rank_tab_time">Zaman</string>
+
+    <string name="discover_rank_desc_daily">Yer imlerinize ve takiplerinize göre günlük yenilenen seçki</string>
+    <string name="discover_rank_desc_conversion">Yüksek yer imi oranına sahip eserler ve gizli hazineler</string>
+    <string name="discover_rank_desc_single">Derleme içermeyen tamamlanmış tek kare illüstrasyonlar</string>
+    <string name="discover_rank_desc_gallery">Çok sayfalı galeriler ve bağımsız kısa çizgi romanlar</string>
+    <string name="discover_rank_desc_consistent_artists">Medyan ve isabet oranıyla öne çıkan istikrarlı çizerler</string>
+    <string name="discover_rank_desc_wallpaper">Telefon ve masaüstü için seçilmiş duvar kağıtları</string>
+    <string name="discover_rank_desc_ugoira">En çok yer imlenen hareketli Ugoira eserleri</string>
+    <string name="discover_rank_desc_series">Toplam yer imine göre manga ve roman serileri</string>
+    <string name="discover_rank_desc_novel_length">Kısa, orta ve uzun roman sıralamaları</string>
+    <string name="discover_rank_desc_ai">Yapay zeka ile üretilen eserler sıralaması</string>
+    <string name="discover_rank_desc_artist">Tüm eserlerinin toplam yer imine göre çizer sıralaması</string>
+    <string name="discover_rank_desc_trending_artists">Bugün, bu hafta ve bu ay hızla yükselen çizerler</string>
+    <string name="discover_rank_desc_artist_avg">Eser başına yüksek ortalama yer imine sahip çizerler</string>
+    <string name="discover_rank_desc_tag">Popüler etiketler ve temaya göre seçkin eserler</string>
+    <string name="discover_rank_desc_corpus">Aramalarla her gün büyüyen popüler etiket dizini</string>
+    <string name="discover_rank_desc_month">Son 36 ayın aylık en iyi yeni eserleri</string>
+    <string name="discover_rank_desc_year">Yayın yılına göre en çok yer imlenen klasikler</string>
+</resources>
