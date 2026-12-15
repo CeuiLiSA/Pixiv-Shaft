@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 锚点展开页（作品详情 / 画单详情 / 全局搜索）退场：空间景深缩小微沉并柔和溶回列表，与展开入场对称。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false"
+    android:zAdjustment="top">
+    <scale
+        android:duration="260"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:pivotX="50%"
+        android:pivotY="48%"
+        android:toXScale="0.88"
+        android:toYScale="0.88" />
+    <translate
+        android:duration="260"
+        android:fromYDelta="0%"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:toYDelta="2%" />
+    <alpha
+        android:duration="220"
+        android:fromAlpha="1.0"
+        android:interpolator="@android:anim/decelerate_interpolator"
+        android:startOffset="20"
+        android:toAlpha="0.0" />
+</set>

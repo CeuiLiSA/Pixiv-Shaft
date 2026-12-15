@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 锚点展开页返回时底层列表承接：从景深轻柔浮起回位。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false">
+    <scale
+        android:duration="260"
+        android:fromXScale="0.972"
+        android:fromYScale="0.972"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+    <alpha
+        android:duration="220"
+        android:fromAlpha="0.94"
+        android:interpolator="@android:anim/decelerate_interpolator"
+        android:toAlpha="1.0" />
+</set>

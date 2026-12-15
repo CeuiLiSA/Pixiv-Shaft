@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 模态/搜索/编辑页返回退场（与 wit_page_modal_enter 镜像对称）。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false"
+    android:zAdjustment="top">
+    <translate
+        android:duration="230"
+        android:fromYDelta="0%"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:toYDelta="4.5%" />
+    <scale
+        android:duration="230"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:interpolator="@interpolator/wit_emphasized_decelerate"
+        android:pivotX="50%"
+        android:pivotY="45%"
+        android:toXScale="0.968"
+        android:toYScale="0.968" />
+    <alpha
+        android:duration="180"
+        android:fromAlpha="1.0"
+        android:interpolator="@android:anim/decelerate_interpolator"
+        android:startOffset="25"
+        android:toAlpha="0.0" />
+</set>

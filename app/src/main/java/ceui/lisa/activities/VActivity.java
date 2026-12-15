@@ -49,6 +49,8 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
     private String pageUUID = "";
     private String originPageUUID = "";
     private int index = 0;
+    /** 上一次已同步给上游列表的 pager 下标；未发生横滑切图时返回不额外触发表单滚动抖动。 */
+    private int lastSyncedIndex = -1;
     private Illust widgetIllust = null;
     private PageData pageData = null;
     /** 分帧队列（见 {@link FrameQueue}）：相邻页的逐帧放行排在这里。 */
@@ -245,6 +247,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
             if (index < pageData.getList().size()) {
                 baseBind.viewPager.setCurrentItem(index);
+                lastSyncedIndex = index;
+            } else {
+                lastSyncedIndex = baseBind.viewPager.getCurrentItem();
             }
 
             if (index == 0) {
@@ -325,16 +330,19 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     @Override
     protected void onPause() {
-        // 通知外界列表，滚动到正确的位置
+        // 仅在用户确实横向切换过作品时通知外界列表跟滚，避免原图直接返回时 200ms 后列表突然补滚一下。
         int current = baseBind.viewPager.getCurrentItem();
-        long currentIllustId = 0L;
-        PageData currentPage = pageData != null ? pageData : Container.get().getPage(pageUUID);
-        if (currentPage != null && current >= 0 && current < currentPage.getList().size()) {
-            currentIllustId = currentPage.getList().get(current).getId();
-        }
-        AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
-        if (bus != null) {
-            bus.publishFeedScrollToPosition(originPageUUID, current, currentIllustId);
+        if (current != lastSyncedIndex) {
+            lastSyncedIndex = current;
+            long currentIllustId = 0L;
+            PageData currentPage = pageData != null ? pageData : Container.get().getPage(pageUUID);
+            if (currentPage != null && current >= 0 && current < currentPage.getList().size()) {
+                currentIllustId = currentPage.getList().get(current).getId();
+            }
+            AppEventBus bus = AppEventBus.fromOrNull(Shaft.getContext());
+            if (bus != null) {
+                bus.publishFeedScrollToPosition(originPageUUID, current, currentIllustId);
+            }
         }
         super.onPause();
     }

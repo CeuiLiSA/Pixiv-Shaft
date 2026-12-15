@@ -66,7 +66,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
         super.onCreate(savedInstanceState);
         try {
             updateTheme();
-            ceui.pixiv.ui.navigation.WitPageTransitions.applyOpenTransition(this, savedInstanceState);
+            ceui.pixiv.ui.navigation.WitPageTransitions.applyTransitions(this, savedInstanceState);
 
             mLayoutID = initLayout();
 
@@ -272,6 +272,12 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
         if (mSafGrantInterceptor == interceptor) {
             mSafGrantInterceptor = null;
         }
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        ceui.pixiv.ui.navigation.WitPageTransitions.applyLegacyCloseTransition(this);
     }
 
     private void updateTheme() {

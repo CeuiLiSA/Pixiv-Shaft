@@ -15,16 +15,22 @@ import ceui.lisa.activities.OutWakeActivity
 import ceui.pixiv.witstudio.theme.motionEnabled
 
 /**
- * Coordinates cross-Activity transitions across the app without interfering with Android 14+
- * native Predictive Back (`enableOnBackInvokedCallback="true"`).
+ * Coordinates symmetric cross-Activity open/close transitions across the app while staying fully
+ * compatible with Android 14+ Predictive Back (`enableOnBackInvokedCallback="true"`).
  *
  * Design rules:
- * - Only customizes **OPEN** transitions (`OVERRIDE_TRANSITION_OPEN` on API 34+ or origin-anchored
- *   `makeClipRevealAnimation`). **CLOSE** stays owned by the system so edge-scrubbed predictive
- *   back remains 100% native and uninterrupted.
+ * - On Android 14+ (API 34+), declares both `OVERRIDE_TRANSITION_OPEN` and
+ *   `OVERRIDE_TRANSITION_CLOSE` upfront in `onCreate()` via [Activity.overrideActivityTransition]
+ *   so SystemUI predictive back gestures and explicit `finish()` / toolbar-back actions share the
+ *   exact same smooth symmetric close choreography (never calling `overridePendingTransition` in
+ *   `finish()` on API 34+).
+ * - For origin-anchored launches (`STYLE_ORIGIN_REVEAL`, e.g. Artwork card -> `VActivity`,
+ *   Artlist card -> `ArtlistDetailFragment`, Search icon -> `FragmentSearch`), OPEN uses
+ *   `makeClipRevealAnimation` from the tapped view and CLOSE mirrors it with a spatial depth
+ *   retract back into the returning list instead of AOSP's abrupt 66ms horizontal cut.
  * - Automatically skips translucent / self-animated viewers (e.g. [ImageDetailActivity]),
- *   trampolines ([OutWakeActivity]), launchers ([MainActivity]), and configuration recreations
- *   (`savedInstanceState != null`).
+ *   trampolines ([OutWakeActivity]), launchers ([MainActivity]), and suppresses open replay on
+ *   configuration recreations (`savedInstanceState != null`).
  * - Honors [motionEnabled] everywhere and degrades safely for non-Activity [Context] callers.
  */
 object WitPageTransitions {
@@ -99,23 +105,65 @@ object WitPageTransitions {
         }
     }
 
+    internal fun resolveCloseAnimPair(
+        activity: Activity,
+        motionEnabledProvider: () -> Boolean = ::motionEnabled,
+    ): Pair<Int, Int>? {
+        if (!motionEnabledProvider()) return null
+        if (shouldSkipActivity(activity)) return null
+
+        val style = activity.intent?.getIntExtra(EXTRA_TRANSITION_STYLE, STYLE_DEFAULT) ?: STYLE_DEFAULT
+        return when (style) {
+            STYLE_NONE -> null
+            STYLE_ORIGIN_REVEAL -> R.anim.wit_origin_close_enter to R.anim.wit_origin_close_exit
+            STYLE_MODAL -> R.anim.wit_page_modal_close_enter to R.anim.wit_page_modal_close_exit
+            else -> R.anim.wit_page_close_enter to R.anim.wit_page_close_exit
+        }
+    }
+
     /**
-     * Called once from [ceui.lisa.activities.BaseActivity.onCreate]. Applies ONLY the open
-     * transition so system Predictive Back handles close gestures natively on Android 14+.
+     * Called once from [ceui.lisa.activities.BaseActivity.onCreate]. Registers symmetric open and
+     * close transitions upfront via [Activity.overrideActivityTransition] on API 34+ so both
+     * toolbar back (`finish()`) and predictive back gestures stay smooth and cohesive.
      */
     @JvmStatic
-    fun applyOpenTransition(activity: Activity, savedInstanceState: Bundle?) {
-        val (enterAnim, exitAnim) = resolveOpenAnimPair(activity, savedInstanceState) ?: return
+    fun applyTransitions(activity: Activity, savedInstanceState: Bundle?) {
+        val openPair = resolveOpenAnimPair(activity, savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            activity.overrideActivityTransition(
-                Activity.OVERRIDE_TRANSITION_OPEN,
-                enterAnim,
-                exitAnim,
-            )
-        } else {
+            val transitionBg = ContextCompat.getColor(activity, R.color.v3_bg)
+            if (openPair != null) {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    openPair.first,
+                    openPair.second,
+                    transitionBg,
+                )
+            }
+            val closePair = resolveCloseAnimPair(activity)
+            if (closePair != null) {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_CLOSE,
+                    closePair.first,
+                    closePair.second,
+                    transitionBg,
+                )
+            }
+        } else if (openPair != null) {
             @Suppress("DEPRECATION")
-            activity.overridePendingTransition(enterAnim, exitAnim)
+            activity.overridePendingTransition(openPair.first, openPair.second)
         }
+    }
+
+    /**
+     * Legacy close transition hook for Android 13 (API 33) and below. No-op on API 34+ where
+     * `OVERRIDE_TRANSITION_CLOSE` is already registered upfront in [applyTransitions].
+     */
+    @JvmStatic
+    fun applyLegacyCloseTransition(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val closePair = resolveCloseAnimPair(activity) ?: return
+        @Suppress("DEPRECATION")
+        activity.overridePendingTransition(closePair.first, closePair.second)
     }
 
     private fun shouldSkipActivity(activity: Activity): Boolean {

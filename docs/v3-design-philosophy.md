@@ -710,7 +710,7 @@ Android 的 `WitDialog` 菜单行以 52dp 为最小高度，长文案或字体�
 - **全 App 铺开体系（2026-12-15 起落地）**：通用原语已沉淀至 `:witstudio`（`WitMotionCurves`、`WitStaggerReveal`、`WitMorphPillView`、`WitGlidingSegmentLayout`），并接入全 App 高频交互面：
   - **列表与详情显现**：`FeedFragment`（经 `FeedHost` → `ShaftFeedHost` 覆盖 80+ 列表页）首屏与整代切换走 `WitStaggerReveal` 读序错峰上浮 + 骨架/空态交叉淡入；`ArtlistDetailFragment` 骨架→详情内容采用弹簧交叉溶出；`DiscoverArtlistSection` 横向画单货架在首次到达与切换视角时走 `HORIZONTAL_RAIL_CONFIG` 横向错峰显现。
   - **弹窗与底栏组件**：`WitBottomSheet` 接入内容区弹簧落位与拖拽把手拉伸回弹；`WitDialog`（覆盖全 App 275 处弹窗）接入卡片弹簧入场与按钮 `pressScale`；`V3FilterPillBar`、本地库书架切换（`BookmarkLibraryUi`）与发现页画单视角条统一接入弹簧滑动胶囊指示器（`WitGlidingSegmentLayout`）。
-  - **全局搜索与跨页转场**：`SearchMotionHelper` 统一 `FragmentSearch` / `SearchActivity` 的搜索框入场、清除按钮缩放显隐、补全浮层展开与首次分节错峰（返回 `onResume` 不重播不闪烁）；`WitPageTransitions` 为插画卡 → `VActivity`、画单卡 → `ArtlistDetailFragment`、搜索图标 → `FragmentSearch` 提供锚点展开（`makeClipRevealAnimation`），并为常规 `BaseActivity` 入场提供景深推入 / 模态轻抬（仅覆写 `OVERRIDE_TRANSITION_OPEN`，**严禁覆写 `CLOSE`** 以保持 Android 14+ 原生预测式返回完好无损，自动跳过 `MainActivity`、`ImageDetailActivity`、`OutWakeActivity` 及配置重建）。
+  - **全局搜索与跨页转场**：`SearchMotionHelper` 统一 `FragmentSearch` / `SearchActivity` 的搜索框入场、清除按钮缩放显隐、补全浮层展开与首次分节错峰（返回 `onResume` 不重播不闪烁）；`WitPageTransitions` 为插画卡 → `VActivity`、画单卡 → `ArtlistDetailFragment`、搜索图标 → `FragmentSearch` 提供锚点展开（`makeClipRevealAnimation`）与镜像空间景深缩回（`wit_origin_close_enter/exit`），并为常规 `BaseActivity` 提供对称的景深推入 / 模态轻抬入退场（Android 14+ 在 `onCreate` 通过 `overrideActivityTransition` 预注册 `OPEN` 与 `CLOSE` 与系统预测式返回协同，低版本在 `finish()` 降级回退，自动跳过 `MainActivity`、`ImageDetailActivity`、`OutWakeActivity` 及配置重建）；`VActivity` 仅在确实横滑切图后才在 `onPause` 触发列表跟滚，避免原图返回后 200ms 产生二次跳动。
 
 ## Android 接手地图
 

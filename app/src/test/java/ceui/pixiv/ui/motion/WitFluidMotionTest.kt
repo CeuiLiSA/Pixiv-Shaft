@@ -468,32 +468,57 @@ class WitFluidMotionTest {
         val regular = Robolectric.buildActivity(Activity::class.java).setup().get()
         regular.setTheme(R.style.AppTheme)
 
-        // Default open transition -> depth push
+        // Default open & symmetric close transitions -> depth push
         assertEquals(
             R.anim.wit_page_open_enter to R.anim.wit_page_open_exit,
             WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true },
         )
+        assertEquals(
+            R.anim.wit_page_close_enter to R.anim.wit_page_close_exit,
+            WitPageTransitions.resolveCloseAnimPair(regular) { true },
+        )
 
-        // Modal style -> modal rise
+        // Modal style -> modal rise & symmetric modal settle
         regular.intent = Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_MODAL)
         assertEquals(
             R.anim.wit_page_modal_enter to R.anim.wit_page_modal_exit_behind,
             WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true },
         )
+        assertEquals(
+            R.anim.wit_page_modal_close_enter to R.anim.wit_page_modal_close_exit,
+            WitPageTransitions.resolveCloseAnimPair(regular) { true },
+        )
 
-        // Origin reveal -> must NOT override ActivityOptions.makeClipRevealAnimation
+        // Origin reveal -> must NOT override ActivityOptions.makeClipRevealAnimation on OPEN,
+        // and MUST supply symmetric spatial depth retract on CLOSE
         regular.intent = Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_ORIGIN_REVEAL)
         assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true })
+        assertEquals(
+            R.anim.wit_origin_close_enter to R.anim.wit_origin_close_exit,
+            WitPageTransitions.resolveCloseAnimPair(regular) { true },
+        )
 
-        // Recreation (savedInstanceState != null) & reduced motion -> skipped
+        // Opt-out style -> skipped for both open and close
+        regular.intent = Intent().putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, WitPageTransitions.STYLE_NONE)
+        assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { true })
+        assertNull(WitPageTransitions.resolveCloseAnimPair(regular) { true })
+
+        // Recreation (savedInstanceState != null) skips OPEN replay, keeps CLOSE registered;
+        // reduced motion skips both.
         regular.intent = Intent()
         assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = Bundle()) { true })
+        assertEquals(
+            R.anim.wit_page_close_enter to R.anim.wit_page_close_exit,
+            WitPageTransitions.resolveCloseAnimPair(regular) { true },
+        )
         assertNull(WitPageTransitions.resolveOpenAnimPair(regular, savedInstanceState = null) { false })
+        assertNull(WitPageTransitions.resolveCloseAnimPair(regular) { false })
 
         // Special hosts (translucent image viewer, launcher, trampoline) -> skipped
         val translucent = Robolectric.buildActivity(Activity::class.java).setup().get()
         translucent.setTheme(R.style.ImageViewerTheme)
         assertNull(WitPageTransitions.resolveOpenAnimPair(translucent, savedInstanceState = null) { true })
+        assertNull(WitPageTransitions.resolveCloseAnimPair(translucent) { true })
 
         // Detached / zero-size origin view degrades cleanly without throwing
         val detached = View(regular)
