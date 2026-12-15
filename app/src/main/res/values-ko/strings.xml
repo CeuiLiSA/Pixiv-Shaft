@@ -2799,6 +2799,9 @@
     <string name="history_device_recovery_email_label">Pixiv 계정에 등록된 이메일 주소</string>
     <string name="history_device_recovery_email_destination">이 주소로 인증 코드를 보냅니다. 새 복구 코드를 만들면 이전 코드는 사용할 수 없게 됩니다.</string>
     <string name="history_device_recovery_email_unavailable">현재 계정에 복구에 사용할 수 있는 이메일 주소가 없어 지금은 복구를 설정할 수 없습니다.</string>
+    <string name="history_device_email_recorded">Pixiv 계정에 연결된 이메일 주소가 기록되어 있습니다</string>
+    <string name="history_device_email_recovery_verify_binding">Pixiv 계정에 연결된 이메일 주소를 확인해야 합니다. 지금은 인증 코드를 보낼 수 없습니다.</string>
+    <string name="history_device_email_recovery_send_failed">인증 코드를 보내지 못했습니다. 잠시 후 다시 시도하세요.</string>
     <string name="history_device_send_mail">인증 코드 보내기</string>
     <string name="history_device_confirm_email_message">Pixiv 계정에 등록된 이메일 주소로 받은 인증 코드를 입력하여 복구 코드를 만드세요.</string>
     <string name="history_device_confirm_email">인증하고 복구 코드 만들기</string>
@@ -2811,7 +2814,9 @@
     <string name="history_device_email_recovery_code_locked">지금은 인증 코드를 보낼 수 없습니다. %1$s 이후에 다시 시도하세요.</string>
     <string name="history_device_email_recovery_resend">인증 코드 다시 보내기</string>
     <string name="history_device_email_recovery_code_expired">인증 코드가 만료되었습니다. 새 코드를 보내세요.</string>
-    <string name="history_device_enter_recovery">저장해 둔 복구 코드를 입력해 동기화 권한을 복구하세요.</string>
+    <string name="history_device_enter_recovery">복구 코드를 입력해 동기화 권한을 복구하세요.</string>
+    <string name="history_device_admin_recovery_toggle">막히셨나요?</string>
+    <string name="history_device_admin_recovery_hint">진행이 어려운 경우, PixShaft 사이트의 관리자 페이지에 접근할 수 있는 관리자에게 Pixiv UID %1$s를 알려 주고 복구 코드 발급을 요청할 수 있습니다.</string>
     <string name="history_device_recovery_label">복구 코드</string>
     <string name="history_device_mail_label">이메일 인증 코드</string>
     <string name="history_device_restore_action">동기화 권한 복구</string>

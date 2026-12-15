@@ -61,6 +61,7 @@ class HistoryDeviceDialog : DialogFragment() {
     private val recoveryEnabled: Boolean get() = requireArguments().getBoolean(RECOVERY)
     private val emailRecoveryEnabled: Boolean get() = requireArguments().getBoolean(EMAIL_RECOVERY)
     private var renderJob: Job? = null
+    private var expandedAdminHelpScreen: HistoryDeviceScreen? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +122,16 @@ class HistoryDeviceDialog : DialogFragment() {
             if (form.state.value.trusted) form.chooseEmailSetup() else form.chooseSavedRecovery()
         }
         binding.historyDeviceEmailRecovery.setOnClickListener { form.chooseEmailRecovery() }
+        binding.historyDeviceAdminRecoveryToggle.apply {
+            val palette = V3Palette.from(context)
+            typeface = context.v3Font(600)
+            setTextColor(actionColors(palette.textAccent, context.color(R.color.v3_text_3)))
+            setOnClickListener {
+                val state = form.state.value
+                expandedAdminHelpScreen = state.screen.takeUnless { it == expandedAdminHelpScreen }
+                renderAdminHelp(binding, state)
+            }
+        }
         binding.historyDeviceBack.setOnClickListener { form.back() }
         authorization?.historyDeviceCloseAction?.setOnClickListener {
             if (!form.state.value.busy) dismiss()
@@ -158,6 +169,7 @@ class HistoryDeviceDialog : DialogFragment() {
     override fun onDestroyView() {
         renderJob?.cancel()
         renderJob = null
+        expandedAdminHelpScreen = null
         super.onDestroyView()
     }
 
@@ -368,6 +380,7 @@ class HistoryDeviceDialog : DialogFragment() {
             if (screen == HistoryDeviceScreen.Complete) R.drawable.ic_check_24dp else R.drawable.ic_history_black_24dp,
         )
         binding.historyDeviceDescription.text = description(state)
+        renderAdminHelp(binding, state)
         val destination = state.maskedEmail
             ?: getString(R.string.history_device_email_recorded).takeIf { state.emailAvailable == true }
         binding.historyDeviceDestinationCard.isVisible = destination != null && when (screen) {
@@ -473,6 +486,36 @@ class HistoryDeviceDialog : DialogFragment() {
         }
     }
 
+    private fun renderAdminHelp(binding: DeviceFormViews, state: HistoryDeviceState) {
+        val showHelp = recoveryEnabled && !state.trusted && when (state.screen) {
+            HistoryDeviceScreen.Menu, HistoryDeviceScreen.EnterRecovery -> true
+            HistoryDeviceScreen.RecoverByEmail -> when (state.error) {
+                R.string.history_device_email_recovery_verify_binding,
+                R.string.history_device_email_recovery_send_failed,
+                R.string.history_device_recovery_email_unavailable,
+                R.string.history_device_unavailable,
+                -> true
+                else -> false
+            }
+            else -> false
+        }
+        if (!showHelp || expandedAdminHelpScreen != state.screen) expandedAdminHelpScreen = null
+        val expanded = expandedAdminHelpScreen != null
+        binding.historyDeviceAdminRecoveryToggle.apply {
+            isVisible = showHelp
+            isEnabled = !state.busy
+            setText(if (expanded) R.string.v3_desc_collapse else R.string.history_device_admin_recovery_toggle)
+        }
+        binding.historyDeviceAdminRecoveryHint.apply {
+            isVisible = expanded
+            text = if (expanded) {
+                getString(R.string.history_device_admin_recovery_hint, requireArguments().getLong(UID).toString())
+            } else {
+                null
+            }
+        }
+    }
+
     private fun description(state: HistoryDeviceState): String = when (state.screen) {
         HistoryDeviceScreen.Loading -> getString(R.string.history_device_wait)
         HistoryDeviceScreen.Menu -> getString(
@@ -534,6 +577,10 @@ class HistoryDeviceDialog : DialogFragment() {
 
     private class DeviceFormViews(root: View) {
         val historyDeviceDescription: TextView = ViewCompat.requireViewById(root, R.id.history_device_description)
+        val historyDeviceAdminRecoveryToggle: MaterialButton =
+            ViewCompat.requireViewById(root, R.id.history_device_admin_recovery_toggle)
+        val historyDeviceAdminRecoveryHint: TextView =
+            ViewCompat.requireViewById(root, R.id.history_device_admin_recovery_hint)
         val historyDeviceDestinationCard: View = ViewCompat.requireViewById(root, R.id.history_device_destination_card)
         val historyDeviceDestination: TextView = ViewCompat.requireViewById(root, R.id.history_device_destination)
         val historyDeviceEmailStatus: TextView = ViewCompat.requireViewById(root, R.id.history_device_email_status)

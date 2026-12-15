@@ -2799,6 +2799,9 @@
     <string name="history_device_recovery_email_label">Pixiv アカウントに登録したメールアドレス</string>
     <string name="history_device_recovery_email_destination">このメールアドレスに確認コードを送信します。新しい復旧コードを生成すると、以前のコードは無効になります。</string>
     <string name="history_device_recovery_email_unavailable">現在のアカウントには復旧に使えるメールアドレスがないため、復旧を設定できません。</string>
+    <string name="history_device_email_recorded">Pixiv アカウントに登録したメールアドレスの記録があります</string>
+    <string name="history_device_email_recovery_verify_binding">Pixiv アカウントに登録したメールアドレスの確認が必要です。現在は確認コードを送信できません。</string>
+    <string name="history_device_email_recovery_send_failed">確認コードを送信できませんでした。しばらくしてからもう一度お試しください。</string>
     <string name="history_device_send_mail">確認コードを送信</string>
     <string name="history_device_confirm_email_message">Pixiv アカウントに登録したメールアドレスに届いた確認コードを入力して、復旧コードを生成してください。</string>
     <string name="history_device_confirm_email">確認して復旧コードを生成</string>
@@ -2811,7 +2814,9 @@
     <string name="history_device_email_recovery_code_locked">現在、確認コードを送信できません。%1$s を過ぎてからもう一度お試しください。</string>
     <string name="history_device_email_recovery_resend">確認コードを再送信</string>
     <string name="history_device_email_recovery_code_expired">確認コードの有効期限が切れました。再送信してください。</string>
-    <string name="history_device_enter_recovery">保存した復旧コードを入力すると、同期へのアクセスを復旧できます。</string>
+    <string name="history_device_enter_recovery">復旧コードを入力して、同期へのアクセスを復旧します。</string>
+    <string name="history_device_admin_recovery_toggle">お困りですか？</string>
+    <string name="history_device_admin_recovery_hint">手続きを進められない場合は、PixShaft サイトの管理画面を利用できる管理者に Pixiv UID %1$s を伝え、復旧コードの発行を依頼できます。</string>
     <string name="history_device_recovery_label">復旧コード</string>
     <string name="history_device_mail_label">メールの確認コード</string>
     <string name="history_device_restore_action">同期へのアクセスを復旧</string>

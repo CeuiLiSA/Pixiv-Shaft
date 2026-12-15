@@ -2803,6 +2803,9 @@
     <string name="history_device_recovery_email_label">Pixiv hesabınıza bağlı e-posta adresi</string>
     <string name="history_device_recovery_email_destination">Doğrulama kodu bu e-posta adresine gönderilecek. Yeni bir kurtarma kodu oluşturduğunuzda önceki kod geçersiz olur.</string>
     <string name="history_device_recovery_email_unavailable">Bu hesapta kurtarma için kullanılabilecek bir e-posta adresi yok. Kurtarmayı şu anda ayarlayamazsınız.</string>
+    <string name="history_device_email_recorded">Pixiv hesabınıza bağlı e-posta adresi kayıtlı</string>
+    <string name="history_device_email_recovery_verify_binding">Pixiv hesabınıza bağlı e-posta adresinin doğrulanması gerekiyor. Şu anda doğrulama kodu gönderilemiyor.</string>
+    <string name="history_device_email_recovery_send_failed">Doğrulama kodu gönderilemedi. Lütfen daha sonra tekrar deneyin.</string>
     <string name="history_device_send_mail">Doğrulama kodu gönder</string>
     <string name="history_device_confirm_email_message">Kurtarma kodu oluşturmak için Pixiv hesabınıza bağlı e-posta adresine gönderilen doğrulama kodunu girin.</string>
     <string name="history_device_confirm_email">Doğrula ve kurtarma kodu oluştur</string>
@@ -2815,7 +2818,9 @@
     <string name="history_device_email_recovery_code_locked">Şu anda doğrulama kodu gönderilemiyor. %1$s sonrasında tekrar deneyin.</string>
     <string name="history_device_email_recovery_resend">Doğrulama kodunu yeniden gönder</string>
     <string name="history_device_email_recovery_code_expired">Doğrulama kodunun süresi doldu. Yeni bir kod gönderin.</string>
-    <string name="history_device_enter_recovery">Eşitleme erişimini geri almak için kaydettiğiniz kurtarma kodunu girin.</string>
+    <string name="history_device_enter_recovery">Eşitleme erişimini geri almak için kurtarma kodunu girin.</string>
+    <string name="history_device_admin_recovery_toggle">Takıldınız mı?</string>
+    <string name="history_device_admin_recovery_hint">Devam edemiyorsanız PixShaft sitesinin yönetim paneline erişimi olan bir yöneticiye Pixiv UID numaranızı (%1$s) verip kurtarma kodu oluşturmasını isteyebilirsiniz.</string>
     <string name="history_device_recovery_label">Kurtarma kodu</string>
     <string name="history_device_mail_label">E-posta doğrulama kodu</string>
     <string name="history_device_restore_action">Eşitleme erişimini geri al</string>
