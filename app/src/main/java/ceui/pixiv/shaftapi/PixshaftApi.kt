@@ -171,6 +171,13 @@ interface PixshaftApi {
         @Query("cursor") cursor: String? = null,
     ): PageWorksPage
 
+    /**
+     * 发现页 Shaft 榜单卡片的公开 SFW `square_medium` 封面候选聚合（不走 paidRankGate，
+     * 避免发现页首屏触发 6 次独立榜单请求或污染付费榜单漏斗指标）。
+     */
+    @GET("v1/discover/rank-covers")
+    suspend fun discoverRankCovers(): DiscoverRankCoversResponse
+
     @GET("v1/corpus/topic-authors")
     suspend fun corpusTopicAuthors(
         @Query("tag") tag: String,
@@ -730,6 +737,22 @@ data class PageWorkItem(
     val work_type: String = "illust",
     val badge_text: String? = null,
     val bean: Illust? = null,
+)
+
+/**
+ * 发现页 Shaft 榜单卡片的 SFW `square_medium` 封面聚合响应（pixshaft-api `/v1/discover/rank-covers`
+ * 与 shaft-api-v2 `/api/v1/discover/rank-covers` 共用同一契约）。
+ */
+data class DiscoverRankCoversResponse(
+    val computed_at: Long = 0L,
+    val covers: Map<String, List<DiscoverRankCoverItem?>?>? = null,
+)
+
+data class DiscoverRankCoverItem(
+    val id: Long = 0L,
+    val user_id: Long = 0L,
+    val square_medium: String? = null,
+    val ai_type: Int = 0,
 )
 
 /**

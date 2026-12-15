@@ -21,6 +21,7 @@ import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.CorpusTopicUpdates
 import ceui.pixiv.shaftapi.CorpusTopicUpdatesQuery
+import ceui.pixiv.shaftapi.DiscoverRankCoversResponse
 import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.artlist.Artlist
 import ceui.pixiv.ui.artlist.ArtlistApi
@@ -28,6 +29,7 @@ import ceui.pixiv.ui.artlist.ArtlistDiscoverStats
 import ceui.pixiv.ui.artlist.ArtlistRepository
 import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.observeR18FilterChanges
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.prime.CorpusTopicCursor
 import ceui.pixiv.ui.prime.CorpusTopicMultiTagPager
 import ceui.pixiv.ui.prime.CorpusTopicSupport
@@ -119,6 +121,9 @@ class DiscoverViewModel @Inject constructor(
     private val _recentHot = MutableStateFlow<List<Illust>?>(null)
     val recentHot: StateFlow<List<Illust>?> = _recentHot.asStateFlow()
 
+    private val _rankCovers = MutableStateFlow<Map<TemplateRoute, List<RankCoverCandidate>>>(emptyMap())
+    val rankCovers: StateFlow<Map<TemplateRoute, List<RankCoverCandidate>>> = _rankCovers.asStateFlow()
+
     private val _artlistShowcase = MutableStateFlow<ArtlistShowcaseState?>(null)
     val artlistShowcase: StateFlow<ArtlistShowcaseState?> = _artlistShowcase.asStateFlow()
 
@@ -197,6 +202,8 @@ class DiscoverViewModel @Inject constructor(
     }
 
     private var started = false
+    private var rankCoversJob: Job? = null
+    private var rankCoversGeneration = 0L
     private var topicResolveJob: Job? = null
     private var topicFetchJob: Job? = null
     private var loadedTopicKey: String? = null
@@ -211,6 +218,24 @@ class DiscoverViewModel @Inject constructor(
     private var inFlightArtlistKey: ArtlistLoadKey? = null
     private val pendingArtlistSaves = mutableSetOf<Pair<Long, Long>>()
     private var completedArtlistSaveBumps = 0L
+
+    /** Java Fragment 友好的 Shaft 榜单 square_medium 封面候选订阅入口，生命周期对齐 STARTED 且按引用去重。 */
+    fun observeRankCovers(
+        owner: LifecycleOwner,
+        onCovers: (Map<TemplateRoute, List<RankCoverCandidate>>) -> Unit,
+    ) {
+        var lastCovers: Map<TemplateRoute, List<RankCoverCandidate>>? = null
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                rankCovers.collect { covers ->
+                    if (covers.isNotEmpty() && covers !== lastCovers) {
+                        lastCovers = covers
+                        onCovers(covers)
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Java Fragment 友好的画单专区状态与一次性提示订阅入口，自动对齐 STARTED 且按引用去重。
@@ -272,6 +297,11 @@ class DiscoverViewModel @Inject constructor(
         // 个人标签精选走 pixshaft-api 本地语料库快照（需 MAX 会员）。Lite 渠道均不展示。
         if (includeServerShelves) {
             loadDiscover()
+            loadRankCovers()
+        } else {
+            rankCoversJob?.cancel()
+            rankCoversJob = null
+            _rankCovers.value = emptyMap()
         }
         if (includeServerShelves && includeTopicUpdates) {
             loadTopicUpdates(force = true)
@@ -640,6 +670,72 @@ class DiscoverViewModel @Inject constructor(
             _siteRecommend.value = parseShelf(resp?.site?.items) { it.score.toFloat() }
             _recentHot.value = parseShelf(resp?.recent?.items) { it.bookmark_count.toFloat() }
         }
+    }
+
+    /**
+     * 并行拉取 pixshaft-api（6 榜）与 shaft-api-v2（10 榜）的 SFW `square_medium` 封面候选聚合。
+     * 两侧各自独立到达即增量合入，单侧失败或旧服务端尚未上线时静默回退到矢量占位图，不弹 toast。
+     */
+    private fun loadRankCovers() {
+        val gen = ++rankCoversGeneration
+        rankCoversJob?.cancel()
+        rankCoversJob = viewModelScope.launch {
+            launch {
+                val parsed = fetchRankCovers("pixshaft") {
+                    pixshaftApiProvider.get().discoverRankCovers()
+                }
+                if (gen == rankCoversGeneration && parsed.isNotEmpty()) {
+                    _rankCovers.update { it + parsed }
+                }
+            }
+            launch {
+                val parsed = fetchRankCovers("v2") {
+                    ShaftApiV2Client.service.discoverRankCovers()
+                }
+                if (gen == rankCoversGeneration && parsed.isNotEmpty()) {
+                    _rankCovers.update { it + parsed }
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchRankCovers(
+        source: String,
+        call: suspend () -> DiscoverRankCoversResponse,
+    ): Map<TemplateRoute, List<RankCoverCandidate>> = withContext(Dispatchers.IO) {
+        try {
+            parseRankCovers(call())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.tag("Discover").d(t, "rank covers ($source) fetch skipped")
+            emptyMap()
+        }
+    }
+
+    private fun parseRankCovers(
+        resp: DiscoverRankCoversResponse?,
+    ): Map<TemplateRoute, List<RankCoverCandidate>> {
+        val raw = resp?.covers ?: return emptyMap()
+        val parsed = LinkedHashMap<TemplateRoute, List<RankCoverCandidate>>(raw.size)
+        raw.forEach { (key, list) ->
+            val route = DiscoverRankingsCatalog.routeForCoverKey(key) ?: return@forEach
+            val clean = list.orEmpty().mapNotNull { item ->
+                if (item == null) return@mapNotNull null
+                val url = item.square_medium?.trim()
+                if (!DiscoverRankingsCatalog.isValidSquareCoverUrl(url)) return@mapNotNull null
+                RankCoverCandidate(
+                    id = item.id,
+                    userId = item.user_id,
+                    squareMedium = url!!,
+                    aiType = item.ai_type,
+                )
+            }
+            if (clean.isNotEmpty()) {
+                parsed[route] = clean
+            }
+        }
+        return parsed
     }
 
     /**

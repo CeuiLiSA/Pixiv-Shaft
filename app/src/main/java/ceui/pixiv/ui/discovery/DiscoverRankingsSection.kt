@@ -33,10 +33,11 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnLayout
-import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.lisa.helper.IllustNovelFilter
+import ceui.lisa.models.IllustAIType
 import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.common.IllustMuteStore
@@ -72,13 +73,14 @@ import kotlin.math.roundToInt
  * 1. Live Hero showcase card ("Current Hot") backed by the live discovery stream + starry fallback
  * 2. 4-column quick-access tiles for the highest-frequency core charts
  * 3. Typographic underline category tabs (Featured / Works / Artists / Tags / Time)
- * 4. Editorial ranking cards with curated vector badge art (and cover slot ready for future artwork)
+ * 4. Editorial ranking cards with real SFW `square_medium` covers + curated vector badge fallback
  */
 class DiscoverRankingsSection @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     private val routeAvailability: (TemplateRoute) -> Boolean = DiscoverRankPolicy::isAvailable,
     private val heroArtworkFilter: (Illust) -> Boolean = ::isSafeHeroArtwork,
+    private val rankCoverFilter: (TemplateRoute, RankCoverCandidate) -> Boolean = ::isSafeRankCoverCandidate,
 ) : LinearLayout(context, attrs) {
 
     fun interface OnRankClickListener {
@@ -90,6 +92,9 @@ class DiscoverRankingsSection @JvmOverloads constructor(
     private var glide: RequestManager? = null
     private val heroSources = linkedMapOf<String, List<Illust>>()
     private var displayedHeroIllustId: Long = 0L
+    private val rankCoverSources = linkedMapOf<String, Map<TemplateRoute, List<RankCoverCandidate>>>()
+    private val manualRankCovers = linkedMapOf<TemplateRoute, String>()
+    private var resolvedRankCovers: Map<TemplateRoute, String> = emptyMap()
 
     private val quickEntries: List<QuickRankEntry> = DiscoverRankingsCatalog.quickEntries(routeAvailability)
     private val categoryTabs: List<DiscoverRankCategoryTab> = DiscoverRankingsCatalog.categoryTabs(routeAvailability)
@@ -233,6 +238,7 @@ class DiscoverRankingsSection @JvmOverloads constructor(
         if (heroSources.isNotEmpty()) {
             applyHeroArtwork()
         }
+        applyRankCoversToVisibleCards()
     }
 
     @JvmOverloads
@@ -250,8 +256,27 @@ class DiscoverRankingsSection @JvmOverloads constructor(
         applyHeroArtwork()
     }
 
+    @JvmOverloads
+    fun bindRankCoverCandidates(
+        covers: Map<TemplateRoute, List<RankCoverCandidate>>?,
+        sourceKey: String = "default",
+    ) {
+        if (covers.isNullOrEmpty()) {
+            rankCoverSources.remove(sourceKey)
+        } else {
+            rankCoverSources[sourceKey] = covers
+        }
+        applyRankCovers()
+    }
+
+    fun refreshRankCovers() {
+        if (rankCoverSources.isEmpty() && manualRankCovers.isEmpty()) return
+        applyRankCovers()
+    }
+
     fun clearOnDestroyView() {
         heroCard.clearArtwork(glide)
+        cardsByRoute.values.forEach { it.clearCover(glide) }
         categoryTabBar?.cancelAnimation()
         cardGrid.animate().cancel()
         glide = null
@@ -259,10 +284,14 @@ class DiscoverRankingsSection @JvmOverloads constructor(
         displayedHeroIllustId = 0L
     }
 
-    /** Optional hook for future backend cover-image URLs per ranking route. */
+    /** Direct per-route cover override; persists across category tab switches and late [attachGlide]. */
     fun bindRankCover(route: TemplateRoute, url: String?) {
-        val rm = glide ?: return
-        cardsByRoute[route]?.bindCoverUrl(url, rm)
+        if (url.isNullOrBlank()) {
+            manualRankCovers.remove(route)
+        } else {
+            manualRankCovers[route] = url.trim()
+        }
+        applyRankCovers()
     }
 
     @VisibleForTesting
@@ -297,8 +326,15 @@ class DiscoverRankingsSection @JvmOverloads constructor(
             .filter { it.visibility == VISIBLE }
             .map { it.entry.route }
 
+    @VisibleForTesting
+    internal fun resolvedRankCoverUrl(route: TemplateRoute): String? = resolvedRankCovers[route]
+
+    @VisibleForTesting
+    internal fun visibleCardCoverUrl(route: TemplateRoute): String? = cardsByRoute[route]?.boundCoverUrl
+
     private fun renderCategoryCards(category: DiscoverRankCategory, animateContent: Boolean) {
         val tab = categoryTabs.firstOrNull { it.category == category } ?: return
+        cardsByRoute.values.forEach { it.clearCover(glide) }
         cardGrid.removeAllViews()
         cardsByRoute.clear()
         tab.items.forEach { entry ->
@@ -311,6 +347,7 @@ class DiscoverRankingsSection @JvmOverloads constructor(
             cardsByRoute[entry.route] = card
             cardGrid.addView(card)
         }
+        applyRankCoversToVisibleCards()
         cardGrid.animate().cancel()
         if (animateContent && motionEnabled()) {
             cardGrid.alpha = 0.25f
@@ -324,6 +361,34 @@ class DiscoverRankingsSection @JvmOverloads constructor(
         }
     }
 
+    private fun applyRankCovers() {
+        val merged = linkedMapOf<TemplateRoute, List<RankCoverCandidate>>()
+        rankCoverSources.values.forEach { source ->
+            source.forEach { (route, candidates) ->
+                if (candidates.isNotEmpty()) {
+                    merged[route] = candidates
+                }
+            }
+        }
+        val next = LinkedHashMap<TemplateRoute, String>(
+            DiscoverRankingsCatalog.resolveRankCovers(merged, rankCoverFilter),
+        )
+        manualRankCovers.forEach { (route, url) ->
+            if (DiscoverRankingsCatalog.isValidSquareCoverUrl(url)) {
+                next[route] = url
+            }
+        }
+        resolvedRankCovers = next
+        applyRankCoversToVisibleCards()
+    }
+
+    private fun applyRankCoversToVisibleCards() {
+        val rm = glide ?: return
+        cardsByRoute.forEach { (route, card) ->
+            card.bindCoverUrl(resolvedRankCovers[route], rm)
+        }
+    }
+
     private fun applyHeroArtwork() {
         val merged = heroSources.values.flatten()
         val picked = DiscoverRankingsCatalog.pickHeroArtwork(merged, heroArtworkFilter)
@@ -334,7 +399,7 @@ class DiscoverRankingsSection @JvmOverloads constructor(
             }
             return
         }
-        if (picked.id == displayedHeroIllustId && heroCard.hasLoadedArtwork) return
+        if (picked.id == displayedHeroIllustId && !heroCard.artworkLoadFailed) return
         val rm = glide ?: return
         displayedHeroIllustId = picked.id
         heroCard.bindArtwork(picked, rm)
@@ -356,6 +421,24 @@ private fun isSafeHeroArtwork(illust: Illust): Boolean {
         IllustNovelFilter.shouldHideAi(illust) || IllustNovelFilter.shouldBlurAi(illust)
     }.getOrDefault(false)
     return !aiBlocked
+}
+
+/**
+ * In-memory safety guard for Discover ranking `square_medium` thumbnails: zero DB I/O on UI thread.
+ * Respects muted works/authors and the user's AI hide/blur preference (exempting [TemplateRoute.AI_RANK]).
+ */
+private fun isSafeRankCoverCandidate(route: TemplateRoute, candidate: RankCoverCandidate): Boolean {
+    if (candidate.id > 0L && runCatching { IllustMuteStore.isMuted(candidate.id) }.getOrDefault(false)) {
+        return false
+    }
+    if (candidate.userId > 0L && runCatching { MutedUserStore.isMuted(candidate.userId) }.getOrDefault(false)) {
+        return false
+    }
+    if (route != TemplateRoute.AI_RANK && candidate.aiType == IllustAIType.CreatedByAI) {
+        val hideAi = runCatching { Shaft.sSettings?.isDeleteAIIllust == true }.getOrDefault(false)
+        if (hideAi) return false
+    }
+    return true
 }
 
 /** Color tokens derived from host [V3Palette] with strict >= 4.5:1 readability checks. */
@@ -492,6 +575,13 @@ internal class DiscoverRankingHeroCard(
     var hasLoadedArtwork: Boolean = false
         private set
 
+    var artworkLoadFailed: Boolean = false
+        private set
+
+    @VisibleForTesting
+    internal var bindRequestCount: Int = 0
+        private set
+
     init {
         minimumHeight = context.dp(146)
         clipToOutline = true
@@ -572,6 +662,8 @@ internal class DiscoverRankingHeroCard(
             return
         }
         hasLoadedArtwork = false
+        artworkLoadFailed = false
+        bindRequestCount++
         artworkView.animate().cancel()
         requestManager
             .load(glideUrl)
@@ -583,6 +675,7 @@ internal class DiscoverRankingHeroCard(
                     isFirstResource: Boolean,
                 ): Boolean {
                     hasLoadedArtwork = false
+                    artworkLoadFailed = true
                     artworkView.alpha = 0f
                     return false
                 }
@@ -595,6 +688,7 @@ internal class DiscoverRankingHeroCard(
                     isFirstResource: Boolean,
                 ): Boolean {
                     hasLoadedArtwork = true
+                    artworkLoadFailed = false
                     if (dataSource == DataSource.MEMORY_CACHE || !motionEnabled()) {
                         artworkView.alpha = 1f
                     } else {
@@ -609,6 +703,8 @@ internal class DiscoverRankingHeroCard(
 
     fun clearArtwork(requestManager: RequestManager?) {
         hasLoadedArtwork = false
+        artworkLoadFailed = false
+        bindRequestCount++
         artworkView.animate().cancel()
         if (requestManager != null) {
             requestManager.clear(artworkView)
@@ -1168,8 +1264,9 @@ internal class RankingCardGridLayout(context: Context) : ViewGroup(context) {
 }
 
 /**
- * Editorial ranking list card: 22dp V3 surface, 60dp 1:1 visual badge (+ future artwork cover slot),
- * bold title + concrete one-line description, and subtle trailing chevron.
+ * Editorial ranking list card: 22dp V3 surface, 60dp 1:1 rounded `square_medium` cover with
+ * curated vector badge art fallback underneath, bold title + concrete one-line description,
+ * and subtle trailing chevron.
  */
 internal class RankingItemCard(
     context: Context,
@@ -1181,9 +1278,29 @@ internal class RankingItemCard(
     private val badgeArt = RankingBadgeArtView(context, entry.artStyle, entry.iconRes, colors.palette.isDark)
     private val coverImageView = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
-        isVisible = false
+        alpha = 0f
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+    private val coverBorderOverlay = View(context).apply {
+        val isDark = colors.palette.isDark
+        background = GradientDrawable().apply {
+            cornerRadius = coverRadiusPx
+            setColor(Color.TRANSPARENT)
+            setStroke(
+                context.hairlinePx(),
+                if (isDark) Color.argb(32, 255, 255, 255) else Color.argb(20, 0, 0, 0),
+            )
+        }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    var boundCoverUrl: String? = null
+        private set
+
+    var hasLoadedCover: Boolean = false
+        private set
+
+    private var coverLoadFailed: Boolean = false
 
     init {
         orientation = HORIZONTAL
@@ -1205,6 +1322,7 @@ internal class RankingItemCard(
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             addView(badgeArt, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             addView(coverImageView, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(coverBorderOverlay, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
 
         val title = context.getString(entry.titleRes)
@@ -1252,12 +1370,68 @@ internal class RankingItemCard(
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
     fun bindCoverUrl(url: String?, requestManager: RequestManager) {
-        if (url.isNullOrBlank()) {
-            requestManager.clear(coverImageView)
-            coverImageView.isVisible = false
+        val normalized = url?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized == null) {
+            clearCover(requestManager)
             return
         }
-        coverImageView.isVisible = true
-        requestManager.load(GlideUtil.getUrl(url)).into(coverImageView)
+        if (normalized == boundCoverUrl && !coverLoadFailed) return
+        val glideUrl = GlideUtil.getUrl(normalized)
+        if (glideUrl == null) {
+            clearCover(requestManager)
+            return
+        }
+        boundCoverUrl = normalized
+        hasLoadedCover = false
+        coverLoadFailed = false
+        coverImageView.animate().cancel()
+        coverImageView.alpha = 0f
+        requestManager
+            .load(glideUrl)
+            .listener(object : RequestListener<Drawable> {
+                override fun onLoadFailed(
+                    e: GlideException?,
+                    model: Any?,
+                    target: Target<Drawable>,
+                    isFirstResource: Boolean,
+                ): Boolean {
+                    hasLoadedCover = false
+                    coverLoadFailed = true
+                    coverImageView.alpha = 0f
+                    return false
+                }
+
+                override fun onResourceReady(
+                    resource: Drawable,
+                    model: Any,
+                    target: Target<Drawable>?,
+                    dataSource: DataSource,
+                    isFirstResource: Boolean,
+                ): Boolean {
+                    hasLoadedCover = true
+                    coverLoadFailed = false
+                    if (dataSource == DataSource.MEMORY_CACHE || !motionEnabled()) {
+                        coverImageView.alpha = 1f
+                    } else {
+                        coverImageView.alpha = 0f
+                        coverImageView.animate().alpha(1f).setDuration(200L).start()
+                    }
+                    return false
+                }
+            })
+            .into(coverImageView)
+    }
+
+    fun clearCover(requestManager: RequestManager?) {
+        boundCoverUrl = null
+        hasLoadedCover = false
+        coverLoadFailed = false
+        coverImageView.animate().cancel()
+        if (requestManager != null) {
+            requestManager.clear(coverImageView)
+        } else {
+            coverImageView.setImageDrawable(null)
+        }
+        coverImageView.alpha = 0f
     }
 }

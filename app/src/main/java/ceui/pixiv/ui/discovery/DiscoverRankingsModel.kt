@@ -64,6 +64,14 @@ data class DiscoverRankCategoryTab(
     val items: List<RankCardEntry>,
 )
 
+/** SFW `square_medium` cover candidate returned by the rank-covers aggregation endpoints. */
+data class RankCoverCandidate(
+    val id: Long = 0L,
+    val userId: Long = 0L,
+    val squareMedium: String,
+    val aiType: Int = 0,
+)
+
 /**
  * Single source of truth for the modernized Shaft rankings module on the Discovery tab.
  *
@@ -272,6 +280,81 @@ object DiscoverRankingsCatalog {
         return eligible.firstOrNull { it.width > 0 && it.height > 0 && it.width > it.height }
             ?: eligible.first()
     }
+
+    private val coverKeyToRoute: Map<String, TemplateRoute> = mapOf(
+        "conversion_works" to TemplateRoute.CONVERSION_WORKS,
+        "single_works" to TemplateRoute.SINGLE_WORKS,
+        "gallery_works" to TemplateRoute.GALLERY_WORKS,
+        "consistent_artists" to TemplateRoute.CONSISTENT_ARTISTS,
+        "wallpaper_rank" to TemplateRoute.WALLPAPER_RANK,
+        "ugoira_rank" to TemplateRoute.UGOIRA_RANK,
+        "series_rank" to TemplateRoute.SERIES_RANK,
+        "novel_length_rank" to TemplateRoute.NOVEL_LENGTH_RANK,
+        "ai_rank" to TemplateRoute.AI_RANK,
+        "artist_rank" to TemplateRoute.ARTIST_RANK,
+        "trending_artists" to TemplateRoute.TRENDING_ARTISTS,
+        "artist_avg_rank" to TemplateRoute.ARTIST_AVG_RANK,
+        "tag_rank" to TemplateRoute.TAG_RANK,
+        "corpus_library" to TemplateRoute.CORPUS_LIBRARY,
+        "month_rank" to TemplateRoute.MONTH_RANK,
+        "year_rank" to TemplateRoute.YEAR_RANK,
+    )
+
+    private val placeholderCoverPattern = Regex("/common/images/(?:limit_|no_profile)", RegexOption.IGNORE_CASE)
+
+    fun routeForCoverKey(key: String?): TemplateRoute? = key?.trim()?.let(coverKeyToRoute::get)
+
+    fun allCardRoutesOrdered(): List<TemplateRoute> {
+        val ordered = LinkedHashSet<TemplateRoute>()
+        entriesByCategory.values.forEach { items ->
+            items.forEach { ordered.add(it.route) }
+        }
+        return ordered.toList()
+    }
+
+    fun isValidSquareCoverUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        return trimmed.startsWith("https://") && !placeholderCoverPattern.containsMatchIn(trimmed)
+    }
+
+    /**
+     * Resolves one clean `square_medium` URL per ranking route from merged backend candidates.
+     *
+     * Rules:
+     * - Drops blank, non-HTTPS, or Pixiv placeholder URLs (`limit_*`, `no_profile`).
+     * - Respects caller-supplied [isAllowed] predicate (muted works/users, AI hiding).
+     * - Prefers distinct artworks across all 16 ranking cards so sibling rows never repeat
+     *   the same thumbnail when alternatives exist; falls back to the first eligible candidate
+     *   if every candidate for a route was already claimed by an earlier route.
+     */
+    fun resolveRankCovers(
+        candidatesByRoute: Map<TemplateRoute, List<RankCoverCandidate>>,
+        isAllowed: (TemplateRoute, RankCoverCandidate) -> Boolean = { _, _ -> true },
+    ): Map<TemplateRoute, String> {
+        if (candidatesByRoute.isEmpty()) return emptyMap()
+        val resolved = LinkedHashMap<TemplateRoute, String>(candidatesByRoute.size)
+        val usedKeys = HashSet<String>(candidatesByRoute.size)
+        val routeOrder = LinkedHashSet<TemplateRoute>().apply {
+            addAll(allCardRoutesOrdered())
+            addAll(candidatesByRoute.keys)
+        }
+        for (route in routeOrder) {
+            val candidates = candidatesByRoute[route]
+            if (candidates.isNullOrEmpty()) continue
+            val eligible = candidates.filter { candidate ->
+                isValidSquareCoverUrl(candidate.squareMedium) && isAllowed(route, candidate)
+            }
+            if (eligible.isEmpty()) continue
+            val picked = eligible.firstOrNull { candidateDedupKey(it) !in usedKeys } ?: eligible.first()
+            usedKeys.add(candidateDedupKey(picked))
+            resolved[route] = picked.squareMedium.trim()
+        }
+        return resolved
+    }
+
+    private fun candidateDedupKey(candidate: RankCoverCandidate): String =
+        if (candidate.id > 0L) "id:${candidate.id}" else "url:${candidate.squareMedium.trim()}"
 
     private fun hasHeroImageUrl(illust: Illust): Boolean {
         val urls = illust.image_urls ?: return false

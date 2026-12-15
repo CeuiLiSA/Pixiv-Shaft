@@ -13,10 +13,13 @@ import androidx.core.graphics.ColorUtils
 import ceui.lisa.R
 import ceui.loxia.ImageUrls
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.shaftapi.RankTicketRoutes
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.recommend.DiscoverRankPolicy
 import ceui.pixiv.witstudio.theme.dp
+import com.bumptech.glide.Glide
 import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -300,6 +303,195 @@ class DiscoverRankingsSectionTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `cover key mapping covers every L4 ranking card route and rank-covers URLs stay outside RankTicketRoutes`() {
+        val expectedKeys = listOf(
+            "conversion_works" to TemplateRoute.CONVERSION_WORKS,
+            "single_works" to TemplateRoute.SINGLE_WORKS,
+            "gallery_works" to TemplateRoute.GALLERY_WORKS,
+            "consistent_artists" to TemplateRoute.CONSISTENT_ARTISTS,
+            "wallpaper_rank" to TemplateRoute.WALLPAPER_RANK,
+            "ugoira_rank" to TemplateRoute.UGOIRA_RANK,
+            "series_rank" to TemplateRoute.SERIES_RANK,
+            "novel_length_rank" to TemplateRoute.NOVEL_LENGTH_RANK,
+            "ai_rank" to TemplateRoute.AI_RANK,
+            "artist_rank" to TemplateRoute.ARTIST_RANK,
+            "trending_artists" to TemplateRoute.TRENDING_ARTISTS,
+            "artist_avg_rank" to TemplateRoute.ARTIST_AVG_RANK,
+            "tag_rank" to TemplateRoute.TAG_RANK,
+            "corpus_library" to TemplateRoute.CORPUS_LIBRARY,
+            "month_rank" to TemplateRoute.MONTH_RANK,
+            "year_rank" to TemplateRoute.YEAR_RANK,
+        )
+        val mapped = expectedKeys.map { (key, expectedRoute) ->
+            val route = DiscoverRankingsCatalog.routeForCoverKey(key)
+            assertEquals("Key $key mismatch", expectedRoute, route)
+            route!!
+        }.toSet()
+        assertEquals(DiscoverRankingsCatalog.allCardRoutesOrdered().toSet(), mapped)
+        assertNull(DiscoverRankingsCatalog.routeForCoverKey("unknown_rank"))
+
+        // Public SFW cover endpoints must never trigger paid rank ticket auth
+        val v2Base = "https://events.example.com/".toHttpUrl()
+        assertFalse(
+            RankTicketRoutes.isProtected("https://pixshaft.com/v1/discover/rank-covers".toHttpUrl(), v2Base),
+        )
+        assertFalse(
+            RankTicketRoutes.isProtected("https://events.example.com/api/v1/discover/rank-covers".toHttpUrl(), v2Base),
+        )
+    }
+
+    @Test
+    fun `resolveRankCovers filters placeholders, deduplicates across routes, and respects caller filter`() {
+        val shared = RankCoverCandidate(
+            id = 1001L,
+            userId = 501L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/1001_p0_square1200.jpg",
+            aiType = 1,
+        )
+        val uniqueSingle = RankCoverCandidate(
+            id = 1002L,
+            userId = 502L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/1002_p0_square1200.jpg",
+            aiType = 1,
+        )
+        val placeholder = RankCoverCandidate(
+            id = 1003L,
+            userId = 503L,
+            squareMedium = "https://s.pximg.net/common/images/limit_r18_360.png",
+            aiType = 1,
+        )
+        val aiWork = RankCoverCandidate(
+            id = 1004L,
+            userId = 504L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/1004_p0_square1200.jpg",
+            aiType = 2,
+        )
+        val nonAiGallery = RankCoverCandidate(
+            id = 1005L,
+            userId = 505L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/1005_p0_square1200.jpg",
+            aiType = 1,
+        )
+
+        val resolved = DiscoverRankingsCatalog.resolveRankCovers(
+            candidatesByRoute = mapOf(
+                TemplateRoute.CONVERSION_WORKS to listOf(placeholder, shared),
+                // Shares #1 with CONVERSION_WORKS -> should pick unique #2 (1002)
+                TemplateRoute.SINGLE_WORKS to listOf(shared, uniqueSingle),
+                // Only has shared -> falls back to shared rather than dropping cover
+                TemplateRoute.WALLPAPER_RANK to listOf(shared),
+                // AI filtered out for non-AI route -> picks nonAiGallery
+                TemplateRoute.GALLERY_WORKS to listOf(aiWork, nonAiGallery),
+                // AI allowed for AI_RANK
+                TemplateRoute.AI_RANK to listOf(aiWork),
+            ),
+            isAllowed = { route, c -> route == TemplateRoute.AI_RANK || c.aiType != 2 },
+        )
+
+        assertEquals(shared.squareMedium, resolved[TemplateRoute.CONVERSION_WORKS])
+        assertEquals(uniqueSingle.squareMedium, resolved[TemplateRoute.SINGLE_WORKS])
+        assertEquals(shared.squareMedium, resolved[TemplateRoute.WALLPAPER_RANK])
+        assertEquals(nonAiGallery.squareMedium, resolved[TemplateRoute.GALLERY_WORKS])
+        assertEquals(aiWork.squareMedium, resolved[TemplateRoute.AI_RANK])
+    }
+
+    @Test
+    fun `DiscoverRankingsSection binds square_medium covers across tab switches and filter refreshes`() {
+        var mutedId = 0L
+        val ctx = context()
+        val section = DiscoverRankingsSection(
+            context = ctx,
+            routeAvailability = { true },
+            heroArtworkFilter = { true },
+            rankCoverFilter = { _, candidate -> candidate.id != mutedId },
+        )
+        val conv1 = RankCoverCandidate(
+            id = 2001L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/2001_p0_square1200.jpg",
+        )
+        val conv2 = RankCoverCandidate(
+            id = 2002L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/2002_p0_square1200.jpg",
+        )
+        val wall1 = RankCoverCandidate(
+            id = 2003L,
+            squareMedium = "https://i.pximg.net/c/540x540_10_webp/img-master/img/2026/01/01/00/00/00/2003_p0_square1200.jpg",
+        )
+
+        // Bind before Glide is attached (simulates fast ViewModel replay before attachGlide)
+        section.bindRankCoverCandidates(
+            mapOf(
+                TemplateRoute.CONVERSION_WORKS to listOf(conv1, conv2),
+                TemplateRoute.WALLPAPER_RANK to listOf(wall1),
+            ),
+        )
+        assertEquals(conv1.squareMedium, section.resolvedRankCoverUrl(TemplateRoute.CONVERSION_WORKS))
+        assertEquals(wall1.squareMedium, section.resolvedRankCoverUrl(TemplateRoute.WALLPAPER_RANK))
+
+        // Attach Glide -> currently visible FEATURED card receives conv1
+        section.attachGlide(Glide.with(ctx))
+        assertEquals(conv1.squareMedium, section.visibleCardCoverUrl(TemplateRoute.CONVERSION_WORKS))
+
+        // Switch to WORKS tab -> WALLPAPER_RANK card receives persisted wall1 cover
+        section.selectCategory(DiscoverRankCategory.WORKS, animateContent = false)
+        assertEquals(wall1.squareMedium, section.visibleCardCoverUrl(TemplateRoute.WALLPAPER_RANK))
+
+        // Switch back to FEATURED and mute conv1 -> refreshRankCovers promotes conv2 cleanly
+        section.selectCategory(DiscoverRankCategory.FEATURED, animateContent = false)
+        assertEquals(conv1.squareMedium, section.visibleCardCoverUrl(TemplateRoute.CONVERSION_WORKS))
+        mutedId = 2001L
+        section.refreshRankCovers()
+        assertEquals(conv2.squareMedium, section.resolvedRankCoverUrl(TemplateRoute.CONVERSION_WORKS))
+        assertEquals(conv2.squareMedium, section.visibleCardCoverUrl(TemplateRoute.CONVERSION_WORKS))
+
+        section.clearOnDestroyView()
+        assertNull(section.visibleCardCoverUrl(TemplateRoute.CONVERSION_WORKS))
+    }
+
+    @Test
+    fun `refreshHeroArtwork keeps in-flight hero load undisturbed on resume and switches when muted`() {
+        var mutedId = 0L
+        val ctx = context()
+        val section = DiscoverRankingsSection(
+            context = ctx,
+            routeAvailability = { true },
+            heroArtworkFilter = { illust -> illust.id != mutedId },
+        )
+        val first = Illust(
+            id = 3001L,
+            width = 1600,
+            height = 900,
+            x_restrict = 0,
+            sanity_level = 2,
+            visible = true,
+            image_urls = ImageUrls(large = "https://i.pximg.net/3001_large.jpg"),
+        )
+        val second = Illust(
+            id = 3002L,
+            width = 1600,
+            height = 900,
+            x_restrict = 0,
+            sanity_level = 2,
+            visible = true,
+            image_urls = ImageUrls(large = "https://i.pximg.net/3002_large.jpg"),
+        )
+
+        section.attachGlide(Glide.with(ctx))
+        section.bindHeroArtworks(listOf(first, second), "latest")
+        val heroCard = section.findViewById<DiscoverRankingHeroCard>(R.id.discover_rank_hero)
+        assertEquals(1, heroCard.bindRequestCount)
+        assertFalse(heroCard.artworkLoadFailed)
+
+        // Calling refreshHeroArtwork while load is still in-flight (hasLoadedArtwork == false)
+        // must not cancel/restart the Glide request; muting first swaps cleanly to second.
+        section.refreshHeroArtwork()
+        assertEquals(1, heroCard.bindRequestCount)
+        mutedId = 3001L
+        section.refreshHeroArtwork()
+        assertEquals(2, heroCard.bindRequestCount)
     }
 
     private fun assertTextViewsContained(container: ViewGroup, scenario: String) {

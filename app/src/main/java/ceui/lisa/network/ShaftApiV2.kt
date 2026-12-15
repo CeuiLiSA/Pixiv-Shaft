@@ -1,5 +1,6 @@
 package ceui.lisa.network
 
+import ceui.pixiv.shaftapi.DiscoverRankCoversResponse
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import okhttp3.RequestBody
@@ -124,6 +125,13 @@ interface ShaftApiV2 {
      * 接口。整包服务端 60s 缓存,下拉刷新照拉(慢变量,tab 首屏无需实时)。
      */
     @GET("api/v1/discover") suspend fun discover(): DiscoverResponse
+
+    /**
+     * 发现页 Shaft 榜单卡片的公开 SFW `square_medium` 封面聚合（10 个由 shaft-api-v2 承载的榜，
+     * 不走 paidRankGate，服务端 10min 缓存）。
+     */
+    @GET("api/v1/discover/rank-covers")
+    suspend fun discoverRankCovers(): DiscoverRankCoversResponse
 
     data class DiscoverResponse(
         val computed_at: Long,

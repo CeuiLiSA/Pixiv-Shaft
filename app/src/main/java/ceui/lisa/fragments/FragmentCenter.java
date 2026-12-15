@@ -331,12 +331,19 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                     Common.showToast(notice);
                     return Unit.INSTANCE;
                 });
+        discoverVM.observeRankCovers(
+                getViewLifecycleOwner(),
+                covers -> {
+                    baseBind.shaftRankSection.bindRankCoverCandidates(covers);
+                    return Unit.INSTANCE;
+                });
         lastArtlistMuteRevision = IllustMuteStore.INSTANCE.getRevision();
         IllustMuteStore.INSTANCE.getRevisionLive().observe(getViewLifecycleOwner(), rev -> {
             if (rev != null && rev != lastArtlistMuteRevision) {
                 lastArtlistMuteRevision = rev;
                 baseBind.artlistSection.refreshVisibleMasks();
                 baseBind.shaftRankSection.refreshHeroArtwork();
+                baseBind.shaftRankSection.refreshRankCovers();
             }
         });
         lastArtlistMutedUserRevision = MutedUserStore.INSTANCE.getRevision();
@@ -345,6 +352,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
                 lastArtlistMutedUserRevision = rev;
                 baseBind.artlistSection.refreshVisibleMasks();
                 baseBind.shaftRankSection.refreshHeroArtwork();
+                baseBind.shaftRankSection.refreshRankCovers();
             }
         });
     }
@@ -531,6 +539,10 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         if (discoverVM != null) {
             discoverVM.refreshTopicUpdatesIfNeeded(includeTopicUpdatesShelf());
             discoverVM.refreshArtlistShowcaseIfNeeded();
+        }
+        if (baseBind != null) {
+            baseBind.shaftRankSection.refreshHeroArtwork();
+            baseBind.shaftRankSection.refreshRankCovers();
         }
     }
 
