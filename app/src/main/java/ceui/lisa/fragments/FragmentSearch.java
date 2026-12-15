@@ -266,9 +266,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         }  else if (searchType == 2) {
             if (Common.isNumeric(trimmedKeyword)) {
                 PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_USERID);
-                Intent intent = new Intent(mContext, UActivity.class);
-                intent.putExtra(Params.USER_ID, (long) Common.safeUserId(trimmedKeyword));
-                startActivity(intent);
+                UActivity.open(mContext, (long) Common.safeUserId(trimmedKeyword));
             } else {
                 Common.showToast(getString(R.string.string_154));
             }
@@ -543,11 +541,8 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         for (User user : users) items.add(new WitTagItem(String.valueOf(user.getId()), user.getName()));
         baseBind.pinnedUsersFlow.setItems(items);
         baseBind.pinnedUsersFlow.setOnItemClickListener((item, position) -> {
-            // 走 UActivity 而不是直接开 V3：新旧作者页的路由分发在 UActivity 里，
-            // 这里硬指一个就会绕开用户的「使用新版作品页」开关。
-            Intent intent = new Intent(mContext, UActivity.class);
-            intent.putExtra(Params.USER_ID, users.get(position).getId());
-            startActivity(intent);
+            // 走 UActivity.open 统一分发新旧作者页，避免 UActivity 中转跳板打断转场动画。
+            UActivity.open(mContext, users.get(position).getId());
         });
         baseBind.pinnedUsersFlow.setOnItemLongClickListener((item, position) ->
                 showUnpinUserDialog(users.get(position)));
@@ -740,9 +735,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             SearchEntity updated = copyEntity(entity, System.currentTimeMillis(), entity.isPinned());
             Context appContext = Shaft.getContext();
             JavaAsync.fireAndForget(() -> AppDatabase.getAppDatabase(appContext).searchDao().insert(updated));
-            Intent intent = new Intent(mContext, UActivity.class);
-            intent.putExtra(Params.USER_ID, (long) Common.safeUserId(entity.getKeyword()));
-            startActivity(intent);
+            UActivity.open(mContext, (long) Common.safeUserId(entity.getKeyword()));
         } else if (type == SearchTypeUtil.SEARCH_TYPE_DB_NOVELID) {
             SearchEntity updated = copyEntity(entity, System.currentTimeMillis(), entity.isPinned());
             Context appContext = Shaft.getContext();

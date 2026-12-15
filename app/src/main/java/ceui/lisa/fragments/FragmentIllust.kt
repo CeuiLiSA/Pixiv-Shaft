@@ -609,14 +609,10 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             }
         }
         baseBind.relaIllustBrief.setOnClick {
-            val intent = Intent(mContext, UActivity::class.java)
-            intent.putExtra(Params.USER_ID, user.id)
-            startActivity(intent)
+            UActivity.open(mContext, user.id, baseBind.relaIllustBrief)
         }
         baseBind.userName.setOnClick {
-            val intent = Intent(mContext, UActivity::class.java)
-            intent.putExtra(Params.USER_ID, user.id)
-            startActivity(intent)
+            UActivity.open(mContext, user.id, baseBind.relaIllustBrief)
         }
         baseBind.userName.setOnLongClickListener {
             WitHaptics.prepareLongClick(it)

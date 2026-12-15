@@ -2194,7 +2194,7 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     private fun openUserProfile(uid: Long) {
         if (uid <= 0L) return
-        startActivity(Intent(requireContext(), UActivity::class.java).putExtra(Params.USER_ID, uid))
+        UActivity.open(requireContext(), uid)
     }
 
     private fun confirmBatchAdd(list: Artlist) {

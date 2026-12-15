@@ -345,7 +345,7 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             @Override
             public void onOpenOwner(long uid) {
                 if (uid > 0L) {
-                    startActivity(new Intent(mContext, UActivity.class).putExtra(Params.USER_ID, uid));
+                    UActivity.open(mContext, uid);
                 }
             }
 

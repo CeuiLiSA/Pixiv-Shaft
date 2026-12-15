@@ -12,6 +12,8 @@ import ceui.lisa.R
 import ceui.lisa.activities.ImageDetailActivity
 import ceui.lisa.activities.MainActivity
 import ceui.lisa.activities.OutWakeActivity
+import ceui.lisa.activities.Shaft
+import ceui.lisa.activities.UActivity
 import ceui.pixiv.witstudio.theme.motionEnabled
 
 /**
@@ -169,7 +171,8 @@ object WitPageTransitions {
     private fun shouldSkipActivity(activity: Activity): Boolean {
         if (activity is MainActivity ||
             activity is ImageDetailActivity ||
-            activity is OutWakeActivity
+            activity is OutWakeActivity ||
+            (activity is UActivity && Shaft.sSettings?.isUseArtworkV3 == true)
         ) {
             return true
         }

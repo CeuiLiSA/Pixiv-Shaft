@@ -62,10 +62,8 @@ fun TextView.bindOpenLinkChip(labelRes: Int, url: String) {
 
 // ── 经典（无 NavController）跳转 ──────────────────────────────────────────
 
-fun Fragment.openUserActivity(userId: Long) {
-    startActivity(Intent(requireContext(), UActivity::class.java).apply {
-        putExtra(Params.USER_ID, userId)
-    })
+fun Fragment.openUserActivity(userId: Long, originView: android.view.View? = null) {
+    UActivity.open(requireContext(), userId, originView)
 }
 
 fun Fragment.openNovelDetail(novelId: Long) {

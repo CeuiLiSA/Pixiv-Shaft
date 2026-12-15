@@ -55,9 +55,28 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.navigation.WitPageTransitions
 
 @AndroidEntryPoint
 class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResponse> {
+
+    companion object {
+        @JvmStatic
+        fun targetClass(): Class<out BaseActivity<*>> =
+            if (Shaft.sSettings?.isUseArtworkV3 == true) {
+                UserActivityV3::class.java
+            } else {
+                UActivity::class.java
+            }
+
+        @JvmStatic
+        @JvmOverloads
+        fun open(context: android.content.Context, userId: Long, originView: View? = null) {
+            if (userId <= 0L) return
+            val intent = Intent(context, targetClass()).putExtra(Params.USER_ID, userId)
+            WitPageTransitions.startFromOrigin(context, intent, originView)
+        }
+    }
     private var userId = 0L
     private lateinit var mUserViewModel: UserViewModel
 
@@ -165,6 +184,11 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
         if (Shaft.sSettings.isUseArtworkV3) {
             val intent = Intent(mContext, UserActivityV3::class.java)
             intent.putExtra(Params.USER_ID, userId)
+            val style = getIntent().getIntExtra(
+                WitPageTransitions.EXTRA_TRANSITION_STYLE,
+                WitPageTransitions.STYLE_DEFAULT,
+            )
+            intent.putExtra(WitPageTransitions.EXTRA_TRANSITION_STYLE, style)
             startActivity(intent)
             finish()
             return

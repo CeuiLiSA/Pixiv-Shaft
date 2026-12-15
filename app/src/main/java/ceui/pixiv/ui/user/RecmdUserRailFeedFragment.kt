@@ -81,11 +81,7 @@ class RecmdUserRailFeedFragment : FeedFragment() {
             create = { cell ->
                 cell.binding.root.setOnClick {
                     val id = cell.item.preview.user?.id ?: return@setOnClick
-                    startActivity(
-                        Intent(requireContext(), UActivity::class.java).apply {
-                            putExtra(Params.USER_ID, id)
-                        },
-                    )
+                    UActivity.open(requireContext(), id, cell.binding.root)
                 }
             },
             recycle = { cell ->

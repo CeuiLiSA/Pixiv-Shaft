@@ -19,6 +19,10 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
+import ceui.lisa.activities.UActivity
+import ceui.lisa.activities.UserActivityV3
+import ceui.lisa.utils.Settings
 import ceui.pixiv.feeds.host.ShaftFeedHost
 import ceui.pixiv.ui.navigation.WitPageTransitions
 import ceui.pixiv.ui.search.SearchMotionHelper
@@ -524,6 +528,20 @@ class WitFluidMotionTest {
         val detached = View(regular)
         assertNull(WitPageTransitions.buildOriginRevealOptions(detached) { true })
         assertNull(WitPageTransitions.buildOriginRevealOptions(null) { true })
+    }
+
+    @Test
+    fun `UActivity targetClass bypasses trampoline directly to UserActivityV3 when Artwork V3 is enabled`() {
+        val prev = Shaft.sSettings
+        try {
+            Shaft.sSettings = Settings().apply { isUseArtworkV3 = true }
+            assertEquals(UserActivityV3::class.java, UActivity.targetClass())
+
+            Shaft.sSettings = Settings().apply { isUseArtworkV3 = false }
+            assertEquals(UActivity::class.java, UActivity.targetClass())
+        } finally {
+            Shaft.sSettings = prev
+        }
     }
 
     private fun <T : View> findDescendant(root: View, clazz: Class<T>): T? {

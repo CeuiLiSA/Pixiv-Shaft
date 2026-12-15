@@ -1295,7 +1295,7 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
 
     private fun openUserProfile(uid: Long) {
         if (uid <= 0L) return
-        startActivity(Intent(requireContext(), UActivity::class.java).putExtra(Params.USER_ID, uid))
+        UActivity.open(requireContext(), uid)
     }
 
     private fun openTagSearch(tagName: String) {

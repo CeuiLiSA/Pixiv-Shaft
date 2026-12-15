@@ -638,9 +638,7 @@ internal fun ArtworkV3Fragment.artistRenderer() =
                 Common.showToast(ctx.getString(R.string.snapshot_unsupported_toast))
                 return@OnClickListener
             }
-            val intent = Intent(ctx, UActivity::class.java)
-            intent.putExtra(Params.USER_ID, user.id)
-            ctx.startActivity(intent)
+            UActivity.open(ctx, user.id, b.artistCard)
         }
         b.artistCard.setOnClickListener(openUser)
         b.artistName.setOnClickListener(openUser)
@@ -971,9 +969,7 @@ private fun ArtworkV3Fragment.renderCommentsPreview(
                         }
                     }
                     item(ctx.getString(R.string.string_174), R.drawable.ic_supervisor_account_black_24dp) {
-                        val intent = Intent(ctx, UActivity::class.java)
-                        intent.putExtra(Params.USER_ID, comment.user.id)
-                        ctx.startActivity(intent)
+                        UActivity.open(ctx, comment.user.id, cellB.root)
                     }
                 }
             }

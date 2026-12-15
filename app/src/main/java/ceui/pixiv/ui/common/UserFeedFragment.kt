@@ -149,7 +149,7 @@ abstract class UserFeedFragment(
             // 22dp 卡片：主题派生的卡底 + hairline，按下是同形状的主题色涟漪；顶部三张图随轮廓裁圆角。
             b.root.background = b.root.context.cardSurface(22)
             b.root.clipToOutline = true
-            b.root.setOnClickListener { cell.itemOrNull?.user?.id?.let { openUserActivity(it) } }
+            b.root.setOnClickListener { cell.itemOrNull?.user?.id?.let { openUserActivity(it, b.root) } }
             b.postLikeUser.pressScale()
             b.postLikeUser.setOnClickListener { toggleFollow(cell) }
             b.postLikeUser.setOnLongClickListener {

@@ -150,7 +150,7 @@ class TrendingArtistFeedFragment : FeedFragment() {
     private fun artistRenderer() = feedRenderer<TrendingArtistItem, RecyTrendingArtistBinding>(
         inflate = RecyTrendingArtistBinding::inflate,
         create = { cell ->
-            cell.binding.root.setOnClick { cell.itemOrNull?.user?.id?.let { openUserActivity(it) } }
+            cell.binding.root.setOnClick { cell.itemOrNull?.user?.id?.let { openUserActivity(it, cell.binding.root) } }
             cell.binding.postLikeUser.setOnClick { toggleFollow(cell) }
             cell.binding.postLikeUser.setOnLongClickListener {
                 ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)

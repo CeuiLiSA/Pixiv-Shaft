@@ -239,9 +239,7 @@ fun seriesAuthorRenderer(): FeedRenderer<SeriesAuthorFeedItem, SectionV3ArtistBi
         b.artistHandle.text = "@${user.account ?: ""}"
 
         val openUser = android.view.View.OnClickListener {
-            val intent = Intent(ctx, UActivity::class.java)
-            intent.putExtra(Params.USER_ID, user.id)
-            ctx.startActivity(intent)
+            UActivity.open(ctx, user.id, b.artistCard)
         }
         b.artistCard.setOnClickListener(openUser)
         b.artistName.setOnClickListener(openUser)

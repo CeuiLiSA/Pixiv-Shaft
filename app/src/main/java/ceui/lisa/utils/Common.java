@@ -245,9 +245,7 @@ public class Common {
     }
 
     public static void showUser(Context context, UserContainer userContainer) {
-        Intent intent = new Intent(context, UActivity.class);
-        intent.putExtra(Params.USER_ID, userContainer.getUserId());
-        context.startActivity(intent);
+        UActivity.open(context, userContainer.getUserId());
     }
 
 
