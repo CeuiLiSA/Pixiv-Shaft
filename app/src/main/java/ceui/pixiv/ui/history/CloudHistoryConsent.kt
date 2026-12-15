@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.CompoundButton
+import android.widget.TextView
 import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
@@ -168,6 +169,29 @@ object CloudHistoryConsent {
             ) {
                 checkPermission(owner)
             }
+        }
+    }
+
+    @JvmStatic
+    fun bindEmailRecovery(fragment: Fragment, row: View, address: TextView) {
+        val history = browseHistory(fragment.requireContext())
+        val viewOwner = fragment.viewLifecycleOwner
+        viewOwner.lifecycleScope.launch {
+            history.viewer.collect { owner ->
+                address.text = maskedHistoryRecoveryEmail(owner) ?: fragment.getText(R.string.history_device_recovery_email_label)
+            }
+        }
+        row.setOnClickListener {
+            val owner = history.viewer.value
+            if (owner.uid <= 0L) {
+                promptLogin(fragment)
+                return@setOnClickListener
+            }
+
+            val manager = fragment.childFragmentManager
+            if (manager.isStateSaved || manager.findFragmentByTag(HistoryDeviceDialog.TAG) != null) return@setOnClickListener
+            HistoryDeviceDialog.newInstance(owner, recovery = true, emailRecovery = true, openEmailRecovery = true)
+                .show(manager, HistoryDeviceDialog.TAG)
         }
     }
 

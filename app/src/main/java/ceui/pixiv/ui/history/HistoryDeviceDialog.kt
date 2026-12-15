@@ -70,7 +70,10 @@ class HistoryDeviceDialog : DialogFragment() {
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val args = requireArguments()
         val enableSyncOnSuccess = args.getBoolean(ENABLE_SYNC)
-        form.open(HistoryViewer(args.getLong(UID), requireNotNull(args.getString(GENERATION))), emailRecoveryEnabled)
+        form.open(
+            HistoryViewer(args.getLong(UID), requireNotNull(args.getString(GENERATION))),
+            args.getBoolean(OPEN_EMAIL),
+        )
         val sheet = if (enableSyncOnSuccess) {
             WitBottomSheet(requireContext(), maxWidthDp = 480, cornerRadiusDp = 28)
         } else {
@@ -115,7 +118,7 @@ class HistoryDeviceDialog : DialogFragment() {
             }
         }
         binding.historyDeviceSecondary.setOnClickListener {
-            if (form.state.value.trusted) form.chooseEmailRecovery() else form.chooseSavedRecovery()
+            if (form.state.value.trusted) form.chooseEmailSetup() else form.chooseSavedRecovery()
         }
         binding.historyDeviceEmailRecovery.setOnClickListener { form.chooseEmailRecovery() }
         binding.historyDeviceBack.setOnClickListener { form.back() }
@@ -365,9 +368,15 @@ class HistoryDeviceDialog : DialogFragment() {
             if (screen == HistoryDeviceScreen.Complete) R.drawable.ic_check_24dp else R.drawable.ic_history_black_24dp,
         )
         binding.historyDeviceDescription.text = description(state)
-        binding.historyDeviceDestinationCard.isVisible = state.maskedEmail != null &&
-            (screen == HistoryDeviceScreen.Email || screen == HistoryDeviceScreen.ConfirmEmail)
-        binding.historyDeviceDestination.text = state.maskedEmail
+        val destination = state.maskedEmail
+            ?: getString(R.string.history_device_email_recorded).takeIf { state.emailAvailable == true }
+        binding.historyDeviceDestinationCard.isVisible = destination != null && when (screen) {
+            HistoryDeviceScreen.Menu, HistoryDeviceScreen.Email, HistoryDeviceScreen.ConfirmEmail,
+            HistoryDeviceScreen.RecoverByEmail,
+            -> true
+            else -> false
+        }
+        binding.historyDeviceDestination.text = destination
         binding.historyDeviceEmailStatus.apply {
             val window = state.emailWindow
             val expiry = window?.expiresAt
@@ -445,7 +454,7 @@ class HistoryDeviceDialog : DialogFragment() {
             setText(if (state.trusted) R.string.history_device_bind_email else R.string.history_device_restore)
         }
         binding.historyDeviceEmailRecovery.apply {
-            isVisible = screen == HistoryDeviceScreen.Menu && !state.trusted && emailRecoveryEnabled
+            isVisible = screen == HistoryDeviceScreen.Menu
             isEnabled = !state.busy
         }
         if (screen == HistoryDeviceScreen.Menu) {
@@ -548,6 +557,7 @@ class HistoryDeviceDialog : DialogFragment() {
         private const val GENERATION = "viewer_generation"
         private const val RECOVERY = "recovery_enabled"
         private const val EMAIL_RECOVERY = "email_recovery_enabled"
+        private const val OPEN_EMAIL = "open_email_recovery"
 
         internal fun resultViewer(result: Bundle): HistoryViewer? =
             result.getString(GENERATION)?.let { HistoryViewer(result.getLong(UID), it) }
@@ -557,6 +567,7 @@ class HistoryDeviceDialog : DialogFragment() {
             recovery: Boolean,
             emailRecovery: Boolean = false,
             enableSyncOnSuccess: Boolean = false,
+            openEmailRecovery: Boolean = false,
         ): HistoryDeviceDialog =
             HistoryDeviceDialog().apply {
                 arguments = bundleOf(
@@ -565,6 +576,7 @@ class HistoryDeviceDialog : DialogFragment() {
                     RECOVERY to recovery,
                     EMAIL_RECOVERY to emailRecovery,
                     ENABLE_SYNC to enableSyncOnSuccess,
+                    OPEN_EMAIL to openEmailRecovery,
                 )
             }
     }

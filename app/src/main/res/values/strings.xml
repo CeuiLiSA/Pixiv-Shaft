@@ -3093,6 +3093,9 @@
     <string name="history_device_recovery_email_label">Pixiv 账号绑定的邮箱</string>
     <string name="history_device_recovery_email_destination">验证码将发送到此邮箱。生成新的恢复码后，之前的恢复码会失效。</string>
     <string name="history_device_recovery_email_unavailable">当前账号没有可用于恢复的邮箱，暂时无法设置恢复。</string>
+    <string name="history_device_email_recorded">已记录 Pixiv 绑定邮箱</string>
+    <string name="history_device_email_recovery_verify_binding">当前的 Pixiv 绑定邮箱需要核验，暂时无法发送验证码。</string>
+    <string name="history_device_email_recovery_send_failed">验证码发送失败，请稍后再试。</string>
     <string name="history_device_send_mail">发送验证码</string>
     <string name="history_device_confirm_email_message">输入 Pixiv 账号绑定的邮箱收到的验证码，生成恢复码。</string>
     <string name="history_device_confirm_email">验证并生成恢复码</string>

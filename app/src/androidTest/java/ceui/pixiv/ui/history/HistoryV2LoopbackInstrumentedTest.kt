@@ -424,7 +424,7 @@ class HistoryV2LoopbackInstrumentedTest {
             val stale = withContext(Dispatchers.Main) {
                 HistoryDeviceViewModel(emailed.history, emailed.devices).also {
                     models.put("stale", it)
-                    it.open(emailed.viewer, emailRecoveryEnabled = true)
+                    it.open(emailed.viewer, openEmail = false)
                 }
             }
             waitFor("email recovery menu was opened") { stale.state.value.screen == HistoryDeviceScreen.Menu }
@@ -451,7 +451,7 @@ class HistoryV2LoopbackInstrumentedTest {
                 models.clear()
                 HistoryDeviceViewModel(emailed.history, emailed.devices).also {
                     models.put("reopened", it)
-                    it.open(emailed.viewer, emailRecoveryEnabled = true)
+                    it.open(emailed.viewer, openEmail = true)
                 }
             }
             waitFor("reopening entered code input without sending again") { reopened.state.value.acceptsInput }

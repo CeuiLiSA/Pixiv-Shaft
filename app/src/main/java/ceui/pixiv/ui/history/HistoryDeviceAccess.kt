@@ -8,6 +8,7 @@ import ceui.pixiv.auth.AccountSessionProvider
 import ceui.pixiv.auth.HistoryV2Credentials
 import ceui.pixiv.db.HistoryViewer
 import ceui.pixiv.safe.auth.SessionProvider
+import ceui.pixiv.session.SessionManager
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.annotations.SerializedName
@@ -58,7 +59,16 @@ internal data class HistoryPairClaim(val nonce: String, val signature: String, v
 internal data class HistoryRecoveryWindow(
     @SerializedName("expires_at") val expiresAt: Long?,
     @SerializedName("can_claim") val canClaim: Boolean,
+    @SerializedName("email_available") val emailAvailable: Boolean? = null,
+    @SerializedName("email_state") val emailState: String? = null,
 )
+
+internal fun maskedHistoryRecoveryEmail(viewer: HistoryViewer): String? {
+    if (viewer.uid <= 0L || viewer.uid != SessionManager.loggedInUid) return null
+    val email = SessionManager.mailAddress?.trim() ?: return null
+    val domain = email.substringAfter('@', "")
+    return email.firstOrNull()?.takeIf { domain.isNotEmpty() && it != '@' }?.let { "$it***@$domain" }
+}
 
 @Keep
 internal class HistoryRecoveryDestination(@SerializedName("masked_email") val maskedEmail: String?)

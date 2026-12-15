@@ -75,6 +75,7 @@ public class FragmentSettingsBrowsing extends SettingsPageFragment<FragmentSetti
     public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
         super.onViewStateRestored(savedInstanceState);
         CloudHistoryConsent.bindSwitch(this, baseBind.cloudHistorySyncRela, baseBind.cloudHistorySync);
+        CloudHistoryConsent.bindEmailRecovery(this, baseBind.historyEmailRecoveryRela, baseBind.historyEmailRecoveryAddress);
     }
 
     @Override

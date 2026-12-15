@@ -2820,6 +2820,9 @@
     <string name="history_device_recovery_email_label">Email address linked to your Pixiv account</string>
     <string name="history_device_recovery_email_destination">A verification code will be sent to this email address. Generating a new recovery code invalidates the previous one.</string>
     <string name="history_device_recovery_email_unavailable">This account has no email address available for recovery. You cannot set up recovery right now.</string>
+    <string name="history_device_email_recorded">Pixiv email is on file</string>
+    <string name="history_device_email_recovery_verify_binding">Verify your Pixiv email address before requesting a recovery code.</string>
+    <string name="history_device_email_recovery_send_failed">The verification code could not be sent. Try again later.</string>
     <string name="history_device_send_mail">Send verification code</string>
     <string name="history_device_confirm_email_message">Enter the verification code sent to the email address linked to your Pixiv account to generate a recovery code.</string>
     <string name="history_device_confirm_email">Verify and generate recovery code</string>
