@@ -61,6 +61,9 @@ import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import com.google.android.flexbox.AlignItems
+import com.google.android.flexbox.FlexWrap
+import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.appbar.AppBarLayout
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -253,6 +256,7 @@ class CorpusTagDetailFragment :
         super.onResume()
         syncGlassQuality()
         syncAppBarCollapse(lastAppBarOffset)
+        applyStatusBarAppearance(topChromeOverHero ?: true)
     }
 
     override fun onDestroyView() {
@@ -468,10 +472,16 @@ class CorpusTagDetailFragment :
             if (b.navActionContainer.isVisible) {
                 styleFloatingChromeButton(ctx, palette, b.navActionPill, b.navActionIcon, overHero)
             }
-            activity?.window?.let { window ->
-                val useLightIcons = overHero || palette.isDark
-                WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
-            }
+            applyStatusBarAppearance(overHero)
+        }
+    }
+
+    private fun applyStatusBarAppearance(overHero: Boolean) {
+        val ctx = context ?: return
+        val palette = V3Palette.from(ctx)
+        activity?.window?.let { window ->
+            val useLightIcons = overHero || palette.isDark
+            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
         }
     }
 
@@ -532,6 +542,11 @@ private class TagDetailHeroView(
     private val trackedAvatars = ArrayList<ImageView>()
 
     init {
+        val title = context.label("#$tagName", 24f, 700, Color.WHITE).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(context.dpF(5f), 0f, context.dpF(1.5f), 0x55000000)
+        }
         val eyebrow = context.label(
             context.getString(R.string.corpus_tag_detail_eyebrow),
             10.5f,
@@ -539,17 +554,22 @@ private class TagDetailHeroView(
             0xE6FFFFFF.toInt(),
         ).apply {
             letterSpacing = 0.08f
-            setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+            setPadding(context.dp(9), context.dp(3), context.dp(9), context.dp(3))
             background = shape(context.dpF(999f), 0x26FFFFFF, 0x33FFFFFF, context.hairlinePx())
         }
-        heroContent.addView(eyebrow, LinearLayout.LayoutParams(-2, -2))
-
-        val title = context.label("#$tagName", 24f, 700, Color.WHITE).apply {
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setShadowLayer(context.dpF(5f), 0f, context.dpF(1.5f), 0x55000000)
+        val titleRow = FlexboxLayout(context).apply {
+            flexWrap = FlexWrap.WRAP
+            alignItems = AlignItems.CENTER
+            addView(
+                title,
+                FlexboxLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(10) },
+            )
+            addView(
+                eyebrow,
+                FlexboxLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(2) },
+            )
         }
-        heroContent.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
+        heroContent.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
 
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

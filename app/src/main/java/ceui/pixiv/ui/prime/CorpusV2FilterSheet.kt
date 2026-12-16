@@ -3,6 +3,7 @@ package ceui.pixiv.ui.prime
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
@@ -42,6 +43,7 @@ import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -126,6 +128,14 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val sheet = dialog?.findViewById<View>(
+            com.google.android.material.R.id.design_bottom_sheet,
+        ) ?: return
+        BottomSheetBehavior.from(sheet).maxWidth = requireContext().dp(560)
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -133,16 +143,41 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
     ): View {
         val ctx = requireContext()
         val palette = V3Palette.from(ctx)
+        val pageBg = ctx.color(R.color.v3_bg)
 
+        // V3BottomSheetBase 将 design_bottom_sheet 置透明并覆写 root 的 bottom padding 为 systemBars|ime，
+        // 故由单层 root 自绘 28dp 顶部圆角 v3_bg 实底，各子区块自带水平留白，底按钮自带 20dp bottomMargin。
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(ctx.dp(20), ctx.dp(12), ctx.dp(20), ctx.dp(20))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            background = GradientDrawable().apply {
+                val r = ctx.dpF(28f)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(pageBg)
+            }
+            clipToOutline = true
         }
+        val dragHandle = View(ctx).apply {
+            background = shape(ctx.dpF(2f), palette.cardHairline)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        root.addView(
+            dragHandle,
+            LinearLayout.LayoutParams(ctx.dp(36), ctx.dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = ctx.dp(10)
+                bottomMargin = ctx.dp(4)
+            },
+        )
 
         // Header
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(20), 0, ctx.dp(12), 0)
             addView(
                 ctx.label(ctx.getString(R.string.corpus_search_filter_sheet_title), 20f, 700, ctx.color(R.color.v3_text_1)),
                 LinearLayout.LayoutParams(0, -2, 1f),
@@ -172,13 +207,14 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
             val closeBtn = ImageView(ctx).apply {
                 setImageResource(R.drawable.ic_close_black_24dp)
                 imageTintList = ColorStateList.valueOf(ctx.color(R.color.v3_text_2))
-                setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
+                setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
                 background = ctx.ripple(null, shape(ctx.dpF(999f), Color.WHITE))
                 isClickable = true
                 isFocusable = true
+                contentDescription = ctx.getString(R.string.cancel)
                 setOnClickListener { dismiss() }
             }
-            addView(closeBtn, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+            addView(closeBtn, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
         }
         root.addView(header, LinearLayout.LayoutParams(-1, -2))
 
@@ -188,7 +224,7 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
         }
         val content = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, ctx.dp(8), 0, ctx.dp(12))
+            setPadding(ctx.dp(20), ctx.dp(8), ctx.dp(20), ctx.dp(12))
         }
 
         // 1. AI filter (illust / manga only)
@@ -277,7 +313,15 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
                 commitFilters()
             }
         }
-        root.addView(applyBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
+        root.addView(
+            applyBtn,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                marginStart = ctx.dp(20)
+                marginEnd = ctx.dp(20)
+                topMargin = ctx.dp(12)
+                bottomMargin = ctx.dp(20)
+            },
+        )
 
         renderAll(palette)
         if (timeMode == TimeMode.MONTH) loadMonthsIfNeeded()

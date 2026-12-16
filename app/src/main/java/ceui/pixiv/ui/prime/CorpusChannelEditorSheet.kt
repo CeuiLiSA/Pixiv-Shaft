@@ -3,6 +3,7 @@ package ceui.pixiv.ui.prime
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.TextUtils
@@ -44,6 +45,7 @@ import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +121,14 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val sheet = dialog?.findViewById<View>(
+            com.google.android.material.R.id.design_bottom_sheet,
+        ) ?: return
+        BottomSheetBehavior.from(sheet).maxWidth = requireContext().dp(560)
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -128,15 +138,39 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
         val palette = V3Palette.from(ctx)
         val pageBg = ctx.color(R.color.v3_bg)
 
+        // V3BottomSheetBase 将 design_bottom_sheet 置透明并覆写 root 的 bottom padding 为 systemBars|ime，
+        // 故由单层 sheetRoot 自绘 28dp 顶部圆角 v3_bg 实底，各子区块自带水平留白，底按钮自带 20dp bottomMargin。
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(ctx.dp(20), ctx.dp(12), ctx.dp(20), ctx.dp(20))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            background = GradientDrawable().apply {
+                val r = ctx.dpF(28f)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(pageBg)
+            }
+            clipToOutline = true
         }
+        val dragHandle = View(ctx).apply {
+            background = shape(ctx.dpF(2f), palette.cardHairline)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        root.addView(
+            dragHandle,
+            LinearLayout.LayoutParams(ctx.dp(36), ctx.dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = ctx.dp(10)
+                bottomMargin = ctx.dp(4)
+            },
+        )
 
         // Top row: title + close
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(20), 0, ctx.dp(12), 0)
             val titleText = if (editChannelId == null) {
                 ctx.getString(R.string.corpus_channel_editor_title_create)
             } else {
@@ -166,7 +200,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
         }
         val content = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, ctx.dp(8), 0, ctx.dp(12))
+            setPadding(ctx.dp(20), ctx.dp(8), ctx.dp(20), ctx.dp(12))
         }
 
         // 1. Channel name card
@@ -367,7 +401,15 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                 saveChannel()
             }
         }
-        root.addView(saveBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
+        root.addView(
+            saveBtn,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                marginStart = ctx.dp(20)
+                marginEnd = ctx.dp(20)
+                topMargin = ctx.dp(12)
+                bottomMargin = ctx.dp(20)
+            },
+        )
 
         renderExcludeAiRow(palette)
         renderSelectedTags(palette, pageBg)

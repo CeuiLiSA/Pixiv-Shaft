@@ -51,6 +51,9 @@ import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import com.google.android.flexbox.AlignItems
+import com.google.android.flexbox.FlexWrap
+import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
@@ -320,6 +323,7 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         super.onResume()
         syncGlassQuality()
         syncAppBarCollapse(lastAppBarOffset)
+        applyStatusBarAppearance(topChromeOverHero ?: true)
     }
 
     override fun onDestroyView() {
@@ -509,10 +513,16 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
             val palette = V3Palette.from(ctx)
             styleFloatingChromeButton(ctx, palette, b.navBackPill, b.navBackIcon, overHero)
             styleFloatingChromeButton(ctx, palette, b.navActionPill, b.navActionIcon, overHero)
-            activity?.window?.let { window ->
-                val useLightIcons = overHero || palette.isDark
-                WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
-            }
+            applyStatusBarAppearance(overHero)
+        }
+    }
+
+    private fun applyStatusBarAppearance(overHero: Boolean) {
+        val ctx = context ?: return
+        val palette = V3Palette.from(ctx)
+        activity?.window?.let { window ->
+            val useLightIcons = overHero || palette.isDark
+            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
         }
     }
 
@@ -629,20 +639,7 @@ private class CorpusHubHeroView(
     }
 
     init {
-        // Eyebrow badge
-        val eyebrow = context.label(
-            context.getString(R.string.corpus_hub_eyebrow),
-            10.5f,
-            700,
-            0xE6FFFFFF.toInt(),
-        ).apply {
-            letterSpacing = 0.12f
-            setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
-            background = shape(context.dpF(999f), 0x26FFFFFF, 0x33FFFFFF, context.hairlinePx())
-        }
-        heroContent.addView(eyebrow, LinearLayout.LayoutParams(-2, -2))
-
-        // Main title
+        // Title + SHAFT ARCHIVE badge integrated on one clean horizontal row (wraps gracefully at large font scales)
         val title = context.label(
             context.getString(R.string.corpus_hub_title),
             26f,
@@ -652,10 +649,29 @@ private class CorpusHubHeroView(
             letterSpacing = -0.02f
             setShadowLayer(context.dpF(5f), 0f, context.dpF(1.5f), 0x55000000)
         }
-        heroContent.addView(
-            title,
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(10) },
-        )
+        val eyebrow = context.label(
+            context.getString(R.string.corpus_hub_eyebrow),
+            10.5f,
+            700,
+            0xE6FFFFFF.toInt(),
+        ).apply {
+            letterSpacing = 0.10f
+            setPadding(context.dp(9), context.dp(3), context.dp(9), context.dp(3))
+            background = shape(context.dpF(999f), 0x26FFFFFF, 0x33FFFFFF, context.hairlinePx())
+        }
+        val titleRow = FlexboxLayout(context).apply {
+            flexWrap = FlexWrap.WRAP
+            alignItems = AlignItems.CENTER
+            addView(
+                title,
+                FlexboxLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(10) },
+            )
+            addView(
+                eyebrow,
+                FlexboxLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(2) },
+            )
+        }
+        heroContent.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
 
         // Editorial subtitle
         val subtitle = context.label(
@@ -670,7 +686,7 @@ private class CorpusHubHeroView(
         }
         heroContent.addView(
             subtitle,
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) },
         )
 
         // Recessed frosted search capsule directly inside the Hero

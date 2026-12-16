@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -21,6 +22,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
@@ -386,6 +388,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         super.onViewCreated(view, savedInstanceState)
         model.applyInitialArgs(arguments)
         syncGlassQuality()
+        applyStatusBarAppearance()
 
         val initial = model.state.value
         scopeTabBar?.select(initial.scope.ordinal, animate = false)
@@ -435,8 +438,17 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
     override fun onResume() {
         super.onResume()
         syncGlassQuality()
+        applyStatusBarAppearance()
         if (Shaft.sSettings?.isR18FilterTempEnable == true && model.state.value.workRestrict != RESTRICT_SFW) {
             model.update { it.copy(workRestrict = RESTRICT_SFW, v2Incomplete = false) }
+        }
+    }
+
+    private fun applyStatusBarAppearance() {
+        val ctx = context ?: return
+        val palette = V3Palette.from(ctx)
+        activity?.window?.let { window ->
+            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !palette.isDark
         }
     }
 
@@ -878,7 +890,10 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                         },
                     ).also { v2TypeControl = it }
                     bar.addView(typeControl, LinearLayout.LayoutParams(-2, -2))
-                    bar.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+                    bar.addView(
+                        View(ctx),
+                        LinearLayout.LayoutParams(ctx.dp(8), 1, 1f),
+                    )
 
                     val restrictTrigger = ArtlistDropdownTrigger(ctx).apply {
                         setOnClickListener { openRestrictMenu(this, model.state.value.workRestrict) }
@@ -901,9 +916,15 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                     }.also { v2MoreTrigger = it }
                     bar.addView(moreTrigger, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dp(4) })
 
+                    val barScroller = HorizontalScrollView(ctx).apply {
+                        isFillViewport = true
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        addView(bar, FrameLayout.LayoutParams(-2, -2))
+                    }
                     val wrap = LinearLayout(ctx).apply {
                         orientation = LinearLayout.VERTICAL
-                        addView(bar, LinearLayout.LayoutParams(-1, -2))
+                        addView(barScroller, LinearLayout.LayoutParams(-1, -2))
                         addView(View(ctx).apply { setBackgroundColor(palette.cardHairline) }, LinearLayout.LayoutParams(-1, ctx.hairlinePx()))
                     }
                     host.addView(wrap, FrameLayout.LayoutParams(-1, -2))

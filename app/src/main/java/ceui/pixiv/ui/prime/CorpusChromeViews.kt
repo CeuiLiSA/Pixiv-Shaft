@@ -499,7 +499,7 @@ internal class CorpusFilterToolbarView(
         gravity = Gravity.CENTER_VERTICAL
         setPadding(context.dp(16), context.dp(8), context.dp(12), context.dp(6))
         addView(kindControl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(View(context), LayoutParams(0, 1, 1f))
+        addView(View(context), LayoutParams(context.dp(8), 1, 1f))
         addView(sortTrigger, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(
             filterTrigger,
@@ -507,6 +507,13 @@ internal class CorpusFilterToolbarView(
                 marginStart = context.dp(4)
             },
         )
+    }
+
+    private val mainRowScroller = HorizontalScrollView(context).apply {
+        isFillViewport = true
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(mainRow, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
     private val bottomDivider = View(context).apply {
@@ -521,7 +528,7 @@ internal class CorpusFilterToolbarView(
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
         addView(
-            mainRow,
+            mainRowScroller,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             },
@@ -541,8 +548,8 @@ internal class CorpusFilterToolbarView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val fullWidth = MeasureSpec.getSize(widthMeasureSpec)
         val capped = minOf(fullWidth, context.dp(ARTLIST_CONTENT_MAX_WIDTH_DP))
-        if (mainRow.layoutParams.width != capped) {
-            mainRow.layoutParams.width = capped
+        if (mainRowScroller.layoutParams.width != capped) {
+            mainRowScroller.layoutParams.width = capped
         }
         if (activeStrip.layoutParams.width != capped) {
             activeStrip.layoutParams.width = capped

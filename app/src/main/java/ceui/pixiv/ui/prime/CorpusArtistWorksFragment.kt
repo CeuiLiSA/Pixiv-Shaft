@@ -210,6 +210,7 @@ class CorpusArtistWorksFragment :
         super.onResume()
         syncGlassQuality()
         syncAppBarCollapse(lastAppBarOffset)
+        applyStatusBarAppearance(topChromeOverHero ?: true)
     }
 
     override fun onDestroyView() {
@@ -422,10 +423,16 @@ class CorpusArtistWorksFragment :
             val palette = V3Palette.from(ctx)
             styleFloatingChromeButton(ctx, palette, b.navBackPill, b.navBackIcon, overHero)
             styleFloatingChromeButton(ctx, palette, b.navActionPill, b.navActionIcon, overHero)
-            activity?.window?.let { window ->
-                val useLightIcons = overHero || palette.isDark
-                WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
-            }
+            applyStatusBarAppearance(overHero)
+        }
+    }
+
+    private fun applyStatusBarAppearance(overHero: Boolean) {
+        val ctx = context ?: return
+        val palette = V3Palette.from(ctx)
+        activity?.window?.let { window ->
+            val useLightIcons = overHero || palette.isDark
+            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
         }
     }
 
