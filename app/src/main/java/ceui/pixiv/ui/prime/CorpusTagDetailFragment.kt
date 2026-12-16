@@ -699,4 +699,4 @@ private class TagDetailHeroView(
     }
 }
 
-internal fun corpusMaxRestrict(): Int = if (Shaft.sSettings.isR18FilterTempEnable) 0 else 2
+internal fun corpusMaxRestrict(): Int = if (Shaft.sSettings?.isR18FilterTempEnable == true) 0 else 2

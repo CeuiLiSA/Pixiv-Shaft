@@ -38,7 +38,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.UActivity
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.helper.IllustNovelFilter
@@ -198,7 +197,7 @@ class CorpusSearchViewModel @Inject constructor() : ViewModel() {
     fun applyInitialArgs(args: Bundle?) {
         if (initialized) return
         initialized = true
-        val globalR18Off = Shaft.sSettings?.isR18FilterTempEnable == true
+        val globalR18Off = corpusMaxRestrict() == 0
         val initialScope = CorpusSearchScope.fromArg(args?.getString(CorpusNavigation.ARG_SEARCH_TAB))
         val initialType = args?.getString(CorpusNavigation.ARG_SEARCH_TYPE)
             ?.takeIf { it in RankType.ALL }
@@ -444,7 +443,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         super.onResume()
         syncGlassQuality()
         applyStatusBarAppearance()
-        if (Shaft.sSettings?.isR18FilterTempEnable == true && model.state.value.workRestrict != RESTRICT_SFW) {
+        if (corpusMaxRestrict() == 0 && model.state.value.workRestrict != RESTRICT_SFW) {
             model.update { it.copy(workRestrict = RESTRICT_SFW, v2Incomplete = false) }
         }
     }
@@ -1069,7 +1068,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
     private fun openRestrictMenu(trigger: ArtlistDropdownTrigger, current: String?) {
         val ctx = context ?: return
         activeMenu?.dismiss()
-        val globalR18Off = Shaft.sSettings?.isR18FilterTempEnable == true
+        val globalR18Off = corpusMaxRestrict() == 0
         var opened: WitLiquidGlassMenu? = null
         val menu = WitLiquidGlassMenu.show(trigger.anchorSurface) {
             borderless = true

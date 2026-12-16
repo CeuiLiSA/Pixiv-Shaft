@@ -180,6 +180,11 @@ public class IllustNovelFilter {
         return AiTagRules.hasAiTag(tagNames, disabled, userTags);
     }
 
+    /** 全局设置是否启用了 AI 作品屏蔽（含隐藏/打码），供无完整 Illust 对象的候选过滤查询。 */
+    public static boolean isAiFilterEnabled() {
+        return Shaft.sSettings != null && Shaft.sSettings.isDeleteAIIllust();
+    }
+
     /** 屏蔽 AI 强度 = 完全不显示时，是否应该把这条插画从列表里剔除（豁免作者除外）。 */
     public static boolean shouldHideAi(Illust illust) {
         return shouldHideAi(illust, Shaft.sSettings.isDeleteAIIllust());

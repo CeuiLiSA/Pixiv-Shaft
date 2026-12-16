@@ -35,7 +35,6 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnLayout
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.models.IllustAIType
 import ceui.lisa.utils.GlideUtil
@@ -435,7 +434,7 @@ private fun isSafeRankCoverCandidate(route: TemplateRoute, candidate: RankCoverC
         return false
     }
     if (route != TemplateRoute.AI_RANK && candidate.aiType == IllustAIType.CreatedByAI) {
-        val hideAi = runCatching { Shaft.sSettings?.isDeleteAIIllust == true }.getOrDefault(false)
+        val hideAi = runCatching { IllustNovelFilter.isAiFilterEnabled() }.getOrDefault(false)
         if (hideAi) return false
     }
     return true
