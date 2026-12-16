@@ -152,6 +152,8 @@ interface ShaftApiV2 {
         @Query("offset") offset: Int = 0,
         /** total=总收藏榜 / avg=平均收藏榜(质量派,作品≥20)。 */
         @Query("sort") sort: String = "total",
+        /** 按画师现用名或已收录曾用名做连续子串匹配。 */
+        @Query("q") q: String? = null,
     ): ArtistRankResponse
 
     /** 翻页专用:直接打 server 返回的 `next_url`(绝对 URL,已带 sort)。 */
@@ -359,6 +361,28 @@ interface ShaftApiV2 {
         val user_id: Long = 0,
         val total_bookmarks: Long = 0,
         val work_count: Int = 0,
+        /** `sort=avg` 时返回平均收藏数；默认排序可能缺省。 */
+        val avg_bookmarks: Double? = null,
+    )
+
+    /** 榜单活动统计（近 24 小时 / 7 天 / 30 天滚动窗口，无票据要求，约 5 分钟缓存）。 */
+    @GET("api/v1/trending/stats")
+    suspend fun trendingStats(): TrendingStatsResponse
+
+    data class TrendingStatsResponse(
+        val last_aggregate_at: Long? = null,
+        val windows: TrendingStatsWindows? = null,
+    )
+
+    data class TrendingStatsWindows(
+        val day: TrendingStatsWindow? = null,
+        val week: TrendingStatsWindow? = null,
+        val month: TrendingStatsWindow? = null,
+    )
+
+    data class TrendingStatsWindow(
+        val total_events: Long? = null,
+        val active_clients: Long? = null,
     )
 
     /**

@@ -208,6 +208,8 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             }
         });
         baseBind.inputBox.setHint(SEARCH_TYPE[searchType]);
+        baseBind.corpusSearchEntryCard.setVisibility(
+                CorpusTopicSupport.isAvailable() ? View.VISIBLE : View.GONE);
         getHotTags();
     }
 

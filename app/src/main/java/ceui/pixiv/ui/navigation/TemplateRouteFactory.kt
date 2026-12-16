@@ -85,11 +85,16 @@ import ceui.pixiv.ui.novel.NovelTextFragment
 import ceui.pixiv.ui.novel.local.LocalLibraryFragment
 import ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment
 import ceui.pixiv.ui.pinned.PinnedTabsFragment
+import ceui.pixiv.ui.prime.CorpusArtistWorksFragment
+import ceui.pixiv.ui.prime.CorpusHubFragment
+import ceui.pixiv.ui.prime.CorpusNavigation
+import ceui.pixiv.ui.prime.CorpusSearchFragment
 import ceui.pixiv.ui.prime.CorpusTagDetailFragment
 import ceui.pixiv.ui.prime.CorpusTagsFragment
 import ceui.pixiv.ui.prime.CorpusTopicAuthorsFragment
 import ceui.pixiv.ui.prime.CorpusTopicNavigation
 import ceui.pixiv.ui.prime.CorpusTopicUpdatesFragment
+import ceui.pixiv.ui.prime.CorpusWorkKind
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment
 import ceui.pixiv.ui.prime.PrimeTagsFragment
 import ceui.pixiv.ui.recommend.AI_ONLY
@@ -432,10 +437,14 @@ object TemplateRouteFactory {
                     intent.requireString("key"),
                     intent.getStringExtra(PrimeTagDetailFragment.ARG_ORIG_TAG),
                 )
-            TemplateRoute.CORPUS_LIBRARY -> CorpusTagsFragment()
+            TemplateRoute.CORPUS_LIBRARY ->
+                CorpusHubFragment.newInstance(
+                    intent.getStringExtra(CorpusNavigation.ARG_HUB_TAB) ?: CorpusNavigation.HUB_TAB_EXPLORE,
+                )
             TemplateRoute.CORPUS_TAG_DETAIL ->
                 CorpusTagDetailFragment.newInstance(
                     intent.requireString(CorpusTagsFragment.ARG_TAG),
+                    CorpusWorkKind.fromApi(intent.getStringExtra(CorpusNavigation.ARG_INITIAL_KIND)),
                 )
             TemplateRoute.CORPUS_TOPIC_AUTHORS ->
                 CorpusTopicAuthorsFragment.newInstance(intent.requireString(CorpusTagsFragment.ARG_TAG))
@@ -444,6 +453,20 @@ object TemplateRouteFactory {
                     tags = intent.getStringArrayListExtra(CorpusTopicNavigation.TAGS) ?: arrayListOf(),
                     title = intent.getStringExtra(CorpusTopicNavigation.ARG_TITLE),
                     subtitle = intent.getStringExtra(CorpusTopicNavigation.ARG_SUBTITLE),
+                    excludeAiOverride = if (intent.hasExtra(CorpusTopicNavigation.ARG_EXCLUDE_AI_OVERRIDE)) {
+                        intent.getBooleanExtra(CorpusTopicNavigation.ARG_EXCLUDE_AI_OVERRIDE, false)
+                    } else {
+                        null
+                    },
+                )
+            TemplateRoute.CORPUS_SEARCH ->
+                CorpusSearchFragment.newInstance(intent.extras)
+            TemplateRoute.CORPUS_ARTIST_WORKS ->
+                CorpusArtistWorksFragment.newInstance(
+                    artistId = intent.getLongExtra(CorpusNavigation.ARG_ARTIST_ID, 0L),
+                    artistName = intent.getStringExtra(CorpusNavigation.ARG_ARTIST_NAME),
+                    artistAvatarUrl = intent.getStringExtra(CorpusNavigation.ARG_ARTIST_AVATAR),
+                    initialKind = CorpusWorkKind.fromApi(intent.getStringExtra(CorpusNavigation.ARG_INITIAL_KIND)),
                 )
             // 已注册或首次在线访问 → 进入本地库，边回填边浏览；全量完成后再开放筛选。
             // 带 Params.FLAG 的 intent 是本地库自己的「原始收藏列表」入口发来的，必须原样给老页面，

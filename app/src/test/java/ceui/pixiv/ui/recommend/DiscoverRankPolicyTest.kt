@@ -52,6 +52,7 @@ class DiscoverRankPolicyTest {
             TemplateRoute.TAG_RANK,
             TemplateRoute.CORPUS_LIBRARY,
             TemplateRoute.CORPUS_TAG_DETAIL,
+            TemplateRoute.CORPUS_ARTIST_WORKS,
             TemplateRoute.ARTIST_AVG_RANK,
             TemplateRoute.YEAR_RANK,
             TemplateRoute.CONSISTENT_ARTISTS,
@@ -159,8 +160,13 @@ class DiscoverRankPolicyTest {
             assertFalse("${spec.route} must be hidden in Lite", DiscoverRankPolicy.isAvailable(spec.route, isLite = true))
             assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
         }
-        assertEquals(15, DiscoverRankPolicy.allGatedSpecs().size)
-        listOf(TemplateRoute.CORPUS_TOPIC_AUTHORS, TemplateRoute.CORPUS_TOPIC_UPDATES).forEach { route ->
+        assertEquals(16, DiscoverRankPolicy.allGatedSpecs().size)
+        listOf(
+            TemplateRoute.CORPUS_TOPIC_AUTHORS,
+            TemplateRoute.CORPUS_TOPIC_UPDATES,
+            TemplateRoute.CORPUS_SEARCH,
+            TemplateRoute.CORPUS_ARTIST_WORKS,
+        ).forEach { route ->
             assertFalse("$route must be hidden in Lite", DiscoverRankPolicy.isAvailable(route, isLite = true))
             assertTrue("$route must stay in full builds", DiscoverRankPolicy.isAvailable(route, isLite = false))
         }

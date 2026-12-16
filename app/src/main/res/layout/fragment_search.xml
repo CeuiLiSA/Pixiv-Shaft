@@ -106,6 +106,15 @@
                 android:layout_height="match_parent"
                 android:orientation="vertical">
 
+                <ceui.pixiv.ui.prime.CorpusSearchEntryCardView
+                    android:id="@+id/corpus_search_entry_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/sixteen_dp"
+                    android:layout_marginTop="@dimen/sixteen_dp"
+                    android:layout_marginEnd="@dimen/sixteen_dp"
+                    android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/pinned_users_section"
                     android:layout_width="match_parent"

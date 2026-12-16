@@ -31,7 +31,7 @@
     <string name="discover_rank_desc_trending_artists">今日、本周与本月关注飙升的画师</string>
     <string name="discover_rank_desc_artist_avg">按单作平均收藏筛选的高质量画师</string>
     <string name="discover_rank_desc_tag">热门标签排行与对应高收藏作品墙</string>
-    <string name="discover_rank_desc_corpus">由站内搜索逐日沉淀的热门标签语料库</string>
+    <string name="discover_rank_desc_corpus">免额度检索作品与画师曾用名、高赞标签库与自定义兴趣频道</string>
     <string name="discover_rank_desc_month">按月回顾近 36 个月的高收藏新作</string>
     <string name="discover_rank_desc_year">按年份回顾历年殿堂收藏代表作</string>
 </resources>

@@ -117,6 +117,12 @@ enum class TemplateRoute(@JvmField val key: String) {
     CORPUS_TAG_DETAIL("CorpusTagDetail"),
     CORPUS_TOPIC_AUTHORS("CorpusTopicAuthors"),
     CORPUS_TOPIC_UPDATES("CorpusTopicUpdates"),
+
+    /** 站内极速检索工作台（V2 作品/画师搜索 + 主站作品库检索）。 */
+    CORPUS_SEARCH("CorpusSearch"),
+
+    /** 指定画师的站内高赞作品库（插画与小说）。 */
+    CORPUS_ARTIST_WORKS("CorpusArtistWorks"),
     MY_ILLUST_COLLECTION("我的插画收藏"),
     MY_NOVEL_COLLECTION("我的小说收藏"),
 

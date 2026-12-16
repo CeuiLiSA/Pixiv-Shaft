@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shaft Archive Hub · Hero & Tabs -->
+    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
+    <string name="corpus_hub_title">Archive</string>
+    <string name="corpus_hub_subtitle">Quota-free search · Former artist names · Custom topic channels</string>
+    <string name="corpus_hub_search_placeholder">Search titles, artists / aliases, or tags…</string>
+    <string name="corpus_hub_tab_explore">Works</string>
+    <string name="corpus_hub_tab_channels">Channels</string>
+    <string name="corpus_hub_tab_tags">Tags</string>
+    <string name="corpus_hub_tab_stats">Insights</string>
+    <string name="corpus_hub_hero_pulse_line">7d %1$s events · %2$s active</string>
+
+    <!-- Filters & Sorting -->
+    <string name="corpus_kind_illust">Illusts</string>
+    <string name="corpus_kind_novel">Novels</string>
+    <string name="corpus_sort_popular">Most Bookmarked</string>
+    <string name="corpus_sort_new">Newest</string>
+    <string name="corpus_sort_shelf">Original Shelf</string>
+    <string name="corpus_sort_short_popular">Popular</string>
+    <string name="corpus_sort_short_new">Newest</string>
+    <string name="corpus_sort_short_shelf">Shelf</string>
+    <string name="corpus_filter_title">Filters</string>
+    <string name="corpus_filter_bookmarks_any">Any Bookmarks</string>
+    <string name="corpus_filter_bookmarks_threshold">%1$s+ Bookmarks</string>
+    <string name="corpus_filter_exclude_ai">Exclude AI Works</string>
+    <string name="corpus_filter_ai_note">Works with unknown AI status may still appear</string>
+    <string name="corpus_filter_reset">Reset</string>
+    <string name="corpus_explore_locked_title">Unlock Full Archive</string>
+    <string name="corpus_explore_locked_subtitle">Upgrade to MAX for full archive browsing, novels, bookmark thresholds, artist showcases, and custom channels.</string>
+    <string name="corpus_explore_locked_cta">View MAX Plan</string>
+    <string name="corpus_works_empty">No indexed works match these filters</string>
+    <string name="corpus_works_empty_reset">Reset Filters</string>
+
+    <!-- Tags Directory -->
+    <string name="corpus_tags_filter_hint">Filter loaded catalog tags…</string>
+    <string name="corpus_tags_filter_empty">No catalog tags matching “%1$s”</string>
+    <string name="corpus_tags_action_add_channel">Add to Channel</string>
+    <string name="corpus_tags_action_open_corpus">Top Works in Archive</string>
+
+    <!-- Tag Detail -->
+    <string name="corpus_tag_detail_eyebrow">INDEXED TAG</string>
+    <string name="corpus_tag_detail_pixiv_search">Pixiv Search</string>
+    <string name="corpus_tag_detail_save_channel">Add to Channel</string>
+    <string name="corpus_tag_detail_authors_heading">Notable Artists for This Topic</string>
+    <string name="corpus_tag_detail_authors_all">All</string>
+
+    <!-- Artist Showcase -->
+    <string name="corpus_artist_works_title">Artist Top Archive</string>
+    <string name="corpus_artist_works_eyebrow">ARTIST ARCHIVE</string>
+    <string name="corpus_artist_works_subtitle">Explore indexed illustrations and novels by bookmarks or recency</string>
+    <string name="corpus_artist_works_open_profile">Pixiv Profile</string>
+    <string name="corpus_artist_works_menu_entry">Top Indexed Works</string>
+    <string name="corpus_artist_works_empty">No indexed works found for this artist under the selected filters</string>
+    <string name="corpus_artist_works_locked_subtitle">Upgrade to MAX to sort any artist’s indexed illustrations and novels by bookmarks.</string>
+
+    <!-- Custom Channels -->
+    <string name="corpus_channel_new">New Channel</string>
+    <string name="corpus_channel_smart_eyebrow">SMART FEED</string>
+    <string name="corpus_channel_section_mine">My Channels</string>
+    <string name="corpus_channel_count_badge">%1$d tags</string>
+    <string name="corpus_channel_exclude_ai_badge">AI Excluded</string>
+    <string name="corpus_channel_empty_title">Curate Custom Interest Channels</string>
+    <string name="corpus_channel_empty_desc">Combine up to 12 favorite tags into a channel for fresh rotated picks and archive exploration. Stored locally per account.</string>
+    <string name="corpus_channel_empty_cta">Create First Channel</string>
+    <string name="corpus_channel_editor_title_create">New Channel</string>
+    <string name="corpus_channel_editor_title_edit">Edit Channel</string>
+    <string name="corpus_channel_editor_name_label">Channel Name</string>
+    <string name="corpus_channel_editor_name_hint">e.g. Cyberpunk, White Hair, Cozy Art…</string>
+    <string name="corpus_channel_editor_tags_label">Channel Tags</string>
+    <string name="corpus_channel_editor_tags_count">%1$d / %2$d</string>
+    <string name="corpus_channel_editor_tag_hint">Enter exact tag (spaces preserved)</string>
+    <string name="corpus_channel_editor_tag_add">Add</string>
+    <string name="corpus_channel_editor_suggestions">Quick Pick</string>
+    <string name="corpus_channel_editor_save">Save Channel</string>
+    <string name="corpus_channel_editor_error_empty_tags">Add at least 1 valid tag</string>
+    <string name="corpus_channel_editor_error_limit">Each channel supports at most %1$d tags</string>
+    <string name="corpus_channel_editor_error_invalid_tag">Tags must be 1–128 characters without control characters</string>
+    <string name="corpus_channel_editor_error_withheld">This tag is restricted by search policy</string>
+    <string name="corpus_channel_editor_error_muted">This tag is in your muted list</string>
+    <string name="corpus_channel_editor_error_duplicate">This tag is already in the channel</string>
+    <string name="corpus_channel_menu_edit">Edit Tags</string>
+    <string name="corpus_channel_menu_rename">Rename</string>
+    <string name="corpus_channel_menu_delete">Delete Channel</string>
+    <string name="corpus_channel_deleted_toast">Deleted channel “%1$s”</string>
+    <string name="corpus_channel_undo">Undo</string>
+    <string name="corpus_channel_saved_toast">Saved channel “%1$s”</string>
+    <string name="corpus_channel_added_tag_toast">Added to “%1$s”</string>
+    <string name="corpus_channel_pick_title">Add to Channel</string>
+    <string name="corpus_channel_pick_create_new">Create new channel with tag…</string>
+    <string name="corpus_channel_save_from_topic">Save Channel</string>
+    <string name="corpus_channel_continuation_divider">End of curated updates · More from Archive below</string>
+    <string name="corpus_channel_partial_banner">Some topics are still warming up — pull to refresh</string>
+
+    <!-- Insights & Live Stats -->
+    <string name="corpus_stats_section_pulse">Community Activity Pulse</string>
+    <string name="corpus_stats_section_workspace">My Archive Workspace</string>
+    <string name="corpus_stats_channels_count">Custom Channels</string>
+    <string name="corpus_stats_subscribed_tags">Tracked Tags</string>
+    <string name="corpus_stats_hot_tags_loaded">Catalog Tags Loaded</string>
+    <string name="corpus_stats_window_day">24h</string>
+    <string name="corpus_stats_window_week">7d</string>
+    <string name="corpus_stats_window_month">30d</string>
+    <string name="corpus_stats_events">Total Events</string>
+    <string name="corpus_stats_active_clients">Active Clients</string>
+    <string name="corpus_stats_clients_note">Deduplicated by anonymous client ID, not unique registered users; ~5 min cache</string>
+    <string name="corpus_stats_last_aggregate">Last aggregated: %1$s</string>
+    <string name="corpus_stats_time_unknown">Unknown</string>
+    <string name="corpus_stats_unavailable">Statistics temporarily unavailable; browsing works normally</string>
+    <string name="corpus_stats_retry">Retry</string>
+
+    <!-- Unified Server Search -->
+    <string name="corpus_search_hint_works">Search work titles or artist names (Free)…</string>
+    <string name="corpus_search_hint_artists">Search current or former artist names…</string>
+    <string name="corpus_search_hint_corpus">Search indexed keywords or exact tags…</string>
+    <string name="corpus_search_tab_works">Works</string>
+    <string name="corpus_search_tab_artists">Artists</string>
+    <string name="corpus_search_tab_corpus">Archive</string>
+    <string name="corpus_search_submit">Search</string>
+    <string name="corpus_search_error_empty">Enter a search query first</string>
+    <string name="corpus_search_error_too_long">Queries support up to %1$d characters</string>
+    <string name="corpus_search_error_invalid">Query contains unsupported control characters</string>
+    <string name="corpus_search_restrict_all">All Ratings</string>
+    <string name="corpus_search_restrict_sfw">SFW Only</string>
+    <string name="corpus_search_restrict_r18">R-18 Only</string>
+    <string name="corpus_search_ai_all">All AI</string>
+    <string name="corpus_search_ai_exclude">Exclude AI</string>
+    <string name="corpus_search_ai_only">AI Only</string>
+    <string name="corpus_search_length_all">Any Length</string>
+    <string name="corpus_search_length_short">Short (&lt;20k)</string>
+    <string name="corpus_search_length_medium">Medium (20k–50k)</string>
+    <string name="corpus_search_length_long">Long (50k+)</string>
+    <string name="corpus_search_artist_sort_total">Total Bookmarks</string>
+    <string name="corpus_search_artist_sort_avg">Average Quality</string>
+    <string name="corpus_search_artist_alias_note">Matches current and recorded former artist names; opens by user ID</string>
+    <string name="corpus_search_artist_avg_badge">Avg %1$s · %2$d works</string>
+    <string name="corpus_search_artist_total_badge">Total %1$s · %2$d works</string>
+    <string name="corpus_search_corpus_mode_keyword">By Keyword</string>
+    <string name="corpus_search_corpus_mode_tag">By Exact Tag</string>
+    <string name="corpus_search_more_filters">Filter</string>
+    <string name="corpus_search_more_filters_count">Filters (%1$d)</string>
+    <string name="corpus_search_filter_sheet_title">Advanced Filters</string>
+    <string name="corpus_search_filter_section_ai">AI Filter</string>
+    <string name="corpus_search_filter_section_length">Novel Length (PRO)</string>
+    <string name="corpus_search_filter_section_tag">Exact Tag (PRO)</string>
+    <string name="corpus_search_filter_tag_hint">Optional exact tag (e.g. 初音ミク)</string>
+    <string name="corpus_search_filter_section_time">Published Date (Month PRO · Year MAX)</string>
+    <string name="corpus_search_filter_time_any">Any Time</string>
+    <string name="corpus_search_filter_time_month">Pick Month</string>
+    <string name="corpus_search_filter_time_year">Pick Year</string>
+    <string name="corpus_search_filter_apply">Apply Filters</string>
+    <string name="corpus_search_incomplete_banner">Derived index is still syncing; results may be incomplete</string>
+    <string name="corpus_search_landing_title">Instant First-Party Search</string>
+    <string name="corpus_search_landing_desc">Search indexed works, former artist names, and high-bookmark tags with zero Pixiv search quota cost.</string>
+    <string name="corpus_search_landing_suggestions">Quick Picks</string>
+    <string name="corpus_search_empty">No indexed results matching “%1$s”</string>
+    <string name="corpus_search_pro_locked_hint">Selected filters require a PRO plan</string>
+    <string name="corpus_search_max_locked_hint">Selected filters or average sorting require a MAX plan</string>
+    <string name="corpus_search_upgrade_cta">View Plans</string>
+
+    <!-- Organic Entry Points -->
+    <string name="corpus_search_entry_title">Instant Search &amp; Archive</string>
+    <string name="corpus_search_entry_subtitle">Free work &amp; former-name artist search · High-bookmark tags &amp; channels</string>
+    <string name="corpus_search_entry_action_search">Instant Search</string>
+    <string name="corpus_search_entry_action_hub">Open Archive</string>
+    <string name="corpus_search_user_fallback_title">Couldn’t find this artist?</string>
+    <string name="corpus_search_user_fallback_desc">Try searching “%1$s” in the Archive artist index (matches former names, free)</string>
+    <string name="corpus_search_user_fallback_cta">Search Aliases</string>
+    <string name="corpus_artist_card_menu_open_works">Top Indexed Works</string>
+    <string name="corpus_artist_card_menu_open_profile">Open Pixiv Profile</string>
+</resources>

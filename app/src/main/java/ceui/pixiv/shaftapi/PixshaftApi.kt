@@ -107,6 +107,8 @@ interface PixshaftApi {
         @Query("r18") r18: Int = 0,
         @Query("tag") tag: String? = null,
         @Query("keyword") keyword: String? = null,
+        @Query("artist") artist: Long? = null,
+        @Query("kind") kind: String? = null,
         @Query("sort") sort: String? = null,
         @Query("ai") ai: String? = null,
         @Query("min_bookmarks") minBookmarks: Int? = null,
@@ -182,6 +184,7 @@ interface PixshaftApi {
     suspend fun corpusTopicAuthors(
         @Query("tag") tag: String,
         @Query("r18") r18: Int,
+        @Query("limit") limit: Int? = null,
     ): CorpusTopicAuthors
 
     @POST("v1/corpus/topic-updates")
@@ -775,10 +778,17 @@ data class CorpusTag(
 
 data class CorpusWorkPage(
     val illusts: List<Illust> = emptyList(),
+    val novels: List<Novel>? = null,
     val limit: Int = 0,
     val next_cursor: String? = null,
     val preview: Boolean? = null,
-)
+) {
+    /** Gson 反射在服务端省略 `illusts`（如 `kind=novel`）时会写入 null，需经此读取。 */
+    @Suppress("USELESS_ELVIS")
+    fun safeIllusts(): List<Illust> = illusts ?: emptyList()
+
+    fun safeNovels(): List<Novel> = novels.orEmpty()
+}
 
 data class CorpusTopicAuthors(
     val authors: List<ceui.pixiv.api.model.UserPreview> = emptyList(),

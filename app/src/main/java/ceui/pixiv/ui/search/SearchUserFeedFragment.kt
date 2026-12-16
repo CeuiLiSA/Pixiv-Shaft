@@ -1,8 +1,15 @@
 package ceui.pixiv.ui.search
 
+import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.ViewModelProvider
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.viewmodel.SearchModel
@@ -13,18 +20,33 @@ import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.pixiv.PixivFeedSource
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.toUserFeedItems
+import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.FirstPartyApiSupport
+import ceui.pixiv.ui.prime.FirstPartyQueryValidation
 import ceui.pixiv.ui.prime.TopicAuthorsStripItem
 import ceui.pixiv.ui.prime.topicAuthorsStripRenderer
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.PlanEntitlements
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.color
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.label
+import ceui.pixiv.witstudio.theme.lineHeightRatio
+import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.ripple
+import ceui.pixiv.witstudio.theme.shape
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -62,9 +84,17 @@ class SearchUserFeedFragment : UserFeedFragment() {
         } ?: super.emptyStateText
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + topicAuthorsStripRenderer(userGlide) { topicTag ->
-            CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
-        }
+        super.onCreateRenderers() +
+            topicAuthorsStripRenderer(userGlide) { topicTag ->
+                CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
+            } +
+            artistAliasFallbackRenderer { query ->
+                CorpusNavigation.openSearch(
+                    context = requireContext(),
+                    initialTab = CorpusNavigation.SEARCH_TAB_ARTISTS,
+                    initialQuery = query,
+                )
+            }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -126,13 +156,106 @@ class SearchUserFeedSource(
             }
             source.load(null) to authorsDeferred?.await().orEmpty()
         }
-        if (singleTag == null || stripAuthors.isEmpty()) return page
-        val strip = TopicAuthorsStripItem(
-            tag = singleTag,
-            authors = stripAuthors,
-            showTagInHeader = true,
-            wrapInCard = true,
+        val items = ArrayList<FeedItem>(page.items.size + 2)
+        if (singleTag != null && stripAuthors.isNotEmpty()) {
+            items.add(
+                TopicAuthorsStripItem(
+                    tag = singleTag,
+                    authors = stripAuthors,
+                    showTagInHeader = true,
+                    wrapInCard = true,
+                ),
+            )
+        }
+        items.addAll(page.items)
+        if (CorpusTopicSupport.isAvailable() &&
+            FirstPartyApiSupport.validateQuery(keywordSnapshot, FirstPartyApiSupport.V2_MAX_QUERY_CHARS, checkRisk = false)
+                is FirstPartyQueryValidation.Valid
+        ) {
+            items.add(ArtistAliasFallbackItem(keywordSnapshot))
+        }
+        return page.copy(items = items)
+    }
+}
+
+private data class ArtistAliasFallbackItem(val query: String) : FeedItem {
+    override val feedKey: Any get() = "artist_alias_fallback:$query"
+}
+
+private class ArtistAliasFallbackBinding(val card: ArtistAliasFallbackCardView) : ViewBinding {
+    override fun getRoot(): View = card
+}
+
+private fun artistAliasFallbackRenderer(
+    onOpenAliasSearch: (String) -> Unit,
+) = feedRenderer<ArtistAliasFallbackItem, ArtistAliasFallbackBinding>(
+    inflate = { inflater, _, _ -> ArtistAliasFallbackBinding(ArtistAliasFallbackCardView(inflater.context)) },
+    fullSpan = true,
+    create = { cell ->
+        cell.binding.card.setOnClickListener { v ->
+            val q = cell.itemOrNull?.query ?: return@setOnClickListener
+            WitHaptics.tick(v)
+            onOpenAliasSearch(q)
+        }
+    },
+) { cell ->
+    cell.binding.card.bind(cell.item.query)
+}
+
+private class ArtistAliasFallbackCardView(context: Context) : LinearLayout(context) {
+    private val descView = context.label("", 12.5f, 400, context.color(R.color.v3_text_2)).apply {
+        lineHeightRatio(1.38f)
+    }
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = RecyclerView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
         )
-        return page.copy(items = listOf(strip) + page.items)
+        val palette = V3Palette.from(context)
+        val fill = ColorUtils.compositeColors(palette.alpha08, palette.cardFill)
+        background = context.ripple(
+            shape(context.dpF(22f), fill, palette.cardHairline, context.hairlinePx()),
+            shape(context.dpF(22f), Color.WHITE),
+        )
+        setPadding(context.dp(16), context.dp(14), context.dp(14), context.dp(14))
+        isClickable = true
+        isFocusable = true
+        pressScale(0.985f)
+
+        val textCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(
+                context.label(
+                    context.getString(R.string.corpus_search_user_fallback_title),
+                    14.5f,
+                    700,
+                    context.color(R.color.v3_text_1),
+                ),
+                LayoutParams(-1, -2),
+            )
+            addView(descView, LayoutParams(-1, -2).apply { topMargin = context.dp(3) })
+        }
+        addView(textCol, LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(10) })
+        addView(
+            context.label(
+                context.getString(R.string.corpus_search_user_fallback_cta),
+                12.5f,
+                700,
+                palette.textAccent,
+            ).apply {
+                gravity = Gravity.CENTER
+                minHeight = context.dp(36)
+                setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
+                background = palette.pillSecondary(context.dpF(999f), context.hairlinePx())
+            },
+            LayoutParams(-2, -2),
+        )
+    }
+
+    fun bind(query: String) {
+        descView.text = context.getString(R.string.corpus_search_user_fallback_desc, query)
     }
 }

@@ -1,207 +1,476 @@
 package ceui.pixiv.ui.prime
 
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
-import android.view.MenuItem
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
+import ceui.lisa.activities.SearchActivity
 import ceui.lisa.activities.Shaft
-import ceui.lisa.databinding.FragmentToolbarFeedBinding
-import ceui.lisa.utils.DensityUtil
-import ceui.lisa.view.SpacesItemWithOptionalHeadDecoration
+import ceui.lisa.activities.UActivity
+import ceui.lisa.databinding.FragmentCorpusShowcaseBinding
+import ceui.lisa.utils.Common
+import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.Params
 import ceui.pixiv.analytics.Analytics
-import ceui.pixiv.api.Client
-import ceui.pixiv.api.model.Illust
-import ceui.pixiv.feeds.FeedItem
-import ceui.pixiv.feeds.FeedPage
-import ceui.pixiv.feeds.FeedSource
-import ceui.pixiv.feeds.FeedUiState
-import ceui.pixiv.feeds.feedViewModels
-import ceui.pixiv.ui.common.IllustDetailFeedPagination
-import ceui.pixiv.ui.common.IllustFeedFragment
-import ceui.pixiv.ui.common.IllustFeedItem
-import ceui.pixiv.ui.common.JustifiedItemDecoration
-import ceui.pixiv.ui.common.JustifiedLayoutManager
-import ceui.pixiv.ui.common.withMirroredBookmarks
-import ceui.pixiv.ui.common.setUpToolbar
-import ceui.pixiv.ui.common.tintMenuIconsWhite
-import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.services.SettingsProvider
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.artlist.ARTLIST_SHEET_OVERLAP_DP
 import ceui.pixiv.ui.navigation.TemplateRoute
-import ceui.pixiv.ui.recommend.DiscoverRankPolicy
-import ceui.pixiv.ui.recommend.RankPreviewPaging
 import ceui.pixiv.ui.recommend.RankUpgradeSheet
-import ceui.pixiv.ui.recommend.applyRankPreviewGate
 import ceui.pixiv.ui.recommend.isRankPreviewGated
-import ceui.pixiv.ui.recommend.observeRankEntitlement
-import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
 import ceui.pixiv.ui.recommend.showRankUpgradeSheet
 import ceui.pixiv.ui.recommend.trackRankGateActionBlock
+import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.PlanEntitlements
+import ceui.pixiv.utils.pinHostGlide
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.label
+import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.ripple
+import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
+import com.bumptech.glide.Glide
+import com.bumptech.glide.RequestManager
+import com.google.android.material.appbar.AppBarLayout
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
+
+    private val _query = MutableStateFlow(CorpusWorksQuery())
+    val query: StateFlow<CorpusWorksQuery> = _query.asStateFlow()
+
+    private val _topicAuthors = MutableStateFlow<List<UserPreview>>(emptyList())
+    val topicAuthors: StateFlow<List<UserPreview>> = _topicAuthors.asStateFlow()
+
+    private val _heroCoverUrl = MutableStateFlow<String?>(null)
+    val heroCoverUrl: StateFlow<String?> = _heroCoverUrl.asStateFlow()
+
+    private var initialized = false
+    private var authorsLoadedForMax: Boolean? = null
+
+    fun initialize(tag: String, initialKind: CorpusWorkKind) {
+        if (initialized) return
+        initialized = true
+        _query.value = CorpusWorksQuery(
+            selector = CorpusSelector.Tag(tag),
+            kind = initialKind,
+            sort = CorpusWorkSort.POPULAR,
+        )
+    }
+
+    fun updateQuery(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
+        _query.value = transform(_query.value)
+    }
+
+    fun resetFilters() {
+        _query.value = _query.value.copy(
+            sort = CorpusWorkSort.POPULAR,
+            minBookmarks = 0,
+            excludeAi = false,
+        )
+    }
+
+    fun offerHeroCover(url: String?) {
+        val clean = url?.trim().takeIf { !it.isNullOrEmpty() } ?: return
+        if (_heroCoverUrl.value == null) _heroCoverUrl.value = clean
+    }
+
+    fun ensureAuthorsLoaded(tag: String, hasMaxAccess: Boolean) {
+        if (!hasMaxAccess) {
+            authorsLoadedForMax = false
+            _topicAuthors.value = emptyList()
+            return
+        }
+        if (authorsLoadedForMax == true) return
+        authorsLoadedForMax = true
+        viewModelScope.launch {
+            val authors = CorpusTopicSupport.fetchTopicAuthorsForStrip(
+                tag = tag,
+                r18 = corpusMaxRestrict(),
+                limit = FirstPartyApiSupport.TOPIC_AUTHORS_STRIP_LIMIT,
+                timeoutMs = 2_500L,
+                hasMaxAccess = true,
+            )
+            _topicAuthors.value = authors
+        }
+    }
+}
 
 /**
- * 「热门搜索」里一个标签的作品 —— 二级页。
- *
- * 数据来自 pixshaft-api 作品库的 `/v1/corpus/works?tag=…`，按收藏数从高到低，所以它天然是
- * 这个标签的一面高收藏墙；库越大，墙越好。
- *
- * 和 [PrimeTagDetailFragment] 的两条规矩这里同样成立：
- * - **游标分页**。库是六位数条目且每天在长，offset 翻到深处要先走完前面所有条目，游标不用；
- *   服务端实测第 200 页和第 1 页一样快。游标不透明，原样回传即可。
- * - **不合池**（见 [poolableBeansOf]）。库里是入库那一刻的快照，`is_bookmarked` 更是在服务端
- *   入库时就被删掉的（那是取页那个账号的状态，不是读者的），喂进 ObjectPool 会拿旧值盖掉
- *   用户刚点出来的收藏/关注态。
+ * Upgraded 2026 Tag Archive Detail (`TemplateRoute.CORPUS_TAG_DETAIL`), matching `ArtlistDetailFragment`:
+ * - Full-bleed atmospheric blurred Hero + `#TagName` + quick glass actions + inline representative authors strip
+ * - Overlapping 26dp curved sheet morphing to 0dp on collapse + split Illust/Novel & Sort/Filter control bar
+ * - Preserves MAX 30-item preview on pure default (`illust` + `popular` + no filters), and cleanly gates
+ *   `novel` / `new` / `min_bookmarks` / `ai=exclude` / pagination through [RankUpgradeSheet].
  */
 @AndroidEntryPoint
-class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed) {
+class CorpusTagDetailFragment :
+    Fragment(R.layout.fragment_corpus_showcase),
+    CorpusHeroCoverListener,
+    CorpusResetFilterHost {
 
     @Inject lateinit var entitlements: PlanEntitlements
 
     @Inject lateinit var analytics: Analytics
 
-    private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
+    @Inject lateinit var settingsProvider: SettingsProvider
 
-    override val feedViewModel by feedViewModels<String> {
-        val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
-        val planEntitlements = entitlements
-        FeedSource { cursor ->
-            val r18 = corpusMaxRestrict()
-            val resumed = RankPreviewPaging.isResume(cursor)
-            val requestCursor = cursor.takeUnless { resumed }
-            val hasMax = !isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, planEntitlements)
-            val (page, stripAuthors) = coroutineScope {
-                val authorsDeferred = if (cursor == null && hasMax) {
-                    async { CorpusTopicSupport.fetchTopicAuthorsForStrip(tag, r18, hasMaxAccess = true) }
-                } else {
-                    null
-                }
-                // 服务端的分级上限只为省流量（库里一半以上是 R-18，用户关着的时候没必要下行再
-                // 丢掉）。真正说了算的还是下面 IllustFeedItem.of 里那套全局过滤，两边都过一遍。
-                val worksPage = Client.pixshaft.corpusWorks(
-                    limit = PAGE_SIZE,
-                    cursor = requestCursor,
-                    r18 = r18,
-                    tag = tag,
-                )
-                worksPage to authorsDeferred?.await().orEmpty()
-            }
-            // IllustFeedItem.of 走全局过滤，而 judgeTag/judgeUserID 各是**每个作品一次**
-            // 同步 Room 查询 + 把每条屏蔽规则 Gson 反序列化一遍。FeedViewModel 在
-            // viewModelScope（主线程）上调 load，Retrofit 的 suspend 恢复后仍在主线程——
-            // 一页 30 条就是 60 次主线程磁盘读，翻页时直接掉帧。FeedSource 的契约写的是
-            // 「自己做重 IO / 解析要切 Dispatchers」，PixivFeedSource 也是这么做的。
-            val items = withContext(Dispatchers.Default) {
-                page.illusts.mapNotNull { illust -> IllustFeedItem.of(illust) }
-            }
-            val works = items.withMirroredBookmarks()
-            val feedItems: List<FeedItem> = if (cursor == null && stripAuthors.isNotEmpty() && works.isNotEmpty()) {
-                listOf(TopicAuthorsStripItem(tag = tag, authors = stripAuthors)) + works
-            } else {
-                works
-            }
-            FeedPage(
-                feedItems,
-                RankPreviewPaging.nextCursor(
-                    serverNext = page.next_cursor,
-                    preview = page.preview,
-                    itemCount = page.illusts.size,
-                    previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
-                    resumed = resumed,
-                ),
-            )
-        }
-    }
+    @Inject lateinit var channelStore: CorpusChannelStore
 
-    override val detailContinuationCursor: String? get() = null
+    private val model: CorpusTagDetailViewModel by viewModels()
+    private val glide: RequestManager by lazy { Glide.with(this) }
 
-    override fun canLoadMore(state: FeedUiState): Boolean =
-        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)
+    private var binding: FragmentCorpusShowcaseBinding? = null
+    private var heroView: TagDetailHeroView? = null
+    private var sheetHeader: CorpusCurvedSheetHeaderView? = null
+    private var filterToolbar: CorpusFilterToolbarView? = null
 
-    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> {
-        val gated = isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)
-        // 若 MAX 在会话中途过期，必须同时剥离已挂载的 CorpusContinueItem，防止点按绕过翻页门控。
-        val sanitized = if (gated) {
-            visibleItems.filterNot { it.isCorpusContinueItem() }
-        } else {
-            visibleItems
-        }
-        return applyRankPreviewGate(
-            route = TemplateRoute.CORPUS_TAG_DETAIL,
-            entitlements = entitlements,
-            analytics = analytics,
-            visibleItems = sanitized,
-            state = state,
-            isAuxiliaryItem = { it is TopicAuthorsStripItem },
-        )
-    }
+    private var statusBarInset = 0
+    private var navBarInset = 0
+    private var appliedToolbarHeightPx = -1
+    private var lastAppBarOffset = 0
+    private var topChromeOverHero: Boolean? = null
+    private var mountedKey: String? = null
 
-    override fun createDetailFeedPagination(): IllustDetailFeedPagination? =
-        if (isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
-            null
-        } else {
-            IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
-        }
-
-    override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
-
-    override fun onListReady(listView: RecyclerView) {
-        val manager = listView.layoutManager
-        listView.addItemDecoration(
-            if (manager is JustifiedLayoutManager) {
-                JustifiedItemDecoration(manager, edgeHeaderAtTop = true)
-            } else {
-                SpacesItemWithOptionalHeadDecoration(DensityUtil.dp2px(8.0f))
-            }
-        )
-    }
-
-    override fun onCreateRenderers() = super.onCreateRenderers() +
-        topicAuthorsStripRenderer(illustGlide) { topicTag ->
-            openTopicAuthorsOrGate(topicTag)
-        } +
-        feedViewModel.corpusPagingContinuationRenderer() +
-        rankUpgradeFooterRenderer(analytics, entitlements) {
-            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
-        }
-
-    override fun onListCommitted(state: FeedUiState) {
-        super.onListCommitted(state)
-        if (!isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
-            feedViewModel.offerCorpusPagingContinuation()
-        }
-    }
+    private val tagName: String
+        get() = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty().trim()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        setUpToolbar(binding, feedBinding.feedListView)
-        val tag = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty()
-        binding.toolbarTitle.text = tag
-        observeRankEntitlement(entitlements, TemplateRoute.CORPUS_TAG_DETAIL, analytics) {
-            rerenderFeedState()
-            if (!isRankPreviewGated(TemplateRoute.CORPUS_TAG_DETAIL, entitlements)) {
-                feedViewModel.offerCorpusPagingContinuation()
+        pinHostGlide(glide)
+        val b = FragmentCorpusShowcaseBinding.bind(view)
+        binding = b
+        val ctx = requireContext()
+
+        val initialKind = CorpusWorkKind.fromApi(arguments?.getString(CorpusNavigation.ARG_INITIAL_KIND))
+        val effectiveInitialKind = if (entitlements.hasAccess(MembershipTier.MAX)) initialKind else CorpusWorkKind.ILLUST
+        model.initialize(tagName, effectiveInitialKind)
+
+        setupChrome(b)
+        setupAppBar(b)
+        syncGlassQuality()
+
+        b.topBarContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            val h = bottom - top
+            if (h > 0 && h != appliedToolbarHeightPx) {
+                v.post { syncToolbarMetrics() }
             }
         }
-        if (CorpusTopicSupport.isAvailable()) {
-            CorpusTopicSupport.withNormalizedSingleTopicTag(viewLifecycleOwner.lifecycleScope, tag) { topicTag ->
-                if (topicTag != null) {
-                    binding.toolbar.menu.add(R.string.corpus_topic_authors).apply {
-                        setIcon(R.drawable.ic_setcat_person)
-                        setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                        setOnMenuItemClickListener {
-                            openTopicAuthorsOrGate(topicTag)
-                            true
+
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            statusBarInset = bars.top
+            navBarInset = bars.bottom
+            b.topBarContainer.updatePadding(top = bars.top)
+            syncToolbarMetrics()
+            (currentFeedChild() as? CorpusScrollablePage)?.applyBottomPadding(navBarInset + ctx.dp(20))
+            insets
+        }
+        ViewCompat.requestApplyInsets(view)
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    model.query.collect { q ->
+                        filterToolbar?.bind(q)
+                        mountFeedIfNeeded(q)
+                    }
+                }
+                launch {
+                    model.heroCoverUrl.collect { url ->
+                        heroView?.bindBackdropUrl(url)
+                    }
+                }
+                launch {
+                    model.topicAuthors.collect { authors ->
+                        heroView?.bindAuthors(authors)
+                    }
+                }
+                launch {
+                    entitlements.snapshot.collect { snapshot ->
+                        val hasMax = snapshot.hasRankAccess(MembershipTier.MAX)
+                        model.ensureAuthorsLoaded(tagName, hasMax)
+                        if (!hasMax && !model.query.value.allowsFirstPagePreview()) {
+                            model.updateQuery {
+                                it.copy(
+                                    kind = CorpusWorkKind.ILLUST,
+                                    sort = CorpusWorkSort.POPULAR,
+                                    minBookmarks = 0,
+                                    excludeAi = false,
+                                )
+                            }
                         }
                     }
-                    binding.toolbar.tintMenuIconsWhite()
                 }
+                launch {
+                    SessionManager.loggedInAccount.asFlow().collect {
+                        mountFeedIfNeeded(model.query.value)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncGlassQuality()
+        syncAppBarCollapse(lastAppBarOffset)
+    }
+
+    override fun onDestroyView() {
+        filterToolbar?.dismissMenus()
+        filterToolbar = null
+        sheetHeader = null
+        heroView?.recycleBackdrop()
+        heroView = null
+        binding = null
+        topChromeOverHero = null
+        appliedToolbarHeightPx = -1
+        lastAppBarOffset = 0
+        mountedKey = null
+        super.onDestroyView()
+    }
+
+    override fun onCorpusHeroCoverCandidate(url: String) {
+        model.offerHeroCover(url)
+    }
+
+    override fun onResetCorpusFilters() {
+        model.resetFilters()
+    }
+
+    private fun setupChrome(b: FragmentCorpusShowcaseBinding) {
+        val ctx = requireContext()
+        b.topBarTitle.text = getString(R.string.corpus_tag_detail_title_format, tagName)
+        b.navBackContainer.pressScale(0.92f)
+        b.navBackContainer.setOnClickListener { v ->
+            WitHaptics.tick(v)
+            activity?.onBackPressedDispatcher?.onBackPressed()
+        }
+        if (CorpusTopicSupport.isAvailable()) {
+            CorpusTopicSupport.withNormalizedSingleTopicTag(viewLifecycleOwner.lifecycleScope, tagName) { topicTag ->
+                if (topicTag != null && binding != null) {
+                    b.navActionContainer.isVisible = true
+                    b.navActionContainer.contentDescription = getString(R.string.corpus_topic_authors)
+                    b.navActionIcon.setImageResource(R.drawable.ic_setcat_person)
+                    b.navActionContainer.pressScale(0.92f)
+                    b.navActionContainer.setOnClickListener { v ->
+                        WitHaptics.tick(v)
+                        openTopicAuthorsOrGate(topicTag)
+                    }
+                    topChromeOverHero?.let { over ->
+                        styleFloatingChromeButton(ctx, V3Palette.from(ctx), b.navActionPill, b.navActionIcon, over)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun setupAppBar(b: FragmentCorpusShowcaseBinding) {
+        val ctx = requireContext()
+        val hero = TagDetailHeroView(
+            context = ctx,
+            glide = glide,
+            tagName = tagName,
+            onPixivSearch = {
+                startActivity(
+                    Intent(ctx, SearchActivity::class.java)
+                        .putExtra(Params.KEY_WORD, tagName)
+                        .putExtra(Params.INDEX, 0),
+                )
+            },
+            onSaveChannel = {
+                showAddTagToChannelDialog(channelStore, tagName)
+            },
+            onCopyTag = {
+                Common.copy(ctx, tagName)
+            },
+            onAuthorClick = { uid ->
+                startActivity(Intent(ctx, UActivity::class.java).putExtra(Params.USER_ID, uid))
+            },
+            onAuthorLongClick = { user ->
+                CorpusNavigation.openArtistWorks(
+                    context = ctx,
+                    artistId = user.id,
+                    artistName = user.name,
+                    artistAvatarUrl = user.profile_image_urls?.medium,
+                )
+            },
+            onSeeAllAuthors = {
+                openTopicAuthorsOrGate(tagName)
+            },
+        ).also { heroView = it }
+
+        val sheet = CorpusCurvedSheetHeaderView(ctx).also { sheetHeader = it }
+        val toolbar = CorpusFilterToolbarView(
+            context = ctx,
+            allowShelfSort = false,
+            onSelectKind = { kind -> applyFilterOrGate { it.copy(kind = kind) } },
+            onSelectSort = { sort -> applyFilterOrGate { it.copy(sort = sort) } },
+            onSelectMinBookmarks = { min -> applyFilterOrGate { it.copy(minBookmarks = min) } },
+            onToggleExcludeAi = { noAi -> applyFilterOrGate { it.copy(excludeAi = noAi) } },
+            onResetFilters = { model.resetFilters() },
+            readExcludeAi = { model.query.value.excludeAi },
+        ).also { filterToolbar = it }
+        sheet.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+
+        b.showcaseAppBar.removeAllViews()
+        b.showcaseAppBar.addView(
+            hero,
+            AppBarLayout.LayoutParams(-1, -2).apply {
+                scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+                    AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
+            },
+        )
+        b.showcaseAppBar.addView(
+            sheet,
+            AppBarLayout.LayoutParams(-1, -2).apply {
+                scrollFlags = 0
+                topMargin = -ctx.dp(ARTLIST_SHEET_OVERLAP_DP)
+            },
+        )
+        syncToolbarMetrics()
+        b.showcaseAppBar.addOnOffsetChangedListener { _, verticalOffset ->
+            syncAppBarCollapse(verticalOffset)
+        }
+    }
+
+    private fun applyFilterOrGate(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
+        val candidate = transform(model.query.value)
+        if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.allowsFirstPagePreview()) {
+            if (showRankUpgradeSheet(TemplateRoute.CORPUS_TAG_DETAIL, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = TemplateRoute.CORPUS_TAG_DETAIL,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
+            // Keep UI snapped to current valid query
+            filterToolbar?.bind(model.query.value, animate = true)
+            return
+        }
+        model.updateQuery { candidate }
+    }
+
+    private fun mountFeedIfNeeded(query: CorpusWorksQuery) {
+        val b = binding ?: return
+        val uid = SessionManager.loggedInUid
+        val key = "$uid:$tagName:${query.kind}:${query.effectiveSort}:${query.minBookmarks}:${query.excludeAi}"
+        val existing = currentFeedChild()
+        if (existing != null && (mountedKey == key || existing.tag == key)) {
+            mountedKey = key
+            (existing as? CorpusScrollablePage)?.applyBottomPadding(navBarInset + requireContext().dp(20))
+            return
+        }
+        mountedKey = key
+
+        val child: Fragment = when (query.kind) {
+            CorpusWorkKind.ILLUST -> CorpusWorksIllustFeedFragment.newInstance(
+                query = query,
+                gateRoute = TemplateRoute.CORPUS_TAG_DETAIL,
+                innerRefreshEnabled = true,
+            )
+            CorpusWorkKind.NOVEL -> CorpusWorksNovelFeedFragment.newInstance(
+                query = query,
+                gateRoute = TemplateRoute.CORPUS_TAG_DETAIL,
+                innerRefreshEnabled = true,
+            )
+        }
+        if (isAdded && !childFragmentManager.isStateSaved) {
+            childFragmentManager.beginTransaction()
+                .replace(b.showcaseContentHost.id, child, key)
+                .commit()
+            b.showcaseContentHost.post {
+                (currentFeedChild() as? CorpusScrollablePage)
+                    ?.applyBottomPadding(navBarInset + requireContext().dp(20))
+            }
+        }
+    }
+
+    private fun currentFeedChild(): Fragment? =
+        binding?.showcaseContentHost?.id?.let { childFragmentManager.findFragmentById(it) }
+
+    private fun effectiveToolbarHeightPx(): Int {
+        val measured = binding?.topBarContainer?.height ?: 0
+        return if (measured > 0) measured else statusBarInset + requireContext().dp(52)
+    }
+
+    private fun syncToolbarMetrics() {
+        val b = binding ?: return
+        val toolbarH = effectiveToolbarHeightPx()
+        heroView?.applyTopToolbarHeight(toolbarH)
+        if (b.topBarScrim.layoutParams.height != toolbarH) {
+            b.topBarScrim.updateLayoutParams { height = toolbarH }
+        }
+        if (toolbarH != appliedToolbarHeightPx) {
+            appliedToolbarHeightPx = toolbarH
+            syncAppBarCollapse(lastAppBarOffset)
+        }
+    }
+
+    private fun syncAppBarCollapse(verticalOffset: Int) {
+        lastAppBarOffset = verticalOffset
+        val b = binding ?: return
+        val total = b.showcaseAppBar.totalScrollRange
+        val fraction = if (total > 0) (abs(verticalOffset).toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+
+        sheetHeader?.updateCollapseFraction(fraction)
+        val chromeAlpha = ((fraction - 0.52f) / 0.48f).coerceIn(0f, 1f)
+        b.topBarScrim.alpha = chromeAlpha
+        b.topTitleGroup.alpha = chromeAlpha
+
+        val overHero = fraction < 0.72f
+        if (topChromeOverHero != overHero) {
+            topChromeOverHero = overHero
+            val ctx = requireContext()
+            val palette = V3Palette.from(ctx)
+            styleFloatingChromeButton(ctx, palette, b.navBackPill, b.navBackIcon, overHero)
+            if (b.navActionContainer.isVisible) {
+                styleFloatingChromeButton(ctx, palette, b.navActionPill, b.navActionIcon, overHero)
+            }
+            activity?.window?.let { window ->
+                val useLightIcons = overHero || palette.isDark
+                WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !useLightIcons
             }
         }
     }
@@ -222,15 +491,191 @@ class CorpusTagDetailFragment : IllustFeedFragment(R.layout.fragment_toolbar_fee
         }
     }
 
-    companion object {
-        /** 服务端同样把 limit 卡在 30，两边一起改才有意义。 */
-        private const val PAGE_SIZE = 30
+    private fun syncGlassQuality() {
+        val settings = if (::settingsProvider.isInitialized) settingsProvider.current() else null
+        binding?.showcaseGlassRoot?.quality = WitLiquidGlassQuality.fromOrdinal(settings?.liquidGlassQuality ?: 0)
+    }
 
-        fun newInstance(tag: String): CorpusTagDetailFragment {
-            return CorpusTagDetailFragment().apply {
-                arguments = bundleOf(CorpusTagsFragment.ARG_TAG to tag)
-            }
+    companion object {
+        fun newInstance(
+            tag: String,
+            initialKind: CorpusWorkKind = CorpusWorkKind.ILLUST,
+        ): CorpusTagDetailFragment = CorpusTagDetailFragment().apply {
+            arguments = bundleOf(
+                CorpusTagsFragment.ARG_TAG to tag,
+                CorpusNavigation.ARG_INITIAL_KIND to initialKind.apiValue,
+            )
         }
+    }
+}
+
+private class TagDetailHeroView(
+    context: Context,
+    glide: RequestManager,
+    tagName: String,
+    onPixivSearch: () -> Unit,
+    onSaveChannel: () -> Unit,
+    onCopyTag: () -> Unit,
+    private val onAuthorClick: (Long) -> Unit,
+    private val onAuthorLongClick: (ceui.loxia.User) -> Unit,
+    onSeeAllAuthors: () -> Unit,
+) : CorpusAtmosphericHeroBase(context, glide) {
+
+    private val authorsContainer = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isVisible = false
+    }
+    private val authorsStrip = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val trackedAvatars = ArrayList<ImageView>()
+
+    init {
+        val eyebrow = context.label(
+            context.getString(R.string.corpus_tag_detail_eyebrow),
+            10.5f,
+            700,
+            0xE6FFFFFF.toInt(),
+        ).apply {
+            letterSpacing = 0.08f
+            setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+            background = shape(context.dpF(999f), 0x26FFFFFF, 0x33FFFFFF, context.hairlinePx())
+        }
+        heroContent.addView(eyebrow, LinearLayout.LayoutParams(-2, -2))
+
+        val title = context.label("#$tagName", 24f, 700, Color.WHITE).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(context.dpF(5f), 0f, context.dpF(1.5f), 0x55000000)
+        }
+        heroContent.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
+
+        val actionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                buildGlassPill(context.getString(R.string.corpus_tag_detail_pixiv_search), R.drawable.ic_search_black_24dp, onPixivSearch),
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) },
+            )
+            addView(
+                buildGlassPill(context.getString(R.string.corpus_tag_detail_save_channel), R.drawable.ic_add_black_24dp, onSaveChannel),
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) },
+            )
+            addView(
+                buildGlassPill(context.getString(R.string.v3_tag_menu_copy_original), R.drawable.chat_ic_content_copy, onCopyTag),
+                LinearLayout.LayoutParams(-2, -2),
+            )
+        }
+        val actionScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(actionRow, LayoutParams(-2, -2))
+        }
+        heroContent.addView(actionScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+
+        // Inline Representative Authors Strip inside the Hero
+        val authorsHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                context.label(
+                    context.getString(R.string.corpus_tag_detail_authors_heading),
+                    12f,
+                    600,
+                    0xD9FFFFFF.toInt(),
+                ),
+                LinearLayout.LayoutParams(0, -2, 1f),
+            )
+            val allBtn = context.label(
+                context.getString(R.string.corpus_tag_detail_authors_all),
+                12f,
+                700,
+                Color.WHITE,
+            ).apply {
+                setPadding(context.dp(8), context.dp(4), context.dp(4), context.dp(4))
+                background = context.ripple(null, shape(context.dpF(10f), Color.WHITE))
+                isClickable = true
+                isFocusable = true
+                pressScale(0.95f)
+                setOnClickListener { v ->
+                    WitHaptics.tick(v)
+                    onSeeAllAuthors()
+                }
+            }
+            addView(allBtn, LinearLayout.LayoutParams(-2, -2))
+        }
+        val stripScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(authorsStrip, LayoutParams(-2, -2))
+        }
+        authorsContainer.addView(authorsHeader, LinearLayout.LayoutParams(-1, -2))
+        authorsContainer.addView(stripScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
+        heroContent.addView(authorsContainer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+    }
+
+    fun bindAuthors(authors: List<UserPreview>) {
+        trackedAvatars.forEach { glide.clear(it) }
+        trackedAvatars.clear()
+        authorsStrip.removeAllViews()
+        authorsContainer.isVisible = authors.isNotEmpty()
+        if (authors.isEmpty()) return
+
+        authors.forEach { preview ->
+            val user = preview.user ?: return@forEach
+            val tile = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(context.dp(4), context.dp(2), context.dp(4), context.dp(2))
+                background = context.ripple(null, shape(context.dpF(14f), Color.WHITE))
+                isClickable = true
+                isFocusable = true
+                pressScale(0.94f)
+                setOnClickListener { v ->
+                    WitHaptics.tick(v)
+                    onAuthorClick(user.id)
+                }
+                setOnLongClickListener { v ->
+                    WitHaptics.prepareLongClick(v)
+                    onAuthorLongClick(user)
+                    true
+                }
+            }
+            val ring = FrameLayout(context).apply {
+                background = shape(context.dpF(999f), 0x26FFFFFF, 0x70FFFFFF, context.dp(1).coerceAtLeast(2))
+                setPadding(context.dp(2), context.dp(2), context.dp(2), context.dp(2))
+            }
+            val avatar = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = shape(context.dpF(999f), 0x33FFFFFF)
+                clipToOutline = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            ring.addView(avatar, FrameLayout.LayoutParams(-1, -1))
+            trackedAvatars.add(avatar)
+            glide.load(GlideUtil.getUrl(user.profile_image_urls?.medium))
+                .placeholder(R.color.v3_surface_2)
+                .error(R.drawable.no_profile)
+                .into(avatar)
+
+            tile.addView(ring, LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
+            tile.addView(
+                context.label(user.name.orEmpty(), 11f, 500, 0xEBFFFFFF.toInt()).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LinearLayout.LayoutParams(context.dp(60), -2).apply { topMargin = context.dp(4) },
+            )
+            authorsStrip.addView(tile, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(6) })
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        trackedAvatars.forEach { glide.clear(it) }
+        trackedAvatars.clear()
+        super.onDetachedFromWindow()
     }
 }
 

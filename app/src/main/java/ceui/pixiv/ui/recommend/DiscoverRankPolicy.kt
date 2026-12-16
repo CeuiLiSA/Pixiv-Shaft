@@ -101,6 +101,13 @@ object DiscoverRankPolicy {
             benefitLineRes = R.string.rank_gate_benefit_tag,
         ),
         RankAccessSpec(
+            route = TemplateRoute.CORPUS_ARTIST_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.corpus_artist_works_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_corpus_library,
+        ),
+        RankAccessSpec(
             route = TemplateRoute.ARTIST_AVG_RANK,
             requiredTier = MembershipTier.MAX,
             titleRes = R.string.artist_avg_rank_title,
@@ -162,7 +169,9 @@ object DiscoverRankPolicy {
         !isLite || (
             requiredTierOf(route) == MembershipTier.FREE &&
                 route != TemplateRoute.CORPUS_TOPIC_AUTHORS &&
-                route != TemplateRoute.CORPUS_TOPIC_UPDATES
+                route != TemplateRoute.CORPUS_TOPIC_UPDATES &&
+                route != TemplateRoute.CORPUS_SEARCH &&
+                route != TemplateRoute.CORPUS_ARTIST_WORKS
             )
 
     /** 返回所有需要 PRO 或 MAX 的路由配置（供单测与策略校验）。 */
