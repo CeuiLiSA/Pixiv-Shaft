@@ -399,6 +399,7 @@ class RankUpgradeSheetTest {
         for (locale in listOf(Locale.SIMPLIFIED_CHINESE, Locale.TRADITIONAL_CHINESE, Locale.ENGLISH)) {
             val ctx = themedContext(dark = false, locale = locale)
             val proPerk = ctx.getString(R.string.rank_gate_sheet_perk_ranks_pro)
+            val usagePro = ctx.getString(R.string.nana7mi_usage_plan_feature_ranks_pro)
             val expectedProChips = listOf(
                 R.string.month_rank,
                 R.string.series_rank,
@@ -406,10 +407,13 @@ class RankUpgradeSheetTest {
                 R.string.ugoira_rank,
                 R.string.novel_length_rank,
                 R.string.trending_artists,
+                R.string.corpus_search_gate_title,
             ).map(ctx::getString)
             expectedProChips.forEach { name ->
                 assertTrue("[$locale] PRO perks copy missing '$name': $proPerk", proPerk.contains(name))
             }
+            val searchGateTitle = ctx.getString(R.string.corpus_search_gate_title)
+            assertTrue("[$locale] Usage PRO feature copy missing '$searchGateTitle': $usagePro", usagePro.contains(searchGateTitle))
 
             val expectedMaxChips = listOf(
                 R.string.tag_rank,
@@ -434,9 +438,20 @@ class RankUpgradeSheetTest {
             }
 
             val usageMax = ctx.getString(R.string.nana7mi_usage_plan_feature_ranks_max)
+            val vaultTitle = ctx.getString(R.string.corpus_library)
+            assertTrue("[$locale] Usage MAX feature copy missing '$vaultTitle': $usageMax", usageMax.contains(vaultTitle))
             expectedTopics.forEach { name ->
                 assertTrue("[$locale] Usage MAX feature copy missing '$name': $usageMax", usageMax.contains(name))
             }
+
+            val corpusBenefit = ctx.getString(R.string.rank_gate_benefit_corpus_library)
+            assertTrue("[$locale] Corpus benefit missing '$vaultTitle': $corpusBenefit", corpusBenefit.contains(vaultTitle))
+            assertFalse("[$locale] Corpus benefit must not mention quota-free: $corpusBenefit", corpusBenefit.contains("免额度"))
+            assertFalse("[$locale] Corpus benefit must not mention quota-free: $corpusBenefit", corpusBenefit.contains("免額度"))
+            assertFalse(
+                "[$locale] Corpus benefit must not mention quota: $corpusBenefit",
+                corpusBenefit.lowercase(Locale.ROOT).contains("quota"),
+            )
         }
     }
 

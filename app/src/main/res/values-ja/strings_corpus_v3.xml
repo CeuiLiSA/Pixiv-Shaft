@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">アーカイブ</string>
+    <string name="corpus_hub_eyebrow">VAULT</string>
+    <string name="corpus_hub_title">Shaft珍蔵庫</string>
     <string name="corpus_hub_subtitle">高速アーカイブ検索 · 旧ペンネーム対応 · カスタムチャンネル</string>
     <string name="corpus_hub_search_placeholder">作品タイトル、作者名・旧名、タグを検索…</string>
     <string name="corpus_hub_tab_explore">作品</string>
@@ -24,7 +24,7 @@
     <string name="corpus_filter_exclude_ai">AI作品を除外</string>
     <string name="corpus_filter_ai_note">判定不明の作品は残る場合があります</string>
     <string name="corpus_filter_reset">リセット</string>
-    <string name="corpus_explore_locked_title">アーカイブ全体を利用する</string>
+    <string name="corpus_explore_locked_title">Shaft珍蔵庫をすべて解放</string>
     <string name="corpus_explore_locked_subtitle">MAXにアップグレードすると全作品閲覧、小説アーカイブ、ブックマーク数フィルタ、作者別代表作、カスタムチャンネルが解放されます。</string>
     <string name="corpus_explore_locked_cta">MAXプランを見る</string>
     <string name="corpus_works_empty">条件に一致する収録作品がありません</string>
@@ -33,7 +33,7 @@
     <string name="corpus_tags_filter_hint">読み込み済みのタグを絞り込み…</string>
     <string name="corpus_tags_filter_empty">「%1$s」に一致するタグがありません</string>
     <string name="corpus_tags_action_add_channel">チャンネルに追加</string>
-    <string name="corpus_tags_action_open_corpus">アーカイブの人気作品</string>
+    <string name="corpus_tags_action_open_corpus">Shaft珍蔵庫の人気作品</string>
 
     <string name="corpus_tag_detail_eyebrow">収録タグ</string>
     <string name="corpus_tag_detail_pixiv_search">Pixiv検索</string>
@@ -83,7 +83,7 @@
     <string name="corpus_channel_pick_title">チャンネルに追加</string>
     <string name="corpus_channel_pick_create_new">このタグで新規チャンネルを作成…</string>
     <string name="corpus_channel_save_from_topic">チャンネル保存</string>
-    <string name="corpus_channel_continuation_divider">ピックアップ終了 · ここからアーカイブ収録作品</string>
+    <string name="corpus_channel_continuation_divider">ピックアップ終了 · ここからShaft珍蔵庫の収録作品</string>
     <string name="corpus_channel_partial_banner">一部テーマを集計中です。下に引いて更新できます</string>
 
     <string name="corpus_stats_section_pulse">コミュニティ活性度</string>
@@ -149,11 +149,13 @@
     <string name="corpus_search_pro_locked_hint">この条件の絞り込みにはPROプランが必要です</string>
     <string name="corpus_search_max_locked_hint">この絞り込みまたは平均順にはMAXプランが必要です</string>
     <string name="corpus_search_upgrade_cta">プランを見る</string>
+    <string name="corpus_search_gate_title">Shaft珍蔵庫 高速検索</string>
+    <string name="corpus_search_gate_benefit">作品タイトル・旧ペンネーム検索、詳細フィルタ、無制限ページ送りを解放します。</string>
 
-    <string name="corpus_search_entry_title">高速アーカイブ検索 · 作品庫</string>
+    <string name="corpus_search_entry_title">高速検索 · Shaft珍蔵庫</string>
     <string name="corpus_search_entry_subtitle">無料で作品・旧名作者を検索 · 人気タグ一覧とカスタムチャンネル</string>
     <string name="corpus_search_entry_action_search">高速検索</string>
-    <string name="corpus_search_entry_action_hub">アーカイブへ</string>
+    <string name="corpus_search_entry_action_hub">珍蔵庫へ</string>
     <string name="corpus_search_user_fallback_title">作者が見つかりませんか？</string>
     <string name="corpus_search_user_fallback_desc">アーカイブ作者検索で「%1$s」を探す（旧ペンネーム対応）</string>
     <string name="corpus_search_user_fallback_cta">旧名で検索</string>

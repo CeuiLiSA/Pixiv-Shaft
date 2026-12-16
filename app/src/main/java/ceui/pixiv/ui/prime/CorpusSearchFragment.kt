@@ -23,7 +23,6 @@ import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.core.widget.NestedScrollView
@@ -37,6 +36,7 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.UActivity
@@ -47,8 +47,11 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
+import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
+import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
@@ -57,17 +60,22 @@ import ceui.pixiv.ui.artlist.ArtlistDropdownTrigger
 import ceui.pixiv.ui.artlist.ArtlistRatingSegmentedControl
 import ceui.pixiv.ui.artlist.ArtlistScopeTabBar
 import ceui.pixiv.ui.artlist.artlistSectionHeader
+import ceui.pixiv.ui.common.IllustDetailFeedPagination
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.recommend.ArtistRankFeedSource
 import ceui.pixiv.ui.recommend.BookmarkRankFeedSource
-import ceui.pixiv.ui.recommend.BookmarkRankIllustFeedFragment
-import ceui.pixiv.ui.recommend.BookmarkRankNovelFeedFragment
 import ceui.pixiv.ui.recommend.RESTRICT_SFW
 import ceui.pixiv.ui.recommend.RankType
 import ceui.pixiv.ui.recommend.RankUpgradeSheet
+import ceui.pixiv.ui.recommend.applyRankPreviewGate
+import ceui.pixiv.ui.recommend.isRankPreviewGated
+import ceui.pixiv.ui.recommend.observeRankEntitlement
+import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
 import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.recommend.trackRankGateActionBlock
+import ceui.pixiv.ui.usage.EntitlementSnapshot
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -131,7 +139,7 @@ data class CorpusSearchUiState(
     // Main Corpus filters
     val corpusMode: CorpusSearchSelectorMode = CorpusSearchSelectorMode.KEYWORD,
     val corpusKind: CorpusWorkKind = CorpusWorkKind.ILLUST,
-    val corpusSort: CorpusWorkSort = CorpusWorkSort.SHELF,
+    val corpusSort: CorpusWorkSort = CorpusWorkSort.POPULAR,
     val corpusMinBookmarks: Int = 0,
     val corpusExcludeAi: Boolean = false,
 ) {
@@ -165,12 +173,14 @@ data class CorpusSearchUiState(
         length = workLength.takeIf { workType == RankType.NOVEL },
     )
 
-    fun v2GateRoute(): TemplateRoute = when {
-        !workYear.isNullOrBlank() -> TemplateRoute.YEAR_RANK
-        !workMonth.isNullOrBlank() -> TemplateRoute.MONTH_RANK
-        !workLength.isNullOrBlank() -> TemplateRoute.NOVEL_LENGTH_RANK
-        !workTag.isNullOrBlank() -> TemplateRoute.UGOIRA_RANK
-        else -> TemplateRoute.CORPUS_LIBRARY
+    fun v2GateRoute(): TemplateRoute = v2GateRouteFor(workYear)
+
+    fun artistGateRoute(): TemplateRoute =
+        if (artistSort == "avg") TemplateRoute.ARTIST_AVG_RANK else TemplateRoute.CORPUS_SEARCH
+
+    companion object {
+        fun v2GateRouteFor(year: String?): TemplateRoute =
+            if (!year.isNullOrBlank()) TemplateRoute.YEAR_RANK else TemplateRoute.CORPUS_SEARCH
     }
 }
 
@@ -261,7 +271,6 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
     private var resultsHost: FrameLayout? = null
     private var landingScroll: NestedScrollView? = null
     private var landingSuggestionsFlow: FlexboxLayout? = null
-    private var gateHost: FrameLayout? = null
     private var activeMenu: WitLiquidGlassMenu? = null
 
     private var renderedSubFilterScope: CorpusSearchScope? = null
@@ -271,7 +280,6 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
     private var artistSortControl: ArtlistRatingSegmentedControl? = null
     private var corpusModeControl: ArtlistRatingSegmentedControl? = null
     private var corpusFilterToolbar: CorpusFilterToolbarView? = null
-    private var renderedGateKey: String? = null
 
     private var statusBarInset = 0
     private var navBarInset = 0
@@ -291,7 +299,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             setBackgroundColor(pageBg)
         }.also { glassRoot = it }
 
-        // Child 0: Content stage (results / pre-search editorial landing / entitlement gate)
+        // Child 0: Content stage (results / pre-search editorial landing)
         val contentStage = FrameLayout(ctx).apply {
             setBackgroundColor(pageBg)
         }
@@ -299,14 +307,9 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             id = R.id.corpus_search_results_host
             isVisible = false
         }.also { resultsHost = it }
-        val gateContainer = FrameLayout(ctx).apply {
-            isVisible = false
-            setPadding(ctx.dp(16), ctx.dp(20), ctx.dp(16), ctx.dp(24))
-        }.also { gateHost = it }
         val landing = buildLandingView(ctx, palette).also { landingScroll = it }
 
         contentStage.addView(resContainer, FrameLayout.LayoutParams(-1, -1))
-        contentStage.addView(gateContainer, FrameLayout.LayoutParams(-1, -1))
         contentStage.addView(landing, FrameLayout.LayoutParams(-1, -1))
         root.addView(contentStage, FrameLayout.LayoutParams(-1, -1))
 
@@ -387,6 +390,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         model.applyInitialArgs(arguments)
+        sanitizeGatedFiltersIfNeeded(entitlements.currentSnapshot())
         syncGlassQuality()
         applyStatusBarAppearance()
 
@@ -422,7 +426,8 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                     }
                 }
                 launch {
-                    entitlements.snapshot.collect {
+                    entitlements.snapshot.collect { snapshot ->
+                        sanitizeGatedFiltersIfNeeded(snapshot)
                         renderState(model.state.value)
                     }
                 }
@@ -463,7 +468,6 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         artistSortControl = null
         corpusModeControl = null
         renderedSubFilterScope = null
-        renderedGateKey = null
         glassRoot = null
         topEdgeBlur = null
         topChrome = null
@@ -476,7 +480,6 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         resultsHost = null
         landingScroll = null
         landingSuggestionsFlow = null
-        gateHost = null
         mountedResultKey = null
         super.onDestroyView()
     }
@@ -488,16 +491,84 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         month: String?,
         year: String?,
     ) {
+        val current = model.state.value
+        val effectiveLength = length.takeIf { current.workType == RankType.NOVEL }
+        val requiredTier = FirstPartyApiSupport.v2WorksRequiredTier(
+            month = month,
+            year = year,
+            tag = tag,
+            length = effectiveLength,
+        )
+        if (requiredTier != MembershipTier.FREE && !entitlements.hasAccess(requiredTier)) {
+            val gateRoute = CorpusSearchUiState.v2GateRouteFor(year)
+            if (showRankUpgradeSheet(gateRoute, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = gateRoute,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
+            return
+        }
         model.update {
             it.copy(
                 workAi = ai,
-                workLength = length,
+                workLength = effectiveLength,
                 workTag = tag,
                 workMonth = month,
                 workYear = year,
                 v2Incomplete = false,
             )
         }
+    }
+
+    private fun sanitizeGatedFiltersIfNeeded(snapshot: EntitlementSnapshot) {
+        val hasPro = snapshot.hasRankAccess(MembershipTier.PRO)
+        val hasMax = snapshot.hasRankAccess(MembershipTier.MAX)
+        model.update { cur ->
+            var next = cur
+            if (!hasPro && (next.workMonth != null || next.workTag != null || next.workLength != null)) {
+                next = next.copy(workMonth = null, workTag = null, workLength = null, v2Incomplete = false)
+            }
+            if (!hasMax) {
+                if (next.workYear != null) {
+                    next = next.copy(workYear = null, v2Incomplete = false)
+                }
+                if (next.artistSort == "avg") {
+                    next = next.copy(artistSort = "total")
+                }
+                if (!next.toCorpusWorksQuery().allowsFirstPagePreview()) {
+                    next = next.copy(
+                        corpusKind = CorpusWorkKind.ILLUST,
+                        corpusSort = CorpusWorkSort.POPULAR,
+                        corpusMinBookmarks = 0,
+                        corpusExcludeAi = false,
+                    )
+                }
+            }
+            next
+        }
+    }
+
+    private fun updateCorpusFilterOrGate(transform: (CorpusSearchUiState) -> CorpusSearchUiState) {
+        val current = model.state.value
+        val candidate = transform(current)
+        if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.toCorpusWorksQuery().allowsFirstPagePreview()) {
+            if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = TemplateRoute.CORPUS_LIBRARY,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
+            corpusFilterToolbar?.bind(current.toCorpusWorksQuery(), animate = true)
+            return
+        }
+        model.update { candidate }
     }
 
     override fun onResetCorpusFilters() {
@@ -777,74 +848,12 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         if (query.isBlank() || query.length > maxChars) {
             landingScroll?.isVisible = true
             resultsHost?.isVisible = false
-            gateHost?.isVisible = false
-            return
-        }
-
-        // Check entitlement gating cleanly before dispatching
-        val gateRequired: Pair<MembershipTier, TemplateRoute>? = when (state.scope) {
-            CorpusSearchScope.WORKS -> {
-                val tier = state.v2RequiredTier()
-                if (tier != MembershipTier.FREE && !entitlements.hasAccess(tier)) {
-                    tier to state.v2GateRoute()
-                } else {
-                    null
-                }
-            }
-            CorpusSearchScope.ARTISTS -> {
-                val tier = FirstPartyApiSupport.v2ArtistsRequiredTier(state.artistSort)
-                if (tier != MembershipTier.FREE && !entitlements.hasAccess(tier)) {
-                    tier to TemplateRoute.ARTIST_AVG_RANK
-                } else {
-                    null
-                }
-            }
-            CorpusSearchScope.CORPUS -> {
-                val corpusQuery = state.toCorpusWorksQuery()
-                val previewAllowed = corpusQuery.allowsFirstPagePreview()
-                if (!entitlements.hasAccess(MembershipTier.MAX) && !previewAllowed) {
-                    MembershipTier.MAX to TemplateRoute.CORPUS_LIBRARY
-                } else {
-                    null
-                }
-            }
-        }
-
-        if (gateRequired != null) {
-            landingScroll?.isVisible = false
-            resultsHost?.isVisible = false
-            gateHost?.isVisible = true
-            renderGateCard(ctx, gateRequired.first, gateRequired.second)
             return
         }
 
         landingScroll?.isVisible = false
-        gateHost?.isVisible = false
         resultsHost?.isVisible = true
         mountResultFragmentIfNeeded(state)
-    }
-
-    private fun renderGateCard(ctx: Context, tier: MembershipTier, route: TemplateRoute) {
-        val host = gateHost ?: return
-        val key = "${tier.name}:${route.name}"
-        if (renderedGateKey == key && host.isNotEmpty()) return
-        renderedGateKey = key
-        host.removeAllViews()
-        val subtitle = if (tier == MembershipTier.PRO) {
-            ctx.getString(R.string.corpus_search_pro_locked_hint)
-        } else {
-            ctx.getString(R.string.corpus_search_max_locked_hint)
-        }
-        val card = buildEditorialGateCard(
-            context = ctx,
-            iconRes = R.drawable.ic_setcat_sparkle,
-            title = if (tier == MembershipTier.PRO) "PRO" else "MAX",
-            subtitle = subtitle,
-            ctaText = ctx.getString(R.string.corpus_search_upgrade_cta),
-        ) {
-            showRankUpgradeSheet(route, RankUpgradeSheet.Trigger.PICKER)
-        }
-        host.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }
 
     private fun renderSubFilterBar(ctx: Context, state: CorpusSearchUiState) {
@@ -946,7 +955,21 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                             ArtlistRatingSegmentedControl.Option("avg", ctx.getString(R.string.corpus_search_artist_sort_avg)),
                         ),
                         onSelect = { nextSort ->
-                            model.update { it.copy(artistSort = nextSort) }
+                            val required = FirstPartyApiSupport.v2ArtistsRequiredTier(nextSort)
+                            if (required != MembershipTier.FREE && !entitlements.hasAccess(required)) {
+                                if (showRankUpgradeSheet(TemplateRoute.ARTIST_AVG_RANK, RankUpgradeSheet.Trigger.PICKER)) {
+                                    trackRankGateActionBlock(
+                                        analytics = analytics,
+                                        entitlements = entitlements,
+                                        route = TemplateRoute.ARTIST_AVG_RANK,
+                                        trigger = Analytics.RankGateTrigger.PICKER,
+                                        method = Analytics.RankGateBlockMethod.PICKER,
+                                    )
+                                }
+                                artistSortControl?.selectKey(model.state.value.artistSort, animate = true)
+                            } else {
+                                model.update { it.copy(artistSort = nextSort) }
+                            }
                         },
                     ).also { artistSortControl = it }
                     row.addView(sortControl, LinearLayout.LayoutParams(-2, -2))
@@ -994,10 +1017,10 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                     val toolbar = CorpusFilterToolbarView(
                         context = ctx,
                         allowShelfSort = true,
-                        onSelectKind = { kind -> model.update { it.copy(corpusKind = kind) } },
-                        onSelectSort = { sort -> model.update { it.copy(corpusSort = sort) } },
-                        onSelectMinBookmarks = { min -> model.update { it.copy(corpusMinBookmarks = min) } },
-                        onToggleExcludeAi = { noAi -> model.update { it.copy(corpusExcludeAi = noAi) } },
+                        onSelectKind = { kind -> updateCorpusFilterOrGate { it.copy(corpusKind = kind) } },
+                        onSelectSort = { sort -> updateCorpusFilterOrGate { it.copy(corpusSort = sort) } },
+                        onSelectMinBookmarks = { min -> updateCorpusFilterOrGate { it.copy(corpusMinBookmarks = min) } },
+                        onToggleExcludeAi = { noAi -> updateCorpusFilterOrGate { it.copy(corpusExcludeAi = noAi) } },
                         onResetFilters = { onResetCorpusFilters() },
                         readExcludeAi = { model.state.value.corpusExcludeAi },
                     ).also { corpusFilterToolbar = it }
@@ -1096,6 +1119,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
 
         val fragment: Fragment = when (state.scope) {
             CorpusSearchScope.WORKS -> {
+                val gateRoute = state.v2GateRoute()
                 if (state.workType == RankType.NOVEL) {
                     CorpusV2NovelSearchFeedFragment.newInstance(
                         q = state.submittedQuery,
@@ -1104,6 +1128,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                         tag = state.workTag,
                         month = state.workMonth,
                         year = state.workYear,
+                        gateRoute = gateRoute,
                     )
                 } else {
                     CorpusV2IllustSearchFeedFragment.newInstance(
@@ -1114,6 +1139,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                         tag = state.workTag,
                         month = state.workMonth,
                         year = state.workYear,
+                        gateRoute = gateRoute,
                     )
                 }
             }
@@ -1121,6 +1147,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                 CorpusV2ArtistSearchFeedFragment.newInstance(
                     q = state.submittedQuery,
                     sort = state.artistSort,
+                    gateRoute = state.artistGateRoute(),
                 )
             }
             CorpusSearchScope.CORPUS -> {
@@ -1159,7 +1186,6 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         if (h <= 0) return
         topEdgeBlur?.anchorHeightPx = h
         landingScroll?.updatePadding(top = h, bottom = navBarInset + requireContext().dp(24))
-        gateHost?.updatePadding(top = h + requireContext().dp(16), bottom = navBarInset + requireContext().dp(24))
         resultsHost?.let { host ->
             val child = childFragmentManager.findFragmentById(host.id)
             if (child is ceui.pixiv.feeds.FeedFragment) {
@@ -1187,13 +1213,23 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
 @AndroidEntryPoint
 class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment(), CorpusScrollablePage {
 
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
+
+    private val gateRoute: TemplateRoute by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(ARG_GATE_ROUTE)
+            ?.let { runCatching { TemplateRoute.valueOf(it) }.getOrNull() }
+            ?: TemplateRoute.CORPUS_SEARCH
+    }
+
     private var pendingBottomPaddingPx = 0
 
     override val applyBottomSafeInset: Boolean get() = false
 
     override val detailContinuationCursor: String? get() = null
 
-    override fun poolableBeansOf(item: ceui.pixiv.feeds.FeedItem): List<ceui.pixiv.api.model.Illust> = emptyList()
+    override fun poolableBeansOf(item: FeedItem): List<ceui.pixiv.api.model.Illust> = emptyList()
 
     override val emptyStateText: CharSequence
         get() = getString(R.string.corpus_search_empty, requireArguments().getString(ARG_Q).orEmpty())
@@ -1224,6 +1260,25 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
         )
     }
 
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(gateRoute, entitlements, analytics, visibleItems, state)
+
+    override fun createDetailFeedPagination(): IllustDetailFeedPagination? =
+        if (isRankPreviewGated(gateRoute, entitlements)) null else super.createDetailFeedPagination()
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer(analytics, entitlements) {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
+    }
+
     override fun onListReady(listView: RecyclerView) {
         super.onListReady(listView)
         listView.clipToPadding = false
@@ -1248,6 +1303,7 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
         private const val ARG_TAG = "v2s_tag"
         private const val ARG_MONTH = "v2s_month"
         private const val ARG_YEAR = "v2s_year"
+        private const val ARG_GATE_ROUTE = "v2s_gate_route"
 
         fun newInstance(
             type: String,
@@ -1257,6 +1313,7 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
             tag: String?,
             month: String?,
             year: String?,
+            gateRoute: TemplateRoute = TemplateRoute.CORPUS_SEARCH,
         ) = CorpusV2IllustSearchFeedFragment().apply {
             arguments = bundleOf(
                 ARG_TYPE to type,
@@ -1266,6 +1323,7 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
                 ARG_TAG to tag,
                 ARG_MONTH to month,
                 ARG_YEAR to year,
+                ARG_GATE_ROUTE to gateRoute.name,
             )
         }
     }
@@ -1274,6 +1332,16 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
 /** Embedded V2 `most-bookmarked?type=novel&q=` search feed (strictly omits `ai`!). */
 @AndroidEntryPoint
 class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment(), CorpusScrollablePage {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
+
+    private val gateRoute: TemplateRoute by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(ARG_GATE_ROUTE)
+            ?.let { runCatching { TemplateRoute.valueOf(it) }.getOrNull() }
+            ?: TemplateRoute.CORPUS_SEARCH
+    }
 
     private var pendingBottomPaddingPx = 0
 
@@ -1309,6 +1377,22 @@ class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment()
         )
     }
 
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(gateRoute, entitlements, analytics, visibleItems, state)
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer(analytics, entitlements) {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
+    }
+
     override fun onListReady(listView: RecyclerView) {
         super.onListReady(listView)
         listView.clipToPadding = false
@@ -1332,6 +1416,7 @@ class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment()
         private const val ARG_TAG = "v2n_tag"
         private const val ARG_MONTH = "v2n_month"
         private const val ARG_YEAR = "v2n_year"
+        private const val ARG_GATE_ROUTE = "v2n_gate_route"
 
         fun newInstance(
             q: String,
@@ -1340,6 +1425,7 @@ class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment()
             tag: String?,
             month: String?,
             year: String?,
+            gateRoute: TemplateRoute = TemplateRoute.CORPUS_SEARCH,
         ) = CorpusV2NovelSearchFeedFragment().apply {
             arguments = bundleOf(
                 ARG_Q to q,
@@ -1348,6 +1434,7 @@ class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment()
                 ARG_TAG to tag,
                 ARG_MONTH to month,
                 ARG_YEAR to year,
+                ARG_GATE_ROUTE to gateRoute.name,
             )
         }
     }
@@ -1368,6 +1455,16 @@ class CorpusV2ArtistSearchFeedFragment :
     CorpusScrollablePage {
 
     @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
+
+    private val gateRoute: TemplateRoute by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(ARG_GATE_ROUTE)
+            ?.let { runCatching { TemplateRoute.valueOf(it) }.getOrNull() }
+            ?: TemplateRoute.CORPUS_SEARCH
+    }
 
     private var pendingBottomPaddingPx = 0
 
@@ -1404,6 +1501,22 @@ class CorpusV2ArtistSearchFeedFragment :
             }
             FeedPage(updated, page.nextCursor)
         }
+    }
+
+    override fun canLoadMore(state: FeedUiState): Boolean =
+        super.canLoadMore(state) && !isRankPreviewGated(gateRoute, entitlements)
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
+        applyRankPreviewGate(gateRoute, entitlements, analytics, visibleItems, state)
+
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
+        super.onCreateRenderers() + rankUpgradeFooterRenderer(analytics, entitlements) {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
     }
 
     override fun onListReady(listView: RecyclerView) {
@@ -1455,9 +1568,18 @@ class CorpusV2ArtistSearchFeedFragment :
     companion object {
         private const val ARG_Q = "v2a_q"
         private const val ARG_SORT = "v2a_sort"
+        private const val ARG_GATE_ROUTE = "v2a_gate_route"
 
-        fun newInstance(q: String, sort: String) = CorpusV2ArtistSearchFeedFragment().apply {
-            arguments = bundleOf(ARG_Q to q, ARG_SORT to sort)
+        fun newInstance(
+            q: String,
+            sort: String,
+            gateRoute: TemplateRoute = TemplateRoute.CORPUS_SEARCH,
+        ) = CorpusV2ArtistSearchFeedFragment().apply {
+            arguments = bundleOf(
+                ARG_Q to q,
+                ARG_SORT to sort,
+                ARG_GATE_ROUTE to gateRoute.name,
+            )
         }
     }
 }

@@ -45,27 +45,26 @@ class FirstPartyApiSupportTest {
 
     @Test
     fun `corpusWorksAllowsPreview matches exact backend preview boundary`() {
-        assertTrue(
-            FirstPartyApiSupport.corpusWorksAllowsPreview(
-                selector = CorpusSelector.Tag("初音ミク"),
-                kind = CorpusWorkKind.ILLUST,
-                sort = CorpusWorkSort.POPULAR,
-                minBookmarks = null,
-                excludeAi = false,
-                isFirstPage = true,
-            ),
-        )
-        // Any deviation disables preview
-        assertFalse(
-            FirstPartyApiSupport.corpusWorksAllowsPreview(
-                selector = CorpusSelector.All,
-                kind = CorpusWorkKind.ILLUST,
-                sort = CorpusWorkSort.POPULAR,
-                minBookmarks = null,
-                excludeAi = false,
-                isFirstPage = true,
-            ),
-        )
+        // Default page-1 browsing across all 4 selectors (All / Tag / Keyword / Artist) allows preview.
+        listOf(
+            CorpusSelector.All,
+            CorpusSelector.Tag("初音ミク"),
+            CorpusSelector.Keyword("初音ミク"),
+            CorpusSelector.Artist(12345L),
+        ).forEach { selector ->
+            assertTrue(
+                "Expected default page-1 preview for $selector",
+                FirstPartyApiSupport.corpusWorksAllowsPreview(
+                    selector = selector,
+                    kind = CorpusWorkKind.ILLUST,
+                    sort = CorpusWorkSort.POPULAR,
+                    minBookmarks = null,
+                    excludeAi = false,
+                    isFirstPage = true,
+                ),
+            )
+        }
+        // Any kind / sort / minBookmarks / ai / paging deviation disables preview.
         assertFalse(
             FirstPartyApiSupport.corpusWorksAllowsPreview(
                 selector = CorpusSelector.Tag("初音ミク"),
@@ -81,6 +80,16 @@ class FirstPartyApiSupportTest {
                 selector = CorpusSelector.Tag("初音ミク"),
                 kind = CorpusWorkKind.ILLUST,
                 sort = CorpusWorkSort.NEW,
+                minBookmarks = null,
+                excludeAi = false,
+                isFirstPage = true,
+            ),
+        )
+        assertFalse(
+            FirstPartyApiSupport.corpusWorksAllowsPreview(
+                selector = CorpusSelector.Keyword("初音ミク"),
+                kind = CorpusWorkKind.ILLUST,
+                sort = CorpusWorkSort.SHELF,
                 minBookmarks = null,
                 excludeAi = false,
                 isFirstPage = true,

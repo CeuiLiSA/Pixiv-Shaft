@@ -14,7 +14,7 @@
     <string name="rank_gate_benefit_novel_length">長編・中編・短編の小説ブックマークランキングを無制限に閲覧できます。</string>
     <string name="rank_gate_benefit_trending_artists">日・週・月ごとにフォロー急上昇中の絵師ランキングを無制限に閲覧できます。</string>
     <string name="rank_gate_benefit_tag">人気タグランキング、高評価タグ一覧、テーマ別おすすめ絵師を無制限に閲覧できます。</string>
-    <string name="rank_gate_benefit_corpus_library">人気検索タグのカタログと高ブックマーク作品群を検索枠を消費せず閲覧できます。</string>
+    <string name="rank_gate_benefit_corpus_library">Shaft珍蔵庫の全高評価作品、人気タグ一覧、カスタムチャンネル、絵師収録作を詳細フィルタと無制限ページ送りで解放します。</string>
     <string name="rank_gate_benefit_artist_avg">作品あたりの平均ブックマーク数が高い実力派絵師を無制限に探せます。</string>
     <string name="rank_gate_benefit_year">歴代の年代別ランキングを自由に切り替え、往年の名作を無制限に閲覧できます。</string>
     <string name="rank_gate_benefit_consistent_artists">中央値・高評価率・下限水準の3軸を切り替え、安定した評価の絵師を無制限に探せます。</string>
@@ -29,11 +29,11 @@
     <string name="rank_gate_sheet_status_guest_topic">未ログイン · ログイン後に %1$s に加入するとタグの作者・タグの新着ピックアップを閲覧できます</string>
     <string name="rank_gate_sheet_status_free">現在のプラン：無料 · 上位 %1$d 件をプレビュー中</string>
     <string name="rank_gate_sheet_status_free_topic">現在のプラン：無料 · タグの作者・タグの新着ピックアップは %1$s 限定です</string>
-    <string name="rank_gate_sheet_status_pro_to_max">現在のプラン：PRO · MAX へアップグレードですべての深掘りランキングとタグ特集を解放</string>
+    <string name="rank_gate_sheet_status_pro_to_max">現在のプラン：PRO · MAX へアップグレードですべての深掘りランキング・Shaft珍蔵庫・タグ特集を解放</string>
     <string name="rank_gate_sheet_required_pill">%1$s が必要</string>
     <string name="rank_gate_sheet_required_pill_topic">%1$s が必要</string>
-    <string name="rank_gate_sheet_plan_summary_pro">6 ランキング · 5× 枠</string>
-    <string name="rank_gate_sheet_plan_summary_max">全ランキング・特集 · 20× 枠</string>
+    <string name="rank_gate_sheet_plan_summary_pro">6 ランキング・高速検索 · 5× 枠</string>
+    <string name="rank_gate_sheet_plan_summary_max">全ランキング・Shaft珍蔵庫 · 20× 枠</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_this">本ランキング対応</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_topic">本機能に対応</string>
     <string name="rank_gate_sheet_plan_tag_all_ranks">全ランキング収録</string>
@@ -42,16 +42,16 @@
     <string name="rank_gate_sheet_topic_name">タグの作者・タグの新着ピックアップ</string>
     <string name="rank_gate_sheet_perk_topic_benefit">すべてのタグで「タグの作者」と「タグの新着ピックアップ」を解放し、テーマ別絵師や厳選フィードを閲覧できます。</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」は MAX 限定のため PRO には含まれません</string>
-    <string name="rank_gate_sheet_perk_ranks_pro">PRO 6 ランキング：新作・シリーズ・壁紙・うごイラ・長編小説・注目絵師</string>
-    <string name="rank_gate_sheet_perk_ranks_max">MAX 8 深掘りランキング（タグ・人気検索・絵師平均・年代別・安定絵師・高ブクマ率・一枚絵・複数枚まとめ）とタグの作者・タグの新着ピックアップ</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 8 ランキング（タグ・人気検索・絵師平均・年代別・安定絵師・高ブクマ率・一枚絵・複数枚まとめ）とタグの作者・タグの新着ピックアップは対象外</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">PRO 6 ランキング（新作・シリーズ・壁紙・うごイラ・長編小説・注目絵師）と Shaft珍蔵庫 高速検索（作品タイトル・旧ペンネーム）</string>
+    <string name="rank_gate_sheet_perk_ranks_max">MAX 8 深掘りランキングと Shaft珍蔵庫フル機能（タグ・Shaft珍蔵庫の全作品/チャンネル/タグ/絵師収録・絵師平均・年代別・安定絵師・高ブクマ率・一枚絵・複数枚まとめ）とタグの作者・タグの新着ピックアップ</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">MAX 8 ランキングと Shaft珍蔵庫（タグ・Shaft珍蔵庫・絵師平均・年代別・安定絵師・高ブクマ率・一枚絵・複数枚まとめ）およびタグの作者・タグの新着ピックアップは対象外</string>
     <string name="rank_gate_sheet_perk_quota_pro">人気順検索・クラウド翻訳の枠 5×（MAX は 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">人気順検索・クラウド翻訳の枠 20×（PRO は 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">%1$s に申し込む</string>
     <string name="rank_gate_sheet_cta_upgrade">%1$s にアップグレード</string>
     <string name="rank_gate_sheet_cta_referral">または紹介プログラムで無料体験パスを入手</string>
-    <string name="nana7mi_usage_plan_feature_ranks_pro">PRO ランキング 6 種を解放（新作 / シリーズ / 壁紙 / うごイラ / 長編小説 / 注目絵師）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキング（PRO 6 種＋タグ / 人気検索 / 絵師平均 / 年代別 / 安定絵師 / 高ブクマ率 / 一枚絵 / 複数枚）とタグの作者・新着ピックアップを解放</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">PRO ランキング 6 種（新作 / シリーズ / 壁紙 / うごイラ / 長編小説 / 注目絵師）と Shaft珍蔵庫 高速検索を解放</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">全 Shaft ランキングと Shaft珍蔵庫フル機能（PRO 全特典＋タグ / Shaft珍蔵庫・絵師収録 / 絵師平均 / 年代別 / 安定絵師 / 高ブクマ率 / 一枚絵 / 複数枚）とタグの作者・新着ピックアップを解放</string>
     <string name="rank_plan_required_tier_message">ランキングの続きを見るには %1$s プランが必要です。加入済みの場合は、しばらくしてから引っ張って更新してください。</string>
     <string name="rank_plan_required_message">ランキングの続きを見るにはサブスクリプションが必要です。加入済みの場合は、しばらくしてから引っ張って更新してください。</string>
 </resources>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">Архив работ</string>
+    <string name="corpus_hub_eyebrow">CURATED</string>
+    <string name="corpus_hub_title">Shaft Vault</string>
     <string name="corpus_hub_subtitle">Быстрый поиск по архиву · Прежние имена авторов · Каналы интересов</string>
     <string name="corpus_hub_search_placeholder">Поиск названий, авторов / прежних имён или тегов…</string>
     <string name="corpus_hub_tab_explore">Работы</string>
@@ -24,7 +24,7 @@
     <string name="corpus_filter_exclude_ai">Исключить ИИ</string>
     <string name="corpus_filter_ai_note">Работы без метки ИИ могут оставаться</string>
     <string name="corpus_filter_reset">Сбросить</string>
-    <string name="corpus_explore_locked_title">Открыть весь архив</string>
+    <string name="corpus_explore_locked_title">Открыть весь Shaft Vault</string>
     <string name="corpus_explore_locked_subtitle">Перейдите на MAX для полного обзора архива, новелл, порога закладок, подборок авторов и каналов.</string>
     <string name="corpus_explore_locked_cta">Тариф MAX</string>
     <string name="corpus_works_empty">Нет проиндексированных работ по заданным фильтрам</string>
@@ -33,7 +33,7 @@
     <string name="corpus_tags_filter_hint">Фильтр загруженных тегов…</string>
     <string name="corpus_tags_filter_empty">Нет тегов, совпадающих с «%1$s»</string>
     <string name="corpus_tags_action_add_channel">Добавить в канал</string>
-    <string name="corpus_tags_action_open_corpus">Топ в архиве</string>
+    <string name="corpus_tags_action_open_corpus">Топ в Shaft Vault</string>
 
     <string name="corpus_tag_detail_eyebrow">ТЕГ АРХИВА</string>
     <string name="corpus_tag_detail_pixiv_search">Поиск Pixiv</string>
@@ -83,7 +83,7 @@
     <string name="corpus_channel_pick_title">Добавить в канал</string>
     <string name="corpus_channel_pick_create_new">Создать новый канал с этим тегом…</string>
     <string name="corpus_channel_save_from_topic">Сохранить канал</string>
-    <string name="corpus_channel_continuation_divider">Конец подборки · Далее работы из архива</string>
+    <string name="corpus_channel_continuation_divider">Конец подборки · Далее работы из Shaft Vault</string>
     <string name="corpus_channel_partial_banner">Часть тем ещё обновляется — потяните для обновления</string>
 
     <string name="corpus_stats_section_pulse">Активность сообщества</string>
@@ -149,11 +149,13 @@
     <string name="corpus_search_pro_locked_hint">Для этих фильтров требуется подписка PRO</string>
     <string name="corpus_search_max_locked_hint">Для этих фильтров или средней сортировки требуется MAX</string>
     <string name="corpus_search_upgrade_cta">Тарифы</string>
+    <string name="corpus_search_gate_title">Мгновенный поиск Shaft Vault</string>
+    <string name="corpus_search_gate_benefit">Откройте все страницы поиска по названиям, прежним именам авторов и фильтрам.</string>
 
-    <string name="corpus_search_entry_title">Быстрый поиск · Архив</string>
+    <string name="corpus_search_entry_title">Быстрый поиск · Shaft Vault</string>
     <string name="corpus_search_entry_subtitle">Бесплатный поиск работ и прежних имён · Теги и свои каналы</string>
     <string name="corpus_search_entry_action_search">Быстрый поиск</string>
-    <string name="corpus_search_entry_action_hub">Открыть архив</string>
+    <string name="corpus_search_entry_action_hub">Открыть Vault</string>
     <string name="corpus_search_user_fallback_title">Не нашли автора?</string>
     <string name="corpus_search_user_fallback_desc">Попробуйте найти «%1$s» в базе авторов (поддерживает прежние имена)</string>
     <string name="corpus_search_user_fallback_cta">Искать по прежним</string>

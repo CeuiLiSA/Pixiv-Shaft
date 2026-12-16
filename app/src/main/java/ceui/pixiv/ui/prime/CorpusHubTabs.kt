@@ -14,7 +14,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -110,7 +109,6 @@ internal class CorpusExploreTabFragment :
 
     private var filterToolbar: CorpusFilterToolbarView? = null
     private var feedContainer: FrameLayout? = null
-    private var lockContainer: FrameLayout? = null
     private var mountedKey: String? = null
     private var bottomPaddingPx: Int = 0
 
@@ -139,12 +137,7 @@ internal class CorpusExploreTabFragment :
 
         val host = FrameLayout(ctx)
         feedContainer = FrameLayout(ctx).apply { id = R.id.corpus_explore_feed_host }
-        lockContainer = FrameLayout(ctx).apply {
-            isVisible = false
-            setPadding(ctx.dp(16), ctx.dp(24), ctx.dp(16), ctx.dp(24))
-        }
         host.addView(feedContainer, FrameLayout.LayoutParams(-1, -1))
-        host.addView(lockContainer, FrameLayout.LayoutParams(-1, -1))
         root.addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
         return root
     }
@@ -152,7 +145,6 @@ internal class CorpusExploreTabFragment :
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         bottomPaddingPx = parentHub?.currentBottomPaddingPx() ?: 0
-        buildLockCard()
 
         val hubModel = parentHub?.hubModel ?: return
         viewLifecycleOwner.lifecycleScope.launch {
@@ -164,8 +156,20 @@ internal class CorpusExploreTabFragment :
                     }
                 }
                 launch {
-                    entitlements.snapshot.collect {
-                        syncFeedMount(hubModel.exploreQuery.value)
+                    entitlements.snapshot.collect { snapshot ->
+                        val cur = hubModel.exploreQuery.value
+                        if (!snapshot.hasRankAccess(MembershipTier.MAX) && !cur.allowsFirstPagePreview()) {
+                            hubModel.updateExploreQuery {
+                                it.copy(
+                                    kind = CorpusWorkKind.ILLUST,
+                                    sort = CorpusWorkSort.POPULAR,
+                                    minBookmarks = 0,
+                                    excludeAi = false,
+                                )
+                            }
+                        } else {
+                            syncFeedMount(cur)
+                        }
                     }
                 }
                 launch {
@@ -181,7 +185,6 @@ internal class CorpusExploreTabFragment :
         filterToolbar?.dismissMenus()
         filterToolbar = null
         feedContainer = null
-        lockContainer = null
         mountedKey = null
         super.onDestroyView()
     }
@@ -211,51 +214,26 @@ internal class CorpusExploreTabFragment :
     }
 
     private fun updateQueryOrGate(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
-        if (!entitlements.hasAccess(MembershipTier.MAX)) {
-            showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.PICKER)
+        val current = parentHub?.hubModel?.exploreQuery?.value ?: CorpusWorksQuery()
+        val candidate = transform(current)
+        if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.allowsFirstPagePreview()) {
+            if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = TemplateRoute.CORPUS_LIBRARY,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
+            filterToolbar?.bind(current, animate = true)
             return
         }
         parentHub?.hubModel?.updateExploreQuery(transform)
     }
 
-    private fun buildLockCard() {
-        val ctx = context ?: return
-        val lock = lockContainer ?: return
-        lock.removeAllViews()
-        val card = buildEditorialGateCard(
-            context = ctx,
-            iconRes = R.drawable.ic_setcat_sparkle,
-            title = ctx.getString(R.string.corpus_explore_locked_title),
-            subtitle = ctx.getString(R.string.corpus_explore_locked_subtitle),
-            ctaText = ctx.getString(R.string.corpus_explore_locked_cta),
-        ) {
-            showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.PAGINATION)
-        }
-        val capped = FrameLayout(ctx).apply {
-            addView(
-                card,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER_HORIZONTAL,
-                ),
-            )
-        }
-        lock.addView(capped, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-    }
-
     private fun syncFeedMount(query: CorpusWorksQuery) {
         val container = feedContainer ?: return
-        val lock = lockContainer ?: return
-        val hasMax = entitlements.hasAccess(MembershipTier.MAX)
-        if (!hasMax) {
-            container.isVisible = false
-            lock.isVisible = true
-            return
-        }
-        lock.isVisible = false
-        container.isVisible = true
-
         val uid = SessionManager.loggedInUid
         val key = "$uid:${query.kind}:${query.effectiveSort}:${query.minBookmarks}:${query.excludeAi}"
         val existing = currentChildFeed()
@@ -296,10 +274,6 @@ internal class CorpusExploreTabFragment :
 
 @AndroidEntryPoint
 internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
-
-    @Inject lateinit var entitlements: PlanEntitlements
-
-    @Inject lateinit var analytics: Analytics
 
     @Inject lateinit var channelStore: CorpusChannelStore
 
@@ -422,10 +396,8 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
             pressScale(0.98f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
-                CorpusTopicGate.openUpdates(
-                    fragment = this@CorpusChannelsTabFragment,
-                    entitlements = entitlements,
-                    analytics = analytics,
+                CorpusTopicNavigation.openUpdates(
+                    context = ctx,
                     tags = source.tags,
                     title = title,
                     subtitle = summary,
@@ -510,10 +482,8 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
                 setOnClickListener { v ->
                     WitHaptics.tick(v)
                     val summary = CorpusTopicSupport.formatTagSummary(ctx, channel.tags)
-                    CorpusTopicGate.openUpdates(
-                        fragment = this@CorpusChannelsTabFragment,
-                        entitlements = entitlements,
-                        analytics = analytics,
+                    CorpusTopicNavigation.openUpdates(
+                        context = ctx,
                         tags = channel.tags,
                         title = channel.name,
                         subtitle = summary,

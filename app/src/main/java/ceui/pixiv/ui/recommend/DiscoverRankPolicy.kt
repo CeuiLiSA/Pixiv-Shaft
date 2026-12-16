@@ -77,6 +77,13 @@ object DiscoverRankPolicy {
             unlockHeadlineRes = R.string.rank_gate_headline_pro,
             benefitLineRes = R.string.rank_gate_benefit_trending_artists,
         ),
+        RankAccessSpec(
+            route = TemplateRoute.CORPUS_SEARCH,
+            requiredTier = MembershipTier.PRO,
+            titleRes = R.string.corpus_search_gate_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_pro,
+            benefitLineRes = R.string.corpus_search_gate_benefit,
+        ),
 
         // ── MAX 档（8 个发现页入口 + 语料标签详情二级页）──
         RankAccessSpec(
@@ -169,9 +176,7 @@ object DiscoverRankPolicy {
         !isLite || (
             requiredTierOf(route) == MembershipTier.FREE &&
                 route != TemplateRoute.CORPUS_TOPIC_AUTHORS &&
-                route != TemplateRoute.CORPUS_TOPIC_UPDATES &&
-                route != TemplateRoute.CORPUS_SEARCH &&
-                route != TemplateRoute.CORPUS_ARTIST_WORKS
+                route != TemplateRoute.CORPUS_TOPIC_UPDATES
             )
 
     /** 返回所有需要 PRO 或 MAX 的路由配置（供单测与策略校验）。 */

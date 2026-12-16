@@ -47,8 +47,12 @@ import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.recommend.DiscoverRankPolicy
 import ceui.pixiv.ui.recommend.RankUpgradeSheet
+import ceui.pixiv.ui.recommend.applyRankPreviewGate
+import ceui.pixiv.ui.recommend.isRankPreviewGated
 import ceui.pixiv.ui.recommend.observeRankEntitlement
+import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
 import ceui.pixiv.ui.recommend.showRankUpgradeSheet
 import ceui.pixiv.ui.recommend.trackRankGateActionBlock
 import ceui.pixiv.ui.usage.MembershipTier
@@ -510,10 +514,41 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
         }
 
         FeedSource { cursorToken ->
-            if (!planEntitlements.hasAccess(MembershipTier.MAX)) {
-                return@FeedSource FeedPage(emptyList(), null)
-            }
+            val hasMax = planEntitlements.hasAccess(MembershipTier.MAX)
             val r18 = corpusMaxRestrict()
+            if (!hasMax) {
+                if (cursorToken != null) return@FeedSource FeedPage(emptyList(), null)
+                generation++
+                step = 0L
+                pendingHeader = emptyList()
+                continuationDividerEmitted = false
+                cursorStore.clear()
+                val cleanTags = withContext(Dispatchers.Default) {
+                    CorpusTopicSupport.collectCleanTags(raw, emptyList(), CorpusTopicNavigation.MAX_TAGS)
+                }
+                if (cleanTags.isEmpty()) return@FeedSource FeedPage(emptyList(), null)
+                // 免费 / PRO 预览态走公开的首屏预览接口（不请求无预览额度的 topic-updates / topic-authors），
+                // 首屏底部由统一 applyRankPreviewGate 挂载与发现页一致的升级引导卡。
+                val (previewItems, nextCursor) = CorpusTopicMultiTagPager.collectFiltered(
+                    startCursor = CorpusTopicCursor.initial(cleanTags, emptySet()),
+                    r18 = r18,
+                    excludeAi = false,
+                    targetCount = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+                    maxRounds = 1,
+                    transform = { batch ->
+                        withContext(Dispatchers.Default) {
+                            batch.mapNotNull { IllustFeedItem.of(it) }
+                        }
+                    },
+                )
+                val works = previewItems.withMirroredBookmarks()
+                val header: List<FeedItem> = if (works.isNotEmpty() && cleanTags.size > 1) {
+                    listOf(TopicTagsHeaderItem(cleanTags))
+                } else {
+                    emptyList()
+                }
+                return@FeedSource FeedPage(header + works, storeCursor(nextCursor))
+            }
             val excludeAi = excludeAiArg ?: CorpusTopicSupport.shouldExcludeAiOnServerForFeed()
             if (cursorToken == null) {
                 generation++
@@ -667,17 +702,27 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
     override val detailContinuationCursor: String? get() = null
 
     override fun canLoadMore(state: FeedUiState): Boolean =
-        super.canLoadMore(state) && entitlements.hasAccess(MembershipTier.MAX)
+        super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)
 
-    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> =
-        if (entitlements.hasAccess(MembershipTier.MAX)) {
-            visibleItems
-        } else {
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> {
+        val gated = isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)
+        val sanitized = if (gated) {
             visibleItems.filterNot { it.isCorpusContinueItem() }
+        } else {
+            visibleItems
         }
+        return applyRankPreviewGate(
+            route = TemplateRoute.CORPUS_LIBRARY,
+            entitlements = entitlements,
+            analytics = analytics,
+            visibleItems = sanitized,
+            state = state,
+            isAuxiliaryItem = { it !is IllustFeedItem },
+        )
+    }
 
     override fun createDetailFeedPagination(): IllustDetailFeedPagination? =
-        if (entitlements.hasAccess(MembershipTier.MAX)) {
+        if (!isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
             IllustDetailFeedPagination(feedViewModel) { feedViewModel.continueCorpusPaging() }
         } else {
             null
@@ -724,6 +769,9 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
             },
         ) { } +
         feedViewModel.corpusPagingContinuationRenderer() +
+        rankUpgradeFooterRenderer(analytics, entitlements) {
+            showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+        } +
         feedRenderer<PartialTopicUpdates, ItemFeedAppendFooterBinding>(
             inflate = ItemFeedAppendFooterBinding::inflate,
             fullSpan = true,
@@ -738,7 +786,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        if (entitlements.hasAccess(MembershipTier.MAX)) {
+        if (!isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
             feedViewModel.offerCorpusPagingContinuation()
         }
     }
@@ -791,16 +839,11 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 binding.toolbar.tintMenuIconsWhite()
             }
         }
-        var wasLocked = !entitlements.hasAccess(MembershipTier.MAX)
-        if (wasLocked && savedInstanceState == null) {
-            showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)
-        }
-        observeRankEntitlement(entitlements) { snapshot ->
+        var wasLocked = isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)
+        observeRankEntitlement(entitlements, TemplateRoute.CORPUS_LIBRARY, analytics) { snapshot ->
             val nowLocked = !snapshot.hasRankAccess(MembershipTier.MAX)
-            if (wasLocked && !nowLocked) {
+            if (wasLocked != nowLocked) {
                 feedViewModel.refresh()
-            } else if (wasLocked != nowLocked) {
-                rerenderFeedState()
             }
             wasLocked = nowLocked
         }

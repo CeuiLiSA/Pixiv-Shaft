@@ -43,6 +43,7 @@ class DiscoverRankPolicyTest {
             TemplateRoute.UGOIRA_RANK,
             TemplateRoute.NOVEL_LENGTH_RANK,
             TemplateRoute.TRENDING_ARTISTS,
+            TemplateRoute.CORPUS_SEARCH,
         )
         proRoutes.forEach { route ->
             assertEquals("$route should be PRO", MembershipTier.PRO, DiscoverRankPolicy.requiredTierOf(route))
@@ -160,7 +161,7 @@ class DiscoverRankPolicyTest {
             assertFalse("${spec.route} must be hidden in Lite", DiscoverRankPolicy.isAvailable(spec.route, isLite = true))
             assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
         }
-        assertEquals(16, DiscoverRankPolicy.allGatedSpecs().size)
+        assertEquals(17, DiscoverRankPolicy.allGatedSpecs().size)
         listOf(
             TemplateRoute.CORPUS_TOPIC_AUTHORS,
             TemplateRoute.CORPUS_TOPIC_UPDATES,

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">작품 아카이브</string>
+    <string name="corpus_hub_eyebrow">VAULT</string>
+    <string name="corpus_hub_title">Shaft 컬렉션</string>
     <string name="corpus_hub_subtitle">아카이브 고속 검색 · 과거 닉네임 작가 찾기 · 관심 채널</string>
     <string name="corpus_hub_search_placeholder">작품 제목, 작가명/과거 이름 또는 태그 검색…</string>
     <string name="corpus_hub_tab_explore">작품</string>
@@ -24,7 +24,7 @@
     <string name="corpus_filter_exclude_ai">AI 작품 제외</string>
     <string name="corpus_filter_ai_note">출처 미상 작품은 유지됩니다</string>
     <string name="corpus_filter_reset">초기화</string>
-    <string name="corpus_explore_locked_title">전체 아카이브 잠금 해제</string>
+    <string name="corpus_explore_locked_title">전체 Shaft 컬렉션 잠금 해제</string>
     <string name="corpus_explore_locked_subtitle">MAX로 업그레이드하면 전체 탐색, 소설 아카이브, 북마크 하한 필터, 작가 대표작 및 맞춤 채널을 이용할 수 있습니다.</string>
     <string name="corpus_explore_locked_cta">MAX 혜택 보기</string>
     <string name="corpus_works_empty">조건에 맞는 수록 작품이 없습니다</string>
@@ -33,7 +33,7 @@
     <string name="corpus_tags_filter_hint">불러온 태그 필터링…</string>
     <string name="corpus_tags_filter_empty">“%1$s”와 일치하는 태그가 없습니다</string>
     <string name="corpus_tags_action_add_channel">채널에 추가</string>
-    <string name="corpus_tags_action_open_corpus">아카이브 인기작 보기</string>
+    <string name="corpus_tags_action_open_corpus">Shaft 컬렉션 인기작</string>
 
     <string name="corpus_tag_detail_eyebrow">수록 태그</string>
     <string name="corpus_tag_detail_pixiv_search">Pixiv 검색</string>
@@ -83,7 +83,7 @@
     <string name="corpus_channel_pick_title">관심 채널에 추가</string>
     <string name="corpus_channel_pick_create_new">이 태그로 새 채널 만들기…</string>
     <string name="corpus_channel_save_from_topic">채널로 저장</string>
-    <string name="corpus_channel_continuation_divider">큐레이션 끝 · 아래는 아카이브 추가 수록작</string>
+    <string name="corpus_channel_continuation_divider">큐레이션 끝 · 아래는 Shaft 컬렉션 추가 수록작</string>
     <string name="corpus_channel_partial_banner">일부 주제가 집계 중입니다. 당겨서 새로고침하세요</string>
 
     <string name="corpus_stats_section_pulse">커뮤니티 활성도</string>
@@ -149,11 +149,13 @@
     <string name="corpus_search_pro_locked_hint">선택한 필터는 PRO 멤버십이 필요합니다</string>
     <string name="corpus_search_max_locked_hint">선택한 필터 또는 평균 정렬은 MAX 멤버십이 필요합니다</string>
     <string name="corpus_search_upgrade_cta">멤버십 보기</string>
+    <string name="corpus_search_gate_title">Shaft 컬렉션 고속 검색</string>
+    <string name="corpus_search_gate_benefit">작품 제목·과거 작가명 검색, 고급 필터 및 무제한 페이지 탐색을 잠금 해제합니다.</string>
 
-    <string name="corpus_search_entry_title">고속 아카이브 검색 · 작품庫</string>
+    <string name="corpus_search_entry_title">고속 검색 · Shaft 컬렉션</string>
     <string name="corpus_search_entry_subtitle">무료 작품·과거 닉네임 검색 · 인기 태그 월 및 맞춤 채널</string>
     <string name="corpus_search_entry_action_search">고속 검색</string>
-    <string name="corpus_search_entry_action_hub">아카이브 열기</string>
+    <string name="corpus_search_entry_action_hub">컬렉션 열기</string>
     <string name="corpus_search_user_fallback_title">원하는 작가를 못 찾았나요?</string>
     <string name="corpus_search_user_fallback_desc">아카이브 작가 검색에서 “%1$s” 찾아보기 (과거 이름 지원)</string>
     <string name="corpus_search_user_fallback_cta">과거 이름으로 검색</string>

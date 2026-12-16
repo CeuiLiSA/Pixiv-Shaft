@@ -37,6 +37,7 @@ import ceui.pixiv.ui.artlist.ARTLIST_SHEET_OVERLAP_DP
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.recommend.RankUpgradeSheet
 import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.recommend.trackRankGateActionBlock
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.utils.pinHostGlide
@@ -155,7 +156,8 @@ class CorpusArtistWorksFragment :
         val ctx = requireContext()
 
         val initialKind = CorpusWorkKind.fromApi(arguments?.getString(CorpusNavigation.ARG_INITIAL_KIND))
-        model.initialize(artistId, initialKind)
+        val effectiveInitialKind = if (entitlements.hasAccess(MembershipTier.MAX)) initialKind else CorpusWorkKind.ILLUST
+        model.initialize(artistId, effectiveInitialKind)
 
         setupChrome(b)
         setupAppBar(b)
@@ -193,8 +195,20 @@ class CorpusArtistWorksFragment :
                     }
                 }
                 launch {
-                    entitlements.snapshot.collect {
-                        syncContent(model.query.value)
+                    entitlements.snapshot.collect { snapshot ->
+                        val cur = model.query.value
+                        if (!snapshot.hasRankAccess(MembershipTier.MAX) && !cur.allowsFirstPagePreview()) {
+                            model.updateQuery {
+                                it.copy(
+                                    kind = CorpusWorkKind.ILLUST,
+                                    sort = CorpusWorkSort.POPULAR,
+                                    minBookmarks = 0,
+                                    excludeAi = false,
+                                )
+                            }
+                        } else {
+                            syncContent(cur)
+                        }
                     }
                 }
                 launch {
@@ -308,9 +322,19 @@ class CorpusArtistWorksFragment :
     }
 
     private fun updateOrGate(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
-        if (!entitlements.hasAccess(MembershipTier.MAX)) {
-            showRankUpgradeSheet(TemplateRoute.CORPUS_ARTIST_WORKS, RankUpgradeSheet.Trigger.PICKER)
-            filterToolbar?.bind(model.query.value, animate = true)
+        val current = model.query.value
+        val candidate = transform(current)
+        if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.allowsFirstPagePreview()) {
+            if (showRankUpgradeSheet(TemplateRoute.CORPUS_ARTIST_WORKS, RankUpgradeSheet.Trigger.PICKER)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = TemplateRoute.CORPUS_ARTIST_WORKS,
+                    trigger = Analytics.RankGateTrigger.PICKER,
+                    method = Analytics.RankGateBlockMethod.PICKER,
+                )
+            }
+            filterToolbar?.bind(current, animate = true)
             return
         }
         model.updateQuery(transform)
@@ -319,32 +343,6 @@ class CorpusArtistWorksFragment :
     private fun syncContent(query: CorpusWorksQuery) {
         val b = binding ?: return
         val ctx = requireContext()
-        if (!entitlements.hasAccess(MembershipTier.MAX)) {
-            mountedKey = null
-            currentFeedChild()?.let { existing ->
-                if (isAdded && !childFragmentManager.isStateSaved) {
-                    childFragmentManager.beginTransaction().remove(existing).commit()
-                }
-            }
-            b.showcaseContentHost.removeAllViews()
-            val card = buildEditorialGateCard(
-                context = ctx,
-                iconRes = R.drawable.ic_setcat_sparkle,
-                title = ctx.getString(R.string.corpus_artist_works_title),
-                subtitle = ctx.getString(R.string.corpus_artist_works_locked_subtitle),
-                ctaText = ctx.getString(R.string.corpus_explore_locked_cta),
-            ) {
-                showRankUpgradeSheet(TemplateRoute.CORPUS_ARTIST_WORKS, RankUpgradeSheet.Trigger.PAGINATION)
-            }
-            b.showcaseContentHost.addView(
-                card,
-                FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                    setMargins(ctx.dp(16), ctx.dp(20), ctx.dp(16), ctx.dp(24))
-                },
-            )
-            return
-        }
-
         val uid = SessionManager.loggedInUid
         val key = "$uid:$artistId:${query.kind}:${query.effectiveSort}:${query.minBookmarks}:${query.excludeAi}"
         val existing = currentFeedChild()

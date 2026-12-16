@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Shaft Archive Hub · Hero & Tabs -->
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">Archive</string>
+    <!-- Shaft Vault Hub · Hero & Tabs -->
+    <string name="corpus_hub_eyebrow">CURATED</string>
+    <string name="corpus_hub_title">Shaft Vault</string>
     <string name="corpus_hub_subtitle">Instant archive search · Former artist names · Custom topic channels</string>
     <string name="corpus_hub_search_placeholder">Search titles, artists / aliases, or tags…</string>
     <string name="corpus_hub_tab_explore">Works</string>
@@ -26,7 +26,7 @@
     <string name="corpus_filter_exclude_ai">Exclude AI Works</string>
     <string name="corpus_filter_ai_note">Works with unknown AI status may still appear</string>
     <string name="corpus_filter_reset">Reset</string>
-    <string name="corpus_explore_locked_title">Unlock Full Archive</string>
+    <string name="corpus_explore_locked_title">Unlock Full Shaft Vault</string>
     <string name="corpus_explore_locked_subtitle">Upgrade to MAX for full archive browsing, novels, bookmark thresholds, artist showcases, and custom channels.</string>
     <string name="corpus_explore_locked_cta">View MAX Plan</string>
     <string name="corpus_works_empty">No indexed works match these filters</string>
@@ -36,7 +36,7 @@
     <string name="corpus_tags_filter_hint">Filter loaded catalog tags…</string>
     <string name="corpus_tags_filter_empty">No catalog tags matching “%1$s”</string>
     <string name="corpus_tags_action_add_channel">Add to Channel</string>
-    <string name="corpus_tags_action_open_corpus">Top Works in Archive</string>
+    <string name="corpus_tags_action_open_corpus">Top Works in Vault</string>
 
     <!-- Tag Detail -->
     <string name="corpus_tag_detail_eyebrow">INDEXED TAG</string>
@@ -89,7 +89,7 @@
     <string name="corpus_channel_pick_title">Add to Channel</string>
     <string name="corpus_channel_pick_create_new">Create new channel with tag…</string>
     <string name="corpus_channel_save_from_topic">Save Channel</string>
-    <string name="corpus_channel_continuation_divider">End of curated updates · More from Archive below</string>
+    <string name="corpus_channel_continuation_divider">End of curated updates · More from Shaft Vault below</string>
     <string name="corpus_channel_partial_banner">Some topics are still warming up — pull to refresh</string>
 
     <!-- Insights & Live Stats -->
@@ -157,12 +157,14 @@
     <string name="corpus_search_pro_locked_hint">Selected filters require a PRO plan</string>
     <string name="corpus_search_max_locked_hint">Selected filters or average sorting require a MAX plan</string>
     <string name="corpus_search_upgrade_cta">View Plans</string>
+    <string name="corpus_search_gate_title">Shaft Vault Instant Search</string>
+    <string name="corpus_search_gate_benefit">Unlock unlimited pages across work titles, former artist names, and advanced filters.</string>
 
     <!-- Organic Entry Points -->
-    <string name="corpus_search_entry_title">Instant Search &amp; Archive</string>
+    <string name="corpus_search_entry_title">Instant Search · Shaft Vault</string>
     <string name="corpus_search_entry_subtitle">Free work &amp; former-name artist search · High-bookmark tags &amp; channels</string>
     <string name="corpus_search_entry_action_search">Instant Search</string>
-    <string name="corpus_search_entry_action_hub">Open Archive</string>
+    <string name="corpus_search_entry_action_hub">Open Vault</string>
     <string name="corpus_search_user_fallback_title">Couldn’t find this artist?</string>
     <string name="corpus_search_user_fallback_desc">Try searching “%1$s” in the Archive artist index (matches former names)</string>
     <string name="corpus_search_user_fallback_cta">Search Aliases</string>

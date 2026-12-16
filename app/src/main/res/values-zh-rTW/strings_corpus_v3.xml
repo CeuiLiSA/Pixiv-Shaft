@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Shaft 作品庫中心 · Hero & 頁籤 -->
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">作品庫</string>
+    <!-- Shaft珍藏庫 · Hero & 頁籤 -->
+    <string name="corpus_hub_eyebrow">VAULT</string>
+    <string name="corpus_hub_title">Shaft珍藏庫</string>
     <string name="corpus_hub_subtitle">站內高讚檢索 · 曾用名尋畫師 · 多標籤興趣頻道</string>
     <string name="corpus_hub_search_placeholder">搜尋作品標題、畫師名 / 曾用名，或標籤…</string>
     <string name="corpus_hub_tab_explore">作品</string>
@@ -26,8 +26,8 @@
     <string name="corpus_filter_exclude_ai">排除 AI 作品</string>
     <string name="corpus_filter_ai_note">保留來源未知標記的作品</string>
     <string name="corpus_filter_reset">重設篩選</string>
-    <string name="corpus_explore_locked_title">探索完整作品庫</string>
-    <string name="corpus_explore_locked_subtitle">升級 MAX 解鎖全庫瀏覽、小說作品庫、收藏門檻篩選、畫師高讚精選與多標籤頻道。</string>
+    <string name="corpus_explore_locked_title">探索完整 Shaft珍藏庫</string>
+    <string name="corpus_explore_locked_subtitle">升級 MAX 解鎖全庫瀏覽、小說珍藏、收藏門檻篩選、畫師高讚精選與多標籤頻道。</string>
     <string name="corpus_explore_locked_cta">了解 MAX 權益</string>
     <string name="corpus_works_empty">目前條件下尚無收錄作品</string>
     <string name="corpus_works_empty_reset">重設篩選後重試</string>
@@ -36,7 +36,7 @@
     <string name="corpus_tags_filter_hint">篩選已載入的熱門標籤…</string>
     <string name="corpus_tags_filter_empty">沒有符合「%1$s」的目錄標籤</string>
     <string name="corpus_tags_action_add_channel">加入興趣頻道</string>
-    <string name="corpus_tags_action_open_corpus">在作品庫看高讚</string>
+    <string name="corpus_tags_action_open_corpus">在 Shaft珍藏庫 看高讚</string>
 
     <!-- 標籤詳情升級 -->
     <string name="corpus_tag_detail_eyebrow">收錄標籤</string>
@@ -51,7 +51,7 @@
     <string name="corpus_artist_works_subtitle">依收錄收藏數或發布時間瀏覽 TA 的插畫與小說</string>
     <string name="corpus_artist_works_open_profile">Pixiv 主頁</string>
     <string name="corpus_artist_works_menu_entry">站內高讚收錄</string>
-    <string name="corpus_artist_works_empty">作品庫暫未收錄該畫師在此條件下的作品</string>
+    <string name="corpus_artist_works_empty">Shaft珍藏庫暫未收錄該畫師在此條件下的作品</string>
     <string name="corpus_artist_works_locked_subtitle">升級 MAX 依收藏熱度瀏覽任意畫師的收錄插畫與小說，並支援最低收藏門檻篩選。</string>
 
     <!-- 自訂興趣頻道 -->
@@ -89,7 +89,7 @@
     <string name="corpus_channel_pick_title">加入興趣頻道</string>
     <string name="corpus_channel_pick_create_new">用此標籤新建頻道…</string>
     <string name="corpus_channel_save_from_topic">存為頻道</string>
-    <string name="corpus_channel_continuation_divider">精選推薦已瀏覽完 · 以下來自作品庫更多收錄</string>
+    <string name="corpus_channel_continuation_divider">精選推薦已瀏覽完 · 以下來自 Shaft珍藏庫 更多收錄</string>
     <string name="corpus_channel_partial_banner">部分題材仍在背景聚合，可下拉重新整理補充</string>
 
     <!-- 全景即時統計 -->
@@ -112,7 +112,7 @@
     <!-- 統一站內極速搜尋 -->
     <string name="corpus_search_hint_works">搜尋作品標題或畫師名…</string>
     <string name="corpus_search_hint_artists">搜尋畫師現用名或曾用名…</string>
-    <string name="corpus_search_hint_corpus">搜尋作品庫收錄詞或精確標籤…</string>
+    <string name="corpus_search_hint_corpus">搜尋 Shaft珍藏庫 收錄詞或精確標籤…</string>
     <string name="corpus_search_tab_works">作品</string>
     <string name="corpus_search_tab_artists">畫師</string>
     <string name="corpus_search_tab_corpus">詞庫</string>
@@ -157,12 +157,14 @@
     <string name="corpus_search_pro_locked_hint">目前組合篩選需要 PRO 會員權限</string>
     <string name="corpus_search_max_locked_hint">目前篩選或均分排序需要 MAX 會員權限</string>
     <string name="corpus_search_upgrade_cta">查看會員方案</string>
+    <string name="corpus_search_gate_title">Shaft珍藏庫極速檢索</string>
+    <string name="corpus_search_gate_benefit">解鎖全量作品標題搜尋、畫師曾用名搜尋、組合篩選與無限翻頁。</string>
 
     <!-- 首頁 / 搜尋頁有機入口 -->
-    <string name="corpus_search_entry_title">站內極速檢索 · 作品庫</string>
+    <string name="corpus_search_entry_title">站內極速檢索 · Shaft珍藏庫</string>
     <string name="corpus_search_entry_subtitle">免費搜作品標題與畫師曾用名 · 高讚標籤牆與自訂頻道</string>
     <string name="corpus_search_entry_action_search">極速搜尋</string>
-    <string name="corpus_search_entry_action_hub">進入作品庫</string>
+    <string name="corpus_search_entry_action_hub">進入珍藏庫</string>
     <string name="corpus_search_user_fallback_title">沒找到這位畫師？</string>
     <string name="corpus_search_user_fallback_desc">試試在站內畫師庫搜尋「%1$s」（支援曾用名比對）</string>
     <string name="corpus_search_user_fallback_cta">用曾用名查</string>

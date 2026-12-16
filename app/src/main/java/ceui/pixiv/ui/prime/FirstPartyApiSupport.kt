@@ -122,8 +122,9 @@ object FirstPartyApiSupport {
     fun validateArtistId(userId: Long): Long? = userId.takeIf { it > 0L }
 
     /**
-     * 主站作品库 `/v1/corpus/works` 是否允许非 MAX 用户拿到首屏预览（至多 30 条）。
-     * 仅纯标签 + 默认插画 + 默认热门 + 无门槛 + 无 AI 筛选 + 首页允许预览；其余形态均需 MAX 且无预览。
+     * 主站珍藏库 `/v1/corpus/works` 是否允许非 MAX 用户拿到首屏预览（至多 30 条）。
+     * 默认首页（全库 / 标签 / 关键词 / 画师，插画 + 热门 + 无门槛 + 无 AI 筛选）均允许首屏预览，
+     * 并在第一页底部展示与发现页榜单一致的升级引导卡；翻页、小说或其余筛选切片需 MAX。
      */
     fun corpusWorksAllowsPreview(
         selector: CorpusSelector,
@@ -134,7 +135,6 @@ object FirstPartyApiSupport {
         isFirstPage: Boolean,
     ): Boolean =
         isFirstPage &&
-            selector is CorpusSelector.Tag &&
             kind == CorpusWorkKind.ILLUST &&
             sort == CorpusWorkSort.POPULAR &&
             (minBookmarks == null || minBookmarks <= 0) &&

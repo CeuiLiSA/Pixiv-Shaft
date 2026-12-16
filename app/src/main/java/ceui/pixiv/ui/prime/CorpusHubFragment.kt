@@ -31,12 +31,9 @@ import ceui.lisa.R
 import ceui.lisa.databinding.FragmentCorpusHubBinding
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
-import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.artlist.ARTLIST_SHEET_OVERLAP_DP
-import ceui.pixiv.ui.usage.MembershipTier
-import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -222,10 +219,6 @@ class CorpusHubViewModel @Inject constructor(
 @AndroidEntryPoint
 class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCoverListener {
 
-    @Inject lateinit var entitlements: PlanEntitlements
-
-    @Inject lateinit var analytics: Analytics
-
     @Inject lateinit var settingsProvider: SettingsProvider
 
     internal val hubModel: CorpusHubViewModel by viewModels()
@@ -252,11 +245,7 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         val ctx = requireContext()
 
         val explicitTab = CorpusHubTab.fromArgOrNull(arguments?.getString(CorpusNavigation.ARG_HUB_TAB))
-        val initialTab = explicitTab ?: if (entitlements.hasAccess(MembershipTier.MAX)) {
-            CorpusHubTab.EXPLORE
-        } else {
-            CorpusHubTab.TAGS
-        }
+        val initialTab = explicitTab ?: CorpusHubTab.EXPLORE
         hubModel.applyInitialTabIfUnset(initialTab)
         hubModel.ensureLoaded()
 

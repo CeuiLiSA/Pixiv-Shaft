@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">Arsip Karya</string>
+    <string name="corpus_hub_eyebrow">CURATED</string>
+    <string name="corpus_hub_title">Shaft Vault</string>
     <string name="corpus_hub_subtitle">Pencarian arsip cepat · Nama lama kreator · Saluran topik kustom</string>
     <string name="corpus_hub_search_placeholder">Cari judul, kreator/nama lama, atau tag…</string>
     <string name="corpus_hub_tab_explore">Karya</string>
@@ -24,7 +24,7 @@
     <string name="corpus_filter_exclude_ai">Kecualikan AI</string>
     <string name="corpus_filter_ai_note">Karya dengan status AI tidak diketahui tetap ditampilkan</string>
     <string name="corpus_filter_reset">Reset</string>
-    <string name="corpus_explore_locked_title">Buka Arsip Lengkap</string>
+    <string name="corpus_explore_locked_title">Buka Shaft Vault Lengkap</string>
     <string name="corpus_explore_locked_subtitle">Upgrade ke MAX untuk jelajah arsip penuh, novel, batas bookmark minimum, sorotan kreator, dan saluran kustom.</string>
     <string name="corpus_explore_locked_cta">Lihat Paket MAX</string>
     <string name="corpus_works_empty">Tidak ada karya terindeks yang sesuai filter</string>
@@ -33,7 +33,7 @@
     <string name="corpus_tags_filter_hint">Filter tag katalog yang dimuat…</string>
     <string name="corpus_tags_filter_empty">Tidak ada tag katalog untuk “%1$s”</string>
     <string name="corpus_tags_action_add_channel">Tambah ke Saluran</string>
-    <string name="corpus_tags_action_open_corpus">Karya Populer di Arsip</string>
+    <string name="corpus_tags_action_open_corpus">Populer di Shaft Vault</string>
 
     <string name="corpus_tag_detail_eyebrow">TAG TERINDEKS</string>
     <string name="corpus_tag_detail_pixiv_search">Cari di Pixiv</string>
@@ -83,7 +83,7 @@
     <string name="corpus_channel_pick_title">Tambah ke Saluran</string>
     <string name="corpus_channel_pick_create_new">Buat saluran baru dengan tag ini…</string>
     <string name="corpus_channel_save_from_topic">Simpan Saluran</string>
-    <string name="corpus_channel_continuation_divider">Akhir kurasi · Lebih banyak dari Arsip di bawah</string>
+    <string name="corpus_channel_continuation_divider">Akhir kurasi · Lebih banyak dari Shaft Vault di bawah</string>
     <string name="corpus_channel_partial_banner">Sebagian topik masih disiapkan — tarik untuk muat ulang</string>
 
     <string name="corpus_stats_section_pulse">Denyut Aktivitas Komunitas</string>
@@ -149,11 +149,13 @@
     <string name="corpus_search_pro_locked_hint">Filter yang dipilih memerlukan paket PRO</string>
     <string name="corpus_search_max_locked_hint">Filter atau urutan rata-rata ini memerlukan paket MAX</string>
     <string name="corpus_search_upgrade_cta">Lihat Paket</string>
+    <string name="corpus_search_gate_title">Pencarian Instan Shaft Vault</string>
+    <string name="corpus_search_gate_benefit">Buka semua halaman pencarian judul karya, nama lama kreator, dan filter lanjutan.</string>
 
-    <string name="corpus_search_entry_title">Pencarian Instan · Arsip</string>
+    <string name="corpus_search_entry_title">Pencarian Instan · Shaft Vault</string>
     <string name="corpus_search_entry_subtitle">Cari karya &amp; nama lama kreator gratis · Dinding tag &amp; saluran kustom</string>
     <string name="corpus_search_entry_action_search">Cari Instan</string>
-    <string name="corpus_search_entry_action_hub">Buka Arsip</string>
+    <string name="corpus_search_entry_action_hub">Buka Vault</string>
     <string name="corpus_search_user_fallback_title">Kreator tidak ditemukan?</string>
     <string name="corpus_search_user_fallback_desc">Coba cari “%1$s” di arsip kreator (mendukung nama lama)</string>
     <string name="corpus_search_user_fallback_cta">Cari Nama Lama</string>

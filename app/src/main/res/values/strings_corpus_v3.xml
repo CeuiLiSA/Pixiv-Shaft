@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Shaft 作品库中心 · Hero & 页签 -->
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">作品库</string>
+    <!-- Shaft珍藏库 · Hero & 页签 -->
+    <string name="corpus_hub_eyebrow">VAULT</string>
+    <string name="corpus_hub_title">Shaft珍藏库</string>
     <string name="corpus_hub_subtitle">站内高赞检索 · 曾用名寻画师 · 多标签兴趣频道</string>
     <string name="corpus_hub_search_placeholder">搜作品标题、画师名 / 曾用名、或标签…</string>
     <string name="corpus_hub_tab_explore">作品</string>
@@ -26,8 +26,8 @@
     <string name="corpus_filter_exclude_ai">排除 AI 作品</string>
     <string name="corpus_filter_ai_note">保留来源未知标记的作品</string>
     <string name="corpus_filter_reset">重置筛选</string>
-    <string name="corpus_explore_locked_title">探索完整作品库</string>
-    <string name="corpus_explore_locked_subtitle">升级 MAX 解锁全库浏览、小说作品库、收藏门槛筛选、画师高赞精选与多标签频道。</string>
+    <string name="corpus_explore_locked_title">探索完整 Shaft珍藏库</string>
+    <string name="corpus_explore_locked_subtitle">升级 MAX 解锁全库浏览、小说珍藏、收藏门槛筛选、画师高赞精选与多标签频道。</string>
     <string name="corpus_explore_locked_cta">了解 MAX 权益</string>
     <string name="corpus_works_empty">当前条件下暂无收录作品</string>
     <string name="corpus_works_empty_reset">重置筛选后重试</string>
@@ -36,7 +36,7 @@
     <string name="corpus_tags_filter_hint">筛选已加载的热门标签…</string>
     <string name="corpus_tags_filter_empty">没有匹配「%1$s」的目录标签</string>
     <string name="corpus_tags_action_add_channel">加入兴趣频道</string>
-    <string name="corpus_tags_action_open_corpus">在作品库看高赞</string>
+    <string name="corpus_tags_action_open_corpus">在 Shaft珍藏库 看高赞</string>
 
     <!-- 标签详情升级 -->
     <string name="corpus_tag_detail_title_format" translatable="false">#%1$s</string>
@@ -52,7 +52,7 @@
     <string name="corpus_artist_works_subtitle">按收录收藏数或发布时间浏览 TA 的插画与小说</string>
     <string name="corpus_artist_works_open_profile">Pixiv 主页</string>
     <string name="corpus_artist_works_menu_entry">站内高赞收录</string>
-    <string name="corpus_artist_works_empty">作品库暂未收录该画师在此条件下的作品</string>
+    <string name="corpus_artist_works_empty">Shaft珍藏库暂未收录该画师在此条件下的作品</string>
     <string name="corpus_artist_works_locked_subtitle">升级 MAX 按收藏热度浏览任意画师的收录插画与小说，并支持最低收藏门槛筛选。</string>
 
     <!-- 自定义兴趣频道 -->
@@ -90,7 +90,7 @@
     <string name="corpus_channel_pick_title">添加到兴趣频道</string>
     <string name="corpus_channel_pick_create_new">用此标签新建频道…</string>
     <string name="corpus_channel_save_from_topic">存为频道</string>
-    <string name="corpus_channel_continuation_divider">精选推荐已浏览完 · 以下来自作品库更多收录</string>
+    <string name="corpus_channel_continuation_divider">精选推荐已浏览完 · 以下来自 Shaft珍藏库 更多收录</string>
     <string name="corpus_channel_partial_banner">部分题材仍在后台聚合，可下拉刷新补充</string>
 
     <!-- 全景实时统计 -->
@@ -113,7 +113,7 @@
     <!-- 统一站内极速搜索 -->
     <string name="corpus_search_hint_works">搜作品标题或画师名…</string>
     <string name="corpus_search_hint_artists">搜画师现用名或曾用名…</string>
-    <string name="corpus_search_hint_corpus">搜作品库收录词或精确标签…</string>
+    <string name="corpus_search_hint_corpus">搜 Shaft珍藏库 收录词或精确标签…</string>
     <string name="corpus_search_tab_works">作品</string>
     <string name="corpus_search_tab_artists">画师</string>
     <string name="corpus_search_tab_corpus">词库</string>
@@ -158,12 +158,14 @@
     <string name="corpus_search_pro_locked_hint">当前组合筛选需要 PRO 会员权限</string>
     <string name="corpus_search_max_locked_hint">当前筛选或均分排序需要 MAX 会员权限</string>
     <string name="corpus_search_upgrade_cta">查看会员方案</string>
+    <string name="corpus_search_gate_title">Shaft珍藏库极速检索</string>
+    <string name="corpus_search_gate_benefit">解锁全量作品标题搜索、画师曾用名搜索、组合筛选与无限翻页。</string>
 
     <!-- 首页 / 搜索页有机入口 -->
-    <string name="corpus_search_entry_title">站内极速检索 · 作品库</string>
+    <string name="corpus_search_entry_title">站内极速检索 · Shaft珍藏库</string>
     <string name="corpus_search_entry_subtitle">免费搜作品标题与画师曾用名 · 高赞标签墙与自定义频道</string>
     <string name="corpus_search_entry_action_search">极速搜索</string>
-    <string name="corpus_search_entry_action_hub">进入作品库</string>
+    <string name="corpus_search_entry_action_hub">进入珍藏库</string>
     <string name="corpus_search_user_fallback_title">没找到这位画师？</string>
     <string name="corpus_search_user_fallback_desc">试试在站内画师库搜索「%1$s」（支持曾用名匹配）</string>
     <string name="corpus_search_user_fallback_cta">用曾用名查</string>

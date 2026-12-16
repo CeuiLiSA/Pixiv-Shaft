@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
-    <string name="corpus_hub_title">Arşiv</string>
+    <string name="corpus_hub_eyebrow">CURATED</string>
+    <string name="corpus_hub_title">Shaft Vault</string>
     <string name="corpus_hub_subtitle">Hızlı arşiv araması · Eski çizer adları · Özel ilgi kanalları</string>
     <string name="corpus_hub_search_placeholder">Başlık, çizer/eski ad veya etiket ara…</string>
     <string name="corpus_hub_tab_explore">Eserler</string>
@@ -24,7 +24,7 @@
     <string name="corpus_filter_exclude_ai">AI Hariç Tut</string>
     <string name="corpus_filter_ai_note">AI durumu bilinmeyen eserler kalabilir</string>
     <string name="corpus_filter_reset">Sıfırla</string>
-    <string name="corpus_explore_locked_title">Tam Arşivi Aç</string>
+    <string name="corpus_explore_locked_title">Tam Shaft Vault’u Aç</string>
     <string name="corpus_explore_locked_subtitle">Tam arşiv, romanlar, kayıt eşiği, çizer seçkileri ve özel kanallar için MAX planına geçin.</string>
     <string name="corpus_explore_locked_cta">MAX Planı Gör</string>
     <string name="corpus_works_empty">Bu filtrelere uyan kayıtlı eser bulunamadı</string>
@@ -33,7 +33,7 @@
     <string name="corpus_tags_filter_hint">Yüklenen katalog etiketlerini filtrele…</string>
     <string name="corpus_tags_filter_empty">“%1$s” ile eşleşen katalog etiketi yok</string>
     <string name="corpus_tags_action_add_channel">Kanala Ekle</string>
-    <string name="corpus_tags_action_open_corpus">Arşivde Popüler</string>
+    <string name="corpus_tags_action_open_corpus">Shaft Vault Popüler</string>
 
     <string name="corpus_tag_detail_eyebrow">KAYITLI ETİKET</string>
     <string name="corpus_tag_detail_pixiv_search">Pixiv Ara</string>
@@ -83,7 +83,7 @@
     <string name="corpus_channel_pick_title">Kanala Ekle</string>
     <string name="corpus_channel_pick_create_new">Bu etiketle yeni kanal oluştur…</string>
     <string name="corpus_channel_save_from_topic">Kanal Kaydet</string>
-    <string name="corpus_channel_continuation_divider">Seçki sonu · Aşağıda arşivden daha fazlası</string>
+    <string name="corpus_channel_continuation_divider">Seçki sonu · Aşağıda Shaft Vault’tan daha fazlası</string>
     <string name="corpus_channel_partial_banner">Bazı konular hâlâ hazırlanıyor — yenilemek için çekin</string>
 
     <string name="corpus_stats_section_pulse">Topluluk Aktivitesi</string>
@@ -149,11 +149,13 @@
     <string name="corpus_search_pro_locked_hint">Seçilen filtreler PRO plan gerektirir</string>
     <string name="corpus_search_max_locked_hint">Seçilen filtreler veya ortalama sıralama MAX plan gerektirir</string>
     <string name="corpus_search_upgrade_cta">Planları Gör</string>
+    <string name="corpus_search_gate_title">Shaft Vault Anında Arama</string>
+    <string name="corpus_search_gate_benefit">Eser başlıkları, eski çizer adları, gelişmiş filtreler ve sınırsız sayfa gezintisini açın.</string>
 
-    <string name="corpus_search_entry_title">Anında Arama · Arşiv</string>
+    <string name="corpus_search_entry_title">Anında Arama · Shaft Vault</string>
     <string name="corpus_search_entry_subtitle">Ücretsiz eser ve eski ad araması · Popüler etiketler ve özel kanallar</string>
     <string name="corpus_search_entry_action_search">Anında Ara</string>
-    <string name="corpus_search_entry_action_hub">Arşivi Aç</string>
+    <string name="corpus_search_entry_action_hub">Vault’u Aç</string>
     <string name="corpus_search_user_fallback_title">Bu çizeri bulamadınız mı?</string>
     <string name="corpus_search_user_fallback_desc">Arşiv çizer indeksinde “%1$s” arayın (eski adları destekler)</string>
     <string name="corpus_search_user_fallback_cta">Eski Adlarla Ara</string>

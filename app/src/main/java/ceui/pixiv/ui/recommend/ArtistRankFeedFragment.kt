@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.recommend
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -19,17 +20,16 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
-import android.view.MenuItem
-import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.FirstPartyApiSupport
-import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -115,11 +115,9 @@ class ArtistRankFeedFragment : UserFeedFragment(
 
     companion object {
         @JvmStatic
-        fun newInstance(sort: String): ArtistRankFeedFragment {
-            return ArtistRankFeedFragment().apply {
-                arguments = Bundle().apply {
-                    putString(Params.DATA_TYPE, sort)
-                }
+        fun newInstance(sort: String): ArtistRankFeedFragment = ArtistRankFeedFragment().apply {
+            arguments = Bundle().apply {
+                putString(Params.DATA_TYPE, sort)
             }
         }
     }
@@ -165,12 +163,13 @@ class ArtistRankFeedSource(
         val validatedNext = FirstPartyApiSupport.validateV2NextUrl(resp.next_url, "api/v1/discover/artists")
         return FeedPage(
             items,
-            if (isSearch) {
-                if (resp.preview == true) null else validatedNext
-            } else {
-                RankPreviewPaging.nextCursor(
-                    validatedNext, resp.preview, resp.user_previews.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed)
-            },
+            RankPreviewPaging.nextCursor(
+                serverNext = validatedNext,
+                preview = resp.preview,
+                itemCount = resp.user_previews.size,
+                previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+                resumed = resumed,
+            ),
         )
     }
 

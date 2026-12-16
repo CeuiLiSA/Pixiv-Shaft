@@ -191,17 +191,13 @@ internal class CorpusWorksIllustFeedSource(
             }
         }
         val mirrored = items.withMirroredBookmarks()
-        val next = if (previewEligible) {
-            RankPreviewPaging.nextCursor(
-                serverNext = page.next_cursor,
-                preview = page.preview,
-                itemCount = rawIllusts.size,
-                previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
-                resumed = resumed,
-            )
-        } else {
-            if (page.preview == true) null else page.next_cursor?.takeIf { it.isNotEmpty() }
-        }
+        val next = RankPreviewPaging.nextCursor(
+            serverNext = page.next_cursor,
+            preview = page.preview,
+            itemCount = rawIllusts.size,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+            resumed = resumed,
+        )
         return FeedPage(mirrored, next)
     }
 }
@@ -215,6 +211,8 @@ internal class CorpusWorksNovelFeedSource(
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
+        val resumed = RankPreviewPaging.isResume(cursor)
+        val requestCursor = cursor.takeUnless { resumed }
         if (!hasMaxAccess()) return FeedPage(emptyList(), null)
         val tagParam = (query.selector as? CorpusSelector.Tag)?.value
         val keywordParam = (query.selector as? CorpusSelector.Keyword)?.value
@@ -226,7 +224,7 @@ internal class CorpusWorksNovelFeedSource(
         val aiParam = if (query.excludeAi) "exclude" else null
         val page = Client.pixshaft.corpusWorks(
             limit = FirstPartyApiSupport.CORPUS_PAGE_SIZE,
-            cursor = cursor,
+            cursor = requestCursor,
             r18 = corpusMaxRestrict(),
             tag = tagParam,
             keyword = keywordParam,
@@ -244,7 +242,13 @@ internal class CorpusWorksNovelFeedSource(
                 NovelFeedItem.of(novel.copy(is_bookmarked = false))
             }
         }
-        val next = if (page.preview == true) null else page.next_cursor?.takeIf { it.isNotEmpty() }
+        val next = RankPreviewPaging.nextCursor(
+            serverNext = page.next_cursor,
+            preview = page.preview,
+            itemCount = rawNovels.size,
+            previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+            resumed = resumed,
+        )
         return FeedPage(items.withMirroredBookmarks(), next)
     }
 }
@@ -330,7 +334,7 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
         } else {
             visibleItems
         }
-        return if (route != null && query.allowsFirstPagePreview()) {
+        return if (route != null) {
             applyRankPreviewGate(
                 route = route,
                 entitlements = entitlements,
@@ -502,11 +506,38 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
         }
     }
 
-    override fun canLoadMore(state: FeedUiState): Boolean =
-        super.canLoadMore(state) && entitlements.hasAccess(MembershipTier.MAX)
+    override fun canLoadMore(state: FeedUiState): Boolean {
+        val route = gateRoute
+        return super.canLoadMore(state) && (route == null || !isRankPreviewGated(route, entitlements))
+    }
+
+    override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> {
+        val route = gateRoute
+        val gated = route != null && isRankPreviewGated(route, entitlements)
+        val sanitized = if (gated) {
+            visibleItems.filterNot { it.isCorpusContinueItem() }
+        } else {
+            visibleItems
+        }
+        return if (route != null) {
+            applyRankPreviewGate(
+                route = route,
+                entitlements = entitlements,
+                analytics = analytics,
+                visibleItems = sanitized,
+                state = state,
+            )
+        } else {
+            sanitized
+        }
+    }
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
-        super.onCreateRenderers() + feedViewModel.corpusPagingContinuationRenderer()
+        super.onCreateRenderers() +
+            feedViewModel.corpusPagingContinuationRenderer() +
+            rankUpgradeFooterRenderer(analytics, entitlements) {
+                showRankUpgradeSheet(it.route, previewCount = it.previewCount)
+            }
 
     override fun onListReady(listView: RecyclerView) {
         super.onListReady(listView)
