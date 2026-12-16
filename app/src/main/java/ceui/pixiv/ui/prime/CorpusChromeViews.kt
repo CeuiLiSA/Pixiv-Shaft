@@ -428,6 +428,8 @@ internal class CorpusFilterToolbarView(
     private val onToggleExcludeAi: (Boolean) -> Unit,
     private val onResetFilters: () -> Unit,
     private val readExcludeAi: (() -> Boolean)? = null,
+    private val onRemoveMinBookmarksChip: (() -> Unit)? = null,
+    private val onRemoveExcludeAiChip: (() -> Unit)? = null,
 ) : LinearLayout(context) {
 
     private val palette = V3Palette.from(context)
@@ -605,12 +607,16 @@ internal class CorpusFilterToolbarView(
                 R.string.corpus_filter_bookmarks_threshold,
                 FirstPartyApiSupport.formatCompactBookmark(query.minBookmarks.toDouble()),
             )
-            activeSummaryChips.addView(buildRemovableChip(text) { onSelectMinBookmarks(0) })
+            activeSummaryChips.addView(
+                buildRemovableChip(text) {
+                    onRemoveMinBookmarksChip?.invoke() ?: onSelectMinBookmarks(0)
+                },
+            )
         }
         if (query.excludeAi) {
             activeSummaryChips.addView(
                 buildRemovableChip(context.getString(R.string.corpus_filter_exclude_ai)) {
-                    onToggleExcludeAi(false)
+                    onRemoveExcludeAiChip?.invoke() ?: onToggleExcludeAi(false)
                 }.apply {
                     if (activeSummaryChips.isNotEmpty()) {
                         (layoutParams as? MarginLayoutParams)?.marginStart = context.dp(6)

@@ -29,6 +29,7 @@ import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.toUserFeedItems
 import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicGate
+import ceui.pixiv.ui.prime.currentCorpusUserTier
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.FirstPartyApiSupport
 import ceui.pixiv.ui.prime.FirstPartyQueryValidation
@@ -89,6 +90,11 @@ class SearchUserFeedFragment : UserFeedFragment() {
                 CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
             } +
             artistAliasFallbackRenderer { query ->
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.SEARCH_USER_ALIAS,
+                    scope = Analytics.CorpusScope.ARTISTS,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
                 CorpusNavigation.openSearch(
                     context = requireContext(),
                     initialTab = CorpusNavigation.SEARCH_TAB_ARTISTS,

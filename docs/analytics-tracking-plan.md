@@ -115,6 +115,15 @@ resume 不记。每次 screen_view 同时把 Crashlytics 自定义键 `screen` �
 | `referral_card_activate` | 在推介计划激活免费体验卡的结果（带是否由榜单拦截引流而来） | `entry`、`rank_route`（仅 `rank_gate`）、`target_tier`、`result`、`reason`（仅失败时） |
 | `rank_gate_unlocked` | 处于预览门控的榜单页在当前会话内原地解锁 | `rank_route`、`required_tier`、`current_tier`、`method` |
 | `rank_gate_server_deny` | 服务端榜单鉴权拦截或票据重试结果（进程内最多 30 条） | `rank_route`、`required_tier`、`current_tier`、`result`、`method` |
+| `corpus_entry` | 从各流量入口跳转进入 Shaft 珍藏体系（珍藏库 / 极速搜 / 标签详情 / 画师收录 / 专题） | `entry`、`corpus_scope`、`current_tier` |
+| `corpus_tab_select` | 珍藏库 Hub 4 工作区或极速搜 3 搜索范围的着陆、切换、Hero 脉冲跳转与回顶（`initial` 跨转屏去重） | `corpus_scope`、`trigger`、`current_tier` |
+| `corpus_filter` | 珍藏页内实际生效的筛选、排序、统计窗口切换、高级筛选应用或重置（门控回弹不记） | `corpus_scope`、`filter_key`、`filter_value`、`method`（可选）、`item_count`（可选）、`current_tier` |
+| `corpus_search` | 珍藏极速搜提交查询、跨范围切 Tab 重搜或前置校验拦截（**不带搜索词原文**） | `corpus_scope`、`trigger`、`result`、`method`（可选）、`term_count`（非空时）、`current_tier` |
+| `corpus_feed_result` | 珍藏各数据流每次新查询首屏加载落定后的结果质量（有结果 / 预览 / 不完整 / 空态 / 锁态，首屏去重一次） | `corpus_scope`、`result`、`method`、`item_count`、`current_tier` |
+| `corpus_channel` | 自定义兴趣频道与智能频道的打开、创建、编辑、加标签、改名、删除、撤销及编辑器校验（**不带频道名 / 标签原文**） | `action`、`entry`（可选）、`method`（可选）、`item_count`（可选）、`reason`（仅失败）、`current_tier` |
+| `corpus_tag_action` | 标签墙与标签详情页的本地过滤（防抖，不带原文）、点卡、菜单操作、Pixiv 搜索、复制及代表画师交互 | `corpus_scope`、`action`、`method`（可选）、`item_count`（可选）、`current_tier` |
+| `corpus_artist_action` | 画师高赞收录页、极速搜画师与题材代表画师页的主页跳转、长按菜单与搜作品交互 | `corpus_scope`、`action`、`method`、`current_tier` |
+| `corpus_feed_action` | 珍藏流手动续页、专题局部刷新、保存专题频道、清空搜索词，以及洞察/筛选时间桶加载失败与重试（失败类每进程最多 30 条） | `corpus_scope`、`action`、`method`（可选）、`item_count`（可选）、`reason`（仅失败）、`current_tier` |
 
 所有事件另带 `surface`（见 §4）。
 
@@ -124,29 +133,33 @@ resume 不记。每次 screen_view 同时把 Crashlytics 自定义键 `screen` �
 |---|---|
 | `content_type` | `illust` / `manga` / `ugoira` / `novel` / `mixed`（批量入队，类型混合）。`download_fail` 的插画管线拿不到作品类型，漫画 / 动图也记 `illust` |
 | `nav` | `open`（从列表点进来的第一幅）/ `swipe`（详情里左右滑到的）。两者之比 = 详情页连刷深度 |
-| `action` | `add` / `remove`（收藏、关注）；`unlocked` / `preview_gated`（`rank_gate_entry`）；`checkout` / `referral`（`rank_upgrade_cta_click`）；`subscribe` / `upgrade` / `renew`（`checkout_*`）；`open` / `submit`（`subscription_claim`） |
+| `action` | `add` / `remove`（收藏、关注）；`unlocked` / `preview_gated`（`rank_gate_entry`）；`checkout` / `referral`（`rank_upgrade_cta_click`）；`subscribe` / `upgrade` / `renew`（`checkout_*`）；`open` / `submit`（`subscription_claim`）；珍藏频道 `open_custom` / `open_smart` / `editor_open` / `create` / `update` / `add_tag` / `rename` / `delete` / `undo_delete` / `editor_pick_suggestion` / `editor_validation_fail`；珍藏标签 `local_filter` / `open_detail` / `menu_authors` / `menu_add_channel` / `menu_copy` / `pixiv_search` / `save_channel` / `copy_tag` / `see_all_authors` / `author_profile` / `author_works`；珍藏画师 `open_profile` / `search_works` / `card_menu_works` / `card_menu_profile` / `open_tag_search`；珍藏流动作 `continue_paging` / `partial_refresh` / `save_topic_channel` / `topic_open_authors` / `clear_search` / `stats_retry` / `stats_load_fail` / `filter_buckets_retry` / `filter_buckets_fail` |
 | `visibility` | `public` / `private` |
 | `method`（bookmark） | `single` / `with_tags` / `bulk` |
 | `method`（follow） | `manual` / `auto_after_bookmark` / `bulk`（关注库批量清理失效关注） |
 | `method`（download） | `direct`（单个作品 / 单篇小说）/ `bulk`（批量选择、作者全部作品、收藏夹；小说多选也算）/ `series`（小说系列整部）/ `auto_after_bookmark`（小说收藏后自动下载；插画的自动下载走同一入口，记 `direct`） |
 | `method`（login*） | `oauth` / `signup`（仅 `login_begin`；浏览器回调分不出入口，结果统一记 `oauth`）/ `refresh_token` / `import` |
 | `method`（rank_gate_*） | `card` / `cta` / `picker` / `topic_authors` / `topic_updates`（`rank_gate_block`）；`with_referral` / `checkout_only`（`rank_upgrade_sheet_view`）；`entitlement` / `gate_disabled`（`rank_gate_unlocked`）；`with_ticket` / `no_ticket`（`rank_gate_server_deny`） |
-| `item_count` | 本次入队数量（下载：插画页数 / 小说篇数 / 批量作品数）；付费榜单门控类事件为当前预览内容条数（如 `15` / `20`） |
+| `method`（corpus_*） | 筛选来源 `control` / `menu` / `chip_remove` / `sheet` / `empty_state`；搜索/结果子模式 `illust` / `manga` / `novel` / `total` / `avg` / `keyword` / `tag` / `tags_catalog` / `topic_updates` / `topic_authors`；频道模式 `create` / `edit` / `exclude_ai` / `include_ai` / `pinned` / `recent_search` / `profile`；交互位置 `card` / `menu` / `long_click` / `hero` / `hero_pill` / `avatar` / `toolbar` / `banner` / `footer` / `month` / `year` |
+| `item_count` | 本次入队数量（下载：插画页数 / 小说篇数 / 批量作品数）；付费榜单门控类事件为当前预览内容条数（如 `15` / `30`）；珍藏类事件为首屏产出条数、生效高级筛选数、频道标签数、标签本地过滤命中数或续页时已浏览作品数 |
 | `action_type` | 动作队列的 type：`illust_bookmark` / `novel_bookmark` / `user_follow` |
 | `search_type` | `illust` / `novel` / `user`（结果页当前 tab） |
 | `query_kind` | `keyword` / `url`（粘贴链接直达）/ `numeric_id`（纯数字按 id 直达） |
-| `trigger` | 搜索：`navigation`（带着关键词进搜索页：点标签、热门标签、深链…）/ `in_page`（在搜索页里回车、改 chip、换筛选）；榜单门控：`pagination`（底栏升级卡）/ `picker`（月份或年份选择器）/ `topic_action`（专题画师或最新） |
+| `trigger` | 搜索：`navigation`（带着关键词进搜索页：点标签、热门标签、深链…）/ `in_page`（在搜索页里回车、改 chip、换筛选）；榜单门控：`pagination`（底栏升级卡）/ `picker`（月份或年份选择器）/ `topic_action`（专题画师或最新）；珍藏 Tab：`initial` / `select` / `hero_pulse` / `reselect`；珍藏搜索：`submit_button` / `ime_action` / `quick_suggestion` / `navigation` / `scope_switch` |
 | `term_count` | 关键词按空白拆开的个数，区分单标签浏览和组合筛选 |
-| `reason`（失败类） | `http_<状态码>`、`decode_json`、`network_timeout` / `network_dns` / `network_tls` / `network_connect` / `network_socket` / `network_cronet` / `network_io` / `network_cancelled`、`unexpected`；下载另有 `storage_full` / `storage_permission` / `storage_unavailable`；登录另有 `missing_code` / `missing_verifier` / `persist_failed`；推介卡激活另有服务端有限错误码（`higher_tier_active` / `already_activated` / `reward_expired` / `unknown_reward` / `unauthorized` / `rate_limited` / `uid_forbidden` / `login_required` / `referral_disabled` / `network_io`） |
+| `reason`（失败类） | `http_<状态码>`、`decode_json`、`network_timeout` / `network_dns` / `network_tls` / `network_connect` / `network_socket` / `network_cronet` / `network_io` / `network_cancelled`、`unexpected`；下载另有 `storage_full` / `storage_permission` / `storage_unavailable`；登录另有 `missing_code` / `missing_verifier` / `persist_failed`；推介卡激活另有服务端有限错误码（`higher_tier_active` / `already_activated` / `reward_expired` / `unknown_reward` / `unauthorized` / `rate_limited` / `uid_forbidden` / `login_required` / `referral_disabled` / `network_io`）；频道编辑器校验另有 `limit` / `invalid` / `withheld` / `duplicate` / `muted` / `empty_tags` |
 | `reason`（logout） | `user` / `token_invalid` |
 | `reason`（sheet_dismiss） | `close_button` / `outside_or_back` / `checkout` / `referral` / `unlocked` |
-| `rank_route` | 付费榜单 `TemplateRoute.screenName`（有限 11 项）：`month_rank` / `series_rank` / `wallpaper_rank` / `ugoira_rank` / `novel_length_rank` / `trending_artists` / `tag_rank` / `corpus_library` / `corpus_tag_detail` / `artist_avg_rank` / `year_rank` |
+| `rank_route` | 付费榜单 / 珍藏门控路由 `TemplateRoute.screenName`：`month_rank` / `series_rank` / `wallpaper_rank` / `ugoira_rank` / `novel_length_rank` / `trending_artists` / `corpus_search` / `tag_rank` / `corpus_library` / `corpus_tag_detail` / `corpus_artist_works` / `corpus_topic_authors` / `corpus_topic_updates` / `artist_avg_rank` / `year_rank` / `consistent_artists` / `conversion_works` / `single_works` / `gallery_works` |
 | `required_tier` | 榜单要求的最低订阅档：`pro` / `max` |
 | `current_tier` | 触发事件时用户的实时身份/档位：`guest`（未登录）/ `free` / `pro` / `max` |
 | `target_tier` | 目标订阅档（弹窗选中、切换、预聚焦、下单或体验卡目标档位）：`pro` / `max` |
-| `entry` | 订阅 / 推介流程的来源入口：`rank_gate` / `usage_page` / `quota_notice` / `translate_quota` / `referral_page` |
-| `result` | 多结果事件的离散结论：`ready` / `login_required`（`subscription_page_view`）；`opened` / `browser_unavailable` / `unavailable` / `failed`（`checkout_result`）；`arrived` / `timeout`（`subscription_fulfilment`）；`success` / `not_found` / `not_paid` / `not_a_plan` / `taken` / `refused` / `bad_number` / `retry` / `login_required`（`subscription_claim`）；`success` / `failed`（`referral_card_activate`）；`plan_required` / `upgrade_required` / `preview_downgrade` / `renewed_ok`（`rank_gate_server_deny`） |
+| `entry` | 订阅 / 推介入口：`rank_gate` / `usage_page` / `quota_notice` / `translate_quota` / `referral_page`；珍藏流量入口：`discover_rank` / `discover_topic_rail` / `search_home_card` / `search_home_search_cta` / `search_home_hub_cta` / `search_home_pinned_topic` / `search_home_recent_topic` / `search_user_alias` / `hub_hero_search` / `hub_toolbar_search` / `hub_stats_search` / `rank_toolbar_search` / `user_profile_menu` / `tag_long_press` / `artist_card_menu` / `tag_detail_author` / `artist_works_search` / `tags_tab_card` / `tag_rank_card`；频道编辑入口：`channels_fab` / `channels_empty` / `channel_menu` / `stats_tab` / `tag_menu` / `tag_detail` / `topic_updates` |
+| `result` | 多结果事件的离散结论：`ready` / `login_required`（`subscription_page_view`）；`opened` / `browser_unavailable` / `unavailable` / `failed`（`checkout_result`）；`arrived` / `timeout`（`subscription_fulfilment`）；`success` / `not_found` / `not_paid` / `not_a_plan` / `taken` / `refused` / `bad_number` / `retry` / `login_required`（`subscription_claim`）；`success` / `failed`（`referral_card_activate`）；`plan_required` / `upgrade_required` / `preview_downgrade` / `renewed_ok`（`rank_gate_server_deny`）；珍藏搜索 `submitted` / `empty` / `too_long` / `invalid_chars` / `withheld`（`corpus_search`）；珍藏流首屏 `ok` / `preview` / `incomplete` / `empty` / `locked`（`corpus_feed_result`） |
 | `duration_sec` | 停留或等待时长（非负整数秒）：升级弹窗展示到点击/关闭的停留秒数；下单拉起收银台到确认到账或超时的等待秒数 |
+| `corpus_scope` | 珍藏工作区 / 搜索范围 / 二级页标识：`explore` / `channels` / `tags` / `stats` / `works` / `artists` / `corpus` / `tag_detail` / `artist_works` / `topic_updates` / `topic_authors` |
+| `filter_key` | 珍藏筛选或排序维度：`kind` / `sort` / `min_bookmarks` / `exclude_ai` / `work_type` / `restrict` / `ai` / `length` / `tag` / `time` / `artist_sort` / `corpus_mode` / `advanced_sheet` / `stats_window` / `reset` |
+| `filter_value` | 珍藏筛选有限枚举值：`illust` / `manga` / `novel` / `popular` / `new` / `shelf` / `bm_any` / `bm_1k` / `bm_5k` / `bm_10k` / `bm_30k` / `on` / `off` / `all` / `exclude` / `only` / `short` / `medium` / `long` / `sfw` / `r18` / `any` / `month` / `year` / `set` / `clear` / `total` / `avg` / `keyword` / `tag` / `day` / `week` / `open` / `apply` / `reset`（高级筛选精确标签仅记 `set`/`clear`，时间仅记 `any`/`month`/`year`，不传具体值） |
 
 **几条口径**
 
@@ -178,7 +191,7 @@ resume 不记。每次 screen_view 同时把 Crashlytics 自定义键 `screen` �
 
 **管理 → 自定义定义 → 自定义维度（范围：事件）**
 
-`surface`、`nav`、`action`、`visibility`、`action_type`、`reason`、`search_type`、`query_kind`、`trigger`、`rank_route`、`required_tier`、`current_tier`、`target_tier`、`entry`、`result`
+`surface`、`nav`、`action`、`visibility`、`action_type`、`reason`、`search_type`、`query_kind`、`trigger`、`rank_route`、`required_tier`、`current_tier`、`target_tier`、`entry`、`result`、`corpus_scope`、`filter_key`、`filter_value`
 
 （`method`、`content_type` 是 GA4 预定义维度，不用注册。）
 

@@ -69,7 +69,12 @@ object RankTicketRoutes {
                 "/v1/discover/single-works" -> TemplateRoute.SINGLE_WORKS
                 "/v1/discover/gallery-works" -> TemplateRoute.GALLERY_WORKS
                 "/v1/corpus/tags" -> TemplateRoute.CORPUS_LIBRARY
-                "/v1/corpus/works" -> TemplateRoute.CORPUS_TAG_DETAIL
+                "/v1/corpus/works" -> when {
+                    !url.queryParameter("artist").isNullOrBlank() -> TemplateRoute.CORPUS_ARTIST_WORKS
+                    !url.queryParameter("tag").isNullOrBlank() -> TemplateRoute.CORPUS_TAG_DETAIL
+                    // 词库全库探索与词库关键词搜索均走 MAX 的 CORPUS_LIBRARY 门控（与客户端 gateRoute 对齐，不混入 PRO 的 CORPUS_SEARCH）。
+                    else -> TemplateRoute.CORPUS_LIBRARY
+                }
                 "/v1/corpus/topic-authors" -> TemplateRoute.CORPUS_TOPIC_AUTHORS
                 "/v1/corpus/topic-updates" -> TemplateRoute.CORPUS_TOPIC_UPDATES
                 else -> null

@@ -23,12 +23,14 @@ import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.ui.recommend.AI_ONLY
 import ceui.pixiv.ui.recommend.NOVEL_LENGTH_LONG
 import ceui.pixiv.ui.recommend.NOVEL_LENGTH_MEDIUM
 import ceui.pixiv.ui.recommend.NOVEL_LENGTH_SHORT
 import ceui.pixiv.ui.recommend.RankType
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.card
@@ -44,6 +46,8 @@ import ceui.pixiv.witstudio.theme.v3Font
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -57,7 +61,12 @@ import timber.log.Timber
  * - `month` (PRO) and `year` (MAX) are strictly mutually exclusive — picking one clears the other!
  * - `tag` (PRO) validates 1–64 UTF-16 code units without control characters.
  */
+@AndroidEntryPoint
 class CorpusV2FilterSheet : V3BottomSheetBase() {
+
+    @Inject lateinit var analytics: Analytics
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     interface Host {
         fun onApplyV2AdvancedFilters(
@@ -113,6 +122,15 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
             !selectedMonth.isNullOrBlank() -> TimeMode.MONTH
             !selectedYear.isNullOrBlank() -> TimeMode.YEAR
             else -> TimeMode.ANY
+        }
+        if (savedInstanceState == null) {
+            analytics.corpusFilter(
+                scope = Analytics.CorpusScope.WORKS,
+                key = Analytics.CorpusFilterKey.ADVANCED_SHEET,
+                value = Analytics.CorpusFilterValue.OPEN,
+                currentTier = entitlements.currentCorpusUserTier(),
+                method = Analytics.CorpusFilterMethod.SHEET,
+            )
         }
     }
 
@@ -192,6 +210,13 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
                     isFocusable = true
                     setOnClickListener { v ->
                         WitHaptics.tick(v)
+                        analytics.corpusFilter(
+                            scope = Analytics.CorpusScope.WORKS,
+                            key = Analytics.CorpusFilterKey.ADVANCED_SHEET,
+                            value = Analytics.CorpusFilterValue.RESET,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            method = Analytics.CorpusFilterMethod.SHEET,
+                        )
                         selectedAi = null
                         selectedLength = null
                         selectedMonth = null
@@ -417,7 +442,17 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
             TimeMode.ANY -> Unit
             TimeMode.MONTH -> {
                 if (months.isEmpty() && !loadingMonths && monthsError) {
-                    timeBucketsFlow.addView(buildTimeRetryRow(ctx, palette) { loadMonthsIfNeeded(force = true) })
+                    timeBucketsFlow.addView(
+                        buildTimeRetryRow(ctx, palette) {
+                            analytics.corpusFeedAction(
+                                scope = Analytics.CorpusScope.WORKS,
+                                action = Analytics.CorpusFeedAction.FILTER_BUCKETS_RETRY,
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                method = Analytics.CorpusInteractionMethod.MONTH,
+                            )
+                            loadMonthsIfNeeded(force = true)
+                        },
+                    )
                     return
                 }
                 months.forEach { bucket ->
@@ -434,7 +469,17 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
             }
             TimeMode.YEAR -> {
                 if (years.isEmpty() && !loadingYears && yearsError) {
-                    timeBucketsFlow.addView(buildTimeRetryRow(ctx, palette) { loadYearsIfNeeded(force = true) })
+                    timeBucketsFlow.addView(
+                        buildTimeRetryRow(ctx, palette) {
+                            analytics.corpusFeedAction(
+                                scope = Analytics.CorpusScope.WORKS,
+                                action = Analytics.CorpusFeedAction.FILTER_BUCKETS_RETRY,
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                method = Analytics.CorpusInteractionMethod.YEAR,
+                            )
+                            loadYearsIfNeeded(force = true)
+                        },
+                    )
                     return
                 }
                 years.forEach { bucket ->
@@ -507,6 +552,13 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
                 loadingMonths = false
                 monthsError = true
                 Timber.w(t, "discoverMonths failed")
+                analytics.corpusFeedAction(
+                    scope = Analytics.CorpusScope.WORKS,
+                    action = Analytics.CorpusFeedAction.FILTER_BUCKETS_FAIL,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.MONTH,
+                    failureCause = t,
+                )
                 if (isAdded && view != null) {
                     renderTimeBuckets(V3Palette.from(requireContext()))
                 }
@@ -534,6 +586,13 @@ class CorpusV2FilterSheet : V3BottomSheetBase() {
                 loadingYears = false
                 yearsError = true
                 Timber.w(t, "discoverYears failed")
+                analytics.corpusFeedAction(
+                    scope = Analytics.CorpusScope.WORKS,
+                    action = Analytics.CorpusFeedAction.FILTER_BUCKETS_FAIL,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.YEAR,
+                    failureCause = t,
+                )
                 if (isAdded && view != null) {
                     renderTimeBuckets(V3Palette.from(requireContext()))
                 }

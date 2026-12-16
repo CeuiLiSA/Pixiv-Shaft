@@ -34,6 +34,7 @@ import ceui.pixiv.ui.recommend.isRankPreviewGated
 import ceui.pixiv.ui.recommend.observeRankEntitlement
 import ceui.pixiv.ui.recommend.rankUpgradeFooterRenderer
 import ceui.pixiv.ui.recommend.showRankUpgradeSheet
+import ceui.pixiv.ui.recommend.trackRankGateActionBlock
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.AndroidEntryPoint
@@ -93,6 +94,7 @@ private const val ARG_MIN_BOOKMARKS = "cw_min_bm"
 private const val ARG_EXCLUDE_AI = "cw_no_ai"
 private const val ARG_GATE_ROUTE = "cw_gate_route"
 private const val ARG_INNER_REFRESH = "cw_inner_refresh"
+private const val ARG_ANALYTICS_SCOPE = "cw_analytics_scope"
 
 private const val SEL_ALL = "all"
 private const val SEL_TAG = "tag"
@@ -102,6 +104,7 @@ private const val SEL_ARTIST = "artist"
 private fun CorpusWorksQuery.toArgs(
     gateRoute: TemplateRoute?,
     innerRefreshEnabled: Boolean,
+    analyticsScope: Analytics.CorpusScope,
 ): Bundle = bundleOf(
     ARG_SELECTOR_KIND to when (selector) {
         is CorpusSelector.All -> SEL_ALL
@@ -120,7 +123,13 @@ private fun CorpusWorksQuery.toArgs(
     ARG_EXCLUDE_AI to excludeAi,
     ARG_GATE_ROUTE to gateRoute?.name,
     ARG_INNER_REFRESH to innerRefreshEnabled,
+    ARG_ANALYTICS_SCOPE to analyticsScope.name,
 )
+
+private fun Bundle?.readAnalyticsScope(fallback: CorpusWorksQuery): Analytics.CorpusScope =
+    this?.getString(ARG_ANALYTICS_SCOPE)
+        ?.let { name -> runCatching { Analytics.CorpusScope.valueOf(name) }.getOrNull() }
+        ?: fallback.toAnalyticsScope()
 
 private fun Bundle.readCorpusWorksQuery(kind: CorpusWorkKind): CorpusWorksQuery {
     val selector = when (getString(ARG_SELECTOR_KIND)) {
@@ -269,6 +278,11 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
         arguments?.getString(ARG_GATE_ROUTE)?.let { runCatching { TemplateRoute.valueOf(it) }.getOrNull() }
     }
 
+    private val analyticsScope: Analytics.CorpusScope by lazy(LazyThreadSafetyMode.NONE) {
+        arguments.readAnalyticsScope(query)
+    }
+
+    private val feedResultReporter = CorpusFeedResultReporter()
     private var pendingBottomPaddingPx = 0
     private var heroCoverDelivered = false
 
@@ -302,7 +316,15 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
             if (!entitlements.hasAccess(MembershipTier.MAX) && !query.allowsFirstPagePreview()) {
                 val targetRoute = gateRoute ?: TemplateRoute.CORPUS_LIBRARY
                 return getString(R.string.corpus_explore_locked_cta) to {
-                    showRankUpgradeSheet(targetRoute)
+                    if (showRankUpgradeSheet(targetRoute)) {
+                        trackRankGateActionBlock(
+                            analytics = analytics,
+                            entitlements = entitlements,
+                            route = targetRoute,
+                            trigger = Analytics.RankGateTrigger.PAGINATION,
+                            method = Analytics.RankGateBlockMethod.CTA,
+                        )
+                    }
                 }
             }
             if (query.hasActiveFilters() && (parentFragment is CorpusResetFilterHost || activity is CorpusResetFilterHost)) {
@@ -373,7 +395,16 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
         super.onCreateRenderers() +
-            feedViewModel.corpusPagingContinuationRenderer() +
+            feedViewModel.corpusPagingContinuationRenderer {
+                val loadedCount = feedViewModel.uiState.value.visibleItems.count { it is IllustFeedItem }
+                analytics.corpusFeedAction(
+                    scope = analyticsScope,
+                    action = Analytics.CorpusFeedAction.CONTINUE_PAGING,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.ILLUST,
+                    itemCount = loadedCount,
+                )
+            } +
             rankUpgradeFooterRenderer(analytics, entitlements) {
                 showRankUpgradeSheet(it.route, previewCount = it.previewCount)
             }
@@ -381,7 +412,19 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
         val route = gateRoute
-        if (route == null || !isRankPreviewGated(route, entitlements)) {
+        val previewLimit = activeCorpusPreviewLimit(route, entitlements)
+        val illustCount = state.visibleItems.count { it is IllustFeedItem }
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = analyticsScope,
+            submode = Analytics.CorpusSearchSubmode.ILLUST,
+            state = state,
+            contentCount = illustCount,
+            isLocked = !entitlements.hasAccess(MembershipTier.MAX) && !query.allowsFirstPagePreview(),
+            previewLimit = previewLimit,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
+        if (previewLimit == null) {
             feedViewModel.offerCorpusPagingContinuation()
         }
         if (!heroCoverDelivered) {
@@ -399,6 +442,7 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         var wasLocked = !entitlements.hasAccess(MembershipTier.MAX)
         observeRankEntitlement(entitlements, gateRoute, analytics) { snapshot ->
             val nowLocked = !snapshot.hasRankAccess(MembershipTier.MAX)
@@ -410,6 +454,11 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
             }
             wasLocked = nowLocked
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
     }
 
     override fun canScrollVerticallyUp(): Boolean =
@@ -435,8 +484,9 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
             query: CorpusWorksQuery,
             gateRoute: TemplateRoute? = TemplateRoute.CORPUS_LIBRARY,
             innerRefreshEnabled: Boolean = true,
+            analyticsScope: Analytics.CorpusScope = query.toAnalyticsScope(),
         ): CorpusWorksIllustFeedFragment = CorpusWorksIllustFeedFragment().apply {
-            arguments = query.toArgs(gateRoute, innerRefreshEnabled)
+            arguments = query.toArgs(gateRoute, innerRefreshEnabled, analyticsScope)
         }
     }
 }
@@ -457,6 +507,11 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
         arguments?.getString(ARG_GATE_ROUTE)?.let { runCatching { TemplateRoute.valueOf(it) }.getOrNull() }
     }
 
+    private val analyticsScope: Analytics.CorpusScope by lazy(LazyThreadSafetyMode.NONE) {
+        arguments.readAnalyticsScope(query)
+    }
+
+    private val feedResultReporter = CorpusFeedResultReporter()
     private var pendingBottomPaddingPx = 0
 
     override val refreshEnabled: Boolean
@@ -487,7 +542,15 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
             if (!entitlements.hasAccess(MembershipTier.MAX)) {
                 val targetRoute = gateRoute ?: TemplateRoute.CORPUS_LIBRARY
                 return getString(R.string.corpus_explore_locked_cta) to {
-                    showRankUpgradeSheet(targetRoute)
+                    if (showRankUpgradeSheet(targetRoute)) {
+                        trackRankGateActionBlock(
+                            analytics = analytics,
+                            entitlements = entitlements,
+                            route = targetRoute,
+                            trigger = Analytics.RankGateTrigger.PAGINATION,
+                            method = Analytics.RankGateBlockMethod.CTA,
+                        )
+                    }
                 }
             }
             if (query.hasActiveFilters() && (parentFragment is CorpusResetFilterHost || activity is CorpusResetFilterHost)) {
@@ -534,7 +597,16 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> =
         super.onCreateRenderers() +
-            feedViewModel.corpusPagingContinuationRenderer() +
+            feedViewModel.corpusPagingContinuationRenderer {
+                val loadedCount = feedViewModel.uiState.value.visibleItems.count { it is NovelFeedItem }
+                analytics.corpusFeedAction(
+                    scope = analyticsScope,
+                    action = Analytics.CorpusFeedAction.CONTINUE_PAGING,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.NOVEL,
+                    itemCount = loadedCount,
+                )
+            } +
             rankUpgradeFooterRenderer(analytics, entitlements) {
                 showRankUpgradeSheet(it.route, previewCount = it.previewCount)
             }
@@ -549,13 +621,26 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        if (entitlements.hasAccess(MembershipTier.MAX)) {
+        val hasMax = entitlements.hasAccess(MembershipTier.MAX)
+        val novelCount = state.visibleItems.count { it is NovelFeedItem }
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = analyticsScope,
+            submode = Analytics.CorpusSearchSubmode.NOVEL,
+            state = state,
+            contentCount = novelCount,
+            isLocked = !hasMax,
+            previewLimit = null,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
+        if (hasMax) {
             feedViewModel.offerCorpusPagingContinuation()
         }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         var wasLocked = !entitlements.hasAccess(MembershipTier.MAX)
         observeRankEntitlement(entitlements, gateRoute, analytics) { snapshot ->
             val nowLocked = !snapshot.hasRankAccess(MembershipTier.MAX)
@@ -566,6 +651,11 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
             }
             wasLocked = nowLocked
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
     }
 
     override fun canScrollVerticallyUp(): Boolean =
@@ -591,8 +681,9 @@ class CorpusWorksNovelFeedFragment : NovelFeedFragment(), CorpusScrollablePage {
             query: CorpusWorksQuery,
             gateRoute: TemplateRoute? = TemplateRoute.CORPUS_LIBRARY,
             innerRefreshEnabled: Boolean = true,
+            analyticsScope: Analytics.CorpusScope = query.toAnalyticsScope(),
         ): CorpusWorksNovelFeedFragment = CorpusWorksNovelFeedFragment().apply {
-            arguments = query.toArgs(gateRoute, innerRefreshEnabled)
+            arguments = query.toArgs(gateRoute, innerRefreshEnabled, analyticsScope)
         }
     }
 }

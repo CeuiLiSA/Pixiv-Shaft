@@ -298,6 +298,7 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
     @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
+    private val feedResultReporter = CorpusFeedResultReporter()
 
     private val topicTag: String
         get() = requireArguments().getString(CorpusTagsFragment.ARG_TAG).orEmpty().trim()
@@ -325,7 +326,15 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
                 }
             }
             val tag = CorpusTopicSupport.normalizeSingleTopicTag(topicTag) ?: return null
-            return getString(R.string.corpus_topic_authors_empty_action) to { openTagSearch(tag) }
+            return getString(R.string.corpus_topic_authors_empty_action) to {
+                analytics.corpusArtistAction(
+                    scope = Analytics.CorpusScope.TOPIC_AUTHORS,
+                    action = Analytics.CorpusArtistAction.OPEN_TAG_SEARCH,
+                    method = Analytics.CorpusInteractionMethod.EMPTY_STATE,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
+                openTagSearch(tag)
+            }
         }
 
     override val feedViewModel by feedViewModels<String> {
@@ -371,6 +380,7 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
         val tag = topicTag
         binding.toolbarTitle.text = getString(R.string.corpus_topic_authors)
@@ -383,6 +393,12 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
                         setIcon(R.drawable.ic_search_black_24dp)
                         setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                         setOnMenuItemClickListener {
+                            analytics.corpusArtistAction(
+                                scope = Analytics.CorpusScope.TOPIC_AUTHORS,
+                                action = Analytics.CorpusArtistAction.OPEN_TAG_SEARCH,
+                                method = Analytics.CorpusInteractionMethod.TOOLBAR,
+                                currentTier = entitlements.currentCorpusUserTier(),
+                            )
                             openTagSearch(cleanTag)
                             true
                         }
@@ -393,7 +409,15 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
         }
         var wasLocked = !entitlements.hasAccess(MembershipTier.MAX)
         if (wasLocked && savedInstanceState == null) {
-            showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)
+            if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.TOPIC_ACTION)) {
+                trackRankGateActionBlock(
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    route = TemplateRoute.CORPUS_LIBRARY,
+                    trigger = Analytics.RankGateTrigger.TOPIC_ACTION,
+                    method = Analytics.RankGateBlockMethod.TOPIC_AUTHORS,
+                )
+            }
         }
         observeRankEntitlement(entitlements) { snapshot ->
             val nowLocked = !snapshot.hasRankAccess(MembershipTier.MAX)
@@ -404,6 +428,26 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
             }
             wasLocked = nowLocked
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
+    }
+
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        val authorCount = state.visibleItems.count { it is UserFeedItem }
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = Analytics.CorpusScope.TOPIC_AUTHORS,
+            submode = Analytics.CorpusSearchSubmode.TOPIC_AUTHORS,
+            state = state,
+            contentCount = authorCount,
+            isLocked = !entitlements.hasAccess(MembershipTier.MAX),
+            previewLimit = null,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
     }
 
     override val supportsUserCardLongClick: Boolean get() = true
@@ -421,7 +465,19 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
                 ),
             ) { dialog, which ->
                 dialog.dismiss()
+                val tier = entitlements.currentCorpusUserTier()
                 if (which == 0) {
+                    analytics.corpusArtistAction(
+                        scope = Analytics.CorpusScope.TOPIC_AUTHORS,
+                        action = Analytics.CorpusArtistAction.CARD_MENU_WORKS,
+                        method = Analytics.CorpusInteractionMethod.LONG_CLICK,
+                        currentTier = tier,
+                    )
+                    analytics.corpusEntry(
+                        entry = Analytics.CorpusEntry.ARTIST_CARD_MENU,
+                        scope = Analytics.CorpusScope.ARTIST_WORKS,
+                        currentTier = tier,
+                    )
                     // 按接入指南：点选作者后用 user.id 查 works?artist=…，不能继续同时传 tag。
                     CorpusNavigation.openArtistWorks(
                         context = ctx,
@@ -430,6 +486,12 @@ class CorpusTopicAuthorsFragment : UserFeedFragment(
                         artistAvatarUrl = user.profile_image_urls?.medium,
                     )
                 } else {
+                    analytics.corpusArtistAction(
+                        scope = Analytics.CorpusScope.TOPIC_AUTHORS,
+                        action = Analytics.CorpusArtistAction.CARD_MENU_PROFILE,
+                        method = Analytics.CorpusInteractionMethod.LONG_CLICK,
+                        currentTier = tier,
+                    )
                     startActivity(Intent(ctx, UActivity::class.java).putExtra(Params.USER_ID, user.id))
                 }
             }
@@ -460,6 +522,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
     @Inject lateinit var analytics: Analytics
 
     private val binding by viewBinding(FragmentToolbarFeedBinding::bind)
+    private val feedResultReporter = CorpusFeedResultReporter()
 
     private val rawTags: List<String>
         get() = requireArguments().getStringArrayList(CorpusTopicNavigation.TAGS).orEmpty()
@@ -743,6 +806,12 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
 
     override fun onCreateRenderers() = super.onCreateRenderers() +
         topicAuthorsStripRenderer(illustGlide) { topicTag ->
+            analytics.corpusFeedAction(
+                scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                action = Analytics.CorpusFeedAction.TOPIC_OPEN_AUTHORS,
+                currentTier = entitlements.currentCorpusUserTier(),
+                method = Analytics.CorpusInteractionMethod.HERO,
+            )
             CorpusTopicGate.openAuthors(this, entitlements, analytics, topicTag)
         } +
         topicTagsHeaderRenderer() +
@@ -754,7 +823,15 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 footer.feedFooterProgress.isVisible = false
                 footer.feedFooterPaused.isVisible = true
                 footer.feedFooterPaused.setText(R.string.corpus_channel_partial_banner)
-                footer.root.setOnClickListener { feedViewModel.refresh() }
+                footer.root.setOnClickListener {
+                    analytics.corpusFeedAction(
+                        scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                        action = Analytics.CorpusFeedAction.PARTIAL_REFRESH,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        method = Analytics.CorpusInteractionMethod.BANNER,
+                    )
+                    feedViewModel.refresh()
+                }
             },
         ) { } +
         feedRenderer<TopicContinuationDividerItem, ItemFeedAppendFooterBinding>(
@@ -768,7 +845,16 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 footer.root.isClickable = false
             },
         ) { } +
-        feedViewModel.corpusPagingContinuationRenderer() +
+        feedViewModel.corpusPagingContinuationRenderer {
+            val loadedCount = feedViewModel.uiState.value.visibleItems.count { it is IllustFeedItem }
+            analytics.corpusFeedAction(
+                scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                action = Analytics.CorpusFeedAction.CONTINUE_PAGING,
+                currentTier = entitlements.currentCorpusUserTier(),
+                method = Analytics.CorpusInteractionMethod.ILLUST,
+                itemCount = loadedCount,
+            )
+        } +
         rankUpgradeFooterRenderer(analytics, entitlements) {
             showRankUpgradeSheet(it.route, previewCount = it.previewCount)
         } +
@@ -780,19 +866,42 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 footer.feedFooterProgress.isVisible = false
                 footer.feedFooterPaused.isVisible = true
                 footer.feedFooterPaused.setText(R.string.corpus_topic_updates_partial)
-                footer.root.setOnClickListener { feedViewModel.refresh() }
+                footer.root.setOnClickListener {
+                    analytics.corpusFeedAction(
+                        scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                        action = Analytics.CorpusFeedAction.PARTIAL_REFRESH,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        method = Analytics.CorpusInteractionMethod.FOOTER,
+                    )
+                    feedViewModel.refresh()
+                }
             },
         ) { }
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        if (!isRankPreviewGated(TemplateRoute.CORPUS_LIBRARY, entitlements)) {
+        val previewLimit = activeCorpusPreviewLimit(TemplateRoute.CORPUS_LIBRARY, entitlements)
+        val illustCount = state.visibleItems.count { it is IllustFeedItem }
+        val hasPartial = state.visibleItems.any { it === TopicPartialBannerItem || it === PartialTopicUpdates }
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = Analytics.CorpusScope.TOPIC_UPDATES,
+            submode = Analytics.CorpusSearchSubmode.TOPIC_UPDATES,
+            state = state,
+            contentCount = illustCount,
+            isLocked = false,
+            previewLimit = previewLimit,
+            isIncomplete = hasPartial,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
+        if (previewLimit == null) {
             feedViewModel.offerCorpusPagingContinuation()
         }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         setUpToolbar(binding, feedBinding.feedListView)
         val args = requireArguments()
         val customTitle = args.getString(CorpusTopicNavigation.ARG_TITLE)?.takeIf { it.isNotBlank() }
@@ -818,6 +927,12 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                     setIcon(R.drawable.ic_setcat_person)
                     setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                     setOnMenuItemClickListener {
+                        analytics.corpusFeedAction(
+                            scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                            action = Analytics.CorpusFeedAction.TOPIC_OPEN_AUTHORS,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            method = Analytics.CorpusInteractionMethod.TOOLBAR,
+                        )
                         CorpusTopicGate.openAuthors(this@CorpusTopicUpdatesFragment, entitlements, analytics, singleTag)
                         true
                     }
@@ -828,10 +943,18 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                     setIcon(R.drawable.ic_add_black_24dp)
                     setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                     setOnMenuItemClickListener {
+                        analytics.corpusFeedAction(
+                            scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                            action = Analytics.CorpusFeedAction.SAVE_TOPIC_CHANNEL,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            method = Analytics.CorpusInteractionMethod.TOOLBAR,
+                            itemCount = cleanTags.size,
+                        )
                         CorpusChannelEditorSheet.showCreate(
                             fm = childFragmentManager,
                             initialTags = cleanTags,
                             initialName = customTitle,
+                            entry = Analytics.CorpusChannelEntry.TOPIC_UPDATES,
                         )
                         true
                     }
@@ -847,6 +970,11 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
             }
             wasLocked = nowLocked
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
     }
 
     companion object {

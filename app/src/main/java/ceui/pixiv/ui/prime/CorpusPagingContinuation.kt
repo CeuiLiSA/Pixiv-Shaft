@@ -27,20 +27,27 @@ internal fun FeedViewModel<String>.offerCorpusPagingContinuation() {
     }
 }
 
-internal fun FeedViewModel<String>.continueCorpusPaging() {
-    val cursor = currentCursor ?: return
-    if (!uiState.value.canContinueCorpusPaging(cursor)) return
+internal fun FeedViewModel<String>.continueCorpusPaging(): Boolean {
+    val cursor = currentCursor ?: return false
+    if (!uiState.value.canContinueCorpusPaging(cursor)) return false
     adoptCursorAndMutateItems(cursor) { items -> items.filterNot { it === CorpusContinueItem } }
     loadMore()
+    return true
 }
 
-internal fun FeedViewModel<String>.corpusPagingContinuationRenderer(): FeedRenderer<out FeedItem, out ViewBinding> =
+internal fun FeedViewModel<String>.corpusPagingContinuationRenderer(
+    onContinue: (() -> Unit)? = null,
+): FeedRenderer<out FeedItem, out ViewBinding> =
     feedRenderer<CorpusContinueItem, ItemFeedAppendFooterBinding>(
         inflate = ItemFeedAppendFooterBinding::inflate,
         fullSpan = true,
         create = { cell ->
             cell.binding.feedFooterProgress.isVisible = false
             cell.binding.feedFooterPaused.isVisible = true
-            cell.binding.root.setOnClickListener { continueCorpusPaging() }
+            cell.binding.root.setOnClickListener {
+                if (continueCorpusPaging()) {
+                    onContinue?.invoke()
+                }
+            }
         },
     ) { }

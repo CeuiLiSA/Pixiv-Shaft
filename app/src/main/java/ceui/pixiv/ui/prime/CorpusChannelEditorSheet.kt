@@ -27,9 +27,11 @@ import ceui.lisa.R
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.utils.Common
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.ui.artlist.artlistTagChipColors
 import ceui.pixiv.ui.search.SearchRiskPolicy
 import ceui.pixiv.ui.search.v3.V3BottomSheetBase
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -68,9 +70,14 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
 
     @Inject lateinit var channelStore: CorpusChannelStore
 
+    @Inject lateinit var analytics: Analytics
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
     override val maxHeightFraction: Float = 0.88f
 
     private var editChannelId: String? = null
+    private var entrySource: Analytics.CorpusChannelEntry? = null
     private val selectedTags = ArrayList<String>()
     private val suggestionTags = ArrayList<String>()
     private var excludeAi = false
@@ -91,6 +98,8 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         editChannelId = arguments?.getString(ARG_CHANNEL_ID)
+        entrySource = arguments?.getString(ARG_ENTRY)
+            ?.let { name -> runCatching { Analytics.CorpusChannelEntry.valueOf(name) }.getOrNull() }
         excludeAi = savedInstanceState?.getBoolean(STATE_EXCLUDE_AI)
             ?: arguments?.getBoolean(ARG_EXCLUDE_AI, false)
             ?: false
@@ -106,6 +115,19 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
             if (trimmed.isNotEmpty() && trimmed !in selectedTags && selectedTags.size < CorpusChannelStore.MAX_TAGS_PER_CHANNEL) {
                 selectedTags.add(trimmed)
             }
+        }
+        if (savedInstanceState == null) {
+            analytics.corpusChannel(
+                action = Analytics.CorpusChannelAction.EDITOR_OPEN,
+                currentTier = entitlements.currentCorpusUserTier(),
+                entry = entrySource,
+                method = if (editChannelId == null) {
+                    Analytics.CorpusChannelMethod.CREATE
+                } else {
+                    Analytics.CorpusChannelMethod.EDIT
+                },
+                itemCount = selectedTags.size,
+            )
         }
     }
 
@@ -440,6 +462,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
         val ctx = context ?: return
         errorLabel.isVisible = false
         if (selectedTags.size >= CorpusChannelStore.MAX_TAGS_PER_CHANNEL) {
+            trackValidationError(Analytics.CorpusChannelValidationError.LIMIT)
             showError(ctx.getString(R.string.corpus_channel_editor_error_limit, CorpusChannelStore.MAX_TAGS_PER_CHANNEL))
             return
         }
@@ -451,15 +474,18 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                 is FirstPartyQueryValidation.TooLong,
                 FirstPartyQueryValidation.InvalidCharacters,
                 -> {
+                    trackValidationError(Analytics.CorpusChannelValidationError.INVALID)
                     showError(ctx.getString(R.string.corpus_channel_editor_error_invalid_tag))
                     return@launch
                 }
                 is FirstPartyQueryValidation.Withheld -> {
+                    trackValidationError(Analytics.CorpusChannelValidationError.WITHHELD)
                     showError(ctx.getString(R.string.corpus_channel_editor_error_withheld))
                     return@launch
                 }
             }
             if (validTag in selectedTags) {
+                trackValidationError(Analytics.CorpusChannelValidationError.DUPLICATE)
                 showError(ctx.getString(R.string.corpus_channel_editor_error_duplicate))
                 return@launch
             }
@@ -468,16 +494,19 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                 IllustNovelFilter.isTagNameMuted(validTag, list)
             }
             if (muted) {
+                trackValidationError(Analytics.CorpusChannelValidationError.MUTED)
                 showError(ctx.getString(R.string.corpus_channel_editor_error_muted))
                 return@launch
             }
             if (!isAdded || view == null) return@launch
             // 挂起期间可能并发重入，落地前二次校验重复与上限
             if (validTag in selectedTags) {
+                trackValidationError(Analytics.CorpusChannelValidationError.DUPLICATE)
                 showError(ctx.getString(R.string.corpus_channel_editor_error_duplicate))
                 return@launch
             }
             if (selectedTags.size >= CorpusChannelStore.MAX_TAGS_PER_CHANNEL) {
+                trackValidationError(Analytics.CorpusChannelValidationError.LIMIT)
                 showError(ctx.getString(R.string.corpus_channel_editor_error_limit, CorpusChannelStore.MAX_TAGS_PER_CHANNEL))
                 return@launch
             }
@@ -492,6 +521,15 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
     private fun showError(message: String) {
         errorLabel.text = message
         errorLabel.isVisible = true
+    }
+
+    private fun trackValidationError(error: Analytics.CorpusChannelValidationError) {
+        analytics.corpusChannel(
+            action = Analytics.CorpusChannelAction.EDITOR_VALIDATION_FAIL,
+            currentTier = entitlements.currentCorpusUserTier(),
+            entry = entrySource,
+            validationError = error,
+        )
     }
 
     private fun renderSelectedTags(palette: V3Palette, pageBg: Int) {
@@ -587,6 +625,11 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                 pressScale(0.95f)
                 setOnClickListener { v ->
                     WitHaptics.tick(v)
+                    analytics.corpusChannel(
+                        action = Analytics.CorpusChannelAction.EDITOR_PICK_SUGGESTION,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        entry = entrySource,
+                    )
                     addTag(tag, clearInput = false)
                 }
             }
@@ -621,19 +664,33 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                     }
                 }
                 if (candidateTags.isEmpty()) {
+                    trackValidationError(Analytics.CorpusChannelValidationError.EMPTY_TAGS)
                     showError(ctx.getString(R.string.corpus_channel_editor_error_empty_tags))
                     return@launch
                 }
                 val rawName = nameInput.text?.toString().orEmpty()
-                val saved = if (editChannelId == null) {
+                val isCreate = editChannelId == null
+                val saved = if (isCreate) {
                     channelStore.createChannel(rawName, candidateTags, excludeAi = excludeAi)
                 } else {
                     channelStore.updateChannel(editChannelId!!, rawName, candidateTags, excludeAi = excludeAi)
                 }
                 if (saved == null) {
+                    trackValidationError(Analytics.CorpusChannelValidationError.EMPTY_TAGS)
                     showError(ctx.getString(R.string.corpus_channel_editor_error_empty_tags))
                     return@launch
                 }
+                analytics.corpusChannel(
+                    action = if (isCreate) Analytics.CorpusChannelAction.CREATE else Analytics.CorpusChannelAction.UPDATE,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    entry = entrySource,
+                    method = if (saved.excludeAi) {
+                        Analytics.CorpusChannelMethod.EXCLUDE_AI
+                    } else {
+                        Analytics.CorpusChannelMethod.INCLUDE_AI
+                    },
+                    itemCount = saved.tags.size,
+                )
                 Common.showToast(ctx.getString(R.string.corpus_channel_saved_toast, saved.name))
                 dismissAllowingStateLoss()
             } finally {
@@ -649,6 +706,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
         private const val ARG_INITIAL_TAGS = "ch_tags"
         private const val ARG_EXCLUDE_AI = "ch_no_ai"
         private const val ARG_SUGGESTED_TAGS = "ch_suggested"
+        private const val ARG_ENTRY = "ch_entry"
         private const val STATE_TAGS = "state_tags"
         private const val STATE_EXCLUDE_AI = "state_no_ai"
         private const val STATE_NAME = "state_name"
@@ -659,6 +717,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
             initialTags: List<String> = emptyList(),
             initialName: String? = null,
             suggestedTags: List<String> = emptyList(),
+            entry: Analytics.CorpusChannelEntry? = null,
         ) {
             if (fm.isStateSaved || fm.findFragmentByTag(TAG) != null) return
             CorpusChannelEditorSheet().apply {
@@ -666,6 +725,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                     ARG_INITIAL_NAME to initialName,
                     ARG_INITIAL_TAGS to ArrayList(initialTags),
                     ARG_SUGGESTED_TAGS to ArrayList(suggestedTags),
+                    ARG_ENTRY to entry?.name,
                 )
             }.show(fm, TAG)
         }
@@ -674,6 +734,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
             fm: FragmentManager,
             channel: CorpusChannel,
             suggestedTags: List<String> = emptyList(),
+            entry: Analytics.CorpusChannelEntry? = null,
         ) {
             if (fm.isStateSaved || fm.findFragmentByTag(TAG) != null) return
             CorpusChannelEditorSheet().apply {
@@ -683,6 +744,7 @@ class CorpusChannelEditorSheet : V3BottomSheetBase() {
                     ARG_INITIAL_TAGS to ArrayList(channel.tags),
                     ARG_EXCLUDE_AI to channel.excludeAi,
                     ARG_SUGGESTED_TAGS to ArrayList(suggestedTags),
+                    ARG_ENTRY to entry?.name,
                 )
             }.show(fm, TAG)
         }
@@ -696,6 +758,9 @@ internal fun Fragment.showAddTagToChannelDialog(
     channelStore: CorpusChannelStore,
     tag: String,
     suggestedTags: List<String> = emptyList(),
+    analytics: Analytics? = null,
+    entitlements: PlanEntitlements? = null,
+    entry: Analytics.CorpusChannelEntry? = null,
 ) {
     val ctx = context ?: return
     viewLifecycleOwner.lifecycleScope.launch {
@@ -712,6 +777,7 @@ internal fun Fragment.showAddTagToChannelDialog(
                 initialTags = listOf(cleanTag),
                 initialName = cleanTag,
                 suggestedTags = suggestedTags,
+                entry = entry,
             )
             return@launch
         }
@@ -723,6 +789,14 @@ internal fun Fragment.showAddTagToChannelDialog(
                 viewLifecycleOwner.lifecycleScope.launch {
                     val updated = channelStore.addTagToChannel(ch.id, cleanTag)
                     if (updated != null) {
+                        if (analytics != null && entitlements != null && updated.tags.size > ch.tags.size) {
+                            analytics.corpusChannel(
+                                action = Analytics.CorpusChannelAction.ADD_TAG,
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                entry = entry,
+                                itemCount = updated.tags.size,
+                            )
+                        }
                         Common.showToast(ctx.getString(R.string.corpus_channel_added_tag_toast, updated.name))
                     }
                 }
@@ -735,6 +809,7 @@ internal fun Fragment.showAddTagToChannelDialog(
                 initialTags = listOf(cleanTag),
                 initialName = cleanTag,
                 suggestedTags = suggestedTags,
+                entry = entry,
             )
         }
         WitDialog.MenuDialogBuilder(ctx)

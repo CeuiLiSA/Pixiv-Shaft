@@ -246,6 +246,13 @@ class CorpusArtistWorksFragment :
     }
 
     override fun onResetCorpusFilters() {
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.ARTIST_WORKS,
+            key = Analytics.CorpusFilterKey.RESET,
+            value = Analytics.CorpusFilterValue.RESET,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = Analytics.CorpusFilterMethod.EMPTY_STATE,
+        )
         model.resetFilters()
     }
 
@@ -264,7 +271,7 @@ class CorpusArtistWorksFragment :
         b.navActionContainer.pressScale(0.92f)
         b.navActionContainer.setOnClickListener { v ->
             WitHaptics.tick(v)
-            openArtistProfile()
+            openArtistProfile(Analytics.CorpusInteractionMethod.TOOLBAR)
         }
     }
 
@@ -276,8 +283,20 @@ class CorpusArtistWorksFragment :
             artistId = artistId,
             artistName = artistName,
             avatarUrl = artistAvatarUrl,
-            onOpenProfile = ::openArtistProfile,
+            onOpenProfile = { method -> openArtistProfile(method) },
             onSearchByName = {
+                val tier = entitlements.currentCorpusUserTier()
+                analytics.corpusArtistAction(
+                    scope = Analytics.CorpusScope.ARTIST_WORKS,
+                    action = Analytics.CorpusArtistAction.SEARCH_WORKS,
+                    method = Analytics.CorpusInteractionMethod.HERO_PILL,
+                    currentTier = tier,
+                )
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.ARTIST_WORKS_SEARCH,
+                    scope = Analytics.CorpusScope.WORKS,
+                    currentTier = tier,
+                )
                 val query = arguments?.getString(CorpusNavigation.ARG_ARTIST_NAME)?.trim()
                 CorpusNavigation.openSearch(
                     context = ctx,
@@ -291,12 +310,59 @@ class CorpusArtistWorksFragment :
         val toolbar = CorpusFilterToolbarView(
             context = ctx,
             allowShelfSort = false,
-            onSelectKind = { kind -> updateOrGate { it.copy(kind = kind) } },
-            onSelectSort = { sort -> updateOrGate { it.copy(sort = sort) } },
-            onSelectMinBookmarks = { min -> updateOrGate { it.copy(minBookmarks = min) } },
-            onToggleExcludeAi = { noAi -> updateOrGate { it.copy(excludeAi = noAi) } },
-            onResetFilters = { model.resetFilters() },
+            onSelectKind = { kind ->
+                updateOrGate(
+                    filterKey = Analytics.CorpusFilterKey.KIND,
+                    filterValue = kind.toFilterValue(),
+                    method = Analytics.CorpusFilterMethod.CONTROL,
+                ) { it.copy(kind = kind) }
+            },
+            onSelectSort = { sort ->
+                updateOrGate(
+                    filterKey = Analytics.CorpusFilterKey.SORT,
+                    filterValue = sort.toFilterValue(),
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(sort = sort) }
+            },
+            onSelectMinBookmarks = { min ->
+                updateOrGate(
+                    filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                    filterValue = minBookmarksToFilterValue(min),
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(minBookmarks = min) }
+            },
+            onToggleExcludeAi = { noAi ->
+                updateOrGate(
+                    filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                    filterValue = if (noAi) Analytics.CorpusFilterValue.ON else Analytics.CorpusFilterValue.OFF,
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(excludeAi = noAi) }
+            },
+            onResetFilters = {
+                analytics.corpusFilter(
+                    scope = Analytics.CorpusScope.ARTIST_WORKS,
+                    key = Analytics.CorpusFilterKey.RESET,
+                    value = Analytics.CorpusFilterValue.RESET,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusFilterMethod.CONTROL,
+                )
+                model.resetFilters()
+            },
             readExcludeAi = { model.query.value.excludeAi },
+            onRemoveMinBookmarksChip = {
+                updateOrGate(
+                    filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                    filterValue = Analytics.CorpusFilterValue.BM_ANY,
+                    method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                ) { it.copy(minBookmarks = 0) }
+            },
+            onRemoveExcludeAiChip = {
+                updateOrGate(
+                    filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                    filterValue = Analytics.CorpusFilterValue.OFF,
+                    method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                ) { it.copy(excludeAi = false) }
+            },
         ).also { filterToolbar = it }
         sheet.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
 
@@ -321,9 +387,15 @@ class CorpusArtistWorksFragment :
         }
     }
 
-    private fun updateOrGate(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
+    private fun updateOrGate(
+        filterKey: Analytics.CorpusFilterKey,
+        filterValue: Analytics.CorpusFilterValue,
+        method: Analytics.CorpusFilterMethod,
+        transform: (CorpusWorksQuery) -> CorpusWorksQuery,
+    ) {
         val current = model.query.value
         val candidate = transform(current)
+        if (candidate == current) return
         if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.allowsFirstPagePreview()) {
             if (showRankUpgradeSheet(TemplateRoute.CORPUS_ARTIST_WORKS, RankUpgradeSheet.Trigger.PICKER)) {
                 trackRankGateActionBlock(
@@ -337,6 +409,13 @@ class CorpusArtistWorksFragment :
             filterToolbar?.bind(current, animate = true)
             return
         }
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.ARTIST_WORKS,
+            key = filterKey,
+            value = filterValue,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = method,
+        )
         model.updateQuery(transform)
     }
 
@@ -377,8 +456,14 @@ class CorpusArtistWorksFragment :
         }
     }
 
-    private fun openArtistProfile() {
+    private fun openArtistProfile(method: Analytics.CorpusInteractionMethod) {
         val ctx = context ?: return
+        analytics.corpusArtistAction(
+            scope = Analytics.CorpusScope.ARTIST_WORKS,
+            action = Analytics.CorpusArtistAction.OPEN_PROFILE,
+            method = method,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
         startActivity(Intent(ctx, UActivity::class.java).putExtra(Params.USER_ID, artistId))
     }
 
@@ -462,7 +547,7 @@ private class ArtistArchiveHeroView(
     artistId: Long,
     artistName: String,
     avatarUrl: String?,
-    onOpenProfile: () -> Unit,
+    onOpenProfile: (Analytics.CorpusInteractionMethod) -> Unit,
     onSearchByName: () -> Unit,
 ) : CorpusAtmosphericHeroBase(context, glide) {
 
@@ -487,7 +572,7 @@ private class ArtistArchiveHeroView(
             pressScale(0.94f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
-                onOpenProfile()
+                onOpenProfile(Analytics.CorpusInteractionMethod.AVATAR)
             }
             addView(avatarView, FrameLayout.LayoutParams(-1, -1))
         }
@@ -540,7 +625,10 @@ private class ArtistArchiveHeroView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(
-                buildGlassPill(context.getString(R.string.corpus_artist_works_open_profile), R.drawable.ic_setcat_person, onOpenProfile),
+                buildGlassPill(
+                    context.getString(R.string.corpus_artist_works_open_profile),
+                    R.drawable.ic_setcat_person,
+                ) { onOpenProfile(Analytics.CorpusInteractionMethod.HERO_PILL) },
                 LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) },
             )
             addView(

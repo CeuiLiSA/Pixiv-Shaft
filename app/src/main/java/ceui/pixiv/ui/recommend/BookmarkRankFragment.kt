@@ -25,6 +25,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.FirstPartyApiSupport
+import ceui.pixiv.ui.prime.currentCorpusUserTier
 import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -63,7 +64,12 @@ private const val ARG_GATE_ROUTE = "bookmark_rank_gate_route"
  * 所以「通榜 + AI 过滤开关」没有意义(头部本来就没 AI,过滤前后长得一样);真正有价值的是
  * 反过来给这 45% 一个独立榜单 —— 它们在别的榜里永远看不到,而其中 5 万个作品收藏过千。
  */
+@AndroidEntryPoint
 class BookmarkRankFragment : TypeTabsRankFragment() {
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var analytics: Analytics
 
     // 只认 only,其余(含缺参)一律回落通榜——对齐 ArtistRankFeedFragment 的兜底。
     private val aiFilter: String? by lazy(LazyThreadSafetyMode.NONE) {
@@ -89,6 +95,11 @@ class BookmarkRankFragment : TypeTabsRankFragment() {
             setIcon(R.drawable.ic_search_black_24dp)
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener {
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.RANK_TOOLBAR_SEARCH,
+                    scope = Analytics.CorpusScope.WORKS,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
                 CorpusNavigation.openSearch(
                     context = requireContext(),
                     initialTab = CorpusNavigation.SEARCH_TAB_WORKS,

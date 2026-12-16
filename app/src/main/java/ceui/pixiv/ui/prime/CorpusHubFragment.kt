@@ -31,9 +31,11 @@ import ceui.lisa.R
 import ceui.lisa.databinding.FragmentCorpusHubBinding
 import ceui.lisa.network.ShaftApiV2
 import ceui.lisa.network.ShaftApiV2Client
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.artlist.ARTLIST_SHEET_OVERLAP_DP
+import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -93,6 +95,8 @@ sealed interface StatsLoadState<out T> {
 class CorpusHubViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     val channelStore: CorpusChannelStore,
+    private val analytics: Analytics,
+    private val entitlements: PlanEntitlements,
 ) : ViewModel() {
 
     private val _activeTab = MutableStateFlow(CorpusHubTab.EXPLORE)
@@ -121,12 +125,19 @@ class CorpusHubViewModel @Inject constructor(
     private var trendingStatsJob: Job? = null
     private var statsStarted = false
     private var initialTabApplied = false
+    private var initialTabTracked = false
 
     fun applyInitialTabIfUnset(tab: CorpusHubTab) {
         if (!initialTabApplied) {
             initialTabApplied = true
             _activeTab.value = tab
         }
+    }
+
+    fun consumeInitialTabTrack(): Boolean {
+        if (initialTabTracked) return false
+        initialTabTracked = true
+        return true
     }
 
     fun selectTab(tab: CorpusHubTab) {
@@ -195,12 +206,23 @@ class CorpusHubViewModel @Inject constructor(
                     _trendingStats.value = StatsLoadState.Ready(resp)
                 } else {
                     _trendingStats.value = StatsLoadState.Error
+                    analytics.corpusFeedAction(
+                        scope = Analytics.CorpusScope.STATS,
+                        action = Analytics.CorpusFeedAction.STATS_LOAD_FAIL,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 Timber.w(t, "loadTrendingStats failed")
                 _trendingStats.value = StatsLoadState.Error
+                analytics.corpusFeedAction(
+                    scope = Analytics.CorpusScope.STATS,
+                    action = Analytics.CorpusFeedAction.STATS_LOAD_FAIL,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    failureCause = t,
+                )
             }
         }
     }
@@ -221,6 +243,10 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
 
     @Inject lateinit var settingsProvider: SettingsProvider
 
+    @Inject lateinit var analytics: Analytics
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
     internal val hubModel: CorpusHubViewModel by viewModels()
 
     private val glide: RequestManager by lazy { Glide.with(this) }
@@ -230,6 +256,7 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
     private var tabMediator: TabLayoutMediator? = null
     private var pageCallback: ViewPager2.OnPageChangeCallback? = null
     private var tabSelectedListener: TabLayout.OnTabSelectedListener? = null
+    private var pendingTabTrigger: Analytics.CorpusTabTrigger? = null
 
     private var statusBarInset = 0
     private var navBarInset = 0
@@ -247,6 +274,13 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         val explicitTab = CorpusHubTab.fromArgOrNull(arguments?.getString(CorpusNavigation.ARG_HUB_TAB))
         val initialTab = explicitTab ?: CorpusHubTab.EXPLORE
         hubModel.applyInitialTabIfUnset(initialTab)
+        if (hubModel.consumeInitialTabTrack()) {
+            analytics.corpusTabSelect(
+                scope = hubModel.activeTab.value.toAnalyticsScope(),
+                trigger = Analytics.CorpusTabTrigger.INITIAL,
+                currentTier = entitlements.currentCorpusUserTier(),
+            )
+        }
         hubModel.ensureLoaded()
 
         setupChrome(b)
@@ -322,6 +356,7 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         pageCallback = null
         tabSelectedListener?.let { stickyTabBar?.tabLayout?.removeOnTabSelectedListener(it) }
         tabSelectedListener = null
+        pendingTabTrigger = null
         binding?.corpusViewPager?.adapter = null
         heroView?.recycleBackdrop()
         heroView = null
@@ -350,6 +385,11 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         b.navActionContainer.pressScale(0.92f)
         b.navActionContainer.setOnClickListener { v ->
             WitHaptics.tick(v)
+            analytics.corpusEntry(
+                entry = Analytics.CorpusEntry.HUB_TOOLBAR_SEARCH,
+                scope = Analytics.CorpusScope.WORKS,
+                currentTier = entitlements.currentCorpusUserTier(),
+            )
             CorpusNavigation.openSearch(ctx)
         }
 
@@ -361,6 +401,7 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
             CorpusChannelEditorSheet.showCreate(
                 fm = childFragmentManager,
                 suggestedTags = hubModel.hotSuggestedTags.value,
+                entry = Analytics.CorpusChannelEntry.CHANNELS_FAB,
             )
         }
     }
@@ -370,8 +411,17 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         val hero = CorpusHubHeroView(
             context = ctx,
             glide = glide,
-            onSearchClick = { CorpusNavigation.openSearch(ctx) },
-            onStatsClick = { selectTab(CorpusHubTab.STATS) },
+            onSearchClick = {
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.HUB_HERO_SEARCH,
+                    scope = Analytics.CorpusScope.WORKS,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
+                CorpusNavigation.openSearch(ctx)
+            },
+            onStatsClick = {
+                selectTab(CorpusHubTab.STATS, trigger = Analytics.CorpusTabTrigger.HERO_PULSE)
+            },
         )
         val tabBar = CorpusStickyTabBarView(
             context = ctx,
@@ -439,8 +489,18 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
 
         val cb = object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
+                val prev = hubModel.activeTab.value
                 val tab = CorpusHubTab.entries.getOrElse(position) { CorpusHubTab.EXPLORE }
+                val trigger = pendingTabTrigger
+                pendingTabTrigger = null
                 hubModel.selectTab(tab)
+                if (tab != prev || trigger != null) {
+                    analytics.corpusTabSelect(
+                        scope = tab.toAnalyticsScope(),
+                        trigger = trigger ?: Analytics.CorpusTabTrigger.SELECT,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
+                }
             }
         }
         pageCallback = cb
@@ -450,6 +510,11 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
             override fun onTabSelected(tab: TabLayout.Tab) = Unit
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
             override fun onTabReselected(tab: TabLayout.Tab) {
+                analytics.corpusTabSelect(
+                    scope = hubModel.activeTab.value.toAnalyticsScope(),
+                    trigger = Analytics.CorpusTabTrigger.RESELECT,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
                 b.corpusAppBar.setExpanded(true, true)
                 activeTabScrollable()?.scrollPageToTop()
             }
@@ -458,12 +523,24 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
         tabBar.tabLayout.addOnTabSelectedListener(listener)
     }
 
-    internal fun selectTab(tab: CorpusHubTab) {
+    internal fun selectTab(
+        tab: CorpusHubTab,
+        trigger: Analytics.CorpusTabTrigger = Analytics.CorpusTabTrigger.SELECT,
+    ) {
         val pager = binding?.corpusViewPager
         if (pager != null && pager.currentItem != tab.ordinal) {
+            pendingTabTrigger = trigger
             pager.setCurrentItem(tab.ordinal, true)
+        } else {
+            hubModel.selectTab(tab)
+            if (trigger == Analytics.CorpusTabTrigger.HERO_PULSE) {
+                analytics.corpusTabSelect(
+                    scope = tab.toAnalyticsScope(),
+                    trigger = trigger,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
+            }
         }
-        hubModel.selectTab(tab)
     }
 
     private fun effectiveToolbarHeightPx(): Int {

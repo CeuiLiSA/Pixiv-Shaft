@@ -88,6 +88,8 @@ import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.NumberFormat
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -126,12 +128,59 @@ internal class CorpusExploreTabFragment :
         val toolbar = CorpusFilterToolbarView(
             context = ctx,
             allowShelfSort = false,
-            onSelectKind = { kind -> updateQueryOrGate { it.copy(kind = kind) } },
-            onSelectSort = { sort -> updateQueryOrGate { it.copy(sort = sort) } },
-            onSelectMinBookmarks = { min -> updateQueryOrGate { it.copy(minBookmarks = min) } },
-            onToggleExcludeAi = { noAi -> updateQueryOrGate { it.copy(excludeAi = noAi) } },
-            onResetFilters = { parentHub?.hubModel?.resetExploreFilters() },
+            onSelectKind = { kind ->
+                updateQueryOrGate(
+                    filterKey = Analytics.CorpusFilterKey.KIND,
+                    filterValue = kind.toFilterValue(),
+                    method = Analytics.CorpusFilterMethod.CONTROL,
+                ) { it.copy(kind = kind) }
+            },
+            onSelectSort = { sort ->
+                updateQueryOrGate(
+                    filterKey = Analytics.CorpusFilterKey.SORT,
+                    filterValue = sort.toFilterValue(),
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(sort = sort) }
+            },
+            onSelectMinBookmarks = { min ->
+                updateQueryOrGate(
+                    filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                    filterValue = minBookmarksToFilterValue(min),
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(minBookmarks = min) }
+            },
+            onToggleExcludeAi = { noAi ->
+                updateQueryOrGate(
+                    filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                    filterValue = if (noAi) Analytics.CorpusFilterValue.ON else Analytics.CorpusFilterValue.OFF,
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(excludeAi = noAi) }
+            },
+            onResetFilters = {
+                analytics.corpusFilter(
+                    scope = Analytics.CorpusScope.EXPLORE,
+                    key = Analytics.CorpusFilterKey.RESET,
+                    value = Analytics.CorpusFilterValue.RESET,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusFilterMethod.CONTROL,
+                )
+                parentHub?.hubModel?.resetExploreFilters()
+            },
             readExcludeAi = { parentHub?.hubModel?.exploreQuery?.value?.excludeAi == true },
+            onRemoveMinBookmarksChip = {
+                updateQueryOrGate(
+                    filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                    filterValue = Analytics.CorpusFilterValue.BM_ANY,
+                    method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                ) { it.copy(minBookmarks = 0) }
+            },
+            onRemoveExcludeAiChip = {
+                updateQueryOrGate(
+                    filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                    filterValue = Analytics.CorpusFilterValue.OFF,
+                    method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                ) { it.copy(excludeAi = false) }
+            },
         ).also { filterToolbar = it }
         root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
 
@@ -194,6 +243,13 @@ internal class CorpusExploreTabFragment :
     }
 
     override fun onResetCorpusFilters() {
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.EXPLORE,
+            key = Analytics.CorpusFilterKey.RESET,
+            value = Analytics.CorpusFilterValue.RESET,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = Analytics.CorpusFilterMethod.EMPTY_STATE,
+        )
         parentHub?.hubModel?.resetExploreFilters()
     }
 
@@ -213,9 +269,15 @@ internal class CorpusExploreTabFragment :
         (currentChildFeed() as? CorpusScrollablePage)?.triggerRefresh()
     }
 
-    private fun updateQueryOrGate(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
+    private fun updateQueryOrGate(
+        filterKey: Analytics.CorpusFilterKey,
+        filterValue: Analytics.CorpusFilterValue,
+        method: Analytics.CorpusFilterMethod,
+        transform: (CorpusWorksQuery) -> CorpusWorksQuery,
+    ) {
         val current = parentHub?.hubModel?.exploreQuery?.value ?: CorpusWorksQuery()
         val candidate = transform(current)
+        if (candidate == current) return
         if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.allowsFirstPagePreview()) {
             if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.PICKER)) {
                 trackRankGateActionBlock(
@@ -229,6 +291,13 @@ internal class CorpusExploreTabFragment :
             filterToolbar?.bind(current, animate = true)
             return
         }
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.EXPLORE,
+            key = filterKey,
+            value = filterValue,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = method,
+        )
         parentHub?.hubModel?.updateExploreQuery(transform)
     }
 
@@ -276,6 +345,10 @@ internal class CorpusExploreTabFragment :
 internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
 
     @Inject lateinit var channelStore: CorpusChannelStore
+
+    @Inject lateinit var analytics: Analytics
+
+    @Inject lateinit var entitlements: PlanEntitlements
 
     private val parentHub: CorpusHubFragment?
         get() = parentFragment as? CorpusHubFragment
@@ -396,6 +469,12 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
             pressScale(0.98f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
+                analytics.corpusChannel(
+                    action = Analytics.CorpusChannelAction.OPEN_SMART,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = source.kind.toChannelMethod(),
+                    itemCount = source.tags.size,
+                )
                 CorpusTopicNavigation.openUpdates(
                     context = ctx,
                     tags = source.tags,
@@ -462,6 +541,7 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
                 CorpusChannelEditorSheet.showCreate(
                     fm = parentHub?.childFragmentManager ?: parentFragmentManager,
                     suggestedTags = parentHub?.hubModel?.hotSuggestedTags?.value.orEmpty(),
+                    entry = Analytics.CorpusChannelEntry.CHANNELS_EMPTY,
                 )
             }
             host.addView(emptyCard, LinearLayout.LayoutParams(-1, -2))
@@ -481,6 +561,16 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
                 pressScale(0.98f)
                 setOnClickListener { v ->
                     WitHaptics.tick(v)
+                    analytics.corpusChannel(
+                        action = Analytics.CorpusChannelAction.OPEN_CUSTOM,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        method = if (channel.excludeAi) {
+                            Analytics.CorpusChannelMethod.EXCLUDE_AI
+                        } else {
+                            Analytics.CorpusChannelMethod.INCLUDE_AI
+                        },
+                        itemCount = channel.tags.size,
+                    )
                     val summary = CorpusTopicSupport.formatTagSummary(ctx, channel.tags)
                     CorpusTopicNavigation.openUpdates(
                         context = ctx,
@@ -591,6 +681,7 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
                     fm = parentHub?.childFragmentManager ?: parentFragmentManager,
                     channel = channel,
                     suggestedTags = parentHub?.hubModel?.hotSuggestedTags?.value.orEmpty(),
+                    entry = Analytics.CorpusChannelEntry.CHANNEL_MENU,
                 )
             }
             item(ctx.getString(R.string.corpus_channel_menu_rename)) {
@@ -615,7 +706,15 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
             .addAction(ctx.getString(android.R.string.ok)) { dialog, _ ->
                 val newName = builder.editText.text?.toString().orEmpty()
                 viewLifecycleOwner.lifecycleScope.launch {
-                    channelStore.renameChannel(channel.id, newName)
+                    val renamed = channelStore.renameChannel(channel.id, newName)
+                    if (renamed != null && renamed.name != channel.name) {
+                        analytics.corpusChannel(
+                            action = Analytics.CorpusChannelAction.RENAME,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            entry = Analytics.CorpusChannelEntry.CHANNEL_MENU,
+                            itemCount = renamed.tags.size,
+                        )
+                    }
                 }
                 dialog.dismiss()
             }
@@ -627,13 +726,26 @@ internal class CorpusChannelsTabFragment : Fragment(), CorpusScrollablePage {
         val anchorView = view ?: return
         viewLifecycleOwner.lifecycleScope.launch {
             val removed = channelStore.deleteChannel(channel.id) ?: return@launch
+            analytics.corpusChannel(
+                action = Analytics.CorpusChannelAction.DELETE,
+                currentTier = entitlements.currentCorpusUserTier(),
+                entry = Analytics.CorpusChannelEntry.CHANNEL_MENU,
+                itemCount = removed.second.tags.size,
+            )
             Snackbar.make(
                 anchorView,
                 ctx.getString(R.string.corpus_channel_deleted_toast, removed.second.name),
                 Snackbar.LENGTH_LONG,
             ).setAction(R.string.corpus_channel_undo) {
                 viewLifecycleOwner.lifecycleScope.launch {
-                    channelStore.restoreChannel(removed.second, removed.first)
+                    if (channelStore.restoreChannel(removed.second, removed.first)) {
+                        analytics.corpusChannel(
+                            action = Analytics.CorpusChannelAction.UNDO_DELETE,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            entry = Analytics.CorpusChannelEntry.CHANNEL_MENU,
+                            itemCount = removed.second.tags.size,
+                        )
+                    }
                 }
             }.show()
         }
@@ -656,7 +768,10 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
 
     private val previewGlide: RequestManager by lazy { Glide.with(this) }
     private val numberFormat = NumberFormat.getIntegerInstance()
+    private val feedResultReporter = CorpusFeedResultReporter()
     private var localQuery: String = ""
+    private var lastTrackedLocalFilter: String = ""
+    private var localFilterTrackJob: Job? = null
     private var bottomPaddingPx: Int = 0
     private var activeMenu: WitLiquidGlassMenu? = null
 
@@ -725,6 +840,28 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
             if (localQuery != q) {
                 localQuery = q
                 rerenderFeedState()
+                localFilterTrackJob?.cancel()
+                if (q.isEmpty()) {
+                    lastTrackedLocalFilter = ""
+                } else {
+                    localFilterTrackJob = viewLifecycleOwner.lifecycleScope.launch {
+                        delay(LOCAL_FILTER_TRACK_DEBOUNCE_MS)
+                        if (localQuery == q && q != lastTrackedLocalFilter) {
+                            lastTrackedLocalFilter = q
+                            val previewLimit = activeCorpusPreviewLimit(TemplateRoute.CORPUS_LIBRARY, entitlements)
+                            val allTags = feedViewModel.uiState.value.visibleItems
+                                .filterIsInstance<CorpusTagItemHolder>()
+                            val visiblePool = if (previewLimit != null) allTags.take(previewLimit) else allTags
+                            val matchedCount = visiblePool.count { it.tag.name.contains(q, ignoreCase = true) }
+                            analytics.corpusTagAction(
+                                scope = Analytics.CorpusScope.TAGS,
+                                action = Analytics.CorpusTagAction.LOCAL_FILTER,
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                itemCount = matchedCount,
+                            )
+                        }
+                    }
+                }
             }
         }
         val filterPill = LinearLayout(ctx).apply {
@@ -770,11 +907,19 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         bottomPaddingPx = parentHub?.currentBottomPaddingPx() ?: 0
         observeRankEntitlement(entitlements, TemplateRoute.CORPUS_LIBRARY, analytics) { rerenderFeedState() }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
+    }
+
     override fun onDestroyView() {
+        localFilterTrackJob?.cancel()
+        localFilterTrackJob = null
         activeMenu?.dismiss()
         activeMenu = null
         super.onDestroyView()
@@ -810,6 +955,16 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
         val tags = state.visibleItems.filterIsInstance<CorpusTagItemHolder>()
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = Analytics.CorpusScope.TAGS,
+            submode = Analytics.CorpusSearchSubmode.TAGS_CATALOG,
+            state = state,
+            contentCount = tags.size,
+            isLocked = false,
+            previewLimit = activeCorpusPreviewLimit(TemplateRoute.CORPUS_LIBRARY, entitlements),
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
         if (tags.isNotEmpty()) {
             parentHub?.hubModel?.publishHotSuggestedTags(tags.take(16).map { it.tag.name }, tags.size)
             val firstCover = tags.firstNotNullOfOrNull { it.tag.preview.firstOrNull() }
@@ -853,17 +1008,29 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
             val card = cell.binding.cardView
             card.setOnClickListener {
                 val tag = cell.itemOrNull?.tag ?: return@setOnClickListener
+                val tier = entitlements.currentCorpusUserTier()
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAGS,
+                    action = Analytics.CorpusTagAction.OPEN_DETAIL,
+                    currentTier = tier,
+                    method = Analytics.CorpusInteractionMethod.CARD,
+                )
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.TAGS_TAB_CARD,
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    currentTier = tier,
+                )
                 CorpusNavigation.openTagDetail(requireContext(), tag.name)
             }
             card.moreButton.setOnClickListener { anchor ->
                 val tag = cell.itemOrNull?.tag ?: return@setOnClickListener
                 WitHaptics.tick(anchor)
-                showTagMenu(anchor, tag)
+                showTagMenu(anchor, tag, Analytics.CorpusInteractionMethod.MENU)
             }
             card.setOnLongClickListener { v ->
                 val tag = cell.itemOrNull?.tag ?: return@setOnLongClickListener true
                 WitHaptics.prepareLongClick(v)
-                showTagMenu(card.moreButton, tag)
+                showTagMenu(card.moreButton, tag, Analytics.CorpusInteractionMethod.LONG_CLICK)
                 true
             }
         },
@@ -877,7 +1044,11 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
         )
     }
 
-    private fun showTagMenu(anchor: View, tag: CorpusTag) {
+    private fun showTagMenu(
+        anchor: View,
+        tag: CorpusTag,
+        triggerMethod: Analytics.CorpusInteractionMethod,
+    ) {
         val ctx = context ?: return
         activeMenu?.dismiss()
         val topicTag = CorpusTopicSupport.normalizeSingleTopicTag(tag.name)
@@ -892,17 +1063,38 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
             }
             if (topicTag != null) {
                 item(ctx.getString(R.string.corpus_topic_authors)) {
+                    analytics.corpusTagAction(
+                        scope = Analytics.CorpusScope.TAGS,
+                        action = Analytics.CorpusTagAction.MENU_AUTHORS,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        method = triggerMethod,
+                    )
                     openTopicAuthorsOrGate(topicTag)
                 }
                 item(ctx.getString(R.string.corpus_tags_action_add_channel)) {
+                    analytics.corpusTagAction(
+                        scope = Analytics.CorpusScope.TAGS,
+                        action = Analytics.CorpusTagAction.MENU_ADD_CHANNEL,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        method = triggerMethod,
+                    )
                     showAddTagToChannelDialog(
                         channelStore = channelStore,
                         tag = topicTag,
                         suggestedTags = parentHub?.hubModel?.hotSuggestedTags?.value.orEmpty(),
+                        analytics = analytics,
+                        entitlements = entitlements,
+                        entry = Analytics.CorpusChannelEntry.TAG_MENU,
                     )
                 }
             }
             item(ctx.getString(R.string.v3_tag_menu_copy_original)) {
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAGS,
+                    action = Analytics.CorpusTagAction.MENU_COPY,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = triggerMethod,
+                )
                 Common.copy(ctx, tag.name)
             }
         }
@@ -929,6 +1121,7 @@ internal class CorpusTagsTabFragment : FeedFragment(), CorpusScrollablePage {
     companion object {
         private const val CATALOG_LIMIT = 200
         private const val SHELF_MIN_WORKS = 30
+        private const val LOCAL_FILTER_TRACK_DEBOUNCE_MS = 600L
     }
 }
 
@@ -1057,6 +1250,10 @@ private class SquarePreviewImageView(context: Context) : androidx.appcompat.widg
 @AndroidEntryPoint
 internal class CorpusStatsTabFragment : Fragment(), CorpusScrollablePage {
 
+    @Inject lateinit var analytics: Analytics
+
+    @Inject lateinit var entitlements: PlanEntitlements
+
     private val parentHub: CorpusHubFragment?
         get() = parentFragment as? CorpusHubFragment
 
@@ -1163,7 +1360,14 @@ internal class CorpusStatsTabFragment : Fragment(), CorpusScrollablePage {
             }
             StatsLoadState.Error -> {
                 host.addView(
-                    buildStatsErrorCard(ctx, palette) { parentHub?.hubModel?.loadTrendingStats() },
+                    buildStatsErrorCard(ctx, palette) {
+                        analytics.corpusFeedAction(
+                            scope = Analytics.CorpusScope.STATS,
+                            action = Analytics.CorpusFeedAction.STATS_RETRY,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                        )
+                        parentHub?.hubModel?.loadTrendingStats()
+                    },
                     LinearLayout.LayoutParams(-1, -2),
                 )
             }
@@ -1211,7 +1415,21 @@ internal class CorpusStatsTabFragment : Fragment(), CorpusScrollablePage {
                         ArtlistRatingSegmentedControl.Option(WINDOW_MONTH, ctx.getString(R.string.corpus_stats_window_month)),
                     ),
                     onSelect = { key ->
-                        selectedWindowKey = key
+                        if (selectedWindowKey != key) {
+                            selectedWindowKey = key
+                            val filterValue = when (key) {
+                                WINDOW_DAY -> Analytics.CorpusFilterValue.DAY
+                                WINDOW_MONTH -> Analytics.CorpusFilterValue.MONTH
+                                else -> Analytics.CorpusFilterValue.WEEK
+                            }
+                            analytics.corpusFilter(
+                                scope = Analytics.CorpusScope.STATS,
+                                key = Analytics.CorpusFilterKey.STATS_WINDOW,
+                                value = filterValue,
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                method = Analytics.CorpusFilterMethod.CONTROL,
+                            )
+                        }
                         bindWindowMetrics(key)
                     },
                 )
@@ -1382,6 +1600,11 @@ internal class CorpusStatsTabFragment : Fragment(), CorpusScrollablePage {
             pressScale(0.95f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.HUB_STATS_SEARCH,
+                    scope = Analytics.CorpusScope.WORKS,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                )
                 CorpusNavigation.openSearch(ctx)
             }
         }
@@ -1406,6 +1629,7 @@ internal class CorpusStatsTabFragment : Fragment(), CorpusScrollablePage {
                 CorpusChannelEditorSheet.showCreate(
                     fm = parentHub?.childFragmentManager ?: parentFragmentManager,
                     suggestedTags = parentHub?.hubModel?.hotSuggestedTags?.value.orEmpty(),
+                    entry = Analytics.CorpusChannelEntry.STATS_TAB,
                 )
             }
         }

@@ -107,6 +107,15 @@ class Analytics internal constructor(
         const val REFERRAL_CARD_ACTIVATE = "referral_card_activate"
         const val RANK_GATE_UNLOCKED = "rank_gate_unlocked"
         const val RANK_GATE_SERVER_DENY = "rank_gate_server_deny"
+        const val CORPUS_ENTRY = "corpus_entry"
+        const val CORPUS_TAB_SELECT = "corpus_tab_select"
+        const val CORPUS_FILTER = "corpus_filter"
+        const val CORPUS_SEARCH = "corpus_search"
+        const val CORPUS_FEED_RESULT = "corpus_feed_result"
+        const val CORPUS_CHANNEL = "corpus_channel"
+        const val CORPUS_TAG_ACTION = "corpus_tag_action"
+        const val CORPUS_ARTIST_ACTION = "corpus_artist_action"
+        const val CORPUS_FEED_ACTION = "corpus_feed_action"
 
         internal val ALL = listOf(
             ILLUST_VIEW, BOOKMARK, FOLLOW, ACTION_FAIL, DOWNLOAD, DOWNLOAD_FAIL, SEARCH,
@@ -116,6 +125,9 @@ class Analytics internal constructor(
             RANK_UPGRADE_SHEET_DISMISS, SUBSCRIPTION_PAGE_VIEW, CHECKOUT_START, CHECKOUT_RESULT,
             SUBSCRIPTION_FULFILMENT, SUBSCRIPTION_CLAIM, REFERRAL_CARD_ACTIVATE,
             RANK_GATE_UNLOCKED, RANK_GATE_SERVER_DENY,
+            CORPUS_ENTRY, CORPUS_TAB_SELECT, CORPUS_FILTER, CORPUS_SEARCH,
+            CORPUS_FEED_RESULT, CORPUS_CHANNEL, CORPUS_TAG_ACTION,
+            CORPUS_ARTIST_ACTION, CORPUS_FEED_ACTION,
         )
     }
 
@@ -141,11 +153,15 @@ class Analytics internal constructor(
         const val ENTRY = "entry"
         const val RESULT = "result"
         const val DURATION_SEC = "duration_sec"
+        const val CORPUS_SCOPE = "corpus_scope"
+        const val FILTER_KEY = "filter_key"
+        const val FILTER_VALUE = "filter_value"
 
         internal val ALL = listOf(
             SURFACE, CONTENT_TYPE, METHOD, ACTION, NAV, VISIBILITY, ITEM_COUNT, SEARCH_TYPE,
             QUERY_KIND, TRIGGER, TERM_COUNT, ACTION_TYPE, REASON,
             RANK_ROUTE, REQUIRED_TIER, CURRENT_TIER, TARGET_TIER, ENTRY, RESULT, DURATION_SEC,
+            CORPUS_SCOPE, FILTER_KEY, FILTER_VALUE,
         )
     }
 
@@ -323,6 +339,244 @@ class Analytics internal constructor(
         BAD_NUMBER("bad_number"),
         RETRY("retry"),
         LOGIN_REQUIRED("login_required"),
+    }
+
+    enum class CorpusScope(val wire: String) {
+        EXPLORE("explore"),
+        CHANNELS("channels"),
+        TAGS("tags"),
+        STATS("stats"),
+        WORKS("works"),
+        ARTISTS("artists"),
+        CORPUS("corpus"),
+        TAG_DETAIL("tag_detail"),
+        ARTIST_WORKS("artist_works"),
+        TOPIC_UPDATES("topic_updates"),
+        TOPIC_AUTHORS("topic_authors"),
+    }
+
+    enum class CorpusEntry(val wire: String) {
+        DISCOVER_RANK("discover_rank"),
+        DISCOVER_TOPIC_RAIL("discover_topic_rail"),
+        SEARCH_HOME_CARD("search_home_card"),
+        SEARCH_HOME_SEARCH_CTA("search_home_search_cta"),
+        SEARCH_HOME_HUB_CTA("search_home_hub_cta"),
+        SEARCH_HOME_PINNED_TOPIC("search_home_pinned_topic"),
+        SEARCH_HOME_RECENT_TOPIC("search_home_recent_topic"),
+        SEARCH_USER_ALIAS("search_user_alias"),
+        HUB_HERO_SEARCH("hub_hero_search"),
+        HUB_TOOLBAR_SEARCH("hub_toolbar_search"),
+        HUB_STATS_SEARCH("hub_stats_search"),
+        RANK_TOOLBAR_SEARCH("rank_toolbar_search"),
+        USER_PROFILE_MENU("user_profile_menu"),
+        TAG_LONG_PRESS("tag_long_press"),
+        ARTIST_CARD_MENU("artist_card_menu"),
+        TAG_DETAIL_AUTHOR("tag_detail_author"),
+        ARTIST_WORKS_SEARCH("artist_works_search"),
+        TAGS_TAB_CARD("tags_tab_card"),
+        TAG_RANK_CARD("tag_rank_card"),
+    }
+
+    enum class CorpusTabTrigger(val wire: String) {
+        INITIAL("initial"),
+        SELECT("select"),
+        HERO_PULSE("hero_pulse"),
+        RESELECT("reselect"),
+    }
+
+    enum class CorpusFilterKey(val wire: String) {
+        KIND("kind"),
+        SORT("sort"),
+        MIN_BOOKMARKS("min_bookmarks"),
+        EXCLUDE_AI("exclude_ai"),
+        WORK_TYPE("work_type"),
+        RESTRICT("restrict"),
+        AI("ai"),
+        LENGTH("length"),
+        TAG("tag"),
+        TIME("time"),
+        ARTIST_SORT("artist_sort"),
+        CORPUS_MODE("corpus_mode"),
+        ADVANCED_SHEET("advanced_sheet"),
+        STATS_WINDOW("stats_window"),
+        RESET("reset"),
+    }
+
+    enum class CorpusFilterValue(val wire: String) {
+        ILLUST("illust"),
+        MANGA("manga"),
+        NOVEL("novel"),
+        POPULAR("popular"),
+        NEW("new"),
+        SHELF("shelf"),
+        BM_ANY("bm_any"),
+        BM_1K("bm_1k"),
+        BM_5K("bm_5k"),
+        BM_10K("bm_10k"),
+        BM_30K("bm_30k"),
+        ON("on"),
+        OFF("off"),
+        ALL("all"),
+        EXCLUDE("exclude"),
+        ONLY("only"),
+        SHORT("short"),
+        MEDIUM("medium"),
+        LONG("long"),
+        SFW("sfw"),
+        R18("r18"),
+        ANY("any"),
+        MONTH("month"),
+        YEAR("year"),
+        SET("set"),
+        CLEAR("clear"),
+        TOTAL("total"),
+        AVG("avg"),
+        KEYWORD("keyword"),
+        TAG("tag"),
+        DAY("day"),
+        WEEK("week"),
+        OPEN("open"),
+        APPLY("apply"),
+        RESET("reset"),
+    }
+
+    enum class CorpusFilterMethod(val wire: String) {
+        CONTROL("control"),
+        MENU("menu"),
+        CHIP_REMOVE("chip_remove"),
+        SHEET("sheet"),
+        EMPTY_STATE("empty_state"),
+    }
+
+    enum class CorpusSearchTrigger(val wire: String) {
+        SUBMIT_BUTTON("submit_button"),
+        IME_ACTION("ime_action"),
+        QUICK_SUGGESTION("quick_suggestion"),
+        NAVIGATION("navigation"),
+        SCOPE_SWITCH("scope_switch"),
+    }
+
+    enum class CorpusSearchOutcome(val wire: String) {
+        SUBMITTED("submitted"),
+        EMPTY("empty"),
+        TOO_LONG("too_long"),
+        INVALID_CHARS("invalid_chars"),
+        WITHHELD("withheld"),
+    }
+
+    enum class CorpusSearchSubmode(val wire: String) {
+        ILLUST("illust"),
+        MANGA("manga"),
+        NOVEL("novel"),
+        TOTAL("total"),
+        AVG("avg"),
+        KEYWORD("keyword"),
+        TAG("tag"),
+        TAGS_CATALOG("tags_catalog"),
+        TOPIC_UPDATES("topic_updates"),
+        TOPIC_AUTHORS("topic_authors"),
+    }
+
+    enum class CorpusFeedResult(val wire: String) {
+        OK("ok"),
+        PREVIEW("preview"),
+        INCOMPLETE("incomplete"),
+        EMPTY("empty"),
+        LOCKED("locked"),
+    }
+
+    enum class CorpusChannelAction(val wire: String) {
+        OPEN_CUSTOM("open_custom"),
+        OPEN_SMART("open_smart"),
+        EDITOR_OPEN("editor_open"),
+        CREATE("create"),
+        UPDATE("update"),
+        ADD_TAG("add_tag"),
+        RENAME("rename"),
+        DELETE("delete"),
+        UNDO_DELETE("undo_delete"),
+        EDITOR_PICK_SUGGESTION("editor_pick_suggestion"),
+        EDITOR_VALIDATION_FAIL("editor_validation_fail"),
+    }
+
+    enum class CorpusChannelEntry(val wire: String) {
+        CHANNELS_FAB("channels_fab"),
+        CHANNELS_EMPTY("channels_empty"),
+        CHANNEL_MENU("channel_menu"),
+        STATS_TAB("stats_tab"),
+        TAG_MENU("tag_menu"),
+        TAG_DETAIL("tag_detail"),
+        TOPIC_UPDATES("topic_updates"),
+    }
+
+    enum class CorpusChannelMethod(val wire: String) {
+        CREATE("create"),
+        EDIT("edit"),
+        EXCLUDE_AI("exclude_ai"),
+        INCLUDE_AI("include_ai"),
+        PINNED("pinned"),
+        RECENT_SEARCH("recent_search"),
+        PROFILE("profile"),
+    }
+
+    enum class CorpusChannelValidationError(val wire: String) {
+        LIMIT("limit"),
+        INVALID("invalid"),
+        WITHHELD("withheld"),
+        DUPLICATE("duplicate"),
+        MUTED("muted"),
+        EMPTY_TAGS("empty_tags"),
+    }
+
+    enum class CorpusTagAction(val wire: String) {
+        LOCAL_FILTER("local_filter"),
+        OPEN_DETAIL("open_detail"),
+        MENU_AUTHORS("menu_authors"),
+        MENU_ADD_CHANNEL("menu_add_channel"),
+        MENU_COPY("menu_copy"),
+        PIXIV_SEARCH("pixiv_search"),
+        SAVE_CHANNEL("save_channel"),
+        COPY_TAG("copy_tag"),
+        SEE_ALL_AUTHORS("see_all_authors"),
+        AUTHOR_PROFILE("author_profile"),
+        AUTHOR_WORKS("author_works"),
+    }
+
+    enum class CorpusArtistAction(val wire: String) {
+        OPEN_PROFILE("open_profile"),
+        SEARCH_WORKS("search_works"),
+        CARD_MENU_WORKS("card_menu_works"),
+        CARD_MENU_PROFILE("card_menu_profile"),
+        OPEN_TAG_SEARCH("open_tag_search"),
+    }
+
+    enum class CorpusFeedAction(val wire: String) {
+        CONTINUE_PAGING("continue_paging"),
+        PARTIAL_REFRESH("partial_refresh"),
+        SAVE_TOPIC_CHANNEL("save_topic_channel"),
+        TOPIC_OPEN_AUTHORS("topic_open_authors"),
+        CLEAR_SEARCH("clear_search"),
+        STATS_RETRY("stats_retry"),
+        STATS_LOAD_FAIL("stats_load_fail"),
+        FILTER_BUCKETS_RETRY("filter_buckets_retry"),
+        FILTER_BUCKETS_FAIL("filter_buckets_fail"),
+    }
+
+    enum class CorpusInteractionMethod(val wire: String) {
+        CARD("card"),
+        MENU("menu"),
+        LONG_CLICK("long_click"),
+        HERO("hero"),
+        HERO_PILL("hero_pill"),
+        AVATAR("avatar"),
+        TOOLBAR("toolbar"),
+        EMPTY_STATE("empty_state"),
+        BANNER("banner"),
+        FOOTER("footer"),
+        MONTH("month"),
+        YEAR("year"),
+        ILLUST("illust"),
+        NOVEL("novel"),
     }
 
     /** [attach] 之后才有。 */
@@ -919,6 +1173,166 @@ class Analytics internal constructor(
         }
     }
 
+    // ── Shaft 珍藏库 / 极速搜 / 兴趣频道 ─────────────────────────────────────────
+
+    /** 用户从全站任意流量入口跳转进入珍藏体系。 */
+    fun corpusEntry(
+        entry: CorpusEntry,
+        scope: CorpusScope,
+        currentTier: UserTier,
+    ) {
+        log(Event.CORPUS_ENTRY) {
+            putString(Param.ENTRY, entry.wire)
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+        }
+    }
+
+    /** 珍藏库 Hub 4 工作区或极速搜 3 搜索范围的着陆、切换与回顶。 */
+    fun corpusTabSelect(
+        scope: CorpusScope,
+        trigger: CorpusTabTrigger,
+        currentTier: UserTier,
+    ) {
+        log(Event.CORPUS_TAB_SELECT) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.TRIGGER, trigger.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+        }
+    }
+
+    /** 珍藏页内实际生效的筛选、排序、统计窗口切换或重置（门控回弹不记）。 */
+    fun corpusFilter(
+        scope: CorpusScope,
+        key: CorpusFilterKey,
+        value: CorpusFilterValue,
+        currentTier: UserTier,
+        method: CorpusFilterMethod? = null,
+        itemCount: Int? = null,
+    ) {
+        log(Event.CORPUS_FILTER) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.FILTER_KEY, key.wire)
+            putString(Param.FILTER_VALUE, value.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            if (method != null) putString(Param.METHOD, method.wire)
+            if (itemCount != null) putLong(Param.ITEM_COUNT, itemCount.coerceAtLeast(0).toLong())
+        }
+    }
+
+    /** 珍藏极速搜提交查询、切 Scope 重搜或前置校验拦截（严禁上报搜索词原文）。 */
+    fun corpusSearch(
+        scope: CorpusScope,
+        trigger: CorpusSearchTrigger,
+        outcome: CorpusSearchOutcome,
+        currentTier: UserTier,
+        submode: CorpusSearchSubmode? = null,
+        termCount: Int? = null,
+    ) {
+        log(Event.CORPUS_SEARCH) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.TRIGGER, trigger.wire)
+            putString(Param.RESULT, outcome.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            if (submode != null) putString(Param.METHOD, submode.wire)
+            if (termCount != null && termCount > 0) putLong(Param.TERM_COUNT, termCount.toLong())
+        }
+    }
+
+    /** 珍藏各数据流每次新查询首屏落定后的结果质量（去重：每次首屏只记一次）。 */
+    fun corpusFeedResult(
+        scope: CorpusScope,
+        result: CorpusFeedResult,
+        submode: CorpusSearchSubmode,
+        itemCount: Int,
+        currentTier: UserTier,
+    ) {
+        log(Event.CORPUS_FEED_RESULT) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.RESULT, result.wire)
+            putString(Param.METHOD, submode.wire)
+            putLong(Param.ITEM_COUNT, itemCount.coerceAtLeast(0).toLong())
+            putString(Param.CURRENT_TIER, currentTier.wire)
+        }
+    }
+
+    /** 自定义兴趣频道与智能频道全生命周期事件（严禁上报频道名或标签原文）。 */
+    fun corpusChannel(
+        action: CorpusChannelAction,
+        currentTier: UserTier,
+        entry: CorpusChannelEntry? = null,
+        method: CorpusChannelMethod? = null,
+        itemCount: Int? = null,
+        validationError: CorpusChannelValidationError? = null,
+    ) {
+        log(Event.CORPUS_CHANNEL) {
+            putString(Param.ACTION, action.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            if (entry != null) putString(Param.ENTRY, entry.wire)
+            if (method != null) putString(Param.METHOD, method.wire)
+            if (itemCount != null) putLong(Param.ITEM_COUNT, itemCount.coerceAtLeast(0).toLong())
+            if (validationError != null) putString(Param.REASON, validationError.wire)
+        }
+    }
+
+    /** 标签墙与标签详情页互动事件（本地过滤不传原文，只记命中条数）。 */
+    fun corpusTagAction(
+        scope: CorpusScope,
+        action: CorpusTagAction,
+        currentTier: UserTier,
+        method: CorpusInteractionMethod? = null,
+        itemCount: Int? = null,
+    ) {
+        log(Event.CORPUS_TAG_ACTION) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.ACTION, action.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            if (method != null) putString(Param.METHOD, method.wire)
+            if (itemCount != null) putLong(Param.ITEM_COUNT, itemCount.coerceAtLeast(0).toLong())
+        }
+    }
+
+    /** 画师收录页、画师搜索及题材画师页的互动事件。 */
+    fun corpusArtistAction(
+        scope: CorpusScope,
+        action: CorpusArtistAction,
+        method: CorpusInteractionMethod,
+        currentTier: UserTier,
+    ) {
+        log(Event.CORPUS_ARTIST_ACTION) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.ACTION, action.wire)
+            putString(Param.METHOD, method.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+        }
+    }
+
+    /** 珍藏流续页、局部刷新、清空搜索、洞察及筛选时间桶错误/重试（失败类受配额 [CORPUS_AUX_FAIL_BUDGET] 保护）。 */
+    fun corpusFeedAction(
+        scope: CorpusScope,
+        action: CorpusFeedAction,
+        currentTier: UserTier,
+        method: CorpusInteractionMethod? = null,
+        itemCount: Int? = null,
+        failureCause: Throwable? = null,
+    ) {
+        val isFailure = action == CorpusFeedAction.STATS_LOAD_FAIL || action == CorpusFeedAction.FILTER_BUCKETS_FAIL
+        if (isFailure && !budget(CORPUS_AUX_FAIL_BUDGET_KEY, CORPUS_AUX_FAIL_BUDGET)) return
+        log(Event.CORPUS_FEED_ACTION) {
+            putString(Param.CORPUS_SCOPE, scope.wire)
+            putString(Param.ACTION, action.wire)
+            putString(Param.CURRENT_TIER, currentTier.wire)
+            if (method != null) putString(Param.METHOD, method.wire)
+            if (itemCount != null) putLong(Param.ITEM_COUNT, itemCount.coerceAtLeast(0).toLong())
+            if (isFailure) {
+                putString(
+                    Param.REASON,
+                    failureCause?.let(AnalyticsClassifiers::failureType) ?: AnalyticsClassifiers.UNEXPECTED,
+                )
+            }
+        }
+    }
+
     // ── 内部 ──────────────────────────────────────────────────────────────────
 
     private fun visibilityOf(restrict: String?): String =
@@ -985,6 +1399,8 @@ class Analytics internal constructor(
         private const val DOWNLOAD_FAIL_BUDGET = 30
         private const val LOAD_ERROR_BUDGET = 50
         private const val RANK_SERVER_DENY_BUDGET = 30
+        private const val CORPUS_AUX_FAIL_BUDGET = 30
+        private const val CORPUS_AUX_FAIL_BUDGET_KEY = "corpus:aux_fail"
         private const val LOGOUT_TOKEN_INVALID_KEY = "logout:token_invalid"
         /** attach 之前最多攒多少条。正常只有冷启动首屏那一两条 screen_view。 */
         private const val PENDING_CAP = 50

@@ -30,6 +30,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.FirstPartyApiSupport
+import ceui.pixiv.ui.prime.currentCorpusUserTier
 import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -98,6 +99,11 @@ class ArtistRankFeedFragment : UserFeedFragment(
                 setIcon(R.drawable.ic_search_black_24dp)
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 setOnMenuItemClickListener {
+                    analytics.corpusEntry(
+                        entry = Analytics.CorpusEntry.RANK_TOOLBAR_SEARCH,
+                        scope = Analytics.CorpusScope.ARTISTS,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
                     CorpusNavigation.openSearch(
                         context = requireContext(),
                         initialTab = CorpusNavigation.SEARCH_TAB_ARTISTS,

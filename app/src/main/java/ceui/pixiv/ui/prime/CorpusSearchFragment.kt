@@ -60,6 +60,8 @@ import ceui.pixiv.ui.artlist.ArtlistRatingSegmentedControl
 import ceui.pixiv.ui.artlist.ArtlistScopeTabBar
 import ceui.pixiv.ui.artlist.artlistSectionHeader
 import ceui.pixiv.ui.common.IllustDetailFeedPagination
+import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.NovelFeedItem
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -191,8 +193,15 @@ class CorpusSearchViewModel @Inject constructor() : ViewModel() {
 
     private var initialized = false
     private var initialQueryConsumed = false
+    private var initialScopeTracked = false
     var pendingInitialQuery: String? = null
         private set
+
+    fun consumeInitialScopeTrack(): Boolean {
+        if (initialScopeTracked) return false
+        initialScopeTracked = true
+        return true
+    }
 
     fun applyInitialArgs(args: Bundle?) {
         if (initialized) return
@@ -344,15 +353,43 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             ),
             showDivider = true,
             onSelect = { idx ->
+                val prev = model.state.value
                 val nextScope = CorpusSearchScope.entries.getOrElse(idx) { CorpusSearchScope.WORKS }
+                if (prev.scope == nextScope) return@ArtlistScopeTabBar
+                val tier = entitlements.currentCorpusUserTier()
+                analytics.corpusTabSelect(
+                    scope = nextScope.toAnalyticsScope(),
+                    trigger = Analytics.CorpusTabTrigger.SELECT,
+                    currentTier = tier,
+                )
                 model.update { it.copy(scope = nextScope, v2Incomplete = false) }
                 errorLabel?.isVisible = false
-                if (model.state.value.submittedQuery.isNotBlank()) {
+                val cur = model.state.value.submittedQuery
+                if (cur.isNotBlank()) {
                     // Re-validate length when switching between Corpus (128) and V2 (64)
-                    val cur = model.state.value.submittedQuery
                     val limit = maxCharsFor(nextScope)
+                    val updatedState = model.state.value
+                    val submode = searchSubmodeOf(updatedState)
+                    val terms = corpusQueryTermCount(cur)
                     if (cur.length > limit) {
+                        analytics.corpusSearch(
+                            scope = nextScope.toAnalyticsScope(),
+                            trigger = Analytics.CorpusSearchTrigger.SCOPE_SWITCH,
+                            outcome = Analytics.CorpusSearchOutcome.TOO_LONG,
+                            currentTier = tier,
+                            submode = submode,
+                            termCount = terms,
+                        )
                         showValidationError(ctx.getString(R.string.corpus_search_error_too_long, limit))
+                    } else {
+                        analytics.corpusSearch(
+                            scope = nextScope.toAnalyticsScope(),
+                            trigger = Analytics.CorpusSearchTrigger.SCOPE_SWITCH,
+                            outcome = Analytics.CorpusSearchOutcome.SUBMITTED,
+                            currentTier = tier,
+                            submode = submode,
+                            termCount = terms,
+                        )
                     }
                 }
             },
@@ -395,11 +432,18 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
 
         val initial = model.state.value
         scopeTabBar?.select(initial.scope.ordinal, animate = false)
+        if (model.consumeInitialScopeTrack()) {
+            analytics.corpusTabSelect(
+                scope = initial.scope.toAnalyticsScope(),
+                trigger = Analytics.CorpusTabTrigger.INITIAL,
+                currentTier = entitlements.currentCorpusUserTier(),
+            )
+        }
         val initialPending = model.consumePendingInitialQuery()
         if (initialPending != null) {
             searchInput?.setText(initialPending)
             searchInput?.setSelection(initialPending.length)
-            submitInputQuery()
+            submitInputQuery(Analytics.CorpusSearchTrigger.NAVIGATION)
         } else if (initial.submittedQuery.isNotBlank()) {
             searchInput?.setText(initial.submittedQuery)
             searchInput?.setSelection(initial.submittedQuery.length)
@@ -511,14 +555,64 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             }
             return
         }
-        model.update {
-            it.copy(
-                workAi = ai,
-                workLength = effectiveLength,
-                workTag = tag,
-                workMonth = month,
-                workYear = year,
-                v2Incomplete = false,
+        val updated = current.copy(
+            workAi = ai,
+            workLength = effectiveLength,
+            workTag = tag,
+            workMonth = month,
+            workYear = year,
+            v2Incomplete = false,
+        )
+        model.update { updated }
+
+        val tier = entitlements.currentCorpusUserTier()
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.WORKS,
+            key = Analytics.CorpusFilterKey.ADVANCED_SHEET,
+            value = Analytics.CorpusFilterValue.APPLY,
+            currentTier = tier,
+            method = Analytics.CorpusFilterMethod.SHEET,
+            itemCount = updated.activeV2AdvancedCount,
+        )
+        if (current.workType != RankType.NOVEL && ai != current.workAi) {
+            analytics.corpusFilter(
+                scope = Analytics.CorpusScope.WORKS,
+                key = Analytics.CorpusFilterKey.AI,
+                value = v2AiToFilterValue(ai),
+                currentTier = tier,
+                method = Analytics.CorpusFilterMethod.SHEET,
+            )
+        }
+        if (current.workType == RankType.NOVEL && effectiveLength != current.workLength) {
+            analytics.corpusFilter(
+                scope = Analytics.CorpusScope.WORKS,
+                key = Analytics.CorpusFilterKey.LENGTH,
+                value = v2LengthToFilterValue(effectiveLength),
+                currentTier = tier,
+                method = Analytics.CorpusFilterMethod.SHEET,
+            )
+        }
+        if (tag != current.workTag) {
+            analytics.corpusFilter(
+                scope = Analytics.CorpusScope.WORKS,
+                key = Analytics.CorpusFilterKey.TAG,
+                value = if (tag.isNullOrBlank()) Analytics.CorpusFilterValue.CLEAR else Analytics.CorpusFilterValue.SET,
+                currentTier = tier,
+                method = Analytics.CorpusFilterMethod.SHEET,
+            )
+        }
+        if (month != current.workMonth || year != current.workYear) {
+            val timeValue = when {
+                !month.isNullOrBlank() -> Analytics.CorpusFilterValue.MONTH
+                !year.isNullOrBlank() -> Analytics.CorpusFilterValue.YEAR
+                else -> Analytics.CorpusFilterValue.ANY
+            }
+            analytics.corpusFilter(
+                scope = Analytics.CorpusScope.WORKS,
+                key = Analytics.CorpusFilterKey.TIME,
+                value = timeValue,
+                currentTier = tier,
+                method = Analytics.CorpusFilterMethod.SHEET,
             )
         }
     }
@@ -551,9 +645,15 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         }
     }
 
-    private fun updateCorpusFilterOrGate(transform: (CorpusSearchUiState) -> CorpusSearchUiState) {
+    private fun updateCorpusFilterOrGate(
+        filterKey: Analytics.CorpusFilterKey,
+        filterValue: Analytics.CorpusFilterValue,
+        method: Analytics.CorpusFilterMethod,
+        transform: (CorpusSearchUiState) -> CorpusSearchUiState,
+    ) {
         val current = model.state.value
         val candidate = transform(current)
+        if (candidate == current) return
         if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.toCorpusWorksQuery().allowsFirstPagePreview()) {
             if (showRankUpgradeSheet(TemplateRoute.CORPUS_LIBRARY, RankUpgradeSheet.Trigger.PICKER)) {
                 trackRankGateActionBlock(
@@ -567,10 +667,28 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             corpusFilterToolbar?.bind(current.toCorpusWorksQuery(), animate = true)
             return
         }
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.CORPUS,
+            key = filterKey,
+            value = filterValue,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = method,
+        )
         model.update { candidate }
     }
 
     override fun onResetCorpusFilters() {
+        resetCorpusFiltersWithAnalytics(Analytics.CorpusFilterMethod.EMPTY_STATE)
+    }
+
+    private fun resetCorpusFiltersWithAnalytics(method: Analytics.CorpusFilterMethod) {
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.CORPUS,
+            key = Analytics.CorpusFilterKey.RESET,
+            value = Analytics.CorpusFilterValue.RESET,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = method,
+        )
         model.update {
             it.copy(
                 corpusSort = CorpusWorkSort.POPULAR,
@@ -615,7 +733,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                 if (actionId == EditorInfo.IME_ACTION_SEARCH ||
                     (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
                 ) {
-                    submitInputQuery()
+                    submitInputQuery(Analytics.CorpusSearchTrigger.IME_ACTION)
                     true
                 } else {
                     false
@@ -631,9 +749,17 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             isClickable = true
             isFocusable = true
             setOnClickListener {
+                val hadQuery = !input.text.isNullOrBlank() || model.state.value.submittedQuery.isNotBlank()
                 input.text?.clear()
                 errorLabel?.isVisible = false
                 model.update { it.copy(submittedQuery = "", v2Incomplete = false) }
+                if (hadQuery) {
+                    analytics.corpusFeedAction(
+                        scope = model.state.value.scope.toAnalyticsScope(),
+                        action = Analytics.CorpusFeedAction.CLEAR_SEARCH,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
+                }
             }
         }.also { clearBtn = it }
 
@@ -684,7 +810,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             pressScale(0.95f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
-                submitInputQuery()
+                submitInputQuery(Analytics.CorpusSearchTrigger.SUBMIT_BUTTON)
             }
         }
         row.addView(submitBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dp(8) })
@@ -777,7 +903,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                         WitHaptics.tick(v)
                         searchInput?.setText(term)
                         searchInput?.setSelection(term.length)
-                        submitInputQuery()
+                        submitInputQuery(Analytics.CorpusSearchTrigger.QUICK_SUGGESTION)
                     }
                 }
                 flow.addView(
@@ -796,28 +922,77 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
         CorpusSearchScope.CORPUS -> FirstPartyApiSupport.CORPUS_MAX_SELECTOR_CHARS
     }
 
-    private fun submitInputQuery() {
+    private fun searchSubmodeOf(state: CorpusSearchUiState): Analytics.CorpusSearchSubmode = when (state.scope) {
+        CorpusSearchScope.WORKS -> v2WorkTypeToSubmode(state.workType)
+        CorpusSearchScope.ARTISTS -> artistSortToSubmode(state.artistSort)
+        CorpusSearchScope.CORPUS -> corpusModeToSubmode(state.corpusMode)
+    }
+
+    private fun submitInputQuery(trigger: Analytics.CorpusSearchTrigger) {
         val ctx = context ?: return
         val raw = searchInput?.text?.toString().orEmpty()
-        val scope = model.state.value.scope
+        val stateSnapshot = model.state.value
+        val scope = stateSnapshot.scope
         val maxChars = maxCharsFor(scope)
+        val tier = entitlements.currentCorpusUserTier()
+        val submode = searchSubmodeOf(stateSnapshot)
+        val termCount = corpusQueryTermCount(raw)
         activity?.let { Common.hideKeyboard(it) }
         viewLifecycleOwner.lifecycleScope.launch {
             when (val result = FirstPartyApiSupport.validateQueryOffMain(raw, maxChars)) {
                 FirstPartyQueryValidation.Empty -> {
+                    analytics.corpusSearch(
+                        scope = scope.toAnalyticsScope(),
+                        trigger = trigger,
+                        outcome = Analytics.CorpusSearchOutcome.EMPTY,
+                        currentTier = tier,
+                        submode = submode,
+                    )
                     showValidationError(ctx.getString(R.string.corpus_search_error_empty))
                 }
                 is FirstPartyQueryValidation.TooLong -> {
+                    analytics.corpusSearch(
+                        scope = scope.toAnalyticsScope(),
+                        trigger = trigger,
+                        outcome = Analytics.CorpusSearchOutcome.TOO_LONG,
+                        currentTier = tier,
+                        submode = submode,
+                        termCount = termCount,
+                    )
                     showValidationError(ctx.getString(R.string.corpus_search_error_too_long, result.maxChars))
                 }
                 FirstPartyQueryValidation.InvalidCharacters -> {
+                    analytics.corpusSearch(
+                        scope = scope.toAnalyticsScope(),
+                        trigger = trigger,
+                        outcome = Analytics.CorpusSearchOutcome.INVALID_CHARS,
+                        currentTier = tier,
+                        submode = submode,
+                        termCount = termCount,
+                    )
                     showValidationError(ctx.getString(R.string.corpus_search_error_invalid))
                 }
                 is FirstPartyQueryValidation.Withheld -> {
+                    analytics.corpusSearch(
+                        scope = scope.toAnalyticsScope(),
+                        trigger = trigger,
+                        outcome = Analytics.CorpusSearchOutcome.WITHHELD,
+                        currentTier = tier,
+                        submode = submode,
+                        termCount = termCount,
+                    )
                     showValidationError(ctx.getString(R.string.search_results_withheld_notice, result.query))
                 }
                 is FirstPartyQueryValidation.Valid -> {
                     errorLabel?.isVisible = false
+                    analytics.corpusSearch(
+                        scope = scope.toAnalyticsScope(),
+                        trigger = trigger,
+                        outcome = Analytics.CorpusSearchOutcome.SUBMITTED,
+                        currentTier = tier,
+                        submode = submode,
+                        termCount = corpusQueryTermCount(result.query),
+                    )
                     model.update { it.copy(submittedQuery = result.query, v2Incomplete = false) }
                 }
             }
@@ -887,6 +1062,14 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                             ArtlistRatingSegmentedControl.Option(RankType.NOVEL, ctx.getString(R.string.type_novel)),
                         ),
                         onSelect = { nextType ->
+                            if (model.state.value.workType == nextType) return@ArtlistRatingSegmentedControl
+                            analytics.corpusFilter(
+                                scope = Analytics.CorpusScope.WORKS,
+                                key = Analytics.CorpusFilterKey.WORK_TYPE,
+                                value = v2WorkTypeToFilterValue(nextType),
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                method = Analytics.CorpusFilterMethod.CONTROL,
+                            )
                             model.update {
                                 it.copy(
                                     workType = nextType,
@@ -954,6 +1137,7 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                             ArtlistRatingSegmentedControl.Option("avg", ctx.getString(R.string.corpus_search_artist_sort_avg)),
                         ),
                         onSelect = { nextSort ->
+                            if (model.state.value.artistSort == nextSort) return@ArtlistRatingSegmentedControl
                             val required = FirstPartyApiSupport.v2ArtistsRequiredTier(nextSort)
                             if (required != MembershipTier.FREE && !entitlements.hasAccess(required)) {
                                 if (showRankUpgradeSheet(TemplateRoute.ARTIST_AVG_RANK, RankUpgradeSheet.Trigger.PICKER)) {
@@ -967,6 +1151,13 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                                 }
                                 artistSortControl?.selectKey(model.state.value.artistSort, animate = true)
                             } else {
+                                analytics.corpusFilter(
+                                    scope = Analytics.CorpusScope.ARTISTS,
+                                    key = Analytics.CorpusFilterKey.ARTIST_SORT,
+                                    value = artistSortToFilterValue(nextSort),
+                                    currentTier = entitlements.currentCorpusUserTier(),
+                                    method = Analytics.CorpusFilterMethod.CONTROL,
+                                )
                                 model.update { it.copy(artistSort = nextSort) }
                             }
                         },
@@ -998,6 +1189,14 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                         ),
                         onSelect = { key ->
                             val nextMode = if (key == "tag") CorpusSearchSelectorMode.TAG else CorpusSearchSelectorMode.KEYWORD
+                            if (model.state.value.corpusMode == nextMode) return@ArtlistRatingSegmentedControl
+                            analytics.corpusFilter(
+                                scope = Analytics.CorpusScope.CORPUS,
+                                key = Analytics.CorpusFilterKey.CORPUS_MODE,
+                                value = corpusModeToFilterValue(nextMode),
+                                currentTier = entitlements.currentCorpusUserTier(),
+                                method = Analytics.CorpusFilterMethod.CONTROL,
+                            )
                             model.update {
                                 it.copy(
                                     corpusMode = nextMode,
@@ -1016,12 +1215,50 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                     val toolbar = CorpusFilterToolbarView(
                         context = ctx,
                         allowShelfSort = true,
-                        onSelectKind = { kind -> updateCorpusFilterOrGate { it.copy(corpusKind = kind) } },
-                        onSelectSort = { sort -> updateCorpusFilterOrGate { it.copy(corpusSort = sort) } },
-                        onSelectMinBookmarks = { min -> updateCorpusFilterOrGate { it.copy(corpusMinBookmarks = min) } },
-                        onToggleExcludeAi = { noAi -> updateCorpusFilterOrGate { it.copy(corpusExcludeAi = noAi) } },
-                        onResetFilters = { onResetCorpusFilters() },
+                        onSelectKind = { kind ->
+                            updateCorpusFilterOrGate(
+                                filterKey = Analytics.CorpusFilterKey.KIND,
+                                filterValue = kind.toFilterValue(),
+                                method = Analytics.CorpusFilterMethod.CONTROL,
+                            ) { it.copy(corpusKind = kind) }
+                        },
+                        onSelectSort = { sort ->
+                            updateCorpusFilterOrGate(
+                                filterKey = Analytics.CorpusFilterKey.SORT,
+                                filterValue = sort.toFilterValue(),
+                                method = Analytics.CorpusFilterMethod.MENU,
+                            ) { it.copy(corpusSort = sort) }
+                        },
+                        onSelectMinBookmarks = { min ->
+                            updateCorpusFilterOrGate(
+                                filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                                filterValue = minBookmarksToFilterValue(min),
+                                method = Analytics.CorpusFilterMethod.MENU,
+                            ) { it.copy(corpusMinBookmarks = min) }
+                        },
+                        onToggleExcludeAi = { noAi ->
+                            updateCorpusFilterOrGate(
+                                filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                                filterValue = if (noAi) Analytics.CorpusFilterValue.ON else Analytics.CorpusFilterValue.OFF,
+                                method = Analytics.CorpusFilterMethod.MENU,
+                            ) { it.copy(corpusExcludeAi = noAi) }
+                        },
+                        onResetFilters = { resetCorpusFiltersWithAnalytics(Analytics.CorpusFilterMethod.CONTROL) },
                         readExcludeAi = { model.state.value.corpusExcludeAi },
+                        onRemoveMinBookmarksChip = {
+                            updateCorpusFilterOrGate(
+                                filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                                filterValue = Analytics.CorpusFilterValue.BM_ANY,
+                                method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                            ) { it.copy(corpusMinBookmarks = 0) }
+                        },
+                        onRemoveExcludeAiChip = {
+                            updateCorpusFilterOrGate(
+                                filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                                filterValue = Analytics.CorpusFilterValue.OFF,
+                                method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                            ) { it.copy(corpusExcludeAi = false) }
+                        },
                     ).also { corpusFilterToolbar = it }
                     wrap.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
                     host.addView(wrap, FrameLayout.LayoutParams(-1, -2))
@@ -1080,14 +1317,41 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
             }
             if (!globalR18Off) {
                 item(ctx.getString(R.string.corpus_search_restrict_all), checked = current == null) {
+                    if (current != null) {
+                        analytics.corpusFilter(
+                            scope = Analytics.CorpusScope.WORKS,
+                            key = Analytics.CorpusFilterKey.RESTRICT,
+                            value = Analytics.CorpusFilterValue.ALL,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            method = Analytics.CorpusFilterMethod.MENU,
+                        )
+                    }
                     model.update { it.copy(workRestrict = null, v2Incomplete = false) }
                 }
             }
             item(ctx.getString(R.string.corpus_search_restrict_sfw), checked = current == RESTRICT_SFW) {
+                if (current != RESTRICT_SFW) {
+                    analytics.corpusFilter(
+                        scope = Analytics.CorpusScope.WORKS,
+                        key = Analytics.CorpusFilterKey.RESTRICT,
+                        value = Analytics.CorpusFilterValue.SFW,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                        method = Analytics.CorpusFilterMethod.MENU,
+                    )
+                }
                 model.update { it.copy(workRestrict = RESTRICT_SFW, v2Incomplete = false) }
             }
             if (!globalR18Off) {
                 item(ctx.getString(R.string.corpus_search_restrict_r18), checked = current == "r18") {
+                    if (current != "r18") {
+                        analytics.corpusFilter(
+                            scope = Analytics.CorpusScope.WORKS,
+                            key = Analytics.CorpusFilterKey.RESTRICT,
+                            value = Analytics.CorpusFilterValue.R18,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            method = Analytics.CorpusFilterMethod.MENU,
+                        )
+                    }
                     model.update { it.copy(workRestrict = "r18", v2Incomplete = false) }
                 }
             }
@@ -1156,11 +1420,13 @@ class CorpusSearchFragment : Fragment(), CorpusV2FilterSheet.Host, CorpusResetFi
                         query = query,
                         gateRoute = TemplateRoute.CORPUS_LIBRARY,
                         innerRefreshEnabled = true,
+                        analyticsScope = Analytics.CorpusScope.CORPUS,
                     )
                     CorpusWorkKind.NOVEL -> CorpusWorksNovelFeedFragment.newInstance(
                         query = query,
                         gateRoute = TemplateRoute.CORPUS_LIBRARY,
                         innerRefreshEnabled = true,
+                        analyticsScope = Analytics.CorpusScope.CORPUS,
                     )
                 }
             }
@@ -1222,6 +1488,7 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
             ?: TemplateRoute.CORPUS_SEARCH
     }
 
+    private val feedResultReporter = CorpusFeedResultReporter()
     private var pendingBottomPaddingPx = 0
 
     override val applyBottomSafeInset: Boolean get() = false
@@ -1275,7 +1542,33 @@ class CorpusV2IllustSearchFeedFragment : ceui.pixiv.ui.common.IllustFeedFragment
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
+    }
+
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        val type = arguments?.getString(ARG_TYPE) ?: RankType.ILLUST
+        val count = state.visibleItems.count { it is IllustFeedItem }
+        val isIncomplete = (parentFragment as? CorpusSearchFragment)?.let {
+            ViewModelProvider(it)[CorpusSearchViewModel::class.java].state.value.v2Incomplete
+        } == true
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = Analytics.CorpusScope.WORKS,
+            submode = v2WorkTypeToSubmode(type),
+            state = state,
+            contentCount = count,
+            isLocked = false,
+            previewLimit = activeCorpusPreviewLimit(gateRoute, entitlements),
+            isIncomplete = isIncomplete,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
     }
 
     override fun onListReady(listView: RecyclerView) {
@@ -1342,6 +1635,7 @@ class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment()
             ?: TemplateRoute.CORPUS_SEARCH
     }
 
+    private val feedResultReporter = CorpusFeedResultReporter()
     private var pendingBottomPaddingPx = 0
 
     override val applyBottomSafeInset: Boolean get() = false
@@ -1389,7 +1683,32 @@ class CorpusV2NovelSearchFeedFragment : ceui.pixiv.ui.common.NovelFeedFragment()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
+    }
+
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        val count = state.visibleItems.count { it is NovelFeedItem }
+        val isIncomplete = (parentFragment as? CorpusSearchFragment)?.let {
+            ViewModelProvider(it)[CorpusSearchViewModel::class.java].state.value.v2Incomplete
+        } == true
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = Analytics.CorpusScope.WORKS,
+            submode = Analytics.CorpusSearchSubmode.NOVEL,
+            state = state,
+            contentCount = count,
+            isLocked = false,
+            previewLimit = activeCorpusPreviewLimit(gateRoute, entitlements),
+            isIncomplete = isIncomplete,
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
     }
 
     override fun onListReady(listView: RecyclerView) {
@@ -1465,6 +1784,7 @@ class CorpusV2ArtistSearchFeedFragment :
             ?: TemplateRoute.CORPUS_SEARCH
     }
 
+    private val feedResultReporter = CorpusFeedResultReporter()
     private var pendingBottomPaddingPx = 0
 
     override val applyBottomSafeInset: Boolean get() = false
@@ -1515,7 +1835,29 @@ class CorpusV2ArtistSearchFeedFragment :
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        feedResultReporter.restoreState(savedInstanceState)
         observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        feedResultReporter.saveState(outState)
+    }
+
+    override fun onListCommitted(state: FeedUiState) {
+        super.onListCommitted(state)
+        val sort = arguments?.getString(ARG_SORT) ?: "total"
+        val count = state.visibleItems.count { it is UserFeedItem }
+        feedResultReporter.onStateCommitted(
+            analytics = analytics,
+            scope = Analytics.CorpusScope.ARTISTS,
+            submode = artistSortToSubmode(sort),
+            state = state,
+            contentCount = count,
+            isLocked = false,
+            previewLimit = activeCorpusPreviewLimit(gateRoute, entitlements),
+            currentTier = entitlements.currentCorpusUserTier(),
+        )
     }
 
     override fun onListReady(listView: RecyclerView) {
@@ -1539,7 +1881,19 @@ class CorpusV2ArtistSearchFeedFragment :
                 ),
             ) { dialog, which ->
                 dialog.dismiss()
+                val tier = entitlements.currentCorpusUserTier()
                 if (which == 0) {
+                    analytics.corpusArtistAction(
+                        scope = Analytics.CorpusScope.ARTISTS,
+                        action = Analytics.CorpusArtistAction.CARD_MENU_WORKS,
+                        method = Analytics.CorpusInteractionMethod.LONG_CLICK,
+                        currentTier = tier,
+                    )
+                    analytics.corpusEntry(
+                        entry = Analytics.CorpusEntry.ARTIST_CARD_MENU,
+                        scope = Analytics.CorpusScope.ARTIST_WORKS,
+                        currentTier = tier,
+                    )
                     CorpusNavigation.openArtistWorks(
                         context = ctx,
                         artistId = user.id,
@@ -1547,6 +1901,12 @@ class CorpusV2ArtistSearchFeedFragment :
                         artistAvatarUrl = user.profile_image_urls?.medium,
                     )
                 } else {
+                    analytics.corpusArtistAction(
+                        scope = Analytics.CorpusScope.ARTISTS,
+                        action = Analytics.CorpusArtistAction.CARD_MENU_PROFILE,
+                        method = Analytics.CorpusInteractionMethod.LONG_CLICK,
+                        currentTier = tier,
+                    )
                     startActivity(Intent(ctx, UActivity::class.java).putExtra(Params.USER_ID, user.id))
                 }
             }

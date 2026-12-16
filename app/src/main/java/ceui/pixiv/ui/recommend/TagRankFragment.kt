@@ -29,6 +29,7 @@ import ceui.pixiv.ui.prime.CorpusTagsFragment
 import ceui.pixiv.ui.prime.CorpusTopicNavigation
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.ui.prime.currentCorpusUserTier
 import ceui.pixiv.ui.usage.PlanEntitlements
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.bumptech.glide.Glide
@@ -88,6 +89,11 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
             create = { cell ->
                 cell.binding.setupRankPreviewCard()
                 cell.binding.root.setOnClickListener {
+                    analytics.corpusEntry(
+                        entry = Analytics.CorpusEntry.TAG_RANK_CARD,
+                        scope = Analytics.CorpusScope.TAG_DETAIL,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
                     val intent = Intent(it.context, TemplateActivity::class.java).apply {
                         putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CORPUS_TAG_DETAIL.key)
                         putExtra(CorpusTagsFragment.ARG_TAG, cell.item.tag.name)
@@ -131,6 +137,11 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                         )
                     }
                 } else {
+                    analytics.corpusEntry(
+                        entry = Analytics.CorpusEntry.TAG_RANK_CARD,
+                        scope = Analytics.CorpusScope.TOPIC_AUTHORS,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
                     CorpusTopicNavigation.openAuthors(ctx, topicTag)
                 }
             }
@@ -147,6 +158,11 @@ class TagRankFragment : FeedFragment(R.layout.fragment_toolbar_feed) {
                         )
                     }
                 } else {
+                    analytics.corpusEntry(
+                        entry = Analytics.CorpusEntry.TAG_RANK_CARD,
+                        scope = Analytics.CorpusScope.TOPIC_UPDATES,
+                        currentTier = entitlements.currentCorpusUserTier(),
+                    )
                     CorpusTopicNavigation.openUpdates(
                         ctx,
                         listOf(topicTag),

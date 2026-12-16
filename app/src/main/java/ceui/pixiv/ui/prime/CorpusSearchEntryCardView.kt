@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
 import ceui.lisa.R
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
@@ -51,6 +52,11 @@ class CorpusSearchEntryCardView @JvmOverloads constructor(
         pressScale(0.985f)
         setOnClickListener { v ->
             WitHaptics.tick(v)
+            trackCorpusEntryFromContext(
+                context,
+                Analytics.CorpusEntry.SEARCH_HOME_CARD,
+                Analytics.CorpusScope.WORKS,
+            )
             CorpusNavigation.openSearch(context)
         }
 
@@ -123,6 +129,11 @@ class CorpusSearchEntryCardView @JvmOverloads constructor(
             pressScale(0.95f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
+                trackCorpusEntryFromContext(
+                    context,
+                    Analytics.CorpusEntry.SEARCH_HOME_SEARCH_CTA,
+                    Analytics.CorpusScope.WORKS,
+                )
                 CorpusNavigation.openSearch(context)
             }
         }
@@ -144,6 +155,11 @@ class CorpusSearchEntryCardView @JvmOverloads constructor(
             pressScale(0.95f)
             setOnClickListener { v ->
                 WitHaptics.tick(v)
+                trackCorpusEntryFromContext(
+                    context,
+                    Analytics.CorpusEntry.SEARCH_HOME_HUB_CTA,
+                    Analytics.CorpusScope.EXPLORE,
+                )
                 CorpusNavigation.openHub(context)
             }
         }

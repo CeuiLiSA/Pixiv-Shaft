@@ -278,6 +278,13 @@ class CorpusTagDetailFragment :
     }
 
     override fun onResetCorpusFilters() {
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.TAG_DETAIL,
+            key = Analytics.CorpusFilterKey.RESET,
+            value = Analytics.CorpusFilterValue.RESET,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = Analytics.CorpusFilterMethod.EMPTY_STATE,
+        )
         model.resetFilters()
     }
 
@@ -298,6 +305,12 @@ class CorpusTagDetailFragment :
                     b.navActionContainer.pressScale(0.92f)
                     b.navActionContainer.setOnClickListener { v ->
                         WitHaptics.tick(v)
+                        analytics.corpusTagAction(
+                            scope = Analytics.CorpusScope.TAG_DETAIL,
+                            action = Analytics.CorpusTagAction.SEE_ALL_AUTHORS,
+                            currentTier = entitlements.currentCorpusUserTier(),
+                            method = Analytics.CorpusInteractionMethod.TOOLBAR,
+                        )
                         openTopicAuthorsOrGate(topicTag)
                     }
                     topChromeOverHero?.let { over ->
@@ -315,6 +328,12 @@ class CorpusTagDetailFragment :
             glide = glide,
             tagName = tagName,
             onPixivSearch = {
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    action = Analytics.CorpusTagAction.PIXIV_SEARCH,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.HERO_PILL,
+                )
                 startActivity(
                     Intent(ctx, SearchActivity::class.java)
                         .putExtra(Params.KEY_WORD, tagName)
@@ -322,15 +341,51 @@ class CorpusTagDetailFragment :
                 )
             },
             onSaveChannel = {
-                showAddTagToChannelDialog(channelStore, tagName)
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    action = Analytics.CorpusTagAction.SAVE_CHANNEL,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.HERO_PILL,
+                )
+                showAddTagToChannelDialog(
+                    channelStore = channelStore,
+                    tag = tagName,
+                    analytics = analytics,
+                    entitlements = entitlements,
+                    entry = Analytics.CorpusChannelEntry.TAG_DETAIL,
+                )
             },
             onCopyTag = {
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    action = Analytics.CorpusTagAction.COPY_TAG,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.HERO_PILL,
+                )
                 Common.copy(ctx, tagName)
             },
             onAuthorClick = { uid ->
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    action = Analytics.CorpusTagAction.AUTHOR_PROFILE,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.AVATAR,
+                )
                 startActivity(Intent(ctx, UActivity::class.java).putExtra(Params.USER_ID, uid))
             },
             onAuthorLongClick = { user ->
+                val tier = entitlements.currentCorpusUserTier()
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    action = Analytics.CorpusTagAction.AUTHOR_WORKS,
+                    currentTier = tier,
+                    method = Analytics.CorpusInteractionMethod.LONG_CLICK,
+                )
+                analytics.corpusEntry(
+                    entry = Analytics.CorpusEntry.TAG_DETAIL_AUTHOR,
+                    scope = Analytics.CorpusScope.ARTIST_WORKS,
+                    currentTier = tier,
+                )
                 CorpusNavigation.openArtistWorks(
                     context = ctx,
                     artistId = user.id,
@@ -339,6 +394,12 @@ class CorpusTagDetailFragment :
                 )
             },
             onSeeAllAuthors = {
+                analytics.corpusTagAction(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    action = Analytics.CorpusTagAction.SEE_ALL_AUTHORS,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusInteractionMethod.HERO,
+                )
                 openTopicAuthorsOrGate(tagName)
             },
         ).also { heroView = it }
@@ -347,12 +408,59 @@ class CorpusTagDetailFragment :
         val toolbar = CorpusFilterToolbarView(
             context = ctx,
             allowShelfSort = false,
-            onSelectKind = { kind -> applyFilterOrGate { it.copy(kind = kind) } },
-            onSelectSort = { sort -> applyFilterOrGate { it.copy(sort = sort) } },
-            onSelectMinBookmarks = { min -> applyFilterOrGate { it.copy(minBookmarks = min) } },
-            onToggleExcludeAi = { noAi -> applyFilterOrGate { it.copy(excludeAi = noAi) } },
-            onResetFilters = { model.resetFilters() },
+            onSelectKind = { kind ->
+                applyFilterOrGate(
+                    filterKey = Analytics.CorpusFilterKey.KIND,
+                    filterValue = kind.toFilterValue(),
+                    method = Analytics.CorpusFilterMethod.CONTROL,
+                ) { it.copy(kind = kind) }
+            },
+            onSelectSort = { sort ->
+                applyFilterOrGate(
+                    filterKey = Analytics.CorpusFilterKey.SORT,
+                    filterValue = sort.toFilterValue(),
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(sort = sort) }
+            },
+            onSelectMinBookmarks = { min ->
+                applyFilterOrGate(
+                    filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                    filterValue = minBookmarksToFilterValue(min),
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(minBookmarks = min) }
+            },
+            onToggleExcludeAi = { noAi ->
+                applyFilterOrGate(
+                    filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                    filterValue = if (noAi) Analytics.CorpusFilterValue.ON else Analytics.CorpusFilterValue.OFF,
+                    method = Analytics.CorpusFilterMethod.MENU,
+                ) { it.copy(excludeAi = noAi) }
+            },
+            onResetFilters = {
+                analytics.corpusFilter(
+                    scope = Analytics.CorpusScope.TAG_DETAIL,
+                    key = Analytics.CorpusFilterKey.RESET,
+                    value = Analytics.CorpusFilterValue.RESET,
+                    currentTier = entitlements.currentCorpusUserTier(),
+                    method = Analytics.CorpusFilterMethod.CONTROL,
+                )
+                model.resetFilters()
+            },
             readExcludeAi = { model.query.value.excludeAi },
+            onRemoveMinBookmarksChip = {
+                applyFilterOrGate(
+                    filterKey = Analytics.CorpusFilterKey.MIN_BOOKMARKS,
+                    filterValue = Analytics.CorpusFilterValue.BM_ANY,
+                    method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                ) { it.copy(minBookmarks = 0) }
+            },
+            onRemoveExcludeAiChip = {
+                applyFilterOrGate(
+                    filterKey = Analytics.CorpusFilterKey.EXCLUDE_AI,
+                    filterValue = Analytics.CorpusFilterValue.OFF,
+                    method = Analytics.CorpusFilterMethod.CHIP_REMOVE,
+                ) { it.copy(excludeAi = false) }
+            },
         ).also { filterToolbar = it }
         sheet.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
 
@@ -377,8 +485,15 @@ class CorpusTagDetailFragment :
         }
     }
 
-    private fun applyFilterOrGate(transform: (CorpusWorksQuery) -> CorpusWorksQuery) {
-        val candidate = transform(model.query.value)
+    private fun applyFilterOrGate(
+        filterKey: Analytics.CorpusFilterKey,
+        filterValue: Analytics.CorpusFilterValue,
+        method: Analytics.CorpusFilterMethod,
+        transform: (CorpusWorksQuery) -> CorpusWorksQuery,
+    ) {
+        val current = model.query.value
+        val candidate = transform(current)
+        if (candidate == current) return
         if (!entitlements.hasAccess(MembershipTier.MAX) && !candidate.allowsFirstPagePreview()) {
             if (showRankUpgradeSheet(TemplateRoute.CORPUS_TAG_DETAIL, RankUpgradeSheet.Trigger.PICKER)) {
                 trackRankGateActionBlock(
@@ -390,9 +505,16 @@ class CorpusTagDetailFragment :
                 )
             }
             // Keep UI snapped to current valid query
-            filterToolbar?.bind(model.query.value, animate = true)
+            filterToolbar?.bind(current, animate = true)
             return
         }
+        analytics.corpusFilter(
+            scope = Analytics.CorpusScope.TAG_DETAIL,
+            key = filterKey,
+            value = filterValue,
+            currentTier = entitlements.currentCorpusUserTier(),
+            method = method,
+        )
         model.updateQuery { candidate }
     }
 

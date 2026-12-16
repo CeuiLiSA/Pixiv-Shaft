@@ -571,7 +571,17 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     baseBind.pinnedTopicUpdatesCard,
                     title,
                     summary,
-                    v -> CorpusTopicGate.openUpdates(this, entitlements, analytics, topicTags, title, summary));
+                    v -> {
+                        if (analytics != null && entitlements != null) {
+                            analytics.corpusEntry(
+                                    Analytics.CorpusEntry.SEARCH_HOME_PINNED_TOPIC,
+                                    Analytics.CorpusScope.TOPIC_UPDATES,
+                                    Analytics.userTierOf(
+                                            entitlements.currentTier(),
+                                            ceui.pixiv.session.SessionManager.INSTANCE.isLoggedIn()));
+                        }
+                        CorpusTopicGate.openUpdates(this, entitlements, analytics, topicTags, title, summary);
+                    });
         } else {
             baseBind.pinnedTopicUpdatesCard.getRoot().setVisibility(View.GONE);
         }
@@ -621,7 +631,17 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     baseBind.historyTopicUpdatesCard,
                     title,
                     summary,
-                    v -> CorpusTopicGate.openUpdates(this, entitlements, analytics, recentTopicTags, title, summary));
+                    v -> {
+                        if (analytics != null && entitlements != null) {
+                            analytics.corpusEntry(
+                                    Analytics.CorpusEntry.SEARCH_HOME_RECENT_TOPIC,
+                                    Analytics.CorpusScope.TOPIC_UPDATES,
+                                    Analytics.userTierOf(
+                                            entitlements.currentTier(),
+                                            ceui.pixiv.session.SessionManager.INSTANCE.isLoggedIn()));
+                        }
+                        CorpusTopicGate.openUpdates(this, entitlements, analytics, recentTopicTags, title, summary);
+                    });
         } else {
             baseBind.historyTopicUpdatesCard.getRoot().setVisibility(View.GONE);
         }

@@ -20,11 +20,13 @@ import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.loxia.Tag
 import ceui.lisa.helper.IllustNovelFilter
+import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.ui.muted.TagRuleConflict
 import ceui.pixiv.ui.muted.TagRuleConflictDialog
 import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.trackCorpusEntryFromContext
 import ceui.pixiv.ui.settings.CustomThemeColor
 import ceui.pixiv.ui.settings.ThemeColorCatalog
 import ceui.pixiv.ui.synonym.SynonymOperate
@@ -172,9 +174,23 @@ class V3TagFlowView @JvmOverloads constructor(
         if (allowTopicAuthors && CorpusTopicSupport.isAvailable()) {
             CorpusTopicSupport.normalizeSingleTopicTag(name)?.let { topicTag ->
                 labels.add(context.getString(R.string.corpus_tags_action_open_corpus))
-                actions.add { CorpusNavigation.openTagDetail(context, topicTag) }
+                actions.add {
+                    trackCorpusEntryFromContext(
+                        context,
+                        Analytics.CorpusEntry.TAG_LONG_PRESS,
+                        Analytics.CorpusScope.TAG_DETAIL,
+                    )
+                    CorpusNavigation.openTagDetail(context, topicTag)
+                }
                 labels.add(context.getString(R.string.corpus_topic_authors))
-                actions.add { CorpusTopicGate.openAuthorsFromContext(context, topicTag) }
+                actions.add {
+                    trackCorpusEntryFromContext(
+                        context,
+                        Analytics.CorpusEntry.TAG_LONG_PRESS,
+                        Analytics.CorpusScope.TOPIC_AUTHORS,
+                    )
+                    CorpusTopicGate.openAuthorsFromContext(context, topicTag)
+                }
             }
         }
 

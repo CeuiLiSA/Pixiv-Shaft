@@ -410,14 +410,21 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         baseBind.topicUpdatesTitle.setText(title);
         baseBind.topicUpdatesSubtitle.setText(summary);
         baseBind.topicUpdatesSubtitle.setVisibility(summary.isEmpty() ? View.GONE : View.VISIBLE);
-        baseBind.topicUpdatesMore.setOnClickListener(v ->
+        baseBind.topicUpdatesMore.setOnClickListener(v -> {
+                if (analytics != null && entitlements != null) {
+                    analytics.corpusEntry(
+                            Analytics.CorpusEntry.DISCOVER_TOPIC_RAIL,
+                            Analytics.CorpusScope.TOPIC_UPDATES,
+                            Analytics.userTierOf(entitlements.currentTier(), SessionManager.INSTANCE.isLoggedIn()));
+                }
                 CorpusTopicGate.openUpdates(
                         this,
                         entitlements,
                         analytics,
                         shelf.getSource().getTags(),
                         title,
-                        summary));
+                        summary);
+        });
         boolean wasVisible = baseBind.topicUpdatesSection.getVisibility() == View.VISIBLE;
         if (wasVisible) {
             bindIllustRail(baseBind.topicUpdatesSection, baseBind.topicUpdatesRail, shelf.getIllusts());
@@ -508,11 +515,20 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         }
         RankAccessSpec spec = DiscoverRankPolicy.specOf(route);
         if (spec != null && analytics != null && entitlements != null) {
+            Analytics.UserTier tier = Analytics.userTierOf(
+                    entitlements.currentTier(),
+                    SessionManager.INSTANCE.isLoggedIn());
             analytics.rankGateEntry(
                     route,
                     spec.getRequiredTier(),
-                    Analytics.userTierOf(entitlements.currentTier(), SessionManager.INSTANCE.isLoggedIn()),
+                    tier,
                     entitlements.hasAccess(spec.getRequiredTier()));
+            if (route == TemplateRoute.CORPUS_LIBRARY) {
+                analytics.corpusEntry(
+                        Analytics.CorpusEntry.DISCOVER_RANK,
+                        Analytics.CorpusScope.EXPLORE,
+                        tier);
+            }
         }
         openFragment(route);
     }
