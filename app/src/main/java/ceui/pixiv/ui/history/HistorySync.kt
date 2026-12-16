@@ -466,7 +466,7 @@ class HistorySync @Inject constructor(
 
     private class FirstDeviceAttempt {
         var claim: HistoryDeviceClaim? = null
-        var legacyChecked = false
+        var nextSilentCheckAt = 0L
         var denied = false
         var nextAttemptAt = 0L
         var retryDelay = FIRST_DEVICE_RETRY_MS
@@ -476,8 +476,13 @@ class HistorySync @Inject constructor(
         fun mayRequest(): Boolean = current(viewer) && history.syncRequested() && !hasCredentials(viewer)
         if (!mayRequest()) return
         val known = firstDeviceOutcome?.takeIf { it.first == viewer }?.second
-        if (attempt.denied && (known == HistorySyncOutcome.Idle || known == HistorySyncOutcome.PermissionRequired)) return
-        val remaining = attempt.nextAttemptAt - SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        if (attempt.denied && now < attempt.nextSilentCheckAt &&
+            (known == HistorySyncOutcome.Idle || known == HistorySyncOutcome.PermissionRequired)
+        ) {
+            return
+        }
+        val remaining = attempt.nextAttemptAt - now
         if (remaining > 0) {
             retryQueue(viewer, remaining)
             return
@@ -485,12 +490,12 @@ class HistorySync @Inject constructor(
 
         try {
             val access = deviceAccess.get()
-            if (!attempt.legacyChecked) {
-                if (access.upgradeLegacyDevice(viewer, ::mayRequest)) {
+            if (now >= attempt.nextSilentCheckAt) {
+                if (access.resumeDevice(viewer, ::mayRequest) || access.upgradeLegacyDevice(viewer, ::mayRequest)) {
                     if (current(viewer) && history.syncRequested()) _changed.tryEmit(viewer)
                     return
                 }
-                attempt.legacyChecked = true
+                attempt.nextSilentCheckAt = SystemClock.elapsedRealtime() + SILENT_UPGRADE_RETRY_MS
             }
             val claim = attempt.claim ?: run {
                 if (attempt.denied || !access.firstDeviceEnrollmentEnabled(viewer, ::mayRequest)) {
@@ -665,5 +670,6 @@ class HistorySync @Inject constructor(
         const val FIRST_DEVICE_RETRY_MS = 30_000L
         const val FIRST_DEVICE_MAX_RETRY_MS = 5L * 60_000L
         const val FIRST_DEVICE_FLAG_TTL_MS = 60_000L
+        const val SILENT_UPGRADE_RETRY_MS = 30 * 60_000L
     }
 }

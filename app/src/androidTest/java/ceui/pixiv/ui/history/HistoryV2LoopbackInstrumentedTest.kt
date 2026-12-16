@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import ceui.lisa.BuildConfig
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
@@ -341,7 +342,22 @@ class HistoryV2LoopbackInstrumentedTest {
             val maskedDestination = writer.devices.recoveryEmailDestination(writer.viewer)
             assertTrue(maskedDestination != "history-$OWNER@example.invalid")
             writer.invalidateContinuityForTest()
-            writer.devices.startRecoveryEmail(writer.viewer)
+            val setupWindow = writer.devices.startRecoveryEmail(writer.viewer)
+            val models = ViewModelStore()
+            try {
+                val setup = withContext(Dispatchers.Main) {
+                    HistoryDeviceViewModel(writer.history, writer.devices).also {
+                        models.put("setup", it)
+                        it.open(writer.viewer, openEmail = false)
+                    }
+                }
+                waitFor("trusted device resumed setup without sending another code") {
+                    setup.state.value.screen == HistoryDeviceScreen.ConfirmEmail
+                }
+                assertEquals(setupWindow, setup.state.value.emailWindow)
+            } finally {
+                withContext(Dispatchers.Main) { models.clear() }
+            }
             assertEquals(2, fixture.continuityRegistrations())
             assertTrue(!writer.continuityReceipt().isNullOrBlank() && writer.continuityReceipt() != invalidReceipt)
             val emailCode = fixture.pendingMail()
@@ -374,9 +390,9 @@ class HistoryV2LoopbackInstrumentedTest {
 
             val emailed = fixture.node("email-recovery").also(nodes::add)
             val other = fixture.node("other-recovery").also(nodes::add)
-            val setupWindow = emailed.devices.startRecovery(emailed.viewer)
-            assertFalse(setupWindow.canClaim)
-            assertNotNull(setupWindow.expiresAt)
+            val lockedWindow = emailed.devices.startRecovery(emailed.viewer)
+            assertFalse(lockedWindow.canClaim)
+            assertEquals(setupWindow.expiresAt, lockedWindow.expiresAt)
             assertFalse(fixture.hasPendingMail())
             fixture.expireRecoveryMail()
             verifyEmailRecovery(emailed, other, fixture)
@@ -424,7 +440,7 @@ class HistoryV2LoopbackInstrumentedTest {
             val stale = withContext(Dispatchers.Main) {
                 HistoryDeviceViewModel(emailed.history, emailed.devices).also {
                     models.put("stale", it)
-                    it.open(emailed.viewer, emailRecoveryEnabled = true)
+                    it.open(emailed.viewer, openEmail = false)
                 }
             }
             waitFor("email recovery menu was opened") { stale.state.value.screen == HistoryDeviceScreen.Menu }
@@ -433,6 +449,16 @@ class HistoryV2LoopbackInstrumentedTest {
                 stale.state.value.screen == HistoryDeviceScreen.RecoverByEmail && !stale.state.value.busy
             }
             assertNull(stale.state.value.emailWindow)
+
+            fixture.failRecoverySend = true
+            try {
+                withContext(Dispatchers.Main) { stale.primary() }
+                waitFor("failed delivery allowed a retry") { !stale.state.value.busy }
+                assertEquals(R.string.history_device_email_recovery_send_failed, stale.state.value.error)
+                assertNull(stale.state.value.emailWindow)
+            } finally {
+                fixture.failRecoverySend = false
+            }
 
             val requestedAt = System.currentTimeMillis()
             val window = emailed.devices.startRecovery(emailed.viewer)
@@ -444,6 +470,7 @@ class HistoryV2LoopbackInstrumentedTest {
 
             withContext(Dispatchers.Main) { stale.primary() }
             waitFor("already-sent response switched the stale form to code entry") { stale.state.value.acceptsInput }
+            assertNull(stale.state.value.error)
             assertEquals(window, stale.state.value.emailWindow)
             assertTrue(fixture.recoverySendStatuses().contains(409))
             val priorSends = fixture.recoverySendStatuses().size
@@ -451,18 +478,21 @@ class HistoryV2LoopbackInstrumentedTest {
                 models.clear()
                 HistoryDeviceViewModel(emailed.history, emailed.devices).also {
                     models.put("reopened", it)
-                    it.open(emailed.viewer, emailRecoveryEnabled = true)
+                    it.open(emailed.viewer, openEmail = true)
                 }
             }
             waitFor("reopening entered code input without sending again") { reopened.state.value.acceptsInput }
             assertEquals(HistoryDeviceScreen.RecoverByEmail, reopened.state.value.screen)
-            assertEquals(window, reopened.state.value.emailWindow)
+            assertEquals(expiry, reopened.state.value.emailWindow?.expiresAt)
+            assertEquals(true, reopened.state.value.emailAvailable)
+            assertEquals("ready", reopened.state.value.emailWindow?.emailState)
             assertEquals(priorSends, fixture.recoverySendStatuses().size)
 
             val otherWindow = other.devices.recoveryEmailStatus(other.viewer)
             assertEquals(expiry, otherWindow.expiresAt)
             assertFalse(otherWindow.canClaim)
-            assertEquals(otherWindow, other.devices.startRecovery(other.viewer))
+            val locked = HistoryRecoveryWindow(expiry, canClaim = false)
+            assertEquals(locked, other.devices.startRecovery(other.viewer))
             val foreignAttempt = other.devices.prepareEmailRecovery(other.viewer, code)
             val denied = runCatching { other.devices.claimRecovery(other.viewer, foreignAttempt) }.exceptionOrNull()
             assertEquals(403, (denied as? HistoryDeviceException)?.status)
@@ -475,7 +505,7 @@ class HistoryV2LoopbackInstrumentedTest {
             waitFor("emailed code authorized its issuing device") { reopened.state.value.screen == HistoryDeviceScreen.Complete }
             assertTrue(emailed.devices.hasCredentials(emailed.viewer))
             assertTrue(emailed.transport.changes(emailed.viewer, null).isSuccessful)
-            assertEquals(otherWindow, other.devices.startRecovery(other.viewer))
+            assertEquals(locked, other.devices.startRecovery(other.viewer))
             assertFalse(fixture.hasPendingMail())
         } finally {
             withContext(Dispatchers.Main) { models.clear() }
@@ -519,6 +549,9 @@ class HistoryV2LoopbackInstrumentedTest {
         private val jsonType = "application/json".toMediaType()
 
         @Volatile private var readFailure: CloudReadFailure? = null
+
+        @Volatile var failRecoverySend = false
+
         private val transport = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).callTimeout(6, TimeUnit.SECONDS)
             .addInterceptor(BearerInterceptor(FixedToken(null)))
             .authenticator(TokenAuthenticator(FixedToken(null)))
@@ -530,7 +563,12 @@ class HistoryV2LoopbackInstrumentedTest {
                     request.url.encodedPath == "/v2/history/changes" &&
                         request.header("Authorization") == it.authorization
                 }
-                val response = if (failure == null) {
+                val response = if (failRecoverySend && request.url.encodedPath == "/v2/history/auth/recovery/start") {
+                    HttpResponse.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                        .code(503).message("Delivery failed")
+                        .body("""{"error":"history_recovery_send_failed"}""".toResponseBody(jsonType))
+                        .build()
+                } else if (failure == null) {
                     chain.proceed(request)
                 } else {
                     val body = JsonObject().apply { addProperty("error", failure.reason ?: "history_verification_required") }

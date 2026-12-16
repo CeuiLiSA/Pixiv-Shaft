@@ -2820,6 +2820,9 @@
     <string name="history_device_recovery_email_label">Email address linked to your Pixiv account</string>
     <string name="history_device_recovery_email_destination">A verification code will be sent to this email address. Generating a new recovery code invalidates the previous one.</string>
     <string name="history_device_recovery_email_unavailable">This account has no email address available for recovery. You cannot set up recovery right now.</string>
+    <string name="history_device_email_recorded">Pixiv email is on file</string>
+    <string name="history_device_email_recovery_verify_binding">The email linked to your Pixiv account still needs verification. A verification code cannot be sent right now.</string>
+    <string name="history_device_email_recovery_send_failed">The verification code could not be sent. Try again later.</string>
     <string name="history_device_send_mail">Send verification code</string>
     <string name="history_device_confirm_email_message">Enter the verification code sent to the email address linked to your Pixiv account to generate a recovery code.</string>
     <string name="history_device_confirm_email">Verify and generate recovery code</string>
@@ -2832,7 +2835,9 @@
     <string name="history_device_email_recovery_code_locked">A verification code cannot be sent right now. Try again after %1$s.</string>
     <string name="history_device_email_recovery_resend">Resend verification code</string>
     <string name="history_device_email_recovery_code_expired">The verification code has expired. Send a new one.</string>
-    <string name="history_device_enter_recovery">Enter the recovery code you saved to restore sync access.</string>
+    <string name="history_device_enter_recovery">Enter a recovery code to restore sync access.</string>
+    <string name="history_device_admin_recovery_toggle">Stuck?</string>
+    <string name="history_device_admin_recovery_hint">If you cannot proceed, give your Pixiv UID %1$s to an administrator with access to the PixShaft site admin panel and ask them to issue a recovery code.</string>
     <string name="history_device_recovery_label">Recovery code</string>
     <string name="history_device_mail_label">Email verification code</string>
     <string name="history_device_restore_action">Restore sync access</string>

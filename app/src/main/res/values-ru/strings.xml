@@ -2815,6 +2815,9 @@
     <string name="history_device_recovery_email_label">Почта, привязанная к аккаунту Pixiv</string>
     <string name="history_device_recovery_email_destination">Код подтверждения будет отправлен на этот адрес. После создания нового кода восстановления прежний перестанет действовать.</string>
     <string name="history_device_recovery_email_unavailable">У текущего аккаунта нет адреса электронной почты для восстановления. Пока настроить восстановление нельзя.</string>
+    <string name="history_device_email_recorded">Почта, привязанная к аккаунту Pixiv, есть в системе</string>
+    <string name="history_device_email_recovery_verify_binding">Почту, привязанную к аккаунту Pixiv, ещё предстоит подтвердить. Сейчас отправить код подтверждения нельзя.</string>
+    <string name="history_device_email_recovery_send_failed">Не удалось отправить код подтверждения. Попробуйте позже.</string>
     <string name="history_device_send_mail">Отправить код подтверждения</string>
     <string name="history_device_confirm_email_message">Введите код подтверждения, отправленный на почту, привязанную к аккаунту Pixiv, чтобы создать код восстановления.</string>
     <string name="history_device_confirm_email">Подтвердить и создать код восстановления</string>
@@ -2827,7 +2830,9 @@
     <string name="history_device_email_recovery_code_locked">Сейчас отправить код подтверждения нельзя. Повторите попытку после %1$s.</string>
     <string name="history_device_email_recovery_resend">Отправить код повторно</string>
     <string name="history_device_email_recovery_code_expired">Срок действия кода подтверждения истёк. Отправьте новый код.</string>
-    <string name="history_device_enter_recovery">Введите сохранённый код восстановления, чтобы вернуть доступ к синхронизации.</string>
+    <string name="history_device_enter_recovery">Введите код восстановления, чтобы вернуть доступ к синхронизации.</string>
+    <string name="history_device_admin_recovery_toggle">Не получается?</string>
+    <string name="history_device_admin_recovery_hint">Если не удаётся продолжить, сообщите свой Pixiv UID %1$s администратору с доступом к панели управления сайта PixShaft и попросите выдать код восстановления.</string>
     <string name="history_device_recovery_label">Код восстановления</string>
     <string name="history_device_mail_label">Код подтверждения из письма</string>
     <string name="history_device_restore_action">Восстановить доступ к синхронизации</string>

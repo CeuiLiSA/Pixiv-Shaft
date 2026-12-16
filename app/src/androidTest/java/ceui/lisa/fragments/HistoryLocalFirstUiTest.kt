@@ -155,6 +155,17 @@ class HistoryLocalFirstUiTest {
                     assertEquals(AppCompatButton::class.java, footer.javaClass)
                     assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, footer.layoutParams.width)
                     assertEquals(context.getString(R.string.history_device_close), footer.text.toString())
+                    // This server supports saved codes but does not advertise email recovery.
+                    assertFalse(windowDialog.findViewById<View>(R.id.history_device_email_recovery).isShown)
+                    val help = windowDialog.findViewById<View>(R.id.history_device_admin_recovery_toggle)
+                    val hint = windowDialog.findViewById<TextView>(R.id.history_device_admin_recovery_hint)
+                    assertTrue(help.isShown)
+                    assertFalse(hint.isShown)
+                    help.performClick()
+                    assertTrue(hint.isShown)
+                    assertTrue(hint.text.contains(syntheticUid.toString()))
+                    help.performClick()
+                    assertFalse(hint.isShown)
                     assertFalse(dialog.isCancelable)
                     val outside = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
                     try {

@@ -3983,6 +3983,9 @@
     <string name="history_device_recovery_email_label">Email yang terhubung ke akun Pixiv</string>
     <string name="history_device_recovery_email_destination">Kode verifikasi akan dikirim ke email ini. Kode pemulihan sebelumnya akan kedaluwarsa setelah kode baru dibuat.</string>
     <string name="history_device_recovery_email_unavailable">Akun ini tidak memiliki email yang dapat digunakan untuk pemulihan. Pemulihan belum dapat diatur.</string>
+    <string name="history_device_email_recorded">Email yang terhubung ke akun Pixiv sudah tercatat</string>
+    <string name="history_device_email_recovery_verify_binding">Email yang terhubung ke akun Pixiv masih perlu diverifikasi. Kode verifikasi belum dapat dikirim.</string>
+    <string name="history_device_email_recovery_send_failed">Kode verifikasi gagal dikirim. Coba lagi nanti.</string>
     <string name="history_device_send_mail">Kirim kode verifikasi</string>
     <string name="history_device_confirm_email_message">Masukkan kode verifikasi yang dikirim ke email yang terhubung ke akun Pixiv untuk membuat kode pemulihan.</string>
     <string name="history_device_confirm_email">Verifikasi dan buat kode pemulihan</string>
@@ -3995,7 +3998,9 @@
     <string name="history_device_email_recovery_code_locked">Kode verifikasi belum dapat dikirim. Coba lagi setelah %1$s.</string>
     <string name="history_device_email_recovery_resend">Kirim ulang kode verifikasi</string>
     <string name="history_device_email_recovery_code_expired">Kode verifikasi telah kedaluwarsa. Kirim ulang kode.</string>
-    <string name="history_device_enter_recovery">Masukkan kode pemulihan yang telah Anda simpan untuk memulihkan akses sinkronisasi.</string>
+    <string name="history_device_enter_recovery">Masukkan kode pemulihan untuk memulihkan akses sinkronisasi.</string>
+    <string name="history_device_admin_recovery_toggle">Butuh bantuan?</string>
+    <string name="history_device_admin_recovery_hint">Jika Anda tidak dapat melanjutkan, berikan UID Pixiv %1$s kepada administrator yang memiliki akses ke panel admin situs PixShaft dan minta kode pemulihan.</string>
     <string name="history_device_recovery_label">Kode pemulihan</string>
     <string name="history_device_mail_label">Kode verifikasi email</string>
     <string name="history_device_restore_action">Pulihkan akses sinkronisasi</string>

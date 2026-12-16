@@ -37,6 +37,7 @@ internal data class HistoryDeviceState(
     val secret: String? = null,
     val expiresAt: Long? = null,
     val maskedEmail: String? = null,
+    val emailAvailable: Boolean? = null,
     val emailWindow: HistoryRecoveryWindow? = null,
     val emailCodeExpired: Boolean = false,
     @StringRes val error: Int? = null,
@@ -61,7 +62,7 @@ internal class HistoryDeviceViewModel @Inject constructor(
     private var pairAttempt: HistoryPairClaim? = null
     private var recoveryAttempt: HistoryRecoveryClaim? = null
 
-    fun open(owner: HistoryViewer, emailRecoveryEnabled: Boolean) {
+    fun open(owner: HistoryViewer, openEmail: Boolean, emailRecoveryEnabled: Boolean = true) {
         if (viewer != null) return
         viewer = owner
         viewModelScope.launch {
@@ -74,22 +75,15 @@ internal class HistoryDeviceViewModel @Inject constructor(
             }
         }
         action = viewModelScope.launch {
-            val menu = HistoryDeviceState(screen = HistoryDeviceScreen.Menu, trusted = access.hasCredentials(owner))
+            val initial = HistoryDeviceState(
+                screen = if (openEmail) HistoryDeviceScreen.RecoverByEmail else HistoryDeviceScreen.Menu,
+                trusted = access.hasCredentials(owner),
+                busy = openEmail,
+                maskedEmail = maskedHistoryRecoveryEmail(owner),
+            )
             if (!history.isCurrentViewer(owner)) return@launch
-            publish(menu)
-            if (!emailRecoveryEnabled) return@launch
-
-            val status = try {
-                if (menu.trusted) access.recoveryEmailSetupStatus(owner) else access.recoveryEmailStatus(owner)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return@launch
-            }
-            if (_state.value !== menu || !history.isCurrentViewer(owner)) return@launch
-            if (!status.canClaim || activeWindow(status) == null) return@launch
-            val next = if (menu.trusted) HistoryDeviceScreen.ConfirmEmail else HistoryDeviceScreen.RecoverByEmail
-            publish(menu.move(next).copy(emailWindow = status))
+            publish(initial)
+            if (openEmail || emailRecoveryEnabled) loadRecoveryStatus(owner, initial)
         }
     }
 
@@ -160,9 +154,13 @@ internal class HistoryDeviceViewModel @Inject constructor(
                 if (window == null) {
                     if (current.emailWindow != null) return
                     perform {
-                        val status = activeWindow(access.startRecovery(owner))
-                            ?: throw HistoryDeviceException(503)
-                        current.copy(draft = "", emailWindow = status, emailCodeExpired = false)
+                        val status = activeWindow(access.startRecovery(owner)) ?: access.recoveryEmailStatus(owner)
+                        val updated = current.withRecoveryStatus(status)
+                        updated.copy(
+                            draft = "",
+                            emailCodeExpired = false,
+                            error = emailUnavailableMessage(status).takeIf { updated.emailWindow == null },
+                        )
                     }
                 } else {
                     if (!window.canClaim) return
@@ -187,21 +185,69 @@ internal class HistoryDeviceViewModel @Inject constructor(
         }
     }
 
+    fun chooseEmailSetup() {
+        val current = _state.value
+        if (current.busy || !current.trusted || current.screen != HistoryDeviceScreen.Menu) return
+        val owner = viewer ?: return
+        perform(forbidden = R.string.history_device_recovery_email_unavailable) {
+            val destination = access.recoveryEmailDestination(owner)
+            val window = activeWindow(access.recoveryEmailSetupStatus(owner))
+            val next = if (window?.canClaim == true) HistoryDeviceScreen.ConfirmEmail else HistoryDeviceScreen.Email
+            current.move(next).copy(maskedEmail = destination, emailWindow = window)
+        }
+    }
+
     fun chooseEmailRecovery() {
         val current = _state.value
         if (current.busy || current.screen != HistoryDeviceScreen.Menu) return
         val owner = viewer ?: return
-        perform(forbidden = R.string.history_device_recovery_email_unavailable) {
-            if (current.trusted) {
-                val destination = access.recoveryEmailDestination(owner)
-                val window = activeWindow(access.recoveryEmailSetupStatus(owner))
-                val next = if (window?.canClaim == true) HistoryDeviceScreen.ConfirmEmail else HistoryDeviceScreen.Email
-                current.move(next).copy(maskedEmail = destination, emailWindow = window)
-            } else {
-                val window = activeWindow(access.recoveryEmailStatus(owner))
-                current.move(HistoryDeviceScreen.RecoverByEmail).copy(emailWindow = window)
-            }
+        val email = current.move(HistoryDeviceScreen.RecoverByEmail).copy(busy = true)
+        publish(email)
+        action?.cancel()
+        action = viewModelScope.launch { loadRecoveryStatus(owner, email) }
+    }
+
+    private suspend fun loadRecoveryStatus(owner: HistoryViewer, current: HistoryDeviceState) {
+        val setup = current.trusted && current.screen == HistoryDeviceScreen.Menu
+        val status = try {
+            if (setup) access.recoveryEmailSetupStatus(owner) else access.recoveryEmailStatus(owner)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
+        if (_state.value !== current || !history.isCurrentViewer(owner)) return
+        if (status == null) {
+            if (current.screen == HistoryDeviceScreen.RecoverByEmail) {
+                publish(current.copy(busy = false, error = R.string.history_device_unavailable))
+            }
+            return
+        }
+        val active = activeWindow(status)
+        if (setup) {
+            if (active?.canClaim == true) {
+                publish(current.move(HistoryDeviceScreen.ConfirmEmail).copy(emailWindow = active, maskedEmail = null))
+            }
+        } else if (current.screen == HistoryDeviceScreen.Menu && active?.canClaim == true) {
+            publish(current.move(HistoryDeviceScreen.RecoverByEmail).withRecoveryStatus(status))
+        } else {
+            val updated = current.withRecoveryStatus(status)
+            val needsNotice = current.screen == HistoryDeviceScreen.RecoverByEmail && active == null &&
+                status.emailState != null && status.emailState != "ready"
+            publish(updated.copy(busy = false, error = emailUnavailableMessage(status).takeIf { needsNotice }))
+        }
+    }
+
+    private fun HistoryDeviceState.withRecoveryStatus(status: HistoryRecoveryWindow) = copy(
+        emailAvailable = status.emailAvailable ?: emailAvailable,
+        emailWindow = activeWindow(status).takeIf { screen == HistoryDeviceScreen.RecoverByEmail },
+    )
+
+    @StringRes
+    private fun emailUnavailableMessage(status: HistoryRecoveryWindow): Int = when (status.emailState) {
+        "unverified" -> R.string.history_device_email_recovery_verify_binding
+        "missing" -> R.string.history_device_recovery_email_unavailable
+        else -> R.string.history_device_unavailable
     }
 
     fun back() {
@@ -257,8 +303,12 @@ internal class HistoryDeviceViewModel @Inject constructor(
                         error = when {
                             latest.emailCodeExpired && !current.emailCodeExpired ->
                                 R.string.history_device_email_recovery_code_expired
-                            status == 410 -> R.string.history_device_expired_code
+                            (failure as? HistoryDeviceException)?.reason == "history_recovery_send_failed" ->
+                                R.string.history_device_email_recovery_send_failed
                             status == 429 -> R.string.history_device_rate_limited
+                            current.screen == HistoryDeviceScreen.RecoverByEmail && current.emailWindow == null ->
+                                R.string.history_device_unavailable
+                            status == 410 -> R.string.history_device_expired_code
                             status == 403 -> forbidden
                             status == 400 || status == 404 || status == 409 || status == 422 ->
                                 R.string.history_device_invalid_code
@@ -307,7 +357,12 @@ internal class HistoryDeviceViewModel @Inject constructor(
     }
 
     private fun HistoryDeviceState.move(screen: HistoryDeviceScreen) =
-        HistoryDeviceState(screen = screen, trusted = trusted)
+        HistoryDeviceState(
+            screen = screen,
+            trusted = trusted,
+            maskedEmail = maskedEmail,
+            emailAvailable = emailAvailable,
+        )
 
     private fun String.isAsciiCode(length: IntRange): Boolean = this.length in length && all { it in '0'..'9' }
 }

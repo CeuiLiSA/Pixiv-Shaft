@@ -2812,6 +2812,9 @@
     <string name="history_device_recovery_email_label">Pixiv 帳號綁定的電子信箱</string>
     <string name="history_device_recovery_email_destination">驗證碼將寄到此電子信箱。產生新的復原碼後，先前的復原碼會失效。</string>
     <string name="history_device_recovery_email_unavailable">目前帳號沒有可用於復原的電子信箱，暫時無法設定復原。</string>
+    <string name="history_device_email_recorded">已記錄 Pixiv 帳號綁定的電子信箱</string>
+    <string name="history_device_email_recovery_verify_binding">目前綁定至 Pixiv 帳號的電子信箱仍需驗證，暫時無法寄送驗證碼。</string>
+    <string name="history_device_email_recovery_send_failed">無法寄送驗證碼，請稍後再試。</string>
     <string name="history_device_send_mail">寄送驗證碼</string>
     <string name="history_device_confirm_email_message">請輸入 Pixiv 帳號綁定的電子信箱收到的驗證碼，以產生復原碼。</string>
     <string name="history_device_confirm_email">驗證並產生復原碼</string>
@@ -2824,7 +2827,9 @@
     <string name="history_device_email_recovery_code_locked">暫時無法寄送驗證碼，請在 %1$s 後再試。</string>
     <string name="history_device_email_recovery_resend">重新寄送驗證碼</string>
     <string name="history_device_email_recovery_code_expired">驗證碼已過期，請重新寄送。</string>
-    <string name="history_device_enter_recovery">輸入先前儲存的復原碼，即可復原同步權限。</string>
+    <string name="history_device_enter_recovery">輸入復原碼，即可復原同步權限。</string>
+    <string name="history_device_admin_recovery_toggle">受阻了？</string>
+    <string name="history_device_admin_recovery_hint">如果受阻，可以向有 PixShaft 網站後台權限的管理員提供 Pixiv UID %1$s，申請手動發放復原碼。</string>
     <string name="history_device_recovery_label">復原碼</string>
     <string name="history_device_mail_label">電子信箱驗證碼</string>
     <string name="history_device_restore_action">復原同步權限</string>
