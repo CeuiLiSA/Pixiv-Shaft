@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate the SVG assets used by README.md / README/README.zh-CN.md.
+Generate the SVG assets for the English, Chinese and Japanese READMEs.
 
 The README borrows the look of https://pixshaft.com (dark "ink" background,
 brand purple → cyan aurora, glass pills) and its real-device screenshots.
@@ -15,10 +15,10 @@ Inputs : snap/pixshaft/screens/*.webp   (512×1138 real-device screenshots)
                                            back.webp = bezel, mask.webp = screen corners
                                            + punch-hole, layout = display offset)
 Outputs: snap/pixshaft/frames/<name>.webp (each screenshot composited into the Pixel 8)
-         snap/pixshaft/hero-{en,zh}.svg
-         snap/pixshaft/capabilities-{en,zh}.svg
-         snap/pixshaft/tech-{en,zh}.svg
-         snap/pixshaft/cta-{en,zh}.svg
+         snap/pixshaft/hero-{en,zh,ja}.svg
+         snap/pixshaft/capabilities-{en,zh,ja}.svg
+         snap/pixshaft/tech-{en,zh,ja}.svg
+         snap/pixshaft/cta-{en,zh,ja}.svg
 
 Usage: python3 scripts/build_readme_assets.py
 """
@@ -227,6 +227,15 @@ HERO = {
         btn1="Google Play 下载", btn2="在 GitHub 查看",
         foot="支持 Android 7.0+  ·  中国大陆可直连  ·  开源无广告",
     ),
+    "ja": dict(
+        eyebrow="オープンソース · Material You · 広告なし",
+        h1=("pixiv をまるごと", "ポケットに。"),
+        sub=("PixShaft は Android 向けの非公式 pixiv クライアントです。",
+             "イラスト、マンガ、小説からランキングまで、",
+             "FANBOX や pixiv COMIC もひとつのアプリで楽しめます。"),
+        btn1="Google Play で入手", btn2="GitHub で見る",
+        foot="Android 7.0 以上  ·  中国本土からも直接接続  ·  無料・広告なし",
+    ),
 }
 
 
@@ -275,8 +284,12 @@ CAPS = {
            "Following feed", "Ugoira interpolation", "GIF / MP4", "Batch download", "Resumable downloads",
            "Reverse image search", "Watch later", "Local library", "Network self-check", "Image mirrors",
            "Tablet two-pane", "Multi-account", "Custom accent color", "Dark mode", "Material You"],
+    "ja": ["イラスト", "マンガ", "小説", "ランキング", "pixivision", "FANBOX", "pixiv COMIC", "人気タグ",
+           "フォロー新着", "うごイラのフレーム補間", "GIF / MP4", "一括ダウンロード", "ダウンロード再開",
+           "画像検索", "あとで見る", "端末内の本棚", "接続診断", "画像の配信元切替", "タブレットの 2 ペイン表示",
+           "複数アカウント", "テーマカラー", "ダークモード", "Material You"],
 }
-CAP_TITLE = {"zh": "为「逛 Pixiv」而生", "en": "Built for browsing Pixiv"}
+CAP_TITLE = {"zh": "为「逛 Pixiv」而生", "en": "Built for browsing Pixiv", "ja": "pixiv をもっと楽しむための機能"}
 DOTS = [BRAND, ACCENT, PINK, GLOW, "#00bb7f", "#fcbb00"]
 
 
@@ -316,8 +329,14 @@ TECH = {
            ("In-house witstudio", "own UI kit · zero QMUI"), ("actionqueue", "persistent rate-limited queue"),
            ("Cronet", "custom DNS · IPv4-only fallback"), ("Activity Embedding", "tablet two-pane"),
            ("Target SDK 36", "Android 16 · Min 24")],
+    "ja": [("Kotlin", "Coroutines · Flow"), ("Material Design 3", "Material You · MD3-E"),
+           ("MVVM", "リポジトリパターン"), ("Retrofit 2", "OkHttp · SSE ストリーミング"), ("Room", "MMKV"),
+           ("Glide", "Lottie · ZoomImage"), ("独自の Feeds", "ローカル優先・ページング共通化"),
+           ("witstudio", "独自 UI キット・QMUI 不使用"), ("actionqueue", "永続キュー・レート制限"),
+           ("Cronet", "独自 DNS・IPv4 への切り替え"), ("Activity Embedding", "タブレットの 2 ペイン表示"),
+           ("Target SDK 36", "Android 16 · Min 24")],
 }
-TECH_TITLE = {"zh": "工程上同样讲究", "en": "Under the hood"}
+TECH_TITLE = {"zh": "工程上同样讲究", "en": "Under the hood", "ja": "PixShaft を支える技術"}
 
 
 def build_tech(lang: str) -> None:
@@ -352,6 +371,9 @@ CTA = {
     "en": dict(eyebrow="Free · Open source · No ads", h="Start browsing Pixiv now",
                sub="Install from Google Play, or grab the latest APK from GitHub Releases. Fully open source — stars and PRs welcome.",
                b1="Get it on Google Play", b2="GitHub Releases"),
+    "ja": dict(eyebrow="無料 · オープンソース · 広告なし", h="PixShaft で pixiv を楽しもう",
+               sub="Google Play からインストールするか、GitHub Releases から最新版の APK をダウンロードできます。",
+               b1="Google Play で入手", b2="GitHub Releases"),
 }
 
 
@@ -377,7 +399,7 @@ def build_cta(lang: str) -> None:
 if __name__ == "__main__":
     print("building README assets…")
     build_frames()
-    for lang in ("en", "zh"):
+    for lang in HERO:
         build_hero(lang)
         build_caps(lang)
         build_tech(lang)

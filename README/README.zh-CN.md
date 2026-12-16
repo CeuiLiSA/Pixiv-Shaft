@@ -27,6 +27,8 @@
 [<img src="https://img.shields.io/badge/GitHub-Releases-181717?style=for-the-badge&logo=github" alt="GitHub Releases">](https://github.com/CeuiLiSA/Pixiv-Shaft/releases/latest)
 &nbsp;&nbsp;
 [<img src="https://img.shields.io/badge/🌐_官网-pixshaft.com-7c5cff?style=for-the-badge" alt="官网">](https://pixshaft.com)
+
+[![在 Patreon 支持 PixShaft](https://img.shields.io/badge/Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/pixshaft/membership)
 &nbsp;&nbsp;
 [<img src="https://img.shields.io/badge/💗_赞助-爱发电-946ce6?style=for-the-badge" alt="爱发电赞助">](https://afdian.com/a/pixshaft)
 
@@ -210,7 +212,7 @@ cd Pixiv-Shaft
 
 ## 💎 订阅
 
-Shaft 本体永远免费、开源、无广告，全部功能不上锁 —— 包括 AI 超分、抠图、漫画翻译与动图补帧。只有「任意关键字按热度排序」这一项要占用公共搜索资源，才做了额度 —— 订阅只是把额度加倍，不解锁任何独占功能。
+Shaft 本体永远免费、开源、无广告，全部功能不上锁 —— 包括 AI 超分、抠图、漫画翻译与动图补帧。只有「任意关键字按热度排序」这一项要占用公共搜索资源，才做了额度 —— Pro 和 Max 分别将这项额度提高到免费档的 5 倍和 20 倍。
 
 | | Free | Pro | Max |
 |---|---|---|---|
@@ -218,9 +220,12 @@ Shaft 本体永远免费、开源、无广告，全部功能不上锁 —— 包
 | 插画 / 漫画 / 小说 / 排行榜全部功能 | ✅ | ✅ | ✅ |
 | AI 超分、抠图、翻译与动图补帧 | ✅ | ✅ | ✅ |
 | 任意关键字按热度排序 | 基础额度，用完自动降为热度预览 | ✅ | ✅ |
-| 自动续费 | — | 否，到期自动回到免费档 | 否，到期自动回到免费档 |
+| 自动续费 | — | 否 | 仅 Patreon 按月自动续费 |
 
-已经是 pixiv Premium 会员？热度排序直接走官方接口，不限次数，也不用订阅。App 内「使用情况」页可以随时查看剩余额度并直接下单，付完自动到账；在爱发电站外下单的，用订单号「恢复购买」即可认领。价格与详情见 [pixshaft.com](https://pixshaft.com/#pricing) · [afdian.com/a/pixshaft](https://afdian.com/a/pixshaft)。
+已经是 pixiv Premium 会员？热度排序直接走官方接口，不限次数，无需额外订阅。你可以在 App 的「使用情况」页查看剩余额度。
+
+- **[Patreon 订阅 PixShaft MAX](https://www.patreon.com/cw/pixshaft/membership)** 每月 **3.89 美元**，取消前按月自动续费。每次付款可享一个月的 **20 倍热度排序额度**。订阅后，请在 Patreon 上私信 PixShaft，发送你的 **pixiv 数字用户 ID**。我们核实付款后会手动开通，请勿发送密码。
+- **[爱发电](https://afdian.com/a/pixshaft)** 支持从「使用情况」页下单，付款后自动开通。如果直接在爱发电网站下单，请在「恢复购买」中输入订单号。到期后自动回到免费档。[查看方案详情](https://pixshaft.com/#pricing)
 
 ## ❓ 常见问题
 
@@ -274,12 +279,12 @@ Shaft 本体永远免费、开源、无广告，全部功能不上锁 —— 包
 
 ## 💗 支持项目
 
-Shaft 免费开源，由业余时间开发维护。如果它对你有用，欢迎在 **爱发电** 支持持续开发：
+你的支持会用于 PixShaft 的日常开发和搜索服务器的维护。也欢迎在 [Patreon 免费关注开发动态](https://www.patreon.com/c/pixshaft/posts)。
 
 <div align="center">
 
-### 💗 [afdian.com/a/pixshaft](https://afdian.com/a/pixshaft)
-
+[![在 Patreon 支持 PixShaft](https://img.shields.io/badge/Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/pixshaft/membership)
+&nbsp;
 [<img src="https://img.shields.io/badge/爱发电-支持_Shaft-946ce6?style=for-the-badge" alt="在爱发电支持 Shaft">](https://afdian.com/a/pixshaft)
 
 </div>
@@ -305,6 +310,8 @@ Telegram Android 的 `SpoilerEffect2` 渲染器与着色器派生自 Telegram An
 **觉得 Shaft 好用？给个 Star 吧！**
 
 [![Star this repo](https://img.shields.io/badge/-Star%20this%20repo-f5c842?style=for-the-badge&logo=github&logoColor=black)](https://github.com/CeuiLiSA/Pixiv-Shaft)
+&nbsp;
+[![在 Patreon 支持 PixShaft](https://img.shields.io/badge/Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/pixshaft/membership)
 &nbsp;
 [![Sponsor on Afdian](https://img.shields.io/badge/-Sponsor%20on%20爱发电-946ce6?style=for-the-badge)](https://afdian.com/a/pixshaft)
 

@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="328" viewBox="0 0 1200 328" role="img" aria-label="pixiv をもっと楽しむための機能">
+<title>pixiv をもっと楽しむための機能</title>
+
+  <defs>
+    <linearGradient id="c-brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c6cff"/><stop offset="1" stop-color="#5b6ee1"/>
+    </linearGradient>
+    <linearGradient id="c-text" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#d9d4ff"/><stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="c-a1" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#7c6cff" stop-opacity=".75"/><stop offset="1" stop-color="#7c6cff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="c-a2" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity=".45"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="c-a3" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#f6339a" stop-opacity=".35"/><stop offset="1" stop-color="#f6339a" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="c-blur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="60"/>
+    </filter>
+    <filter id="c-soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="c-grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".07"/></feComponentTransfer>
+    </filter>
+  </defs>
+<clipPath id="c-clip"><rect width="1200" height="328" rx="28"/></clipPath>
+<rect width="1200" height="328" rx="28" fill="#07060f"/>
+<g clip-path="url(#c-clip)" filter="url(#c-blur)"><circle cx="216" cy="49" r="180" fill="url(#c-a1)"/><circle cx="983" cy="295" r="196" fill="url(#c-a2)"/><circle cx="744" cy="32" r="147" fill="url(#c-a3)"/></g>
+<rect width="1200" height="328" rx="28" filter="url(#c-grain)" opacity=".6"/>
+<rect x=".5" y=".5" width="1199" height="327" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".10"/>
+<text x="40" y="58" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="26" font-weight="800" fill="url(#c-text)">pixiv をもっと楽しむための機能</text>
+<rect x="40.0" y="92.0" width="113.2" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="62.0" cy="112.0" r="4" fill="#7c6cff"/>
+<text x="74.0" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">イラスト</text>
+<rect x="165.2" y="92.0" width="97.9" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="187.2" cy="112.0" r="4" fill="#22d3ee"/>
+<text x="199.2" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">マンガ</text>
+<rect x="275.0" y="92.0" width="82.6" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="297.0" cy="112.0" r="4" fill="#f6339a"/>
+<text x="309.0" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">小説</text>
+<rect x="369.6" y="92.0" width="128.4" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="391.6" cy="112.0" r="4" fill="#a78bfa"/>
+<text x="403.6" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">ランキング</text>
+<rect x="510.0" y="92.0" width="134.7" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="532.0" cy="112.0" r="4" fill="#00bb7f"/>
+<text x="544.0" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">pixivision</text>
+<rect x="656.7" y="92.0" width="110.0" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="678.7" cy="112.0" r="4" fill="#fcbb00"/>
+<text x="690.7" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">FANBOX</text>
+<rect x="778.7" y="92.0" width="146.1" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="800.7" cy="112.0" r="4" fill="#7c6cff"/>
+<text x="812.7" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">pixiv COMIC</text>
+<rect x="936.8" y="92.0" width="113.2" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="958.8" cy="112.0" r="4" fill="#22d3ee"/>
+<text x="970.8" y="117.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">人気タグ</text>
+<rect x="40.0" y="144.0" width="143.7" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="62.0" cy="164.0" r="4" fill="#f6339a"/>
+<text x="74.0" y="169.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">フォロー新着</text>
+<rect x="195.7" y="144.0" width="220.2" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="217.7" cy="164.0" r="4" fill="#a78bfa"/>
+<text x="229.7" y="169.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">うごイラのフレーム補間</text>
+<rect x="427.9" y="144.0" width="127.0" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="449.9" cy="164.0" r="4" fill="#00bb7f"/>
+<text x="461.9" y="169.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">GIF / MP4</text>
+<rect x="566.9" y="144.0" width="174.3" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="588.9" cy="164.0" r="4" fill="#fcbb00"/>
+<text x="600.9" y="169.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">一括ダウンロード</text>
+<rect x="753.2" y="144.0" width="174.3" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="775.2" cy="164.0" r="4" fill="#7c6cff"/>
+<text x="787.2" y="169.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">ダウンロード再開</text>
+<rect x="939.5" y="144.0" width="113.2" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="961.5" cy="164.0" r="4" fill="#22d3ee"/>
+<text x="973.5" y="169.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">画像検索</text>
+<rect x="40.0" y="196.0" width="128.4" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="62.0" cy="216.0" r="4" fill="#f6339a"/>
+<text x="74.0" y="221.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">あとで見る</text>
+<rect x="180.4" y="196.0" width="143.7" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="202.4" cy="216.0" r="4" fill="#a78bfa"/>
+<text x="214.4" y="221.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">端末内の本棚</text>
+<rect x="336.2" y="196.0" width="113.2" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="358.2" cy="216.0" r="4" fill="#00bb7f"/>
+<text x="370.2" y="221.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">接続診断</text>
+<rect x="461.3" y="196.0" width="174.3" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="483.3" cy="216.0" r="4" fill="#fcbb00"/>
+<text x="495.3" y="221.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">画像の配信元切替</text>
+<rect x="647.6" y="196.0" width="238.6" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="669.6" cy="216.0" r="4" fill="#7c6cff"/>
+<text x="681.6" y="221.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">タブレットの 2 ペイン表示</text>
+<rect x="898.2" y="196.0" width="159.0" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="920.2" cy="216.0" r="4" fill="#22d3ee"/>
+<text x="932.2" y="221.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">複数アカウント</text>
+<rect x="40.0" y="248.0" width="143.7" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="62.0" cy="268.0" r="4" fill="#f6339a"/>
+<text x="74.0" y="273.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">テーマカラー</text>
+<rect x="195.7" y="248.0" width="143.7" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="217.7" cy="268.0" r="4" fill="#a78bfa"/>
+<text x="229.7" y="273.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">ダークモード</text>
+<rect x="351.5" y="248.0" width="150.1" height="40" rx="20.0" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="373.5" cy="268.0" r="4" fill="#00bb7f"/>
+<text x="385.5" y="273.4" font-family="Inter, Sora, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" fill="#ffffff" fill-opacity=".88">Material You</text>
+</svg>

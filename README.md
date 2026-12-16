@@ -27,6 +27,8 @@
 [<img src="https://img.shields.io/badge/GitHub-Releases-181717?style=for-the-badge&logo=github" alt="GitHub Releases">](https://github.com/CeuiLiSA/Pixiv-Shaft/releases/latest)
 &nbsp;&nbsp;
 [<img src="https://img.shields.io/badge/🌐_Website-pixshaft.com-7c5cff?style=for-the-badge" alt="Website">](https://pixshaft.com)
+
+[![Support PixShaft on Patreon](https://img.shields.io/badge/Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/pixshaft/membership)
 &nbsp;&nbsp;
 [<img src="https://img.shields.io/badge/💗_Sponsor-爱发电-946ce6?style=for-the-badge" alt="Sponsor on Afdian">](https://afdian.com/a/pixshaft)
 
@@ -218,9 +220,12 @@ Shaft itself is free, open source and ad-free forever, with every feature unlock
 | All illustration / manga / novel / ranking features | ✅ | ✅ | ✅ |
 | AI upscaling, cut-out, translation, interpolation | ✅ | ✅ | ✅ |
 | Sort any keyword by popularity | basic quota, then falls back to popularity preview | ✅ | ✅ |
-| Auto-renew | — | no, falls back to Free on expiry | no, falls back to Free on expiry |
+| Auto-renew | — | No | Only on Patreon |
 
-Already a pixiv Premium member? Popularity sort goes straight through the official API — unlimited, no subscription needed. The in-app **Usage** page shows remaining quota and lets you order directly; orders placed on Afdian can be claimed with "Restore purchase". Prices and details: [pixshaft.com](https://pixshaft.com/#pricing) · [afdian.com/a/pixshaft](https://afdian.com/a/pixshaft).
+Already have pixiv Premium? You can sort by popularity without limits through the official API. Check your remaining quota in **Usage**.
+
+- **[PixShaft MAX on Patreon](https://www.patreon.com/cw/pixshaft/membership)** costs **US$3.89/month** and renews monthly until canceled. Each payment covers one month at **20× the free quota** for sorting search results by popularity. After joining, send PixShaft your **numeric pixiv user ID** in a private Patreon message. We’ll verify your payment and activate MAX manually. Never send your password.
+- **[Afdian](https://afdian.com/a/pixshaft)** orders placed through **Usage** activate automatically. If you bought directly on Afdian, enter your order number under **Restore purchase**. These plans revert to Free on expiry. [Compare plans](https://pixshaft.com/#pricing)
 
 ## ❓ FAQ
 
@@ -274,14 +279,13 @@ For V3 UI work, start with the [V3 design philosophy](docs/v3-design-philosophy.
 
 ## 💗 Support the Project
 
-Shaft is free and open-source, built and maintained in spare time. If it has been
-useful to you, you can support continued development on **Afdian (爱发电)**:
+Your support helps maintain PixShaft and run its search servers. You can also [follow development updates on Patreon](https://www.patreon.com/c/pixshaft/posts) for free.
 
 <div align="center">
 
-### 💗 [afdian.com/a/pixshaft](https://afdian.com/a/pixshaft)
-
-[<img src="https://img.shields.io/badge/爱发电-支持_Shaft-946ce6?style=for-the-badge" alt="Support Shaft on Afdian">](https://afdian.com/a/pixshaft)
+[![Support PixShaft on Patreon](https://img.shields.io/badge/Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/pixshaft/membership)
+&nbsp;
+[<img src="https://img.shields.io/badge/Afdian-Support_Shaft-946ce6?style=for-the-badge" alt="Support Shaft on Afdian">](https://afdian.com/a/pixshaft)
 
 </div>
 
@@ -307,6 +311,8 @@ The Telegram Android `SpoilerEffect2` renderer and shaders are derived from the 
 **If you find Shaft useful, consider giving it a star!**
 
 [![Star this repo](https://img.shields.io/badge/-Star%20this%20repo-f5c842?style=for-the-badge&logo=github&logoColor=black)](https://github.com/CeuiLiSA/Pixiv-Shaft)
+&nbsp;
+[![Support PixShaft on Patreon](https://img.shields.io/badge/Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/pixshaft/membership)
 &nbsp;
 [![Sponsor on Afdian](https://img.shields.io/badge/-Sponsor%20on%20爱发电-946ce6?style=for-the-badge)](https://afdian.com/a/pixshaft)
 
