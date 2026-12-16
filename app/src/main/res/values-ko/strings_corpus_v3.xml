@@ -2,7 +2,7 @@
 <resources>
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">작품 아카이브</string>
-    <string name="corpus_hub_subtitle">할당량 없는 고속 검색 · 과거 닉네임 작가 찾기 · 관심 채널</string>
+    <string name="corpus_hub_subtitle">아카이브 고속 검색 · 과거 닉네임 작가 찾기 · 관심 채널</string>
     <string name="corpus_hub_search_placeholder">작품 제목, 작가명/과거 이름 또는 태그 검색…</string>
     <string name="corpus_hub_tab_explore">작품</string>
     <string name="corpus_hub_tab_channels">채널</string>
@@ -102,7 +102,7 @@
     <string name="corpus_stats_unavailable">통계를 일시적으로 불러올 수 없습니다 (작품 탐색에는 영향 없음)</string>
     <string name="corpus_stats_retry">다시 시도</string>
 
-    <string name="corpus_search_hint_works">작품 제목 또는 작가명 검색 (무료)…</string>
+    <string name="corpus_search_hint_works">작품 제목 또는 작가명 검색…</string>
     <string name="corpus_search_hint_artists">현재 또는 과거 작가명 검색…</string>
     <string name="corpus_search_hint_corpus">수록 키워드 또는 정확한 태그 검색…</string>
     <string name="corpus_search_tab_works">작품</string>
@@ -143,7 +143,7 @@
     <string name="corpus_search_filter_apply">적용</string>
     <string name="corpus_search_incomplete_banner">파생 색인이 백그라운드에서 보완 중이며 결과가 일부 누락될 수 있습니다</string>
     <string name="corpus_search_landing_title">아카이브 초고속 검색</string>
-    <string name="corpus_search_landing_desc">Pixiv 검색 할당량을 소모하지 않고 작품 제목, 과거 작가명 및 인기 태그를 바로 검색합니다.</string>
+    <string name="corpus_search_landing_desc">수록 아카이브에서 인기순으로 작품 제목, 과거 작가명 및 인기 태그를 빠르게 검색합니다.</string>
     <string name="corpus_search_landing_suggestions">빠른 추천</string>
     <string name="corpus_search_empty">“%1$s”와 일치하는 수록 결과가 없습니다</string>
     <string name="corpus_search_pro_locked_hint">선택한 필터는 PRO 멤버십이 필요합니다</string>
@@ -155,7 +155,7 @@
     <string name="corpus_search_entry_action_search">고속 검색</string>
     <string name="corpus_search_entry_action_hub">아카이브 열기</string>
     <string name="corpus_search_user_fallback_title">원하는 작가를 못 찾았나요?</string>
-    <string name="corpus_search_user_fallback_desc">아카이브 작가 검색에서 “%1$s” 찾아보기 (과거 이름 지원 · 무료)</string>
+    <string name="corpus_search_user_fallback_desc">아카이브 작가 검색에서 “%1$s” 찾아보기 (과거 이름 지원)</string>
     <string name="corpus_search_user_fallback_cta">과거 이름으로 검색</string>
     <string name="corpus_artist_card_menu_open_works">아카이브 인기작 보기</string>
     <string name="corpus_artist_card_menu_open_profile">Pixiv 프로필 열기</string>

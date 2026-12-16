@@ -2,7 +2,7 @@
 <resources>
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">Архив работ</string>
-    <string name="corpus_hub_subtitle">Поиск без лимитов · Прежние имена авторов · Каналы интересов</string>
+    <string name="corpus_hub_subtitle">Быстрый поиск по архиву · Прежние имена авторов · Каналы интересов</string>
     <string name="corpus_hub_search_placeholder">Поиск названий, авторов / прежних имён или тегов…</string>
     <string name="corpus_hub_tab_explore">Работы</string>
     <string name="corpus_hub_tab_channels">Каналы</string>
@@ -102,7 +102,7 @@
     <string name="corpus_stats_unavailable">Статистика временно недоступна; просмотр работ работает как обычно</string>
     <string name="corpus_stats_retry">Повторить</string>
 
-    <string name="corpus_search_hint_works">Название работы или имя автора (бесплатно)…</string>
+    <string name="corpus_search_hint_works">Название работы или имя автора…</string>
     <string name="corpus_search_hint_artists">Текущее или прежнее имя автора…</string>
     <string name="corpus_search_hint_corpus">Ключевое слово архива или точный тег…</string>
     <string name="corpus_search_tab_works">Работы</string>
@@ -143,7 +143,7 @@
     <string name="corpus_search_filter_apply">Применить</string>
     <string name="corpus_search_incomplete_banner">Индекс ещё синхронизируется; результаты могут быть неполными</string>
     <string name="corpus_search_landing_title">Мгновенный поиск по архиву</string>
-    <string name="corpus_search_landing_desc">Ищите работы, прежние имена авторов и популярные теги без расхода квоты Pixiv.</string>
+    <string name="corpus_search_landing_desc">Быстрый поиск по архиву: находите работы, прежние имена авторов и популярные теги по рейтингу закладок.</string>
     <string name="corpus_search_landing_suggestions">Быстрый переход</string>
     <string name="corpus_search_empty">В архиве нет совпадений для «%1$s»</string>
     <string name="corpus_search_pro_locked_hint">Для этих фильтров требуется подписка PRO</string>
@@ -155,7 +155,7 @@
     <string name="corpus_search_entry_action_search">Быстрый поиск</string>
     <string name="corpus_search_entry_action_hub">Открыть архив</string>
     <string name="corpus_search_user_fallback_title">Не нашли автора?</string>
-    <string name="corpus_search_user_fallback_desc">Попробуйте найти «%1$s» в базе авторов (поддерживает прежние имена, бесплатно)</string>
+    <string name="corpus_search_user_fallback_desc">Попробуйте найти «%1$s» в базе авторов (поддерживает прежние имена)</string>
     <string name="corpus_search_user_fallback_cta">Искать по прежним</string>
     <string name="corpus_artist_card_menu_open_works">Топ работ в архиве</string>
     <string name="corpus_artist_card_menu_open_profile">Открыть профиль Pixiv</string>

@@ -3,7 +3,7 @@
     <!-- Shaft 作品庫中心 · Hero & 頁籤 -->
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">作品庫</string>
-    <string name="corpus_hub_subtitle">免額度高讚檢索 · 曾用名尋畫師 · 多標籤興趣頻道</string>
+    <string name="corpus_hub_subtitle">站內高讚檢索 · 曾用名尋畫師 · 多標籤興趣頻道</string>
     <string name="corpus_hub_search_placeholder">搜尋作品標題、畫師名 / 曾用名，或標籤…</string>
     <string name="corpus_hub_tab_explore">作品</string>
     <string name="corpus_hub_tab_channels">頻道</string>
@@ -110,7 +110,7 @@
     <string name="corpus_stats_retry">重新取得</string>
 
     <!-- 統一站內極速搜尋 -->
-    <string name="corpus_search_hint_works">搜尋作品標題或畫師名（免額度）…</string>
+    <string name="corpus_search_hint_works">搜尋作品標題或畫師名…</string>
     <string name="corpus_search_hint_artists">搜尋畫師現用名或曾用名…</string>
     <string name="corpus_search_hint_corpus">搜尋作品庫收錄詞或精確標籤…</string>
     <string name="corpus_search_tab_works">作品</string>
@@ -151,7 +151,7 @@
     <string name="corpus_search_filter_apply">套用篩選</string>
     <string name="corpus_search_incomplete_banner">衍生索引仍在背景補齊，目前搜尋結果可能尚未齊全</string>
     <string name="corpus_search_landing_title">站內極速檢索</string>
-    <string name="corpus_search_landing_desc">直連第一方收錄庫，無需消耗 Pixiv 搜尋額度。支援搜尋作品標題、畫師曾用名與高讚詞庫。</string>
+    <string name="corpus_search_landing_desc">直連站內收錄庫，依收藏熱度快速檢索作品標題、畫師曾用名與高讚詞庫。</string>
     <string name="corpus_search_landing_suggestions">熱門詞條直達</string>
     <string name="corpus_search_empty">未在已收錄作品中找到符合「%1$s」的結果</string>
     <string name="corpus_search_pro_locked_hint">目前組合篩選需要 PRO 會員權限</string>
@@ -164,7 +164,7 @@
     <string name="corpus_search_entry_action_search">極速搜尋</string>
     <string name="corpus_search_entry_action_hub">進入作品庫</string>
     <string name="corpus_search_user_fallback_title">沒找到這位畫師？</string>
-    <string name="corpus_search_user_fallback_desc">試試在站內畫師庫搜尋「%1$s」（支援曾用名比對，免費免額度）</string>
+    <string name="corpus_search_user_fallback_desc">試試在站內畫師庫搜尋「%1$s」（支援曾用名比對）</string>
     <string name="corpus_search_user_fallback_cta">用曾用名查</string>
     <string name="corpus_artist_card_menu_open_works">查看站內高讚收錄</string>
     <string name="corpus_artist_card_menu_open_profile">開啟 Pixiv 主頁</string>

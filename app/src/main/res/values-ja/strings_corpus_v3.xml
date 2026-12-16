@@ -2,7 +2,7 @@
 <resources>
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">アーカイブ</string>
-    <string name="corpus_hub_subtitle">回数制限なし検索 · 旧ペンネーム対応 · カスタムチャンネル</string>
+    <string name="corpus_hub_subtitle">高速アーカイブ検索 · 旧ペンネーム対応 · カスタムチャンネル</string>
     <string name="corpus_hub_search_placeholder">作品タイトル、作者名・旧名、タグを検索…</string>
     <string name="corpus_hub_tab_explore">作品</string>
     <string name="corpus_hub_tab_channels">チャンネル</string>
@@ -102,7 +102,7 @@
     <string name="corpus_stats_unavailable">統計を一時的に取得できません（作品閲覧には影響しません）</string>
     <string name="corpus_stats_retry">再試行</string>
 
-    <string name="corpus_search_hint_works">作品タイトル・作者名を検索（無料）…</string>
+    <string name="corpus_search_hint_works">作品タイトル・作者名を検索…</string>
     <string name="corpus_search_hint_artists">現在の作者名または旧名で検索…</string>
     <string name="corpus_search_hint_corpus">収録キーワードまたは正確なタグを検索…</string>
     <string name="corpus_search_tab_works">作品</string>
@@ -143,7 +143,7 @@
     <string name="corpus_search_filter_apply">適用</string>
     <string name="corpus_search_incomplete_banner">インデックスをバックグラウンド構築中のため、結果が完全でない場合があります</string>
     <string name="corpus_search_landing_title">アーカイブ高速検索</string>
-    <string name="corpus_search_landing_desc">Pixiv検索枠を消費せず、独自アーカイブから作品タイトル・旧ペンネーム・人気タグを高速検索します。</string>
+    <string name="corpus_search_landing_desc">収録アーカイブから人気順に作品タイトル・旧ペンネーム・注目タグを高速検索します。</string>
     <string name="corpus_search_landing_suggestions">おすすめ候補</string>
     <string name="corpus_search_empty">「%1$s」に一致する収録作品が見つかりませんでした</string>
     <string name="corpus_search_pro_locked_hint">この条件の絞り込みにはPROプランが必要です</string>
@@ -155,7 +155,7 @@
     <string name="corpus_search_entry_action_search">高速検索</string>
     <string name="corpus_search_entry_action_hub">アーカイブへ</string>
     <string name="corpus_search_user_fallback_title">作者が見つかりませんか？</string>
-    <string name="corpus_search_user_fallback_desc">アーカイブ作者検索で「%1$s」を探す（旧名対応・無料）</string>
+    <string name="corpus_search_user_fallback_desc">アーカイブ作者検索で「%1$s」を探す（旧ペンネーム対応）</string>
     <string name="corpus_search_user_fallback_cta">旧名で検索</string>
     <string name="corpus_artist_card_menu_open_works">アーカイブ人気作を見る</string>
     <string name="corpus_artist_card_menu_open_profile">Pixivプロフィールを開く</string>

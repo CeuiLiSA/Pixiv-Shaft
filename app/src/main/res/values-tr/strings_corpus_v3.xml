@@ -2,7 +2,7 @@
 <resources>
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">Arşiv</string>
-    <string name="corpus_hub_subtitle">Kotasız arama · Eski çizer adları · Özel ilgi kanalları</string>
+    <string name="corpus_hub_subtitle">Hızlı arşiv araması · Eski çizer adları · Özel ilgi kanalları</string>
     <string name="corpus_hub_search_placeholder">Başlık, çizer/eski ad veya etiket ara…</string>
     <string name="corpus_hub_tab_explore">Eserler</string>
     <string name="corpus_hub_tab_channels">Kanallar</string>
@@ -102,7 +102,7 @@
     <string name="corpus_stats_unavailable">İstatistikler geçici olarak kullanılamıyor; gezinme etkilenmez</string>
     <string name="corpus_stats_retry">Tekrar Dene</string>
 
-    <string name="corpus_search_hint_works">Eser başlığı veya çizer adı ara (Ücretsiz)…</string>
+    <string name="corpus_search_hint_works">Eser başlığı veya çizer adı ara…</string>
     <string name="corpus_search_hint_artists">Güncel veya eski çizer adını ara…</string>
     <string name="corpus_search_hint_corpus">Arşiv anahtar kelimesi veya tam etiket ara…</string>
     <string name="corpus_search_tab_works">Eserler</string>
@@ -143,7 +143,7 @@
     <string name="corpus_search_filter_apply">Filtreleri Uygula</string>
     <string name="corpus_search_incomplete_banner">Türetilmiş indeks hâlâ eşitleniyor; sonuçlar eksik olabilir</string>
     <string name="corpus_search_landing_title">Anında Arşiv Araması</string>
-    <string name="corpus_search_landing_desc">Pixiv arama kotası harcamadan kayıtlı eserleri, eski çizer adlarını ve popüler etiketleri arayın.</string>
+    <string name="corpus_search_landing_desc">Kayıtlı arşivde popülerliğe göre eser başlıklarını, eski çizer adlarını ve öne çıkan etiketleri hızla arayın.</string>
     <string name="corpus_search_landing_suggestions">Hızlı Seçimler</string>
     <string name="corpus_search_empty">“%1$s” için kayıtlı sonuç bulunamadı</string>
     <string name="corpus_search_pro_locked_hint">Seçilen filtreler PRO plan gerektirir</string>
@@ -155,7 +155,7 @@
     <string name="corpus_search_entry_action_search">Anında Ara</string>
     <string name="corpus_search_entry_action_hub">Arşivi Aç</string>
     <string name="corpus_search_user_fallback_title">Bu çizeri bulamadınız mı?</string>
-    <string name="corpus_search_user_fallback_desc">Arşiv çizer indeksinde “%1$s” arayın (eski adları destekler, ücretsiz)</string>
+    <string name="corpus_search_user_fallback_desc">Arşiv çizer indeksinde “%1$s” arayın (eski adları destekler)</string>
     <string name="corpus_search_user_fallback_cta">Eski Adlarla Ara</string>
     <string name="corpus_artist_card_menu_open_works">Arşiv Seçkisini Gör</string>
     <string name="corpus_artist_card_menu_open_profile">Pixiv Profilini Aç</string>

@@ -3,7 +3,7 @@
     <!-- Shaft Archive Hub · Hero & Tabs -->
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">Archive</string>
-    <string name="corpus_hub_subtitle">Quota-free search · Former artist names · Custom topic channels</string>
+    <string name="corpus_hub_subtitle">Instant archive search · Former artist names · Custom topic channels</string>
     <string name="corpus_hub_search_placeholder">Search titles, artists / aliases, or tags…</string>
     <string name="corpus_hub_tab_explore">Works</string>
     <string name="corpus_hub_tab_channels">Channels</string>
@@ -110,7 +110,7 @@
     <string name="corpus_stats_retry">Retry</string>
 
     <!-- Unified Server Search -->
-    <string name="corpus_search_hint_works">Search work titles or artist names (Free)…</string>
+    <string name="corpus_search_hint_works">Search work titles or artist names…</string>
     <string name="corpus_search_hint_artists">Search current or former artist names…</string>
     <string name="corpus_search_hint_corpus">Search indexed keywords or exact tags…</string>
     <string name="corpus_search_tab_works">Works</string>
@@ -151,7 +151,7 @@
     <string name="corpus_search_filter_apply">Apply Filters</string>
     <string name="corpus_search_incomplete_banner">Derived index is still syncing; results may be incomplete</string>
     <string name="corpus_search_landing_title">Instant First-Party Search</string>
-    <string name="corpus_search_landing_desc">Search indexed works, former artist names, and high-bookmark tags with zero Pixiv search quota cost.</string>
+    <string name="corpus_search_landing_desc">Search the curated archive by popularity across work titles, former artist names, and high-bookmark tags.</string>
     <string name="corpus_search_landing_suggestions">Quick Picks</string>
     <string name="corpus_search_empty">No indexed results matching “%1$s”</string>
     <string name="corpus_search_pro_locked_hint">Selected filters require a PRO plan</string>
@@ -164,7 +164,7 @@
     <string name="corpus_search_entry_action_search">Instant Search</string>
     <string name="corpus_search_entry_action_hub">Open Archive</string>
     <string name="corpus_search_user_fallback_title">Couldn’t find this artist?</string>
-    <string name="corpus_search_user_fallback_desc">Try searching “%1$s” in the Archive artist index (matches former names, free)</string>
+    <string name="corpus_search_user_fallback_desc">Try searching “%1$s” in the Archive artist index (matches former names)</string>
     <string name="corpus_search_user_fallback_cta">Search Aliases</string>
     <string name="corpus_artist_card_menu_open_works">Top Indexed Works</string>
     <string name="corpus_artist_card_menu_open_profile">Open Pixiv Profile</string>

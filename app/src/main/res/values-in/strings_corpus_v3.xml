@@ -2,7 +2,7 @@
 <resources>
     <string name="corpus_hub_eyebrow">SHAFT ARCHIVE</string>
     <string name="corpus_hub_title">Arsip Karya</string>
-    <string name="corpus_hub_subtitle">Pencarian bebas kuota · Nama lama kreator · Saluran topik kustom</string>
+    <string name="corpus_hub_subtitle">Pencarian arsip cepat · Nama lama kreator · Saluran topik kustom</string>
     <string name="corpus_hub_search_placeholder">Cari judul, kreator/nama lama, atau tag…</string>
     <string name="corpus_hub_tab_explore">Karya</string>
     <string name="corpus_hub_tab_channels">Saluran</string>
@@ -102,7 +102,7 @@
     <string name="corpus_stats_unavailable">Statistik sementara tidak tersedia; penjelajahan tetap normal</string>
     <string name="corpus_stats_retry">Coba Lagi</string>
 
-    <string name="corpus_search_hint_works">Cari judul karya atau nama kreator (Gratis)…</string>
+    <string name="corpus_search_hint_works">Cari judul karya atau nama kreator…</string>
     <string name="corpus_search_hint_artists">Cari nama kreator sekarang atau nama lama…</string>
     <string name="corpus_search_hint_corpus">Cari kata kunci arsip atau tag persis…</string>
     <string name="corpus_search_tab_works">Karya</string>
@@ -143,7 +143,7 @@
     <string name="corpus_search_filter_apply">Terapkan</string>
     <string name="corpus_search_incomplete_banner">Indeks turunan masih disinkronkan; hasil mungkin belum lengkap</string>
     <string name="corpus_search_landing_title">Pencarian Arsip Instan</string>
-    <string name="corpus_search_landing_desc">Cari karya terindeks, nama lama kreator, dan tag populer tanpa memotong kuota pencarian Pixiv.</string>
+    <string name="corpus_search_landing_desc">Cari karya terindeks, nama lama kreator, dan tag populer langsung dari arsip berdasarkan popularitas.</string>
     <string name="corpus_search_landing_suggestions">Saran Cepat</string>
     <string name="corpus_search_empty">Tidak ditemukan hasil terindeks untuk “%1$s”</string>
     <string name="corpus_search_pro_locked_hint">Filter yang dipilih memerlukan paket PRO</string>
@@ -155,7 +155,7 @@
     <string name="corpus_search_entry_action_search">Cari Instan</string>
     <string name="corpus_search_entry_action_hub">Buka Arsip</string>
     <string name="corpus_search_user_fallback_title">Kreator tidak ditemukan?</string>
-    <string name="corpus_search_user_fallback_desc">Coba cari “%1$s” di arsip kreator (mendukung nama lama, gratis)</string>
+    <string name="corpus_search_user_fallback_desc">Coba cari “%1$s” di arsip kreator (mendukung nama lama)</string>
     <string name="corpus_search_user_fallback_cta">Cari Nama Lama</string>
     <string name="corpus_artist_card_menu_open_works">Lihat Arsip Populer</string>
     <string name="corpus_artist_card_menu_open_profile">Buka Profil Pixiv</string>
