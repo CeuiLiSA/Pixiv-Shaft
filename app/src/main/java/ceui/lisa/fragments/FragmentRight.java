@@ -38,9 +38,10 @@ import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Dev;
 import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Params;
+import ceui.pixiv.witstudio.haptic.WitHaptics;
 import ceui.pixiv.witstudio.theme.V3Palette;
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
-import ceui.lisa.view.OnCheckChangeListener;
+import ceui.pixiv.witstudio.widget.WitSegmentedControl;
 import ceui.pixiv.ui.dynamic.DynamicPageViewModel;
 import ceui.pixiv.ui.dynamic.FollowingIllustFeedFragment;
 import ceui.pixiv.ui.dynamic.FollowingNovelFeedFragment;
@@ -201,10 +202,10 @@ public class FragmentRight extends BaseLazyFragment<FragmentNewRightBinding> {
         // 筛选条:视图重建后先按页面状态回填选中态(控件自身默认是「全部」),再挂监听,
         // 免得回填动作被当成用户操作触发一次重拉
         baseBind.restrictToggle.setSegments(R.string.string_390, R.string.string_391, R.string.string_392);
-        baseBind.restrictToggle.setCurrentState(indexOfRestrict(pageModel.getRestrict()));
-        baseBind.restrictToggle.setListener(new OnCheckChangeListener() {
+        baseBind.restrictToggle.selectIndex(indexOfRestrict(pageModel.getRestrict()), false);
+        baseBind.restrictToggle.setOnSegmentSelectedListener(new WitSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onSelect(int index, View view) {
+            public void onSelect(int index, @NonNull String key) {
                 if (index >= 0 && index < RESTRICT_BY_INDEX.length) {
                     pageModel.setRestrict(RESTRICT_BY_INDEX[index]);
                 }
@@ -214,29 +215,32 @@ public class FragmentRight extends BaseLazyFragment<FragmentNewRightBinding> {
             }
 
             @Override
-            public void onReselect(int index, View view) {
+            public void onReselect(int index, @NonNull String key) {
                 refreshActiveList();
             }
         });
 
-        // 类型条:同款分段控件,点一下直接切(以前是「点开下拉菜单再点选项」两次点击,#1017)。
+        // 类型条:同款滑动弹簧分段胶囊,点按或左右搓动均可切换(以前是「点开下拉菜单再点选项」两次点击,#1017)。
         // 同样是先建段、再回填、最后挂监听,回填不该触发切模式。
         baseBind.dynamicTypeToggle.setSegments(R.string.dynamic_type_illust_manga, R.string.string_171);
-        baseBind.dynamicTypeToggle.setListener(new OnCheckChangeListener() {
+        baseBind.dynamicTypeToggle.setOnSegmentSelectedListener(new WitSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onSelect(int index, View view) {
+            public void onSelect(int index, @NonNull String key) {
                 switchMode(index == TYPE_INDEX_ILLUST);
             }
 
             @Override
-            public void onReselect(int index, View view) {
+            public void onReselect(int index, @NonNull String key) {
                 // 再点当前这项 = 仅回顶,不重拉(对齐首页顶栏 tab 的再点回顶,#1154)
                 scrollActiveListToTop();
             }
         });
 
         baseBind.dynamicTitleLayout.setOnClickListener(v -> scrollActiveListToTop());
-        baseBind.timelineToggle.setOnClickListener(v -> toggleTimelineMode());
+        baseBind.timelineToggle.setOnClickListener(v -> {
+            WitHaptics.selection(v);
+            toggleTimelineMode();
+        });
         renderTimelineToggle();
         // 视图每次重建都要按页面状态摆一次:首次进来是默认的「插画」,旋转/深色切换后
         // 是用户上次选的那个模式。这里只碰视图——子 fragment 要等 lazyData(见下)。
@@ -562,8 +566,8 @@ public class FragmentRight extends BaseLazyFragment<FragmentNewRightBinding> {
         baseBind.novelListContainer.setVisibility(illust ? View.GONE : View.VISIBLE);
         // 布局切换只对插画列表有意义(小说列表只有一种排布)
         baseBind.timelineToggle.setVisibility(illust ? View.VISIBLE : View.GONE);
-        // setCurrentState 不回调 listener,所以这里回填不会反过来再触发一次 switchMode
-        baseBind.dynamicTypeToggle.setCurrentState(illust ? TYPE_INDEX_ILLUST : TYPE_INDEX_NOVEL);
+        // selectIndex 不回调 listener,且在已处于目标段时保留用户刚触发的滑动弹簧动画
+        baseBind.dynamicTypeToggle.selectIndex(illust ? TYPE_INDEX_ILLUST : TYPE_INDEX_NOVEL, false);
     }
 
     /**
@@ -646,8 +650,8 @@ public class FragmentRight extends BaseLazyFragment<FragmentNewRightBinding> {
     private void renderTimelineToggle() {
         boolean timeline = !Shaft.sSettings.isUseStaggeredLayout();
         int color = timeline
-                ? Common.resolveThemeAttribute(mContext, androidx.appcompat.R.attr.colorPrimary)
-                : mContext.getResources().getColor(R.color.glare_unselected_text);
+                ? V3Palette.from(mContext).getTextAccent()
+                : ContextCompat.getColor(mContext, R.color.v3_text_2);
         baseBind.timelineToggle.setColorFilter(color);
     }
 

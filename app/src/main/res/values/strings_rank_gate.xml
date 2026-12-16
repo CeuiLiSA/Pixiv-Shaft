@@ -14,7 +14,7 @@
     <string name="rank_gate_benefit_novel_length">无限翻页浏览长篇、中篇与短篇小说收藏榜，畅读高口碑佳作。</string>
     <string name="rank_gate_benefit_trending_artists">无限翻页浏览今日、本周与本月关注飙升画师，抢先发现宝藏作者。</string>
     <string name="rank_gate_benefit_tag">无限翻页浏览热门标签榜、标签高收藏作品墙与题材专题作者。</string>
-    <string name="rank_gate_benefit_corpus_library">解锁全部热门搜索标签目录与完整高收藏作品墙，免额度畅刷。</string>
+    <string name="rank_gate_benefit_corpus_library">解锁 Shaft珍藏库全部高赞作品、热门标签目录、自定义频道与画师高赞收录，支持多维筛选与无限翻页。</string>
     <string name="rank_gate_benefit_artist_avg">无限翻页浏览高均分质量派画师榜，发掘作品件件精品的宝藏作者。</string>
     <string name="rank_gate_benefit_year">自由切换历年殿堂收藏榜并无限翻页，回看每个年代的代表神作。</string>
     <string name="rank_gate_benefit_consistent_artists">无限翻页并自由切换中位数、高藏占比与下限水平三榜，发掘发挥稳定的优质画师。</string>
@@ -29,11 +29,11 @@
     <string name="rank_gate_sheet_status_guest_topic">当前未登录 · 登录后开通 %1$s 即可查看题材作者与精选更新</string>
     <string name="rank_gate_sheet_status_free">当前方案：免费版 · 已为你开放前 %1$d 项预览</string>
     <string name="rank_gate_sheet_status_free_topic">当前方案：免费版 · 题材作者与精选更新为 %1$s 专享</string>
-    <string name="rank_gate_sheet_status_pro_to_max">当前方案：PRO · 升级 MAX 即可解锁全部深度榜单与标签专题</string>
+    <string name="rank_gate_sheet_status_pro_to_max">当前方案：PRO · 升级 MAX 即可解锁全部深度榜单、完整 Shaft珍藏库与标签专题</string>
     <string name="rank_gate_sheet_required_pill">本榜需 %1$s</string>
     <string name="rank_gate_sheet_required_pill_topic">专题需 %1$s</string>
-    <string name="rank_gate_sheet_plan_summary_pro">6 项榜单 · 5× 额度</string>
-    <string name="rank_gate_sheet_plan_summary_max">全部榜单与专题 · 20× 额度</string>
+    <string name="rank_gate_sheet_plan_summary_pro">6 项榜单 · 珍藏检索 · 5× 额度</string>
+    <string name="rank_gate_sheet_plan_summary_max">全榜与 Shaft珍藏库 · 20× 额度</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_this">可解锁本榜</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_topic">可解锁此项</string>
     <string name="rank_gate_sheet_plan_tag_all_ranks">含全部榜单</string>
@@ -42,17 +42,17 @@
     <string name="rank_gate_sheet_topic_name">题材作者与精选更新</string>
     <string name="rank_gate_sheet_perk_topic_benefit">解锁全部标签的「题材作者」与「精选更新」，直达同题材高产画师与个人标签精选流。</string>
     <string name="rank_gate_sheet_perk_current_excluded">「%1$s」为 MAX 专享，PRO 不含此项</string>
-    <string name="rank_gate_sheet_perk_ranks_pro">6 项 PRO 榜单：新作榜、系列榜、壁纸榜、动图榜、长篇小说、人气画师</string>
-    <string name="rank_gate_sheet_perk_ranks_max">8 项 MAX 深度榜单：标签榜、热门搜索、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜，及题材作者、精选更新</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 项 MAX 深度榜单（标签榜、热门搜索、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜）及题材作者、精选更新</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">6 项 PRO 榜单（新作榜、系列榜、壁纸榜、动图榜、长篇小说、人气画师）及 Shaft珍藏库极速检索（标题与画师曾用名）</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 项 MAX 深度榜单与完整 Shaft珍藏库（标签榜、Shaft珍藏库全库作品/频道/标签/画师收录、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜），及题材作者、精选更新</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">不含 8 项 MAX 深度榜单与完整 Shaft珍藏库（标签榜、Shaft珍藏库、画师均分榜、年代榜、稳定画师榜、高收藏率榜、单图插画榜、多图合集榜）及题材作者、精选更新</string>
     <string name="rank_gate_sheet_perk_quota_pro">5× 搜索热度排序与云翻译额度（MAX 享 20×）</string>
     <string name="rank_gate_sheet_perk_quota_max">20× 搜索热度排序与云翻译额度（PRO 为 5×）</string>
     <string name="rank_gate_sheet_cta_unlock">前往开通 %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">前往升级 %1$s</string>
     <string name="rank_gate_sheet_cta_with_price" translatable="false">%1$s · %2$s %3$s</string>
     <string name="rank_gate_sheet_cta_referral">或通过推介计划免费领体验卡</string>
-    <string name="nana7mi_usage_plan_feature_ranks_pro">解锁 6 项 PRO 榜单（新作 / 系列 / 壁纸 / 动图 / 长篇小说 / 人气画师）</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单（含 PRO 6 项及标签榜 / 热门搜索 / 画师均分 / 年代 / 稳定画师 / 高收藏率 / 单图 / 多图）与题材作者、精选更新</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">解锁 6 项 PRO 榜单（新作 / 系列 / 壁纸 / 动图 / 长篇小说 / 人气画师）与 Shaft珍藏库极速检索</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">解锁全部 Shaft 榜单与完整 Shaft珍藏库（含 PRO 权益及标签榜 / Shaft珍藏库全库与画师收录 / 画师均分 / 年代 / 稳定画师 / 高收藏率 / 单图 / 多图）与题材作者、精选更新</string>
     <string name="rank_plan_required_tier_message">继续浏览完整榜单需要 %1$s 方案；如已开通，请稍后下拉刷新重试</string>
     <string name="rank_plan_required_message">继续浏览完整榜单需要订阅方案；如已开通，请稍后下拉刷新重试</string>
 </resources>

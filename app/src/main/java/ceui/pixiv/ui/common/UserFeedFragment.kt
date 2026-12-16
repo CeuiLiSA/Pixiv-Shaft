@@ -142,6 +142,12 @@ abstract class UserFeedFragment(
         return listOf(userRenderer())
     }
 
+    /** 是否启用长按画师卡行为；默认 false，避免给全 App 无长按交互的用户卡改变无障碍与触摸语义。 */
+    protected open val supportsUserCardLongClick: Boolean get() = false
+
+    /** 可由子类覆写：长按画师卡时的快捷菜单（如打开站内高赞作品库）。需同时覆写 [supportsUserCardLongClick]。 */
+    protected open fun onUserCardLongClick(item: UserFeedItem): Boolean = false
+
     private fun userRenderer() = feedRenderer<UserFeedItem, RecyUserPreviewBinding>(
         inflate = RecyUserPreviewBinding::inflate,
         create = { cell ->
@@ -150,6 +156,13 @@ abstract class UserFeedFragment(
             b.root.background = b.root.context.cardSurface(22)
             b.root.clipToOutline = true
             b.root.setOnClickListener { cell.itemOrNull?.user?.id?.let { openUserActivity(it) } }
+            if (supportsUserCardLongClick) {
+                b.root.setOnLongClickListener { view ->
+                    val item = cell.itemOrNull ?: return@setOnLongClickListener false
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(view)
+                    onUserCardLongClick(item)
+                }
+            }
             b.postLikeUser.pressScale()
             b.postLikeUser.setOnClickListener { toggleFollow(cell) }
             b.postLikeUser.setOnLongClickListener {

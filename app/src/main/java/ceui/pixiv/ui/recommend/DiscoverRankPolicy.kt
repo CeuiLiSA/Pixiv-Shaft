@@ -77,6 +77,13 @@ object DiscoverRankPolicy {
             unlockHeadlineRes = R.string.rank_gate_headline_pro,
             benefitLineRes = R.string.rank_gate_benefit_trending_artists,
         ),
+        RankAccessSpec(
+            route = TemplateRoute.CORPUS_SEARCH,
+            requiredTier = MembershipTier.PRO,
+            titleRes = R.string.corpus_search_gate_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_pro,
+            benefitLineRes = R.string.corpus_search_gate_benefit,
+        ),
 
         // ── MAX 档（8 个发现页入口 + 语料标签详情二级页）──
         RankAccessSpec(
@@ -99,6 +106,13 @@ object DiscoverRankPolicy {
             titleRes = R.string.tag_rank,
             unlockHeadlineRes = R.string.rank_gate_headline_max,
             benefitLineRes = R.string.rank_gate_benefit_tag,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.CORPUS_ARTIST_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.corpus_artist_works_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_corpus_library,
         ),
         RankAccessSpec(
             route = TemplateRoute.ARTIST_AVG_RANK,

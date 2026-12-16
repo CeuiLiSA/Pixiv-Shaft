@@ -1,7 +1,9 @@
 package ceui.pixiv.ui.recommend
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
+import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.Fragment
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -16,9 +18,13 @@ import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
-import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.common.NovelFeedFragment
+import ceui.pixiv.ui.common.tintMenuIconsWhite
+import ceui.pixiv.ui.common.withMirroredBookmarks
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.prime.CorpusNavigation
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.FirstPartyApiSupport
 import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -77,6 +83,24 @@ class BookmarkRankFragment : TypeTabsRankFragment() {
     override val types: List<String>
         get() = if (aiFilter == AI_ONLY) RankType.ILLUST_MANGA else RankType.ALL
 
+    override fun onConfigureToolbar(toolbar: Toolbar) {
+        if (!CorpusTopicSupport.isAvailable()) return
+        toolbar.menu.add(R.string.search).apply {
+            setIcon(R.drawable.ic_search_black_24dp)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            setOnMenuItemClickListener {
+                CorpusNavigation.openSearch(
+                    context = requireContext(),
+                    initialTab = CorpusNavigation.SEARCH_TAB_WORKS,
+                    aiFilter = aiFilter,
+                    restrict = restrict,
+                )
+                true
+            }
+        }
+        toolbar.tintMenuIconsWhite()
+    }
+
     override fun createPage(type: String): Fragment = if (type == RankType.NOVEL) {
         BookmarkRankNovelFeedFragment.newInstance(restrict = restrict)
     } else {
@@ -88,12 +112,10 @@ class BookmarkRankFragment : TypeTabsRankFragment() {
          * [ai] 传 [AI_ONLY] 即 AI 榜;[restrict] 传 [RESTRICT_SFW] 即全年龄榜;都传 null 即通榜。
          */
         @JvmStatic
-        fun newInstance(ai: String?, restrict: String?): BookmarkRankFragment {
-            return BookmarkRankFragment().apply {
-                arguments = Bundle().apply {
-                    putString(ARG_AI, ai)
-                    putString(ARG_RESTRICT, restrict)
-                }
+        fun newInstance(ai: String?, restrict: String?): BookmarkRankFragment = BookmarkRankFragment().apply {
+            arguments = Bundle().apply {
+                putString(ARG_AI, ai)
+                putString(ARG_RESTRICT, restrict)
             }
         }
     }
@@ -130,8 +152,16 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
         val tag = args.getString(ARG_TAG)
         val restrict = args.getString(ARG_RESTRICT)
         val month = args.getString(ARG_MONTH)
+        val q = args.getString(ARG_QUERY)
         BookmarkRankFeedSource(
-            type = type, ai = ai, year = year, tag = tag, restrict = restrict, month = month)
+            type = type,
+            ai = ai,
+            year = year,
+            tag = tag,
+            restrict = restrict,
+            month = month,
+            q = q,
+        )
     }
 
     // shaft-api-v2 的 next_url 是 shaft 绝对 URL,不是 app-api illust nextUrl;别漏进详情页 pager
@@ -165,10 +195,11 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
         private const val ARG_TYPE = "bookmark_rank_type"
         private const val ARG_YEAR = "bookmark_rank_year"
         private const val ARG_TAG = "bookmark_rank_tag"
+        private const val ARG_QUERY = "bookmark_rank_q"
 
         /**
          * [type] 是 [RankType.ILLUST] / [RankType.MANGA](服务端 enum);[ai] / [year] / [tag] /
-         * [restrict] / [month] 为 null 即不带该 query。[tag] 是服务端原文 tag 名,别传 translated;
+         * [restrict] / [month] / [q] 为 null 即不带该 query。[tag] 是服务端原文 tag 名,别传 translated;
          * [year] 是 4 位年份字符串;[month] 是 `YYYY-MM`(新作榜)。
          */
         @JvmStatic
@@ -179,18 +210,18 @@ class BookmarkRankIllustFeedFragment : IllustFeedFragment() {
             tag: String? = null,
             restrict: String? = null,
             month: String? = null,
+            q: String? = null,
             gateRoute: TemplateRoute? = null,
-        ): BookmarkRankIllustFeedFragment {
-            return BookmarkRankIllustFeedFragment().apply {
-                arguments = Bundle().apply {
-                    putString(ARG_TYPE, type)
-                    putString(ARG_AI, ai)
-                    putString(ARG_YEAR, year)
-                    putString(ARG_TAG, tag)
-                    putString(ARG_RESTRICT, restrict)
-                    putString(ARG_MONTH, month)
-                    gateRoute?.let { putString(ARG_GATE_ROUTE, it.name) }
-                }
+        ): BookmarkRankIllustFeedFragment = BookmarkRankIllustFeedFragment().apply {
+            arguments = Bundle().apply {
+                putString(ARG_TYPE, type)
+                putString(ARG_AI, ai)
+                putString(ARG_YEAR, year)
+                putString(ARG_TAG, tag)
+                putString(ARG_RESTRICT, restrict)
+                putString(ARG_MONTH, month)
+                putString(ARG_QUERY, q)
+                gateRoute?.let { putString(ARG_GATE_ROUTE, it.name) }
             }
         }
     }
@@ -223,9 +254,16 @@ class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
         val restrict = args.getString(ARG_RESTRICT)
         val month = args.getString(ARG_MONTH)
         val length = args.getString(ARG_LENGTH)
+        val q = args.getString(ARG_QUERY)
         BookmarkRankFeedSource(
-            type = RankType.NOVEL, year = year, tag = tag, restrict = restrict,
-            month = month, length = length)
+            type = RankType.NOVEL,
+            year = year,
+            tag = tag,
+            restrict = restrict,
+            month = month,
+            length = length,
+            q = q,
+        )
     }
 
     override fun canLoadMore(state: FeedUiState): Boolean =
@@ -249,6 +287,7 @@ class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
     companion object {
         private const val ARG_YEAR = "bookmark_rank_year"
         private const val ARG_TAG = "bookmark_rank_tag"
+        private const val ARG_QUERY = "bookmark_rank_q"
 
         /** [month] 是 `YYYY-MM`(新作榜);[length] 是 [NOVEL_LENGTH_LONG] 等三档(长篇小说榜)。 */
         @JvmStatic
@@ -258,17 +297,17 @@ class BookmarkRankNovelFeedFragment : NovelFeedFragment() {
             restrict: String? = null,
             month: String? = null,
             length: String? = null,
+            q: String? = null,
             gateRoute: TemplateRoute? = null,
-        ): BookmarkRankNovelFeedFragment {
-            return BookmarkRankNovelFeedFragment().apply {
-                arguments = Bundle().apply {
-                    putString(ARG_YEAR, year)
-                    putString(ARG_TAG, tag)
-                    putString(ARG_RESTRICT, restrict)
-                    putString(ARG_MONTH, month)
-                    putString(ARG_LENGTH, length)
-                    gateRoute?.let { putString(ARG_GATE_ROUTE, it.name) }
-                }
+        ): BookmarkRankNovelFeedFragment = BookmarkRankNovelFeedFragment().apply {
+            arguments = Bundle().apply {
+                putString(ARG_YEAR, year)
+                putString(ARG_TAG, tag)
+                putString(ARG_RESTRICT, restrict)
+                putString(ARG_MONTH, month)
+                putString(ARG_LENGTH, length)
+                putString(ARG_QUERY, q)
+                gateRoute?.let { putString(ARG_GATE_ROUTE, it.name) }
             }
         }
     }
@@ -293,17 +332,30 @@ class BookmarkRankFeedSource(
     private val restrict: String? = null,
     private val month: String? = null,
     private val length: String? = null,
+    private val q: String? = null,
+    private val onResponseMeta: ((complete: Boolean?, preview: Boolean?) -> Unit)? = null,
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
         val resumed = RankPreviewPaging.isResume(cursor)
         val resp: ShaftApiV2.MostBookmarkedResponse = if (cursor == null || resumed) {
             ShaftApiV2Client.service.mostBookmarked(
-                type = type, limit = limitN, ai = ai, year = year, tag = tag, restrict = restrict,
-                month = month, length = length?.takeIf { type == RankType.NOVEL })
+                type = type,
+                limit = limitN,
+                ai = ai?.takeIf { type != RankType.NOVEL },
+                year = year?.takeIf { month.isNullOrBlank() },
+                q = q?.takeIf { it.isNotBlank() },
+                tag = tag?.takeIf { it.isNotBlank() },
+                restrict = restrict?.takeIf { it.isNotBlank() },
+                month = month?.takeIf { it.isNotBlank() },
+                length = length?.takeIf { type == RankType.NOVEL && it.isNotBlank() },
+            )
         } else {
-            ShaftApiV2Client.service.mostBookmarkedByUrl(cursor)
+            val safeUrl = FirstPartyApiSupport.validateV2NextUrl(cursor, "api/v1/discover/most-bookmarked")
+                ?: return FeedPage(emptyList(), null)
+            ShaftApiV2Client.service.mostBookmarkedByUrl(safeUrl)
         }
+        onResponseMeta?.invoke(resp.complete, resp.preview)
         // ⚠️ AI 榜必须让步全局「屏蔽 AI 作品」开关,否则开了那个开关的用户点进 AI 榜会看到
         // **整页空** —— 服务端每条都是 AI,客户端每条都被过滤掉。用户设的是「我平时不想看到
         // AI」,不是「我主动点开 AI 榜也不想看」。同 R18 专属榜单让步全局 R18 过滤的先例
@@ -318,10 +370,16 @@ class BookmarkRankFeedSource(
                 it.toRankFeedItem(type, it.bookmark_count.toFloat(), skipAi, "BookmarkRank")
             }
         }
+        val validatedNext = FirstPartyApiSupport.validateV2NextUrl(resp.next_url, "api/v1/discover/most-bookmarked")
         return FeedPage(
             items.withMirroredBookmarks(),
             RankPreviewPaging.nextCursor(
-                resp.next_url, resp.preview, resp.items.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+                serverNext = validatedNext,
+                preview = resp.preview,
+                itemCount = resp.items.size,
+                previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+                resumed = resumed,
+            ),
         )
     }
 }

@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.recommend
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.View
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -19,11 +20,16 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.setUpToolbar
+import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.prime.CorpusNavigation
+import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.FirstPartyApiSupport
 import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -87,6 +93,21 @@ class ArtistRankFeedFragment : UserFeedFragment(
         binding.toolbarTitle.text = getString(
             if (sort == SORT_AVG) R.string.artist_avg_rank_title else R.string.artist_rank_title
         )
+        if (CorpusTopicSupport.isAvailable()) {
+            binding.toolbar.menu.add(R.string.search).apply {
+                setIcon(R.drawable.ic_search_black_24dp)
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener {
+                    CorpusNavigation.openSearch(
+                        context = requireContext(),
+                        initialTab = CorpusNavigation.SEARCH_TAB_ARTISTS,
+                        artistSort = sort,
+                    )
+                    true
+                }
+            }
+            binding.toolbar.tintMenuIconsWhite()
+        }
         if (gateRoute != null) {
             observeRankEntitlement(entitlements, gateRoute, analytics) { rerenderFeedState() }
         }
@@ -94,11 +115,9 @@ class ArtistRankFeedFragment : UserFeedFragment(
 
     companion object {
         @JvmStatic
-        fun newInstance(sort: String): ArtistRankFeedFragment {
-            return ArtistRankFeedFragment().apply {
-                arguments = Bundle().apply {
-                    putString(Params.DATA_TYPE, sort)
-                }
+        fun newInstance(sort: String): ArtistRankFeedFragment = ArtistRankFeedFragment().apply {
+            arguments = Bundle().apply {
+                putString(Params.DATA_TYPE, sort)
             }
         }
     }
@@ -120,29 +139,47 @@ class ArtistRankFeedFragment : UserFeedFragment(
  */
 class ArtistRankFeedSource(
     private val sort: String = SORT_TOTAL,
+    private val q: String? = null,
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
         val resumed = RankPreviewPaging.isResume(cursor)
         val resp: ShaftApiV2.ArtistRankResponse = if (cursor == null || resumed) {
-            ShaftApiV2Client.service.discoverArtists(sort = sort)
+            ShaftApiV2Client.service.discoverArtists(sort = sort, q = q?.takeIf { it.isNotBlank() })
         } else {
-            ShaftApiV2Client.service.discoverArtistsByUrl(cursor)
+            val safeUrl = FirstPartyApiSupport.validateV2NextUrl(cursor, "api/v1/discover/artists")
+                ?: return FeedPage(emptyList(), null)
+            ShaftApiV2Client.service.discoverArtistsByUrl(safeUrl)
         }
+        val currentSort = sort
+        val isSearch = !q.isNullOrBlank()
         // gson 解析（每条画师 1 个 user + N 个 illust）挪 Default，保住 load 的 main-safe 契约。
         val items = withContext(Dispatchers.Default) {
-            resp.user_previews.mapNotNull { mapArtistPreview(it) }
+            val seen = HashSet<Long>(resp.user_previews.size)
+            resp.user_previews.mapNotNull { item ->
+                mapArtistPreview(item, currentSort, isSearch)?.takeIf { seen.add(it.user?.id ?: 0L) }
+            }
         }
+        val validatedNext = FirstPartyApiSupport.validateV2NextUrl(resp.next_url, "api/v1/discover/artists")
         return FeedPage(
             items,
             RankPreviewPaging.nextCursor(
-                resp.next_url, resp.preview, resp.user_previews.size, DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT, resumed),
+                serverNext = validatedNext,
+                preview = resp.preview,
+                itemCount = resp.user_previews.size,
+                previewLimit = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
+                resumed = resumed,
+            ),
         )
     }
 
     companion object {
         /** ArtistPreviewItem → UserFeedItem（跑在 Default、纯函数、零捕获）。 */
-        private fun mapArtistPreview(item: ShaftApiV2.ArtistPreviewItem): UserFeedItem? {
+        internal fun mapArtistPreview(
+            item: ShaftApiV2.ArtistPreviewItem,
+            sort: String = SORT_TOTAL,
+            showTotalBadge: Boolean = false,
+        ): UserFeedItem? {
             val userJson = item.user ?: return null
             val user = try {
                 Shaft.sGson.fromJson(userJson, User::class.java)
@@ -152,24 +189,51 @@ class ArtistRankFeedSource(
             } ?: return null
             // UserFeedItem.feedKey = user.id：id 缺失的脏条目会全挤成同一个身份(0)，被框架的
             // dedupByIdentity 折叠成一条，与其静默丢内容不如直接跳过。
-            if (user.id == 0L) return null
+            val resolvedId = user.id.takeIf { it > 0L } ?: item.user_id
+            if (resolvedId <= 0L) return null
+            // 预览图执行分级、AI 与屏蔽过滤（此接口没有 restrict 参数）。
             val illusts = item.illusts.mapNotNull { json ->
                 try {
-                    Shaft.sGson.fromJson(json, Illust::class.java)?.copy(is_bookmarked = false)
+                    val illust = Shaft.sGson.fromJson(json, Illust::class.java)?.copy(is_bookmarked = false)
+                        ?: return@mapNotNull null
+                    if (IllustFeedItem.of(illust) != null) illust else null
                 } catch (e: Throwable) {
                     null
                 }
             }
-            // novels 给空列表：legacy 那句 setNovels(emptyList()) 是为了兜 UAdapter 在插画不足 3 张时
-            // 读 getNovels().subList(...) 的 NPE；feeds 的用户卡只渲染 illusts（不足留空，见
-            // UserFeedFragment），已无此坑，这里保持空列表只为与 legacy 语义一致（画师榜不出小说）。
+            val badge = buildArtistMetricBadge(item, sort, showTotalBadge)
             return UserFeedItem(
-                UserPreview(
+                preview = UserPreview(
                     illusts = illusts,
-                    user = user.copy(is_followed = false),
+                    user = user.copy(id = resolvedId, is_followed = false),
                     novels = emptyList(),
-                )
+                ),
+                rankBadge = badge,
             )
+        }
+
+        private fun buildArtistMetricBadge(
+            item: ShaftApiV2.ArtistPreviewItem,
+            sort: String,
+            showTotalBadge: Boolean,
+        ): String? {
+            val ctx = runCatching { Shaft.getContext() }.getOrNull() ?: return null
+            val avg = item.avg_bookmarks
+            if (sort == SORT_AVG && avg != null && avg > 0.0) {
+                return ctx.getString(
+                    R.string.corpus_search_artist_avg_badge,
+                    FirstPartyApiSupport.formatCompactBookmark(avg),
+                    item.work_count,
+                )
+            }
+            if (showTotalBadge && item.total_bookmarks > 0L) {
+                return ctx.getString(
+                    R.string.corpus_search_artist_total_badge,
+                    FirstPartyApiSupport.formatCompactBookmark(item.total_bookmarks.toDouble()),
+                    item.work_count,
+                )
+            }
+            return null
         }
     }
 }

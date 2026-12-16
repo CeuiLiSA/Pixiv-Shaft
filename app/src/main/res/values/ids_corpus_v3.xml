@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="corpus_explore_feed_host" type="id" />
+    <item name="corpus_search_results_host" type="id" />
+</resources>

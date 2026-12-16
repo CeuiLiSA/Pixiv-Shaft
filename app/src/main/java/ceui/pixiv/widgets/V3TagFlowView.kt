@@ -22,6 +22,7 @@ import ceui.loxia.Tag
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.pixiv.ui.muted.TagRuleConflict
 import ceui.pixiv.ui.muted.TagRuleConflictDialog
+import ceui.pixiv.ui.prime.CorpusNavigation
 import ceui.pixiv.ui.prime.CorpusTopicGate
 import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.settings.CustomThemeColor
@@ -170,6 +171,8 @@ class V3TagFlowView @JvmOverloads constructor(
 
         if (allowTopicAuthors && CorpusTopicSupport.isAvailable()) {
             CorpusTopicSupport.normalizeSingleTopicTag(name)?.let { topicTag ->
+                labels.add(context.getString(R.string.corpus_tags_action_open_corpus))
+                actions.add { CorpusNavigation.openTagDetail(context, topicTag) }
                 labels.add(context.getString(R.string.corpus_topic_authors))
                 actions.add { CorpusTopicGate.openAuthorsFromContext(context, topicTag) }
             }

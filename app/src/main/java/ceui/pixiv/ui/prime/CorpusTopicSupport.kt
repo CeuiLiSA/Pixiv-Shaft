@@ -296,12 +296,13 @@ object CorpusTopicSupport {
         r18: Int = corpusMaxRestrict(),
         timeoutMs: Long = STRIP_TIMEOUT_MS,
         hasMaxAccess: Boolean = hasTopicAccess(),
+        limit: Int? = null,
     ): List<UserPreview> {
         if (!isAvailable() || !hasMaxAccess) return emptyList()
         val cleanTag = normalizeSingleTopicTagOffMain(tag) ?: return emptyList()
         return try {
             val page = withTimeoutOrNull(timeoutMs) {
-                Client.pixshaft.corpusTopicAuthors(cleanTag, r18)
+                Client.pixshaft.corpusTopicAuthors(cleanTag, r18, limit)
             } ?: return emptyList()
             if (page.authors.isEmpty()) return emptyList()
             withContext(Dispatchers.Default) {

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shaft珍藏库 · Hero & 页签 -->
+    <string name="corpus_hub_eyebrow">VAULT</string>
+    <string name="corpus_hub_title">Shaft珍藏库</string>
+    <string name="corpus_hub_subtitle">站内高赞检索 · 曾用名寻画师 · 多标签兴趣频道</string>
+    <string name="corpus_hub_search_placeholder">搜作品标题、画师名 / 曾用名、或标签…</string>
+    <string name="corpus_hub_tab_explore">作品</string>
+    <string name="corpus_hub_tab_channels">频道</string>
+    <string name="corpus_hub_tab_tags">标签</string>
+    <string name="corpus_hub_tab_stats">全景</string>
+    <string name="corpus_hub_hero_pulse_line">近 7 天 %1$s 次互动 · %2$s 活跃</string>
+
+    <!-- 作品库筛选与排序 -->
+    <string name="corpus_kind_illust">插画</string>
+    <string name="corpus_kind_novel">小说</string>
+    <string name="corpus_sort_popular">按收藏热门</string>
+    <string name="corpus_sort_new">最新发布</string>
+    <string name="corpus_sort_shelf">原收录顺序</string>
+    <string name="corpus_sort_short_popular">热门</string>
+    <string name="corpus_sort_short_new">最新</string>
+    <string name="corpus_sort_short_shelf">收录序</string>
+    <string name="corpus_filter_title">筛选</string>
+    <string name="corpus_filter_bookmarks_any">不限收藏</string>
+    <string name="corpus_filter_bookmarks_threshold">%1$s+ 收藏</string>
+    <string name="corpus_filter_exclude_ai">排除 AI 作品</string>
+    <string name="corpus_filter_ai_note">保留来源未知标记的作品</string>
+    <string name="corpus_filter_reset">重置筛选</string>
+    <string name="corpus_explore_locked_title">探索完整 Shaft珍藏库</string>
+    <string name="corpus_explore_locked_subtitle">升级 MAX 解锁全库浏览、小说珍藏、收藏门槛筛选、画师高赞精选与多标签频道。</string>
+    <string name="corpus_explore_locked_cta">了解 MAX 权益</string>
+    <string name="corpus_works_empty">当前条件下暂无收录作品</string>
+    <string name="corpus_works_empty_reset">重置筛选后重试</string>
+
+    <!-- 标签目录升级 -->
+    <string name="corpus_tags_filter_hint">筛选已加载的热门标签…</string>
+    <string name="corpus_tags_filter_empty">没有匹配「%1$s」的目录标签</string>
+    <string name="corpus_tags_action_add_channel">加入兴趣频道</string>
+    <string name="corpus_tags_action_open_corpus">在 Shaft珍藏库 看高赞</string>
+
+    <!-- 标签详情升级 -->
+    <string name="corpus_tag_detail_title_format" translatable="false">#%1$s</string>
+    <string name="corpus_tag_detail_eyebrow">收录标签</string>
+    <string name="corpus_tag_detail_pixiv_search">Pixiv 搜索</string>
+    <string name="corpus_tag_detail_save_channel">加入频道</string>
+    <string name="corpus_tag_detail_authors_heading">擅长此题材的画师</string>
+    <string name="corpus_tag_detail_authors_all">全部</string>
+
+    <!-- 画师作品库精选 -->
+    <string name="corpus_artist_works_title">画师高赞收录</string>
+    <string name="corpus_artist_works_eyebrow">画师收录档案</string>
+    <string name="corpus_artist_works_subtitle">按收录收藏数或发布时间浏览 TA 的插画与小说</string>
+    <string name="corpus_artist_works_open_profile">Pixiv 主页</string>
+    <string name="corpus_artist_works_menu_entry">站内高赞收录</string>
+    <string name="corpus_artist_works_empty">Shaft珍藏库暂未收录该画师在此条件下的作品</string>
+    <string name="corpus_artist_works_locked_subtitle">升级 MAX 按收藏热度浏览任意画师的收录插画与小说，并支持最低收藏门槛筛选。</string>
+
+    <!-- 自定义兴趣频道 -->
+    <string name="corpus_channel_new">新建频道</string>
+    <string name="corpus_channel_smart_eyebrow">智能推荐</string>
+    <string name="corpus_channel_section_mine">我的兴趣频道</string>
+    <string name="corpus_channel_count_badge">%1$d 个标签</string>
+    <string name="corpus_channel_exclude_ai_badge">已排除 AI</string>
+    <string name="corpus_channel_empty_title">定制你的多标签兴趣频道</string>
+    <string name="corpus_channel_empty_desc">把最多 12 个喜欢的角色、作品或画风标签收进同一个频道，每次打开自动轮换推荐新作与高赞收录。频道仅保存在当前账号本地。</string>
+    <string name="corpus_channel_empty_cta">创建第一个频道</string>
+    <string name="corpus_channel_editor_title_create">新建兴趣频道</string>
+    <string name="corpus_channel_editor_title_edit">编辑兴趣频道</string>
+    <string name="corpus_channel_editor_name_label">频道名称</string>
+    <string name="corpus_channel_editor_name_hint">例如：白毛控、赛博风景、日常摸鱼…</string>
+    <string name="corpus_channel_editor_tags_label">频道标签</string>
+    <string name="corpus_channel_editor_tags_count">%1$d / %2$d</string>
+    <string name="corpus_channel_editor_tag_hint">输入原标签（保留空格），点右侧添加</string>
+    <string name="corpus_channel_editor_tag_add">添加</string>
+    <string name="corpus_channel_editor_suggestions">快捷添加</string>
+    <string name="corpus_channel_editor_save">保存频道</string>
+    <string name="corpus_channel_editor_error_empty_tags">至少添加 1 个有效标签</string>
+    <string name="corpus_channel_editor_error_limit">每个频道最多包含 %1$d 个标签</string>
+    <string name="corpus_channel_editor_error_invalid_tag">标签不能为空或超过 128 个字符，且不能包含控制字符</string>
+    <string name="corpus_channel_editor_error_withheld">该标签受搜索策略限制，无法加入频道</string>
+    <string name="corpus_channel_editor_error_muted">该标签位于你的屏蔽名单中，已忽略</string>
+    <string name="corpus_channel_editor_error_duplicate">这个标签已经在频道里了</string>
+    <string name="corpus_channel_menu_edit">编辑标签</string>
+    <string name="corpus_channel_menu_rename">重命名</string>
+    <string name="corpus_channel_menu_delete">删除频道</string>
+    <string name="corpus_channel_deleted_toast">已删除频道「%1$s」</string>
+    <string name="corpus_channel_undo">撤销</string>
+    <string name="corpus_channel_saved_toast">已保存频道「%1$s」</string>
+    <string name="corpus_channel_added_tag_toast">已加入频道「%1$s」</string>
+    <string name="corpus_channel_pick_title">添加到兴趣频道</string>
+    <string name="corpus_channel_pick_create_new">用此标签新建频道…</string>
+    <string name="corpus_channel_save_from_topic">存为频道</string>
+    <string name="corpus_channel_continuation_divider">精选推荐已浏览完 · 以下来自 Shaft珍藏库 更多收录</string>
+    <string name="corpus_channel_partial_banner">部分题材仍在后台聚合，可下拉刷新补充</string>
+
+    <!-- 全景实时统计 -->
+    <string name="corpus_stats_section_pulse">社区热度脉冲</string>
+    <string name="corpus_stats_section_workspace">我的探索概览</string>
+    <string name="corpus_stats_channels_count">自建频道</string>
+    <string name="corpus_stats_subscribed_tags">订阅标签</string>
+    <string name="corpus_stats_hot_tags_loaded">热门目录标签</string>
+    <string name="corpus_stats_window_day">24 小时</string>
+    <string name="corpus_stats_window_week">7 天</string>
+    <string name="corpus_stats_window_month">30 天</string>
+    <string name="corpus_stats_events">交互事件量</string>
+    <string name="corpus_stats_active_clients">活跃客户端</string>
+    <string name="corpus_stats_clients_note">按匿名客户端去重统计，非注册用户或独立自然人数；数据约每 5 分钟刷新</string>
+    <string name="corpus_stats_last_aggregate">最近聚合：%1$s</string>
+    <string name="corpus_stats_time_unknown">未知</string>
+    <string name="corpus_stats_unavailable">统计数据暂不可用，不影响正常浏览作品</string>
+    <string name="corpus_stats_retry">重新获取</string>
+
+    <!-- 统一站内极速搜索 -->
+    <string name="corpus_search_hint_works">搜作品标题或画师名…</string>
+    <string name="corpus_search_hint_artists">搜画师现用名或曾用名…</string>
+    <string name="corpus_search_hint_corpus">搜 Shaft珍藏库 收录词或精确标签…</string>
+    <string name="corpus_search_tab_works">作品</string>
+    <string name="corpus_search_tab_artists">画师</string>
+    <string name="corpus_search_tab_corpus">词库</string>
+    <string name="corpus_search_submit">搜索</string>
+    <string name="corpus_search_error_empty">请输入搜索词后再提交</string>
+    <string name="corpus_search_error_too_long">搜索词最多支持 %1$d 个字符，请精简后再试</string>
+    <string name="corpus_search_error_invalid">搜索词包含不支持的控制字符</string>
+    <string name="corpus_search_restrict_all">全部分级</string>
+    <string name="corpus_search_restrict_sfw">全年龄</string>
+    <string name="corpus_search_restrict_r18">仅 R-18</string>
+    <string name="corpus_search_ai_all">AI 不限</string>
+    <string name="corpus_search_ai_exclude">排除 AI</string>
+    <string name="corpus_search_ai_only">仅看 AI</string>
+    <string name="corpus_search_length_all">字数不限</string>
+    <string name="corpus_search_length_short">短篇 (&lt;2万字)</string>
+    <string name="corpus_search_length_medium">中篇 (2–5万字)</string>
+    <string name="corpus_search_length_long">长篇 (≥5万字)</string>
+    <string name="corpus_search_artist_sort_total">总收藏榜</string>
+    <string name="corpus_search_artist_sort_avg">均分实力</string>
+    <string name="corpus_search_artist_alias_note">支持按现用名与已收录曾用名匹配；按画师 ID 跳转主页</string>
+    <string name="corpus_search_artist_avg_badge">均分 %1$s · %2$d 作</string>
+    <string name="corpus_search_artist_total_badge">总收藏 %1$s · %2$d 作</string>
+    <string name="corpus_search_corpus_mode_keyword">按收录词</string>
+    <string name="corpus_search_corpus_mode_tag">按精确标签</string>
+    <string name="corpus_search_more_filters">筛选</string>
+    <string name="corpus_search_more_filters_count">筛选 (%1$d)</string>
+    <string name="corpus_search_filter_sheet_title">高级筛选</string>
+    <string name="corpus_search_filter_section_ai">AI 生成筛选</string>
+    <string name="corpus_search_filter_section_length">小说字数（PRO）</string>
+    <string name="corpus_search_filter_section_tag">附加精确标签（PRO）</string>
+    <string name="corpus_search_filter_tag_hint">输入精确原标签（可选，如 初音ミク）</string>
+    <string name="corpus_search_filter_section_time">发表时间（月份 PRO · 年份 MAX，二选一）</string>
+    <string name="corpus_search_filter_time_any">不限时间</string>
+    <string name="corpus_search_filter_time_month">选择月份</string>
+    <string name="corpus_search_filter_time_year">选择年份</string>
+    <string name="corpus_search_filter_apply">应用筛选</string>
+    <string name="corpus_search_incomplete_banner">衍生索引仍在后台补全，当前搜索结果可能尚未齐全</string>
+    <string name="corpus_search_landing_title">站内极速检索</string>
+    <string name="corpus_search_landing_desc">直连站内收录库，按收藏热度快速检索作品标题、画师曾用名与高赞词库。</string>
+    <string name="corpus_search_landing_suggestions">热门词条直达</string>
+    <string name="corpus_search_empty">未在已收录作品中找到匹配「%1$s」的结果</string>
+    <string name="corpus_search_pro_locked_hint">当前组合筛选需要 PRO 会员权限</string>
+    <string name="corpus_search_max_locked_hint">当前筛选或均分排序需要 MAX 会员权限</string>
+    <string name="corpus_search_upgrade_cta">查看会员方案</string>
+    <string name="corpus_search_gate_title">Shaft珍藏库极速检索</string>
+    <string name="corpus_search_gate_benefit">解锁全量作品标题搜索、画师曾用名搜索、组合筛选与无限翻页。</string>
+
+    <!-- 首页 / 搜索页有机入口 -->
+    <string name="corpus_search_entry_title">站内极速检索 · Shaft珍藏库</string>
+    <string name="corpus_search_entry_subtitle">免费搜作品标题与画师曾用名 · 高赞标签墙与自定义频道</string>
+    <string name="corpus_search_entry_action_search">极速搜索</string>
+    <string name="corpus_search_entry_action_hub">进入珍藏库</string>
+    <string name="corpus_search_user_fallback_title">没找到这位画师？</string>
+    <string name="corpus_search_user_fallback_desc">试试在站内画师库搜索「%1$s」（支持曾用名匹配）</string>
+    <string name="corpus_search_user_fallback_cta">用曾用名查</string>
+    <string name="corpus_artist_card_menu_open_works">查看站内高赞收录</string>
+    <string name="corpus_artist_card_menu_open_profile">打开 Pixiv 主页</string>
+</resources>

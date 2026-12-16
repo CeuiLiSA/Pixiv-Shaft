@@ -14,7 +14,7 @@
     <string name="rank_gate_benefit_novel_length">Browse unlimited long, medium, and short novel bookmark rankings.</string>
     <string name="rank_gate_benefit_trending_artists">Browse unlimited daily, weekly, and monthly fastest-rising artists.</string>
     <string name="rank_gate_benefit_tag">Browse unlimited popular tag rankings, top-bookmarked tag walls, and topic authors.</string>
-    <string name="rank_gate_benefit_corpus_library">Unlock the full popular-search tag catalog and high-bookmark archive without using search quota.</string>
+    <string name="rank_gate_benefit_corpus_library">Unlock the full Shaft Vault archive of top-bookmarked works, tag directory, custom channels, and artist collections with full filtering and unlimited paging.</string>
     <string name="rank_gate_benefit_artist_avg">Browse unlimited artists ranked by average bookmarks per work to discover high-craft creators.</string>
     <string name="rank_gate_benefit_year">Switch across every historical year and browse unlimited timeless classics.</string>
     <string name="rank_gate_benefit_consistent_artists">Browse unlimited consistent artists across median, high-save rate, and floor tabs.</string>
@@ -29,11 +29,11 @@
     <string name="rank_gate_sheet_status_guest_topic">Not signed in · Sign in and get %1$s to access Topic artists &amp; Tag highlights</string>
     <string name="rank_gate_sheet_status_free">Current plan: Free · Top %1$d preview unlocked</string>
     <string name="rank_gate_sheet_status_free_topic">Current plan: Free · Topic artists &amp; Tag highlights require %1$s</string>
-    <string name="rank_gate_sheet_status_pro_to_max">Current plan: PRO · Upgrade to MAX to unlock all deep rankings &amp; tag topics</string>
+    <string name="rank_gate_sheet_status_pro_to_max">Current plan: PRO · Upgrade to MAX to unlock all deep rankings, full Shaft Vault &amp; tag topics</string>
     <string name="rank_gate_sheet_required_pill">Requires %1$s</string>
     <string name="rank_gate_sheet_required_pill_topic">Requires %1$s</string>
-    <string name="rank_gate_sheet_plan_summary_pro">6 rankings · 5× quota</string>
-    <string name="rank_gate_sheet_plan_summary_max">All rankings &amp; topics · 20× quota</string>
+    <string name="rank_gate_sheet_plan_summary_pro">6 rankings · Vault Search · 5× quota</string>
+    <string name="rank_gate_sheet_plan_summary_max">All rankings &amp; Shaft Vault · 20× quota</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_this">Unlocks this</string>
     <string name="rank_gate_sheet_plan_tag_unlocks_topic">Unlocks this</string>
     <string name="rank_gate_sheet_plan_tag_all_ranks">All rankings</string>
@@ -42,16 +42,16 @@
     <string name="rank_gate_sheet_topic_name">Topic artists &amp; Tag highlights</string>
     <string name="rank_gate_sheet_perk_topic_benefit">Unlock Topic artists and Tag highlights across tags to browse top creators and curated topic feeds.</string>
     <string name="rank_gate_sheet_perk_current_excluded">“%1$s” requires MAX and is not included in PRO</string>
-    <string name="rank_gate_sheet_perk_ranks_pro">6 PRO rankings: New Works, Series, Wallpapers, Ugoira, Long Novels, Trending Artists</string>
-    <string name="rank_gate_sheet_perk_ranks_max">8 MAX deep rankings (By Tag, Trending Searches, Avg Bookmarks, By Year, Consistent Artists, Bookmark Rate, Single Illusts, Multi-Page Sets) plus Topic artists &amp; Tag highlights</string>
-    <string name="rank_gate_sheet_perk_ranks_max_excluded">Excludes 8 MAX rankings (By Tag, Trending Searches, Avg Bookmarks, By Year, Consistent Artists, Bookmark Rate, Single Illusts, Multi-Page Sets), Topic artists &amp; Tag highlights</string>
+    <string name="rank_gate_sheet_perk_ranks_pro">6 PRO rankings (New Works, Series, Wallpapers, Ugoira, Long Novels, Trending Artists) plus Shaft Vault Instant Search (work titles &amp; former artist names)</string>
+    <string name="rank_gate_sheet_perk_ranks_max">8 MAX deep rankings &amp; full Shaft Vault (By Tag, Shaft Vault works/channels/tags/artist collections, Avg Bookmarks, By Year, Consistent Artists, Bookmark Rate, Single Illusts, Multi-Page Sets) plus Topic artists &amp; Tag highlights</string>
+    <string name="rank_gate_sheet_perk_ranks_max_excluded">Excludes 8 MAX rankings &amp; full Shaft Vault (By Tag, Shaft Vault, Avg Bookmarks, By Year, Consistent Artists, Bookmark Rate, Single Illusts, Multi-Page Sets), Topic artists &amp; Tag highlights</string>
     <string name="rank_gate_sheet_perk_quota_pro">5× popularity-sort &amp; cloud translation quota (20× on MAX)</string>
     <string name="rank_gate_sheet_perk_quota_max">20× popularity-sort &amp; cloud translation quota (5× on PRO)</string>
     <string name="rank_gate_sheet_cta_unlock">Get %1$s</string>
     <string name="rank_gate_sheet_cta_upgrade">Upgrade to %1$s</string>
     <string name="rank_gate_sheet_cta_referral">Or earn a free pass via Referral Plan</string>
-    <string name="nana7mi_usage_plan_feature_ranks_pro">Unlock 6 PRO rankings (New Works / Series / Wallpapers / Ugoira / Long Novels / Trending Artists)</string>
-    <string name="nana7mi_usage_plan_feature_ranks_max">Unlock all Shaft rankings (6 PRO + 8 MAX: By Tag / Trending Searches / Avg Bookmarks / By Year / Consistent Artists / Bookmark Rate / Single Illusts / Multi-Page Sets), Topic artists &amp; Tag highlights</string>
+    <string name="nana7mi_usage_plan_feature_ranks_pro">Unlock 6 PRO rankings (New Works / Series / Wallpapers / Ugoira / Long Novels / Trending Artists) &amp; Shaft Vault Instant Search</string>
+    <string name="nana7mi_usage_plan_feature_ranks_max">Unlock all Shaft rankings &amp; full Shaft Vault (all PRO perks + By Tag / Shaft Vault archive &amp; artist collections / Avg Bookmarks / By Year / Consistent Artists / Bookmark Rate / Single Illusts / Multi-Page Sets), Topic artists &amp; Tag highlights</string>
     <string name="rank_plan_required_tier_message">The full ranking requires the %1$s plan. If you already subscribed, pull to refresh and try again later.</string>
     <string name="rank_plan_required_message">The full ranking requires a subscription. If you already subscribed, pull to refresh and try again later.</string>
 </resources>

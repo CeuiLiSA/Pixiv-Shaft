@@ -48,6 +48,8 @@ abstract class TypeTabsRankFragment : Fragment(R.layout.fragment_year_rank) {
     /** [type] tab 的子页。子页自己不带 toolbar,且 feed 用 autoLoad=false。 */
     protected abstract fun createPage(type: String): Fragment
 
+    protected open fun onConfigureToolbar(toolbar: androidx.appcompat.widget.Toolbar) = Unit
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
@@ -59,6 +61,7 @@ abstract class TypeTabsRankFragment : Fragment(R.layout.fragment_year_rank) {
         binding.toolbar.title = " "
         binding.toolbarTitle.text = getString(titleRes)
         binding.toolbar.setNavigationOnClickListener { activity?.finish() }
+        onConfigureToolbar(binding.toolbar)
         binding.yearsLoading.visibility = View.GONE
 
         // 不能在 onSaveInstanceState 里读 binding(view 那时可能已销毁),用 listener 同步进字段。
