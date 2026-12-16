@@ -619,6 +619,13 @@ jobs:
   build:
     name: Mac | Build APK
     needs: [verify_github_tests, verify_google_tests, verify_lint]
+    # 显式校验三个直接前置验证 job，避免标签发布 / master / workflow_dispatch 中
+    # 祖先 job classify_classic_push 为 skipped 时，被默认 success() 传递跳过。
+    if: >-
+      ${{ !cancelled()
+        && needs.verify_github_tests.result == 'success'
+        && needs.verify_google_tests.result == 'success'
+        && needs.verify_lint.result == 'success' }}
     runs-on: [self-hosted, macOS, ARM64, pixiv-shaft]
 
     steps: &build_apk_steps
