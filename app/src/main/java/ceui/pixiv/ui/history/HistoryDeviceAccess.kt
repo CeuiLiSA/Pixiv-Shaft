@@ -434,7 +434,7 @@ class HistoryDeviceAccess @Inject constructor(
         credentials.requireCurrent(viewer)
         val response = origin.api().call()
         val reason = response.errorBody()?.use { body ->
-            if (response.code() != 403 && response.code() != 400) {
+            if (response.code() != 403 && response.code() != 400 && response.code() != 503) {
                 null
             } else {
                 runCatching { JsonParser.parseReader(body.charStream()).asJsonObject["error"].asString }.getOrNull()

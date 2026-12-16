@@ -73,7 +73,8 @@ class HistoryDeviceDialog : DialogFragment() {
         val enableSyncOnSuccess = args.getBoolean(ENABLE_SYNC)
         form.open(
             HistoryViewer(args.getLong(UID), requireNotNull(args.getString(GENERATION))),
-            args.getBoolean(OPEN_EMAIL),
+            openEmail = args.getBoolean(OPEN_EMAIL),
+            emailRecoveryEnabled = emailRecoveryEnabled,
         )
         val sheet = if (enableSyncOnSuccess) {
             WitBottomSheet(requireContext(), maxWidthDp = 480, cornerRadiusDp = 28)
@@ -467,7 +468,7 @@ class HistoryDeviceDialog : DialogFragment() {
             setText(if (state.trusted) R.string.history_device_bind_email else R.string.history_device_restore)
         }
         binding.historyDeviceEmailRecovery.apply {
-            isVisible = screen == HistoryDeviceScreen.Menu
+            isVisible = screen == HistoryDeviceScreen.Menu && emailRecoveryEnabled
             isEnabled = !state.busy
         }
         if (screen == HistoryDeviceScreen.Menu) {
@@ -489,7 +490,8 @@ class HistoryDeviceDialog : DialogFragment() {
     private fun renderAdminHelp(binding: DeviceFormViews, state: HistoryDeviceState) {
         val showHelp = recoveryEnabled && !state.trusted && when (state.screen) {
             HistoryDeviceScreen.Menu, HistoryDeviceScreen.EnterRecovery -> true
-            HistoryDeviceScreen.RecoverByEmail -> when (state.error) {
+            HistoryDeviceScreen.RecoverByEmail -> state.emailWindow?.canClaim == false || when (state.error) {
+                R.string.history_device_rate_limited,
                 R.string.history_device_email_recovery_verify_binding,
                 R.string.history_device_email_recovery_send_failed,
                 R.string.history_device_recovery_email_unavailable,

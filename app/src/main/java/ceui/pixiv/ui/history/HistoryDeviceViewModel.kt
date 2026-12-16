@@ -62,7 +62,7 @@ internal class HistoryDeviceViewModel @Inject constructor(
     private var pairAttempt: HistoryPairClaim? = null
     private var recoveryAttempt: HistoryRecoveryClaim? = null
 
-    fun open(owner: HistoryViewer, openEmail: Boolean) {
+    fun open(owner: HistoryViewer, openEmail: Boolean, emailRecoveryEnabled: Boolean = true) {
         if (viewer != null) return
         viewer = owner
         viewModelScope.launch {
@@ -83,7 +83,7 @@ internal class HistoryDeviceViewModel @Inject constructor(
             )
             if (!history.isCurrentViewer(owner)) return@launch
             publish(initial)
-            loadRecoveryStatus(owner, initial)
+            if (openEmail || emailRecoveryEnabled) loadRecoveryStatus(owner, initial)
         }
     }
 
@@ -154,13 +154,13 @@ internal class HistoryDeviceViewModel @Inject constructor(
                 if (window == null) {
                     if (current.emailWindow != null) return
                     perform {
-                        val window = activeWindow(access.startRecovery(owner))
-                        if (window == null) {
-                            val status = access.recoveryEmailStatus(owner)
-                            current.withRecoveryStatus(status).copy(error = emailUnavailableMessage(status))
-                        } else {
-                            current.copy(draft = "", emailWindow = window, emailCodeExpired = false)
-                        }
+                        val status = activeWindow(access.startRecovery(owner)) ?: access.recoveryEmailStatus(owner)
+                        val updated = current.withRecoveryStatus(status)
+                        updated.copy(
+                            draft = "",
+                            emailCodeExpired = false,
+                            error = emailUnavailableMessage(status).takeIf { updated.emailWindow == null },
+                        )
                     }
                 } else {
                     if (!window.canClaim) return
@@ -208,8 +208,9 @@ internal class HistoryDeviceViewModel @Inject constructor(
     }
 
     private suspend fun loadRecoveryStatus(owner: HistoryViewer, current: HistoryDeviceState) {
+        val setup = current.trusted && current.screen == HistoryDeviceScreen.Menu
         val status = try {
-            access.recoveryEmailStatus(owner)
+            if (setup) access.recoveryEmailSetupStatus(owner) else access.recoveryEmailStatus(owner)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -217,11 +218,17 @@ internal class HistoryDeviceViewModel @Inject constructor(
         }
         if (_state.value !== current || !history.isCurrentViewer(owner)) return
         if (status == null) {
-            publish(current.copy(busy = false))
+            if (current.screen == HistoryDeviceScreen.RecoverByEmail) {
+                publish(current.copy(busy = false, error = R.string.history_device_unavailable))
+            }
             return
         }
         val active = activeWindow(status)
-        if (current.screen == HistoryDeviceScreen.Menu && active?.canClaim == true && !current.trusted) {
+        if (setup) {
+            if (active?.canClaim == true) {
+                publish(current.move(HistoryDeviceScreen.ConfirmEmail).copy(emailWindow = active, maskedEmail = null))
+            }
+        } else if (current.screen == HistoryDeviceScreen.Menu && active?.canClaim == true) {
             publish(current.move(HistoryDeviceScreen.RecoverByEmail).withRecoveryStatus(status))
         } else {
             val updated = current.withRecoveryStatus(status)
@@ -232,7 +239,7 @@ internal class HistoryDeviceViewModel @Inject constructor(
     }
 
     private fun HistoryDeviceState.withRecoveryStatus(status: HistoryRecoveryWindow) = copy(
-        emailAvailable = status.emailAvailable,
+        emailAvailable = status.emailAvailable ?: emailAvailable,
         emailWindow = activeWindow(status).takeIf { screen == HistoryDeviceScreen.RecoverByEmail },
     )
 
@@ -298,8 +305,10 @@ internal class HistoryDeviceViewModel @Inject constructor(
                                 R.string.history_device_email_recovery_code_expired
                             (failure as? HistoryDeviceException)?.reason == "history_recovery_send_failed" ->
                                 R.string.history_device_email_recovery_send_failed
-                            status == 410 -> R.string.history_device_expired_code
                             status == 429 -> R.string.history_device_rate_limited
+                            current.screen == HistoryDeviceScreen.RecoverByEmail && current.emailWindow == null ->
+                                R.string.history_device_unavailable
+                            status == 410 -> R.string.history_device_expired_code
                             status == 403 -> forbidden
                             status == 400 || status == 404 || status == 409 || status == 422 ->
                                 R.string.history_device_invalid_code
