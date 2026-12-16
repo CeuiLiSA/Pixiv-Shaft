@@ -5,6 +5,7 @@ import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.models.TagsBean
 import ceui.pixiv.session.SessionManager
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -24,11 +25,17 @@ import timber.log.Timber
  * 本地自定义兴趣频道模型（按 Pixiv 账号 UID 隔离持久化，不上传频道名，仅打开时提交有序标签列表）。
  */
 data class CorpusChannel(
+    @SerializedName("id")
     val id: String = "",
+    @SerializedName("name")
     val name: String = "",
+    @SerializedName("tags")
     val tags: List<String> = emptyList(),
+    @SerializedName("excludeAi")
     val excludeAi: Boolean = false,
+    @SerializedName("createdAt")
     val createdAt: Long = 0L,
+    @SerializedName("updatedAt")
     val updatedAt: Long = 0L,
 )
 
@@ -249,7 +256,7 @@ class CorpusChannelStore internal constructor(
         val file = fileFor(uid)
         if (!file.exists()) return emptyList()
         return runCatching {
-            val type = object : TypeToken<List<CorpusChannel>>() {}.type
+            val type = TypeToken.getParameterized(List::class.java, CorpusChannel::class.java).type
             val parsed: List<CorpusChannel>? = gson.fromJson(file.readText(Charsets.UTF_8), type)
             parsed.orEmpty().mapNotNull { ch ->
                 val cleanTags = sanitizeTags(ch.tags, emptyList(), checkRisk = false)

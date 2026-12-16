@@ -142,6 +142,7 @@
 -keepclassmembers class ceui.pixiv.snapshot.AutoSnapshotViewerPageSample { <fields>; }
 -keepclassmembers class ceui.pixiv.snapshot.AutoSnapshotViewerSessionSample { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.prime.PrimeTagIndexItem { <fields>; }
+-keepclassmembers class ceui.pixiv.ui.prime.CorpusChannel { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.account.EmailBackupV3ViewModel$ErrorBody { <fields>; }
 
 # Field rules alone do NOT protect a class that only Gson ever instantiates: R8 full mode marks it
@@ -180,6 +181,7 @@
 -keep,allowobfuscation class ceui.pixiv.ui.pinned.PreviewTag
 -keep,allowobfuscation class ceui.pixiv.ui.pinned.PreviewResp
 -keep,allowobfuscation class ceui.pixiv.ui.prime.PrimeTagIndexItem
+-keep,allowobfuscation class ceui.pixiv.ui.prime.CorpusChannel
 -keep,allowobfuscation class ceui.pixiv.ui.account.EmailBackupV3ViewModel$ErrorBody
 
 # These classes use AndroidX fields by exact string name. Keep only the reflected fields;
