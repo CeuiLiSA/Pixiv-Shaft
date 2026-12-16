@@ -42,6 +42,7 @@ import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 
 /**
  * Editorial typographic primary-destination tab bar for [ArtlistsFragment].
@@ -313,17 +314,17 @@ internal class ArtlistScopeTabBar(
 }
 
 /**
- * Quiet V3 sliding segmented capsule for mutually exclusive content ratings (`全部 | 全年龄 | NSFW`).
+ * Quiet V3 sliding segmented capsule for mutually exclusive ratings/filters (`全部 | 全年龄 | NSFW`).
  *
- * Uses a neutral surface track with a gliding elevated card thumb so rating selection never clashes
- * with purple primary actions or shouts red when NSFW is not selected; NSFW blooms into harmonized
- * rose only when explicitly active.
+ * Delegates rendering, 120Hz coupled spring physics, interactive finger scrubbing, and haptics to
+ * [WitSegmentedControl], adding harmonized rose accent colors for options marked `roseAccent = true`
+ * (such as NSFW) so rating selection never shouts red when inactive.
  */
 internal class ArtlistRatingSegmentedControl(
     context: Context,
-    private val options: List<Option>,
-    private val onSelect: (String) -> Unit,
-) : FrameLayout(context) {
+    options: List<Option>,
+    onSelect: (String) -> Unit,
+) : WitSegmentedControl(context) {
 
     internal data class Option(
         val key: String,
@@ -331,236 +332,34 @@ internal class ArtlistRatingSegmentedControl(
         val roseAccent: Boolean = false,
     )
 
-    private val palette = V3Palette.from(context)
-    private val surfaceBg = context.color(R.color.v3_bg)
-    private val activeNeutralText = context.color(R.color.v3_text_1)
-    private val idleText = context.color(R.color.v3_text_2)
-    private val activeRoseText = ArtlistRoseAccent.textColor(palette)
-    private val neutralThumbFill = if (palette.isDark) {
-        ColorUtils.blendARGB(palette.cardFill, Color.WHITE, 0.08f)
-    } else {
-        palette.cardFill
-    }
-    private val roseThumbFill = ColorUtils.compositeColors(
-        ArtlistRoseAccent.badgeFill(palette),
-        neutralThumbFill,
-    )
-    private val neutralThumbStroke = palette.cardHairline
-    private val roseThumbStroke = ArtlistRoseAccent.badgeStroke(palette)
-
-    private var selectedIndex = 0
-    private var laidOut = false
-    private val track = SlidingTrackLayout(context)
-    private val segments: List<TextView>
-
     init {
-        minimumHeight = context.dp(44)
-        clipChildren = false
-        clipToPadding = false
+        val palette = V3Palette.from(context)
+        val roseThumbFill = ColorUtils.compositeColors(
+            ArtlistRoseAccent.badgeFill(palette),
+            resolvedThumbFillColor,
+        )
+        val roseThumbStroke = ArtlistRoseAccent.badgeStroke(palette)
+        val activeRoseText = ArtlistRoseAccent.textColor(palette)
 
-        val trackFill = ColorUtils.compositeColors(palette.alpha08, surfaceBg)
-        val insetPad = context.dp(3)
-        track.minimumHeight = context.dp(34)
-        track.background = shape(context.dpF(999f), trackFill, palette.cardHairline, context.hairlinePx())
-        track.setPadding(insetPad, insetPad, insetPad, insetPad)
-
-        segments = options.mapIndexed { index, opt ->
-            context.label(opt.label, 12.5f, 500, idleText).apply {
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                minHeight = context.dp(28)
-                setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
-                isClickable = true
-                isFocusable = true
-                pressScale(0.96f)
-                setOnClickListener { v ->
-                    if (index != selectedIndex) {
-                        WitHaptics.selection(v)
-                        selectKey(opt.key, animate = true)
-                        onSelect(opt.key)
-                    } else {
-                        WitHaptics.tick(v)
-                    }
-                }
-                ViewCompat.setAccessibilityDelegate(
-                    this,
-                    object : AccessibilityDelegateCompat() {
-                        override fun onInitializeAccessibilityNodeInfo(
-                            host: View,
-                            info: AccessibilityNodeInfoCompat,
-                        ) {
-                            super.onInitializeAccessibilityNodeInfo(host, info)
-                            info.className = Button::class.java.name
-                            info.isSelected = index == selectedIndex
-                        }
-                    },
+        setItems(
+            options.map { opt ->
+                Item(
+                    key = opt.key,
+                    label = opt.label,
+                    activeTextColor = if (opt.roseAccent) activeRoseText else null,
+                    activeThumbFill = if (opt.roseAccent) roseThumbFill else null,
+                    activeThumbStroke = if (opt.roseAccent) roseThumbStroke else null,
+                    activeFontWeight = if (opt.roseAccent) 700 else 600,
                 )
-                track.addView(this, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
-            }
-        }
-
-        addView(
-            track,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+            },
         )
-        renderLabels()
-    }
-
-    override fun onDetachedFromWindow() {
-        track.cancelAnimation()
-        super.onDetachedFromWindow()
-    }
-
-    fun selectKey(key: String, animate: Boolean = false) {
-        val index = options.indexOfFirst { it.key == key }.takeIf { it >= 0 } ?: 0
-        val changed = selectedIndex != index
-        selectedIndex = index
-        renderLabels()
-        val target = segments[index]
-        val isRose = options[index].roseAccent
-        track.moveThumbTo(
-            target = target,
-            rose = isRose,
-            animate = animate && changed && laidOut && motionEnabled(),
+        setOnSegmentSelectedListener(
+            object : OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    onSelect(key)
+                }
+            },
         )
-        if (!laidOut) {
-            target.doOnLayout { laidOut = true }
-        }
-    }
-
-    private fun renderLabels() {
-        segments.forEachIndexed { index, tv ->
-            val selected = index == selectedIndex
-            val isRose = options[index].roseAccent
-            tv.isSelected = selected
-            tv.typeface = context.v3Font(if (selected) (if (isRose) 700 else 600) else 500)
-            tv.setTextColor(
-                when {
-                    selected && isRose -> activeRoseText
-                    selected -> activeNeutralText
-                    else -> idleText
-                },
-            )
-        }
-    }
-
-    private inner class SlidingTrackLayout(context: Context) : LinearLayout(context) {
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = context.hairlinePx().toFloat()
-        }
-        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (palette.isDark) 0x26000000 else 0x12000000
-        }
-        private val thumbRect = RectF()
-        private val shadowRect = RectF()
-        private val shadowOffsetYPx = context.dpF(1f)
-
-        private var thumbLeft = -1f
-        private var thumbRight = -1f
-        private var currentFill = neutralThumbFill
-        private var currentStroke = neutralThumbStroke
-        private var activeTarget: View? = null
-        private var activeRose = false
-        private var animator: ValueAnimator? = null
-
-        init {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setWillNotDraw(false)
-        }
-
-        fun moveThumbTo(target: View, rose: Boolean, animate: Boolean) {
-            activeTarget = target
-            activeRose = rose
-            if (target.width > 0) {
-                applyThumb(target, rose, animate)
-            } else {
-                target.doOnLayout {
-                    if (activeTarget === target) {
-                        applyThumb(target, rose, animate = false)
-                    }
-                }
-            }
-        }
-
-        fun cancelAnimation() {
-            animator?.cancel()
-            animator = null
-        }
-
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-            super.onLayout(changed, l, t, r, b)
-            val target = activeTarget ?: return
-            if (animator?.isRunning != true && target.width > 0) {
-                thumbLeft = target.left.toFloat()
-                thumbRight = target.right.toFloat()
-                currentFill = if (activeRose) roseThumbFill else neutralThumbFill
-                currentStroke = if (activeRose) roseThumbStroke else neutralThumbStroke
-                invalidate()
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (thumbLeft < 0f || thumbRight <= thumbLeft || height <= 0) return
-            val top = paddingTop.toFloat()
-            val bottom = (height - paddingBottom).toFloat()
-            if (bottom <= top) return
-            val radius = (bottom - top) * 0.5f
-
-            if (!palette.isDark) {
-                shadowRect.set(thumbLeft, top + shadowOffsetYPx, thumbRight, bottom + shadowOffsetYPx)
-                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
-            }
-            thumbRect.set(thumbLeft, top, thumbRight, bottom)
-            fillPaint.color = currentFill
-            canvas.drawRoundRect(thumbRect, radius, radius, fillPaint)
-
-            val halfStroke = strokePaint.strokeWidth * 0.5f
-            thumbRect.inset(halfStroke, halfStroke)
-            strokePaint.color = currentStroke
-            canvas.drawRoundRect(thumbRect, radius, radius, strokePaint)
-        }
-
-        private fun applyThumb(target: View, rose: Boolean, animate: Boolean) {
-            val targetLeft = target.left.toFloat()
-            val targetRight = target.right.toFloat()
-            val targetFill = if (rose) roseThumbFill else neutralThumbFill
-            val targetStroke = if (rose) roseThumbStroke else neutralThumbStroke
-
-            animator?.cancel()
-            animator = null
-            if (!animate || thumbLeft < 0f || thumbRight <= thumbLeft) {
-                thumbLeft = targetLeft
-                thumbRight = targetRight
-                currentFill = targetFill
-                currentStroke = targetStroke
-                invalidate()
-                return
-            }
-
-            val startLeft = thumbLeft
-            val startRight = thumbRight
-            val startFill = currentFill
-            val startStroke = currentStroke
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 200L
-                interpolator = FastOutSlowInInterpolator()
-                addUpdateListener { anim ->
-                    val t = anim.animatedValue as Float
-                    thumbLeft = startLeft + (targetLeft - startLeft) * t
-                    thumbRight = startRight + (targetRight - startRight) * t
-                    currentFill = ColorUtils.blendARGB(startFill, targetFill, t)
-                    currentStroke = ColorUtils.blendARGB(startStroke, targetStroke, t)
-                    invalidate()
-                }
-                start()
-            }
-        }
     }
 }
 

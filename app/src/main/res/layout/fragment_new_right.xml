@@ -134,28 +134,37 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="@android:color/transparent">
+        android:background="@android:color/transparent"
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
         <RelativeLayout
             android:id="@+id/dynamic_title_layout"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="10dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
 
             <!-- 动态类型切换:插画/漫画 · 小说 -->
             <FrameLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_alignParentStart="true"
-                android:layout_marginStart="8dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginBottom="10dp"
-                android:layout_toStartOf="@+id/dynamic_actions">
+                android:layout_centerVertical="true"
+                android:layout_toStartOf="@+id/dynamic_actions"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
-                <ceui.lisa.view.SegmentedToggleLayout
+                <ceui.pixiv.witstudio.widget.WitSegmentedControl
                     android:id="@+id/dynamic_type_toggle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    app:stl_textSize="16sp" />
+                    app:wit_segmentHorizontalPadding="10dp"
+                    app:wit_segmentTextSize="13sp" />
 
             </FrameLayout>
 
@@ -165,8 +174,9 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginStart="6dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -174,21 +184,23 @@
                     android:id="@+id/timeline_toggle"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginEnd="6dp"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:contentDescription="Timeline"
                     android:focusable="true"
                     android:padding="6dp"
                     android:src="@drawable/ic_baseline_dehaze_24"
-                    android:tint="@color/glare_unselected_text"
+                    android:tint="@color/v3_text_2"
                     tools:ignore="HardcodedText,UseAppTint" />
 
                 <!-- 筛选范围:全部 · 公开 · 私人 -->
-                <ceui.lisa.view.SegmentedToggleLayout
+                <ceui.pixiv.witstudio.widget.WitSegmentedControl
                     android:id="@+id/restrict_toggle"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    app:wit_segmentHorizontalPadding="9dp"
+                    app:wit_segmentTextSize="12.5sp" />
 
             </LinearLayout>
 
