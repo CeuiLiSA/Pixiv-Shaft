@@ -7,14 +7,14 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.setFragmentResult
 import ceui.lisa.R
 import ceui.lisa.databinding.SheetAccountActionsBinding
-import ceui.loxia.User
 import ceui.lisa.utils.GlideUtil
+import ceui.loxia.User
 import ceui.pixiv.ui.common.viewBinding
-import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 
 /**
@@ -42,7 +42,6 @@ class AccountActionsSheet : BottomSheetDialogFragment(R.layout.sheet_account_act
     }
 
     private val isCurrent: Boolean get() = arguments?.getBoolean(KEY_IS_CURRENT) == true
-
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

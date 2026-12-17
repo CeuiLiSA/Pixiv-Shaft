@@ -216,7 +216,18 @@ internal class CommunityCommentStore(
     fun loadMore(retry: Boolean = false) {
         val s = mutable.value
         val cursor = s.nextBefore ?: return
-        if (targetId <= 0L || !canLoadNextPage(true, s.loading, s.loadingMore, s.error != null, retry)) return
+        if (
+            targetId <= 0L ||
+            !canLoadNextPage(
+                hasNextPage = true,
+                loading = s.loading,
+                loadingMore = s.loadingMore,
+                hasError = s.error != null,
+                retry = retry,
+            )
+        ) {
+            return
+        }
         val account = activeUid
         mutable.update { it.copy(loadingMore = true, error = null) }
         loadJob = scope.launch {

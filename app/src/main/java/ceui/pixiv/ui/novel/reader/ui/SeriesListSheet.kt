@@ -164,9 +164,12 @@ class SeriesListSheet : BottomSheetDialogFragment(R.layout.sheet_reader_series) 
             dismissAllowingStateLoss()
         }
         if (currentIndex >= 0) {
-            binding.list.post {
-                (binding.list.layoutManager as? LinearLayoutManager)
-                    ?.scrollToPositionWithOffset(currentIndex, 0)
+            val list = binding.list
+            list.post {
+                if (view != null) {
+                    (list.layoutManager as? LinearLayoutManager)
+                        ?.scrollToPositionWithOffset(currentIndex, 0)
+                }
             }
         }
     }

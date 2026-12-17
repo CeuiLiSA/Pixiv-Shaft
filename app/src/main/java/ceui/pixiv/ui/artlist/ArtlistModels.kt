@@ -358,7 +358,17 @@ internal class ArtlistModel(private val saved: SavedStateHandle) : ViewModel() {
         val cur = mutableFilteredWorks.value
         val key = cur.key ?: return
         val cursor = cur.nextUrl ?: return
-        if (!canLoadNextPage(true, cur.loading, cur.loadingMore, cur.error != null, retry)) return
+        if (
+            !canLoadNextPage(
+                hasNextPage = true,
+                loading = cur.loading,
+                loadingMore = cur.loadingMore,
+                hasError = cur.error != null,
+                retry = retry,
+            )
+        ) {
+            return
+        }
         if (currentFilterKey(key.listId, key.refreshGeneration) != key) return
         filteredWorksJob?.cancel()
         mutableFilteredWorks.value = cur.copy(loadingMore = true, error = null)

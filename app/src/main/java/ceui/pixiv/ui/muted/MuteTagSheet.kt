@@ -115,7 +115,6 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
     private var authorOriginallyMuted = false
     private var authorSelected = false
 
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

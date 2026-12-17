@@ -128,7 +128,6 @@ class OtherFilterSheet : V3BottomSheetBase(R.layout.dialog_search_filter_other) 
                 draftIncludePotentialViolation, draftPotentialViolationPersist))
     }
 
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

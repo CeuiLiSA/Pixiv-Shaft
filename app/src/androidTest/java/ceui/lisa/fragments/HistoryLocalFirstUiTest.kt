@@ -11,7 +11,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatButton
-import androidx.appcompat.widget.SwitchCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -30,6 +29,7 @@ import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.history.HistoryDeviceDialog
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.widgets.M3SetRowView
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import java.util.concurrent.atomic.AtomicInteger
@@ -108,7 +108,7 @@ class HistoryLocalFirstUiTest {
         try {
             ActivityScenario.launch<TemplateActivity>(intent).use { scenario ->
                 scenario.onActivity { activity ->
-                    val toggle = activity.findViewById<SwitchCompat>(R.id.cloud_history_sync)
+                    val toggle = activity.findViewById<M3SetRowView>(R.id.cloud_history_sync)
                     assertFalse(toggle.isChecked)
                     assertFalse(settings.isCloudHistoryConsentShown)
                     toggle.performClick()

@@ -107,7 +107,16 @@ class MyInviteCodeViewModel @Inject constructor(
     fun loadMore() {
         val current = _state.value
         val existing = current.data ?: return
-        if (current.refreshing || !canLoadNextPage(existing.hasMore, current.loading, current.loadingMore)) return
+        if (
+            current.refreshing ||
+            !canLoadNextPage(
+                hasNextPage = existing.hasMore,
+                loading = current.loading,
+                loadingMore = current.loadingMore,
+            )
+        ) {
+            return
+        }
         val uid = SessionManager.loggedInUid
         if (uid <= 0L || existing.uid != uid) return
 

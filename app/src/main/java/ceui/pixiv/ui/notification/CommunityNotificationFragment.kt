@@ -55,13 +55,13 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 internal data class CommunityNotificationFeedItem(
     val notification: CommunityNotificationItem,
@@ -421,6 +421,4 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
             )
         }
     }
-
 }
-

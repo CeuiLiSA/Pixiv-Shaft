@@ -29,7 +29,6 @@ class NumberRangeInputSheet : V3BottomSheetBase(R.layout.dialog_search_filter_nu
     private val requestKey: String
         get() = requireArguments().getString(ARG_REQUEST_KEY).orEmpty()
 
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

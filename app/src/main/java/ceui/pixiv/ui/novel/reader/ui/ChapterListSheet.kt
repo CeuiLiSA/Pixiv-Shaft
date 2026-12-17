@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.databinding.ItemReaderChapterRowBinding
 import ceui.lisa.databinding.SheetReaderListFullBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.novel.reader.NovelReaderV3ViewModel
 import ceui.pixiv.ui.novel.reader.paginate.ChapterOutlineEntry
 import ceui.pixiv.utils.letDrawBehindNavBar
@@ -24,13 +25,12 @@ interface ChapterSheetCallback {
     fun onChapterSelected(entry: ChapterOutlineEntry)
 }
 
-class ChapterListSheet : BottomSheetDialogFragment() {
+class ChapterListSheet : BottomSheetDialogFragment(R.layout.sheet_reader_list_full) {
 
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetReaderListFullBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetReaderListFullBinding::bind)
 
     private val currentSourceStart: Int by lazy {
         requireArguments().getInt(ARG_CURRENT_SOURCE_START)
@@ -40,15 +40,10 @@ class ChapterListSheet : BottomSheetDialogFragment() {
         ViewModelProvider(requireParentFragment())[NovelReaderV3ViewModel::class.java]
     }
 
-    private var listView: RecyclerView? = null
     private var currentIndex: Int = -1
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View {
-        _binding = SheetReaderListFullBinding.inflate(inflater, container, false)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         val chapters = readerViewModel.getChapterOutline()
         binding.title.text = getString(R.string.chapters_title)
         binding.count.text = getString(R.string.chapters_count, chapters.size)
@@ -59,23 +54,20 @@ class ChapterListSheet : BottomSheetDialogFragment() {
             (parentFragment as? ChapterSheetCallback)?.onChapterSelected(entry)
             dismissAllowingStateLoss()
         }
-        listView = binding.list
-        return binding.root
     }
 
     override fun onStart() {
         super.onStart()
         ReaderSheetUi.applyExpandedHeight(this)
-        listView?.post {
-            val lm = listView?.layoutManager as? LinearLayoutManager ?: return@post
-            if (currentIndex >= 0) lm.scrollToPositionWithOffset(currentIndex, 0)
+        if (currentIndex >= 0) {
+            val list = binding.list
+            list.post {
+                if (view != null) {
+                    (list.layoutManager as? LinearLayoutManager)
+                        ?.scrollToPositionWithOffset(currentIndex, 0)
+                }
+            }
         }
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-        listView = null
     }
 
     private fun resolveCurrentIndex(chapters: List<ChapterOutlineEntry>): Int {

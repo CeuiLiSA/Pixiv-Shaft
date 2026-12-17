@@ -24,17 +24,30 @@ suspend fun <T> fetchCursorBatch(
     maxPages: Int = 4,
     fetch: suspend (cursor: String?) -> CursorPage<T>,
 ): CursorPage<T> {
-    val collected = ArrayList<T>()
+    require(minItems >= 1) { "minItems must be >= 1, was $minItems" }
+    require(maxPages >= 1) { "maxPages must be >= 1, was $maxPages" }
+    var collected: ArrayList<T>? = null
     var next = cursor
     var pages = 0
     while (pages < maxPages) {
         val page = fetch(next)
-        collected.addAll(page.items)
         next = page.nextCursor
         pages++
-        if (collected.size >= minItems || next == null) break
+        if (collected == null) {
+            if (page.items.size >= minItems || next == null || pages >= maxPages) {
+                return CursorPage(page.items, next)
+            }
+            if (page.items.isNotEmpty()) {
+                collected = ArrayList<T>(maxOf(minItems, page.items.size)).apply {
+                    addAll(page.items)
+                }
+            }
+        } else {
+            collected.addAll(page.items)
+            if (collected.size >= minItems || next == null) break
+        }
     }
-    return CursorPage(collected, next)
+    return CursorPage(collected ?: emptyList(), next)
 }
 
 /**

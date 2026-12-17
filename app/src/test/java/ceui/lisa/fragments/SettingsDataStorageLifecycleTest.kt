@@ -46,8 +46,11 @@ class SettingsDataStorageLifecycleTest {
             val activity = controller.get()
             val fragment = FragmentSettingsData()
             activity.supportFragmentManager.beginTransaction().add(fragment, "settings").commitNow()
-            ReflectionHelpers.callInstanceMethod<Void>(fragment, "loadBulkDownloadCacheSizeAsync",
-                ReflectionHelpers.ClassParameter.from(M3SetRowView::class.java, M3SetRowView(activity)))
+            ReflectionHelpers.callInstanceMethod<Void>(
+                fragment,
+                "loadBulkDownloadCacheSizeAsync",
+                ReflectionHelpers.ClassParameter.from(M3SetRowView::class.java, M3SetRowView(activity)),
+            )
             assertTrue("Worker must reach formatting", BlockingSizeFormatter.started.await(5, TimeUnit.SECONDS))
             val signal = ReflectionHelpers.getField<CancellationSignal>(fragment, "bulkSizeSignal")
 

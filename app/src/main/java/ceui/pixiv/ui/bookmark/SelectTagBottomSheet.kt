@@ -58,7 +58,6 @@ class SelectTagBottomSheet : BottomSheetDialogFragment(R.layout.sheet_select_tag
     private val listFragment: SelectTagFeedFragment?
         get() = childFragmentManager.findFragmentById(R.id.tag_list_container) as? SelectTagFeedFragment
 
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

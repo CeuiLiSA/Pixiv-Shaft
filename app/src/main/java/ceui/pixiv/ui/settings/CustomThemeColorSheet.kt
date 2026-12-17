@@ -35,7 +35,6 @@ class CustomThemeColorSheet : V3BottomSheetBase(R.layout.sheet_custom_theme_colo
     /** 输入框自己触发的回写不该再去改输入框，否则光标乱跳。 */
     private var updatingHexInput = false
 
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

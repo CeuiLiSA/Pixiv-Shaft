@@ -214,7 +214,15 @@ internal class ArtlistWorkCoverPickerModel internal constructor(
     fun loadMore(fromScroll: Boolean = false) {
         val current = mutableState.value
         val cursor = nextCursor
-        if (!canLoadNextPage(cursor != null, current.loadingInitial, current.loadingMore, fromScroll && current.loadMoreError)) {
+        if (
+            !canLoadNextPage(
+                hasNextPage = cursor != null,
+                loading = current.loadingInitial,
+                loadingMore = current.loadingMore,
+                hasError = current.loadMoreError,
+                retry = !fromScroll,
+            )
+        ) {
             return
         }
         mutableState.value = current.copy(loadingMore = true, loadMoreError = false)

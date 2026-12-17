@@ -46,7 +46,6 @@ class DurationPickerSheet : V3BottomSheetBase(R.layout.dialog_search_filter_dura
     private val requestKey: String
         get() = requireArguments().getString(ARG_REQUEST_KEY).orEmpty()
 
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding.btnCancel.setTextColor(palette.textAccent)
