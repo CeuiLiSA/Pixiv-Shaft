@@ -13,6 +13,7 @@ import ceui.pixiv.api.model.Comment
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.findActionReceiverOrNull
+import ceui.pixiv.ui.common.keyedDiffCallback
 import ceui.pixiv.ui.user.UserActionReceiver
 import ceui.pixiv.ui.user.binding_loadUserIcon
 import ceui.pixiv.utils.DateParse
@@ -68,13 +69,7 @@ class ChildCommentAdapter : ListAdapter<ChildCommentItem, ChildCommentViewHolder
     }
 
     companion object {
-        private val DIFF = object : DiffUtil.ItemCallback<ChildCommentItem>() {
-            override fun areItemsTheSame(oldItem: ChildCommentItem, newItem: ChildCommentItem): Boolean =
-                oldItem.comment.id == newItem.comment.id
-
-            override fun areContentsTheSame(oldItem: ChildCommentItem, newItem: ChildCommentItem): Boolean =
-                oldItem == newItem
-        }
+        private val DIFF = keyedDiffCallback<ChildCommentItem, Long> { it.comment.id }
     }
 }
 

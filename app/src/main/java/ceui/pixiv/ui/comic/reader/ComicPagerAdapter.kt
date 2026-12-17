@@ -7,7 +7,6 @@ import android.graphics.Color
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.databinding.CellComicPageBinding
@@ -16,6 +15,7 @@ import ceui.pixiv.imageloader.ImageLoadState
 import ceui.pixiv.imageloader.ImageLoadTask
 import ceui.pixiv.imageloader.PageImageSource
 import ceui.pixiv.imageloader.observeState
+import ceui.pixiv.ui.common.keyedDiffCallback
 import ceui.pixiv.ui.task.TaskStatus
 import ceui.pixiv.utils.loadZoomImage
 import com.github.panpf.zoomimage.util.OffsetCompat
@@ -200,9 +200,6 @@ class ComicPagerAdapter(
         /** userTransform 是相对「适应屏幕」基准的倍率；留一点余量，别把回弹残差当成放大。 */
         private const val ZOOMED_EPSILON = 0.01f
 
-        private val DIFF = object : DiffUtil.ItemCallback<ComicReaderV3ViewModel.ComicPage>() {
-            override fun areItemsTheSame(a: ComicReaderV3ViewModel.ComicPage, b: ComicReaderV3ViewModel.ComicPage) = a.index == b.index
-            override fun areContentsTheSame(a: ComicReaderV3ViewModel.ComicPage, b: ComicReaderV3ViewModel.ComicPage) = a == b
-        }
+        private val DIFF = keyedDiffCallback<ComicReaderV3ViewModel.ComicPage, Int> { it.index }
     }
 }

@@ -40,6 +40,7 @@ import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.SkeletonBlock
+import ceui.pixiv.ui.common.canLoadNextPage
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
@@ -213,8 +214,17 @@ internal class ArtlistWorkCoverPickerModel internal constructor(
     fun loadMore(fromScroll: Boolean = false) {
         val current = mutableState.value
         val cursor = nextCursor
-        if (current.loadingInitial || current.loadingMore || cursor == null) return
-        if (fromScroll && current.loadMoreError) return
+        if (
+            !canLoadNextPage(
+                hasNextPage = cursor != null,
+                loading = current.loadingInitial,
+                loadingMore = current.loadingMore,
+                hasError = current.loadMoreError,
+                retry = !fromScroll,
+            )
+        ) {
+            return
+        }
         mutableState.value = current.copy(loadingMore = true, loadMoreError = false)
         fetchJob = viewModelScope.launch {
             fetchBatch(reset = false)

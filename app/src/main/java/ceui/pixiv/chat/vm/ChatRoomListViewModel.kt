@@ -7,6 +7,7 @@ import ceui.pixiv.chat.api.ChatConversationsRepository
 import ceui.pixiv.chat.api.ChatFrame
 import ceui.pixiv.chat.ui.ChatRoomEntry
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.common.canLoadNextPage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,7 +93,7 @@ class ChatRoomListViewModel(
     /** Append the next page if a cursor is available + we aren't already loading. */
     fun loadMore() {
         val current = _state.value
-        if (current.loadingMore || current.nextCursor == null) return
+        if (!canLoadNextPage(current.nextCursor != null, loadingMore = current.loadingMore)) return
         val uid = SessionManager.loggedInUid
         if (uid <= 0L) return
         _state.update { it.copy(loadingMore = true) }

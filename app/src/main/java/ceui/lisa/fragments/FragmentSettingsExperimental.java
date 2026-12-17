@@ -72,8 +72,6 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
                 Common.showToast(getString(R.string.string_428));
             }
         });
-        baseBind.autoSnapshotOnBookmarkRela.setOnClickListener(v ->
-                baseBind.autoSnapshotOnBookmark.performClick());
 
         baseBind.autoSnapshotOnFollowingChange.setChecked(Shaft.sSettings.isAutoSnapshotOnFollowingChange());
         baseBind.autoSnapshotOnFollowingChange.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -81,8 +79,6 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             Local.setSettings(Shaft.sSettings);
             Common.showToast(getString(R.string.string_428));
         });
-        baseBind.autoSnapshotOnFollowingChangeRela.setOnClickListener(v ->
-                baseBind.autoSnapshotOnFollowingChange.performClick());
 
         bindAutoSnapshotQuotaRow();
 
@@ -92,8 +88,6 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             Shaft.sSettings.setAutoSnapshotPreferCachedOriginal(isChecked);
             Local.setSettings(Shaft.sSettings);
         });
-        baseBind.autoSnapshotPreferCachedOriginalRela.setOnClickListener(v ->
-                baseBind.autoSnapshotPreferCachedOriginal.performClick());
 
         // 插画/漫画自动生成快照：只记录并生成本地行为信号，不涉及站外 UGC。
         baseBind.autoSnapshotOnIllustManga.setChecked(Shaft.sSettings.isAutoSnapshotOnIllustManga());
@@ -105,20 +99,18 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
                 Common.showToast(getString(R.string.string_428));
             }
         });
-        baseBind.autoSnapshotOnIllustMangaRela.setOnClickListener(v ->
-                baseBind.autoSnapshotOnIllustManga.performClick());
 
         // google(Play)渠道不展示公开聊天室横幅开关，与 SettingsCatalog 索引一致。
         if (ceui.lisa.BuildConfig.IS_LITE) {
-            baseBind.showChatRoomPushBannerRela.setVisibility(View.GONE);
+            baseBind.showChatRoomPushBanner.setVisibility(View.GONE);
             // 上面整组消失后 Firebase 成了页内唯一一行,它原本用来跟前一组拉开的
             // 上外边距就成了页首一块空白,去掉。改完必须 setLayoutParams 回写:直接改 lp 字段
             // 只是碰巧因为 initData() 跑在首次 layout 之前才生效,靠的是时序不是契约;
             // setLayoutParams 内部会 requestLayout,任何时机调用都对。
             ViewGroup.MarginLayoutParams lp =
-                    (ViewGroup.MarginLayoutParams) baseBind.isFirebaseEnableRela.getLayoutParams();
+                    (ViewGroup.MarginLayoutParams) baseBind.isFirebaseEnable.getLayoutParams();
             lp.topMargin = 0;
-            baseBind.isFirebaseEnableRela.setLayoutParams(lp);
+            baseBind.isFirebaseEnable.setLayoutParams(lp);
             bindFirebaseRow();
             return;
         }
@@ -133,8 +125,6 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.showChatRoomPushBannerRela.setOnClickListener(v ->
-                baseBind.showChatRoomPushBanner.performClick());
 
         bindFirebaseRow();
     }
@@ -166,7 +156,6 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             ceui.pixiv.db.DbTracePrefs.setEnabled(isChecked);
             Common.showToast(getString(R.string.string_428));
         });
-        baseBind.dbCallTraceRela.setOnClickListener(v -> baseBind.dbCallTrace.performClick());
     }
 
     /** 「数据库耗时异常记录」入口，发行包可见。 */
@@ -266,15 +255,13 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
      */
     private void bindDebugFakeInvalidRow() {
         if (!ceui.lisa.BuildConfig.DEBUG) {
-            baseBind.debugFakeInvalidRela.setVisibility(View.GONE);
+            baseBind.debugFakeInvalidSwitch.setVisibility(View.GONE);
             return;
         }
         baseBind.debugFakeInvalidSwitch.setChecked(
                 ceui.pixiv.ui.debug.DebugInvalidWorks.INSTANCE.getEnabled());
         baseBind.debugFakeInvalidSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
                 ceui.pixiv.ui.debug.DebugInvalidWorks.INSTANCE.setEnabled(isChecked));
-        baseBind.debugFakeInvalidRela.setOnClickListener(v ->
-                baseBind.debugFakeInvalidSwitch.performClick());
     }
 
     private void bindFirebaseRow() {
@@ -288,13 +275,11 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
                 FirebaseAnalytics.getInstance(mContext).setAnalyticsCollectionEnabled(isChecked);
             }
         });
-        baseBind.isFirebaseEnableRela.setOnClickListener(v ->
-                baseBind.isFirebaseEnable.performClick());
     }
 
     private void bindAutoSnapshotQuotaRow() {
         refreshAutoSnapshotQuotaLabel();
-        baseBind.autoSnapshotQuotaRela.setOnClickListener(v -> showAutoSnapshotQuotaDialog());
+        baseBind.autoSnapshotQuota.setOnClickListener(v -> showAutoSnapshotQuotaDialog());
     }
 
     private void refreshAutoSnapshotQuotaLabel() {

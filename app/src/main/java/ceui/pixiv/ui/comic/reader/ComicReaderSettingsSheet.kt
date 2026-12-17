@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import ceui.lisa.R
@@ -15,16 +14,16 @@ import ceui.lisa.databinding.ItemReaderSettingSegmentedBinding
 import ceui.lisa.databinding.ItemReaderSettingSliderBinding
 import ceui.lisa.databinding.ItemReaderSettingSwitchBinding
 import ceui.lisa.databinding.SheetComicReaderSettingsBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.letDrawBehindNavBar
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlin.math.roundToInt
 
-class ComicReaderSettingsSheet : BottomSheetDialogFragment() {
+class ComicReaderSettingsSheet : BottomSheetDialogFragment(R.layout.sheet_comic_reader_settings) {
 
-    private var _binding: SheetComicReaderSettingsBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetComicReaderSettingsBinding::bind)
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
@@ -43,8 +42,8 @@ class ComicReaderSettingsSheet : BottomSheetDialogFragment() {
         }
     }
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _binding = SheetComicReaderSettingsBinding.inflate(inflater, container, false)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         val ctx = requireContext()
 
         bindReadingMode(ctx)
@@ -54,13 +53,6 @@ class ComicReaderSettingsSheet : BottomSheetDialogFragment() {
         bindBrightness()
         bindSliders()
         bindSwitches()
-
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
     }
 
     private fun bindReadingMode(ctx: Context) {

@@ -69,63 +69,28 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
-                android:id="@+id/muzei_source_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/muzei_source"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="150dp"
+                app:m3Title="@string/muzei_source_title"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="150dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/muzei_source_title" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/muzei_source"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/muzei_allow_r18_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/muzei_allow_r18"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/muzei_allow_r18"
+                app:m3Desc="@string/muzei_allow_r18_desc"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/muzei_allow_r18" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/muzei_allow_r18_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/muzei_allow_r18"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/muzei_refresh_rela"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/muzei_refresh_now" />
-                </LinearLayout>
-
-                <TextView style="@style/M3SetArrow" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_bottom"
+                app:m3Title="@string/muzei_refresh_now"
+                app:m3Accessory="arrow" />
 
         </LinearLayout>
 

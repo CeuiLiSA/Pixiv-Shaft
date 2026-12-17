@@ -47,107 +47,47 @@
             android:paddingTop="10dp"
             android:paddingEnd="16dp">
 
-            <RelativeLayout
-                android:id="@+id/default_upscale_model_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/default_upscale_model"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_top">
+                android:background="@drawable/wit_row_top"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_default_upscale_model"
+                app:m3Value="@string/string_not_set"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_default_upscale_model" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/default_upscale_model"
-                    style="@style/M3SetValue"
-                    android:text="@string/string_not_set" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/default_rembg_model_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/default_rembg_model"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_default_rembg_model"
+                app:m3Value="@string/string_not_set"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_default_rembg_model" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/default_rembg_model"
-                    style="@style/M3SetValue"
-                    android:text="@string/string_not_set" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/rife_model_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/rife_model_status"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_rife_model"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_rife_model" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/rife_model_status"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/bubble_detector_model_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/bubble_detector_model_status"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_bubble_detector_model"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_bubble_detector_model" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/bubble_detector_model_status"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/ocr_model_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/ocr_model_status"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_mid">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_ocr_model" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/ocr_model_status"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/string_ocr_model"
+                app:m3Accessory="value" />
 
             <RelativeLayout
                 android:id="@+id/translate_target_language_rela"
@@ -198,25 +138,13 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
-                android:id="@+id/ai_translate_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/ai_translate_status"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_bottom">
-
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/ai_translate_settings_title" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/ai_translate_status"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
+                android:background="@drawable/wit_row_bottom"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/ai_translate_settings_title"
+                app:m3Accessory="value" />
 
         </LinearLayout>
 

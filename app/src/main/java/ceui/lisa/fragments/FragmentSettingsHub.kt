@@ -136,7 +136,7 @@ class FragmentSettingsHub : BaseFragment<FragmentSettingsHubBinding>() {
             }
             row.findViewById<TextView>(R.id.result_path).text = path
             row.setOnClickListener {
-                SettingsCatalog.open(mContext, entry.category, entry.idName)
+                SettingsCatalog.open(mContext, entry.category, entry.rowId)
             }
             SettingsCatalog.applyThemedRowBg(row)
             container.addView(row)

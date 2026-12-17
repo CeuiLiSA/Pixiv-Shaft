@@ -28,7 +28,7 @@ class MuzeiSettingsFragment : SettingsPageFragment<FragmentSettingsMuzeiBinding>
         val names = sources.map { getString(it.labelRes) }.toTypedArray()
 
         baseBind.muzeiSource.text = getString(MuzeiPrefs.source.labelRes)
-        baseBind.muzeiSourceRela.setOnClickListener {
+        baseBind.muzeiSource.setOnClickListener {
             WitDialog.CheckableDialogBuilder(mActivity)
                 .setCheckedIndex(sources.indexOf(MuzeiPrefs.source))
                 .addItems(names) { dialog, which ->
@@ -48,7 +48,6 @@ class MuzeiSettingsFragment : SettingsPageFragment<FragmentSettingsMuzeiBinding>
             MuzeiPrefs.allowR18 = isChecked
             reloadIfLoggedIn()
         }
-        baseBind.muzeiAllowR18Rela.setOnClickListener { baseBind.muzeiAllowR18.performClick() }
 
         baseBind.muzeiRefreshRela.setOnClickListener {
             if (reloadIfLoggedIn()) {

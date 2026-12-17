@@ -177,9 +177,8 @@ public class FragmentSettingsAccount extends SettingsPageFragment<FragmentSettin
                 Common.showToast(getString(R.string.app_lock_disabled));
             }
         });
-        baseBind.appLockRela.setOnClickListener(v -> baseBind.appLock.performClick());
 
-        baseBind.appLockTimeoutRela.setOnClickListener(v -> {
+        baseBind.appLockTimeout.setOnClickListener(v -> {
             RelockTimeout[] options = RelockTimeout.values();
             String[] labels = new String[options.length];
             for (int i = 0; i < options.length; i++) {
@@ -202,9 +201,9 @@ public class FragmentSettingsAccount extends SettingsPageFragment<FragmentSettin
     private void renderAppLock() {
         boolean enabled = AppLock.isEnabled();
         baseBind.appLock.setChecked(enabled);
-        baseBind.appLockTimeoutRela.setVisibility(enabled ? View.VISIBLE : View.GONE);
-        baseBind.appLockRela.setBackgroundResource(WitRowStyle.rowBackground(0, enabled ? 2 : 1));
-        WitRowStyle.applyThemedRowBg(baseBind.appLockRela);
+        baseBind.appLockTimeout.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        baseBind.appLock.setBackgroundResource(WitRowStyle.rowBackground(0, enabled ? 2 : 1));
+        WitRowStyle.applyThemedRowBg(baseBind.appLock);
         baseBind.appLockTimeout.setText(AppLock.getRelockTimeout().getLabelRes());
     }
 }

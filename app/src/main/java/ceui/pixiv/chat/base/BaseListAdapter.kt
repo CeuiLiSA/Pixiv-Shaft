@@ -41,33 +41,6 @@ abstract class BaseListAdapter<T : Any, VH : RecyclerView.ViewHolder>(
     diffCallback: DiffUtil.ItemCallback<T>
 ) : ListAdapter<T, VH>(diffCallback) {
 
-    companion object {
-        /**
-         * Build a [DiffUtil.ItemCallback] using a key selector.
-         * Items with the same key are considered the same; content equality uses `equals`.
-         */
-        fun <T : Any, K> diffCallback(
-            keySelector: (T) -> K
-        ): DiffUtil.ItemCallback<T> = diffCallback(
-            areItemsSame = { a, b -> keySelector(a) == keySelector(b) }
-        )
-
-        /**
-         * Build a [DiffUtil.ItemCallback] by delegating
-         * identity / content checks to the caller for the data type.
-         */
-        fun <T : Any> diffCallback(
-            areItemsSame: (old: T, new: T) -> Boolean,
-            areContentsSame: (old: T, new: T) -> Boolean = { a, b -> a == b }
-        ): DiffUtil.ItemCallback<T> = object : DiffUtil.ItemCallback<T>() {
-            override fun areItemsTheSame(oldItem: T, newItem: T): Boolean =
-                areItemsSame(oldItem, newItem)
-
-            override fun areContentsTheSame(oldItem: T, newItem: T): Boolean =
-                areContentsSame(oldItem, newItem)
-        }
-    }
-
     // ── ViewType support ────────────────────────────────────────────────────
 
     /**

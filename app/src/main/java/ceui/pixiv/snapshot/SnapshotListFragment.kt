@@ -35,6 +35,7 @@ import ceui.pixiv.ui.common.JustifiedItemDecoration
 import ceui.pixiv.ui.common.JustifiedItemSource
 import ceui.pixiv.ui.common.JustifiedLayoutManager
 import ceui.pixiv.ui.common.JUSTIFIED_ROW_HEIGHT_FACTOR
+import ceui.pixiv.ui.common.keyedDiffCallback
 import ceui.pixiv.ui.common.scrollToPositionWithOffset
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -647,13 +648,7 @@ private class SnapshotAdapter(
     }
 
     companion object {
-        private val DIFF = object : DiffUtil.ItemCallback<SnapshotCard>() {
-            override fun areItemsTheSame(oldItem: SnapshotCard, newItem: SnapshotCard): Boolean =
-                oldItem.snapshotId == newItem.snapshotId
-
-            override fun areContentsTheSame(oldItem: SnapshotCard, newItem: SnapshotCard): Boolean =
-                oldItem == newItem
-        }
+        private val DIFF = keyedDiffCallback<SnapshotCard, String> { it.snapshotId }
 
         /** 选中态刷新用。只为让 DefaultItemAnimator 复用 ViewHolder，不承载业务含义。 */
         private val PAYLOAD_SELECTION = Any()

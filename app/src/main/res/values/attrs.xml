@@ -51,4 +51,21 @@
     <attr name="shaftToolbarSearchBg" format="color" />
     <attr name="shaftToolbarSearchStroke" format="color" />
 
+    <!-- 设置页里的一行：左侧标题/描述 + 右侧附属控件（开关 / 当前值 / 箭头） -->
+    <declare-styleable name="M3SetRowView">
+        <attr name="m3Title" format="string" />
+        <attr name="m3Desc" format="string" />
+        <!-- 右侧当前值（m3Accessory=value/arrow 时的初始文案，代码一般会再改写） -->
+        <attr name="m3Value" format="string" />
+        <!-- none=只有文字；toggle=右侧开关；value=右侧当前值；arrow=右侧当前值 + 箭头 -->
+        <attr name="m3Accessory">
+            <enum name="none" value="0" />
+            <enum name="toggle" value="1" />
+            <enum name="value" value="2" />
+            <enum name="arrow" value="3" />
+        </attr>
+        <!-- 覆盖文字列右侧留给附属控件的间距（M3SetTexts 默认 72dp） -->
+        <attr name="m3TextsMarginEnd" format="dimension" />
+    </declare-styleable>
+
 </resources>

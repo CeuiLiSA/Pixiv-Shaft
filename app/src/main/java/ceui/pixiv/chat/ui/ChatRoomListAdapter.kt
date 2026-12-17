@@ -14,6 +14,7 @@ import ceui.lisa.databinding.ChatItemRoomHeroBinding
 import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.chat.base.BaseListAdapter
+import ceui.pixiv.ui.common.keyedDiffCallback
 import com.bumptech.glide.Glide
 
 /**
@@ -35,7 +36,7 @@ import com.bumptech.glide.Glide
 class ChatRoomListAdapter(
     private val onClick: (ChatRoomEntry) -> Unit,
 ) : BaseListAdapter<ChatRoomEntry, RecyclerView.ViewHolder>(
-    diffCallback(keySelector = { it.room }),
+    keyedDiffCallback(keySelector = { it.room }),
 ) {
 
     private var cachedPalette: V3Palette? = null

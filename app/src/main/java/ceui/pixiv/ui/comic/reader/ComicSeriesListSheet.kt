@@ -23,6 +23,7 @@ import ceui.lisa.databinding.SheetReaderSeriesBinding
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.SeriesCache
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.novel.reader.ui.ReaderSheetUi
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -82,13 +83,12 @@ class ComicSeriesListViewModel(
     }
 }
 
-class ComicSeriesListSheet : BottomSheetDialogFragment() {
+class ComicSeriesListSheet : BottomSheetDialogFragment(R.layout.sheet_reader_series) {
 
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var bindingRef: SheetReaderSeriesBinding? = null
-    private val binding get() = bindingRef!!
+    private val binding by viewBinding(SheetReaderSeriesBinding::bind)
 
     private val seriesId: Long by lazy { requireArguments().getLong(ARG_SERIES_ID) }
     private val currentIllustId: Long by lazy { requireArguments().getLong(ARG_CURRENT_ILLUST_ID) }
@@ -98,12 +98,8 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
         ViewModelProvider(this, ComicSeriesListViewModel.factory(seriesId))[ComicSeriesListViewModel::class.java]
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View {
-        bindingRef = SheetReaderSeriesBinding.inflate(inflater, container, false)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         binding.title.text = seriesTitle?.takeIf { it.isNotBlank() }
             ?: getString(R.string.series_sheet_title)
 
@@ -134,17 +130,11 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
                 }
             }
         }
-        return binding.root
     }
 
     override fun onStart() {
         super.onStart()
         ReaderSheetUi.applyExpandedHeight(this)
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        bindingRef = null
     }
 
     private fun showEmpty(msg: String) {
@@ -178,9 +168,12 @@ class ComicSeriesListSheet : BottomSheetDialogFragment() {
             activity?.finish()
         }
         if (currentIndex >= 0) {
-            binding.list.post {
-                (binding.list.layoutManager as? LinearLayoutManager)
-                    ?.scrollToPositionWithOffset(currentIndex, 0)
+            val list = binding.list
+            list.post {
+                if (view != null) {
+                    (list.layoutManager as? LinearLayoutManager)
+                        ?.scrollToPositionWithOffset(currentIndex, 0)
+                }
             }
         }
     }

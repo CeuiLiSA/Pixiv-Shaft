@@ -2,7 +2,6 @@ package ceui.pixiv.community.ui
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -35,17 +34,11 @@ import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.ui.common.BottomDividerDecoration
+import ceui.pixiv.ui.common.styleFeedStateViews
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.v3.V3FilterPillBar
 import ceui.pixiv.ui.v3.setupV3Toolbar
-import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
-import ceui.pixiv.witstudio.theme.lineHeightRatio
-import ceui.pixiv.witstudio.theme.pressScale
-import ceui.pixiv.witstudio.theme.ripple
-import ceui.pixiv.witstudio.theme.shape
-import ceui.pixiv.witstudio.theme.v3Font
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -227,7 +220,7 @@ class CommunityFollowsFragment : FeedFragment(R.layout.fragment_community_follow
         val content = view.findViewById<FrameLayout>(R.id.community_follows_content)
         val column = view.findViewById<View>(R.id.community_follows_column)
         setupV3Toolbar(view, getString(R.string.community_follows_title), content)
-        styleStateViews()
+        styleFeedStateViews(requireContext(), feedBinding.feedStateText, feedBinding.feedStateAction)
 
         content.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
             val target = minOf(r - l, ctx.dp(720))
@@ -300,26 +293,6 @@ class CommunityFollowsFragment : FeedFragment(R.layout.fragment_community_follow
                 putExtra(Params.USER_ID, uid)
             },
         )
-    }
-
-    private fun styleStateViews() {
-        val ctx = requireContext()
-        val p = V3Palette.from(ctx)
-        feedBinding.feedStateText.apply {
-            typeface = ctx.v3Font(400)
-            textSize = 14f
-            setTextColor(ctx.color(R.color.v3_text_2))
-            lineHeightRatio(1.6f)
-        }
-        feedBinding.feedStateAction.apply {
-            typeface = ctx.v3Font(600)
-            textSize = 14f
-            setTextColor(p.onPrimary)
-            background = ctx.ripple(p.pillPrimary(999f), shape(999f, Color.WHITE))
-            minHeight = ctx.dp(48)
-            setPadding(ctx.dp(20), ctx.dp(10), ctx.dp(20), ctx.dp(10))
-            pressScale()
-        }
     }
 
     companion object {

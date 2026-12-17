@@ -12,7 +12,8 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.database.NovelAnnotationEntity
 import ceui.lisa.databinding.ItemReaderAnnotationRowBinding
-import ceui.lisa.databinding.SheetReaderAnnotationsBinding
+import ceui.lisa.databinding.SheetReaderListEmptyBinding
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.novel.reader.NovelReaderV3ViewModel
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -23,24 +24,19 @@ interface AnnotationSheetCallback {
     fun onDeleteAnnotation(entry: NovelAnnotationEntity)
 }
 
-class AnnotationsSheet : BottomSheetDialogFragment() {
+class AnnotationsSheet : BottomSheetDialogFragment(R.layout.sheet_reader_list_empty) {
 
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetReaderAnnotationsBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetReaderListEmptyBinding::bind)
 
     private val readerViewModel: NovelReaderV3ViewModel by lazy {
         ViewModelProvider(requireParentFragment())[NovelReaderV3ViewModel::class.java]
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View {
-        _binding = SheetReaderAnnotationsBinding.inflate(inflater, container, false)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         binding.title.text = getString(R.string.annotations_title)
         binding.list.layoutManager = LinearLayoutManager(requireContext())
 
@@ -59,17 +55,11 @@ class AnnotationsSheet : BottomSheetDialogFragment() {
                 }
             }
         }
-        return binding.root
     }
 
     override fun onStart() {
         super.onStart()
         ReaderSheetUi.applyTransparentBackground(this)
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
     }
 
     private class Adapter(

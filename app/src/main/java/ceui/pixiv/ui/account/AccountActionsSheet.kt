@@ -1,21 +1,20 @@
 package ceui.pixiv.ui.account
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.setFragmentResult
 import ceui.lisa.R
 import ceui.lisa.databinding.SheetAccountActionsBinding
-import ceui.loxia.User
 import ceui.lisa.utils.GlideUtil
-import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.loxia.User
+import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 
 /**
@@ -30,13 +29,12 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
  * 真正的切号 / 导出 / 复制都还在 [AccountSwitchV3Fragment] 里执行。sheet 与 fragment
  * 生命周期不同（切号会重启整个 app），把写操作留在宿主页面一处收口更好排查。
  */
-class AccountActionsSheet : BottomSheetDialogFragment() {
+class AccountActionsSheet : BottomSheetDialogFragment(R.layout.sheet_account_actions) {
 
     // edgeToEdge：让 window 画到导航栏底下，root 的圆角背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    private var _binding: SheetAccountActionsBinding? = null
-    private val binding get() = _binding!!
+    private val binding by viewBinding(SheetAccountActionsBinding::bind)
 
     private val user: User? by lazy {
         @Suppress("DEPRECATION")
@@ -44,20 +42,6 @@ class AccountActionsSheet : BottomSheetDialogFragment() {
     }
 
     private val isCurrent: Boolean get() = arguments?.getBoolean(KEY_IS_CURRENT) == true
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View {
-        _binding = SheetAccountActionsBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

@@ -40,7 +40,7 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
         {
             ceui.pixiv.ui.upscale.UpscaleModel saved = ceui.pixiv.ui.upscale.ModelPickerDialog.Companion.getSavedModel();
             baseBind.defaultUpscaleModel.setText(saved != null ? saved.getDisplayName() : getString(R.string.string_not_set));
-            baseBind.defaultUpscaleModelRela.setOnClickListener(v -> {
+            baseBind.defaultUpscaleModel.setOnClickListener(v -> {
                 ceui.pixiv.ui.upscale.ModelPickerDialog.Companion.show(getChildFragmentManager(), model -> {
                     Shaft.sSettings.setDefaultUpscaleModel(model.name());
                     Local.setSettings(Shaft.sSettings);
@@ -54,7 +54,7 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
         {
             ceui.pixiv.ui.upscale.RembgModel savedRembg = ceui.pixiv.ui.upscale.RembgModelPickerDialog.Companion.getSavedModel();
             baseBind.defaultRembgModel.setText(savedRembg != null ? savedRembg.getDisplayName() : getString(R.string.string_not_set));
-            baseBind.defaultRembgModelRela.setOnClickListener(v -> {
+            baseBind.defaultRembgModel.setOnClickListener(v -> {
                 if (getChildFragmentManager().findFragmentByTag("RembgModelPickerDialog") != null) return;
                 ceui.pixiv.ui.upscale.RembgModelPickerDialog dialog = new ceui.pixiv.ui.upscale.RembgModelPickerDialog();
                 dialog.setOnModelSelected(model -> {
@@ -69,42 +69,42 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
 
         // RIFE 补帧模型 — 动图(ugoira)AI 补帧,把 8-15fps 的动图插到 2 倍帧率
         {
-            baseBind.rifeModelRela.setOnClickListener(v -> {
+            baseBind.rifeModelStatus.setOnClickListener(v -> {
                 Intent intent = new Intent(mContext, ceui.lisa.activities.TemplateActivity.class);
                 intent.putExtra(ceui.lisa.activities.TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.RIFE_MODEL_DOWNLOAD.key);
                 intent.putExtra("rife_model_name", ceui.pixiv.ui.interpolate.RifeModel.RIFE_V4_6.name());
                 startActivity(intent);
             });
             bindLongPressDeleteModel(
-                    baseBind.rifeModelRela,
+                    baseBind.rifeModelStatus,
                     ceui.pixiv.ui.interpolate.RifeModelManager.INSTANCE,
                     ceui.pixiv.ui.interpolate.RifeModel.RIFE_V4_6);
         }
 
         // 气泡检测模型 (comic-text-detector) — 漫画翻译流水线的文本框/气泡检测阶段
         {
-            baseBind.bubbleDetectorModelRela.setOnClickListener(v -> {
+            baseBind.bubbleDetectorModelStatus.setOnClickListener(v -> {
                 Intent intent = new Intent(mContext, ceui.lisa.activities.TemplateActivity.class);
                 intent.putExtra(ceui.lisa.activities.TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMIC_TEXT_DETECTOR_MODEL_DOWNLOAD.key);
                 intent.putExtra("ctd_model_name", ceui.pixiv.ui.translate.ComicTextDetectorModel.CTD_BASE.name());
                 startActivity(intent);
             });
             bindLongPressDeleteModel(
-                    baseBind.bubbleDetectorModelRela,
+                    baseBind.bubbleDetectorModelStatus,
                     ceui.pixiv.ui.translate.ComicTextDetectorModelManager.INSTANCE,
                     ceui.pixiv.ui.translate.ComicTextDetectorModel.CTD_BASE);
         }
 
         // 漫画 OCR 识别模型 (manga-ocr) — 把检测出的气泡里的日文识别成文本
         {
-            baseBind.ocrModelRela.setOnClickListener(v -> {
+            baseBind.ocrModelStatus.setOnClickListener(v -> {
                 Intent intent = new Intent(mContext, ceui.lisa.activities.TemplateActivity.class);
                 intent.putExtra(ceui.lisa.activities.TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MANGA_OCR_MODEL_DOWNLOAD.key);
                 intent.putExtra("manga_ocr_model_name", ceui.pixiv.ui.translate.MangaOcrModel.MANGA_OCR_BASE.name());
                 startActivity(intent);
             });
             bindLongPressDeleteModel(
-                    baseBind.ocrModelRela,
+                    baseBind.ocrModelStatus,
                     ceui.pixiv.ui.translate.MangaOcrModelManager.INSTANCE,
                     ceui.pixiv.ui.translate.MangaOcrModel.MANGA_OCR_BASE);
         }
@@ -144,7 +144,7 @@ public class FragmentSettingsAi extends SettingsPageFragment<FragmentSettingsAiB
         }
 
         // 自定义 AI 翻译（#975）— OpenAI 兼容接口替代内置 Google web 翻译
-        baseBind.aiTranslateRela.setOnClickListener(v -> {
+        baseBind.aiTranslateStatus.setOnClickListener(v -> {
             Intent intent = new Intent(mContext, ceui.lisa.activities.TemplateActivity.class);
             intent.putExtra(ceui.lisa.activities.TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.AI_TRANSLATE_SETTINGS.key);
             startActivity(intent);

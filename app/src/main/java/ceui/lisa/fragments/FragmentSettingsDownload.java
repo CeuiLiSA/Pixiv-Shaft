@@ -51,8 +51,8 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
         renameFlow = new RenameDownloadedFilesFlow(this);
         // R18 / AI 分目录开关：layout 里仍然存在，但路径 / 命名已收到「下载路径 / 文件名」页，
         // 这两个 switch 在主设置页保持隐藏，避免和 v3 配置打架。
-        baseBind.r18DivideSaveRela.setVisibility(View.GONE);
-        baseBind.aiDivideSaveRela.setVisibility(View.GONE);
+        baseBind.r18DivideSave.setVisibility(View.GONE);
+        baseBind.aiDivideSave.setVisibility(View.GONE);
 
         baseBind.r18DivideSave.setChecked(Shaft.sSettings.isR18DivideSave());
         baseBind.r18DivideSave.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -63,7 +63,6 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.r18DivideSaveRela.setOnClickListener(v -> baseBind.r18DivideSave.performClick());
 
         // AI作品下载至单独的目录
         baseBind.aiDivideSave.setChecked(Shaft.sSettings.isAIDivideSave());
@@ -75,7 +74,6 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.aiDivideSaveRela.setOnClickListener(v -> baseBind.aiDivideSave.performClick());
 
         // 下载路径 / 文件名 —— 所有分目录 / 命名 / 存储位置的配置都收在这一个入口
         baseBind.fileNameS.setText(getString(R.string.download_path_title));
@@ -132,7 +130,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
             Local.setSettings(Shaft.sSettings);
         });
         refreshNovelEpubOnImagesRow();
-        baseBind.defaultNovelFormatRela.setOnClickListener(v -> {
+        baseBind.defaultNovelFormat.setOnClickListener(v -> {
             int checkedIdx = 0;
             String cur = Shaft.sSettings.getDefaultNovelExportFormat();
             for (int i = 0; i < NOVEL_FORMAT_VALUES.length; i++) {
@@ -176,7 +174,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
             }
             baseBind.defaultImageResolution.setText(IMG_RES_NAMES[idx]);
         }
-        baseBind.defaultImageResolutionRela.setOnClickListener(v -> {
+        baseBind.defaultImageResolution.setOnClickListener(v -> {
             int checkedIdx = 0;
             String cur = Shaft.sSettings.getDefaultImageResolution();
             if (!cur.isEmpty()) {
@@ -210,7 +208,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
         // 动图保存格式:GIF / MP4。默认 MP4——同一条动图 GIF 要 20MB+ 且只有 256 色,
         // H.264 一两 MB 还全彩,而且播放缓存里本来就压好了一份,保存基本是纯拷贝。
         refreshUgoiraSaveFormatRow();
-        baseBind.ugoiraSaveFormatRela.setOnClickListener(v ->
+        baseBind.ugoiraSaveFormat.setOnClickListener(v ->
                 new WitDialog.CheckableDialogBuilder(mActivity)
                         .setCheckedIndex(currentUgoiraSaveFormat())
                         .addItems(ugoiraSaveFormatNames(), (dialog, which) -> {
@@ -221,7 +219,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                         })
                         .show());
 
-        baseBind.overwritePolicyRela.setOnClickListener(v -> {
+        baseBind.overwritePolicy.setOnClickListener(v -> {
             OverwritePolicy cur = DownloadsRegistry.getStore().loadOrFallback().getDefaults().getOverwrite();
             new WitDialog.CheckableDialogBuilder(mActivity)
                     .setCheckedIndex(cur.ordinal())
@@ -248,7 +246,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
         });
 
         // 管理存储位置（跳转新页面）
-        baseBind.storageChoiceRela.setOnClickListener(v -> {
+        baseBind.storageChoice.setOnClickListener(v -> {
             Intent intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MANAGE_STORAGE_SETTINGS.key);
             startActivity(intent);
@@ -263,7 +261,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
             boolean from1 = DownloadsRegistry.getStore().loadOrFallback().getPageIndexFrom1();
             baseBind.pageIndex.setText(PAGE_INDEX_NAMES[from1 ? 1 : 0]);
         }
-        baseBind.pageIndexRela.setOnClickListener(v -> {
+        baseBind.pageIndex.setOnClickListener(v -> {
             boolean from1 = DownloadsRegistry.getStore().loadOrFallback().getPageIndexFrom1();
             new WitDialog.CheckableDialogBuilder(mActivity)
                     .setCheckedIndex(from1 ? 1 : 0)
@@ -298,13 +296,11 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.illustLongPressDownloadRela.setOnClickListener(v ->
-                baseBind.illustLongPressDownload.performClick());
 
         // 「下载相关提示消息」统一入口：原先只有「下载完成App内提示」一个总开关，现在把下载
         // （含批量、含小说）过程会弹的提示收进同一个 witstudio 弹窗逐项控制，默认全开。
         renderDownloadToastSummary();
-        baseBind.downloadToastsRela.setOnClickListener(v ->
+        baseBind.downloadToastsSummary.setOnClickListener(v ->
                 DownloadToastDialog.show(mContext, this::onDownloadToastsChanged));
 
         // 下载 JPEG 时把标签写进图片(XMP 关键词，issue #938）
@@ -317,8 +313,6 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.writeExifTagsRela.setOnClickListener(v ->
-                baseBind.writeExifTags.performClick());
 
         // 低调下载:时间戳回拨,不出现在相册 / 微信 / QQ 最近图片前排(issue #731)
         baseBind.silentDownload.setChecked(Shaft.sSettings.isSilentDownload());
@@ -330,29 +324,25 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.silentDownloadRela.setOnClickListener(v ->
-                baseBind.silentDownload.performClick());
 
         // 插画/漫画下载时自动导出简介（默认关）
         baseBind.autoExportCaption.setChecked(Shaft.sSettings.isAutoExportIllustCaption());
         refreshAutoExportCaptionLengthRow();
-        baseBind.autoExportCaptionLengthRela.setVisibility(
+        baseBind.autoExportCaptionLength.setVisibility(
                 Shaft.sSettings.isAutoExportIllustCaption() ? View.VISIBLE : View.GONE);
         baseBind.autoExportCaption.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 Shaft.sSettings.setAutoExportIllustCaption(isChecked);
-                baseBind.autoExportCaptionLengthRela.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+                baseBind.autoExportCaptionLength.setVisibility(isChecked ? View.VISIBLE : View.GONE);
                 if (isChecked) refreshAutoExportCaptionLengthRow();
                 Common.showToast(getString(R.string.string_428));
                 Local.setSettings(Shaft.sSettings);
             }
         });
-        baseBind.autoExportCaptionRela.setOnClickListener(v ->
-                baseBind.autoExportCaption.performClick());
 
         // 简介自动导出需达到的最少字数（最小 1）
-        baseBind.autoExportCaptionLengthRela.setOnClickListener(v -> {
+        baseBind.autoExportCaptionLength.setOnClickListener(v -> {
             WitDialog.EditTextDialogBuilder builder =
                     new WitDialog.EditTextDialogBuilder(mContext);
             int current = Math.max(Shaft.sSettings.getAutoExportCaptionMinLength(), 1);
@@ -403,8 +393,6 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                             }
                         })
                         .show());
-        baseBind.downloadLimitTypeRela.setOnClickListener(v ->
-                baseBind.downloadLimitType.performClick());
 
         // 同时下载数 1-5（issue #859：用户希望多任务下载，默认 1=旧串行行为）
         final String[] CONCURRENCY_NAMES = new String[]{
@@ -443,14 +431,12 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                     })
                     .show();
         });
-        baseBind.maxConcurrentDownloadsRela.setOnClickListener(v ->
-                baseBind.maxConcurrentDownloads.performClick());
     }
 
     private void refreshNovelEpubOnImagesRow() {
         if (baseBind == null) return;
         boolean visible = "Txt".equals(Shaft.sSettings.getDefaultNovelExportFormat());
-        baseBind.novelEpubOnImagesRela.setVisibility(visible ? View.VISIBLE : View.GONE);
+        baseBind.novelEpubOnImages.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     private void refreshOverwritePolicyRow() {

@@ -79,25 +79,13 @@
                     android:textColor="@color/v3_text_2"
                     android:textSize="13sp" />
 
-                <RelativeLayout
-                    android:id="@+id/version_rela"
+                <ceui.pixiv.widgets.M3SetRowView
+                    android:id="@+id/app_version"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_top">
-
-                    <LinearLayout
-                        style="@style/M3SetTexts"
-                        android:layout_marginEnd="130dp">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/string_199" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/app_version"
-                        style="@style/M3SetValue" />
-
-                </RelativeLayout>
+                    android:background="@drawable/wit_row_top"
+                    app:m3TextsMarginEnd="130dp"
+                    app:m3Title="@string/string_199"
+                    app:m3Accessory="value" />
 
                 <LinearLayout
                     android:id="@+id/github_update_section"
@@ -132,21 +120,12 @@
 
                     </RelativeLayout>
 
-                    <RelativeLayout
+                    <ceui.pixiv.widgets.M3SetRowView
                         android:id="@+id/version_history"
                         style="@style/M3SetRow"
-                        android:background="@drawable/wit_row_bottom">
-
-                        <LinearLayout style="@style/M3SetTexts">
-
-                            <TextView
-                                style="@style/M3SetTitle"
-                                android:text="@string/version_history" />
-                        </LinearLayout>
-
-                        <TextView style="@style/M3SetArrow" />
-
-                    </RelativeLayout>
+                        android:background="@drawable/wit_row_bottom"
+                        app:m3Title="@string/version_history"
+                        app:m3Accessory="arrow" />
 
                 </LinearLayout>
 
@@ -171,121 +150,58 @@
 
                 </RelativeLayout>
 
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/rate_this_app"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_mid">
+                    android:background="@drawable/wit_row_mid"
+                    app:m3Title="@string/string_198"
+                    app:m3Accessory="arrow" />
 
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/string_198" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
-
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/go_weibo"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_mid">
+                    android:background="@drawable/wit_row_mid"
+                    app:m3Title="@string/string_200"
+                    app:m3Accessory="arrow" />
 
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/string_200" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
-
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/go_telegram"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_mid">
+                    android:background="@drawable/wit_row_mid"
+                    app:m3Title="@string/string_201"
+                    app:m3Accessory="arrow" />
 
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/string_201" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
-
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/go_qq"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_bottom">
-
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/string_225" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
+                    android:background="@drawable/wit_row_bottom"
+                    app:m3Title="@string/string_225"
+                    app:m3Accessory="arrow" />
 
                 <TextView
                     style="@style/M3SetHeader"
                     android:text="@string/string_26" />
 
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/pixiv_problem"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_top">
+                    android:background="@drawable/wit_row_top"
+                    app:m3Title="@string/pixiv_problem"
+                    app:m3Accessory="arrow" />
 
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/pixiv_problem" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
-
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/pixiv_use_detail"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_mid">
+                    android:background="@drawable/wit_row_mid"
+                    app:m3Title="@string/pixiv_use_detail"
+                    app:m3Accessory="arrow" />
 
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/pixiv_use_detail" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
-
-                <RelativeLayout
+                <ceui.pixiv.widgets.M3SetRowView
                     android:id="@+id/pixiv_privacy"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_bottom">
-
-                    <LinearLayout style="@style/M3SetTexts">
-
-                        <TextView
-                            style="@style/M3SetTitle"
-                            android:text="@string/privacy" />
-                    </LinearLayout>
-
-                    <TextView style="@style/M3SetArrow" />
-
-                </RelativeLayout>
+                    android:background="@drawable/wit_row_bottom"
+                    app:m3Title="@string/privacy"
+                    app:m3Accessory="arrow" />
 
                 <TextView
                     style="@style/M3SetHeader"

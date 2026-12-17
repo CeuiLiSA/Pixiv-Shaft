@@ -11,7 +11,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.core.view.updatePaddingRelative
 import androidx.core.widget.TextViewCompat
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -27,6 +26,7 @@ import ceui.lisa.view.HorizontalSpaceDecoration
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.feedRenderer
+import ceui.pixiv.ui.common.customDiffCallback
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
@@ -252,12 +252,9 @@ private class TopicAuthorMiniAdapter(
     }
 
     private companion object {
-        val DIFF = object : DiffUtil.ItemCallback<UserPreview>() {
-            override fun areItemsTheSame(oldItem: UserPreview, newItem: UserPreview): Boolean =
-                oldItem.user?.id == newItem.user?.id
-
-            override fun areContentsTheSame(oldItem: UserPreview, newItem: UserPreview): Boolean =
-                oldItem.user == newItem.user
-        }
+        val DIFF = customDiffCallback<UserPreview>(
+            areItemsSame = { a, b -> a.user?.id == b.user?.id },
+            areContentsSame = { a, b -> a.user == b.user },
+        )
     }
 }

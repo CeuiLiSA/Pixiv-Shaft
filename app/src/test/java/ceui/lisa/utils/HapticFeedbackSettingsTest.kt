@@ -4,6 +4,7 @@ import android.os.Looper
 import android.provider.Settings as SystemSettings
 import android.view.View
 import android.widget.FrameLayout
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.fragments.SettingsCatalog
 import ceui.pixiv.utils.playLikePressHaptic
@@ -117,7 +118,7 @@ class HapticFeedbackSettingsTest {
             val hits = SettingsCatalog.search(context, query)
             assertTrue(
                 "搜索 '$query' 应命中 haptic_feedback_rela",
-                hits.any { it.idName == "haptic_feedback_rela" && it.category === SettingsCatalog.APPEARANCE },
+                hits.any { it.rowId == R.id.haptic_feedback_rela && it.category === SettingsCatalog.APPEARANCE },
             )
         }
     }

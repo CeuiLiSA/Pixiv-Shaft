@@ -47,140 +47,58 @@
             android:paddingTop="10dp"
             android:paddingEnd="16dp">
 
-            <RelativeLayout
-                android:id="@+id/show_chat_room_push_banner_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/show_chat_room_push_banner"
                 style="@style/M3SetRow"
-                android:background="@drawable/wit_row_single">
+                android:background="@drawable/wit_row_single"
+                app:m3Title="@string/setting_show_chat_room_push_banner"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_show_chat_room_push_banner" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/show_chat_room_push_banner"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_snapshot_quota_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_snapshot_quota"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/setting_auto_snapshot_quota"
+                app:m3Desc="@string/setting_auto_snapshot_quota_desc"
+                app:m3Accessory="value" />
 
-                <LinearLayout
-                    style="@style/M3SetTexts"
-                    android:layout_marginEnd="130dp">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_snapshot_quota" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_auto_snapshot_quota_desc" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/auto_snapshot_quota"
-                    style="@style/M3SetValue" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_snapshot_on_bookmark_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_snapshot_on_bookmark"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
+                app:m3Title="@string/setting_auto_snapshot_on_bookmark"
+                app:m3Desc="@string/setting_auto_snapshot_on_bookmark_desc"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_snapshot_on_bookmark" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_auto_snapshot_on_bookmark_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_snapshot_on_bookmark"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_snapshot_on_following_change_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_snapshot_on_following_change"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
+                app:m3Title="@string/setting_auto_snapshot_on_following_change"
+                app:m3Desc="@string/setting_auto_snapshot_on_following_change_desc"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_snapshot_on_following_change" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_auto_snapshot_on_following_change_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_snapshot_on_following_change"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_snapshot_on_illust_manga_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_snapshot_on_illust_manga"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
+                app:m3Title="@string/setting_auto_snapshot_on_illust_manga"
+                app:m3Desc="@string/setting_auto_snapshot_on_illust_manga_desc"
+                app:m3Accessory="toggle" />
 
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_snapshot_on_illust_manga" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_auto_snapshot_on_illust_manga_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_snapshot_on_illust_manga"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
-
-            <RelativeLayout
-                android:id="@+id/auto_snapshot_prefer_cached_original_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/auto_snapshot_prefer_cached_original"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_auto_snapshot_prefer_cached_original" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_auto_snapshot_prefer_cached_original_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/auto_snapshot_prefer_cached_original"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                app:m3Title="@string/setting_auto_snapshot_prefer_cached_original"
+                app:m3Desc="@string/setting_auto_snapshot_prefer_cached_original_desc"
+                app:m3Accessory="toggle" />
 
             <RelativeLayout
                 android:id="@+id/log_file_enable_rela"
@@ -240,24 +158,13 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
-                android:id="@+id/is_firebase_enable_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/is_firebase_enable"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/string_367" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/is_firebase_enable"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                app:m3Title="@string/string_367"
+                app:m3Accessory="toggle" />
 
             <RelativeLayout
                 android:id="@+id/app_authorization_rela"
@@ -376,52 +283,24 @@
               打开后两个收藏页会把「有离线快照的作品」画成失效作品卡（占位图封面、无角标），
               用来验「失效卡仍显示快照标记」这条路径；只改画法，不动任何数据。
             -->
-            <RelativeLayout
-                android:id="@+id/debug_fake_invalid_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/debug_fake_invalid_switch"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/debug_fake_invalid_title" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/debug_fake_invalid_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/debug_fake_invalid_switch"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                app:m3Title="@string/debug_fake_invalid_title"
+                app:m3Desc="@string/debug_fake_invalid_desc"
+                app:m3Accessory="toggle" />
 
             <!-- 打印所有数据库耗时：排查「哪条查询在拖」用，开关状态存 MMKV，不进备份。 -->
-            <RelativeLayout
-                android:id="@+id/db_call_trace_rela"
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/db_call_trace"
                 style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
                 android:layout_marginTop="14dp"
-                android:background="@drawable/wit_row_single">
-
-                <LinearLayout style="@style/M3SetTexts">
-
-                    <TextView
-                        style="@style/M3SetTitle"
-                        android:text="@string/setting_db_call_trace" />
-
-                    <TextView
-                        style="@style/M3SetDesc"
-                        android:text="@string/setting_db_call_trace_desc" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/db_call_trace"
-                    style="@style/M3SetSwitch" />
-
-            </RelativeLayout>
+                app:m3Title="@string/setting_db_call_trace"
+                app:m3Desc="@string/setting_db_call_trace_desc"
+                app:m3Accessory="toggle" />
 
             <!-- 数据库耗时异常记录：持久化查看最近 200 条慢查询/死锁现场，发行包可见。 -->
             <RelativeLayout

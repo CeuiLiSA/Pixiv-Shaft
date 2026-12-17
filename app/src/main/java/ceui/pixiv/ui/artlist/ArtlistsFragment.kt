@@ -56,6 +56,7 @@ import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.common.styleFeedStateViews
 import ceui.pixiv.ui.notification.CommunityBellActionView
 import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.witstudio.dialog.WitDialog
@@ -444,7 +445,12 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCb)
 
         syncGlassQuality()
-        styleStateViews()
+        styleFeedStateViews(
+            requireContext(),
+            feedBinding.feedStateText,
+            feedBinding.feedStateAction,
+            horizontalPaddingDp = 22,
+        )
 
         val listView = feedBinding.feedListView
         listView.itemAnimator = null
@@ -1896,26 +1902,6 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
         b.artlistGlassRoot.quality = quality
         b.topScrollEdge.quality = quality
         b.topScrollEdge.tone = WitLiquidGlassView.Tone.THEME
-    }
-
-    private fun styleStateViews() {
-        val ctx = requireContext()
-        val palette = V3Palette.from(ctx)
-        feedBinding.feedStateText.apply {
-            typeface = ctx.v3Font(400)
-            textSize = 14f
-            setTextColor(ctx.color(R.color.v3_text_2))
-            lineHeightRatio(1.6f)
-        }
-        feedBinding.feedStateAction.apply {
-            typeface = ctx.v3Font(600)
-            textSize = 14f
-            setTextColor(palette.onPrimary)
-            background = ctx.ripple(palette.pillPrimary(999f), shape(999f, Color.WHITE))
-            minHeight = ctx.dp(48)
-            setPadding(ctx.dp(22), ctx.dp(10), ctx.dp(22), ctx.dp(10))
-            pressScale()
-        }
     }
 
     private fun updateScrollHairline(listView: RecyclerView) {
