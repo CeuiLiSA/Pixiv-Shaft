@@ -1,6 +1,7 @@
 package ceui.lisa.view;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
@@ -19,6 +20,7 @@ public class DynamicHeightImageView extends androidx.appcompat.widget.AppCompatI
     private float mHeightRatio;
     private ScaleType tmpScaleType;
     private boolean fitPortraitInViewport;
+    private int hardwareCanvasMaxEdge;
     @Nullable private RecyclerView viewport;
     private int viewportPaddingLeft;
     private int viewportPaddingTop;
@@ -211,6 +213,43 @@ public class DynamicHeightImageView extends androidx.appcompat.widget.AppCompatI
             applyPanoramaMatrix();
         }
         return changed;
+    }
+
+    /**
+     * 最近一次硬件加速绘制观察到的 Canvas 单边上限（即 HWUI GPU 最大纹理尺寸）；尚未绘制过返回 0。
+     */
+    public int getHardwareCanvasMaxEdge() {
+        return hardwareCanvasMaxEdge;
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        if (hardwareCanvasMaxEdge == 0 && canvas.isHardwareAccelerated()) {
+            int edge = Math.min(canvas.getMaximumBitmapWidth(), canvas.getMaximumBitmapHeight());
+            if (edge > 0) {
+                hardwareCanvasMaxEdge = edge;
+            }
+        }
+        super.onDraw(canvas);
+    }
+
+    /**
+     * 计算详情页解码允许的最大高度（px）：宽栏平板对普通竖图会把显示高夹到视口可用高度，
+     * 解码高度同步收口即可避免为不可见的竖向像素多占显存；其他形态沿用 {@code defaultMaxHeight}。
+     */
+    public int resolveDecodeMaxHeight(int targetWidth, int defaultMaxHeight) {
+        if (defaultMaxHeight <= 0) {
+            return defaultMaxHeight;
+        }
+        if (fitPortraitInViewport && viewport != null
+                && targetWidth > 0 && isWidePane(targetWidth)
+                && mHeightRatio > 1f && mHeightRatio < LONG_IMAGE_RATIO) {
+            int available = viewport.getHeight() - viewport.getPaddingTop() - viewport.getPaddingBottom();
+            if (available > 0) {
+                return Math.min(available, defaultMaxHeight);
+            }
+        }
+        return defaultMaxHeight;
     }
 
     @Override

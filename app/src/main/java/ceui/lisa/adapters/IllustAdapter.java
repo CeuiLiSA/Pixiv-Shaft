@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -39,9 +40,10 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.load.resource.bitmap.BitmapTransitionOptions;
-import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
+import com.bumptech.glide.load.resource.bitmap.Downsampler;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 
@@ -54,8 +56,7 @@ import ceui.lisa.databinding.RecyIllustDetailBinding;
 import ceui.lisa.download.IllustDownload;
 import ceui.pixiv.api.model.Illust;
 import ceui.pixiv.download.ImageIntegrityValidator;
-import ceui.lisa.transformer.LargeBitmapScaleTransformer;
-import ceui.lisa.transformer.UniformScaleTransformation;
+import ceui.lisa.transformer.BoundedCenterInsideDownsampleStrategy;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.GlideUrlChild;
 import ceui.lisa.utils.Params;
@@ -164,6 +165,22 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
 
     /** 等待当前下载位置查询的 binding 原本算出的 changeSize，避免单 P 扁图被误重算或异步尺寸被吞掉。 */
     private final Map<RecyIllustDetailBinding, Boolean> pendingDestinationChangeSizes = new HashMap<>();
+
+    /**
+     * 顶层 {@code illust_hd} 淡入完成后延迟释放被完全遮挡的底层 {@code illust} 位图的待执行任务。
+     * 按 binding 记录以便在回收/重绑/release 时取消，避免清掉新一轮绑定的底图。
+     */
+    private final Map<RecyIllustDetailBinding, Runnable> pendingBaseClears = new HashMap<>();
+
+    /** 与 Glide 默认 crossFade 时长（300ms）对齐，留 50ms 余量避免淡入尾帧露底。 */
+    private static final long OVERLAY_CROSSFADE_CLEAR_DELAY_MS = 350L;
+
+    /**
+     * Android 10+ (CDD 7.1.4.1 / GLES 3.0+) GPU 最大纹理尺寸保底下限。
+     * 在尚未从硬件加速 Canvas 观察到真实单边上限前，仅对预计双边不超过此阈值的图启用 HARDWARE 位图，
+     * 防止在 4096 纹理上限设备上解码 8192px 全景图或超长竖图时 AHardwareBuffer 分配失败。
+     */
+    private static final int SAFE_HARDWARE_BITMAP_EDGE = 4096;
 
     /** 已对当前 holder 显示过缓存原图 overlay 的页码，避免 onResume 重复触发淡入。 */
     private final Set<Integer> cachedOriginalShownPages = ConcurrentHashMap.newKeySet();
@@ -372,6 +389,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         boundBindings.clear();
         boundLocalPageUris.clear();
         pendingDestinationChangeSizes.clear();
+        clearAllPendingBaseClears();
         cachedOriginalShownPages.clear();
         originalHapticPlayedPages.clear();
         lastOriginalHapticUptimeMs = 0L;
@@ -476,6 +494,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         // Detach this holder's LoadTask observers (see loadIllust) so they don't outlive
         // the bind and pile up on the per-URL task's LiveData.
         detachTaskObservers(holder);
+        cancelPendingBaseClear(holder.baseBind);
         boundLocalPageUris.remove(holder.baseBind);
         pendingDestinationChangeSizes.remove(holder.baseBind);
         holder.itemView.setTag(R.id.tag_kept_page_index, null);
@@ -514,6 +533,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                 && holder.baseBind.illust.getTag(R.id.tag_image_url) != null
                 && Objects.equals(localPageUris.get(position), boundLocalPageUris.get(holder.baseBind));
         if (!samePage) {
+            cancelPendingBaseClear(holder.baseBind);
             fragmentRequestManager.clear(holder.baseBind.illustHd);
             holder.baseBind.illustHd.setImageDrawable(null);
             holder.baseBind.illustHd.setVisibility(View.GONE);
@@ -727,15 +747,150 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
     }
 
     /**
-     * 全景页的解码尺寸:按「装进 8192 × 盒高」缩(CENTER_INSIDE 不放大),而不是默认的 CENTER_OUTSIDE
-     * ——后者按「盖满视图」算,对 30:1 的图会解出两万像素宽的位图。
+     * 统一配置详情页位图解码参数：
+     * <ul>
+     *   <li>{@code dontTransform() + BoundedCenterInsideDownsampleStrategy}：避免自定义
+     *       {@code BitmapTransformation} 触发 Glide 回退到 {@code CENTER_OUTSIDE}（在单 P 横图垫高盒
+     *       1080×1680 里把横图解成 3920×1680）并禁用 {@code Bitmap.Config.HARDWARE}；同时在解码期
+     *       硬限单边 8192px 与 50MB 上限，防超长竖图爆显存或触发 Canvas 绘制上限崩溃；</li>
+     *   <li>显式 {@code override(targetWidth, targetHeight)}：绕开 {@code illust} 布局固定
+     *       {@code layout_height="240dp"} 与复用 holder 残留旧高导致 {@code ViewTarget} 传错目标高；</li>
+     *   <li>本地文件 / Uri 关闭 Glide 磁盘缓存，避免重复压缩落盘或触发 HARDWARE 位图 GPU 回读。</li>
+     * </ul>
      */
-    private RequestBuilder<Bitmap> panoramaDecodeSize(RequestBuilder<Bitmap> request, int position) {
-        if (!panoramaPages.contains(position)) {
-            return request;
+    private RequestBuilder<Bitmap> configureDetailRequest(
+            RequestBuilder<Bitmap> request,
+            int position,
+            @NonNull RecyIllustDetailBinding binding,
+            @NonNull DynamicHeightImageView targetView,
+            boolean localSource) {
+        request = request
+                .dontTransform()
+                .downsample(BoundedCenterInsideDownsampleStrategy.INSTANCE);
+        if (localSource) {
+            request = request.diskCacheStrategy(DiskCacheStrategy.NONE);
         }
-        return request.downsample(DownsampleStrategy.CENTER_INSIDE)
-                .override(PANORAMA_MAX_BITMAP_WIDTH, panoramaBoxHeight);
+        int targetWidth;
+        int targetHeight;
+        if (panoramaPages.contains(position)) {
+            targetWidth = PANORAMA_MAX_BITMAP_WIDTH;
+            targetHeight = panoramaBoxHeight;
+        } else {
+            targetWidth = resolveDecodeTargetWidth(targetView);
+            targetHeight = targetView.resolveDecodeMaxHeight(
+                    targetWidth, BoundedCenterInsideDownsampleStrategy.DEFAULT_MAX_EDGE);
+        }
+        if (canUseHardwareBitmap(position, binding, targetWidth, targetHeight)) {
+            // Glide 4.16 中 Downsampler.ALLOW_HARDWARE_CONFIG 默认值为 false，且 DecodeJob 在
+            // 读到非 null 的 false 时不会自动放开；在 API 29+ 且预计尺寸不超 GPU 纹理上限时显式开启
+            // 零拷贝 HARDWARE 位图，避免大图占双份内存并挤爆 Skia GPU 纹理缓存。
+            request = request.set(Downsampler.ALLOW_HARDWARE_CONFIG, true);
+        }
+        if (targetWidth > 0 && targetHeight > 0) {
+            return request.override(targetWidth, targetHeight);
+        }
+        return request;
+    }
+
+    private boolean canUseHardwareBitmap(
+            int position,
+            @NonNull RecyIllustDetailBinding binding,
+            int targetWidth,
+            int targetHeight) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || targetWidth <= 0 || targetHeight <= 0) {
+            return false;
+        }
+        int hardwareLimit = binding.illust.getHardwareCanvasMaxEdge();
+        if (hardwareLimit <= 0) {
+            hardwareLimit = binding.illustHd.getHardwareCanvasMaxEdge();
+        }
+        if (hardwareLimit <= 0) {
+            hardwareLimit = SAFE_HARDWARE_BITMAP_EDGE;
+        }
+        if (panoramaPages.contains(position)) {
+            return targetWidth <= hardwareLimit && targetHeight <= hardwareLimit;
+        }
+        if (targetWidth > hardwareLimit) {
+            return false;
+        }
+        // BoundedCenterInsideDownsampleStrategy 硬限双边 <= DEFAULT_MAX_EDGE；
+        // 当 GPU 单边上限覆盖该阈值（现代 8192/16384 GPU）时，任意比例都安全。
+        int boundedMaxHeight = Math.min(targetHeight, BoundedCenterInsideDownsampleStrategy.DEFAULT_MAX_EDGE);
+        if (boundedMaxHeight <= hardwareLimit) {
+            return true;
+        }
+        int estimatedHeight = estimateDecodedHeight(position, targetWidth);
+        return estimatedHeight > 0 && estimatedHeight <= hardwareLimit;
+    }
+
+    /** 根据已知宽高比估算解码高度；未知返回 -1（在 4096 纹理上限设备上保守回退软件位图以允许 Skia 分块）。 */
+    private int estimateDecodedHeight(int position, int targetWidth) {
+        Float ratio = pageRatio.get(position);
+        if (ratio != null && ratio > 0f) {
+            return Math.round(targetWidth * ratio);
+        }
+        if (position == 0 && allIllust != null && allIllust.getWidth() > 0 && allIllust.getHeight() > 0) {
+            return Math.round(targetWidth * ((float) allIllust.getHeight() / allIllust.getWidth()));
+        }
+        return -1;
+    }
+
+    private int resolveDecodeTargetWidth(@NonNull DynamicHeightImageView targetView) {
+        int contentWidth = targetView.getWidth() - targetView.getPaddingLeft() - targetView.getPaddingRight();
+        return contentWidth > 0 ? contentWidth : imageSize;
+    }
+
+    private void cancelPendingBaseClear(@NonNull RecyIllustDetailBinding binding) {
+        Runnable pending = pendingBaseClears.remove(binding);
+        if (pending != null) {
+            mainHandler.removeCallbacks(pending);
+        }
+    }
+
+    private void clearAllPendingBaseClears() {
+        for (Runnable pending : pendingBaseClears.values()) {
+            mainHandler.removeCallbacks(pending);
+        }
+        pendingBaseClears.clear();
+    }
+
+    /**
+     * 顶层原图（{@code illust_hd}）完全盖住底层占位图（{@code illust}）后释放底层位图与 Glide 请求：
+     * 避免每页同时驻留两份大图纹理（双倍显存 + 双倍 GPU 过绘）。
+     * 保留 {@code illust} 的 {@code View.VISIBLE} 与 {@code tag_image_url}，维持
+     * RelativeLayout 四边对齐及 {@link ceui.pixiv.ui.detail.ArtworkAutoSnapshotTracker} 的视口可见性统计。
+     */
+    private void scheduleClearOccludedBase(
+            @NonNull ViewHolder<RecyIllustDetailBinding> holder,
+            int position,
+            @NonNull String guardUrl,
+            long delayMs) {
+        RecyIllustDetailBinding binding = holder.baseBind;
+        cancelPendingBaseClear(binding);
+        Runnable clearTask = () -> {
+            pendingBaseClears.remove(binding);
+            if (released || boundBindings.get(position) != binding) {
+                return;
+            }
+            if (!guardUrl.equals(binding.illust.getTag(R.id.tag_image_url))) {
+                return;
+            }
+            if (binding.illustHd.getVisibility() != View.VISIBLE || binding.illustHd.getDrawable() == null) {
+                return;
+            }
+            // 不因 binding.illust.getDrawable() == null 早退：若顶层原图命中内存缓存先到位，
+            // 底层 renderBase 可能仍在后台解码，必须清掉在飞 Glide 请求防止稍后把底图又贴回来。
+            fragmentRequestManager.clear(binding.illust);
+            if (binding.illust.getDrawable() != null) {
+                binding.illust.setImageDrawable(null);
+            }
+        };
+        pendingBaseClears.put(binding, clearTask);
+        if (delayMs > 0L) {
+            mainHandler.postDelayed(clearTask, delayMs);
+        } else {
+            mainHandler.post(clearTask);
+        }
     }
 
     /**
@@ -835,6 +990,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
     private void waitForLocalLookup(ViewHolder<RecyIllustDetailBinding> holder, int position) {
         // 换清晰度时保留仍属于本页的底图，回收后若是上一页的内容则清掉。
         if (showsPageImage(holder.baseBind, position)) return;
+        cancelPendingBaseClear(holder.baseBind);
         fragmentRequestManager.clear(holder.baseBind.illust);
         holder.baseBind.illust.setImageDrawable(null);
         holder.baseBind.illust.setTag(R.id.tag_image_url, null);
@@ -845,7 +1001,9 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
 
     private boolean showsPageImage(RecyIllustDetailBinding binding, int position) {
         Object shownUrl = binding.illust.getTag(R.id.tag_image_url);
-        return shownUrl != null && binding.illust.getDrawable() != null
+        boolean hasDrawable = binding.illust.getDrawable() != null
+                || (binding.illustHd.getVisibility() == View.VISIBLE && binding.illustHd.getDrawable() != null);
+        return shownUrl != null && hasDrawable
                 && (shownUrl.equals(IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_LARGE))
                 || shownUrl.equals(IllustDownload.getUrl(allIllust, position, Params.IMAGE_RESOLUTION_ORIGINAL)));
     }
@@ -900,7 +1058,11 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         // 连 pos 0 也在 renderBase 里走 onlyRetrieveFromCache:真命中才秒显,极少见的没命中(如 deeplink
         // 直进详情、large 未预热)也直接等原图、不白下 large。
         if (position == 0) {
-            renderBase(holder, position, changeSize, new GlideUrlChild(largeUrl), targetUrl, /*isFinal=*/false);
+            boolean hdAlreadyShowing = holder.baseBind.illustHd.getVisibility() == View.VISIBLE
+                    && holder.baseBind.illustHd.getDrawable() != null;
+            if (!hdAlreadyShowing) {
+                renderBase(holder, position, changeSize, new GlideUrlChild(largeUrl), targetUrl, /*isFinal=*/false);
+            }
         }
 
         // 设置开了 → 加载原图(imageloader 共享任务,与大图页 C 复用同一次下载/进度/结果):pos 0 盖在
@@ -954,16 +1116,19 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
      */
     private void renderBase(ViewHolder<RecyIllustDetailBinding> holder, int position, boolean changeSize,
                             Object model, String guardUrl, boolean isFinal) {
+        cancelPendingBaseClear(holder.baseBind);
         String shortUrl = guardUrl.substring(guardUrl.lastIndexOf('/') + 1);
         RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
         // 首显 crossFade、重绑 dontAnimate(#963):首次显示从深色占位淡入,避免暗环境下亮图硬切闪眼;
         // 滑走再滑回的回收重绑(shownPages 已记录)直接贴图,保住 d66956e3 消掉的「重绑从灰底淡入一闪」。
         // 内存缓存命中时 Glide 的 crossFade 工厂本就返回 NoTransition(同帧出图、无闪),秒显不受影响。
         boolean firstShow = !shownPages.contains(position);
-        RequestBuilder<Bitmap> request = requestManager
-                .asBitmap()
-                .load(model)
-                .transform(new LargeBitmapScaleTransformer())
+        RequestBuilder<Bitmap> request = configureDetailRequest(
+                requestManager.asBitmap().load(model),
+                position,
+                holder.baseBind,
+                holder.baseBind.illust,
+                /*localSource=*/false)
                 // isFinal=false 时 large 只是原图占位(调用点已保证仅 pos 0 才走到这里,多 P 根本不发 large)
                 // → onlyRetrieveFromCache:只在 large 已被外面瀑布流预热进内存/磁盘缓存时秒显,没命中就立即
                 // 失败、不为占位单独走网络下 large(兜住「pos 0 但 large 未预热」的极少数入口)。
@@ -1016,7 +1181,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                         return false;
                     }
                 })
-                .into(new UniformScaleTransformation(holder.baseBind.illust, false));
+                .into(holder.baseBind.illust);
     }
 
     /**
@@ -1036,15 +1201,23 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         }
         pageRatio.put(position, ratio);
         boolean wasOriginal = wantsOriginal(position);
+        boolean wasPanorama = panoramaPages.contains(position);
         applyRatio(holder, position, ratio);
-        // 解码完才知道是全景、而这次只下了 large → 补一轮原图。Glide 禁止在回调里起新请求,下一拍再来;
-        // 那时 ratio 已知(changeSize=false),不会再进本路径,不会循环。
-        if (!wasOriginal && panoramaPages.contains(position) && snapshotId == null
-                && !localPageUris.containsKey(position)) {
+        // 解码完才知道是全景：本地/快照路径先前按普通宽解码需按全景尺寸重解；网络路径仅在先前未请求原图时
+        // 补一轮原图（若已开原图模式，obtainOriginal 已在飞，renderOverlay 会在贴图前校准并按全景解码）。
+        // Glide 禁止在回调里起新请求，下一拍再来；那时 ratio 已知(changeSize=false)，不会再进本路径。
+        boolean needsPanoramaReload = !wasPanorama && panoramaPages.contains(position)
+                && (boundLocalPageUris.containsKey(holder.baseBind) || (!wasOriginal && snapshotId == null));
+        if (needsPanoramaReload) {
+            Uri boundLocal = boundLocalPageUris.get(holder.baseBind);
             String guardUrl = (String) holder.baseBind.illust.getTag(R.id.tag_image_url);
             holder.baseBind.illust.post(() -> {
                 if (released || mFragment == null || mFragment.getView() == null) return;
-                if (guardUrl == null || !guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) return;
+                if (boundLocal != null) {
+                    if (!isBoundLocalPage(holder, position, boundLocal)) return;
+                } else if (guardUrl == null || !guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) {
+                    return;
+                }
                 loadIllust(holder, position, false);
             });
         }
@@ -1108,10 +1281,12 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             holder.baseBind.illustHd.setVisibility(View.INVISIBLE);
         }
         RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
-        RequestBuilder<Bitmap> overlayReq = panoramaDecodeSize(requestManager
-                .asBitmap()
-                .load(file)
-                .transform(new LargeBitmapScaleTransformer()), position);
+        RequestBuilder<Bitmap> overlayReq = configureDetailRequest(
+                requestManager.asBitmap().load(file),
+                position,
+                holder.baseBind,
+                holder.baseBind.illustHd,
+                /*localSource=*/true);
         overlayReq = alreadyShowing
                 ? overlayReq.dontAnimate()
                 : overlayReq.transition(BitmapTransitionOptions.withCrossFade());
@@ -1129,12 +1304,15 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                     @Override
                     public boolean onResourceReady(Bitmap resource, Object m, Target<Bitmap> target, DataSource dataSource, boolean isFirstResource) {
                         if (!guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url))) return false;
-                        Timber.d("[IllustAdapter] overlay(original) OK pos=%d, %dx%d, ds=%s, url=%s",
-                                position, resource.getWidth(), resource.getHeight(), dataSource.name(), shortUrl);
+                        Timber.d("[IllustAdapter] overlay(original) OK pos=%d, %dx%d, cfg=%s, ds=%s, url=%s",
+                                position, resource.getWidth(), resource.getHeight(), resource.getConfig(), dataSource.name(), shortUrl);
                         holder.baseBind.reload.setVisibility(View.GONE);
                         holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
                         holder.baseBind.illustHd.setVisibility(View.VISIBLE);
                         Shaft.getMMKV().encode(guardUrl, true);
+                        long clearDelayMs = (alreadyShowing || dataSource == DataSource.MEMORY_CACHE)
+                                ? 0L : OVERLAY_CROSSFADE_CLEAR_DELAY_MS;
+                        scheduleClearOccludedBase(holder, position, guardUrl, clearDelayMs);
                         if (playOriginalHaptic && !alreadyShowing) {
                             maybePlayOriginalReadyHaptic(holder.baseBind.illustHd, position);
                         }
@@ -1190,10 +1368,12 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         }
         RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
         // 上面的校准可能刚把这一页改判成全景(bean 宽高不准),解码尺寸按当下的判定走。
-        RequestBuilder<Bitmap> cachedReq = panoramaDecodeSize(requestManager
-                .asBitmap()
-                .load(file)
-                .transform(new LargeBitmapScaleTransformer()), position);
+        RequestBuilder<Bitmap> cachedReq = configureDetailRequest(
+                requestManager.asBitmap().load(file),
+                position,
+                holder.baseBind,
+                holder.baseBind.illustHd,
+                /*localSource=*/true);
         cachedReq = alreadyShowing
                 ? cachedReq.dontAnimate()
                 : cachedReq.transition(BitmapTransitionOptions.withCrossFade());
@@ -1225,12 +1405,15 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                     public boolean onResourceReady(Bitmap resource, Object m, Target<Bitmap> target, DataSource dataSource, boolean isFirstResource) {
                         if (!guardUrl.equals(holder.baseBind.illust.getTag(R.id.tag_image_url)))
                             return false;
-                        Timber.d("[IllustAdapter] cached-original overlay OK pos=%d, %dx%d, ds=%s",
-                                position, resource.getWidth(), resource.getHeight(), dataSource.name());
+                        Timber.d("[IllustAdapter] cached-original overlay OK pos=%d, %dx%d, cfg=%s, ds=%s",
+                                position, resource.getWidth(), resource.getHeight(), resource.getConfig(), dataSource.name());
                         holder.baseBind.reload.setVisibility(View.GONE);
                         holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
                         holder.baseBind.illustHd.setVisibility(View.VISIBLE);
                         cachedOriginalShownPages.add(position);
+                        long clearDelayMs = (alreadyShowing || dataSource == DataSource.MEMORY_CACHE)
+                                ? 0L : OVERLAY_CROSSFADE_CLEAR_DELAY_MS;
+                        scheduleClearOccludedBase(holder, position, guardUrl, clearDelayMs);
                         // 缓存原图救回了这一页(LARGE 可能已经先失败并上报过 Error):这里补一次
                         // Finished 把它从「失败」里摘掉,否则横幅会为一张明明已经显示的图催重试。
                         reportPageStatus(position, TaskStatus.Finished.INSTANCE);
@@ -1261,6 +1444,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
     }
 
     private void loadFromLocalFile(ViewHolder<RecyIllustDetailBinding> holder, int position, boolean changeSize, Uri localUri, boolean isRetry) {
+        cancelPendingBaseClear(holder.baseBind);
         boolean isLoadOriginalImage = wantsOriginal(position);
         final String imageUrl = IllustDownload.getUrl(allIllust, position,
                 isLoadOriginalImage ? Params.IMAGE_RESOLUTION_ORIGINAL : Params.IMAGE_RESOLUTION_LARGE);
@@ -1274,10 +1458,12 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         // 与 renderBase 同一口径(#963):首显 crossFade 淡入(硬盘直读等待期间眼睛已适应暗底,
         // 硬切最刺眼的正是本路径),回收重绑 dontAnimate 直接贴图不从灰底淡入。
         boolean firstShow = !shownPages.contains(position);
-        RequestBuilder<Bitmap> request = panoramaDecodeSize(requestManager
-                .asBitmap()
-                .load(localUri)
-                .transform(new LargeBitmapScaleTransformer()), position);
+        RequestBuilder<Bitmap> request = configureDetailRequest(
+                requestManager.asBitmap().load(localUri),
+                position,
+                holder.baseBind,
+                holder.baseBind.illust,
+                /*localSource=*/true);
         request = firstShow
                 ? request.transition(BitmapTransitionOptions.withCrossFade())
                 : request.dontAnimate();
@@ -1328,6 +1514,8 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                     @Override
                     public boolean onResourceReady(Bitmap resource, Object model, Target<Bitmap> target, DataSource dataSource, boolean isFirstResource) {
                         if (!isBoundLocalPage(holder, position, localUri)) return false;
+                        Timber.d("[IllustAdapter] local OK pos=%d, %dx%d, cfg=%s, ds=%s",
+                                position, resource.getWidth(), resource.getHeight(), resource.getConfig(), dataSource.name());
                         shownPages.add(position);
                         holder.baseBind.reload.setVisibility(View.GONE);
                         holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
@@ -1339,6 +1527,6 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                         return false;
                     }
                 })
-                .into(new UniformScaleTransformation(holder.baseBind.illust, false));
+                .into(holder.baseBind.illust);
     }
 }
