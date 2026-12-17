@@ -97,6 +97,11 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         return !BuildConfig.IS_LITE;
     }
 
+    /** Lite 渠道不展示画单专区，也不触发画单接口请求。 */
+    private boolean includeArtlistShowcase() {
+        return ArtlistNavigation.isAvailable();
+    }
+
     /** 「我的标签精选」调用 MAX 鉴权的语料专题接口，仅在非 Lite 且具备 MAX 权限时拉取展示。 */
     private boolean includeTopicUpdatesShelf() {
         return includeServerShelves() && entitlements != null && entitlements.hasAccess(MembershipTier.MAX);
@@ -177,6 +182,9 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
             baseBind.recentSection.setVisibility(View.GONE);
             baseBind.shaftRankSection.setVisibility(View.GONE);
             baseBind.catPixivComic.setVisibility(View.GONE);
+        }
+        if (!includeArtlistShowcase()) {
+            baseBind.artlistSection.setVisibility(View.GONE);
         }
 
         // ── 「查看全部」跳原来的整页 ──
@@ -277,60 +285,62 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         if (discoverVM == null) return;
 
         RequestManager glide = Glide.with(this);
-        baseBind.artlistSection.attachGlide(glide);
         baseBind.shaftRankSection.attachGlide(glide);
-        baseBind.artlistSection.setCallbacks(new DiscoverArtlistSection.Callbacks() {
-            @Override
-            public void onOpenArtlist(@NonNull Artlist item) {
-                ArtlistNavigation.open(mContext, item.getId());
-            }
-
-            @Override
-            public void onToggleSave(@NonNull Artlist item) {
-                if (discoverVM != null) {
-                    discoverVM.toggleArtlistSave(item);
+        if (includeArtlistShowcase()) {
+            baseBind.artlistSection.attachGlide(glide);
+            baseBind.artlistSection.setCallbacks(new DiscoverArtlistSection.Callbacks() {
+                @Override
+                public void onOpenArtlist(@NonNull Artlist item) {
+                    ArtlistNavigation.open(mContext, item.getId());
                 }
-            }
 
-            @Override
-            public void onEditArtlist(@NonNull Artlist item) {
-                ArtlistNavigation.edit(mContext, item.getId());
-            }
-
-            @Override
-            public void onOpenOwner(long uid) {
-                if (uid > 0L) {
-                    startActivity(new Intent(mContext, UActivity.class).putExtra(Params.USER_ID, uid));
+                @Override
+                public void onToggleSave(@NonNull Artlist item) {
+                    if (discoverVM != null) {
+                        discoverVM.toggleArtlistSave(item);
+                    }
                 }
-            }
 
-            @Override
-            public void onExploreAll(@NonNull String scope) {
-                ArtlistNavigation.openScope(mContext, scope);
-            }
-
-            @Override
-            public void onCreateArtlist() {
-                ArtlistNavigation.edit(mContext);
-            }
-
-            @Override
-            public void onRetry() {
-                if (discoverVM != null) {
-                    discoverVM.retryArtlistShowcase();
+                @Override
+                public void onEditArtlist(@NonNull Artlist item) {
+                    ArtlistNavigation.edit(mContext, item.getId());
                 }
-            }
-        });
-        discoverVM.observeArtlistShowcase(
-                getViewLifecycleOwner(),
-                state -> {
-                    baseBind.artlistSection.render(state);
-                    return Unit.INSTANCE;
-                },
-                notice -> {
-                    Common.showToast(notice);
-                    return Unit.INSTANCE;
-                });
+
+                @Override
+                public void onOpenOwner(long uid) {
+                    if (uid > 0L) {
+                        startActivity(new Intent(mContext, UActivity.class).putExtra(Params.USER_ID, uid));
+                    }
+                }
+
+                @Override
+                public void onExploreAll(@NonNull String scope) {
+                    ArtlistNavigation.openScope(mContext, scope);
+                }
+
+                @Override
+                public void onCreateArtlist() {
+                    ArtlistNavigation.edit(mContext);
+                }
+
+                @Override
+                public void onRetry() {
+                    if (discoverVM != null) {
+                        discoverVM.retryArtlistShowcase();
+                    }
+                }
+            });
+            discoverVM.observeArtlistShowcase(
+                    getViewLifecycleOwner(),
+                    state -> {
+                        baseBind.artlistSection.render(state);
+                        return Unit.INSTANCE;
+                    },
+                    notice -> {
+                        Common.showToast(notice);
+                        return Unit.INSTANCE;
+                    });
+        }
         discoverVM.observeRankCovers(
                 getViewLifecycleOwner(),
                 covers -> {
@@ -341,7 +351,9 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         IllustMuteStore.INSTANCE.getRevisionLive().observe(getViewLifecycleOwner(), rev -> {
             if (rev != null && rev != lastArtlistMuteRevision) {
                 lastArtlistMuteRevision = rev;
-                baseBind.artlistSection.refreshVisibleMasks();
+                if (includeArtlistShowcase()) {
+                    baseBind.artlistSection.refreshVisibleMasks();
+                }
                 baseBind.shaftRankSection.refreshHeroArtwork();
                 baseBind.shaftRankSection.refreshRankCovers();
             }
@@ -350,7 +362,9 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         MutedUserStore.INSTANCE.getRevisionLive().observe(getViewLifecycleOwner(), rev -> {
             if (rev != null && rev != lastArtlistMutedUserRevision) {
                 lastArtlistMutedUserRevision = rev;
-                baseBind.artlistSection.refreshVisibleMasks();
+                if (includeArtlistShowcase()) {
+                    baseBind.artlistSection.refreshVisibleMasks();
+                }
                 baseBind.shaftRankSection.refreshHeroArtwork();
                 baseBind.shaftRankSection.refreshRankCovers();
             }
@@ -554,7 +568,9 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         DrawerAvatarHelper.applyToImageView(baseBind.drawerButton);
         if (discoverVM != null) {
             discoverVM.refreshTopicUpdatesIfNeeded(includeTopicUpdatesShelf());
-            discoverVM.refreshArtlistShowcaseIfNeeded();
+            if (includeArtlistShowcase()) {
+                discoverVM.refreshArtlistShowcaseIfNeeded();
+            }
         }
         if (baseBind != null) {
             baseBind.shaftRankSection.refreshHeroArtwork();
@@ -604,14 +620,14 @@ public class FragmentCenter extends BaseLazyFragment<FragmentNewCenterBinding> {
         transaction.commitNowAllowingStateLoss();
 
         if (discoverVM != null) {
-            discoverVM.start(includeServerShelves(), includeTopicUpdatesShelf());
+            discoverVM.start(includeServerShelves(), includeTopicUpdatesShelf(), includeArtlistShowcase());
         }
     }
 
 
     public void forceRefresh() {
         if (discoverVM != null) {
-            discoverVM.reload(includeServerShelves(), includeTopicUpdatesShelf());
+            discoverVM.reload(includeServerShelves(), includeTopicUpdatesShelf(), includeArtlistShowcase());
         }
         if (pivisionFragment != null) {
             pivisionFragment.forceRefresh();

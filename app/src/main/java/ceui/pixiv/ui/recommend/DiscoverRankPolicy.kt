@@ -177,7 +177,10 @@ object DiscoverRankPolicy {
             requiredTierOf(route) == MembershipTier.FREE &&
                 route != TemplateRoute.CORPUS_TOPIC_AUTHORS &&
                 route != TemplateRoute.CORPUS_TOPIC_UPDATES &&
-                route != TemplateRoute.PUBLISH_ILLUST
+                route != TemplateRoute.PUBLISH_ILLUST &&
+                route != TemplateRoute.ARTLISTS &&
+                route != TemplateRoute.ARTLIST_DETAIL &&
+                route != TemplateRoute.ARTLIST_EDIT
             )
 
     /** 返回所有需要 PRO 或 MAX 的路由配置（供单测与策略校验）。 */

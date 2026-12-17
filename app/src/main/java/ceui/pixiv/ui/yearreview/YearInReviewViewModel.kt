@@ -239,6 +239,7 @@ internal class YearInReviewViewModel @Inject constructor(
                         localStats = localStats,
                         hideR18 = hideR18,
                         availableYears = availableYears,
+                        includeArtlists = ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable(),
                     )
                     YearInReviewState.Ready(
                         report = report,

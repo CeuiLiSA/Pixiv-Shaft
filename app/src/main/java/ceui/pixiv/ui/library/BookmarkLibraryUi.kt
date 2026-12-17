@@ -371,7 +371,7 @@ internal class BookmarkLibraryUi(
                     focusInvalidForCleanup()
                 }
             }
-            if (contentType == MirrorContentType.ILLUST) {
+            if (contentType == MirrorContentType.ILLUST && ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable()) {
                 item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
                     ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
                 }

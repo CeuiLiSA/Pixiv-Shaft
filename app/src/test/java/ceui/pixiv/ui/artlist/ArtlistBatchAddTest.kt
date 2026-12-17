@@ -7,6 +7,7 @@ import android.os.Parcel
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
 import ceui.lisa.models.IllustSearchResponse
 import ceui.lisa.utils.Settings
@@ -181,6 +182,10 @@ class ArtlistBatchAddTest {
             val huge = manga(1).copy(meta_pages = List(5000) { manga(1).meta_pages!!.first() })
             ArtlistNavigation.add(activity.get(), listOf(huge, huge, manga(2)))
             val intent = shadowOf(activity.get()).nextStartedActivity
+            if (BuildConfig.IS_LITE) {
+                assertNull(intent)
+                return
+            }
             assertArrayEquals(longArrayOf(1, 2), intent.getLongArrayExtra(ArtlistNavigation.WORK_IDS))
             assertFalse(intent.hasExtra(ArtlistNavigation.WORK))
             val parcel = Parcel.obtain()

@@ -211,6 +211,7 @@ class DiscoverViewModel @Inject constructor(
     private data class ArtlistViewer(val uid: Long, val r18: Int)
     private data class ArtlistLoadKey(val viewer: ArtlistViewer, val revision: Long)
 
+    private var artlistEnabled = true
     private var artlistViewer: ArtlistViewer? = null
     private var artlistFetchJob: Job? = null
     private var loadedArtlistKey: ArtlistLoadKey? = null
@@ -281,18 +282,31 @@ class DiscoverViewModel @Inject constructor(
 
     /** 首次可见时懒加载;加载过就跳过(tab 来回切不重拉)。 */
     @JvmOverloads
-    fun start(includeServerShelves: Boolean, includeTopicUpdates: Boolean = includeServerShelves) {
+    fun start(
+        includeServerShelves: Boolean,
+        includeTopicUpdates: Boolean = includeServerShelves,
+        includeArtlists: Boolean = true,
+    ) {
         if (started) return
         started = true
-        reload(includeServerShelves, includeTopicUpdates)
+        reload(includeServerShelves, includeTopicUpdates, includeArtlists)
     }
 
     /** 下拉刷新 / 双击 tab forceRefresh:重拉全部货架。 */
     @JvmOverloads
-    fun reload(includeServerShelves: Boolean, includeTopicUpdates: Boolean = includeServerShelves) {
+    fun reload(
+        includeServerShelves: Boolean,
+        includeTopicUpdates: Boolean = includeServerShelves,
+        includeArtlists: Boolean = true,
+    ) {
+        artlistEnabled = includeArtlists
         loadTags()
         loadLatestRail()
-        loadArtlistShowcase(force = true)
+        if (includeArtlists) {
+            loadArtlistShowcase(force = true)
+        } else {
+            clearArtlistShowcaseState()
+        }
         // 本月收藏 / 当前最热 / 隐藏神作 三条 shaft-api-v2 货架合并成一个 /discover 请求;
         // 个人标签精选走 pixshaft-api 本地语料库快照（需 MAX 会员）。Lite 渠道均不展示。
         if (includeServerShelves) {
@@ -312,15 +326,28 @@ class DiscoverViewModel @Inject constructor(
 
     /** 同账号和分级下短时间切回发现页时复用当前画单。 */
     fun refreshArtlistShowcaseIfNeeded() {
-        if (!started) return
+        if (!started || !artlistEnabled) return
         loadArtlistShowcase(force = false)
     }
 
     fun retryArtlistShowcase() {
+        if (!artlistEnabled) return
         loadArtlistShowcase(force = true)
     }
 
+    private fun clearArtlistShowcaseState() {
+        artlistFetchJob?.cancel()
+        artlistFetchJob = null
+        inFlightArtlistKey = null
+        loadedArtlistKey = null
+        artlistViewer = null
+        artlistLoadedAtMs = 0L
+        completedArtlistSaveBumps = 0L
+        _artlistShowcase.value = null
+    }
+
     fun toggleArtlistSave(item: Artlist) {
+        if (!artlistEnabled) return
         val viewer = currentArtlistViewer()
         if (viewer.uid <= 0L || artlistViewer != viewer) return
         val current = _artlistShowcase.value ?: return

@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.recommend
 
 import ceui.pixiv.feeds.FeedItem
+import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.usage.MembershipTier
 import java.util.Locale
@@ -167,10 +168,16 @@ class DiscoverRankPolicyTest {
             TemplateRoute.CORPUS_TOPIC_UPDATES,
             TemplateRoute.CORPUS_SEARCH,
             TemplateRoute.CORPUS_ARTIST_WORKS,
+            TemplateRoute.PUBLISH_ILLUST,
+            TemplateRoute.ARTLISTS,
+            TemplateRoute.ARTLIST_DETAIL,
+            TemplateRoute.ARTLIST_EDIT,
         ).forEach { route ->
             assertFalse("$route must be hidden in Lite", DiscoverRankPolicy.isAvailable(route, isLite = true))
             assertTrue("$route must stay in full builds", DiscoverRankPolicy.isAvailable(route, isLite = false))
         }
+        assertFalse(ArtlistNavigation.isAvailable(isLite = true))
+        assertTrue(ArtlistNavigation.isAvailable(isLite = false))
         listOf(TemplateRoute.BOOKMARK_RANK, TemplateRoute.ARTIST_RANK, TemplateRoute.SEARCH).forEach { route ->
             assertTrue("$route is free", DiscoverRankPolicy.isAvailable(route, isLite = true))
         }

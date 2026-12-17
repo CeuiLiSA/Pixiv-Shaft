@@ -226,8 +226,10 @@ public class OutWakeActivity extends BaseActivity<ActivityOutWakeBinding> {
         }
 
         if ("artlist".equals(host)) {
-            long id = tryParseId(uri.getQueryParameter("id"));
-            if (id > 0) ceui.pixiv.ui.artlist.ArtlistNavigation.open(mContext, id);
+            if (ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable()) {
+                long id = tryParseId(uri.getQueryParameter("id"));
+                if (id > 0) ceui.pixiv.ui.artlist.ArtlistNavigation.open(mContext, id);
+            }
             finish();
             return true;
         }

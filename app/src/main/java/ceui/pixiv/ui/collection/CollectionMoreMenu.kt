@@ -45,8 +45,10 @@ fun showCollectionMoreMenu(
                 val taskName = context.getString(R.string.bulk_collection_task_name, restrictLabel)
                 startBookmarkIllustBulkDownload(fragment.requireActivity(), uid, restrict, taskName)
             }
-            item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
-                ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
+            if (ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable()) {
+                item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
+                    ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
+                }
             }
         } else {
             if (type == 2) {
