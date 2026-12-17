@@ -212,22 +212,22 @@ internal class LanyardGlRenderer(
             mesh = edgeMesh,
             model = modelMatrix,
             mvp = mvpMatrix,
-            baseR = 0.88f,
-            baseG = 0.91f,
-            baseB = 0.95f,
-            metalness = currentFinish.metalness,
-            roughness = currentFinish.roughness.coerceAtMost(0.35f),
+            baseR = 0.78f,
+            baseG = 0.82f,
+            baseB = 0.87f,
+            metalness = currentFinish.metalness.coerceAtLeast(0.32f),
+            roughness = currentFinish.roughness.coerceAtMost(0.30f),
             cameraZ = cameraZ,
         )
         drawSolidMesh(
             mesh = ringMesh,
             model = modelMatrix,
             mvp = mvpMatrix,
-            baseR = 0.85f,
-            baseG = 0.87f,
-            baseB = 0.90f,
+            baseR = 0.80f,
+            baseG = 0.83f,
+            baseB = 0.87f,
             metalness = 1f,
-            roughness = 0.16f,
+            roughness = 0.20f,
             cameraZ = cameraZ,
         )
 
@@ -237,11 +237,11 @@ internal class LanyardGlRenderer(
             mesh = clampMesh,
             model = physics.clampMatrix,
             mvp = mvpMatrix,
-            baseR = 0.84f,
-            baseG = 0.86f,
-            baseB = 0.89f,
+            baseR = 0.78f,
+            baseG = 0.81f,
+            baseB = 0.86f,
             metalness = 1f,
-            roughness = 0.16f,
+            roughness = 0.22f,
             cameraZ = cameraZ,
         )
 
@@ -599,13 +599,15 @@ void main() {
   float dist = length(d);
   float spot = exp(-dist * dist * 3.2);
   float aura = exp(-dist * dist * 1.1);
-  vec3 tint = mix(uAccent, vec3(0.06, 0.72, 0.96), 0.35);
+  vec3 tint = mix(uAccent, vec3(0.06, 0.72, 0.96), 0.25);
   vec3 col = uBg;
   if (uDark > 0.5) {
     col += tint * (spot * 0.14 + aura * 0.05) + vec3(0.03) * spot;
   } else {
-    col = mix(col, mix(tint, vec3(1.0), 0.82), aura * 0.38);
-    col += vec3(0.025) * spot;
+    // 浅色画廊：轻微压低四周明度并柔和染上主题色晕，让浅色卡片轮廓清晰跳出
+    vec3 galleryEdge = mix(uBg * 0.93, mix(tint, vec3(0.88), 0.78), 0.35);
+    col = mix(galleryEdge, mix(uBg, mix(tint, vec3(1.0), 0.84), 0.28), aura);
+    col += vec3(0.015) * spot;
   }
   gl_FragColor = vec4(col, 1.0);
 }
@@ -701,68 +703,77 @@ vec3 foilShard(vec2 p) {
   return vec3(foilHash(id + 3.17), foilHash(id + 11.73), edge - best);
 }
 
+// 仅对 > 0.92 的超高光做平滑压缩：0..0.92 保持 1:1 明亮 sRGB 质感不发灰，高光区不过曝截断
+vec3 softHighlight(vec3 x) {
+  vec3 over = max(x - 0.92, 0.0);
+  return clamp(min(x, 0.92) + (0.08 * over) / (over + 0.08), 0.0, 1.0);
+}
+
 void main() {
   vec3 albedo = texture2D(uTex, vUv).rgb;
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorldPos);
-  vec3 Lkey = normalize(vec3(-2.5, 4.0, 6.0));
-  vec3 Lfill = normalize(vec3(3.0, -1.0, 4.0));
-  vec3 Ltop = normalize(vec3(0.5, 4.5, 8.0));
+  vec3 Lkey = normalize(vec3(-2.6, 3.8, 6.2));
+  vec3 Lfill = normalize(vec3(3.2, -1.2, 4.2));
+  vec3 Ltop = normalize(vec3(0.4, 5.2, 6.5));
 
   float ndlKey = max(dot(N, Lkey), 0.0);
   float ndlFill = max(dot(N, Lfill), 0.0);
   float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-  // 基础影棚漫反射 + 微金属反射
-  vec3 diffuse = albedo * (0.48 + 0.44 * ndlKey + 0.16 * ndlFill) * (1.0 - uMetalness * 0.55);
+  // 明亮干净的影棚漫反射：正对时保持 ~0.94 通透珍珠白，绝不发灰也不过曝
+  vec3 diffuse = albedo * (0.56 + 0.34 * ndlKey + 0.14 * ndlFill) * (1.0 - uMetalness * 0.45);
 
-  // 柔光箱条状高光扫影（呼应 React Bits 8 块影棚柔光板）
+  // 柔光箱条状高光扫影：置于斜角反射带，平放清晰，晃动倾斜时扫过丝滑高光
   vec3 R = reflect(-V, N);
-  float specExp = mix(140.0, 14.0, uRoughness);
+  float specExp = mix(160.0, 18.0, uRoughness);
   vec3 Hkey = normalize(Lkey + V);
   vec3 Htop = normalize(Ltop + V);
   float specKey = pow(max(dot(N, Hkey), 0.0), specExp);
-  float specTop = pow(max(dot(N, Htop), 0.0), specExp * 0.65);
+  float specTop = pow(max(dot(N, Htop), 0.0), specExp * 0.7);
 
-  // 对角线柔光带反射
-  float stripA = pow(max(0.0, 1.0 - abs(dot(R, normalize(vec3(0.55, 0.72, 0.42))) - 0.52) * 3.4), 5.0);
-  float stripB = pow(max(0.0, 1.0 - abs(dot(R, normalize(vec3(-0.62, 0.48, 0.62))) - 0.60) * 4.2), 6.0);
-  float fresnel = pow(1.0 - ndv, 3.5);
+  float stripA = pow(max(0.0, 1.0 - abs(dot(R, normalize(vec3(0.68, 0.56, 0.47))) - 0.80) * 4.5), 5.0);
+  float stripB = pow(max(0.0, 1.0 - abs(dot(R, normalize(vec3(-0.70, 0.46, 0.55))) - 0.82) * 5.0), 6.0);
+  float fresnel = pow(1.0 - ndv, 3.8);
 
-  vec3 specTint = mix(vec3(1.0), albedo * 1.15, uMetalness);
-  vec3 specular = specTint * (specKey * 0.55 + specTop * 0.25 + (stripA * 0.42 + stripB * 0.28) * (0.3 + uClearcoat * 0.7 + uMetalness * 0.8));
-  vec3 clearcoatRim = vec3(1.0) * fresnel * (0.14 * uClearcoat + 0.25 * uMetalness);
+  vec3 specTint = mix(vec3(1.0), albedo * 1.12, uMetalness);
+  vec3 specular = specTint * (specKey * 0.24 + specTop * 0.12 + (stripA * 0.32 + stripB * 0.24) * (0.25 + uClearcoat * 0.65 + uMetalness * 0.75));
+  vec3 clearcoatRim = vec3(0.98, 0.99, 1.0) * fresnel * (0.14 * uClearcoat + 0.24 * uMetalness);
   vec3 color = diffuse + specular + clearcoatRim;
 
-  // 全息彩虹光栅 + 微晶闪粉（Holographic finish）
+  // 全息彩虹光栅 + 细腻微晶闪粉（Holographic finish）：保留明亮虹彩，保护深色文字与 Shaft 徽章清晰可读
   if (uFoilStrength > 0.01) {
     vec2 foilP = vec2(vUv.x, (1.0 - vUv.y) * uAspect);
-    vec3 shard = foilShard(foilP * 20.0);
+    vec3 shard = foilShard(foilP * 22.0);
     vec2 ray = foilP - vec2(-1.6, 2.6 * uAspect);
     float angle = atan(ray.y, ray.x) + (shard.x - 0.5) * 0.16;
     vec3 grating = normalize(vAxisX * cos(angle) + vAxisY * sin(angle));
     float spacing = 1.75 * (0.95 + shard.y * 0.1);
     vec3 rainbow = foilGrating(dot(Lkey + V, grating), spacing);
-    rainbow += 0.6 * foilGrating(dot(Ltop + V, grating), spacing);
+    rainbow += 0.55 * foilGrating(dot(Ltop + V, grating), spacing);
     rainbow *= 0.8 + 0.2 * smoothstep(0.0, 0.04, shard.z);
-    rainbow = max(rainbow - 0.35 * min(rainbow.r, min(rainbow.g, rainbow.b)), 0.0);
+    rainbow = max(rainbow - 0.38 * min(rainbow.r, min(rainbow.g, rainbow.b)), 0.0);
 
-    vec2 grid = foilP * 54.0;
+    vec2 grid = foilP * 76.0;
     vec2 cell = floor(grid);
     vec2 jitter = vec2(foilHash(cell + 1.7), foilHash(cell + 9.2));
-    float flake = smoothstep(0.32, 0.06, length(fract(grid) - jitter * 0.6 - 0.2)) * step(0.45, foilHash(cell + 4.4));
+    float flake = smoothstep(0.20, 0.04, length(fract(grid) - jitter * 0.6 - 0.2)) * step(0.55, foilHash(cell + 4.4));
     vec3 facet = normalize(N + (vAxisX * (jitter.x - 0.5) + vAxisY * (jitter.y - 0.5)) * 0.75);
-    float glint = pow(max(dot(reflect(-Lkey, facet), V), 0.0), 26.0);
-    glint += 0.65 * pow(max(dot(reflect(-Ltop, facet), V), 0.0), 26.0);
-    vec3 sparkle = flake * glint * (vec3(0.75) + foilGrating(dot(Lkey + V, grating) + jitter.x * 0.4, spacing));
+    float glint = pow(max(dot(reflect(-Lkey, facet), V), 0.0), 42.0);
+    glint += 0.6 * pow(max(dot(reflect(-Ltop, facet), V), 0.0), 42.0);
+    vec3 sparkle = flake * glint * (vec3(0.40) + foilGrating(dot(Lkey + V, grating) + jitter.x * 0.4, spacing) * 0.95);
 
-    float ink = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-    float foil = uFoilStrength * (0.10 + 0.90 * smoothstep(0.04, 0.70, ink));
+    float luma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    float chroma = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
+    float inkMask = smoothstep(0.28, 0.86, luma);
+    float emblemProtect = 1.0 - smoothstep(0.14, 0.42, chroma) * 0.78;
+    float foil = uFoilStrength * (0.04 + 0.96 * inkMask * emblemProtect);
+    float tiltBoost = 0.68 + 0.58 * (1.0 - ndv);
     float tint = clamp(dot(rainbow, vec3(0.4)), 0.0, 1.0);
-    color = color * (1.0 - foil * (0.24 + 0.26 * tint)) + (rainbow * 0.58 * (0.4 + 0.6 * ndv) + sparkle * 1.4) * foil;
+    color = color * (1.0 - foil * (0.06 + 0.14 * tint)) + (rainbow * 0.34 * tiltBoost + sparkle * 0.52) * foil;
   }
 
-  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(softHighlight(color), 1.0);
 }
 """
 
@@ -774,31 +785,39 @@ uniform float uMetalness;
 uniform float uRoughness;
 varying vec3 vWorldPos;
 varying vec3 vNormal;
+
+vec3 softHighlight(vec3 x) {
+  vec3 over = max(x - 0.92, 0.0);
+  return clamp(min(x, 0.92) + (0.08 * over) / (over + 0.08), 0.0, 1.0);
+}
+
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorldPos);
-  vec3 Lkey = normalize(vec3(-2.5, 4.0, 6.0));
-  vec3 Lfill = normalize(vec3(3.0, -1.0, 4.0));
+  vec3 Lkey = normalize(vec3(-2.6, 3.8, 6.2));
+  vec3 Lfill = normalize(vec3(3.2, -1.2, 4.2));
   vec3 R = reflect(-V, N);
 
   float ndlKey = max(dot(N, Lkey), 0.0);
   float ndlFill = max(dot(N, Lfill), 0.0);
   float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-  // 影棚金属环境反射（冷白柔光条 + 深色反差，让银色圆环和金属夹扣逼真发亮）
-  float envBand1 = smoothstep(0.35, 0.92, dot(R, normalize(vec3(-0.6, 0.5, 0.6))));
-  float envBand2 = smoothstep(0.45, 0.95, dot(R, normalize(vec3(0.65, -0.1, 0.75))));
-  float envTop = smoothstep(0.2, 0.9, R.y) * 0.75;
-  vec3 envLight = vec3(0.18, 0.20, 0.24) + vec3(0.95) * envBand1 + vec3(0.65) * envBand2 + vec3(0.55) * envTop;
+  // 拉丝银色铝合金影棚反射：明亮清透且保留金属明暗层次，不发黑也不死白
+  float envBand1 = smoothstep(0.55, 0.94, dot(R, normalize(vec3(-0.68, 0.52, 0.52))));
+  float envBand2 = smoothstep(0.58, 0.96, dot(R, normalize(vec3(0.72, -0.18, 0.67))));
+  float envHorizon = smoothstep(-0.35, 0.65, R.y);
+  float brush = 0.94 + 0.06 * sin(vWorldPos.x * 140.0);
+  vec3 envLight = mix(vec3(0.36, 0.40, 0.46), vec3(0.80, 0.84, 0.90), envHorizon)
+    + vec3(0.55) * envBand1 + vec3(0.38) * envBand2;
 
   vec3 H = normalize(Lkey + V);
-  float spec = pow(max(dot(N, H), 0.0), mix(96.0, 16.0, uRoughness));
-  float fresnel = pow(1.0 - ndv, 3.0);
+  float spec = pow(max(dot(N, H), 0.0), mix(96.0, 18.0, uRoughness));
+  float fresnel = pow(1.0 - ndv, 3.2);
 
-  vec3 diffuse = uColor * (0.35 + 0.55 * ndlKey + 0.22 * ndlFill) * (1.0 - uMetalness * 0.75);
-  vec3 metalRefl = uColor * envLight * uMetalness;
-  vec3 col = diffuse + metalRefl + mix(vec3(1.0), uColor, uMetalness) * (spec * 0.75 + fresnel * 0.28);
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  vec3 diffuse = uColor * (0.34 + 0.44 * ndlKey + 0.16 * ndlFill) * (1.0 - uMetalness * 0.75);
+  vec3 metalRefl = uColor * envLight * brush * uMetalness;
+  vec3 col = diffuse + metalRefl + mix(vec3(1.0), uColor, uMetalness) * (spec * 0.36 + fresnel * 0.24);
+  gl_FragColor = vec4(softHighlight(col), 1.0);
 }
 """
 

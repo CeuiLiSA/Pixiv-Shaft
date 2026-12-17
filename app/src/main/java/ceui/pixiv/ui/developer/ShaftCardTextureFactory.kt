@@ -27,14 +27,14 @@ internal object ShaftCardTextureFactory {
     private const val STRAP_ACROSS = 256
     private const val STRAP_ALONG = 512
 
-    private const val SHAFT_CYAN = 0xFF10B7F5.toInt()
-    private const val SHAFT_BLUE = 0xFF2563EB.toInt()
-    private const val SHAFT_DEEP = 0xFF0A84D6.toInt()
-    private const val INK_PRIMARY = 0xFF0F172A.toInt()
-    private const val INK_SECONDARY = 0xFF475569.toInt()
-    private const val INK_MUTED = 0xFF64748B.toInt()
-    private const val CARD_PEARL = 0xFFFAFBFD.toInt()
-    private const val CARD_PEARL_EDGE = 0xFFEFF3F8.toInt()
+    private const val SHAFT_CYAN = 0xFF0284C7.toInt()
+    private const val SHAFT_BLUE = 0xFF1D4ED8.toInt()
+    private const val SHAFT_DEEP = 0xFF075985.toInt()
+    private const val INK_PRIMARY = 0xFF0B1220.toInt()
+    private const val INK_SECONDARY = 0xFF263449.toInt()
+    private const val INK_MUTED = 0xFF475569.toInt()
+    private const val CARD_PEARL = 0xFFFFFFFF.toInt()
+    private const val CARD_PEARL_EDGE = 0xFFF1F5FB.toInt()
 
     fun createFrontBitmap(context: Context): Bitmap {
         val bmp = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
@@ -108,7 +108,7 @@ internal object ShaftCardTextureFactory {
                 badgeRect.top,
                 badgeRect.right,
                 badgeRect.bottom,
-                intArrayOf(0xFF1EC8FF.toInt(), SHAFT_CYAN, SHAFT_BLUE),
+                intArrayOf(0xFF0EA5E9.toInt(), SHAFT_CYAN, SHAFT_BLUE),
                 floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP,
             )
@@ -146,8 +146,20 @@ internal object ShaftCardTextureFactory {
             tint = Color.WHITE,
         )
 
-        // 角色状态胶囊
-        val pillWidth = 330f
+        // 角色状态胶囊（按实测字宽动态居中圆点与文案，避免高字重下圆点压到首字母）
+        val pillLabel = "SHAFT CORE TEAM"
+        val pillText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = SHAFT_DEEP
+            textSize = 24f
+            letterSpacing = 0.12f
+            typeface = fonts.bold
+            textAlign = Paint.Align.LEFT
+        }
+        val labelWidth = pillText.measureText(pillLabel)
+        val dotRadius = 7f
+        val dotGap = 18f
+        val contentWidth = dotRadius * 2f + dotGap + labelWidth
+        val pillWidth = contentWidth + 68f
         val pillHeight = 56f
         val pillTop = 890f
         val pillRect = RectF(
@@ -156,26 +168,21 @@ internal object ShaftCardTextureFactory {
             heroCx + pillWidth * 0.5f,
             pillTop + pillHeight,
         )
-        val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1810B7F5 }
+        val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x220284C7 }
         val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = 0x3810B7F5
+            strokeWidth = 2.5f
+            color = 0x580284C7
         }
         canvas.drawRoundRect(pillRect, pillHeight * 0.5f, pillHeight * 0.5f, pillBg)
         canvas.drawRoundRect(pillRect, pillHeight * 0.5f, pillHeight * 0.5f, pillStroke)
 
+        val contentLeft = heroCx - contentWidth * 0.5f
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SHAFT_CYAN }
-        canvas.drawCircle(pillRect.left + 38f, pillRect.centerY(), 8f, dotPaint)
+        canvas.drawCircle(contentLeft + dotRadius, pillRect.centerY(), dotRadius, dotPaint)
 
-        val pillText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = SHAFT_DEEP
-            textSize = 24f
-            letterSpacing = 0.12f
-            typeface = fonts.bold
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("SHAFT CORE TEAM", heroCx + 12f, pillRect.centerY() + 8.5f, pillText)
+        val textBaseline = pillRect.centerY() - (pillText.ascent() + pillText.descent()) * 0.5f
+        canvas.drawText(pillLabel, contentLeft + dotRadius * 2f + dotGap, textBaseline, pillText)
 
         // 开发者姓名与职位层级
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -415,7 +422,7 @@ internal object ShaftCardTextureFactory {
                 0f,
                 CARD_WIDTH.toFloat(),
                 CARD_HEIGHT.toFloat(),
-                intArrayOf(CARD_PEARL, 0xFFF5F8FC.toInt(), CARD_PEARL_EDGE),
+                intArrayOf(CARD_PEARL, 0xFFF8FAFE.toInt(), CARD_PEARL_EDGE),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP,
             )
@@ -423,7 +430,7 @@ internal object ShaftCardTextureFactory {
         canvas.drawRect(0f, 0f, CARD_WIDTH.toFloat(), CARD_HEIGHT.toFloat(), bgPaint)
 
         // 极轻点阵底纹
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0A0F172A }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x100F172A }
         var gx = 32f
         while (gx < CARD_WIDTH) {
             var gy = 32f
@@ -433,6 +440,19 @@ internal object ShaftCardTextureFactory {
             }
             gx += 40f
         }
+
+        // 卡片外圈微细描边，在浅色画廊背景下也保持利落轮廓
+        val edgeFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 10f
+            color = 0x261E293B
+        }
+        canvas.drawRoundRect(
+            RectF(5f, 5f, CARD_WIDTH - 5f, CARD_HEIGHT - 5f),
+            74f,
+            74f,
+            edgeFramePaint,
+        )
     }
 
     private fun drawShaftMark(
