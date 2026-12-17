@@ -266,6 +266,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
             Entry(R.string.string_321, R.id.follow_user),
         )
         if (!BuildConfig.IS_LITE) {
+            mineEntries.add(0, Entry(R.string.publish_illust_entry, R.id.nav_publish_illust))
             mineEntries += Entry(R.string.community_follows_entry, R.id.nav_community_follows)
         }
         val mine = Section(

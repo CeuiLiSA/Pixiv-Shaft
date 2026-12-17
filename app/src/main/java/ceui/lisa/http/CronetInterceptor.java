@@ -8,6 +8,7 @@ import org.chromium.net.CronetException;
 import org.chromium.net.UrlRequest;
 import org.chromium.net.UrlResponseInfo;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
@@ -29,9 +30,12 @@ import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okio.Buffer;
+import okio.BufferedSink;
+import okio.Okio;
 
 /**
  * OkHttp Interceptor 将请求通过 Cronet (QUIC/HTTP3) 发送。
@@ -45,6 +49,8 @@ public class CronetInterceptor implements Interceptor {
 
     private static final String TAG = "CronetInterceptor";
     private static final int MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // 10MB
+    private static final long FILE_SPOOL_UPLOAD_THRESHOLD_BYTES = 2L * 1024L * 1024L; // 2MB
+    private static final long STALE_UPLOAD_SPOOL_MAX_AGE_MS = TimeUnit.HOURS.toMillis(1L);
     private static final long CANCEL_POLL_MILLIS = 100L;
     private static final long REQUEST_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30L);
 
@@ -101,7 +107,8 @@ public class CronetInterceptor implements Interceptor {
         CronetEdgeRouter.ManagedEngine handle = router.acquireActiveEngine();
         if (handle != null) {
             handle.release();
-            builder.addInterceptor(new CronetInterceptor(router));
+            File cacheDir = context != null ? context.getApplicationContext().getCacheDir() : null;
+            builder.addInterceptor(new CronetInterceptor(router, cacheDir));
         }
     }
 
@@ -121,15 +128,22 @@ public class CronetInterceptor implements Interceptor {
 
     private final CronetEngine fixedEngine;
     private final CronetEdgeRouter router;
+    private final File uploadSpoolDir;
 
     public CronetInterceptor(CronetEngine engine) {
         this.fixedEngine = engine;
         this.router = null;
+        this.uploadSpoolDir = null;
     }
 
     CronetInterceptor(CronetEdgeRouter router) {
+        this(router, null);
+    }
+
+    CronetInterceptor(CronetEdgeRouter router, File uploadSpoolDir) {
         this.fixedEngine = null;
         this.router = router;
+        this.uploadSpoolDir = uploadSpoolDir;
     }
 
     public static boolean shouldInterceptHost(String host) {
@@ -287,9 +301,17 @@ public class CronetInterceptor implements Interceptor {
             CronetEdgeRouter.ManagedEngine managedHandle
     ) throws IOException {
         AtomicBoolean handleReleased = new AtomicBoolean(false);
+        final File[] uploadSpoolFile = {null};
         Runnable releaseHandleOnce = () -> {
-            if (managedHandle != null && handleReleased.compareAndSet(false, true)) {
-                managedHandle.release();
+            if (handleReleased.compareAndSet(false, true)) {
+                if (managedHandle != null) {
+                    managedHandle.release();
+                }
+                File spool = uploadSpoolFile[0];
+                if (spool != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    spool.delete();
+                }
             }
         };
 
@@ -379,15 +401,28 @@ public class CronetInterceptor implements Interceptor {
             }
 
             // 设置 HTTP method 和 body
-            if (request.body() != null) {
-                Buffer requestBuf = new Buffer();
-                request.body().writeTo(requestBuf);
-                // Cronet slices this ByteBuffer and rewinds it with position(0) on retry.
-                MediaType contentType = request.body().contentType();
-                builder.setUploadDataProvider(
-                        org.chromium.net.UploadDataProviders.create(requestBuf.readByteString().asByteBuffer()),
-                        sExecutor
-                );
+            RequestBody requestBody = request.body();
+            if (requestBody != null) {
+                MediaType contentType = requestBody.contentType();
+                long bodyLength = requestBody.contentLength();
+                if (shouldSpoolUploadToFile(bodyLength)) {
+                    // 大请求体（如多图投稿 /v2/upload/illust）落临时文件并交给 Cronet 原生 File provider
+                    // 零堆内存流式读取，避免在 Java 堆上双倍拷贝 60–200MB 导致 OOM，同时保留 rewind 能力。
+                    File spool = spoolRequestBodyToTempFile(requestBody, uploadSpoolDir);
+                    uploadSpoolFile[0] = spool;
+                    builder.setUploadDataProvider(
+                            org.chromium.net.UploadDataProviders.create(spool),
+                            sExecutor
+                    );
+                } else {
+                    Buffer requestBuf = new Buffer();
+                    requestBody.writeTo(requestBuf);
+                    // Cronet slices this ByteBuffer and rewinds it with position(0) on retry.
+                    builder.setUploadDataProvider(
+                            org.chromium.net.UploadDataProviders.create(requestBuf.readByteString().asByteBuffer()),
+                            sExecutor
+                    );
+                }
                 if (contentType != null) {
                     builder.addHeader("Content-Type", contentType.toString());
                 }
@@ -400,12 +435,10 @@ public class CronetInterceptor implements Interceptor {
             urlRequest.start();
             requestStarted = true;
 
-            // Keep the existing 30-second Cronet deadline: the owning clients' connect/read timeouts
-            // were never applied to this fully-buffered path, and shortening the total here would
-            // change successful slow Pixiv/FANBOX/comic requests into failures. Polling the OkHttp call
-            // still propagates Retrofit/coroutine cancellation instead of leaving Cronet running after
-            // the screen has gone away.
-            long timeoutMillis = requestTimeoutMillis();
+            // Keep the existing 30-second Cronet floor, and honor extended OkHttp per-path budgets
+            // (such as /v2/upload/illust multi-image uploads) when the caller widens write/read timeouts.
+            long chainBudgetMillis = (long) chain.writeTimeoutMillis() + (long) chain.readTimeoutMillis();
+            long timeoutMillis = Math.max(requestTimeoutMillis(), chainBudgetMillis);
             long deadlineNanos = startTime + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
             while (latch.getCount() != 0L) {
                 if (chain.call().isCanceled()) {
@@ -525,6 +558,60 @@ public class CronetInterceptor implements Interceptor {
 
     static int maxResponseBytes() {
         return MAX_RESPONSE_BYTES;
+    }
+
+    static boolean shouldSpoolUploadToFile(long contentLength) {
+        return contentLength < 0L || contentLength > FILE_SPOOL_UPLOAD_THRESHOLD_BYTES;
+    }
+
+    static void pruneStaleUploadSpools(File spoolDir, long nowMs) {
+        if (spoolDir == null || !spoolDir.isDirectory()) {
+            return;
+        }
+        long cutoff = nowMs - STALE_UPLOAD_SPOOL_MAX_AGE_MS;
+        File[] files = spoolDir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (!file.isFile()) {
+                continue;
+            }
+            String name = file.getName();
+            if (name.startsWith("cronet_upload_") && name.endsWith(".tmp")) {
+                long modified = file.lastModified();
+                if (modified > 0L && modified <= cutoff) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                }
+            }
+        }
+    }
+
+    static File spoolRequestBodyToTempFile(RequestBody body, File spoolDir) throws IOException {
+        File dir = spoolDir;
+        if (dir != null) {
+            if (!dir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+            }
+            pruneStaleUploadSpools(dir, System.currentTimeMillis());
+        }
+        File tempFile = File.createTempFile("cronet_upload_", ".tmp", dir);
+        boolean completed = false;
+        try {
+            try (BufferedSink sink = Okio.buffer(Okio.sink(tempFile))) {
+                body.writeTo(sink);
+                sink.flush();
+            }
+            completed = true;
+            return tempFile;
+        } finally {
+            if (!completed) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+            }
+        }
     }
 
     private static MediaType contentTypeOf(UrlResponseInfo info) {

@@ -209,6 +209,7 @@ class TemplateRouteTest {
             "SNAPSHOT_VIEW_CLASSIC" to "快照经典查看",
             "SNAPSHOT_COMMENTS" to "快照评论",
             "SNAPSHOT_BACKFILL" to "补齐收藏快照",
+            "PUBLISH_ILLUST" to "投稿插画",
             "DB_STALL_RECORDS" to "数据库耗时异常记录",
         )
     }

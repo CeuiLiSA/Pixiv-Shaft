@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publish_illust_entry">Unggah ilustrasi</string>
+    <string name="publish_illust_title">Unggah ilustrasi</string>
+    <string name="publish_toolbar_clear">Bersihkan</string>
+    <string name="publish_clear_input">Hapus teks</string>
+    <string name="publish_dismiss_error">Tutup kesalahan</string>
+    <string name="publish_undo">Urungkan</string>
+    <string name="publish_sheet_understood">Mengerti</string>
+
+    <string name="publish_draft_banner_title">Draf yang belum dipublikasikan ditemukan</string>
+    <string name="publish_draft_banner_restore">Pulihkan</string>
+    <string name="publish_draft_banner_dismiss">Abaikan</string>
+
+    <string name="publish_section_artwork">Kanvas karya</string>
+    <string name="publish_section_info">Detail &amp; tag</string>
+    <string name="publish_section_classification">Rating &amp; deklarasi</string>
+    <string name="publish_section_visibility">Visibilitas &amp; kontrol</string>
+
+    <string name="publish_badge_required">Wajib</string>
+    <string name="publish_badge_done">Siap</string>
+    <string name="publish_badge_confirmed">Dikonfirmasi</string>
+    <string name="publish_badge_need_fix">Periksa</string>
+    <string name="publish_badge_images_ready">%1$d dipilih</string>
+
+    <string name="publish_stage_empty_title">Tambahkan ilustrasi</string>
+    <string name="publish_stage_empty_subtitle">Mendukung multi-halaman; gambar pertama menjadi sampul</string>
+    <string name="publish_stage_pick_cta">Pilih dari galeri</string>
+    <string name="publish_spec_formats">JPG / PNG / GIF</string>
+    <string name="publish_spec_max_pages">Maks. %1$d</string>
+    <string name="publish_spec_max_size">≤ 32 MB</string>
+    <string name="publish_stage_cover_single">Sampul · H1</string>
+    <string name="publish_stage_cover_multi">Sampul · %1$d hal.</string>
+    <string name="publish_stage_page_index">Hal. %1$d / %2$d</string>
+    <string name="publish_stage_cover_tag">Sampul</string>
+    <string name="publish_stage_set_as_cover">Jadikan sampul</string>
+    <string name="publish_stage_zoom_desc">Pratinjau penuh</string>
+    <string name="publish_stage_transcode_badge">Auto %1$s</string>
+    <string name="publish_stage_remove_invalid">Hapus</string>
+    <string name="publish_stage_remove_image">Hapus gambar</string>
+    <string name="publish_stage_add_more">Tambah gambar</string>
+    <string name="publish_stage_add_short">Tambah</string>
+    <string name="publish_stage_drag_hint">Tekan lama untuk urutkan</string>
+    <string name="publish_stage_quota_summary">%1$d gambar · %2$s / 200 MB</string>
+    <string name="publish_stage_inspecting">Memeriksa %1$d gambar…</string>
+
+    <string name="publish_media_err_too_large">Ukuran file melebihi batas 32 MB</string>
+    <string name="publish_media_err_animated_gif">GIF animasi tidak didukung untuk ilustrasi</string>
+    <string name="publish_media_err_unsupported">Format tidak didukung (pilih JPG, PNG, atau GIF statis)</string>
+    <string name="publish_media_err_unreadable">Tidak dapat membaca file ini</string>
+    <string name="publish_media_removed_snackbar">\"%1$s\" dihapus</string>
+
+    <string name="publish_field_title">Judul</string>
+    <string name="publish_field_title_hint">Masukkan judul (maks. 32 karakter)</string>
+    <string name="publish_field_caption">Deskripsi</string>
+    <string name="publish_field_caption_hint">Tulis catatan atau cerita karya (opsional)</string>
+    <string name="publish_field_tags">Tag</string>
+    <string name="publish_field_tags_helper">Tambahkan min. 1 tag; pencarian menampilkan tag resmi pixiv</string>
+    <string name="publish_field_tags_hint">Ketik tag atau kata kunci…</string>
+    <string name="publish_tag_add_btn">Tambah</string>
+    <string name="publish_tag_add_custom">Tambah tag kustom \"%1$s\"</string>
+    <string name="publish_tag_remove_desc">Hapus tag %1$s</string>
+    <string name="publish_tag_suggest_loading">Mencari tag pixiv…</string>
+    <string name="publish_tag_work_count">%1$s karya</string>
+    <string name="publish_tags_recommended_label">Tag direkomendasikan</string>
+
+    <string name="publish_field_age_rating">Batasan usia</string>
+    <string name="publish_rating_all">Semua umur</string>
+    <string name="publish_field_sexual">Konten seksual</string>
+    <string name="publish_sexual_none">Tidak ada</string>
+    <string name="publish_sexual_contains">Ada (termasuk ringan)</string>
+    <string name="publish_sexual_locked_by_r18_hint">Karya R-18 / R-18G otomatis menyertakan deklarasi konten terbatas</string>
+    <string name="publish_sexual_sensitive_hint">Karya dengan konten seksual dapat diklasifikasikan sebagai sensitif</string>
+    <string name="publish_field_ai">Karya buatan AI</string>
+    <string name="publish_ai_no">Tidak · Karya manual</string>
+    <string name="publish_ai_yes">Ya · Buatan AI</string>
+    <string name="publish_ai_badge">Buatan AI</string>
+    <string name="publish_ai_human_short">Manual</string>
+
+    <string name="publish_vis_public_title">Publik</string>
+    <string name="publish_vis_public_desc">Terlihat oleh semua orang</string>
+    <string name="publish_vis_login_title">Pengguna masuk</string>
+    <string name="publish_vis_login_desc">Hanya pengguna yang masuk</string>
+    <string name="publish_vis_mypixiv_title">Hanya My pixiv</string>
+    <string name="publish_vis_mypixiv_desc">Hanya teman My pixiv</string>
+    <string name="publish_vis_private_title">Privat</string>
+    <string name="publish_vis_private_desc">Hanya terlihat oleh Anda</string>
+
+    <string name="publish_advanced_title">Pengaturan interaksi lainnya</string>
+    <string name="publish_adv_summary_comments_on">Komentar aktif</string>
+    <string name="publish_adv_summary_comments_off">Komentar nonaktif</string>
+    <string name="publish_adv_summary_citation_on">Koleksi aktif</string>
+    <string name="publish_adv_summary_citation_off">Koleksi nonaktif</string>
+    <string name="publish_adv_summary_tag_edit_on">Edit tag aktif</string>
+    <string name="publish_adv_summary_tag_edit_off">Tag dikunci</string>
+    <string name="publish_adv_summary_event_on">Acara pengguna</string>
+
+    <string name="publish_toggle_comments_title">Komentar</string>
+    <string name="publish_toggle_comments_desc">Izinkan pengguna lain mengirim komentar dan stiker</string>
+    <string name="publish_toggle_citation_title">Izinkan penambahan ke Koleksi</string>
+    <string name="publish_toggle_citation_desc">Pengaturan global akun akan diprioritaskan jika dinonaktifkan</string>
+    <string name="publish_toggle_tag_edit_title">Izinkan pengguna lain mengedit tag</string>
+    <string name="publish_toggle_tag_edit_desc">Matikan agar hanya Anda yang dapat mengubah tag</string>
+    <string name="publish_toggle_user_event_title">Selenggarakan acara pengguna</string>
+    <string name="publish_toggle_user_event_desc">Publikasikan sebagai halaman acara pengguna pixiv</string>
+
+    <string name="publish_guidelines_inline_text">Saya memastikan ini karya asli saya dan bukan karya orang lain, gambar produk, tangkapan layar, atau foto biasa</string>
+    <string name="publish_guidelines_view_rules">Lihat pedoman unggah ›</string>
+    <string name="publish_guidelines_title">Pedoman unggah</string>
+    <string name="publish_guidelines_rule_1">Dilarang mengunggah karya orang lain, gambar produk komersial, materi berhak cipta, atau tangkapan layar game/video.</string>
+    <string name="publish_guidelines_rule_2">Dilarang menggunakan ulang gambar tersebut atau karya yang bukan buatan sendiri.</string>
+    <string name="publish_guidelines_rule_3">Dilarang mengunggah foto biasa yang bukan karya seni.</string>
+    <string name="publish_guidelines_penalty">Pelanggaran pedoman dapat menyebabkan karya disembunyikan atau akun ditangguhkan.</string>
+    <string name="publish_guidelines_terms_link">Buka pedoman pixiv</string>
+
+    <string name="publish_info_age_title">Tentang batasan usia</string>
+    <string name="publish_info_age_all">Semua umur: Cocok untuk semua audiens.</string>
+    <string name="publish_info_age_r18">R-18: Mengandung konten dewasa eksplisit 18+.</string>
+    <string name="publish_info_age_r18g">R-18G: Mengandung konten kekerasan ekstrem 18+.</string>
+
+    <string name="publish_info_sexual_title">Tentang konten seksual</string>
+    <string name="publish_info_sexual_1">Pilih \"Ada\" jika karya mengandung unsur sugestif ringan sekalipun.</string>
+    <string name="publish_info_sexual_2">pixiv dapat membatasi visibilitas sebagai konten sensitif.</string>
+
+    <string name="publish_info_ai_title">Apa itu karya buatan AI?</string>
+    <string name="publish_info_ai_1">Pilih \"Ya\" jika sebagian besar proses dihasilkan oleh AI.</string>
+    <string name="publish_info_ai_2">Pilih \"Tidak\" jika karya dibuat secara manual.</string>
+
+    <string name="publish_info_citation_title">Izin Koleksi</string>
+    <string name="publish_info_citation_1">Jika aktif, pengguna lain dapat menambahkan karya ke Koleksi mereka.</string>
+    <string name="publish_info_citation_2">Menonaktifkan di pengaturan akun pixiv akan menimpa pengaturan ini.</string>
+
+    <string name="publish_info_event_title">Tentang acara pengguna</string>
+    <string name="publish_info_event_1">Digunakan untuk proyek atau tantangan komunitas kreator.</string>
+    <string name="publish_info_event_2">Biarkan nonaktif untuk unggahan ilustrasi biasa.</string>
+
+    <string name="publish_dock_missing_prefix">Kurang:</string>
+    <string name="publish_dock_preview">Pratinjau</string>
+    <string name="publish_dock_publish">Publikasikan</string>
+    <string name="publish_dock_publish_disabled">%1$d item lagi</string>
+    <string name="publish_dock_retry">Coba lagi</string>
+
+    <string name="publish_issue_no_images">Tambah gambar</string>
+    <string name="publish_issue_invalid_image">Perbaiki gambar</string>
+    <string name="publish_issue_too_many_images">Maks. 200 gambar</string>
+    <string name="publish_issue_total_size">Melebihi 200 MB</string>
+    <string name="publish_issue_title_empty">Isi judul</string>
+    <string name="publish_issue_title_long">Judul > 32</string>
+    <string name="publish_issue_caption_long">Deskripsi > 3000</string>
+    <string name="publish_issue_no_tags">Minimal 1 tag</string>
+    <string name="publish_issue_too_many_tags">Maks. 10 tag</string>
+    <string name="publish_issue_guidelines">Konfirmasi pedoman</string>
+
+    <string name="publish_preview_untitled">Tanpa judul</string>
+    <string name="publish_preview_back_edit">Edit</string>
+    <string name="publish_preview_confirm_publish">Konfirmasi &amp; publikasikan</string>
+    <string name="publish_preview_badge">Pratinjau</string>
+    <string name="publish_preview_no_artwork">Belum ada ilustrasi yang dipilih</string>
+    <string name="publish_preview_no_tags">Belum ada tag (minimal 1 wajib)</string>
+    <string name="publish_preview_pending_id">Menunggu</string>
+    <string name="publish_preview_incomplete_short">Lengkapi data</string>
+    <string name="publish_preview_detail_visibility">Visibilitas</string>
+    <string name="publish_preview_detail_interaction">Interaksi</string>
+
+    <string name="publish_lightbox_close">Tutup</string>
+    <string name="publish_lightbox_cover_header">Sampul · %1$d / %2$d</string>
+    <string name="publish_lightbox_remove">Hapus</string>
+
+    <string name="publish_progress_preparing_title">Menyiapkan file</string>
+    <string name="publish_progress_preparing_detail">Memeriksa gambar %1$d dari %2$d</string>
+    <string name="publish_progress_uploading_title">Mengunggah karya</string>
+    <string name="publish_progress_uploading_detail">Terkirim %1$s / %2$s</string>
+    <string name="publish_progress_processing_title">pixiv sedang memproses</string>
+    <string name="publish_progress_processing_detail">Membuat pratinjau galeri (%1$d dtk)</string>
+    <string name="publish_progress_processing_badge">Memproses…</string>
+    <string name="publish_progress_keep_open_hint">Tetap buka halaman ini hingga selesai dipublikasikan</string>
+    <string name="publish_step_prepare">1. Validasi gambar</string>
+    <string name="publish_step_upload">2. Unggah ke pixiv</string>
+    <string name="publish_step_convert">3. Konversi &amp; publikasi</string>
+
+    <string name="publish_success_title">Berhasil dipublikasikan</string>
+    <string name="publish_success_subtitle">Ilustrasi Anda kini tayang di pixiv</string>
+    <string name="publish_success_id_copy">ID Karya %1$s · Ketuk untuk salin</string>
+    <string name="publish_success_work_meta">%1$d halaman · %2$d tag</string>
+    <string name="publish_success_view_work">Lihat karya</string>
+    <string name="publish_success_another">Unggah karya lain</string>
+    <string name="publish_success_done">Selesai</string>
+
+    <string name="publish_back_uploading_title">Sedang mengunggah</string>
+    <string name="publish_back_uploading_message">Karya sedang diunggah atau diproses oleh pixiv. Harap tunggu hingga selesai.</string>
+    <string name="publish_exit_dialog_title">Keluar dari halaman?</string>
+    <string name="publish_exit_dialog_message">Karya belum dipublikasikan. Simpan sebagai draf untuk dilanjutkan nanti.</string>
+    <string name="publish_exit_save_draft">Simpan draf &amp; keluar</string>
+    <string name="publish_exit_keep_editing">Lanjut edit</string>
+    <string name="publish_exit_discard">Buang draf</string>
+    <string name="publish_clear_confirm_title">Bersihkan draf?</string>
+    <string name="publish_clear_confirm_message">Gambar, judul, deskripsi, dan tag yang dipilih akan dihapus.</string>
+
+    <string name="publish_msg_duplicate_tag">Tag sudah ditambahkan</string>
+    <string name="publish_msg_max_tags">Maksimal 10 tag</string>
+    <string name="publish_msg_max_images">Maksimal 200 gambar per unggahan</string>
+    <string name="publish_msg_duplicate_images_skipped">Gambar duplikat dilewati</string>
+    <string name="publish_msg_draft_saved">Draf disimpan</string>
+    <string name="publish_msg_draft_restored">Draf dipulihkan</string>
+    <string name="publish_msg_draft_cleared">Draf dibersihkan</string>
+
+    <string name="publish_error_missing_key">Server tidak mengembalikan kunci konversi. Coba lagi</string>
+    <string name="publish_error_server_convert_failed">pixiv gagal memproses unggahan. Periksa gambar dan pengaturan</string>
+    <string name="publish_error_poll_timeout">Waktu habis. Periksa profil Anda untuk memastikan status</string>
+    <string name="publish_error_http_code">Unggahan gagal (HTTP %1$s)</string>
+    <string name="publish_error_timeout">Waktu unggah habis. Periksa koneksi Anda</string>
+    <string name="publish_error_network">Kesalahan jaringan. Draf Anda aman, silakan coba lagi</string>
+    <string name="publish_error_unknown">Gagal memublikasikan. Silakan coba lagi</string>
+</resources>

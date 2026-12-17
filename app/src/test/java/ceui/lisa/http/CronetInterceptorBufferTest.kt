@@ -1,8 +1,14 @@
 package ceui.lisa.http
 
+import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.file.Files
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
+import okio.BufferedSink
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +67,74 @@ class CronetInterceptorBufferTest {
     @Test
     fun publishedLimitMatchesTenMegabytes() {
         assertEquals(10 * 1024 * 1024, CronetInterceptor.maxResponseBytes())
+    }
+
+    @Test
+    fun largeOrUnknownLengthUploadSpoolsToTempFileAndCleansUpOnFailure() {
+        assertFalse(CronetInterceptor.shouldSpoolUploadToFile(0L))
+        assertFalse(CronetInterceptor.shouldSpoolUploadToFile(1024L * 1024L))
+        assertFalse(CronetInterceptor.shouldSpoolUploadToFile(2L * 1024L * 1024L))
+        assertTrue(CronetInterceptor.shouldSpoolUploadToFile(2L * 1024L * 1024L + 1L))
+        assertTrue(CronetInterceptor.shouldSpoolUploadToFile(-1L))
+
+        val dir = Files.createTempDirectory("cronet_spool_test").toFile()
+        try {
+            val data = "hello-multipart-upload".toByteArray()
+            val body = data.toRequestBody("application/octet-stream".toMediaType())
+            val spooled = CronetInterceptor.spoolRequestBodyToTempFile(body, dir)
+            try {
+                assertTrue(spooled.exists())
+                assertArrayEquals(data, spooled.readBytes())
+            } finally {
+                spooled.delete()
+            }
+
+            val failingBody = object : RequestBody() {
+                override fun contentType() = "application/octet-stream".toMediaType()
+                override fun writeTo(sink: BufferedSink) {
+                    sink.writeUtf8("partial")
+                    throw IOException("disk abort")
+                }
+            }
+            var threw = false
+            try {
+                CronetInterceptor.spoolRequestBodyToTempFile(failingBody, dir)
+            } catch (_: IOException) {
+                threw = true
+            }
+            assertTrue(threw)
+            assertEquals(0, dir.listFiles()?.size ?: 0)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pruneStaleUploadSpoolsDeletesExpiredCronetTempsOnly() {
+        val dir = Files.createTempDirectory("cronet_spool_prune_test").toFile()
+        try {
+            val nowMs = 1_700_000_000_000L
+            val expired = File(dir, "cronet_upload_old.tmp").apply {
+                writeText("old")
+                setLastModified(nowMs - 2L * 60L * 60L * 1000L)
+            }
+            val recent = File(dir, "cronet_upload_recent.tmp").apply {
+                writeText("new")
+                setLastModified(nowMs - 10L * 60L * 1000L)
+            }
+            val unrelated = File(dir, "keep_me.tmp").apply {
+                writeText("other")
+                setLastModified(nowMs - 4L * 60L * 60L * 1000L)
+            }
+
+            CronetInterceptor.pruneStaleUploadSpools(dir, nowMs)
+
+            assertFalse(expired.exists())
+            assertTrue(recent.exists())
+            assertTrue(unrelated.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     private fun appendHeap(out: Buffer, payload: ByteArray, maxBytes: Int): Boolean {

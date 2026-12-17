@@ -38,6 +38,9 @@ import ceui.pixiv.api.model.SingleIllustResponse
 import ceui.pixiv.api.model.SingleNovelResponse
 import ceui.pixiv.api.model.StampsResponse
 import ceui.pixiv.api.model.TrendingTagsResponse
+import ceui.pixiv.api.model.UploadIllustResponse
+import ceui.pixiv.api.model.UploadStatusResponse
+import ceui.pixiv.api.model.UploadTagsResponse
 import ceui.pixiv.api.model.UserPreviewResponse
 import ceui.pixiv.api.model.UserResponse
 import ceui.pixiv.api.model.WatchlistResponse
@@ -161,6 +164,26 @@ interface API {
         @Query("illust_series_id") series_id: Long,
         @Query("last_order") last_order: Int? = null,
     ): IllustSeriesResp
+
+    @GET("/v1/illust/tags/recommended")
+    suspend fun getUploadRecommendedTags(): UploadTagsResponse
+
+    @GET("/v1/illust/tags/suggest")
+    suspend fun getUploadTagSuggestions(
+        @Query("word") word: String,
+    ): UploadTagsResponse
+
+    @Multipart
+    @POST("/v2/upload/illust")
+    suspend fun uploadIllust(
+        @Part parts: List<MultipartBody.Part>,
+    ): UploadIllustResponse
+
+    @FormUrlEncoded
+    @POST("/v1/upload/status")
+    suspend fun getUploadStatus(
+        @Field("convert_key") convertKey: String,
+    ): UploadStatusResponse
 
     @GET("/v1/illust/detail")
     suspend fun getIllust(

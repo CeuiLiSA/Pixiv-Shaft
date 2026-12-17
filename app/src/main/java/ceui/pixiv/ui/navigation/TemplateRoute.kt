@@ -194,6 +194,9 @@ enum class TemplateRoute(@JvmField val key: String) {
     SNAPSHOT_VIEW_CLASSIC("快照经典查看"),
     SNAPSHOT_COMMENTS("快照评论"),
     SNAPSHOT_BACKFILL("补齐收藏快照"),
+
+    /** 插画投稿工作台（V3，仅非 Lite 渠道提供）。 */
+    PUBLISH_ILLUST("投稿插画"),
     DB_STALL_RECORDS("数据库耗时异常记录"),
     ;
 

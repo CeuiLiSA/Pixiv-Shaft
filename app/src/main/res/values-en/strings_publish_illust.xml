@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publish_illust_entry">Post illustration</string>
+    <string name="publish_illust_title">Post illustration</string>
+    <string name="publish_toolbar_clear">Clear</string>
+    <string name="publish_clear_input">Clear input</string>
+    <string name="publish_dismiss_error">Dismiss error</string>
+    <string name="publish_undo">Undo</string>
+    <string name="publish_sheet_understood">Got it</string>
+
+    <string name="publish_draft_banner_title">Unpublished illustration draft found</string>
+    <string name="publish_draft_banner_restore">Restore</string>
+    <string name="publish_draft_banner_dismiss">Dismiss draft</string>
+
+    <string name="publish_section_artwork">Artwork</string>
+    <string name="publish_section_info">Details &amp; tags</string>
+    <string name="publish_section_classification">Rating &amp; declarations</string>
+    <string name="publish_section_visibility">Visibility &amp; controls</string>
+
+    <string name="publish_badge_required">Required</string>
+    <string name="publish_badge_done">Ready</string>
+    <string name="publish_badge_confirmed">Confirmed</string>
+    <string name="publish_badge_need_fix">Needs fix</string>
+    <string name="publish_badge_images_ready">%1$d selected</string>
+
+    <string name="publish_stage_empty_title">Add your illustration</string>
+    <string name="publish_stage_empty_subtitle">Multi-page posts supported; the first image becomes the cover</string>
+    <string name="publish_stage_pick_cta">Choose from gallery</string>
+    <string name="publish_spec_formats">JPG / PNG / GIF</string>
+    <string name="publish_spec_max_pages">Up to %1$d</string>
+    <string name="publish_spec_max_size">≤ 32 MB each</string>
+    <string name="publish_stage_cover_single">Cover · P1</string>
+    <string name="publish_stage_cover_multi">Cover · %1$d pages</string>
+    <string name="publish_stage_page_index">Page %1$d / %2$d</string>
+    <string name="publish_stage_cover_tag">Cover</string>
+    <string name="publish_stage_set_as_cover">Set as cover</string>
+    <string name="publish_stage_zoom_desc">Preview full image</string>
+    <string name="publish_stage_transcode_badge">Auto %1$s</string>
+    <string name="publish_stage_remove_invalid">Remove</string>
+    <string name="publish_stage_remove_image">Remove image</string>
+    <string name="publish_stage_add_more">Add more images</string>
+    <string name="publish_stage_add_short">Add</string>
+    <string name="publish_stage_drag_hint">Long-press thumbnails to reorder</string>
+    <string name="publish_stage_quota_summary">%1$d selected · %2$s / 200 MB</string>
+    <string name="publish_stage_inspecting">Inspecting %1$d image(s)…</string>
+
+    <string name="publish_media_err_too_large">File exceeds the 32 MB per-image limit</string>
+    <string name="publish_media_err_animated_gif">Animated GIFs are not supported for illustrations</string>
+    <string name="publish_media_err_unsupported">Unsupported format. Please select JPG, PNG, or static GIF</string>
+    <string name="publish_media_err_unreadable">Unable to read this file. It may have been moved or corrupted</string>
+    <string name="publish_media_removed_snackbar">Removed \"%1$s\"</string>
+
+    <string name="publish_field_title">Title</string>
+    <string name="publish_field_title_hint">Enter a title (up to 32 characters)</string>
+    <string name="publish_field_caption">Description</string>
+    <string name="publish_field_caption_hint">Share notes, backstory, or credits (optional)</string>
+    <string name="publish_field_tags">Tags</string>
+    <string name="publish_field_tags_helper">Add at least 1 tag; search suggests official pixiv tags and counts</string>
+    <string name="publish_field_tags_hint">Type a tag or keyword…</string>
+    <string name="publish_tag_add_btn">Add</string>
+    <string name="publish_tag_add_custom">Add custom tag \"%1$s\"</string>
+    <string name="publish_tag_remove_desc">Remove tag %1$s</string>
+    <string name="publish_tag_suggest_loading">Searching pixiv tags…</string>
+    <string name="publish_tag_work_count">%1$s works</string>
+    <string name="publish_tags_recommended_label">Recommended tags</string>
+
+    <string name="publish_field_age_rating">Age restriction</string>
+    <string name="publish_rating_all">All ages</string>
+    <string name="publish_field_sexual">Sexual content</string>
+    <string name="publish_sexual_none">None</string>
+    <string name="publish_sexual_contains">Yes (incl. mild)</string>
+    <string name="publish_sexual_locked_by_r18_hint">R-18 / R-18G works automatically include restricted content declaration</string>
+    <string name="publish_sexual_sensitive_hint">Works with sexual content may be treated as sensitive and assigned a restricted rating</string>
+    <string name="publish_field_ai">AI-generated work</string>
+    <string name="publish_ai_no">No · Human-made</string>
+    <string name="publish_ai_yes">Yes · AI-generated</string>
+    <string name="publish_ai_badge">AI-generated</string>
+    <string name="publish_ai_human_short">Human</string>
+
+    <string name="publish_vis_public_title">Public</string>
+    <string name="publish_vis_public_desc">Visible to everyone and search</string>
+    <string name="publish_vis_login_title">Logged-in only</string>
+    <string name="publish_vis_login_desc">Visible to signed-in users</string>
+    <string name="publish_vis_mypixiv_title">My pixiv only</string>
+    <string name="publish_vis_mypixiv_desc">Visible to My pixiv friends</string>
+    <string name="publish_vis_private_title">Private</string>
+    <string name="publish_vis_private_desc">Only visible to you</string>
+
+    <string name="publish_advanced_title">More interaction settings</string>
+    <string name="publish_adv_summary_comments_on">Comments on</string>
+    <string name="publish_adv_summary_comments_off">Comments off</string>
+    <string name="publish_adv_summary_citation_on">Collections on</string>
+    <string name="publish_adv_summary_citation_off">Collections off</string>
+    <string name="publish_adv_summary_tag_edit_on">Tag edits on</string>
+    <string name="publish_adv_summary_tag_edit_off">Tags locked</string>
+    <string name="publish_adv_summary_event_on">User event</string>
+
+    <string name="publish_toggle_comments_title">Comments</string>
+    <string name="publish_toggle_comments_desc">Allow other users to post comments and stickers</string>
+    <string name="publish_toggle_citation_title">Allow adding to Collections</string>
+    <string name="publish_toggle_citation_desc">Overridden if disabled globally in pixiv account settings</string>
+    <string name="publish_toggle_tag_edit_title">Allow others to edit tags</string>
+    <string name="publish_toggle_tag_edit_desc">Turn off so only you can add or remove tags</string>
+    <string name="publish_toggle_user_event_title">Host a user event</string>
+    <string name="publish_toggle_user_event_desc">Publish this artwork as a pixiv user event page</string>
+
+    <string name="publish_guidelines_inline_text">I confirm this is my original creation and does not include third-party artwork, product images, screenshots, or unrelated photos</string>
+    <string name="publish_guidelines_view_rules">View posting guidelines ›</string>
+    <string name="publish_guidelines_title">Posting guidelines</string>
+    <string name="publish_guidelines_rule_1">Do not post works created by others, commercial product images, third-party copyrighted images, or game/video screenshots.</string>
+    <string name="publish_guidelines_rule_2">Do not upload works that appropriate the above or were not created by you.</string>
+    <string name="publish_guidelines_rule_3">Do not post ordinary photos unrelated to artwork.</string>
+    <string name="publish_guidelines_penalty">Violating posting guidelines may result in works being hidden or your account suspended.</string>
+    <string name="publish_guidelines_terms_link">Open pixiv guidelines</string>
+
+    <string name="publish_info_age_title">About age restrictions</string>
+    <string name="publish_info_age_all">All ages: Suitable for general audiences.</string>
+    <string name="publish_info_age_r18">R-18: Contains explicit adult content. Restricted to users aged 18+ with R-18 viewing enabled.</string>
+    <string name="publish_info_age_r18g">R-18G: Contains gore, grotesque, or extreme violence. Restricted to users aged 18+ with R-18G enabled.</string>
+
+    <string name="publish_info_sexual_title">About sexual content</string>
+    <string name="publish_info_sexual_1">Select \"Yes (incl. mild)\" if an all-ages work contains suggestive or mildly sexual elements.</string>
+    <string name="publish_info_sexual_2">pixiv may classify works with sexual content as sensitive and apply restricted visibility.</string>
+
+    <string name="publish_info_ai_title">What is an AI-generated work?</string>
+    <string name="publish_info_ai_1">Select \"Yes\" if most of the creative process was generated by AI.</string>
+    <string name="publish_info_ai_2">Select \"No\" if the work was primarily created by hand.</string>
+
+    <string name="publish_info_citation_title">About Collections permission</string>
+    <string name="publish_info_citation_1">When enabled, other users may include this artwork in their pixiv Collections.</string>
+    <string name="publish_info_citation_2">Disabling this in global pixiv account settings overrides per-work toggles.</string>
+
+    <string name="publish_info_event_title">About user events</string>
+    <string name="publish_info_event_1">User events are creator-hosted community art prompts or collaborative projects.</string>
+    <string name="publish_info_event_2">Keep this off for standard illustration posts.</string>
+
+    <string name="publish_dock_missing_prefix">Missing:</string>
+    <string name="publish_dock_preview">Preview</string>
+    <string name="publish_dock_publish">Publish</string>
+    <string name="publish_dock_publish_disabled">%1$d item(s) left</string>
+    <string name="publish_dock_retry">Retry publish</string>
+
+    <string name="publish_issue_no_images">Add artwork</string>
+    <string name="publish_issue_invalid_image">Fix invalid image</string>
+    <string name="publish_issue_too_many_images">Max 200 images</string>
+    <string name="publish_issue_total_size">Over 200 MB total</string>
+    <string name="publish_issue_title_empty">Add title</string>
+    <string name="publish_issue_title_long">Title over 32 chars</string>
+    <string name="publish_issue_caption_long">Caption over 3000 chars</string>
+    <string name="publish_issue_no_tags">Add at least 1 tag</string>
+    <string name="publish_issue_too_many_tags">Max 10 tags</string>
+    <string name="publish_issue_guidelines">Confirm guidelines</string>
+
+    <string name="publish_preview_untitled">Untitled artwork</string>
+    <string name="publish_preview_back_edit">Edit</string>
+    <string name="publish_preview_confirm_publish">Confirm &amp; publish</string>
+    <string name="publish_preview_badge">Preview</string>
+    <string name="publish_preview_no_artwork">No artwork selected yet</string>
+    <string name="publish_preview_no_tags">No tags added yet (at least 1 required)</string>
+    <string name="publish_preview_pending_id">Pending</string>
+    <string name="publish_preview_incomplete_short">Missing fields</string>
+    <string name="publish_preview_detail_visibility">Visibility</string>
+    <string name="publish_preview_detail_interaction">Interaction</string>
+
+    <string name="publish_lightbox_close">Close preview</string>
+    <string name="publish_lightbox_cover_header">Cover · %1$d / %2$d</string>
+    <string name="publish_lightbox_remove">Remove page</string>
+
+    <string name="publish_progress_preparing_title">Preparing files</string>
+    <string name="publish_progress_preparing_detail">Validating image %1$d of %2$d</string>
+    <string name="publish_progress_uploading_title">Uploading artwork</string>
+    <string name="publish_progress_uploading_detail">Uploaded %1$s / %2$s</string>
+    <string name="publish_progress_processing_title">pixiv is processing</string>
+    <string name="publish_progress_processing_detail">Generating gallery thumbnails (%1$ds elapsed)</string>
+    <string name="publish_progress_processing_badge">Processing…</string>
+    <string name="publish_progress_keep_open_hint">Please keep this screen open until publishing completes</string>
+    <string name="publish_step_prepare">1. Validate &amp; prepare images</string>
+    <string name="publish_step_upload">2. Upload originals to pixiv</string>
+    <string name="publish_step_convert">3. Server conversion &amp; publish</string>
+
+    <string name="publish_success_title">Published</string>
+    <string name="publish_success_subtitle">Your illustration is now live on pixiv</string>
+    <string name="publish_success_id_copy">Artwork ID %1$s · Tap to copy</string>
+    <string name="publish_success_work_meta">%1$d page(s) · %2$d tag(s)</string>
+    <string name="publish_success_view_work">View published artwork</string>
+    <string name="publish_success_another">Post another illustration</string>
+    <string name="publish_success_done">Done</string>
+
+    <string name="publish_back_uploading_title">Upload in progress</string>
+    <string name="publish_back_uploading_message">Your artwork is uploading or being processed by pixiv. Please wait until it finishes.</string>
+    <string name="publish_exit_dialog_title">Leave composer?</string>
+    <string name="publish_exit_dialog_message">Your work hasn\'t been published yet. Save it as a draft to continue later.</string>
+    <string name="publish_exit_save_draft">Save draft &amp; leave</string>
+    <string name="publish_exit_keep_editing">Keep editing</string>
+    <string name="publish_exit_discard">Discard draft</string>
+    <string name="publish_clear_confirm_title">Clear current draft?</string>
+    <string name="publish_clear_confirm_message">Selected images, title, description, and tags will be cleared and cannot be undone.</string>
+
+    <string name="publish_msg_duplicate_tag">Tag already added</string>
+    <string name="publish_msg_max_tags">Maximum of 10 tags reached</string>
+    <string name="publish_msg_max_images">Maximum of 200 images per post</string>
+    <string name="publish_msg_duplicate_images_skipped">Duplicate image(s) skipped</string>
+    <string name="publish_msg_draft_saved">Draft saved</string>
+    <string name="publish_msg_draft_restored">Draft restored</string>
+    <string name="publish_msg_draft_cleared">Draft cleared</string>
+
+    <string name="publish_error_missing_key">Server did not return a conversion key. Please retry</string>
+    <string name="publish_error_server_convert_failed">pixiv failed to process this upload. Check your images and settings</string>
+    <string name="publish_error_poll_timeout">Timed out waiting for pixiv. Check your profile to verify if it published</string>
+    <string name="publish_error_http_code">Upload failed (HTTP %1$s). Please try again</string>
+    <string name="publish_error_timeout">Upload timed out. Check your connection and retry</string>
+    <string name="publish_error_network">Network error. Your draft is preserved—please retry</string>
+    <string name="publish_error_unknown">Publish failed. Please try again</string>
+</resources>

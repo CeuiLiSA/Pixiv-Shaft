@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publish_illust_entry">イラスト投稿</string>
+    <string name="publish_illust_title">イラスト投稿</string>
+    <string name="publish_toolbar_clear">クリア</string>
+    <string name="publish_clear_input">入力をクリア</string>
+    <string name="publish_dismiss_error">エラーを閉じる</string>
+    <string name="publish_undo">元に戻す</string>
+    <string name="publish_sheet_understood">OK</string>
+
+    <string name="publish_draft_banner_title">未公開の下書きが見つかりました</string>
+    <string name="publish_draft_banner_restore">復元する</string>
+    <string name="publish_draft_banner_dismiss">無視</string>
+
+    <string name="publish_section_artwork">作品キャンバス</string>
+    <string name="publish_section_info">作品情報・タグ</string>
+    <string name="publish_section_classification">年齢制限・属性</string>
+    <string name="publish_section_visibility">公開範囲・詳細設定</string>
+
+    <string name="publish_badge_required">必須</string>
+    <string name="publish_badge_done">入力済</string>
+    <string name="publish_badge_confirmed">確認済</string>
+    <string name="publish_badge_need_fix">要修正</string>
+    <string name="publish_badge_images_ready">%1$d 枚選択中</string>
+
+    <string name="publish_stage_empty_title">イラストを追加</string>
+    <string name="publish_stage_empty_subtitle">複数枚の投稿に対応・1枚目が表紙になります</string>
+    <string name="publish_stage_pick_cta">アルバムから選択</string>
+    <string name="publish_spec_formats">JPG / PNG / GIF</string>
+    <string name="publish_spec_max_pages">最大 %1$d 枚</string>
+    <string name="publish_spec_max_size">1枚 ≤ 32MB</string>
+    <string name="publish_stage_cover_single">表紙 · P1</string>
+    <string name="publish_stage_cover_multi">表紙 · 全 %1$d 枚</string>
+    <string name="publish_stage_page_index">%1$d / %2$d 枚目</string>
+    <string name="publish_stage_cover_tag">表紙</string>
+    <string name="publish_stage_set_as_cover">表紙にする</string>
+    <string name="publish_stage_zoom_desc">画像を拡大表示</string>
+    <string name="publish_stage_transcode_badge">%1$s 変換</string>
+    <string name="publish_stage_remove_invalid">削除</string>
+    <string name="publish_stage_remove_image">画像を削除</string>
+    <string name="publish_stage_add_more">画像を追加</string>
+    <string name="publish_stage_add_short">追加</string>
+    <string name="publish_stage_drag_hint">長押しドラッグで並べ替え</string>
+    <string name="publish_stage_quota_summary">%1$d 枚 · 合計 %2$s / 200 MB</string>
+    <string name="publish_stage_inspecting">%1$d 枚の画像を読み込み中…</string>
+
+    <string name="publish_media_err_too_large">1枚あたり 32 MB を超えています</string>
+    <string name="publish_media_err_animated_gif">アニメーション GIF はイラスト投稿に対応していません</string>
+    <string name="publish_media_err_unsupported">非対応の形式です（JPG / PNG / 静止GIF を選択してください）</string>
+    <string name="publish_media_err_unreadable">画像を読み込めませんでした</string>
+    <string name="publish_media_removed_snackbar">「%1$s」を削除しました</string>
+
+    <string name="publish_field_title">タイトル</string>
+    <string name="publish_field_title_hint">タイトルを入力（最大 32 文字）</string>
+    <string name="publish_field_caption">キャプション</string>
+    <string name="publish_field_caption_hint">作品の説明やコメントを入力（任意）</string>
+    <string name="publish_field_tags">タグ</string>
+    <string name="publish_field_tags_helper">1個以上必須・入力すると pixiv 公式タグ候補を表示します</string>
+    <string name="publish_field_tags_hint">タグを入力・検索…</string>
+    <string name="publish_tag_add_btn">追加</string>
+    <string name="publish_tag_add_custom">「%1$s」をタグとして追加</string>
+    <string name="publish_tag_remove_desc">タグ %1$s を削除</string>
+    <string name="publish_tag_suggest_loading">タグ候補を取得中…</string>
+    <string name="publish_tag_work_count">%1$s 作品</string>
+    <string name="publish_tags_recommended_label">おすすめタグ</string>
+
+    <string name="publish_field_age_rating">年齢制限</string>
+    <string name="publish_rating_all">全年齢</string>
+    <string name="publish_field_sexual">性的描写</string>
+    <string name="publish_sexual_none">なし</string>
+    <string name="publish_sexual_contains">あり（軽度含む）</string>
+    <string name="publish_sexual_locked_by_r18_hint">R-18 / R-18G 作品は自動的に制限コンテンツ扱いとなります</string>
+    <string name="publish_sexual_sensitive_hint">性的描写を含む場合、センシティブ作品として制限されることがあります</string>
+    <string name="publish_field_ai">AI生成作品</string>
+    <string name="publish_ai_no">いいえ（手描き等）</string>
+    <string name="publish_ai_yes">はい（AI生成）</string>
+    <string name="publish_ai_badge">AI生成</string>
+    <string name="publish_ai_human_short">非AI</string>
+
+    <string name="publish_vis_public_title">全体に公開</string>
+    <string name="publish_vis_public_desc">すべてのユーザーに公開</string>
+    <string name="publish_vis_login_title">ログイン限定</string>
+    <string name="publish_vis_login_desc">ログインユーザーのみ閲覧可</string>
+    <string name="publish_vis_mypixiv_title">マイピク限定</string>
+    <string name="publish_vis_mypixiv_desc">マイピクのみ閲覧可</string>
+    <string name="publish_vis_private_title">非公開</string>
+    <string name="publish_vis_private_desc">自分のみ閲覧可</string>
+
+    <string name="publish_advanced_title">コメント・その他の設定</string>
+    <string name="publish_adv_summary_comments_on">コメント許可</string>
+    <string name="publish_adv_summary_comments_off">コメント無効</string>
+    <string name="publish_adv_summary_citation_on">コレクション許可</string>
+    <string name="publish_adv_summary_citation_off">コレクション不可</string>
+    <string name="publish_adv_summary_tag_edit_on">タグ編集許可</string>
+    <string name="publish_adv_summary_tag_edit_off">タグ編集ロック</string>
+    <string name="publish_adv_summary_event_on">ユーザー企画</string>
+
+    <string name="publish_toggle_comments_title">コメント機能</string>
+    <string name="publish_toggle_comments_desc">他のユーザーからのコメント・スタンプを受け付ける</string>
+    <string name="publish_toggle_citation_title">コレクションへの追加を許可</string>
+    <string name="publish_toggle_citation_desc">アカウント設定で無効にしている場合はそちらが優先されます</string>
+    <string name="publish_toggle_tag_edit_title">他のユーザーのタグ編集を許可</string>
+    <string name="publish_toggle_tag_edit_desc">オフにすると投稿者のみタグを編集できます</string>
+    <string name="publish_toggle_user_event_title">ユーザー企画を開催</string>
+    <string name="publish_toggle_user_event_desc">ユーザー企画の目録作品として投稿します</string>
+
+    <string name="publish_guidelines_inline_text">第三者の作品・商品画像・スクリーンショット・作品以外の写真ではないことを確認しました</string>
+    <string name="publish_guidelines_view_rules">投稿ガイドラインを確認 ›</string>
+    <string name="publish_guidelines_title">投稿時の注意事項</string>
+    <string name="publish_guidelines_rule_1">他者が制作した作品、市販商品の画像、第三者が権利を持つ画像、ゲームや動画のスクリーンショットは投稿禁止です。</string>
+    <string name="publish_guidelines_rule_2">上記を流用した画像や、最初から自分で制作していない作品は投稿できません。</string>
+    <string name="publish_guidelines_rule_3">作品以外の写真画像は投稿禁止です。</string>
+    <string name="publish_guidelines_penalty">ガイドライン違反が確認された場合、作品の非公開化やアカウント停止の対象となります。</string>
+    <string name="publish_guidelines_terms_link">pixiv ガイドラインを開く</string>
+
+    <string name="publish_info_age_title">年齢制限について</string>
+    <string name="publish_info_age_all">全年齢：すべての年齢層向けの作品です。</string>
+    <string name="publish_info_age_r18">R-18：成人向け性的表現を含む作品です。</string>
+    <string name="publish_info_age_r18g">R-18G：グロテスク・過度な暴力表現を含む作品です。</string>
+
+    <string name="publish_info_sexual_title">性的描写とレーティングについて</string>
+    <string name="publish_info_sexual_1">全年齢作品でも軽度な性的表現を含む場合は「あり」を選択してください。</string>
+    <string name="publish_info_sexual_2">性的描写ありの場合、センシティブ設定に応じた制限が適用されることがあります。</string>
+
+    <string name="publish_info_ai_title">AI生成作品とは</string>
+    <string name="publish_info_ai_1">制作過程の大部分を AI が生成した場合は「はい」を選択してください。</string>
+    <string name="publish_info_ai_2">主に人の手で制作した作品は「いいえ」を選択してください。</string>
+
+    <string name="publish_info_citation_title">コレクション追加設定</string>
+    <string name="publish_info_citation_1">オンにすると他のユーザーが作品をコレクションへ追加できます。</string>
+    <string name="publish_info_citation_2">pixiv 設定で一括オフにしている場合、ここでの設定より優先されます。</string>
+
+    <string name="publish_info_event_title">ユーザー企画について</string>
+    <string name="publish_info_event_1">ユーザー主催のイラスト企画・お題イベント用設定です。</string>
+    <string name="publish_info_event_2">通常のイラスト投稿ではオフのままで問題ありません。</string>
+
+    <string name="publish_dock_missing_prefix">未入力：</string>
+    <string name="publish_dock_preview">プレビュー</string>
+    <string name="publish_dock_publish">投稿する</string>
+    <string name="publish_dock_publish_disabled">あと %1$d 項目</string>
+    <string name="publish_dock_retry">再試行</string>
+
+    <string name="publish_issue_no_images">画像を選択</string>
+    <string name="publish_issue_invalid_image">無効な画像を修正</string>
+    <string name="publish_issue_too_many_images">200 枚上限超過</string>
+    <string name="publish_issue_total_size">合計 200MB 超過</string>
+    <string name="publish_issue_title_empty">タイトル入力</string>
+    <string name="publish_issue_title_long">タイトル 32 文字超過</string>
+    <string name="publish_issue_caption_long">説明 3000 文字超過</string>
+    <string name="publish_issue_no_tags">タグを 1 個以上追加</string>
+    <string name="publish_issue_too_many_tags">タグ 10 個上限超過</string>
+    <string name="publish_issue_guidelines">ガイドライン確認</string>
+
+    <string name="publish_preview_untitled">無題</string>
+    <string name="publish_preview_back_edit">編集に戻る</string>
+    <string name="publish_preview_confirm_publish">確認して投稿</string>
+    <string name="publish_preview_badge">プレビュー</string>
+    <string name="publish_preview_no_artwork">イラストがまだ選択されていません</string>
+    <string name="publish_preview_no_tags">タグが未設定です（1件以上必須）</string>
+    <string name="publish_preview_pending_id">未投稿</string>
+    <string name="publish_preview_incomplete_short">必須項目が未入力</string>
+    <string name="publish_preview_detail_visibility">公開範囲</string>
+    <string name="publish_preview_detail_interaction">詳細設定</string>
+
+    <string name="publish_lightbox_close">閉じる</string>
+    <string name="publish_lightbox_cover_header">表紙 · %1$d / %2$d</string>
+    <string name="publish_lightbox_remove">削除</string>
+
+    <string name="publish_progress_preparing_title">画像を準備中</string>
+    <string name="publish_progress_preparing_detail">%1$d / %2$d 枚目を検証中</string>
+    <string name="publish_progress_uploading_title">アップロード中</string>
+    <string name="publish_progress_uploading_detail">%1$s / %2$s 送信済</string>
+    <string name="publish_progress_processing_title">pixiv で処理中</string>
+    <string name="publish_progress_processing_detail">サムネイルを生成しています（%1$d 秒経過）</string>
+    <string name="publish_progress_processing_badge">処理中…</string>
+    <string name="publish_progress_keep_open_hint">完了するまでこの画面を開いたままにしてください</string>
+    <string name="publish_step_prepare">1. 画像の検証と準備</string>
+    <string name="publish_step_upload">2. pixiv へアップロード</string>
+    <string name="publish_step_convert">3. サーバー変換と公開</string>
+
+    <string name="publish_success_title">投稿完了</string>
+    <string name="publish_success_subtitle">イラストが pixiv に公開されました</string>
+    <string name="publish_success_id_copy">作品 ID %1$s · タップでコピー</string>
+    <string name="publish_success_work_meta">全 %1$d 枚 · タグ %2$d 個</string>
+    <string name="publish_success_view_work">公開作品を見る</string>
+    <string name="publish_success_another">続けて投稿する</string>
+    <string name="publish_success_done">閉じる</string>
+
+    <string name="publish_back_uploading_title">投稿処理中</string>
+    <string name="publish_back_uploading_message">アップロードまたは処理中です。完了までお待ちください。</string>
+    <string name="publish_exit_dialog_title">投稿画面を閉じますか？</string>
+    <string name="publish_exit_dialog_message">内容はまだ投稿されていません。下書きとして保存できます。</string>
+    <string name="publish_exit_save_draft">下書き保存して閉じる</string>
+    <string name="publish_exit_keep_editing">編集を続ける</string>
+    <string name="publish_exit_discard">破棄する</string>
+    <string name="publish_clear_confirm_title">下書きをクリアしますか？</string>
+    <string name="publish_clear_confirm_message">選択した画像・タイトル・説明・タグがすべて消去されます。</string>
+
+    <string name="publish_msg_duplicate_tag">既に追加済みのタグです</string>
+    <string name="publish_msg_max_tags">タグは最大 10 個までです</string>
+    <string name="publish_msg_max_images">1回の投稿は最大 200 枚までです</string>
+    <string name="publish_msg_duplicate_images_skipped">重複した画像をスキップしました</string>
+    <string name="publish_msg_draft_saved">下書きを保存しました</string>
+    <string name="publish_msg_draft_restored">下書きを復元しました</string>
+    <string name="publish_msg_draft_cleared">下書きをクリアしました</string>
+
+    <string name="publish_error_missing_key">サーバーから変換キーを取得できませんでした</string>
+    <string name="publish_error_server_convert_failed">pixiv 側での処理に失敗しました。画像や設定を確認してください</string>
+    <string name="publish_error_poll_timeout">処理確認がタイムアウトしました。マイページで公開状況をご確認ください</string>
+    <string name="publish_error_http_code">投稿に失敗しました（HTTP %1$s）</string>
+    <string name="publish_error_timeout">アップロードがタイムアウトしました。通信環境をご確認ください</string>
+    <string name="publish_error_network">通信エラーが発生しました。入力内容は保持されています</string>
+    <string name="publish_error_unknown">投稿に失敗しました。しばらくしてから再試行してください</string>
+</resources>

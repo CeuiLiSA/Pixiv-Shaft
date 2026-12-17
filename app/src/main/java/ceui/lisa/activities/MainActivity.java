@@ -1229,11 +1229,16 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 「发现」tab 的内容货架,「置顶标签」是用户自己钉的标签、并入「我的」;「发现」(算法流)
         // 只作深链兜底、gate 后极少可见,挪进「试验性」分区。点击 handler 全部保留。
         // 「个人主页」入口去掉——顶部账号整块点击即进自己主页,不再重复一行。
-        // 「投稿」(pixiv upload.php 网页链接)已整体移除。
+        // 原生插画投稿入口（仅非 Lite 渠道开放）放在「我的」分组首位，取代此前移除的网页 upload.php 链接。
         addDrawerSection(
                 sections,
                 R.string.drawer_section_mine,
                 new DrawerEntry[] {
+                    new DrawerEntry(
+                            R.id.nav_publish_illust,
+                            R.string.publish_illust_entry,
+                            !isLite,
+                            "NEW"),
                     new DrawerEntry(R.id.illust_star, R.string.string_319),
                     new DrawerEntry(R.id.novel_star, R.string.string_320),
                     new DrawerEntry(R.id.watch_later, R.string.watch_later),
@@ -1443,6 +1448,13 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         } else if (id == R.id.nav_notifications) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOTIFICATION_CENTER.key);
+        } else if (id == R.id.nav_publish_illust && !ceui.lisa.BuildConfig.IS_LITE) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            if (!SessionManager.INSTANCE.isLoggedIn()) {
+                intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN.key);
+            } else {
+                intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PUBLISH_ILLUST.key);
+            }
         } else if (id == R.id.nav_artlists) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.ARTLISTS.key);

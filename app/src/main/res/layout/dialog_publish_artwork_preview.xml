@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  投稿前效果预览（对齐一级插画详情页 fragment_artwork_v3.xml 布局与交互）：
+  外层透明容器承载背景暗幕与圆角形变进出场转场；内层 WitLiquidGlassLayout 全屏展示
+  真实顶部大图（单图居中 / 多图 3P+ 折叠展开）、顶部渐进模糊层、返回顶栏、
+  右上角「收起 · 页码」液态玻璃胶囊、原生 section_v3_* 区块，以及底部液态玻璃操作胶囊。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/preview_backdrop_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent">
+
+    <!-- 进出场与预测性返回手势下的半透明暗幕，使底层的投稿工作台保持柔和空间连续性 -->
+    <View
+        android:id="@+id/preview_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="@android:color/black" />
+
+    <ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
+        android:id="@+id/preview_glass_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/v3_bg">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/preview_recycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/v3_bg"
+            android:clipToPadding="false"
+            android:overScrollMode="never" />
+
+        <!-- 同 fragment_artwork_v3：首屏静止看图时 alpha=0，开始滚动后 40dp 内平滑渐显保护顶栏可读性 -->
+        <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
+            android:id="@+id/top_scroll_edge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:alpha="0"
+            app:wit_edgeFeatherHeight="20dp"
+            app:wit_edgeOpaqueHeaderFallback="false"
+            app:wit_edgeScrimColor="@color/v3_bg" />
+
+        <LinearLayout
+            android:id="@+id/top_overlay_column"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <androidx.appcompat.widget.Toolbar
+                android:id="@+id/toolbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:navigationIcon="@drawable/ic_arrow_back_white_shadow">
+
+                <!-- 右上角低干扰「预览」标识，避免与真实作品详情混淆 -->
+                <TextView
+                    android:id="@+id/preview_mode_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginEnd="14dp"
+                    android:background="@drawable/bg_v3_expand_pill"
+                    android:letterSpacing="0.04"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="@string/publish_preview_badge"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </androidx.appcompat.widget.Toolbar>
+        </LinearLayout>
+
+        <!-- 同 fragment_artwork_v3：多图「收起」+「当前页 / 总页」悬浮液态玻璃胶囊 -->
+        <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+            android:id="@+id/top_end_pill_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginEnd="12dp"
+            android:elevation="8dp"
+            android:visibility="gone"
+            app:wit_glassInteractive="true"
+            app:wit_glassMaterial="regular"
+            app:wit_glassTone="dark"
+            tools:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="7dp">
+
+                <LinearLayout
+                    android:id="@+id/collapse_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="6dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_keyboard_arrow_up_black_24dp"
+                        app:tint="#FFFFFF" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:letterSpacing="0.02"
+                        android:text="@string/v3_collapse_pages_title"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:id="@+id/top_end_pill_gap"
+                    android:layout_width="10dp"
+                    android:layout_height="1dp"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/page_progress_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.02"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:text="1 / 4"
+                    tools:visibility="visible" />
+            </LinearLayout>
+        </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+
+        <!-- 对齐 view_v3_fab_bar 位置的悬浮液态玻璃胶囊：返回修改 / 确认并发布 -->
+        <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+            android:id="@+id/preview_fab_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="24dp"
+            app:wit_glassInteractive="true"
+            app:wit_glassMaterial="regular"
+            app:wit_glassTone="theme">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
+
+                <LinearLayout
+                    android:id="@+id/preview_action_back"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp">
+
+                    <ImageView
+                        android:id="@+id/preview_action_back_icon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_toolbar_back_24"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:id="@+id/preview_action_back_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="@string/publish_preview_back_edit"
+                        android:textColor="@color/white"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/preview_fab_divider"
+                    android:layout_width="1dp"
+                    android:layout_height="22dp"
+                    android:layout_marginHorizontal="2dp"
+                    android:background="#33FFFFFF" />
+
+                <LinearLayout
+                    android:id="@+id/preview_action_publish"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+
+                    <ImageView
+                        android:id="@+id/preview_action_publish_icon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_publish_illust_24"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:id="@+id/preview_action_publish_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="@string/publish_preview_confirm_publish"
+                        android:textColor="@color/white"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+
+    </ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>
+
+</FrameLayout>
