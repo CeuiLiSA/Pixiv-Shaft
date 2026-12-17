@@ -47,6 +47,7 @@ public class Local {
             Settings.migrateLegacyDoubleTapZoom(settings);
             Settings.migrateLegacyLongPressBehavior(settings);
             Settings.migrateLegacyDownloadToasts(settings);
+            Settings.migrateLegacyDohAlpnOrder(settings);
         }
         return settings == null ? new Settings() : settings;
     }
@@ -56,6 +57,7 @@ public class Local {
             Settings.migrateLegacyDoubleTapZoom(settings);
             Settings.migrateLegacyLongPressBehavior(settings);
             Settings.migrateLegacyDownloadToasts(settings);
+            Settings.migrateLegacyDohAlpnOrder(settings);
         }
         String settingsGson = Shaft.sGson.toJson(settings);
         SharedPreferences.Editor editor = Shaft.sPreferences.edit();

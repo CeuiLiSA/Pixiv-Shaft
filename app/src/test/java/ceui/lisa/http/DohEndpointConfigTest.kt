@@ -142,27 +142,46 @@ class DohEndpointConfigTest {
     }
 
     @Test
-    fun `normalizeAlpnOrder defaults to http1_1 then http2 then http3`() {
+    fun `normalizeAlpnOrder defaults to http1_1 only`() {
         assertEquals(
-            listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3),
+            listOf(DohAlpnProtocol.HTTP_1_1),
             DohEndpointConfig.normalizeAlpnOrder(null),
         )
         assertEquals(
-            listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3),
+            listOf(DohAlpnProtocol.HTTP_1_1),
             DohEndpointConfig.normalizeAlpnOrder(emptyList()),
+        )
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_1_1),
+            DohEndpointConfig.normalizeAlpnOrder(listOf("unknown", "")),
         )
     }
 
     @Test
-    fun `normalizeAlpnOrder preserves valid order, deduplicates, and fills missing`() {
+    fun `normalizeAlpnOrder preserves valid order, deduplicates, and does not re-enable omitted protocols`() {
         assertEquals(
-            listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1),
+            listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_2),
             DohEndpointConfig.normalizeAlpnOrder(listOf("http/3", "h2", "http/3", "unknown")),
         )
         assertEquals(
-            listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_3),
+            listOf(DohAlpnProtocol.HTTP_2),
             DohEndpointConfig.normalizeAlpnOrder(listOf("http/2")),
         )
+    }
+
+    @Test
+    fun `migrateLegacyDohAlpnOrder resets legacy users to http1_1 once and preserves later choices`() {
+        val legacy = com.google.gson.Gson().fromJson(
+            "{\"dohAlpnOrder\":[\"http/1.1\",\"http/2\",\"http/3\"]}",
+            ceui.lisa.utils.Settings::class.java,
+        )
+        ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(legacy)
+        assertEquals(listOf("http/1.1"), legacy.dohAlpnOrder)
+
+        // 迁移后用户在新版中自行启用 http/2，不应再次被覆盖
+        legacy.dohAlpnOrder = listOf("http/2", "http/1.1")
+        ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(legacy)
+        assertEquals(listOf("http/2", "http/1.1"), legacy.dohAlpnOrder)
     }
 
     @Test

@@ -36,6 +36,13 @@ import retrofit2.http.Headers
 import retrofit2.http.Query
 import retrofit2.http.Url
 
+class DohAllTimedOutException(cause: Throwable? = null) :
+    SocketTimeoutException(cause?.message ?: "DoH request timed out") {
+    init {
+        if (cause != null) initCause(cause)
+    }
+}
+
 data class DohQueryResult(
     val ips: List<String>,
     val negotiatedProtocol: String?,
@@ -325,6 +332,33 @@ interface DohService {
             globalPathSelector.reset()
         }
 
+        @JvmStatic
+        fun isTimeoutError(t: Throwable?): Boolean {
+            var cur = t
+            var depth = 0
+            while (cur != null && depth < 8) {
+                if (cur is SocketTimeoutException || cur is java.util.concurrent.TimeoutException) {
+                    return true
+                }
+                if (cur is org.chromium.net.NetworkException &&
+                    (cur.errorCode == org.chromium.net.NetworkException.ERROR_TIMED_OUT ||
+                        cur.errorCode == org.chromium.net.NetworkException.ERROR_CONNECTION_TIMED_OUT)
+                ) {
+                    return true
+                }
+                val msg = cur.message?.lowercase(Locale.ROOT)
+                if (cur is InterruptedIOException && msg != null && ("timeout" in msg || "timed out" in msg)) {
+                    return true
+                }
+                if (msg != null && ("err_timed_out" in msg || "err_connection_timed_out" in msg || "timed out" in msg)) {
+                    return true
+                }
+                cur = cur.cause
+                depth++
+            }
+            return false
+        }
+
         /**
          * 按当前生效的 ALPN 优先级顺序（叠加 5 分钟成功路径记忆与连续失败熔断）查询指定域名的 A 记录。
          * 优先尝试 `application/dns-json`，仅在服务端已连通但格式/协议不兼容时回退到
@@ -398,6 +432,7 @@ interface DohService {
             var lastError: Throwable? = null
             var fallbackCandidate: DohQueryResult? = null
             var fallbackProto: DohAlpnProtocol? = null
+            var allAttemptsTimedOut = attemptOrder.isNotEmpty()
 
             for ((index, alpn) in attemptOrder.withIndex()) {
                 if (Thread.currentThread().isInterrupted) {
@@ -425,6 +460,8 @@ interface DohService {
                             onSuccess(result, actualProto)
                             return result
                         }
+                    } else {
+                        allAttemptsTimedOut = false
                     }
                 } catch (t: Throwable) {
                     if (t is Error && t !is LinkageError) {
@@ -432,6 +469,9 @@ interface DohService {
                     }
                     if (Thread.currentThread().isInterrupted) {
                         throw t
+                    }
+                    if (!isTimeoutError(t)) {
+                        allAttemptsTimedOut = false
                     }
                     lastError = t
                 }
@@ -448,6 +488,9 @@ interface DohService {
 
             onAllFailed()
             if (lastError != null) {
+                if (allAttemptsTimedOut) {
+                    throw (lastError as? DohAllTimedOutException ?: DohAllTimedOutException(lastError))
+                }
                 throw lastError
             }
             return DohQueryResult(emptyList(), null)

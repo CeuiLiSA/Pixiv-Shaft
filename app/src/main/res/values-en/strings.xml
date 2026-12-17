@@ -200,7 +200,8 @@
     <string name="secure_dns_domestic_confirm_message">Domestic DNS is enabled (%1$s). Domestic DNS is not recommended. Save anyway?</string>
     <string name="secure_dns_domestic_confirm_save">Save Anyway</string>
     <string name="secure_dns_domestic_confirm_back">Go Back</string>
-    <string name="secure_dns_alpn_hint">Try protocols from top to bottom and fall back in order</string>
+    <string name="secure_dns_alpn_hint">Check to enable protocols and try enabled ones from top to bottom, falling back in order</string>
+    <string name="secure_dns_alpn_need_one_enabled">Please enable at least one ALPN protocol</string>
     <string name="secure_dns_h3_timeout_title">H3 timeout</string>
     <string name="secure_dns_h3_timeout_decrease">Decrease H3 timeout</string>
     <string name="secure_dns_h3_timeout_increase">Increase H3 timeout</string>
