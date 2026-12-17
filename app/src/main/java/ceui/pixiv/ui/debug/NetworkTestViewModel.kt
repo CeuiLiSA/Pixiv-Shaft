@@ -1309,7 +1309,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     fail++
                     if (firstErr == null) firstErr = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
                 }
-                updateStep(idx, stepIdx, handshakeDetail(samples, fail, tls, cipher, proto, firstErr), StepStatus.RUNNING)
+                updateStep(idx, stepIdx, handshakeDetail(samples, fail, tls, cipher, proto, firstErr, direct && CronetInterceptor.shouldInterceptHost(cfg.host)), StepStatus.RUNNING)
             }
 
             // CDN 命中节点：握手之后的附加信息，失败不代表连通性（见 probeCdnTrace）。
@@ -1333,12 +1333,20 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             fail > 0 -> StepStatus.WARN
             else -> StepStatus.OK
         }
-        updateStep(idx, stepIdx, handshakeDetail(samples, fail, tls, cipher, proto, firstErr), st)
-        log(
-            "HTTPS($pathDesc): 成功 ${samples.size} / 失败 $fail" +
-                if (ok) " · min ${samples.min()} avg $avgMs max ${samples.max()} ms · ${tls ?: proto}"
-                else " · ${firstErr ?: ""}",
-        )
+        val useCronetEch = direct && CronetInterceptor.shouldInterceptHost(cfg.host)
+        val echSummary = if (useCronetEch) CronetInterceptor.getEchStatusSummary(Shaft.getContext()) else null
+        updateStep(idx, stepIdx, handshakeDetail(samples, fail, tls, cipher, proto, firstErr, useCronetEch), st)
+        val echLog = if (echSummary != null && echSummary.tryEchEnabled) {
+            " · ECH(active=${echSummary.activeForQuic}, fallback=${echSummary.fallbackPlainQuic}, src=${echSummary.configSource}, qOk=${echSummary.quicAcceptedCount}, qRej=${echSummary.quicRejectedCount}, tcpOk=${echSummary.tcpAcceptedCount})"
+        } else {
+            ""
+        }
+        val summaryLine = if (ok) {
+            " · min ${samples.min()} avg $avgMs max ${samples.max()} ms · ${tls ?: proto}"
+        } else {
+            " · ${firstErr ?: ""}"
+        }
+        log("HTTPS($pathDesc): 成功 ${samples.size} / 失败 $fail$summaryLine$echLog")
         return HandshakeResult(ok, avgMs, maxMs)
     }
 
@@ -1349,6 +1357,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         cipher: String?,
         proto: String?,
         firstErr: String?,
+        isCronetDirect: Boolean = false,
     ): String {
         val sb = StringBuilder()
         if (samples.isNotEmpty()) {
@@ -1364,6 +1373,16 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             } else {
                 // Cronet/QUIC 路径短路了 OkHttp 的 TLS 层，没有握手对象，只能报协商出的协议。
                 proto?.let { sb.append(strRes(R.string.network_test_hs_proto_direct, it)) }
+                if (isCronetDirect) {
+                    val ech = CronetInterceptor.getEchStatusSummary(Shaft.getContext())
+                    if (ech != null && ech.tryEchEnabled) {
+                        when {
+                            !ech.nativeHooksAvailable -> sb.append(strRes(R.string.network_test_hs_ech_unavailable))
+                            ech.fallbackPlainQuic -> sb.append(strRes(R.string.network_test_hs_ech_fallback))
+                            ech.activeForQuic -> sb.append(strRes(R.string.network_test_hs_ech_accepted, ech.configSource, ech.configBytesLength))
+                        }
+                    }
+                }
             }
         } else {
             sb.append(strRes(R.string.network_test_hs_all_failed, fail))

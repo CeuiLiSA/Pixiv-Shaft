@@ -285,6 +285,9 @@ public class Settings {
     //DoH H3（QUIC）超时时间（毫秒）
     private int dohH3TimeoutMs = 3500;
 
+    //直连模式下是否尝试为 Cronet 启用 ECH（默认关闭）
+    private boolean tryEch = false;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -1209,6 +1212,14 @@ public class Settings {
 
     public void setDohH3TimeoutMs(int dohH3TimeoutMs) {
         this.dohH3TimeoutMs = dohH3TimeoutMs;
+    }
+
+    public boolean isTryEch() {
+        return tryEch;
+    }
+
+    public void setTryEch(boolean tryEch) {
+        this.tryEch = tryEch;
     }
 
     public boolean isMainViewR18() {

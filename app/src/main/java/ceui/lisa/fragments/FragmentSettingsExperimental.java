@@ -11,6 +11,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+
 import java.text.DecimalFormat;
 
 import com.google.firebase.analytics.FirebaseAnalytics;
@@ -18,18 +19,23 @@ import com.google.firebase.analytics.FirebaseAnalytics;
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.databinding.FragmentSettingsExperimentalBinding;
+import ceui.lisa.http.CronetEchConfigStore;
+import ceui.lisa.http.CronetEchManager;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Local;
 import ceui.pixiv.debug.TimberFileLog;
 import ceui.pixiv.snapshot.AutoSnapshotEngine;
 import ceui.pixiv.snapshot.AutoSnapshotQuota;
 import ceui.pixiv.ui.settings.DebugAppAuthorizationSettings;
+import ceui.pixiv.ui.settings.EchConfigManageSheet;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
 import ceui.pixiv.witstudio.dialog.WitDialogView;
 import ceui.pixiv.witstudio.theme.V3Palette;
 
-/** 设置 · 试验性 */
+/**
+ * 设置 · 试验性
+ */
 public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentSettingsExperimentalBinding> {
 
     @Override
@@ -59,6 +65,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         bindDebugUpdateSheetRow();
         bindDbCallTraceRow();
         bindDbStallRecordsRow();
+        bindEchManageRow();
         bindDebugDbStallRow();
         bindDebugFakeInvalidRow();
 
@@ -83,7 +90,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         bindAutoSnapshotQuotaRow();
 
         baseBind.autoSnapshotPreferCachedOriginal.setChecked(
-                Shaft.sSettings.isAutoSnapshotPreferCachedOriginal());
+            Shaft.sSettings.isAutoSnapshotPreferCachedOriginal());
         baseBind.autoSnapshotPreferCachedOriginal.setOnCheckedChangeListener((buttonView, isChecked) -> {
             Shaft.sSettings.setAutoSnapshotPreferCachedOriginal(isChecked);
             Local.setSettings(Shaft.sSettings);
@@ -108,7 +115,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             // 只是碰巧因为 initData() 跑在首次 layout 之前才生效,靠的是时序不是契约;
             // setLayoutParams 内部会 requestLayout,任何时机调用都对。
             ViewGroup.MarginLayoutParams lp =
-                    (ViewGroup.MarginLayoutParams) baseBind.isFirebaseEnable.getLayoutParams();
+                (ViewGroup.MarginLayoutParams) baseBind.isFirebaseEnable.getLayoutParams();
             lp.topMargin = 0;
             baseBind.isFirebaseEnable.setLayoutParams(lp);
             bindFirebaseRow();
@@ -140,13 +147,13 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             return;
         }
         baseBind.witGalleryRela.setOnClickListener(v ->
-                ceui.pixiv.ui.settings.WitDialogGallery.showWit(mContext));
+            ceui.pixiv.ui.settings.WitDialogGallery.showWit(mContext));
     }
 
     /**
      * 「打印所有数据库耗时」开关。状态存 MMKV（[ceui.pixiv.db.DbTracePrefs]），不进 Settings、
      * 也不进备份 —— 这是排查开关，不该跟着备份跑到别的设备上。
-     *
+     * <p>
      * 打开后 [ceui.pixiv.db.DbCallTracker] 会把每一条 SQL 的耗时都写进日志（tag DbCallTracker），
      * 而不只是超阈值的那几条。
      */
@@ -158,31 +165,62 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         });
     }
 
-    /** 「数据库耗时异常记录」入口，发行包可见。 */
+    /**
+     * 「数据库耗时异常记录」入口，发行包可见。
+     */
     private void bindDbStallRecordsRow() {
         baseBind.dbStallRecordsRela.setOnClickListener(v ->
-                ceui.pixiv.db.DbStallRecordsFragmentKt.openDbStallRecordsPage(mContext));
+            ceui.pixiv.db.DbStallRecordsFragmentKt.openDbStallRecordsPage(mContext));
     }
 
-    /** 仅 debug：弹窗选择前台或后台，制造一次数据库高耗时。 */
+    /**
+     * 「ECH 配置管理」入口，发行包可见：查看/复制、手动导入、TCP retry_configs 与系统 DNS HTTPS(65) 测试。
+     */
+    private void bindEchManageRow() {
+        refreshEchManageSummary();
+        baseBind.echManageRela.setOnClickListener(v ->
+            EchConfigManageSheet.show(mContext, this::refreshEchManageSummary));
+    }
+
+    private void refreshEchManageSummary() {
+        if (baseBind == null) {
+            return;
+        }
+        CronetEchConfigStore.StoredEchConfig stored = CronetEchManager.INSTANCE.peekStoredConfig();
+        String sourceLabel = EchConfigManageSheet.formatSourceLabel(mContext, stored.getSource());
+        int resId = (Shaft.sSettings != null && Shaft.sSettings.isTryEch())
+            ? R.string.ech_row_summary_on
+            : R.string.ech_row_summary_off;
+        baseBind.echManageValue.setText(getString(resId, stored.getBytes().length, sourceLabel));
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        refreshEchManageSummary();
+    }
+
+    /**
+     * 仅 debug：弹窗选择前台或后台，制造一次数据库高耗时。
+     */
     private void bindDebugDbStallRow() {
         if (!ceui.lisa.BuildConfig.DEBUG) {
             baseBind.debugDbStallRela.setVisibility(View.GONE);
             return;
         }
         baseBind.debugDbStallRela.setOnClickListener(v ->
-                ceui.pixiv.ui.debug.DebugDbStallTrigger.show(mContext));
+            ceui.pixiv.ui.debug.DebugDbStallTrigger.show(mContext));
     }
 
     private void bindLogFileRow() {
         baseBind.logFileEnable.setChecked(Shaft.sSettings.isLogFileEnabled());
         String folder = TimberFileLog.INSTANCE.currentFolderPath();
         baseBind.logFilePath.setText(getString(
-                R.string.setting_log_file_desc,
-                folder != null ? folder : getString(R.string.setting_log_file_no_file)));
+            R.string.setting_log_file_desc,
+            folder != null ? folder : getString(R.string.setting_log_file_no_file)));
 
         baseBind.logFileShare.setOnClickListener(v ->
-                TimberFileLog.INSTANCE.shareLogFile(mContext));
+            TimberFileLog.INSTANCE.shareLogFile(mContext));
 
         baseBind.logFileEnable.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
@@ -193,7 +231,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             }
         });
         baseBind.logFileEnableRela.setOnClickListener(v ->
-                baseBind.logFileEnable.performClick());
+            baseBind.logFileEnable.performClick());
     }
 
     private void bindTriggerCrashRow() {
@@ -222,17 +260,19 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             return;
         }
         baseBind.debugMirrorBannerRela.setOnClickListener(v ->
-                ceui.pixiv.ui.debug.DebugMirrorBannerTrigger.show(mContext));
+            ceui.pixiv.ui.debug.DebugMirrorBannerTrigger.show(mContext));
     }
 
-    /** 仅 debug：清空选中的关注书架和它的同步状态。 */
+    /**
+     * 仅 debug：清空选中的关注书架和它的同步状态。
+     */
     private void bindDebugClearFollowingMirrorRow() {
         if (!ceui.lisa.BuildConfig.DEBUG) {
             baseBind.debugClearFollowMirrorRela.setVisibility(View.GONE);
             return;
         }
         baseBind.debugClearFollowMirrorRela.setOnClickListener(v ->
-                ceui.pixiv.ui.debug.DebugClearFollowingMirror.show(this));
+            ceui.pixiv.ui.debug.DebugClearFollowingMirror.show(this));
     }
 
     /**
@@ -245,7 +285,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             return;
         }
         baseBind.debugUpdateSheetRela.setOnClickListener(v ->
-                ceui.pixiv.ui.debug.DebugUpdateSheetTrigger.show(this));
+            ceui.pixiv.ui.debug.DebugUpdateSheetTrigger.show(this));
     }
 
     /**
@@ -259,9 +299,9 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             return;
         }
         baseBind.debugFakeInvalidSwitch.setChecked(
-                ceui.pixiv.ui.debug.DebugInvalidWorks.INSTANCE.getEnabled());
+            ceui.pixiv.ui.debug.DebugInvalidWorks.INSTANCE.getEnabled());
         baseBind.debugFakeInvalidSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
-                ceui.pixiv.ui.debug.DebugInvalidWorks.INSTANCE.setEnabled(isChecked));
+            ceui.pixiv.ui.debug.DebugInvalidWorks.INSTANCE.setEnabled(isChecked));
     }
 
     private void bindFirebaseRow() {
@@ -284,7 +324,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
 
     private void refreshAutoSnapshotQuotaLabel() {
         baseBind.autoSnapshotQuota.setText(
-                autoSnapshotQuotaLabel(mContext, Shaft.sSettings.getAutoSnapshotMaxMb()));
+            autoSnapshotQuotaLabel(mContext, Shaft.sSettings.getAutoSnapshotMaxMb()));
     }
 
     private static String autoSnapshotQuotaLabel(Context context, int limitMb) {
@@ -313,9 +353,9 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
                 return;
             }
             int chosen = builder.sliderTouched
-                    ? AutoSnapshotQuota.limitMbForProgress(
-                            slider.getProgress(), AutoSnapshotQuota.SLIDER_STEPS)
-                    : builder.initialLimitMb;
+                ? AutoSnapshotQuota.limitMbForProgress(
+                slider.getProgress(), AutoSnapshotQuota.SLIDER_STEPS)
+                : builder.initialLimitMb;
             if (chosen != Shaft.sSettings.getAutoSnapshotMaxMb()) {
                 Shaft.sSettings.setAutoSnapshotMaxMb(chosen);
                 Local.setSettings(Shaft.sSettings);
@@ -330,7 +370,9 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         builder.show();
     }
 
-    /** WitDialog 的自定义内容：标题下的大数值 + V3 滑条 + 两端说明。 */
+    /**
+     * WitDialog 的自定义内容：标题下的大数值 + V3 滑条 + 两端说明。
+     */
     private static final class QuotaDialogBuilder extends WitDialog.CustomDialogBuilder {
 
         private SeekBar slider;
@@ -345,7 +387,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         @Override
         protected View onCreateContent(WitDialog dialog, WitDialogView parent, Context context) {
             View content = LayoutInflater.from(context)
-                    .inflate(R.layout.dialog_auto_snapshot_quota, parent, false);
+                .inflate(R.layout.dialog_auto_snapshot_quota, parent, false);
             slider = content.findViewById(R.id.dialog_auto_snapshot_quota_slider);
             valueText = content.findViewById(R.id.dialog_auto_snapshot_quota_value);
             valueText.setTextColor(V3Palette.from(context).getTextAccent());
@@ -353,7 +395,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
             int current = Shaft.sSettings.getAutoSnapshotMaxMb();
             initialLimitMb = current;
             int initialProgress = AutoSnapshotQuota.progressForLimitMb(
-                    current, AutoSnapshotQuota.SLIDER_STEPS);
+                current, AutoSnapshotQuota.SLIDER_STEPS);
             slider.setMax(AutoSnapshotQuota.SLIDER_STEPS);
             slider.setProgress(initialProgress);
             valueText.setText(autoSnapshotQuotaLabel(context, current));
@@ -365,7 +407,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
                         sliderTouched = true;
                     }
                     int limitMb = AutoSnapshotQuota.limitMbForProgress(
-                            progress, AutoSnapshotQuota.SLIDER_STEPS);
+                        progress, AutoSnapshotQuota.SLIDER_STEPS);
                     valueText.setText(autoSnapshotQuotaLabel(context, limitMb));
                 }
 
