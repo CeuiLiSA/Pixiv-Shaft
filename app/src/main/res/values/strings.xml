@@ -4415,4 +4415,14 @@
     <string name="tag_conflict_mixed_hint">这批里既有跨名单冲突也有同类重复，上面的裁决对它们统一生效。</string>
     <string name="tag_rename_title_block">修改屏蔽标签</string>
     <string name="tag_rename_title_allow">修改白名单标签</string>
+    <string name="developer_badge_title">开发者</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">拖动抛甩 · 点击翻面</string>
+    <string name="developer_badge_back">返回</string>
+    <string name="developer_badge_replay">重新甩入</string>
+    <string name="developer_badge_flip">翻转工牌</string>
+    <string name="developer_badge_finish_holo">全息</string>
+    <string name="developer_badge_finish_glossy">光泽</string>
+    <string name="developer_badge_finish_metallic">金属</string>
+    <string name="developer_badge_finish_matte">哑光</string>
 </resources>

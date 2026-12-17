@@ -4088,4 +4088,14 @@
     <string name="tag_conflict_mixed_hint">이번 목록에는 목록 간 충돌과 같은 목록 내 중복이 모두 있습니다. 위의 선택이 모두에 적용됩니다.</string>
     <string name="tag_rename_title_block">차단 태그 수정</string>
     <string name="tag_rename_title_allow">허용 태그 수정</string>
+    <string name="developer_badge_title">개발자</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">드래그해서 흔들기 · 탭해서 뒤집기</string>
+    <string name="developer_badge_back">뒤로</string>
+    <string name="developer_badge_replay">다시 떨어뜨리기</string>
+    <string name="developer_badge_flip">카드 뒤집기</string>
+    <string name="developer_badge_finish_holo">홀로</string>
+    <string name="developer_badge_finish_glossy">유광</string>
+    <string name="developer_badge_finish_metallic">메탈</string>
+    <string name="developer_badge_finish_matte">무광</string>
 </resources>

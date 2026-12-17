@@ -4088,4 +4088,14 @@
     <string name="tag_conflict_mixed_hint">この一覧にはリスト間の競合と同一リスト内の重複の両方があります。上の選択はすべてに適用されます。</string>
     <string name="tag_rename_title_block">ミュートタグを編集</string>
     <string name="tag_rename_title_allow">許可タグを編集</string>
+    <string name="developer_badge_title">開発者</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">ドラッグで揺らす · タップで反転</string>
+    <string name="developer_badge_back">戻る</string>
+    <string name="developer_badge_replay">もう一度落とす</string>
+    <string name="developer_badge_flip">裏返す</string>
+    <string name="developer_badge_finish_holo">ホロ</string>
+    <string name="developer_badge_finish_glossy">光沢</string>
+    <string name="developer_badge_finish_metallic">メタル</string>
+    <string name="developer_badge_finish_matte">マット</string>
 </resources>

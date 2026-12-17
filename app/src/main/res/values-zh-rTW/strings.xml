@@ -4085,4 +4085,14 @@
     <string name="tag_conflict_mixed_hint">這批裡既有跨清單衝突也有同類重複，上方的裁決會一併套用在它們身上。</string>
     <string name="tag_rename_title_block">修改封鎖標籤</string>
     <string name="tag_rename_title_allow">修改白名單標籤</string>
+    <string name="developer_badge_title">開發者</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">拖動拋甩 · 點擊翻面</string>
+    <string name="developer_badge_back">返回</string>
+    <string name="developer_badge_replay">重新甩入</string>
+    <string name="developer_badge_flip">翻轉工牌</string>
+    <string name="developer_badge_finish_holo">全像</string>
+    <string name="developer_badge_finish_glossy">光澤</string>
+    <string name="developer_badge_finish_metallic">金屬</string>
+    <string name="developer_badge_finish_matte">霧面</string>
 </resources>

@@ -4126,4 +4126,14 @@
     <string name="tag_conflict_mixed_hint">В этой партии есть и конфликты между списками, и дубликаты; ваше решение действует на все из них.</string>
     <string name="tag_rename_title_block">Изменить заблокированный тег</string>
     <string name="tag_rename_title_allow">Изменить разрешённый тег</string>
+    <string name="developer_badge_title">Разработчик</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">Тяните для раскачивания · Нажмите для переворота</string>
+    <string name="developer_badge_back">Назад</string>
+    <string name="developer_badge_replay">Сбросить снова</string>
+    <string name="developer_badge_flip">Перевернуть</string>
+    <string name="developer_badge_finish_holo">Голо</string>
+    <string name="developer_badge_finish_glossy">Глянец</string>
+    <string name="developer_badge_finish_metallic">Металл</string>
+    <string name="developer_badge_finish_matte">Матовый</string>
 </resources>

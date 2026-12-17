@@ -198,6 +198,9 @@ enum class TemplateRoute(@JvmField val key: String) {
     /** 插画投稿工作台（V3，仅非 Lite 渠道提供）。 */
     PUBLISH_ILLUST("投稿插画"),
     DB_STALL_RECORDS("数据库耗时异常记录"),
+
+    /** Shaft 开发者 3D 互动工牌页。 */
+    DEVELOPER_BADGE("开发者工牌"),
     ;
 
     companion object {

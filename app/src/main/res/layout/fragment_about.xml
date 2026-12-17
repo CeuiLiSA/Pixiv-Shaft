@@ -52,11 +52,12 @@
                 android:paddingEnd="16dp">
 
                 <ImageView
+                    android:id="@+id/about_app_icon"
                     android:layout_width="84dp"
                     android:layout_height="84dp"
                     android:layout_gravity="center_horizontal"
                     android:layout_marginTop="28dp"
-                    android:importantForAccessibility="no"
+                    android:contentDescription="@string/developer_badge_title"
                     android:src="@mipmap/ic_launcher_round" />
 
                 <TextView
@@ -208,9 +209,56 @@
                     android:text="@string/string_27" />
 
                 <RelativeLayout
+                    android:id="@+id/developer_badge"
+                    style="@style/M3SetRow"
+                    android:background="@drawable/wit_row_top"
+                    android:minHeight="72dp">
+
+                    <FrameLayout
+                        android:id="@+id/developer_badge_icon_wrap"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_centerVertical="true"
+                        android:background="@drawable/bg_m3_icon_circle">
+
+                        <ImageView
+                            android:id="@+id/developer_badge_image"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/splash_icon_shaft_night"
+                            app:tint="?attr/colorPrimary" />
+
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_centerVertical="true"
+                        android:layout_marginStart="15dp"
+                        android:layout_marginEnd="28dp"
+                        android:layout_toEndOf="@id/developer_badge_icon_wrap"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/M3SetTitle"
+                            android:text="@string/developer_badge_title" />
+
+                        <TextView
+                            style="@style/M3SetDesc"
+                            android:text="@string/developer_badge_entry_desc" />
+
+                    </LinearLayout>
+
+                    <TextView style="@style/M3SetArrow" />
+
+                </RelativeLayout>
+
+                <RelativeLayout
                     android:id="@+id/project_website"
                     style="@style/M3SetRow"
-                    android:background="@drawable/wit_row_single"
+                    android:background="@drawable/wit_row_bottom"
                     android:minHeight="72dp">
 
                     <FrameLayout
