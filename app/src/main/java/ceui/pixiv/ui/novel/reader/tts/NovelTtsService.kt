@@ -9,7 +9,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -68,7 +67,7 @@ class NovelTtsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= 26 && NovelTtsController.usesForegroundService()) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, getString(R.string.reader_tts_channel), NotificationManager.IMPORTANCE_LOW),
             )
@@ -119,22 +118,19 @@ class NovelTtsService : Service() {
         voice = payload.voice?.takeIf { it.isNotBlank() }
         localeTag = payload.localeTag?.takeIf { it.isNotBlank() }
         state = NovelTtsController.STATE_PREPARING
-        // Foreground promotion precedes initialization / focus requests (API 35+).
-        try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(NOTIFICATION_ID, notification())
+        if (NovelTtsController.usesForegroundService()) {
+            // Foreground promotion precedes initialization / focus requests (API 35+).
+            try {
+                foreground = promoteNovelTtsForeground(this, NOTIFICATION_ID, notification())
+            } catch (ex: IllegalStateException) {
+                Timber.w(ex, "TTS foreground start rejected")
+                finishSpeech(getString(R.string.reader_tts_init_failed))
+                return
+            } catch (ex: SecurityException) {
+                Timber.w(ex, "TTS foreground permission rejected")
+                finishSpeech(getString(R.string.reader_tts_init_failed))
+                return
             }
-            foreground = true
-        } catch (ex: IllegalStateException) {
-            Timber.w(ex, "TTS foreground start rejected")
-            finishSpeech(getString(R.string.reader_tts_init_failed))
-            return
-        } catch (ex: SecurityException) {
-            Timber.w(ex, "TTS foreground permission rejected")
-            finishSpeech(getString(R.string.reader_tts_init_failed))
-            return
         }
         if (segments.isEmpty()) {
             finishSpeech(getString(R.string.reader_tts_empty))
@@ -300,8 +296,10 @@ class NovelTtsService : Service() {
         segments = emptyList()
         sourceRange = null
         state = if (error == null) NovelTtsController.STATE_IDLE else NovelTtsController.STATE_ERROR
-        foreground = false
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (foreground) {
+            foreground = false
+            demoteNovelTtsForeground(this)
+        }
         publishState(error)
         stopSelf()
     }
@@ -404,8 +402,10 @@ class NovelTtsService : Service() {
         releaseTts()
         segments = emptyList()
         sourceRange = null
-        foreground = false
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (foreground) {
+            foreground = false
+            demoteNovelTtsForeground(this)
+        }
         if (state != NovelTtsController.STATE_ERROR) {
             state = NovelTtsController.STATE_IDLE
             publishState()

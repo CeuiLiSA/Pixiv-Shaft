@@ -85,7 +85,7 @@ android {
         applicationId "ceui.pixiv"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 44200
+        versionCode 44300
         versionName "4.9.15"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 仅保留 App 实际支持的语言资源（对齐 locales_config.xml），剔除第三方库自带的 80+ 种未用语言

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import ceui.lisa.BuildConfig
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -126,6 +127,28 @@ class NovelTtsServiceFlowTest {
         assertEquals(NovelTtsController.STATE_ERROR, NovelTtsController.playbackState.state)
         assertNull(NovelTtsController.playbackState.sourceRange)
         assertTrue(engine.isShutdown)
+    }
+
+    @Test fun `foreground promotion follows channel policy and stopIfSession uses stopService`() {
+        assertFalse(NovelTtsController.usesForegroundService(isLite = true))
+        assertTrue(NovelTtsController.usesForegroundService(isLite = false))
+
+        val engine = start("novel:1", listOf(NovelTtsText.Segment("abcdef", 100)))
+        initialize(engine)
+        val foregroundNotification = shadowOf(controller.get()).lastForegroundNotification
+        if (BuildConfig.IS_LITE) {
+            assertNull(foregroundNotification)
+        } else {
+            assertNotNull(foregroundNotification)
+        }
+
+        NovelTtsController.stopIfSession(app, "novel:other")
+        assertNull(shadowOf(app).nextStoppedService)
+
+        NovelTtsController.stopIfSession(app, "novel:1")
+        val stopped = shadowOf(app).nextStoppedService
+        assertNotNull(stopped)
+        assertEquals(NovelTtsService::class.java.name, stopped.component?.className)
     }
 
     private fun start(session: String, segments: List<NovelTtsText.Segment>): ManualTts {
