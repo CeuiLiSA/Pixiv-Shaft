@@ -136,7 +136,7 @@ class CronetEdgeRouterTest {
         assertEquals(0, probes.get())
 
         // 中间成功一次会清零连续失败计数
-        router.onRequestSucceeded("104.18.42.239")
+        router.onRequestSucceeded("104.18.42.239", usedTcp = false)
         assertFalse(router.onTransportFailure("104.18.42.239").shouldRetryIdempotent)
         assertEquals(0, probes.get())
 

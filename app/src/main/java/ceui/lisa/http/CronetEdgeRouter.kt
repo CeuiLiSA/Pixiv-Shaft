@@ -441,10 +441,13 @@ internal class CronetEdgeRouter(
         return true
     }
 
-    fun onRequestSucceeded(edgeIp: String) {
+    fun onRequestSucceeded(edgeIp: String, usedTcp: Boolean) {
         synchronized(lock) {
             if (activeEdgeIp == edgeIp) {
                 consecutiveFailures = 0
+                if (usedTcp && echCoordinator?.applyPendingRetryConfig() == true) {
+                    recreateActiveEngineLocked()
+                }
             }
         }
     }

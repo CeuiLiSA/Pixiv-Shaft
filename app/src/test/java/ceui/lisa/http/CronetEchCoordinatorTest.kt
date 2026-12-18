@@ -99,6 +99,43 @@ class CronetEchCoordinatorTest {
     }
 
     @Test
+    fun `TCP fallback can adopt a captured config once without starting a refresh probe`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        val freshConfig = makeEchConfigList(0x42.toByte())
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome = error("Unexpected TCP probe")
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                    error("Unexpected DNS probe")
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+
+        native.retryBytes = byteArrayOf(0, 3, 0, 0, 0)
+        native.snapshot = native.snapshot.copy(retrySeq = 1L, quicRejectedCount = 1L, lastRetryIsQuic = true)
+        assertFalse(coordinator.applyPendingRetryConfig())
+        assertEquals(null, persistence.stored)
+
+        native.retryBytes = freshConfig
+        native.snapshot = native.snapshot.copy(retrySeq = 2L, tcpRejectedCount = 1L, lastRetryIsQuic = false)
+        assertTrue(coordinator.applyPendingRetryConfig())
+        assertArrayEquals(freshConfig, persistence.stored?.bytes)
+        assertEquals(CronetEchConfigStore.SOURCE_TCP_RETRY, persistence.stored?.source)
+        assertArrayEquals(freshConfig, native.lastConfiguredBytes)
+        assertFalse(coordinator.applyPendingRetryConfig())
+    }
+
+    @Test
     fun `primary TCP retry_configs refreshes and persists new ECH config without hitting DNS fallback`() {
         val native = FakeNativeBridge()
         val persistence = InMemoryPersistence()

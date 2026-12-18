@@ -320,7 +320,7 @@ public class CronetInterceptor implements Interceptor {
             }
 
             if (attemptError == null) {
-                activeRouter.onRequestSucceeded(edgeIp);
+                activeRouter.onRequestSucceeded(edgeIp, response.protocol() != Protocol.QUIC);
                 return response;
             }
 

@@ -752,6 +752,28 @@ internal class CronetEchCoordinator(
         return result
     }
 
+    // Cronet may return a successful TCP response after its QUIC handshake was rejected.
+    fun applyPendingRetryConfig(): Boolean = synchronized(lock) {
+        isTryEchEnabled() && inFlightRefresh == null && consumePendingRetryConfigLocked() != null
+    }
+
+    private fun consumePendingRetryConfigLocked(): String? {
+        val snapshot = nativeBridge.getObservationSnapshot()
+        if (snapshot.retrySeq <= lastConsumedRetrySeq) return null
+        lastConsumedRetrySeq = snapshot.retrySeq
+        val bytes = nativeBridge.getLastRetryConfigs() ?: return null
+        if (!DnsWireCodec.isValidEchConfigList(bytes) || bytes.contentEquals(currentConfig)) return null
+
+        val source = if (snapshot.lastRetryIsQuic) {
+            CronetEchConfigStore.SOURCE_QUIC_RETRY
+        } else {
+            CronetEchConfigStore.SOURCE_TCP_RETRY
+        }
+        acceptNewConfig(bytes, source)
+        Timber.tag(TAG).i("ECH config refreshed directly from %s retry_configs (%d bytes)", source, bytes.size)
+        return source
+    }
+
     private fun executeRefreshAsLeader(
         edgeIp: String,
         cancelCheck: () -> Boolean,
@@ -770,33 +792,15 @@ internal class CronetEchCoordinator(
         }
         // 若上一轮 QUIC ECH 失败本身已经让 BoringSSL 吐出了新的 retry_configs，直接复用并轮换引擎，
         // 避免在 TCP 443 被中间人 RST 的网络下多发一次无谓的 TCP 探测。
-        val preSnap = nativeBridge.getObservationSnapshot()
-        if (preSnap.retrySeq > lastConsumedRetrySeq) {
-            lastConsumedRetrySeq = preSnap.retrySeq
-            val preRetryBytes = nativeBridge.getLastRetryConfigs()
-            if (preRetryBytes != null &&
-                DnsWireCodec.isValidEchConfigList(preRetryBytes) &&
-                !preRetryBytes.contentEquals(initialBytes)
-            ) {
-                val retrySource = if (preSnap.lastRetryIsQuic) {
-                    CronetEchConfigStore.SOURCE_QUIC_RETRY
-                } else {
-                    CronetEchConfigStore.SOURCE_TCP_RETRY
-                }
-                acceptNewConfig(preRetryBytes, retrySource)
-                Timber.tag(TAG).i(
-                    "ECH config refreshed directly from %s retry_configs (%d bytes)",
-                    retrySource,
-                    preRetryBytes.size,
-                )
-                return RefreshResult(
-                    canUseEch = true,
-                    configUpdated = true,
-                    fallbackPlainQuic = false,
-                    source = retrySource,
-                    needEngineRotate = true,
-                )
-            }
+        val retrySource = synchronized(lock) { consumePendingRetryConfigLocked() }
+        if (retrySource != null) {
+            return RefreshResult(
+                canUseEch = true,
+                configUpdated = true,
+                fallbackPlainQuic = false,
+                source = retrySource,
+                needEngineRotate = true,
+            )
         }
 
         nativeBridge.configure(
