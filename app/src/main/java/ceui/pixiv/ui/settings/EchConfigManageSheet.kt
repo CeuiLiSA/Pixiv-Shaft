@@ -26,6 +26,7 @@ import ceui.lisa.http.DnsWireCodec
 import ceui.lisa.http.SystemDnsEchResolver
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.SystemBarMetrics
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogView
@@ -34,6 +35,10 @@ import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
@@ -103,7 +108,7 @@ object EchConfigManageSheet {
         val textSecondary = context.color(R.color.v3_text_2)
         val textTertiary = context.color(R.color.v3_text_3)
 
-        var snapshot = initialFallbackSnapshot()
+        var snapshot = initialFallbackSnapshot(context)
         var echoState: EchoState = EchoState.Idle
 
         val root = LinearLayout(context).apply {
@@ -1104,9 +1109,14 @@ object EchConfigManageSheet {
         }
     }
 
-    private fun initialFallbackSnapshot(): CronetEchCoordinator.ConfigSnapshot {
+    private fun initialFallbackSnapshot(context: Context): CronetEchCoordinator.ConfigSnapshot {
         val stored = CronetEchManager.peekStoredConfig()
-        val settings = ceui.lisa.activities.Shaft.sSettings
+        val settings = runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext ?: context,
+                EchSettingsEntryPoint::class.java,
+            ).settingsProvider().current()
+        }.getOrNull()
         val tryEch = settings != null && settings.isTryEch
         val direct = settings != null && settings.isDirectConnect
         return CronetEchCoordinator.ConfigSnapshot(
@@ -1258,4 +1268,10 @@ object EchConfigManageSheet {
             }
         }
     }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface EchSettingsEntryPoint {
+    fun settingsProvider(): SettingsProvider
 }
