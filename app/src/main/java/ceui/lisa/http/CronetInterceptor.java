@@ -345,17 +345,18 @@ public class CronetInterceptor implements Interceptor {
             }
 
             recoveryRetries++;
-            if (echRejected) {
+            if (echRejected || failover.getEchRecovered()) {
                 usedEchHop = true;
             }
             Timber.tag(TAG).i(
-                    "↻ retry #%d %s %s via edge %s (from %s, echRejected=%s)",
+                    "↻ retry #%d %s %s via edge %s (from %s, echRejected=%s, echRecovered=%s)",
                     recoveryRetries,
                     request.method(),
                     request.url().encodedPath(),
                     failover.getActiveIp(),
                     edgeIp,
-                    echRejected
+                    echRejected,
+                    failover.getEchRecovered()
             );
         }
     }

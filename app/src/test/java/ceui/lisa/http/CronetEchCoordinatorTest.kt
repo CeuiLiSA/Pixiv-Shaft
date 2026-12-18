@@ -437,6 +437,8 @@ class CronetEchCoordinatorTest {
         assertTrue(native.lastQuicEnabled)
 
         clock += 500L
+        // 刷新后的新配置再次在 QUIC 路径被拒：原生拒绝计数增加。
+        native.snapshot = native.snapshot.copy(quicRejectedCount = 1L)
         val outcome2 = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
         assertTrue(outcome2.shouldRetryIdempotent)
         assertEquals(3, engineCreates.get())
@@ -724,5 +726,151 @@ class CronetEchCoordinatorTest {
         assertFalse(native.lastQuicAllowCfFallback)
         assertArrayEquals(quicFastConfig, persistence.stored?.bytes)
         assertEquals(CronetEchConfigStore.SOURCE_QUIC_RETRY, persistence.stored?.source)
+    }
+
+    @Test
+    fun `proactive refresh without fuse fallback keeps ECH active when exchange race fails`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        var dnsCalled = false
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome =
+                    CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_CONNECTION_RESET")
+
+                override fun runQuicExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome =
+                    CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_QUIC_PROTOCOL_ERROR")
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? {
+                    dnsCalled = true
+                    return null
+                }
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+
+        val res = coordinator.refreshEchConfig(
+            edgeIp = "104.18.42.239",
+            force = true,
+            allowFuseFallback = false,
+        )
+        assertFalse(res.canUseEch)
+        assertFalse(res.configUpdated)
+        assertFalse(res.fallbackPlainQuic)
+        assertFalse(res.needEngineRotate)
+        assertFalse(dnsCalled)
+        assertTrue(native.lastQuicEnabled)
+        assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+    }
+
+    @Test
+    fun `pending retry config identical to current reports SAME_AS_CURRENT and is consumed once`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome = error("Unexpected TCP probe")
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                    error("Unexpected DNS probe")
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+
+        native.quicRetryBytes = CronetEchConfigStore.seedBytes()
+        native.snapshot = native.snapshot.copy(
+            retrySeq = 1L,
+            quicRetrySeq = 1L,
+            quicRejectedCount = 1L,
+            lastRetryIsQuic = true,
+        )
+        assertEquals(
+            CronetEchCoordinator.PendingRetryAdoption.SAME_AS_CURRENT,
+            coordinator.adoptPendingRetryConfig(),
+        )
+        assertFalse(coordinator.applyPendingRetryConfig())
+        assertEquals(
+            CronetEchCoordinator.PendingRetryAdoption.NONE,
+            coordinator.adoptPendingRetryConfig(),
+        )
+        assertEquals(null, persistence.stored)
+    }
+
+    @Test
+    fun `stale rejection before recent refresh does not fuse ECH but a post-refresh rejection does`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        val freshConfig = makeEchConfigList(0x45.toByte())
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome = error("Unexpected TCP probe")
+
+                override fun runQuicExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome = error("Unexpected QUIC probe")
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                    error("Unexpected DNS probe")
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+
+        native.quicRetryBytes = freshConfig
+        native.snapshot = native.snapshot.copy(
+            retrySeq = 1L,
+            quicRetrySeq = 1L,
+            quicRejectedCount = 1L,
+            lastRetryIsQuic = true,
+        )
+        assertEquals(
+            CronetEchCoordinator.PendingRetryAdoption.UPDATED,
+            coordinator.adoptPendingRetryConfig(),
+        )
+        assertTrue(coordinator.wasRecentlyRefreshed())
+        // 并发请求看到的是刷新前那一次拒绝（计数仍为 1），不能据此熔断 ECH。
+        assertFalse(coordinator.shouldSuppressAfterRecentRefresh())
+        assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+        assertTrue(native.lastQuicEnabled)
+
+        // 刷新后的新配置仍被拒（拒绝计数增加）才熔断回普通 QUIC。
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 2L,
+            quicRejectedCount = 2L,
+            lastRejected = true,
+            lastIsQuic = true,
+        )
+        assertTrue(coordinator.shouldSuppressAfterRecentRefresh())
+        assertTrue(coordinator.getStatusSummary().fallbackPlainQuic)
+        assertFalse(native.lastQuicEnabled)
     }
 }

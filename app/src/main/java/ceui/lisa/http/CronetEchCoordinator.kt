@@ -216,6 +216,8 @@ internal class CronetEchCoordinator(
     private var lastRefreshedAtMs = Long.MIN_VALUE
     @Volatile
     private var lastConsumedRetrySeq = 0L
+    /** 最近一次刷新完成时的 QUIC ECH 拒绝计数基线，用于区分“刷新前旧握手的残留拒绝”和“刷新后新配置仍被拒”。 */
+    private var quicRejectedBaselineAfterRefresh = 0L
     private var inFlightRefresh: CompletableFuture<RefreshResult>? = null
 
     init {
@@ -284,18 +286,31 @@ internal class CronetEchCoordinator(
     }
 
     /**
-     * 若刚刚通过 TCP / 系统 DNS 刷新过配置，但新配置在 QUIC 路径依然被拒绝，
-     * 立即熔断回落到不带 ECH 的普通直连 QUIC，避免同一请求死循环。
+     * 若刚刚通过 TCP / 系统 DNS 刷新过配置，且刷新之后 QUIC 路径依然观察到新的 ECH 拒绝，
+     * 才立即熔断回落到不带 ECH 的普通直连 QUIC，避免同一请求死循环。
+     * 刷新前旧引擎/旧配置产生的残留拒绝（并发请求常会看到）不计入，不能因此误关 ECH。
      */
     fun shouldSuppressAfterRecentRefresh(): Boolean = synchronized(lock) {
         val now = clockMs()
         if (lastRefreshedAtMs != Long.MIN_VALUE && now - lastRefreshedAtMs < RECENT_REFRESH_WINDOW_MS) {
-            fallbackToPlainQuic = true
-            syncNativeConfig()
-            true
+            val rejected = runCatching { nativeBridge.getObservationSnapshot().quicRejectedCount }
+                .getOrDefault(0L)
+            if (rejected > quicRejectedBaselineAfterRefresh) {
+                fallbackToPlainQuic = true
+                syncNativeConfig()
+                true
+            } else {
+                false
+            }
         } else {
             false
         }
+    }
+
+    /** 最近一次 ECH 配置刷新是否仍在短窗口内（不代表刷新后的新配置被拒）。 */
+    fun wasRecentlyRefreshed(): Boolean = synchronized(lock) {
+        lastRefreshedAtMs != Long.MIN_VALUE &&
+            clockMs() - lastRefreshedAtMs < RECENT_REFRESH_WINDOW_MS
     }
 
     fun fallbackToPlainQuic() {
@@ -673,6 +688,7 @@ internal class CronetEchCoordinator(
         edgeIp: String,
         force: Boolean,
         cancelCheck: () -> Boolean = { false },
+        allowFuseFallback: Boolean = true,
     ): RefreshResult {
         if (!isTryEchEnabled()) {
             return RefreshResult(
@@ -687,7 +703,7 @@ internal class CronetEchCoordinator(
             return RefreshResult(
                 canUseEch = false,
                 configUpdated = false,
-                fallbackPlainQuic = true,
+                fallbackPlainQuic = allowFuseFallback,
                 source = null,
                 needEngineRotate = false,
             )
@@ -726,20 +742,22 @@ internal class CronetEchCoordinator(
         }
 
         val result = try {
-            executeRefreshAsLeader(edgeIp, cancelCheck)
+            executeRefreshAsLeader(edgeIp, cancelCheck, allowFuseFallback)
         } catch (t: Throwable) {
             Timber.tag(TAG).w(t, "Unexpected ECH refresh failure")
-            synchronized(lock) {
-                fallbackToPlainQuic = true
-                lastRefreshFailedAtMs = clockMs()
+            if (allowFuseFallback) {
+                synchronized(lock) {
+                    fallbackToPlainQuic = true
+                    lastRefreshFailedAtMs = clockMs()
+                }
+                syncNativeConfig()
             }
-            syncNativeConfig()
             RefreshResult(
                 canUseEch = false,
                 configUpdated = false,
-                fallbackPlainQuic = true,
+                fallbackPlainQuic = allowFuseFallback,
                 source = null,
-                needEngineRotate = true,
+                needEngineRotate = allowFuseFallback,
             )
         } finally {
             synchronized(lock) {
@@ -752,9 +770,29 @@ internal class CronetEchCoordinator(
         return result
     }
 
+    /** 待消费 retry_configs 的采纳结果。 */
+    enum class PendingRetryAdoption {
+        NONE,
+        SAME_AS_CURRENT,
+        UPDATED,
+    }
+
     // Cronet may return a successful TCP response after its QUIC handshake was rejected.
-    fun applyPendingRetryConfig(): Boolean = synchronized(lock) {
-        isTryEchEnabled() && inFlightRefresh == null && consumePendingRetryConfigLocked() != null
+    fun applyPendingRetryConfig(): Boolean =
+        adoptPendingRetryConfig() == PendingRetryAdoption.UPDATED
+
+    /**
+     * 尝试消费原生层已捕获的合法 retry_configs 并热同步到原生配置：
+     * - [PendingRetryAdoption.UPDATED]：拿到了与当前配置不同的新配置，已持久化并同步；
+     * - [PendingRetryAdoption.SAME_AS_CURRENT]：服务端返回的配置与当前一致，说明拒绝来自旧配置/
+     *   旧引擎的残留握手，无需更新配置，但调用方仍应重建引擎清理旧连接后重试；
+     * - [PendingRetryAdoption.NONE]：没有新的合法捕获（或刷新正由其他线程进行）。
+     */
+    fun adoptPendingRetryConfig(): PendingRetryAdoption = synchronized(lock) {
+        if (!isTryEchEnabled() || inFlightRefresh != null) {
+            return PendingRetryAdoption.NONE
+        }
+        consumePendingRetryConfigLocked()
     }
 
     private data class CapturedRetryConfig(val bytes: ByteArray, val source: String)
@@ -805,22 +843,23 @@ internal class CronetEchCoordinator(
         return CapturedRetryConfig(bytes, source)
     }
 
-    private fun consumePendingRetryConfigLocked(): String? {
+    private fun consumePendingRetryConfigLocked(): PendingRetryAdoption {
         val snapshot = nativeBridge.getObservationSnapshot()
-        val captured = selectUnconsumedRetryConfigLocked(snapshot) ?: return null
-        if (captured.bytes.contentEquals(currentConfig)) return null
+        val captured = selectUnconsumedRetryConfigLocked(snapshot) ?: return PendingRetryAdoption.NONE
+        if (captured.bytes.contentEquals(currentConfig)) return PendingRetryAdoption.SAME_AS_CURRENT
         acceptNewConfig(captured.bytes, captured.source)
         Timber.tag(TAG).i(
             "ECH config refreshed directly from %s retry_configs (%d bytes)",
             captured.source,
             captured.bytes.size,
         )
-        return captured.source
+        return PendingRetryAdoption.UPDATED
     }
 
     private fun executeRefreshAsLeader(
         edgeIp: String,
         cancelCheck: () -> Boolean,
+        allowFuseFallback: Boolean,
     ): RefreshResult {
         // 确保专用 TCP 路径发包前已注入当前配置（或种子）。
         val initialBytes: ByteArray
@@ -836,13 +875,13 @@ internal class CronetEchCoordinator(
         }
         // 若上一轮 QUIC ECH 失败本身已经让 BoringSSL 吐出了新的 retry_configs，直接复用并轮换引擎，
         // 避免在 TCP 443 被中间人 RST 的网络下多发一次无谓的 TCP 探测。
-        val retrySource = synchronized(lock) { consumePendingRetryConfigLocked() }
-        if (retrySource != null) {
+        val pending = synchronized(lock) { consumePendingRetryConfigLocked() }
+        if (pending != PendingRetryAdoption.NONE) {
             return RefreshResult(
                 canUseEch = true,
-                configUpdated = true,
+                configUpdated = pending == PendingRetryAdoption.UPDATED,
                 fallbackPlainQuic = false,
-                source = retrySource,
+                source = synchronized(lock) { currentSource },
                 needEngineRotate = true,
             )
         }
@@ -864,6 +903,21 @@ internal class CronetEchCoordinator(
         )
         if (winnerResult != null) {
             return winnerResult
+        }
+
+        if (!allowFuseFallback) {
+            // 主动恢复路径：拿不到新配置时保持现状（继续启用 ECH、不写失败冷却、不降级普通 QUIC），
+            // 让上层继续按普通传输失败走边缘容灾。
+            Timber.tag(TAG).i(
+                "Proactive ECH recovery yielded no usable config; keeping current ECH state",
+            )
+            return RefreshResult(
+                canUseEch = false,
+                configUpdated = false,
+                fallbackPlainQuic = false,
+                source = synchronized(lock) { currentSource },
+                needEngineRotate = false,
+            )
         }
 
         Timber.tag(TAG).w(
@@ -976,6 +1030,11 @@ internal class CronetEchCoordinator(
                                     lastRefreshedAtMs = clockMs()
                                 }
                                 syncNativeConfig()
+                                synchronized(lock) {
+                                    quicRejectedBaselineAfterRefresh = runCatching {
+                                        nativeBridge.getObservationSnapshot().quicRejectedCount
+                                    }.getOrDefault(0L)
+                                }
                             }
                             winnerFound.set(true)
                             winnerRef.set(
@@ -1047,6 +1106,11 @@ internal class CronetEchCoordinator(
             lastRefreshedAtMs = clockMs()
         }
         syncNativeConfig()
+        synchronized(lock) {
+            quicRejectedBaselineAfterRefresh = runCatching {
+                nativeBridge.getObservationSnapshot().quicRejectedCount
+            }.getOrDefault(0L)
+        }
     }
 
     private fun awaitRefreshFuture(
