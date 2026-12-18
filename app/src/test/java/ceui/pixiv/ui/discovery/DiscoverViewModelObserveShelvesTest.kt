@@ -26,6 +26,7 @@ import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 import javax.inject.Provider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -191,6 +192,92 @@ class DiscoverViewModelObserveShelvesTest {
             assertEquals(listOf(501L, 502L, 503L), deliveredArtlistFeaturedIds)
             assertEquals(listOf(1001L, 1002L), deliveredLatestIds)
 
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        } finally {
+            Shaft.sSettings = prevSettings
+            ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", prevContext)
+        }
+    }
+
+    @Test
+    fun `includeArtlists false skips artlist showcase requests on start, reload, refresh, and retry`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prevSettings = Shaft.sSettings
+        val prevContext = Shaft.getContext()
+        Shaft.sSettings = Settings()
+        ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
+        try {
+            var artlistProviderCalls = 0
+            var latestFetchCount = 0
+            val fakeApi = Proxy.newProxyInstance(
+                API::class.java.classLoader,
+                arrayOf(API::class.java),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "getNewWorks" -> {
+                        latestFetchCount++
+                        ListIllust().apply {
+                            illusts = listOf(
+                                Illust(
+                                    id = 2000L + latestFetchCount,
+                                    title = "t$latestFetchCount",
+                                    type = "illust",
+                                    user = User(id = 42L, name = "author"),
+                                    page_count = 1,
+                                    width = 800,
+                                    height = 600,
+                                    visible = true,
+                                ),
+                            )
+                        }
+                    }
+                    else -> error("Unexpected API call: ${method.name}")
+                }
+            } as API
+
+            val vm = DiscoverViewModel(
+                appContext = app,
+                discoveryPool = DiscoveryPool(app, ProfileManager(app)),
+                settingsProvider = SettingsProvider { Settings() },
+                apiProvider = Provider { fakeApi },
+                pixshaftApiProvider = Provider {
+                    error("PixshaftApi must stay lazy when server shelves are disabled")
+                },
+                artlistApiProvider = Provider {
+                    artlistProviderCalls++
+                    error("ArtlistApi must not be touched when includeArtlists is false")
+                },
+                objectPool = ObjectPool,
+            )
+
+            val owner = object : LifecycleOwner {
+                val registry = LifecycleRegistry(this)
+                override val lifecycle: Lifecycle get() = registry
+            }
+            val deliveredLatestIds = mutableListOf<Long?>()
+            vm.observeShelves(
+                owner = owner,
+                onTopicUpdates = {},
+                onPrimeTags = {},
+                onLatest = { list -> deliveredLatestIds += list.firstOrNull()?.id },
+                onSiteRecommend = {},
+                onRecentHot = {},
+            )
+
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            vm.start(includeServerShelves = false, includeTopicUpdates = false, includeArtlists = false)
+            awaitCondition { deliveredLatestIds.size == 1 }
+
+            vm.refreshArtlistShowcaseIfNeeded()
+            vm.retryArtlistShowcase()
+            vm.reload(includeServerShelves = false, includeTopicUpdates = false, includeArtlists = false)
+            awaitCondition { deliveredLatestIds.size == 2 }
+
+            assertEquals(0, artlistProviderCalls)
+            assertNull(vm.artlistShowcase.value)
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         } finally {
             Shaft.sSettings = prevSettings

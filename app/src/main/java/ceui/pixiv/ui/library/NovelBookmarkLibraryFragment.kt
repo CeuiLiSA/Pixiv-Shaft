@@ -42,9 +42,15 @@ class NovelBookmarkLibraryFragment :
 
     @Inject lateinit var networkStateManager: NetworkStateManager
 
+    @Inject lateinit var folderRepository: ceui.pixiv.db.folder.UserFolderRepository
+
     private val initialShelf: BookmarkShelf by lazy(LazyThreadSafetyMode.NONE) {
         BookmarkLibraryUi.shelfFromArguments(requireArguments(), SessionManager.loggedInUid)
             .copy(contentType = MirrorContentType.NOVEL)
+    }
+
+    private val initialTag: String? by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(BookmarkLibraryUi.ARG_INITIAL_TAG)?.takeIf { it.isNotBlank() }
     }
 
     private val libraryViewModel: BookmarkLibraryViewModel by viewModels()
@@ -53,7 +59,7 @@ class NovelBookmarkLibraryFragment :
     override val trustItemFollowState: Boolean get() = false
 
     override val feedViewModel by feedViewModels {
-        val vm = libraryViewModel.also { it.bind(initialShelf) }
+        val vm = libraryViewModel.also { it.bind(initialShelf, initialTag = initialTag) }
         BookmarkLibraryFeedSource(vm, MirrorContentType.NOVEL)
     }
 
@@ -73,7 +79,7 @@ class NovelBookmarkLibraryFragment :
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        libraryViewModel.bind(initialShelf)
+        libraryViewModel.bind(initialShelf, initialTag = initialTag)
         ui = BookmarkLibraryUi(
             fragment = this,
             binding = FragmentBookmarkLibraryBinding.bind(view),
@@ -85,6 +91,7 @@ class NovelBookmarkLibraryFragment :
             bookmarkMirror = bookmarkMirror,
             pixivActionQueue = pixivActionQueue,
             networkStateManager = networkStateManager,
+            folderRepository = folderRepository,
         ).also { it.install() }
     }
 

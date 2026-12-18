@@ -32,6 +32,8 @@ import ceui.pixiv.communication.EventTopic
 import ceui.pixiv.db.DiscoveryDao
 import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.GeneralDao
+import ceui.pixiv.db.folder.UserFolderApi
+import ceui.pixiv.db.folder.UserFolderDao
 import ceui.pixiv.db.mirror.BookmarkMirrorDao
 import ceui.pixiv.db.mirror.FollowingArtistProfileDao
 import ceui.pixiv.db.queue.DownloadQueueDao
@@ -140,6 +142,9 @@ object ServicesModule {
 
     @Provides
     fun artlistApi(): ArtlistApi = Client.artlists
+
+    @Provides
+    fun userFolderApi(): UserFolderApi = Client.folders
 
     @Provides
     fun communityApi(): CommunityApi = Client.community
@@ -275,6 +280,10 @@ object ServicesModule {
     @Provides
     fun followingArtistProfileDao(db: AppDatabase): FollowingArtistProfileDao =
         db.followingArtistProfileDao()
+
+    @Provides
+    fun userFolderDao(db: AppDatabase): UserFolderDao =
+        db.userFolderDao()
 
     @Provides
     fun comicReadingStatsDao(db: AppDatabase): ComicReadingStatsDao = db.comicReadingStatsDao()

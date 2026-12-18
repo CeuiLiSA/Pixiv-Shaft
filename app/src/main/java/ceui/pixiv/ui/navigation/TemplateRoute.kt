@@ -166,6 +166,8 @@ enum class TemplateRoute(@JvmField val key: String) {
     ARTLISTS("画单"),
     ARTLIST_DETAIL("画单详情"),
     ARTLIST_EDIT("编辑画单"),
+    FOLDERS("文件夹"),
+    FOLDER_DETAIL("文件夹详情"),
     UGOIRA_RANK("动图榜"),
 
     /** 动图逐帧：时间轴选帧、标记与保存原帧。 */
@@ -194,7 +196,13 @@ enum class TemplateRoute(@JvmField val key: String) {
     SNAPSHOT_VIEW_CLASSIC("快照经典查看"),
     SNAPSHOT_COMMENTS("快照评论"),
     SNAPSHOT_BACKFILL("补齐收藏快照"),
+
+    /** 插画投稿工作台（V3，仅非 Lite 渠道提供）。 */
+    PUBLISH_ILLUST("投稿插画"),
     DB_STALL_RECORDS("数据库耗时异常记录"),
+
+    /** Shaft 开发者 3D 互动工牌页。 */
+    DEVELOPER_BADGE("开发者工牌"),
     ;
 
     companion object {

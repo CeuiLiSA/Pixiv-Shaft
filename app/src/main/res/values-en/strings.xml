@@ -202,7 +202,8 @@
     <string name="secure_dns_domestic_confirm_message">Domestic DNS is enabled (%1$s). Domestic DNS is not recommended. Save anyway?</string>
     <string name="secure_dns_domestic_confirm_save">Save Anyway</string>
     <string name="secure_dns_domestic_confirm_back">Go Back</string>
-    <string name="secure_dns_alpn_hint">Try protocols from top to bottom and fall back in order</string>
+    <string name="secure_dns_alpn_hint">Check to enable protocols and try enabled ones from top to bottom, falling back in order</string>
+    <string name="secure_dns_alpn_need_one_enabled">Please enable at least one ALPN protocol</string>
     <string name="secure_dns_h3_timeout_title">H3 timeout</string>
     <string name="secure_dns_h3_timeout_decrease">Decrease H3 timeout</string>
     <string name="secure_dns_h3_timeout_increase">Increase H3 timeout</string>
@@ -4119,4 +4120,14 @@
     <string name="tag_conflict_mixed_hint">This batch has both cross-list conflicts and duplicates; your choice applies to all of them.</string>
     <string name="tag_rename_title_block">Edit blocked tag</string>
     <string name="tag_rename_title_allow">Edit allowed tag</string>
+    <string name="developer_badge_title">Developer</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">Drag to swing · Tap to flip</string>
+    <string name="developer_badge_back">Back</string>
+    <string name="developer_badge_replay">Replay drop</string>
+    <string name="developer_badge_flip">Flip card</string>
+    <string name="developer_badge_finish_holo">Holo</string>
+    <string name="developer_badge_finish_glossy">Glossy</string>
+    <string name="developer_badge_finish_metallic">Metal</string>
+    <string name="developer_badge_finish_matte">Matte</string>
 </resources>

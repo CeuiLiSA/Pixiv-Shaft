@@ -851,8 +851,10 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 item(getString(R.string.snapshot_create), R.drawable.ic_snapshot_24) {
                     showSnapshotCreateDialog(illust)
                 }
-                item(getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
-                    ceui.pixiv.ui.artlist.ArtlistNavigation.add(requireContext(), illust)
+                if (ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable()) {
+                    item(getString(R.string.artlist_add), R.drawable.ic_collections_black_24dp) {
+                        ceui.pixiv.ui.artlist.ArtlistNavigation.add(requireContext(), illust)
+                    }
                 }
                 // ugoira 的 original 是 zip，逐页图片不存在，PDF 导出只对静态作品开放。
                 if (!illust.isGif()) {

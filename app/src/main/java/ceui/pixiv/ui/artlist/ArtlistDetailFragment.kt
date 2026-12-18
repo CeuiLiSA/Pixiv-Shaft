@@ -106,6 +106,8 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
 
     @Inject lateinit var contentReactions: EventSource<ContentReactionChanged>
 
+    @Inject lateinit var folderRepository: ceui.pixiv.db.folder.UserFolderRepository
+
     internal val model: ArtlistModel by viewModels()
     internal val worksFeedViewModel: FeedViewModel<String> by feedViewModels<String>(autoLoad = false) { model.works }
 
@@ -1228,6 +1230,19 @@ class ArtlistDetailFragment : Fragment(R.layout.fragment_artlist_detail) {
             if (isOwner || list.saved) {
                 item(getString(R.string.artlist_group_assign_title), R.drawable.ic_local_folder) {
                     openGroupAssign()
+                }
+            }
+            if (SessionManager.loggedInUid > 0L) {
+                item(getString(R.string.folders_add_to_folder), R.drawable.ic_v3_folder_add_24) {
+                    ceui.pixiv.ui.folder.showItemFolderPickerSheet(
+                        context = requireContext(),
+                        lifecycleScope = viewLifecycleOwner.lifecycleScope,
+                        repository = folderRepository,
+                        snapshot = ceui.pixiv.db.folder.FolderItemSnapshot.fromArtlist(
+                            artlist = list,
+                            currentUid = SessionManager.loggedInUid,
+                        ),
+                    )
                 }
             }
             item(getString(R.string.artlist_more_add), R.drawable.ic_add_black_24dp) {

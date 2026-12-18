@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publish_illust_entry">投稿插画</string>
+    <string name="publish_illust_title">投稿插画</string>
+    <string name="publish_toolbar_clear">清空</string>
+    <string name="publish_clear_input">清除输入</string>
+    <string name="publish_dismiss_error">关闭错误提示</string>
+    <string name="publish_undo">撤销</string>
+    <string name="publish_sheet_understood">知道了</string>
+
+    <string name="publish_draft_banner_title">发现上次未发布的投稿草稿</string>
+    <string name="publish_draft_banner_restore">恢复草稿</string>
+    <string name="publish_draft_banner_dismiss">忽略草稿</string>
+
+    <string name="publish_section_artwork">作品画布</string>
+    <string name="publish_section_info">作品信息</string>
+    <string name="publish_section_classification">类型与分级声明</string>
+    <string name="publish_section_visibility">发布范围与互动</string>
+
+    <string name="publish_badge_required">必填</string>
+    <string name="publish_badge_done">已填完</string>
+    <string name="publish_badge_confirmed">已确认</string>
+    <string name="publish_badge_need_fix">需处理</string>
+    <string name="publish_badge_images_ready">已选 %1$d 张</string>
+
+    <string name="publish_stage_empty_title">添加插画作品</string>
+    <string name="publish_stage_empty_subtitle">支持多图投稿，首张将作为作品封面展示</string>
+    <string name="publish_stage_pick_cta">从相册选择插画</string>
+    <string name="publish_spec_formats">JPG / PNG / GIF</string>
+    <string name="publish_spec_max_pages">最多 %1$d 张</string>
+    <string name="publish_spec_max_size">单张 ≤ 32MB</string>
+    <string name="publish_stage_cover_single">封面 · P1</string>
+    <string name="publish_stage_cover_multi">封面 · 共 %1$d 张</string>
+    <string name="publish_stage_page_index">第 %1$d / %2$d 张</string>
+    <string name="publish_stage_cover_tag">封面</string>
+    <string name="publish_stage_set_as_cover">设为封面</string>
+    <string name="publish_stage_zoom_desc">放大查看图片</string>
+    <string name="publish_stage_transcode_badge">自动转 %1$s</string>
+    <string name="publish_stage_remove_invalid">移除此图</string>
+    <string name="publish_stage_remove_image">移除图片</string>
+    <string name="publish_stage_add_more">继续添加图片</string>
+    <string name="publish_stage_add_short">添加</string>
+    <string name="publish_stage_drag_hint">长按缩略图拖拽排序</string>
+    <string name="publish_stage_quota_summary">已选 %1$d 张 · 共 %2$s / 200 MB</string>
+    <string name="publish_stage_inspecting">正在读取 %1$d 张图片信息…</string>
+
+    <string name="publish_media_err_too_large">单张图片超过 32 MB 上限，请压缩后再试</string>
+    <string name="publish_media_err_animated_gif">插画投稿不支持动图 GIF，请选择静态图片</string>
+    <string name="publish_media_err_unsupported">暂不支持该文件格式，请选择 JPG、PNG 或静态 GIF</string>
+    <string name="publish_media_err_unreadable">无法读取该图片，可能已被移动或损坏</string>
+    <string name="publish_media_removed_snackbar">已移除「%1$s」</string>
+
+    <string name="publish_field_title">标题</string>
+    <string name="publish_field_title_hint">为作品起一个标题（最多 32 字）</string>
+    <string name="publish_field_caption">作品说明</string>
+    <string name="publish_field_caption_hint">记录创作灵感、设定或想对观众说的话（选填）</string>
+    <string name="publish_field_tags">标签</string>
+    <string name="publish_field_tags_helper">至少添加 1 个标签，输入中文可联想对应日文官方标签</string>
+    <string name="publish_field_tags_hint">输入标签或关键词搜索…</string>
+    <string name="publish_tag_add_btn">添加</string>
+    <string name="publish_tag_add_custom">添加自定义标签「%1$s」</string>
+    <string name="publish_tag_remove_desc">移除标签 %1$s</string>
+    <string name="publish_tag_suggest_loading">正在联想 pixiv 标签…</string>
+    <string name="publish_tag_work_count">%1$s 作品</string>
+    <string name="publish_tags_recommended_label">推荐标签</string>
+
+    <string name="publish_field_work_type">作品种类</string>
+    <string name="publish_work_type_illust">插画</string>
+    <string name="publish_work_type_manga">漫画</string>
+    <string name="publish_field_age_rating">年龄限制</string>
+    <string name="publish_rating_all">全年龄</string>
+    <string name="publish_field_sexual">性描写</string>
+    <string name="publish_sexual_none">无</string>
+    <string name="publish_sexual_contains">含有（含轻度）</string>
+    <string name="publish_sexual_locked_by_r18_hint">已选择 R-18 / R-18G，系统自动声明包含限制级内容</string>
+    <string name="publish_sexual_sensitive_hint">若包含性描写，系统将视其可能包含敏感内容并赋予限制级</string>
+    <string name="publish_field_ai">AI 生成作品</string>
+    <string name="publish_ai_no">否 · 人工创作</string>
+    <string name="publish_ai_yes">是 · AI 生成</string>
+    <string name="publish_ai_badge">AI 生成</string>
+    <string name="publish_ai_human_short">人工创作</string>
+
+    <string name="publish_vis_public_title">所有人公开</string>
+    <string name="publish_vis_public_desc">所有访客与搜索可见</string>
+    <string name="publish_vis_login_title">仅登录用户</string>
+    <string name="publish_vis_login_desc">登录 pixiv 后可见</string>
+    <string name="publish_vis_mypixiv_title">仅好P友可见</string>
+    <string name="publish_vis_mypixiv_desc">仅互关好P友可见</string>
+    <string name="publish_vis_private_title">私人</string>
+    <string name="publish_vis_private_desc">仅自己可见</string>
+
+    <string name="publish_advanced_title">更多互动与权限设置</string>
+    <string name="publish_adv_summary_comments_on">允许评论</string>
+    <string name="publish_adv_summary_comments_off">关闭评论</string>
+    <string name="publish_adv_summary_citation_on">允许珍藏册</string>
+    <string name="publish_adv_summary_citation_off">禁止珍藏册</string>
+    <string name="publish_adv_summary_tag_edit_on">允许编辑标签</string>
+    <string name="publish_adv_summary_tag_edit_off">锁定标签</string>
+    <string name="publish_adv_summary_event_on">用户企划</string>
+
+    <string name="publish_toggle_comments_title">作品评论功能</string>
+    <string name="publish_toggle_comments_desc">开启后允许其他用户发表评论和贴图</string>
+    <string name="publish_toggle_citation_title">允许他人添加至珍藏册</string>
+    <string name="publish_toggle_citation_desc">若账号全局设置已关闭此项，将优先生效</string>
+    <string name="publish_toggle_tag_edit_title">允许其他用户编辑标签</string>
+    <string name="publish_toggle_tag_edit_desc">关闭后仅你本人可为该作品增删标签</string>
+    <string name="publish_toggle_user_event_title">主办用户企划</string>
+    <string name="publish_toggle_user_event_desc">将此作品作为 pixiv 用户企划主页发布</string>
+
+    <string name="publish_guidelines_inline_text">我确认作品由本人创作，不包含他人作品、商品图像、游戏/视频截图或非作品照片</string>
+    <string name="publish_guidelines_view_rules">查看投稿规范与条款 ›</string>
+    <string name="publish_guidelines_title">投稿须知</string>
+    <string name="publish_guidelines_rule_1">禁止投稿他人制作的作品、发售中的商品图像、第三方持有权利的图像，以及包含游戏或视频截图的作品。</string>
+    <string name="publish_guidelines_rule_2">禁止挪用上述画面，或从最初开始就完全不是自己创作的作品。</string>
+    <string name="publish_guidelines_rule_3">禁止投稿与作品无关的普通照片画面。</string>
+    <string name="publish_guidelines_penalty">违反作品投稿利用规则的用户，将会被停止投稿作品公开，甚至停止账号使用。</string>
+    <string name="publish_guidelines_terms_link">查看 pixiv 服务条款</string>
+
+    <string name="publish_info_work_type_title">什么是作品种类</string>
+    <string name="publish_info_work_type_1">插画：适合单图或多图插画作品，将归类展示在 pixiv 的插画分区与插画榜单中。</string>
+    <string name="publish_info_work_type_2">漫画：适合带有分格、剧情或连载形式的漫画作品，将归类展示在 pixiv 的漫画分区与漫画榜单中。</string>
+    <string name="publish_info_age_title">什么是年龄限制</string>
+    <string name="publish_info_age_all">全年龄：适合所有年龄段浏览的常规插画作品。</string>
+    <string name="publish_info_age_r18">R-18：包含成人向性表现内容，仅限年满 18 岁且开启限制级浏览的用户查看。</string>
+    <string name="publish_info_age_r18g">R-18G：包含血腥、猎奇或极端暴力表现内容，仅限年满 18 岁且开启 R-18G 浏览的用户查看。</string>
+
+    <string name="publish_info_sexual_title">关于性描写与作品评级</string>
+    <string name="publish_info_sexual_1">若全年龄作品中包含轻度或明显的性暗示与暴露描写，请选择「含有（含轻度）」。</string>
+    <string name="publish_info_sexual_2">若包含性描写，pixiv 系统会视其可能包含敏感内容并赋予相应限制级展示策略。</string>
+
+    <string name="publish_info_ai_title">AI 生成作品是什么</string>
+    <string name="publish_info_ai_1">若作品的创作过程大部分由 AI 自动生成，请选择「是 · AI 生成」。</string>
+    <string name="publish_info_ai_2">若主要由人工绘制、仅在局部辅助润色，请选择「否 · 人工创作」。</string>
+
+    <string name="publish_info_citation_title">关于珍藏册权限</string>
+    <string name="publish_info_citation_1">开启后，其他用户可以将该作品收录到自己的公开或私密珍藏册中。</string>
+    <string name="publish_info_citation_2">如果在 pixiv 账号「设置」中全局关闭了「允许他人将自己的作品添加至珍藏册」，则会无视单作品开关并禁止所有相关操作。</string>
+
+    <string name="publish_info_event_title">关于用户企划</string>
+    <string name="publish_info_event_1">用户企划是由创作者发起的主题征稿或接龙活动。</string>
+    <string name="publish_info_event_2">普通插画投稿保持关闭即可；仅当你准备发布企划主公告页时开启此项。</string>
+
+    <string name="publish_dock_missing_prefix">还差：</string>
+    <string name="publish_dock_preview">预览</string>
+    <string name="publish_dock_publish">发布插画</string>
+    <string name="publish_dock_publish_manga">发布漫画</string>
+    <string name="publish_dock_publish_disabled">还差 %1$d 项可发布</string>
+    <string name="publish_dock_retry">重试发布</string>
+
+    <string name="publish_issue_no_images">添加插画</string>
+    <string name="publish_issue_invalid_image">移除无效图片</string>
+    <string name="publish_issue_too_many_images">超出 200 张上限</string>
+    <string name="publish_issue_total_size">总体积超过 200MB</string>
+    <string name="publish_issue_title_empty">填写标题</string>
+    <string name="publish_issue_title_long">标题超过 32 字</string>
+    <string name="publish_issue_caption_long">说明超过 3000 字</string>
+    <string name="publish_issue_no_tags">添加至少 1 个标签</string>
+    <string name="publish_issue_too_many_tags">标签超过 10 个</string>
+    <string name="publish_issue_guidelines">确认投稿须知</string>
+
+    <string name="publish_preview_untitled">未命名作品</string>
+    <string name="publish_preview_back_edit">返回修改</string>
+    <string name="publish_preview_confirm_publish">确认并发布</string>
+    <string name="publish_preview_badge">预览</string>
+    <string name="publish_preview_no_artwork">尚未添加插画作品</string>
+    <string name="publish_preview_no_tags">尚未添加标签（至少需 1 个）</string>
+    <string name="publish_preview_pending_id">待发布</string>
+    <string name="publish_preview_incomplete_short">补全必填项</string>
+    <string name="publish_preview_detail_visibility">公开范围</string>
+    <string name="publish_preview_detail_interaction">互动设置</string>
+
+    <string name="publish_lightbox_close">关闭预览</string>
+    <string name="publish_lightbox_cover_header">封面 · %1$d / %2$d</string>
+    <string name="publish_lightbox_remove">移除此张</string>
+
+    <string name="publish_progress_preparing_title">正在准备画稿</string>
+    <string name="publish_progress_preparing_detail">正在校验与打包第 %1$d / %2$d 张图片</string>
+    <string name="publish_progress_uploading_title">正在上传原图</string>
+    <string name="publish_progress_uploading_detail">已传输 %1$s / %2$s</string>
+    <string name="publish_progress_processing_title">pixiv 正在处理作品</string>
+    <string name="publish_progress_processing_detail">正在生成缩略图与画廊（已等待 %1$d 秒）</string>
+    <string name="publish_progress_processing_badge">处理中…</string>
+    <string name="publish_progress_keep_open_hint">请保持当前页面开启，上传完成后会自动显示作品链接</string>
+    <string name="publish_step_prepare">1. 校验与准备图片</string>
+    <string name="publish_step_upload">2. 上传原图至 pixiv</string>
+    <string name="publish_step_convert">3. 服务器转码并公开入库</string>
+
+    <string name="publish_success_title">投稿成功</string>
+    <string name="publish_success_subtitle">你的插画已成功发布至 pixiv</string>
+    <string name="publish_success_subtitle_manga">你的漫画已成功发布至 pixiv</string>
+    <string name="publish_success_id_copy">作品 ID %1$s · 点击复制</string>
+    <string name="publish_success_work_meta">共 %1$d 张插画 · %2$d 个标签</string>
+    <string name="publish_success_work_meta_manga">共 %1$d 页漫画 · %2$d 个标签</string>
+    <string name="publish_success_view_work">查看已发布作品</string>
+    <string name="publish_success_another">继续投稿下一幅</string>
+    <string name="publish_success_done">返回</string>
+
+    <string name="publish_back_uploading_title">正在投稿中</string>
+    <string name="publish_back_uploading_message">作品正在上传或等待 pixiv 处理，请稍候片刻直到完成。</string>
+    <string name="publish_exit_dialog_title">离开投稿页？</string>
+    <string name="publish_exit_dialog_message">当前内容尚未发布，你可以保存草稿以便下次继续编辑。</string>
+    <string name="publish_exit_save_draft">保存草稿并离开</string>
+    <string name="publish_exit_keep_editing">继续编辑</string>
+    <string name="publish_exit_discard">放弃草稿</string>
+    <string name="publish_clear_confirm_title">清空当前草稿？</string>
+    <string name="publish_clear_confirm_message">已选择的图片、标题、说明与标签都会被清空，此操作无法恢复。</string>
+
+    <string name="publish_msg_duplicate_tag">该标签已添加</string>
+    <string name="publish_msg_max_tags">最多添加 10 个标签</string>
+    <string name="publish_msg_max_images">单次最多投稿 200 张插画</string>
+    <string name="publish_msg_duplicate_images_skipped">已自动跳过重复选择的图片</string>
+    <string name="publish_msg_draft_saved">草稿已保存</string>
+    <string name="publish_msg_draft_restored">已恢复上次草稿</string>
+    <string name="publish_msg_draft_cleared">已清空当前草稿</string>
+
+    <string name="publish_error_missing_key">服务端未返回处理凭据，请重试</string>
+    <string name="publish_error_server_convert_failed">pixiv 处理作品失败，请检查图片与内容设置后重试</string>
+    <string name="publish_error_poll_timeout">等待 pixiv 处理超时，请稍后前往个人主页确认是否已发布</string>
+    <string name="publish_error_http_code">投稿请求失败（HTTP %1$s），请稍后重试</string>
+    <string name="publish_error_timeout">上传超时，请检查网络连接或开启直连后重试</string>
+    <string name="publish_error_network">网络连接失败，已保留当前填写内容，请重试</string>
+    <string name="publish_error_unknown">投稿失败，请稍后重试</string>
+</resources>

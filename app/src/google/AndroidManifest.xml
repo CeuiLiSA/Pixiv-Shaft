@@ -7,4 +7,26 @@
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:node="remove" />
 
+    <!-- Google Play 渠道不使用前台服务（PDF 改普通后台任务，TTS 仅在阅读页前台朗读），
+         移除前台服务权限与类型声明，避免触发 Play 前台服务权限审核。 -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        tools:node="remove" />
+
+    <application>
+        <service
+            android:name="ceui.pixiv.ui.novel.reader.tts.NovelTtsService"
+            android:exported="false"
+            tools:remove="android:foregroundServiceType" />
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="remove" />
+    </application>
+
 </manifest>

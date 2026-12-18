@@ -3,16 +3,19 @@ package ceui.pixiv.ui.yearreview
 import ceui.pixiv.shaftapi.YearInReviewActionCounts
 import ceui.pixiv.shaftapi.YearInReviewActions
 import ceui.pixiv.shaftapi.YearInReviewArtist
+import ceui.pixiv.shaftapi.YearInReviewArtlistsPlatform
 import ceui.pixiv.shaftapi.YearInReviewBrowsing
 import ceui.pixiv.shaftapi.YearInReviewItem
 import ceui.pixiv.shaftapi.YearInReviewMonth
 import ceui.pixiv.shaftapi.YearInReviewOverlap
 import ceui.pixiv.shaftapi.YearInReviewPeriod
+import ceui.pixiv.shaftapi.YearInReviewPlatform
 import ceui.pixiv.shaftapi.YearInReviewPreferences
 import ceui.pixiv.shaftapi.YearInReviewReport
 import ceui.pixiv.shaftapi.YearInReviewSource
 import ceui.pixiv.shaftapi.YearInReviewSources
 import ceui.pixiv.shaftapi.YearInReviewTag
+import ceui.pixiv.shaftapi.YearInReviewTranslatePlatform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -185,6 +188,31 @@ class YearInReviewDeckTest {
         val readyState = YearInReviewState.Ready(readyReport, readyPages)
         assertFalse(YearInReviewViewModel.shouldEmitPendingRefresh(pendingState, stillPendingState))
         assertTrue(YearInReviewViewModel.shouldEmitPendingRefresh(pendingState, readyState))
+    }
+
+    @Test
+    fun buildYearInReviewDeckOmitsArtlistsWhenDisabledForLite() {
+        val artlistStats = YearInReviewArtlistsPlatform(createdCount = 3, curatedWorks = 42, savesReceived = 9)
+        val reportOnlyArtlists = sampleFullReport().copy(
+            platform = YearInReviewPlatform(artlists = artlistStats),
+        )
+        val fullPages = buildYearInReviewDeck(reportOnlyArtlists, includeArtlists = true)
+        val litePages = buildYearInReviewDeck(reportOnlyArtlists, includeArtlists = false)
+
+        assertEquals(artlistStats, fullPages.filterIsInstance<YearInReviewPage.Platform>().single().artlists)
+        assertTrue(litePages.filterIsInstance<YearInReviewPage.Platform>().isEmpty())
+
+        val reportMixed = sampleFullReport().copy(
+            platform = YearInReviewPlatform(
+                translate = YearInReviewTranslatePlatform(requests = 5, totalChars = 1200L),
+                artlists = artlistStats,
+            ),
+        )
+        val liteMixedPlatform = buildYearInReviewDeck(reportMixed, includeArtlists = false)
+            .filterIsInstance<YearInReviewPage.Platform>()
+            .single()
+        assertNull(liteMixedPlatform.artlists)
+        assertEquals(5, liteMixedPlatform.translate?.requests)
     }
 
     private fun sampleFullReport(): YearInReviewReport = YearInReviewReport(

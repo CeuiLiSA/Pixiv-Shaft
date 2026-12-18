@@ -198,7 +198,8 @@
     <string name="secure_dns_domestic_confirm_message">DNS domestik Tiongkok aktif (%1$s) dan tidak disarankan. Tetap simpan?</string>
     <string name="secure_dns_domestic_confirm_save">Tetap Simpan</string>
     <string name="secure_dns_domestic_confirm_back">Kembali</string>
-    <string name="secure_dns_alpn_hint">Coba protokol dari atas ke bawah dan mundur secara berurutan</string>
+    <string name="secure_dns_alpn_hint">Centang untuk mengaktifkan protokol; dicoba dari atas ke bawah dan mundur secara berurutan saat gagal</string>
+    <string name="secure_dns_alpn_need_one_enabled">Aktifkan setidaknya satu protokol ALPN</string>
     <string name="secure_dns_h3_timeout_title">Batas waktu H3</string>
     <string name="secure_dns_h3_timeout_decrease">Kurangi batas waktu H3</string>
     <string name="secure_dns_h3_timeout_increase">Tambah batas waktu H3</string>
@@ -4051,4 +4052,14 @@
     <string name="tag_conflict_mixed_hint">Dalam kumpulan ini terdapat konflik lintas daftar maupun duplikat sejenis; pilihan Anda berlaku secara seragam untuk semuanya.</string>
     <string name="tag_rename_title_block">Ubah tag blokir</string>
     <string name="tag_rename_title_allow">Ubah tag daftar putih</string>
+    <string name="developer_badge_title">Pengembang</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">Seret untuk ayun · Ketuk untuk balik</string>
+    <string name="developer_badge_back">Kembali</string>
+    <string name="developer_badge_replay">Jatuhkan lagi</string>
+    <string name="developer_badge_flip">Balik kartu</string>
+    <string name="developer_badge_finish_holo">Holo</string>
+    <string name="developer_badge_finish_glossy">Kilap</string>
+    <string name="developer_badge_finish_metallic">Logam</string>
+    <string name="developer_badge_finish_matte">Doff</string>
 </resources>

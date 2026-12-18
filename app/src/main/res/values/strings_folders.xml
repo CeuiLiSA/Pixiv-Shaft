@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 统一自定义文件夹系统（#1463） -->
+    <string name="folders_title">文件夹</string>
+    <string name="folders_cd_back">返回</string>
+    <string name="folders_cd_more">更多操作</string>
+    <string name="folders_subtitle_stats">%1$d 个文件夹 · %2$d 项已归类</string>
+    <string name="folders_subtitle_empty">把关注的画师、画单和收藏标签整理在一起</string>
+    <string name="folders_new">新建文件夹</string>
+    <string name="folders_open">打开文件夹</string>
+    <string name="folders_open_with_arrow">打开文件夹 ›</string>
+    <string name="folders_manage_with_arrow">管理文件夹 ›</string>
+    <string name="folders_add_to_folder">收入文件夹</string>
+    <string name="folders_add_to_folder_count">收入文件夹（已入 %1$d 个）</string>
+    <string name="folders_add_content">添加内容</string>
+    <string name="folders_edit_appearance">编辑外观</string>
+    <string name="folders_move_up">上移一位</string>
+    <string name="folders_move_down">下移一位</string>
+    <string name="folders_delete">删除文件夹</string>
+    <string name="folders_delete_title">删除「%1$s」？</string>
+    <string name="folders_delete_message">仅删除文件夹和归类关系，不会取消关注画师、删除画单或取消 Pixiv 收藏。</string>
+    <string name="folders_deleted_toast">已删除「%1$s」</string>
+    <string name="folders_created_toast">已创建「%1$s」</string>
+    <string name="folders_updated_toast">已保存文件夹外观</string>
+    <string name="folders_saved_memberships_toast">已更新所属文件夹</string>
+    <string name="folders_removed_item_toast">已移出「%1$s」</string>
+    <string name="folders_undo">撤销</string>
+    <string name="folders_restored_toast">已恢复到文件夹</string>
+    <string name="folders_login_required">请先登录 Pixiv 账号后使用云端文件夹</string>
+
+    <!-- 筛选与排序 -->
+    <string name="folders_filter_all">全部</string>
+    <string name="folders_filter_artists">含画师</string>
+    <string name="folders_filter_collections">含收藏夹</string>
+    <string name="folders_filter_unfiled_artists">未归类画师 · %1$d</string>
+    <string name="folders_sort_title">排序方式</string>
+    <string name="folders_sort_custom">自定义顺序</string>
+    <string name="folders_sort_recent">最近更新</string>
+    <string name="folders_sort_most_items">内容最多</string>
+    <string name="folders_sort_name">按名称 A-Z</string>
+
+    <!-- 详情页 -->
+    <string name="folders_detail_all">全部 (%1$d)</string>
+    <string name="folders_detail_artists">画师 (%1$d)</string>
+    <string name="folders_detail_artlists">画单 (%1$d)</string>
+    <string name="folders_detail_bookmark_tags">收藏标签 (%1$d)</string>
+    <string name="folders_detail_search_hint">在文件夹内搜索画师、画单或标签</string>
+    <string name="folders_detail_empty_title">这个文件夹还是空的</string>
+    <string name="folders_detail_empty_desc">把你喜欢的已关注画师、画单或 Pixiv 收藏标签放进来，随时一键直达。</string>
+    <string name="folders_detail_empty_filtered">当前筛选下没有匹配内容</string>
+    <string name="folders_detail_remove_from_this">移出此文件夹</string>
+    <string name="folders_detail_manage_folders">管理所属文件夹</string>
+    <string name="folders_detail_open_item">打开详情</string>
+    <string name="folders_item_type_artist">画师</string>
+    <string name="folders_item_type_artlist">画单</string>
+    <string name="folders_item_type_bookmark_tag">收藏标签</string>
+    <string name="folders_item_artlist_works">%1$d 幅作品</string>
+    <string name="folders_item_btag_illust_public">插画 · 公开收藏</string>
+    <string name="folders_item_btag_illust_private">插画 · 悄悄收藏</string>
+    <string name="folders_item_btag_novel_public">小说 · 公开收藏</string>
+    <string name="folders_item_btag_novel_private">小说 · 悄悄收藏</string>
+    <string name="folders_item_count_short">%1$d 项</string>
+    <string name="folders_composition_summary">%1$d 画师 · %2$d 画单 · %3$d 收藏标签</string>
+    <string name="folders_empty_card_hint">空文件夹 · 轻触预览</string>
+
+    <!-- 空态与推荐预设 -->
+    <string name="folders_empty_title">用文件夹整理你的灵感世界</string>
+    <string name="folders_empty_desc">点击上方文件夹试试手感。同一个文件夹可以同时收入已关注画师、画单与 Pixiv 收藏标签，多端云同步。</string>
+    <string name="folders_empty_cta">创建第一个文件夹</string>
+    <string name="folders_starter_label">快速创建预设</string>
+    <string name="folders_preset_illustration">原画插画</string>
+    <string name="folders_preset_scenery">氛围风景</string>
+    <string name="folders_preset_artlists">精选画单</string>
+    <string name="folders_preset_bookmarks">常用收藏</string>
+
+    <!-- 编辑器 Sheet -->
+    <string name="folders_editor_title_create">新建文件夹</string>
+    <string name="folders_editor_title_edit">编辑文件夹</string>
+    <string name="folders_editor_name_hint">文件夹名称（最多 40 字）</string>
+    <string name="folders_editor_desc_hint">备注说明（选填，最多 120 字）</string>
+    <string name="folders_editor_color_label">色调</string>
+    <string name="folders_editor_color_theme">跟随主题</string>
+    <string name="folders_editor_material_label">材质</string>
+    <string name="folders_material_solid">立体</string>
+    <string name="folders_material_glass">磨砂玻璃</string>
+    <string name="folders_material_matte">哑光</string>
+    <string name="folders_editor_save">保存</string>
+    <string name="folders_editor_create">创建</string>
+    <string name="folders_editor_name_required">请输入文件夹名称</string>
+
+    <!-- 单项归属 Picker Sheet -->
+    <string name="folders_picker_title">收入文件夹</string>
+    <string name="folders_picker_subtitle">可多选，一个对象可以同时属于多个文件夹</string>
+    <string name="folders_picker_new_and_add">新建文件夹并加入</string>
+    <string name="folders_picker_empty">还没有文件夹，点下方按钮立即创建一个吧</string>
+    <string name="folders_picker_confirm">完成 (%1$d)</string>
+    <string name="folders_picker_confirm_clear">移出全部文件夹</string>
+
+    <!-- 批量添加内容 Sheet -->
+    <string name="folders_add_sheet_title">添加内容到「%1$s」</string>
+    <string name="folders_add_tab_artists">已关注画师</string>
+    <string name="folders_add_tab_artlists">画单</string>
+    <string name="folders_add_tab_bookmark_tags">收藏标签</string>
+    <string name="folders_add_search_hint">搜索名称、作者或标签</string>
+    <string name="folders_add_empty_artists">本地关注列表尚未同步，请先在「我的关注」完成首次同步</string>
+    <string name="folders_add_empty_artlists">还没有自建或收藏的画单</string>
+    <string name="folders_add_empty_tags">还没有可用的收藏标签</string>
+    <string name="folders_add_save_changes">保存变更</string>
+    <string name="folders_add_no_changes">当前未作改动</string>
+
+    <!-- 关注库文件夹横滑架与筛选 -->
+    <string name="folders_following_chip_label">文件夹</string>
+    <string name="folders_following_filter_all">全部已关注</string>
+    <string name="folders_following_filter_unfiled">未归类画师</string>
+    <string name="folders_following_shelf_title">我的文件夹</string>
+    <string name="folders_following_shelf_invite_title">用文件夹给关注画师分组</string>
+    <string name="folders_following_shelf_invite_desc">支持同时收纳画师、画单与收藏标签，随时按分组筛选</string>
+    <string name="folders_following_shelf_invite_cta">立即创建</string>
+    <string name="folders_detail_empty_cta">添加第一批内容</string>
+    <string name="folders_file_tag_menu">将「#%1$s」收入文件夹</string>
+
+    <!-- 候选项角标与错误提示 -->
+    <string name="folders_badge_artlist_mine">自建</string>
+    <string name="folders_badge_artlist_saved">收藏</string>
+    <string name="folders_badge_btag_illust_public">插画 · 公开</string>
+    <string name="folders_badge_btag_illust_private">插画 · 悄悄</string>
+    <string name="folders_badge_btag_novel_public">小说 · 公开</string>
+    <string name="folders_badge_btag_novel_private">小说 · 悄悄</string>
+    <string name="folders_err_auth_required">请先登录账号</string>
+    <string name="folders_err_account_switched">账号已切换，请重试</string>
+    <string name="folders_err_empty_body">服务返回空数据</string>
+    <string name="folders_err_invalid_folder">无效文件夹</string>
+    <string name="folders_err_folder_limit">文件夹数量已达上限（最多 100 个）</string>
+    <string name="folders_err_item_limit">该文件夹内容已达上限</string>
+    <string name="folders_err_not_found">文件夹不存在或已删除</string>
+    <string name="folders_err_forbidden">当前账号无权操作此文件夹</string>
+    <string name="folders_err_domain_frozen">云端服务短暂维护中，请稍后再试</string>
+    <string name="folders_err_rate_limited">操作过于频繁，请稍后再试</string>
+    <string name="folders_err_sync_http">同步失败（HTTP %1$d）</string>
+    <string name="folders_err_action_failed">操作失败，请重试</string>
+</resources>

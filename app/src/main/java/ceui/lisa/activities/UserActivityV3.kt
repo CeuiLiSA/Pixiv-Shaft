@@ -13,6 +13,7 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -127,6 +128,10 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
     @Inject lateinit var analytics: Analytics
 
     @Inject lateinit var entitlements: PlanEntitlements
+
+    @Inject lateinit var folderRepository: ceui.pixiv.db.folder.UserFolderRepository
+
+    private var artistFolderCount: Int = 0
 
     private lateinit var palette: V3Palette
 
@@ -250,6 +255,19 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
         FollowVisibility.changes.observe(this) { changed ->
             if (changed == userId) {
                 ObjectPool.get<User>(userId).value?.let { updateFollowState(it) }
+            }
+        }
+        val uid = SessionManager.loggedInUid
+        if (uid > 0L && userId > 0L && userId != uid) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    folderRepository.observeItemFolderIds(
+                        ceui.pixiv.db.folder.FolderItemKey.artist(userId),
+                        uid,
+                    ).collect { ids ->
+                        artistFolderCount = ids.size
+                    }
+                }
             }
         }
     }
@@ -1193,6 +1211,27 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             borderless = true
             transparentBackground = true
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+
+            if (!isSelf && SessionManager.loggedInUid > 0L && data.user.id > 0L) {
+                val folderLabel = if (artistFolderCount > 0) {
+                    getString(R.string.folders_add_to_folder_count, artistFolderCount)
+                } else {
+                    getString(R.string.folders_add_to_folder)
+                }
+                item(folderLabel, R.drawable.ic_v3_folder_add_24) {
+                    ceui.pixiv.ui.folder.showItemFolderPickerSheet(
+                        context = this@UserActivityV3,
+                        lifecycleScope = lifecycleScope,
+                        repository = folderRepository,
+                        snapshot = ceui.pixiv.db.folder.FolderItemSnapshot.fromArtist(
+                            artistId = data.user.id,
+                            name = data.user.name.orEmpty(),
+                            account = data.user.account.orEmpty(),
+                            avatarUrl = data.user.profile_image_urls?.medium.orEmpty(),
+                        ),
+                    )
+                }
+            }
 
             val hasIllust = data.profile.total_illusts > 0
             val hasManga = data.profile.total_manga > 0

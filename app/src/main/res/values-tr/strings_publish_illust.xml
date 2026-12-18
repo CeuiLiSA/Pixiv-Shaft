@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publish_illust_entry">Çizim paylaş</string>
+    <string name="publish_illust_title">Çizim paylaş</string>
+    <string name="publish_toolbar_clear">Temizle</string>
+    <string name="publish_clear_input">Girişi temizle</string>
+    <string name="publish_dismiss_error">Hatayı kapat</string>
+    <string name="publish_undo">Geri al</string>
+    <string name="publish_sheet_understood">Anladım</string>
+
+    <string name="publish_draft_banner_title">Yayınlanmamış taslak bulundu</string>
+    <string name="publish_draft_banner_restore">Geri yükle</string>
+    <string name="publish_draft_banner_dismiss">Kapat</string>
+
+    <string name="publish_section_artwork">Çizim tuvali</string>
+    <string name="publish_section_info">Bilgiler ve etiketler</string>
+    <string name="publish_section_classification">Tür ve yaş sınırı</string>
+    <string name="publish_section_visibility">Görünürlük ve ayarlar</string>
+
+    <string name="publish_badge_required">Gerekli</string>
+    <string name="publish_badge_done">Hazır</string>
+    <string name="publish_badge_confirmed">Onaylı</string>
+    <string name="publish_badge_need_fix">Kontrol et</string>
+    <string name="publish_badge_images_ready">%1$d seçildi</string>
+
+    <string name="publish_stage_empty_title">Çizimini ekle</string>
+    <string name="publish_stage_empty_subtitle">Çoklu görsel desteklenir; ilk görsel kapak olur</string>
+    <string name="publish_stage_pick_cta">Galeriden seç</string>
+    <string name="publish_spec_formats">JPG / PNG / GIF</string>
+    <string name="publish_spec_max_pages">En fazla %1$d</string>
+    <string name="publish_spec_max_size">≤ 32 MB</string>
+    <string name="publish_stage_cover_single">Kapak · S1</string>
+    <string name="publish_stage_cover_multi">Kapak · %1$d sayfa</string>
+    <string name="publish_stage_page_index">Sayfa %1$d / %2$d</string>
+    <string name="publish_stage_cover_tag">Kapak</string>
+    <string name="publish_stage_set_as_cover">Kapak yap</string>
+    <string name="publish_stage_zoom_desc">Tam ekran önizle</string>
+    <string name="publish_stage_transcode_badge">Oto %1$s</string>
+    <string name="publish_stage_remove_invalid">Kaldır</string>
+    <string name="publish_stage_remove_image">Görseli kaldır</string>
+    <string name="publish_stage_add_more">Görsel ekle</string>
+    <string name="publish_stage_add_short">Ekle</string>
+    <string name="publish_stage_drag_hint">Sıralamak için basılı tut</string>
+    <string name="publish_stage_quota_summary">%1$d görsel · %2$s / 200 MB</string>
+    <string name="publish_stage_inspecting">%1$d görsel inceleniyor…</string>
+
+    <string name="publish_media_err_too_large">Görsel 32 MB sınırını aşıyor</string>
+    <string name="publish_media_err_animated_gif">Hareketli GIF çizim gönderiminde desteklenmez</string>
+    <string name="publish_media_err_unsupported">Desteklenmeyen biçim (JPG, PNG veya durağan GIF seçin)</string>
+    <string name="publish_media_err_unreadable">Görsel okunamadı</string>
+    <string name="publish_media_removed_snackbar">\"%1$s\" kaldırıldı</string>
+
+    <string name="publish_field_title">Başlık</string>
+    <string name="publish_field_title_hint">Başlık girin (en fazla 32 karakter)</string>
+    <string name="publish_field_caption">Açıklama</string>
+    <string name="publish_field_caption_hint">Eser hakkında notlar ekleyin (isteğe bağlı)</string>
+    <string name="publish_field_tags">Etiketler</string>
+    <string name="publish_field_tags_helper">En az 1 etiket ekleyin; arama resmi pixiv etiketlerini önerir</string>
+    <string name="publish_field_tags_hint">Etiket yazın veya arayın…</string>
+    <string name="publish_tag_add_btn">Ekle</string>
+    <string name="publish_tag_add_custom">\"%1$s\" etiketini ekle</string>
+    <string name="publish_tag_remove_desc">%1$s etiketini kaldır</string>
+    <string name="publish_tag_suggest_loading">pixiv etiketleri aranıyor…</string>
+    <string name="publish_tag_work_count">%1$s eser</string>
+    <string name="publish_tags_recommended_label">Önerilen etiketler</string>
+
+    <string name="publish_field_work_type">Eser türü</string>
+    <string name="publish_work_type_illust">İllüstrasyon</string>
+    <string name="publish_work_type_manga">Manga</string>
+    <string name="publish_field_age_rating">Yaş kısıtlaması</string>
+    <string name="publish_rating_all">Tüm yaşlar</string>
+    <string name="publish_field_sexual">Cinsel içerik</string>
+    <string name="publish_sexual_none">Yok</string>
+    <string name="publish_sexual_contains">Var (hafif dahil)</string>
+    <string name="publish_sexual_locked_by_r18_hint">R-18 / R-18G eserlerde kısıtlı içerik otomatik olarak beyan edilir</string>
+    <string name="publish_sexual_sensitive_hint">Cinsel içerik barındıran eserler hassas olarak işaretlenebilir</string>
+    <string name="publish_field_ai">Yapay zeka eseri</string>
+    <string name="publish_ai_no">Hayır · El çizimi</string>
+    <string name="publish_ai_yes">Evet · Yapay zeka</string>
+    <string name="publish_ai_badge">Yapay zeka</string>
+    <string name="publish_ai_human_short">El çizimi</string>
+
+    <string name="publish_vis_public_title">Herkese açık</string>
+    <string name="publish_vis_public_desc">Herkes ve arama görebilir</string>
+    <string name="publish_vis_login_title">Sadece üyeler</string>
+    <string name="publish_vis_login_desc">Giriş yapanlar görebilir</string>
+    <string name="publish_vis_mypixiv_title">Sadece My pixiv</string>
+    <string name="publish_vis_mypixiv_desc">My pixiv arkadaşları görebilir</string>
+    <string name="publish_vis_private_title">Gizli</string>
+    <string name="publish_vis_private_desc">Sadece sen görebilirsin</string>
+
+    <string name="publish_advanced_title">Diğer etkileşim ayarları</string>
+    <string name="publish_adv_summary_comments_on">Yorumlar açık</string>
+    <string name="publish_adv_summary_comments_off">Yorumlar kapalı</string>
+    <string name="publish_adv_summary_citation_on">Koleksiyon açık</string>
+    <string name="publish_adv_summary_citation_off">Koleksiyon kapalı</string>
+    <string name="publish_adv_summary_tag_edit_on">Etiket düzenleme açık</string>
+    <string name="publish_adv_summary_tag_edit_off">Etiketler kilitli</string>
+    <string name="publish_adv_summary_event_on">Kullanıcı etkinliği</string>
+
+    <string name="publish_toggle_comments_title">Yorumlar</string>
+    <string name="publish_toggle_comments_desc">Diğer kullanıcıların yorum ve çıkartma bırakmasına izin ver</string>
+    <string name="publish_toggle_citation_title">Koleksiyonlara eklemeye izin ver</string>
+    <string name="publish_toggle_citation_desc">Genel hesap ayarında kapalıysa o ayar önceliklidir</string>
+    <string name="publish_toggle_tag_edit_title">Başkalarının etiket düzenlemesine izin ver</string>
+    <string name="publish_toggle_tag_edit_desc">Kapatıldığında yalnızca sen etiket ekleyip silebilirsin</string>
+    <string name="publish_toggle_user_event_title">Kullanıcı etkinliği başlat</string>
+    <string name="publish_toggle_user_event_desc">Eseri pixiv kullanıcı etkinliği sayfası olarak yayınla</string>
+
+    <string name="publish_guidelines_inline_text">Bu eserin bana ait olduğunu; başkasına ait çizim, ürün görseli, ekran görüntüsü veya ilgisiz fotoğraf içermediğini onaylıyorum</string>
+    <string name="publish_guidelines_view_rules">Paylaşım kurallarını görüntüle ›</string>
+    <string name="publish_guidelines_title">Paylaşım kuralları</string>
+    <string name="publish_guidelines_rule_1">Başkalarının eserleri, ticari ürün görselleri, telifli içerikler ve oyun/video ekran görüntüleri yasaktır.</string>
+    <string name="publish_guidelines_rule_2">Yukarıdaki görsellerden uyarlanan veya size ait olmayan eserler paylaşılamaz.</string>
+    <string name="publish_guidelines_rule_3">Çizim dışındaki sıradan fotoğraflar paylaşılamaz.</string>
+    <string name="publish_guidelines_penalty">Kuralları ihlal eden eserler gizlenebilir veya hesap askıya alınabilir.</string>
+    <string name="publish_guidelines_terms_link">pixiv kurallarını aç</string>
+
+    <string name="publish_info_work_type_title">Eser türü nedir?</string>
+    <string name="publish_info_work_type_1">İllüstrasyon: Tekli veya çok sayfalı çizimler içindir; pixiv İllüstrasyon bölümünde ve sıralamalarında yer alır.</string>
+    <string name="publish_info_work_type_2">Manga: Panelli veya hikâyeli çizgi romanlar içindir; pixiv Manga bölümünde ve sıralamalarında yer alır.</string>
+    <string name="publish_info_age_title">Yaş kısıtlaması nedir?</string>
+    <string name="publish_info_age_all">Tüm yaşlar: Genel izleyici için uygundur.</string>
+    <string name="publish_info_age_r18">R-18: Yetişkinlere yönelik cinsel içerik barındırır.</string>
+    <string name="publish_info_age_r18g">R-18G: Aşırı şiddet veya grotesk içerik barındırır.</string>
+
+    <string name="publish_info_sexual_title">Cinsel içerik hakkında</string>
+    <string name="publish_info_sexual_1">Hafif düzeyde olsa bile cinsel imalar içeriyorsa \"Var\" seçeneğini işaretleyin.</string>
+    <string name="publish_info_sexual_2">pixiv bu eserleri hassas içerik olarak kısıtlayabilir.</string>
+
+    <string name="publish_info_ai_title">Yapay zeka eseri nedir?</string>
+    <string name="publish_info_ai_1">Üretim sürecinin büyük bölümü yapay zeka ile oluşturulduysa \"Evet\" seçin.</string>
+    <string name="publish_info_ai_2">Esasen el ile üretildiyse \"Hayır\" seçin.</string>
+
+    <string name="publish_info_citation_title">Koleksiyon izni</string>
+    <string name="publish_info_citation_1">Açıkken diğer kullanıcılar eseri koleksiyonlarına ekleyebilir.</string>
+    <string name="publish_info_citation_2">Hesap ayarlarından kapatıldıysa buradaki ayar geçersiz olur.</string>
+
+    <string name="publish_info_event_title">Kullanıcı etkinlikleri</string>
+    <string name="publish_info_event_1">Topluluk etkinlikleri ve tema çağrıları için kullanılır.</string>
+    <string name="publish_info_event_2">Normal çizim gönderimleri için kapalı bırakın.</string>
+
+    <string name="publish_dock_missing_prefix">Eksik:</string>
+    <string name="publish_dock_preview">Önizle</string>
+    <string name="publish_dock_publish">Yayınla</string>
+    <string name="publish_dock_publish_manga">Manga yayınla</string>
+    <string name="publish_dock_publish_disabled">%1$d öğe kaldı</string>
+    <string name="publish_dock_retry">Tekrar dene</string>
+
+    <string name="publish_issue_no_images">Görsel ekle</string>
+    <string name="publish_issue_invalid_image">Geçersiz görseli kaldır</string>
+    <string name="publish_issue_too_many_images">En fazla 200 görsel</string>
+    <string name="publish_issue_total_size">200 MB sınırı aşıldı</string>
+    <string name="publish_issue_title_empty">Başlık ekle</string>
+    <string name="publish_issue_title_long">Başlık > 32 karakter</string>
+    <string name="publish_issue_caption_long">Açıklama > 3000</string>
+    <string name="publish_issue_no_tags">En az 1 etiket</string>
+    <string name="publish_issue_too_many_tags">En fazla 10 etiket</string>
+    <string name="publish_issue_guidelines">Kuralları onayla</string>
+
+    <string name="publish_preview_untitled">Başlıksız eser</string>
+    <string name="publish_preview_back_edit">Düzenle</string>
+    <string name="publish_preview_confirm_publish">Onayla ve yayınla</string>
+    <string name="publish_preview_badge">Önizleme</string>
+    <string name="publish_preview_no_artwork">Henüz çizim seçilmedi</string>
+    <string name="publish_preview_no_tags">Henüz etiket eklenmedi (en az 1 gerekli)</string>
+    <string name="publish_preview_pending_id">Beklemede</string>
+    <string name="publish_preview_incomplete_short">Eksik alanlar</string>
+    <string name="publish_preview_detail_visibility">Görünürlük</string>
+    <string name="publish_preview_detail_interaction">Etkileşim</string>
+
+    <string name="publish_lightbox_close">Kapat</string>
+    <string name="publish_lightbox_cover_header">Kapak · %1$d / %2$d</string>
+    <string name="publish_lightbox_remove">Kaldır</string>
+
+    <string name="publish_progress_preparing_title">Dosyalar hazırlanıyor</string>
+    <string name="publish_progress_preparing_detail">%1$d / %2$d görsel doğrulanıyor</string>
+    <string name="publish_progress_uploading_title">Yükleniyor</string>
+    <string name="publish_progress_uploading_detail">%1$s / %2$s yüklendi</string>
+    <string name="publish_progress_processing_title">pixiv işliyor</string>
+    <string name="publish_progress_processing_detail">Küçük resimler oluşturuluyor (%1$d sn)</string>
+    <string name="publish_progress_processing_badge">İşleniyor…</string>
+    <string name="publish_progress_keep_open_hint">Yayınlama tamamlanana kadar bu ekranı açık tutun</string>
+    <string name="publish_step_prepare">1. Görselleri doğrula</string>
+    <string name="publish_step_upload">2. pixiv\'e yükle</string>
+    <string name="publish_step_convert">3. Sunucu işleme ve yayın</string>
+
+    <string name="publish_success_title">Yayınlandı</string>
+    <string name="publish_success_subtitle">Çiziminiz pixiv üzerinde yayınlandı</string>
+    <string name="publish_success_subtitle_manga">Manganız pixiv üzerinde yayınlandı</string>
+    <string name="publish_success_id_copy">Eser ID %1$s · Kopyalamak için dokun</string>
+    <string name="publish_success_work_meta">%1$d görsel · %2$d etiket</string>
+    <string name="publish_success_work_meta_manga">%1$d sayfa · %2$d etiket</string>
+    <string name="publish_success_view_work">Eseri görüntüle</string>
+    <string name="publish_success_another">Yeni çizim paylaş</string>
+    <string name="publish_success_done">Tamam</string>
+
+    <string name="publish_back_uploading_title">Yükleme devam ediyor</string>
+    <string name="publish_back_uploading_message">Çiziminiz yükleniyor veya işleniyor. Lütfen bitene kadar bekleyin.</string>
+    <string name="publish_exit_dialog_title">Sayfadan çıkılsın mı?</string>
+    <string name="publish_exit_dialog_message">Eseriniz henüz yayınlanmadı. Taslak olarak kaydedebilirsiniz.</string>
+    <string name="publish_exit_save_draft">Taslağı kaydet ve çık</string>
+    <string name="publish_exit_keep_editing">Düzenlemeye devam et</string>
+    <string name="publish_exit_discard">Taslağı sil</string>
+    <string name="publish_clear_confirm_title">Taslak temizlensin mi?</string>
+    <string name="publish_clear_confirm_message">Seçilen görseller, başlık, açıklama ve etiketler silinecek.</string>
+
+    <string name="publish_msg_duplicate_tag">Bu etiket zaten eklendi</string>
+    <string name="publish_msg_max_tags">En fazla 10 etiket eklenebilir</string>
+    <string name="publish_msg_max_images">Tek seferde en fazla 200 görsel yüklenebilir</string>
+    <string name="publish_msg_duplicate_images_skipped">Yinelenen görseller atlandı</string>
+    <string name="publish_msg_draft_saved">Taslak kaydedildi</string>
+    <string name="publish_msg_draft_restored">Taslak geri yüklendi</string>
+    <string name="publish_msg_draft_cleared">Taslak temizlendi</string>
+
+    <string name="publish_error_missing_key">Sunucu işlem anahtarı döndürmedi. Tekrar deneyin</string>
+    <string name="publish_error_server_convert_failed">pixiv işleme başarısız oldu. Görselleri ve ayarları kontrol edin</string>
+    <string name="publish_error_poll_timeout">Zaman aşımı. Yayın durumunu profilinizden kontrol edin</string>
+    <string name="publish_error_http_code">Yükleme başarısız (HTTP %1$s)</string>
+    <string name="publish_error_timeout">Yükleme zaman aşımına uğradı</string>
+    <string name="publish_error_network">Ağ hatası. Taslağınız korundu, lütfen tekrar deneyin</string>
+    <string name="publish_error_unknown">Yayınlama başarısız. Lütfen tekrar deneyin</string>
+</resources>

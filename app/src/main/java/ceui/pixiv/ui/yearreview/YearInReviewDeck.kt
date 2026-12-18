@@ -303,6 +303,7 @@ internal fun buildYearInReviewDeck(
     localStats: YearInReviewLocalStats? = null,
     hideR18: Boolean = false,
     availableYears: List<Int> = emptyList(),
+    includeArtlists: Boolean = true,
 ): List<YearInReviewPage> {
     val pages = mutableListOf<YearInReviewPage>()
 
@@ -487,7 +488,7 @@ internal fun buildYearInReviewDeck(
 
     val searchPlatform = platform?.search?.takeIf { it.hasData() }
     val translatePlatform = platform?.translate?.takeIf { it.hasData() }
-    val artlistsPlatform = platform?.artlists?.takeIf { it.hasData() }
+    val artlistsPlatform = if (includeArtlists) platform?.artlists?.takeIf { it.hasData() } else null
     val membershipPlatform = platform?.membership?.takeIf { it.hasData() }
     val appVersions = report.appVersions.orEmpty().filter { it.version.isNotBlank() && it.count > 0 }.take(6)
     if (presence != null || searchPlatform != null || translatePlatform != null ||

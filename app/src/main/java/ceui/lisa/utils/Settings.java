@@ -279,8 +279,11 @@ public class Settings {
     //安全 DNS（DoH）自定义/排序列表；null 表示沿用默认内置列表
     private List<DohEndpointItem> dohEndpoints = null;
 
-    //安全 DNS（DoH）ALPN 协议优先级顺序；null 表示默认 http/1.1 → http/2 → http/3
+    //安全 DNS（DoH）已启用的 ALPN 协议优先级顺序；null 表示默认仅启用 http/1.1
     private List<String> dohAlpnOrder = null;
+
+    // 旧版曾不允许禁用 ALPN，升级后一次性将已保存的 ALPN 恢复为仅启用 http/1.1
+    private boolean dohAlpnDefaultHttp1Migrated = false;
 
     //DoH H3（QUIC）超时时间（毫秒）
     private int dohH3TimeoutMs = 3500;
@@ -1204,6 +1207,7 @@ public class Settings {
 
     public void setDohAlpnOrder(List<String> dohAlpnOrder) {
         this.dohAlpnOrder = dohAlpnOrder == null ? null : new ArrayList<>(dohAlpnOrder);
+        this.dohAlpnDefaultHttp1Migrated = true;
     }
 
     public int getDohH3TimeoutMs() {
@@ -2394,6 +2398,18 @@ public class Settings {
             }
         }
         settings.toastDownloadResult = settings.getMutedDownloadToasts().isEmpty();
+    }
+
+    /**
+     * 旧版升级一次性迁移：此前 ALPN 不允许禁用，所有用户默认/保存了全量回退顺序。
+     * 升级上来一并恢复为仅启用 {@code http/1.1}；之后用户在新版中自行勾选的顺序不再被覆盖。
+     */
+    public static void migrateLegacyDohAlpnOrder(Settings settings) {
+        if (settings == null || settings.dohAlpnDefaultHttp1Migrated) {
+            return;
+        }
+        settings.dohAlpnDefaultHttp1Migrated = true;
+        settings.dohAlpnOrder = new ArrayList<>(java.util.Collections.singletonList("http/1.1"));
     }
 
     // 插画V3详情页：下载按钮是否在左（true=左下载右收藏，false=左收藏右下载）

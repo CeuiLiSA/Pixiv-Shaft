@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="28dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="40dp">
+
+    <TextView
+        android:id="@+id/folder_empty_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/montserrat_bold"
+        android:gravity="center"
+        android:text="@string/folders_detail_empty_title"
+        android:textColor="@color/wit_text_1"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/folder_empty_desc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:lineSpacingMultiplier="1.5"
+        android:text="@string/folders_detail_empty_desc"
+        android:textColor="@color/wit_text_2"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/folder_empty_cta"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_marginTop="16dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFamily="@font/montserrat_semi_bold"
+        android:gravity="center"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:text="@string/folders_detail_empty_cta"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</LinearLayout>

@@ -200,7 +200,8 @@
     <string name="secure_dns_domestic_confirm_message">目前已啟用中國大陸 DNS（%1$s），不建議使用。是否仍要儲存？</string>
     <string name="secure_dns_domestic_confirm_save">仍要儲存</string>
     <string name="secure_dns_domestic_confirm_back">返回修改</string>
-    <string name="secure_dns_alpn_hint">依由上到下的順序優先嘗試協定，失敗時依序回退</string>
+    <string name="secure_dns_alpn_hint">勾選啟用需要的協定並依由上到下順序優先嘗試，失敗時依序回退</string>
+    <string name="secure_dns_alpn_need_one_enabled">請至少啟用一個 ALPN 協定</string>
     <string name="secure_dns_h3_timeout_title">H3 逾時時間</string>
     <string name="secure_dns_h3_timeout_decrease">減少 H3 逾時時間</string>
     <string name="secure_dns_h3_timeout_increase">增加 H3 逾時時間</string>
@@ -4085,4 +4086,14 @@
     <string name="tag_conflict_mixed_hint">這批裡既有跨清單衝突也有同類重複，上方的裁決會一併套用在它們身上。</string>
     <string name="tag_rename_title_block">修改封鎖標籤</string>
     <string name="tag_rename_title_allow">修改白名單標籤</string>
+    <string name="developer_badge_title">開發者</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">拖動拋甩 · 點擊翻面</string>
+    <string name="developer_badge_back">返回</string>
+    <string name="developer_badge_replay">重新甩入</string>
+    <string name="developer_badge_flip">翻轉工牌</string>
+    <string name="developer_badge_finish_holo">全像</string>
+    <string name="developer_badge_finish_glossy">光澤</string>
+    <string name="developer_badge_finish_metallic">金屬</string>
+    <string name="developer_badge_finish_matte">霧面</string>
 </resources>

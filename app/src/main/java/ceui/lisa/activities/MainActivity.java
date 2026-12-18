@@ -1229,15 +1229,21 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 「发现」tab 的内容货架,「置顶标签」是用户自己钉的标签、并入「我的」;「发现」(算法流)
         // 只作深链兜底、gate 后极少可见,挪进「试验性」分区。点击 handler 全部保留。
         // 「个人主页」入口去掉——顶部账号整块点击即进自己主页,不再重复一行。
-        // 「投稿」(pixiv upload.php 网页链接)已整体移除。
+        // 原生插画投稿入口（仅非 Lite 渠道开放）放在「我的」分组首位，取代此前移除的网页 upload.php 链接。
         addDrawerSection(
                 sections,
                 R.string.drawer_section_mine,
                 new DrawerEntry[] {
+                    new DrawerEntry(
+                            R.id.nav_publish_illust,
+                            R.string.publish_illust_entry,
+                            !isLite,
+                            "NEW"),
                     new DrawerEntry(R.id.illust_star, R.string.string_319),
                     new DrawerEntry(R.id.novel_star, R.string.string_320),
                     new DrawerEntry(R.id.watch_later, R.string.watch_later),
-                    new DrawerEntry(R.id.nav_artlists, R.string.artlist_mine_title),
+                    new DrawerEntry(R.id.nav_artlists, R.string.artlist_mine_title, !isLite),
+                    new DrawerEntry(R.id.nav_folders, R.string.folders_title),
                     new DrawerEntry(R.id.nav_pinned_tags, R.string.pinned_content),
                     // 精华列:各处「收藏到精华」写进 feature_table 的本地列表快照。c3f08172 侧栏
                     // 「发现」分组瘦身时被连带删掉,但它不属于搬进「发现」tab 的那批(最新/热度标签/
@@ -1443,10 +1449,20 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         } else if (id == R.id.nav_notifications) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOTIFICATION_CENTER.key);
-        } else if (id == R.id.nav_artlists) {
+        } else if (id == R.id.nav_publish_illust && !ceui.lisa.BuildConfig.IS_LITE) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            if (!SessionManager.INSTANCE.isLoggedIn()) {
+                intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN.key);
+            } else {
+                intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PUBLISH_ILLUST.key);
+            }
+        } else if (id == R.id.nav_artlists && !ceui.lisa.BuildConfig.IS_LITE) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.ARTLISTS.key);
             intent.putExtra(ceui.pixiv.ui.artlist.ArtlistNavigation.SCOPE, "mine");
+        } else if (id == R.id.nav_folders) {
+            intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.FOLDERS.key);
         } else if (id == R.id.nav_manage) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.SETTINGS.key);

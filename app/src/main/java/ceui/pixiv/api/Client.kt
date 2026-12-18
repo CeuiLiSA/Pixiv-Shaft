@@ -139,6 +139,10 @@ object Client {
         clientManager.createPixshaftService(ceui.pixiv.ui.artlist.ArtlistApi::class.java)
     }
 
+    val folders: ceui.pixiv.db.folder.UserFolderApi by lazy {
+        clientManager.createPixshaftService(ceui.pixiv.db.folder.UserFolderApi::class.java)
+    }
+
     val community: ceui.pixiv.community.CommunityApi by lazy {
         clientManager.createPixshaftService(ceui.pixiv.community.CommunityApi::class.java)
     }
@@ -198,6 +202,10 @@ class ClientManager {
         // 服务端 TRANSLATE_UPSTREAM_TIMEOUT_MS 默认 90s，这里比它多留 30s，让「上游超时」
         // 以服务端的 504 到达，而不是客户端先断线变成一句含糊的 timeout。
         const val PIXSHAFT_TRANSLATE_READ_TIMEOUT_SECONDS = 120
+
+        // 插画投稿（/v2/upload/illust）可能携带多张高分辨率原图，不能被默认 10s 读写超时截断。
+        const val UPLOAD_ILLUST_WRITE_TIMEOUT_SECONDS = 180
+        const val UPLOAD_ILLUST_READ_TIMEOUT_SECONDS = 90
 
         // pixiv COMIC。和 app-api 同一套 OAuth token,只是换个 host。
         const val COMIC_API_HOST = "https://comic.pixiv.net/"
@@ -267,6 +275,17 @@ class ClientManager {
             ),
         )
         okhttpClientBuilder.addInterceptor(TokenFetcherInterceptor())
+        okhttpClientBuilder.addInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.encodedPath == "/v2/upload/illust") {
+                chain
+                    .withWriteTimeout(UPLOAD_ILLUST_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .withReadTimeout(UPLOAD_ILLUST_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .proceed(request)
+            } else {
+                chain.proceed(request)
+            }
+        }
         applyAppApiProxy(okhttpClientBuilder)
         applyDirectConnect(okhttpClientBuilder)
 

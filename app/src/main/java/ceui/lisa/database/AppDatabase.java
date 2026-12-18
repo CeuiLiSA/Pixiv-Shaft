@@ -37,6 +37,9 @@ import ceui.pixiv.db.HistoryImportGuideChoice;
 import ceui.pixiv.db.HistoryImportJob;
 import ceui.pixiv.db.HistoryImportSkip;
 import ceui.pixiv.db.RemoteKey;
+import ceui.pixiv.db.folder.UserFolderDao;
+import ceui.pixiv.db.folder.UserFolderEntity;
+import ceui.pixiv.db.folder.UserFolderItemEntity;
 import ceui.pixiv.db.mirror.BookmarkMirrorDao;
 import ceui.pixiv.db.mirror.BookmarkMirrorEntity;
 import ceui.pixiv.db.mirror.BookmarkMirrorMapper;
@@ -84,6 +87,8 @@ import timber.log.Timber;
                 BookmarkMirrorStateEntity.class, // 收藏镜像每书架同步状态（v42）
                 FollowingArtistProfileEntity.class, // 已关注画师本地档案缓存（v48，#1418）
                 FollowingArtistTagEntity.class, // 已关注画师本地标签缓存（v48，#1418）
+                UserFolderEntity.class, // 统一自定义文件夹（v53，#1463）
+                UserFolderItemEntity.class, // 统一文件夹成员归属（画师/画单/收藏标签，v53，#1463）
                 HistoryRecord.class,
                 HistoryImportJob.class,
                 HistoryImportGuideChoice.class,
@@ -101,7 +106,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 52;
+    public static final int VERSION = 53;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -964,6 +969,47 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /**
+     * v52 → v53：新增统一自定义文件夹与成员归属表（#1463，支持画师 / 画单 / 收藏标签）。
+     */
+    static final Migration MIGRATION_52_53 = new Migration(52, 53) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `user_folder_table` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`ownerUid` INTEGER NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`description` TEXT NOT NULL, " +
+                    "`colorHex` TEXT NOT NULL, " +
+                    "`material` INTEGER NOT NULL, " +
+                    "`sortOrder` INTEGER NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_user_folder_table_ownerUid_sortOrder_updatedAt` " +
+                    "ON `user_folder_table` (`ownerUid`, `sortOrder`, `updatedAt`)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS `user_folder_item_table` (" +
+                    "`folderId` INTEGER NOT NULL, " +
+                    "`ownerUid` INTEGER NOT NULL, " +
+                    "`itemKey` TEXT NOT NULL, " +
+                    "`itemType` TEXT NOT NULL, " +
+                    "`targetId` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, " +
+                    "`subtitle` TEXT NOT NULL, " +
+                    "`avatarUrl` TEXT NOT NULL, " +
+                    "`previewImageUrl` TEXT NOT NULL, " +
+                    "`metaJson` TEXT NOT NULL, " +
+                    "`addedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`folderId`, `itemKey`), " +
+                    "FOREIGN KEY(`folderId`) REFERENCES `user_folder_table`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_user_folder_item_table_ownerUid_itemKey` " +
+                    "ON `user_folder_item_table` (`ownerUid`, `itemKey`)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_user_folder_item_table_ownerUid_itemType_targetId` " +
+                    "ON `user_folder_item_table` (`ownerUid`, `itemType`, `targetId`)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_user_folder_item_table_folderId_addedAt` " +
+                    "ON `user_folder_item_table` (`folderId`, `addedAt`)");
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -994,6 +1040,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_49_50,
             MIGRATION_50_51,
             MIGRATION_51_52,
+            MIGRATION_52_53,
     };
 
     /**
@@ -1064,6 +1111,9 @@ public abstract class AppDatabase extends RoomDatabase {
 
     /** 已关注画师本地档案与标签缓存（v48，#1418）：纯被动沉淀，零额外批量请求。 */
     public abstract FollowingArtistProfileDao followingArtistProfileDao();
+
+    /** 统一自定义文件夹与成员归属（v53，#1463）。 */
+    public abstract UserFolderDao userFolderDao();
 
     public abstract ComicReadingStatsDao comicReadingStatsDao();
 

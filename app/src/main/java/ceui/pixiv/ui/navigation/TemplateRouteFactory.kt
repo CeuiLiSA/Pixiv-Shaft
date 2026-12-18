@@ -97,6 +97,7 @@ import ceui.pixiv.ui.prime.CorpusTopicUpdatesFragment
 import ceui.pixiv.ui.prime.CorpusWorkKind
 import ceui.pixiv.ui.prime.PrimeTagDetailFragment
 import ceui.pixiv.ui.prime.PrimeTagsFragment
+import ceui.pixiv.ui.publish.PublishIllustFragment
 import ceui.pixiv.ui.recommend.AI_ONLY
 import ceui.pixiv.ui.recommend.ArtistRankFeedFragment
 import ceui.pixiv.ui.recommend.BookmarkRankFragment
@@ -509,7 +510,7 @@ object TemplateRouteFactory {
                             0,
                         )
                     ) ?: ceui.pixiv.db.mirror.MirrorContentType.ILLUST
-                when (type) {
+                val fragment = when (type) {
                     ceui.pixiv.db.mirror.MirrorContentType.ILLUST ->
                         ceui.pixiv.ui.library.BookmarkLibraryFragment.newInstance(starType = starType)
                     ceui.pixiv.db.mirror.MirrorContentType.NOVEL ->
@@ -521,6 +522,22 @@ object TemplateRouteFactory {
                             starType = starType
                         )
                 }
+                fragment.arguments?.apply {
+                    intent.getStringExtra(ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_INITIAL_TAG)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { putString(ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_INITIAL_TAG, it) }
+                    val initialFolderId = intent.getLongExtra(
+                        ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_INITIAL_FOLDER_ID,
+                        0L,
+                    )
+                    if (initialFolderId > 0L) {
+                        putLong(ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_INITIAL_FOLDER_ID, initialFolderId)
+                    }
+                    if (intent.getBooleanExtra(ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_INITIAL_UNFILED, false)) {
+                        putBoolean(ceui.pixiv.ui.library.BookmarkLibraryUi.ARG_INITIAL_UNFILED, true)
+                    }
+                }
+                fragment
             }
             TemplateRoute.WATCHLIST -> FragmentCollection.newInstance(3)
             // 关注入口与收藏入口同一条规则（理由见上面 MY_ILLUST_COLLECTION 的注释）。
@@ -602,6 +619,10 @@ object TemplateRouteFactory {
             TemplateRoute.ARTLISTS -> ceui.pixiv.ui.artlist.ArtlistsFragment().apply { arguments = intent.extras ?: Bundle() }
             TemplateRoute.ARTLIST_DETAIL -> ceui.pixiv.ui.artlist.ArtlistDetailFragment().apply { arguments = intent.extras ?: Bundle() }
             TemplateRoute.ARTLIST_EDIT -> ceui.pixiv.ui.artlist.ArtlistEditorFragment().apply { arguments = intent.extras ?: Bundle() }
+            TemplateRoute.FOLDERS -> ceui.pixiv.ui.folder.FoldersFragment.newInstance()
+            TemplateRoute.FOLDER_DETAIL -> ceui.pixiv.ui.folder.FolderDetailFragment.newInstance(
+                intent.getLongExtra(ceui.pixiv.ui.folder.FolderNavigation.EXTRA_FOLDER_ID, 0L),
+            )
             TemplateRoute.UGOIRA_RANK -> UgoiraRankFragment.newInstance()
             TemplateRoute.UGOIRA_FRAMES ->
                 UgoiraFramesFragment.newInstance(
@@ -690,7 +711,9 @@ object TemplateRouteFactory {
             TemplateRoute.INFO_CATEGORY -> InfoCategoryListFragment()
             TemplateRoute.SNAPSHOT_MANAGER -> SnapshotManagerFragment()
             TemplateRoute.SNAPSHOT_BACKFILL -> SnapshotBackfillFragment()
+            TemplateRoute.PUBLISH_ILLUST -> PublishIllustFragment()
             TemplateRoute.DB_STALL_RECORDS -> ceui.pixiv.db.DbStallRecordsFragment()
+            TemplateRoute.DEVELOPER_BADGE -> ceui.pixiv.ui.developer.DeveloperBadgeFragment()
             TemplateRoute.SNAPSHOT_VIEW ->
                 ArtworkV3Fragment.newInstanceSnapshot(
                     intent.requireString(SnapshotManagerFragment.ARG_SNAPSHOT_ID),

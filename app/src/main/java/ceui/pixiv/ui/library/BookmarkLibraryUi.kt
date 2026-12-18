@@ -46,14 +46,20 @@ import ceui.pixiv.db.mirror.BookmarkMirrorStateEntity
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkSort
+import ceui.pixiv.db.folder.FolderItemSnapshot
+import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.mirror.BooleanQueryError
 import ceui.pixiv.db.mirror.BooleanQueryParser
 import ceui.pixiv.db.mirror.BooleanQueryResult
 import ceui.pixiv.db.mirror.DownloadFilter
+import ceui.pixiv.db.mirror.FollowingFolderFilter
 import ceui.pixiv.db.mirror.FollowingSearchScope
+import ceui.pixiv.ui.folder.FolderNavigation
+import ceui.pixiv.ui.folder.showItemFolderPickerSheet
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.MirrorPhase
 import ceui.pixiv.db.mirror.MirrorRestrict
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.db.mirror.ValidityFilter
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
@@ -93,9 +99,14 @@ internal class BookmarkLibraryUi(
     private val bookmarkMirror: BookmarkMirrorService? = null,
     private val pixivActionQueue: PixivActionQueue? = null,
     private val networkStateManager: NetworkStateManager? = null,
+    private val folderRepository: UserFolderRepository? = null,
+    private val onFolderFilterChipClick: (() -> Unit)? = null,
+    private val folderFilterChipLabel: ((FollowingFolderFilter?) -> String)? = null,
 ) {
 
     private var sortChip: TextView? = null
+    private var folderChip: TextView? = null
+    private var fileTagChip: TextView? = null
     private var reverseChip: TextView? = null
     private var randomChip: TextView? = null
     private var filterChip: TextView? = null
@@ -240,6 +251,8 @@ internal class BookmarkLibraryUi(
         pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
         pendingSearch = null
         sortChip = null
+        folderChip = null
+        fileTagChip = null
         reverseChip = null
         randomChip = null
         filterChip = null
@@ -337,19 +350,30 @@ internal class BookmarkLibraryUi(
 
     private fun setUpMenu() {
         binding.toolbar.menu.clear()
+        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
+
+        val folderItem = binding.toolbar.menu.add(0, MENU_FOLDERS, 90, R.string.folders_title)
+        folderItem.setIcon(R.drawable.ic_v3_folder_24)
+        folderItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        folderItem.icon = folderItem.icon?.mutate()?.also { it.setTint(onBar) }
+
         val moreItem = binding.toolbar.menu.add(0, R.id.action_more, 100, R.string.more_actions)
         moreItem.setIcon(ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert)
         moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        val onBar = ceui.pixiv.ui.common.ToolbarThemeColors.foreground(context)
         moreItem.icon = moreItem.icon?.mutate()?.also { it.setTint(onBar) }
 
         binding.toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_more) {
-                val anchor = binding.toolbar.findViewById<View>(R.id.action_more) ?: binding.toolbar
-                showLibraryMoreMenu(anchor)
-                true
-            } else {
-                false
+            when (item.itemId) {
+                MENU_FOLDERS -> {
+                    FolderNavigation.openFolders(context)
+                    true
+                }
+                R.id.action_more -> {
+                    val anchor = binding.toolbar.findViewById<View>(R.id.action_more) ?: binding.toolbar
+                    showLibraryMoreMenu(anchor)
+                    true
+                }
+                else -> false
             }
         }
     }
@@ -360,6 +384,17 @@ internal class BookmarkLibraryUi(
             borderless = true
             startPlatterColor = barBg
             anchorIconRes = ceui.pixiv.witstudio.R.drawable.wit_ic_more_vert
+            item(context.getString(R.string.folders_title), R.drawable.ic_v3_folder_24) {
+                FolderNavigation.openFolders(context)
+            }
+            activeBookmarkTagForFiling()?.let { activeTag ->
+                item(
+                    context.getString(R.string.folders_file_tag_menu, activeTag.displayName),
+                    R.drawable.ic_v3_folder_add_24,
+                ) {
+                    openFileActiveBookmarkTagSheet(activeTag)
+                }
+            }
             item(context.getString(profile.openClassic), R.drawable.ic_history_black_24dp) {
                 openClassicCollection()
             }
@@ -371,7 +406,7 @@ internal class BookmarkLibraryUi(
                     focusInvalidForCleanup()
                 }
             }
-            if (contentType == MirrorContentType.ILLUST) {
+            if (contentType == MirrorContentType.ILLUST && ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable()) {
                 item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
                     ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
                 }
@@ -596,6 +631,11 @@ internal class BookmarkLibraryUi(
         row.removeAllViews()
 
         sortChip = addChip(row, "") { BookmarkFilterSheet.show(fragment) }
+        if (contentType == MirrorContentType.USER && onFolderFilterChipClick != null) {
+            folderChip = addChip(row, context.getString(R.string.folders_following_chip_label)) {
+                onFolderFilterChipClick.invoke()
+            }
+        }
         // 倒序是本页存在的直接理由（#1323），必须是一键，不能埋进面板
         reverseChip = addChip(row, context.getString(R.string.bookmark_chip_oldest_first)) {
             val next = if (viewModel.filter.value.sort == BookmarkSort.BOOKMARK_OLDEST) {
@@ -619,6 +659,13 @@ internal class BookmarkLibraryUi(
         }
         filterChip = addChip(row, context.getString(R.string.bookmark_chip_filter)) {
             BookmarkFilterSheet.show(fragment)
+        }
+        if (contentType != MirrorContentType.USER && folderRepository != null) {
+            fileTagChip = addChip(row, context.getString(R.string.folders_add_to_folder)) {
+                activeBookmarkTagForFiling()?.let { openFileActiveBookmarkTagSheet(it) }
+            }.apply {
+                visibility = View.GONE
+            }
         }
         invalidChip = addChip(row, context.getString(profile.invalidChip)) {
             val next = if (viewModel.filter.value.validity == ValidityFilter.INVALID_ONLY) {
@@ -674,9 +721,10 @@ internal class BookmarkLibraryUi(
         val complete = isShelfComplete()
         binding.searchInput.isEnabled = complete
         syncingChip?.visibility = if (complete) View.GONE else View.VISIBLE
-        listOfNotNull(sortChip, reverseChip, randomChip, filterChip, invalidChip, downloadChip)
+        listOfNotNull(sortChip, folderChip, reverseChip, randomChip, filterChip, invalidChip, downloadChip)
             .forEach { it.visibility = if (complete) View.VISIBLE else View.GONE }
         if (!complete) {
+            fileTagChip?.visibility = View.GONE
             pendingSearch?.let { binding.searchInput.removeCallbacks(it) }
             pendingSearch = null
             binding.searchInput.setText("")
@@ -701,6 +749,11 @@ internal class BookmarkLibraryUi(
         sortChip?.text = context.getString(profile.sortLabel(filter.sort))
         // 排序 chip 只在「不是默认排序」时点亮：默认态点亮一片，选中态就不再是信息了
         sortChip?.isActivated = filter.sort != BookmarkSort.BOOKMARK_NEWEST
+        folderChip?.let { chip ->
+            chip.text = folderFilterChipLabel?.invoke(filter.folderFilter)
+                ?: context.getString(R.string.folders_following_chip_label)
+            chip.isActivated = filter.folderFilter != null
+        }
         reverseChip?.isActivated = filter.sort == BookmarkSort.BOOKMARK_OLDEST
         randomChip?.isActivated = filter.sort.isRandom
 
@@ -723,6 +776,52 @@ internal class BookmarkLibraryUi(
         }
         // 「清空」只在真有东西可清时出现：常驻一个永远灰着的按钮只是噪音
         clearChip?.visibility = if (filter.hasAnyCondition) View.VISIBLE else View.GONE
+
+        // 插画/小说收藏库按单个标签筛选时，在筛选栏即时浮现「收入文件夹」胶囊（#1463）
+        val activeTag = if (complete) activeBookmarkTagForFiling() else null
+        fileTagChip?.apply {
+            visibility = if (activeTag != null) View.VISIBLE else View.GONE
+            isActivated = activeTag != null
+        }
+    }
+
+    private data class ActiveBookmarkTagInfo(
+        val displayName: String,
+        val translatedName: String,
+        val count: Int,
+    )
+
+    private fun activeBookmarkTagForFiling(): ActiveBookmarkTagInfo? {
+        if (contentType == MirrorContentType.USER || folderRepository == null) return null
+        if (SessionManager.loggedInUid <= 0L) return null
+        val tags = viewModel.filter.value.tagNames
+        if (tags.size != 1) return null
+        val key = tags.first().trim()
+        if (key.isEmpty()) return null
+        val facet = viewModel.tagFacets.value.firstOrNull { it.tagName.equals(key, ignoreCase = true) }
+        return ActiveBookmarkTagInfo(
+            displayName = facet?.displayName?.takeIf { it.isNotBlank() } ?: key,
+            translatedName = facet?.translatedName.orEmpty(),
+            count = facet?.hitCount ?: (viewModel.resultCount.value ?: 0).coerceAtLeast(0),
+        )
+    }
+
+    private fun openFileActiveBookmarkTagSheet(tag: ActiveBookmarkTagInfo) {
+        val repo = folderRepository ?: return
+        val workType = if (contentType == MirrorContentType.NOVEL) "novel" else "illust"
+        val restrict = if (viewModel.shelf.restrict == MirrorRestrict.PRIVATE) "private" else "public"
+        showItemFolderPickerSheet(
+            context = context,
+            lifecycleScope = fragment.viewLifecycleOwner.lifecycleScope,
+            repository = repo,
+            snapshot = FolderItemSnapshot.fromBookmarkTag(
+                tagName = tag.displayName,
+                workType = workType,
+                restrict = restrict,
+                count = tag.count,
+                translatedName = tag.translatedName,
+            ),
+        )
     }
 
     /**
@@ -1203,6 +1302,10 @@ internal class BookmarkLibraryUi(
             if (offline || state.cooldownUntil > System.currentTimeMillis()) View.INVISIBLE else View.VISIBLE
     }
 
+    fun refreshFolderChip() {
+        if (!destroyed) renderChips()
+    }
+
     private fun formatCount(value: Int): String = String.format(Locale.getDefault(), "%,d", value)
 
     companion object {
@@ -1212,9 +1315,19 @@ internal class BookmarkLibraryUi(
         private const val MENU_CLASSIC = 2
         private const val MENU_EXPORT = 3
         private const val MENU_ARTLISTS = 4
+        private const val MENU_FOLDERS = 5
 
         /** 内容类型入参。**必须由路由方引用这个常量**，别在别处再抄一遍字面量。 */
         const val ARG_CONTENT_TYPE = "bookmark_library_content_type"
+
+        /** 从文件夹直达收藏标签时的预筛标签名。 */
+        const val ARG_INITIAL_TAG = "bookmark_library_initial_tag"
+
+        /** 从文件夹直达关注库时的预筛文件夹 ID。 */
+        const val ARG_INITIAL_FOLDER_ID = "bookmark_library_initial_folder_id"
+
+        /** 从文件夹总览直达「未归类画师」筛选。 */
+        const val ARG_INITIAL_UNFILED = "bookmark_library_initial_unfiled"
 
         /** 从入参解出本页要看的书架。 */
         fun shelfFromArguments(args: android.os.Bundle, ownerUid: Long): BookmarkShelf = BookmarkShelf(

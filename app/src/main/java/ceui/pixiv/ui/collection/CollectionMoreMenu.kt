@@ -12,6 +12,7 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.snapshot.saveFollowingSnapshotFromMenu
+import ceui.pixiv.ui.folder.FolderNavigation
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 
 fun showCollectionMoreMenu(
@@ -45,10 +46,18 @@ fun showCollectionMoreMenu(
                 val taskName = context.getString(R.string.bulk_collection_task_name, restrictLabel)
                 startBookmarkIllustBulkDownload(fragment.requireActivity(), uid, restrict, taskName)
             }
-            item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
-                ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
+            if (ceui.pixiv.ui.artlist.ArtlistNavigation.isAvailable()) {
+                item(context.getString(R.string.artlist_mine_title), R.drawable.ic_collections_black_24dp) {
+                    ceui.pixiv.ui.artlist.ArtlistNavigation.mine(context)
+                }
+            }
+            item(context.getString(R.string.folders_title), R.drawable.ic_v3_folder_24) {
+                FolderNavigation.openFolders(context)
             }
         } else {
+            item(context.getString(R.string.folders_title), R.drawable.ic_v3_folder_24) {
+                FolderNavigation.openFolders(context)
+            }
             if (type == 2) {
                 item(context.getString(R.string.snapshot_following_save), R.drawable.ic_snapshot_24) {
                     saveFollowingSnapshotFromMenu(fragment, SessionManager.loggedInUid)

@@ -185,6 +185,8 @@ class TemplateRouteTest {
             "ARTLISTS" to "画单",
             "ARTLIST_DETAIL" to "画单详情",
             "ARTLIST_EDIT" to "编辑画单",
+            "FOLDERS" to "文件夹",
+            "FOLDER_DETAIL" to "文件夹详情",
             "UGOIRA_RANK" to "动图榜",
             "UGOIRA_FRAMES" to "动图逐帧",
             "IMAGE_FILTER" to "图片滤镜",
@@ -209,7 +211,9 @@ class TemplateRouteTest {
             "SNAPSHOT_VIEW_CLASSIC" to "快照经典查看",
             "SNAPSHOT_COMMENTS" to "快照评论",
             "SNAPSHOT_BACKFILL" to "补齐收藏快照",
+            "PUBLISH_ILLUST" to "投稿插画",
             "DB_STALL_RECORDS" to "数据库耗时异常记录",
+            "DEVELOPER_BADGE" to "开发者工牌",
         )
     }
 }

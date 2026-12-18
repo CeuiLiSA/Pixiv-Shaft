@@ -12,6 +12,12 @@ enum class FollowingSearchScope {
     BIO,
 }
 
+/** 关注库自定义文件夹筛选（#1463）：限定属于指定文件夹或尚未归入任何文件夹的画师。 */
+sealed interface FollowingFolderFilter {
+    data class InFolder(val folderId: Long) : FollowingFolderFilter
+    data object Unfiled : FollowingFolderFilter
+}
+
 /** 关注库画师作品属性多选 AND 筛选（#1418）：均基于本地镜像与被动缓存，零额外批量请求。 */
 enum class FollowingArtistAttribute(internal val columnPredicate: String) {
     HAS_ILLUST("fp.hasIllust = 1"),
@@ -43,6 +49,8 @@ data class BookmarkFilter(
     val followingSearchScope: FollowingSearchScope = FollowingSearchScope.ALL,
     /** 关注库画师多维属性筛选（多选 AND：插画/漫画/动图/小说/手绘/AI/全年龄/R-18/R-18G）。 */
     val followingAttributes: Set<FollowingArtistAttribute> = emptySet(),
+    /** 关注库自定义文件夹筛选（仅关注库生效；null = 不限文件夹）。 */
+    val folderFilter: FollowingFolderFilter? = null,
 
     /** 必须命中的标签（**小写归一**后的 tagName）。 */
     val tagNames: List<String> = emptyList(),
@@ -100,6 +108,7 @@ data class BookmarkFilter(
         get() = listOf(
             keyword.isNotBlank(),
             followingAttributes.isNotEmpty(),
+            folderFilter != null,
             tagNames.isNotEmpty(),
             excludedTagNames.isNotEmpty(),
             authorIds.isNotEmpty(),
@@ -199,6 +208,7 @@ object BookmarkMirrorQuery {
     private const val TAGS = "bookmark_mirror_tag_table"
     private const val ARTIST_PROFILES = "following_artist_profile_table"
     private const val ARTIST_TAGS = "following_artist_tag_table"
+    private const val FOLDER_ITEMS = "user_folder_item_table"
 
     /** LIKE 的转义符。标题/标签里真出现 `%` `_` 的时候不该当通配符。 */
     private const val LIKE_ESCAPE = '\\'
@@ -338,6 +348,7 @@ object BookmarkMirrorQuery {
 
         appendKeyword(filter, isUserShelf, ownerUid, shelfKeys, clauses, args)
         appendFollowingAttributes(filter, isUserShelf, ownerUid, clauses, args)
+        appendFollowingFolder(filter, isUserShelf, ownerUid, clauses, args)
         appendTags(filter, isUserShelf, ownerUid, shelfKeys, clauses, args)
         appendInList(clauses, args, "authorId", filter.authorIds)
         appendInList(clauses, args, "workType", filter.workTypes)
@@ -544,6 +555,30 @@ object BookmarkMirrorQuery {
         clauses += "EXISTS (SELECT 1 FROM $ARTIST_PROFILES fp WHERE fp.ownerUid = ? " +
             "AND fp.artistId = $ROWS.targetId AND $predicates)"
         args += ownerUid
+    }
+
+    private fun appendFollowingFolder(
+        filter: BookmarkFilter,
+        isUserShelf: Boolean,
+        ownerUid: Long,
+        clauses: MutableList<String>,
+        args: MutableList<Any?>,
+    ) {
+        if (!isUserShelf || ownerUid <= 0L) return
+        when (val folderFilter = filter.folderFilter) {
+            null -> Unit
+            is FollowingFolderFilter.InFolder -> {
+                clauses += "EXISTS (SELECT 1 FROM $FOLDER_ITEMS fm " +
+                    "WHERE fm.folderId = ? AND fm.ownerUid = ? AND fm.itemKey = ('artist:' || $ROWS.targetId))"
+                args += folderFilter.folderId
+                args += ownerUid
+            }
+            FollowingFolderFilter.Unfiled -> {
+                clauses += "NOT EXISTS (SELECT 1 FROM $FOLDER_ITEMS fm " +
+                    "WHERE fm.ownerUid = ? AND fm.itemKey = ('artist:' || $ROWS.targetId))"
+                args += ownerUid
+            }
+        }
     }
 
     private fun appendTags(

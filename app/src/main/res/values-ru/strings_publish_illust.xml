@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publish_illust_entry">Опубликовать иллюстрацию</string>
+    <string name="publish_illust_title">Публикация иллюстрации</string>
+    <string name="publish_toolbar_clear">Очистить</string>
+    <string name="publish_clear_input">Очистить ввод</string>
+    <string name="publish_dismiss_error">Скрыть ошибку</string>
+    <string name="publish_undo">Отменить</string>
+    <string name="publish_sheet_understood">Понятно</string>
+
+    <string name="publish_draft_banner_title">Найден сохранённый черновик</string>
+    <string name="publish_draft_banner_restore">Восстановить</string>
+    <string name="publish_draft_banner_dismiss">Скрыть</string>
+
+    <string name="publish_section_artwork">Изображения</string>
+    <string name="publish_section_info">Описание и теги</string>
+    <string name="publish_section_classification">Тип и рейтинг</string>
+    <string name="publish_section_visibility">Видимость и настройки</string>
+
+    <string name="publish_badge_required">Обязательно</string>
+    <string name="publish_badge_done">Готово</string>
+    <string name="publish_badge_confirmed">Подтверждено</string>
+    <string name="publish_badge_need_fix">Исправьте</string>
+    <string name="publish_badge_images_ready">Выбрано: %1$d</string>
+
+    <string name="publish_stage_empty_title">Добавьте иллюстрацию</string>
+    <string name="publish_stage_empty_subtitle">Поддерживаются серии изображений; первое станет обложкой</string>
+    <string name="publish_stage_pick_cta">Выбрать из галереи</string>
+    <string name="publish_spec_formats">JPG / PNG / GIF</string>
+    <string name="publish_spec_max_pages">До %1$d шт.</string>
+    <string name="publish_spec_max_size">≤ 32 МБ</string>
+    <string name="publish_stage_cover_single">Обложка · P1</string>
+    <string name="publish_stage_cover_multi">Обложка · %1$d стр.</string>
+    <string name="publish_stage_page_index">Стр. %1$d / %2$d</string>
+    <string name="publish_stage_cover_tag">Обложка</string>
+    <string name="publish_stage_set_as_cover">На обложку</string>
+    <string name="publish_stage_zoom_desc">Открыть полностью</string>
+    <string name="publish_stage_transcode_badge">Авто %1$s</string>
+    <string name="publish_stage_remove_invalid">Удалить</string>
+    <string name="publish_stage_remove_image">Удалить изображение</string>
+    <string name="publish_stage_add_more">Добавить ещё</string>
+    <string name="publish_stage_add_short">Добавить</string>
+    <string name="publish_stage_drag_hint">Удерживайте миниатюру для сортировки</string>
+    <string name="publish_stage_quota_summary">Файлов: %1$d · %2$s / 200 МБ</string>
+    <string name="publish_stage_inspecting">Проверка изображений (%1$d)…</string>
+
+    <string name="publish_media_err_too_large">Файл превышает лимит 32 МБ</string>
+    <string name="publish_media_err_animated_gif">Анимированные GIF не поддерживаются для иллюстраций</string>
+    <string name="publish_media_err_unsupported">Неподдерживаемый формат (выберите JPG, PNG или статичный GIF)</string>
+    <string name="publish_media_err_unreadable">Не удалось прочитать файл</string>
+    <string name="publish_media_removed_snackbar">Удалено: \"%1$s\"</string>
+
+    <string name="publish_field_title">Название</string>
+    <string name="publish_field_title_hint">Введите название (до 32 символов)</string>
+    <string name="publish_field_caption">Описание</string>
+    <string name="publish_field_caption_hint">Добавьте комментарий к работе (необязательно)</string>
+    <string name="publish_field_tags">Теги</string>
+    <string name="publish_field_tags_helper">Минимум 1 тег; поиск подсказывает официальные теги pixiv</string>
+    <string name="publish_field_tags_hint">Введите тег или ключевое слово…</string>
+    <string name="publish_tag_add_btn">Добавить</string>
+    <string name="publish_tag_add_custom">Добавить свой тег \"%1$s\"</string>
+    <string name="publish_tag_remove_desc">Удалить тег %1$s</string>
+    <string name="publish_tag_suggest_loading">Поиск тегов pixiv…</string>
+    <string name="publish_tag_work_count">%1$s работ</string>
+    <string name="publish_tags_recommended_label">Рекомендуемые теги</string>
+
+    <string name="publish_field_work_type">Тип работы</string>
+    <string name="publish_work_type_illust">Иллюстрация</string>
+    <string name="publish_work_type_manga">Манга</string>
+    <string name="publish_field_age_rating">Возрастной рейтинг</string>
+    <string name="publish_rating_all">Для всех</string>
+    <string name="publish_field_sexual">Сексуальный контент</string>
+    <string name="publish_sexual_none">Нет</string>
+    <string name="publish_sexual_contains">Есть (вкл. лёгкий)</string>
+    <string name="publish_sexual_locked_by_r18_hint">Для R-18 / R-18G автоматически применяется пометка ограниченного контента</string>
+    <string name="publish_sexual_sensitive_hint">Работы с сексуальным контентом могут быть отмечены как чувствительные</string>
+    <string name="publish_field_ai">Создано с помощью ИИ</string>
+    <string name="publish_ai_no">Нет · Вручную</string>
+    <string name="publish_ai_yes">Да · ИИ</string>
+    <string name="publish_ai_badge">ИИ</string>
+    <string name="publish_ai_human_short">Вручную</string>
+
+    <string name="publish_vis_public_title">Для всех</string>
+    <string name="publish_vis_public_desc">Видно всем и в поиске</string>
+    <string name="publish_vis_login_title">Только вошедшим</string>
+    <string name="publish_vis_login_desc">Видно авторизованным на pixiv</string>
+    <string name="publish_vis_mypixiv_title">Только My pixiv</string>
+    <string name="publish_vis_mypixiv_desc">Видно друзьям My pixiv</string>
+    <string name="publish_vis_private_title">Приватно</string>
+    <string name="publish_vis_private_desc">Видно только вам</string>
+
+    <string name="publish_advanced_title">Дополнительные параметры</string>
+    <string name="publish_adv_summary_comments_on">Комментарии вкл.</string>
+    <string name="publish_adv_summary_comments_off">Комментарии выкл.</string>
+    <string name="publish_adv_summary_citation_on">Коллекции вкл.</string>
+    <string name="publish_adv_summary_citation_off">Коллекции выкл.</string>
+    <string name="publish_adv_summary_tag_edit_on">Правка тегов вкл.</string>
+    <string name="publish_adv_summary_tag_edit_off">Теги защищены</string>
+    <string name="publish_adv_summary_event_on">Событие</string>
+
+    <string name="publish_toggle_comments_title">Комментарии</string>
+    <string name="publish_toggle_comments_desc">Разрешить комментарии и стикеры под работой</string>
+    <string name="publish_toggle_citation_title">Добавление в коллекции</string>
+    <string name="publish_toggle_citation_desc">Глобальный запрет в настройках аккаунта имеет приоритет</string>
+    <string name="publish_toggle_tag_edit_title">Редактирование тегов другими</string>
+    <string name="publish_toggle_tag_edit_desc">Если выключено, изменять теги сможете только вы</string>
+    <string name="publish_toggle_user_event_title">Пользовательское событие</string>
+    <string name="publish_toggle_user_event_desc">Опубликовать как страницу события pixiv</string>
+
+    <string name="publish_guidelines_inline_text">Подтверждаю, что это моя оригинальная работа без чужих артов, товарных изображений, скриншотов и посторонних фото</string>
+    <string name="publish_guidelines_view_rules">Правила публикации ›</string>
+    <string name="publish_guidelines_title">Правила публикации</string>
+    <string name="publish_guidelines_rule_1">Запрещено загружать чужие работы, изображения товаров, материалы третьих лиц и скриншоты игр или видео.</string>
+    <string name="publish_guidelines_rule_2">Запрещено использовать заимствованные изображения или чужое творчество.</string>
+    <string name="publish_guidelines_rule_3">Запрещено публиковать обычные фотографии, не являющиеся творческой работой.</string>
+    <string name="publish_guidelines_penalty">Нарушение правил может привести к скрытию работы или блокировке аккаунта.</string>
+    <string name="publish_guidelines_terms_link">Открыть правила pixiv</string>
+
+    <string name="publish_info_work_type_title">О типе работы</string>
+    <string name="publish_info_work_type_1">Иллюстрация: для одиночных или многостраничных иллюстраций; отображается в разделе и рейтингах иллюстраций pixiv.</string>
+    <string name="publish_info_work_type_2">Манга: для комиксов с раскадровкой или сюжетом; отображается в разделе и рейтингах манги pixiv.</string>
+    <string name="publish_info_age_title">Возрастные ограничения</string>
+    <string name="publish_info_age_all">Для всех: подходит для любой аудитории.</string>
+    <string name="publish_info_age_r18">R-18: содержит материалы для взрослых 18+.</string>
+    <string name="publish_info_age_r18g">R-18G: содержит сцены жестокости или гротеска 18+.</string>
+
+    <string name="publish_info_sexual_title">Сексуальный контент</string>
+    <string name="publish_info_sexual_1">Выберите «Есть», если работа содержит даже лёгкие откровенные элементы.</string>
+    <string name="publish_info_sexual_2">pixiv может отметить такую работу как чувствительный контент.</string>
+
+    <string name="publish_info_ai_title">Работы, созданные ИИ</string>
+    <string name="publish_info_ai_1">Выберите «Да», если большая часть изображения сгенерирована ИИ.</string>
+    <string name="publish_info_ai_2">Выберите «Нет», если работа создана вручную.</string>
+
+    <string name="publish_info_citation_title">Добавление в коллекции</string>
+    <string name="publish_info_citation_1">Позволяет другим пользователям добавлять работу в свои коллекции.</string>
+    <string name="publish_info_citation_2">Отключение в общих настройках аккаунта pixiv перекрывает этот переключатель.</string>
+
+    <string name="publish_info_event_title">Пользовательские события</string>
+    <string name="publish_info_event_1">Используется для объявления тематических конкурсов и флешмобов.</string>
+    <string name="publish_info_event_2">Для обычной публикации оставьте выключенным.</string>
+
+    <string name="publish_dock_missing_prefix">Осталось:</string>
+    <string name="publish_dock_preview">Предпросмотр</string>
+    <string name="publish_dock_publish">Опубликовать</string>
+    <string name="publish_dock_publish_manga">Опубликовать мангу</string>
+    <string name="publish_dock_publish_disabled">Осталось пунктов: %1$d</string>
+    <string name="publish_dock_retry">Повторить</string>
+
+    <string name="publish_issue_no_images">Добавить арт</string>
+    <string name="publish_issue_invalid_image">Исправить файл</string>
+    <string name="publish_issue_too_many_images">Макс. 200 файлов</string>
+    <string name="publish_issue_total_size">Более 200 МБ</string>
+    <string name="publish_issue_title_empty">Указать название</string>
+    <string name="publish_issue_title_long">Название > 32</string>
+    <string name="publish_issue_caption_long">Описание > 3000</string>
+    <string name="publish_issue_no_tags">Хотя бы 1 тег</string>
+    <string name="publish_issue_too_many_tags">Макс. 10 тегов</string>
+    <string name="publish_issue_guidelines">Подтвердить правила</string>
+
+    <string name="publish_preview_untitled">Без названия</string>
+    <string name="publish_preview_back_edit">Изменить</string>
+    <string name="publish_preview_confirm_publish">Опубликовать</string>
+    <string name="publish_preview_badge">Предпросмотр</string>
+    <string name="publish_preview_no_artwork">Иллюстрации ещё не выбраны</string>
+    <string name="publish_preview_no_tags">Теги не добавлены (нужен минимум 1)</string>
+    <string name="publish_preview_pending_id">Ожидает</string>
+    <string name="publish_preview_incomplete_short">Заполните поля</string>
+    <string name="publish_preview_detail_visibility">Доступ</string>
+    <string name="publish_preview_detail_interaction">Взаимодействие</string>
+
+    <string name="publish_lightbox_close">Закрыть</string>
+    <string name="publish_lightbox_cover_header">Обложка · %1$d / %2$d</string>
+    <string name="publish_lightbox_remove">Удалить</string>
+
+    <string name="publish_progress_preparing_title">Подготовка файлов</string>
+    <string name="publish_progress_preparing_detail">Проверка изображения %1$d из %2$d</string>
+    <string name="publish_progress_uploading_title">Загрузка на pixiv</string>
+    <string name="publish_progress_uploading_detail">Отправлено %1$s / %2$s</string>
+    <string name="publish_progress_processing_title">Обработка на pixiv</string>
+    <string name="publish_progress_processing_detail">Создание миниатюр (%1$d сек.)</string>
+    <string name="publish_progress_processing_badge">Обработка…</string>
+    <string name="publish_progress_keep_open_hint">Не закрывайте экран до завершения публикации</string>
+    <string name="publish_step_prepare">1. Проверка изображений</string>
+    <string name="publish_step_upload">2. Загрузка оригиналов</string>
+    <string name="publish_step_convert">3. Конвертация и публикация</string>
+
+    <string name="publish_success_title">Опубликовано</string>
+    <string name="publish_success_subtitle">Иллюстрация успешно размещена на pixiv</string>
+    <string name="publish_success_subtitle_manga">Манга успешно размещена на pixiv</string>
+    <string name="publish_success_id_copy">ID работы %1$s · Нажмите для копирования</string>
+    <string name="publish_success_work_meta">Изображений: %1$d · Тегов: %2$d</string>
+    <string name="publish_success_work_meta_manga">Страниц: %1$d · Тегов: %2$d</string>
+    <string name="publish_success_view_work">Открыть работу</string>
+    <string name="publish_success_another">Опубликовать ещё</string>
+    <string name="publish_success_done">Готово</string>
+
+    <string name="publish_back_uploading_title">Идёт публикация</string>
+    <string name="publish_back_uploading_message">Работа загружается или обрабатывается сервером. Дождитесь завершения.</string>
+    <string name="publish_exit_dialog_title">Выйти из редактора?</string>
+    <string name="publish_exit_dialog_message">Работа ещё не опубликована. Можно сохранить черновик.</string>
+    <string name="publish_exit_save_draft">Сохранить черновик</string>
+    <string name="publish_exit_keep_editing">Продолжить</string>
+    <string name="publish_exit_discard">Удалить черновик</string>
+    <string name="publish_clear_confirm_title">Очистить черновик?</string>
+    <string name="publish_clear_confirm_message">Выбранные изображения, название, описание и теги будут удалены.</string>
+
+    <string name="publish_msg_duplicate_tag">Тег уже добавлен</string>
+    <string name="publish_msg_max_tags">Максимум 10 тегов</string>
+    <string name="publish_msg_max_images">Максимум 200 изображений</string>
+    <string name="publish_msg_duplicate_images_skipped">Повторяющиеся изображения пропущены</string>
+    <string name="publish_msg_draft_saved">Черновик сохранён</string>
+    <string name="publish_msg_draft_restored">Черновик восстановлен</string>
+    <string name="publish_msg_draft_cleared">Черновик очищен</string>
+
+    <string name="publish_error_missing_key">Сервер не вернул ключ обработки. Повторите попытку</string>
+    <string name="publish_error_server_convert_failed">Ошибка обработки на pixiv. Проверьте файлы и настройки</string>
+    <string name="publish_error_poll_timeout">Превышено время ожидания. Проверьте статус в профиле</string>
+    <string name="publish_error_http_code">Ошибка отправки (HTTP %1$s)</string>
+    <string name="publish_error_timeout">Время загрузки истекло. Проверьте сеть</string>
+    <string name="publish_error_network">Сетевая ошибка. Черновик сохранён — попробуйте снова</string>
+    <string name="publish_error_unknown">Не удалось опубликовать. Повторите попытку</string>
+</resources>

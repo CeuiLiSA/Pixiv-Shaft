@@ -65,10 +65,15 @@ class PdfExportWorker(
 
             val totalSteps = urls.size * 2
             val foreground = startForeground(totalSteps)
-            exportPdf(uri, urls, originalQuality) { done ->
-                if (foreground) updateProgress(done, totalSteps)
+            try {
+                if (!foreground) updateProgress(0, totalSteps, ongoing = false)
+                exportPdf(uri, urls, originalQuality) { done ->
+                    updateProgress(done, totalSteps, ongoing = foreground)
+                }
+                true
+            } finally {
+                if (!foreground) cancelProgressNotification()
             }
-            true
         } catch (cancelled: CancellationException) {
             // 系统抢占后 WorkManager 会用原输入重跑。
             throw cancelled
@@ -140,13 +145,14 @@ class PdfExportWorker(
         }
     }
 
-    /** 前台服务启动失败（例如系统限制后台启动）时不该让整个导出直接失败。 */
-    private suspend fun startForeground(totalSteps: Int): Boolean =
-        try {
+    /** 前台服务启动失败（或 Lite 渠道禁用前台服务）时不该让整个导出直接失败。 */
+    private suspend fun startForeground(totalSteps: Int): Boolean {
+        if (!PdfExport.usesForegroundService()) return false
+        return try {
             setForeground(
                 ForegroundInfo(
                     progressNotificationId,
-                    buildProgressNotification(0, totalSteps),
+                    buildProgressNotification(0, totalSteps, ongoing = true),
                     foregroundServiceType(),
                 ),
             )
@@ -157,6 +163,7 @@ class PdfExportWorker(
             Timber.tag(TAG).w(error, "cannot start pdf export foreground service")
             false
         }
+    }
 
     private suspend fun download(url: String): File {
         val glide = Glide.with(applicationContext)
@@ -172,13 +179,17 @@ class PdfExportWorker(
     }
 
     @SuppressLint("MissingPermission")
-    private fun updateProgress(done: Int, total: Int) {
+    private fun updateProgress(done: Int, total: Int, ongoing: Boolean = true) {
         try {
             NotificationManagerCompat.from(applicationContext)
-                .notify(progressNotificationId, buildProgressNotification(done, total))
+                .notify(progressNotificationId, buildProgressNotification(done, total, ongoing))
         } catch (error: SecurityException) {
             Timber.tag(TAG).w(error, "cannot update pdf export notification")
         }
+    }
+
+    private fun cancelProgressNotification() {
+        NotificationManagerCompat.from(applicationContext).cancel(progressNotificationId)
     }
 
     @SuppressLint("MissingPermission")
@@ -203,14 +214,14 @@ class PdfExportWorker(
         }
     }
 
-    private fun buildProgressNotification(done: Int, total: Int): Notification {
+    private fun buildProgressNotification(done: Int, total: Int, ongoing: Boolean = true): Notification {
         ensureChannel()
         return NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_baseline_picture_as_pdf_24)
             .setContentTitle(applicationContext.getString(R.string.export_pdf))
             .setContentText(applicationContext.getString(R.string.export_pdf_progress, done, total))
             .setProgress(total, done, false)
-            .setOngoing(true)
+            .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent())
             .build()
@@ -242,7 +253,7 @@ class PdfExportWorker(
     }
 
     private fun foregroundServiceType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (PdfExport.usesForegroundService() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         } else {
             0

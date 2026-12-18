@@ -2,8 +2,9 @@ package ceui.pixiv.ui.novel.reader.tts
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
+import ceui.lisa.BuildConfig
 import java.util.UUID
+import timber.log.Timber
 
 /** Small commands cross Binder; prepared text stays in this non-sticky service's process. */
 object NovelTtsController {
@@ -41,6 +42,9 @@ object NovelTtsController {
     var playbackState = PlaybackState()
         internal set
 
+    /** Google Play (Lite) 不声明前台服务权限，TTS 仅在阅读页前台运行。 */
+    fun usesForegroundService(isLite: Boolean = BuildConfig.IS_LITE): Boolean = !isLite
+
     fun start(
         context: Context,
         sessionId: String,
@@ -57,12 +61,12 @@ object NovelTtsController {
         )
         var sent = false
         try {
-            ContextCompat.startForegroundService(context.applicationContext,
-                Intent(context, NovelTtsService::class.java).apply {
-                    action = ACTION_START
-                    putExtra(EXTRA_PAYLOAD_ID, payloadId)
-                },
-            )
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, NovelTtsService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_PAYLOAD_ID, payloadId)
+            }
+            startNovelTtsService(appContext, intent)
             sent = true
         } finally {
             if (!sent) NovelTtsPayloadStore.take(payloadId)
@@ -75,12 +79,33 @@ object NovelTtsController {
     fun setSpeed(context: Context, sessionId: String, speed: Float) =
         send(context, ACTION_SET_SPEED, sessionId, speed)
 
+    /** 后台安全停止（使用 stopService，Android 8+ 退后台时绝不抛 IllegalStateException）。 */
+    fun stopIfSession(context: Context, sessionId: String) {
+        NovelTtsPayloadStore.clear(sessionId)
+        val current = playbackState
+        if (current.sessionId != sessionId || !current.isActive) return
+        val appContext = context.applicationContext
+        val stopped = appContext.stopService(Intent(appContext, NovelTtsService::class.java))
+        if (!stopped && playbackState.sessionId == sessionId) {
+            playbackState = PlaybackState(sessionId, STATE_IDLE, null)
+        }
+    }
+
     private fun send(context: Context, action: String, sessionId: String, speed: Float = 1f) {
-        context.applicationContext.startService(Intent(context, NovelTtsService::class.java).apply {
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, NovelTtsService::class.java).apply {
             this.action = action
             putExtra(EXTRA_SESSION_ID, sessionId)
             putExtra(EXTRA_SPEED, speed)
-        })
+        }
+        try {
+            appContext.startService(intent)
+        } catch (ex: IllegalStateException) {
+            Timber.w(ex, "TTS service command rejected in background: %s", action)
+            if (action == ACTION_STOP) {
+                stopIfSession(appContext, sessionId)
+            }
+        }
     }
 }
 
@@ -109,6 +134,13 @@ internal object NovelTtsPayloadStore {
         val value = pending?.takeIf { it.first == id } ?: return null
         pending = null
         return value.second
+    }
+
+    @Synchronized
+    fun clear(sessionId: String) {
+        if (pending?.second?.sessionId == sessionId) {
+            pending = null
+        }
     }
 
     @Synchronized

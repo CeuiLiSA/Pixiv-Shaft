@@ -200,7 +200,8 @@
     <string name="secure_dns_domestic_confirm_message">Включён китайский DNS (%1$s), он не рекомендуется. Всё равно сохранить?</string>
     <string name="secure_dns_domestic_confirm_save">Всё равно сохранить</string>
     <string name="secure_dns_domestic_confirm_back">Назад</string>
-    <string name="secure_dns_alpn_hint">Пробовать протоколы сверху вниз с поочередным откатом при сбое</string>
+    <string name="secure_dns_alpn_hint">Отметьте нужные протоколы; они пробуются сверху вниз с поочерёдным откатом при сбое</string>
+    <string name="secure_dns_alpn_need_one_enabled">Включите хотя бы один протокол ALPN</string>
     <string name="secure_dns_h3_timeout_title">Тайм-аут H3</string>
     <string name="secure_dns_h3_timeout_decrease">Уменьшить тайм-аут H3</string>
     <string name="secure_dns_h3_timeout_increase">Увеличить тайм-аут H3</string>
@@ -4126,4 +4127,14 @@
     <string name="tag_conflict_mixed_hint">В этой партии есть и конфликты между списками, и дубликаты; ваше решение действует на все из них.</string>
     <string name="tag_rename_title_block">Изменить заблокированный тег</string>
     <string name="tag_rename_title_allow">Изменить разрешённый тег</string>
+    <string name="developer_badge_title">Разработчик</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">Тяните для раскачивания · Нажмите для переворота</string>
+    <string name="developer_badge_back">Назад</string>
+    <string name="developer_badge_replay">Сбросить снова</string>
+    <string name="developer_badge_flip">Перевернуть</string>
+    <string name="developer_badge_finish_holo">Голо</string>
+    <string name="developer_badge_finish_glossy">Глянец</string>
+    <string name="developer_badge_finish_metallic">Металл</string>
+    <string name="developer_badge_finish_matte">Матовый</string>
 </resources>

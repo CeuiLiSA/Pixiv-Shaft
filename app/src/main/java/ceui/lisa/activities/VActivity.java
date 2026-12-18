@@ -24,6 +24,7 @@ import ceui.lisa.core.PageData;
 import ceui.lisa.databinding.ActivityViewPagerBinding;
 import ceui.lisa.fragments.FragmentIllust;
 import ceui.lisa.fragments.FragmentImageDetail;
+import ceui.lisa.transformer.MorphSliderPageTransformer;
 import ceui.pixiv.ui.common.TabletLayout;
 import ceui.pixiv.ui.common.IllustDetailFeedPagination;
 import ceui.pixiv.ui.detail.ArtworkV3Fragment;
@@ -54,6 +55,7 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
     /** 分帧队列（见 {@link FrameQueue}）：相邻页的逐帧放行排在这里。 */
     private FrameQueue mFrameQueue;
     private LazyFragmentStatePagerAdapter mLazyAdapter;
+    private MorphSliderPageTransformer mMorphSliderTransformer;
     private ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     /** 本页是否已经展示过一幅作品：GA4 illust_view 据此区分「从列表点进来」和「在详情里滑到」。 */
     private boolean viewedFirstIllust = false;
@@ -160,6 +162,7 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
             baseBind.viewPager.setAdapter(mLazyAdapter);
             // 前后页保留 View 和 feed 数据以保证横滑手感，但 lifecycle 限制在 STARTED。
             baseBind.viewPager.setOffscreenPageLimit(1);
+            mMorphSliderTransformer = MorphSliderPageTransformer.attachTo(baseBind.viewPager);
 
             IllustDetailFeedPagination feedPagination = pageData.getFeedPagination();
             if (feedPagination != null) {
@@ -313,6 +316,10 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                 observer.removeOnPreDrawListener(mPreDrawListener);
             }
             mPreDrawListener = null;
+        }
+        if (mMorphSliderTransformer != null) {
+            mMorphSliderTransformer.detach();
+            mMorphSliderTransformer = null;
         }
         if (mFrameQueue != null) {
             mFrameQueue.clear();

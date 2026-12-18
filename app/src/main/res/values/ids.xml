@@ -4,6 +4,13 @@
     <item type="id" name="nav_slideshow"/>
     <item type="id" name="nav_snapshot"/>
     <item type="id" name="nav_artlists"/>
+    <item type="id" name="nav_folders"/>
+    <item type="id" name="nav_publish_illust"/>
+    <item type="id" name="publish_input_title"/>
+    <item type="id" name="publish_input_caption"/>
+    <item type="id" name="publish_input_tag"/>
+    <item type="id" name="publish_guidelines_check_icon"/>
+    <item type="id" name="publish_btn_submit"/>
     <item type="id" name="nav_manage"/>
     <item type="id" name="nav_qr_login"/>
     <item type="id" name="nav_share"/>

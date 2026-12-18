@@ -278,8 +278,14 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
         viewLifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) =
                 eyeBreakClock.onReaderStarted(SystemClock.elapsedRealtime())
-            override fun onStop(owner: LifecycleOwner) =
+            override fun onStop(owner: LifecycleOwner) {
                 eyeBreakClock.onReaderStopped(activity?.isChangingConfigurations == true)
+                if (!NovelTtsController.usesForegroundService() && activity?.isChangingConfigurations != true) {
+                    ttsStartJob?.cancel()
+                    ttsStartJob = null
+                    context?.let { NovelTtsController.stopIfSession(it, ttsSessionId) }
+                }
+            }
         })
         restartEyeBreakReminder()
 
@@ -1237,7 +1243,8 @@ class NovelReaderV3Fragment : Fragment(R.layout.fragment_novel_reader_v3),
             }
             Unit
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
+        if (NovelTtsController.usesForegroundService() &&
+            Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             pendingTtsStart = start

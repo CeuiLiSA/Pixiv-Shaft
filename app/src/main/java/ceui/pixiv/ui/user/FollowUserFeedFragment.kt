@@ -15,19 +15,25 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
 import ceui.pixiv.chat.base.toUserMessage
+import ceui.pixiv.db.folder.FolderItemSnapshot
+import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.toUserFeedItems
 import ceui.pixiv.ui.common.setUpToolbar
+import ceui.pixiv.ui.folder.showItemFolderPickerSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.dialog.WitTipDialog
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 「关注列表」页（feeds 框架版，替代 legacy FragmentFollowUser + FollowUserRepo + UAdapter）。
@@ -45,7 +51,26 @@ import kotlinx.coroutines.launch
  *   关注 tab。**宿主 pager 必须用 BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT**，否则懒加载不生效；
  * - 「跳页」：offset 分页语义见 [jumpToPage]。
  */
+@AndroidEntryPoint
 class FollowUserFeedFragment : UserFeedFragment() {
+
+    @Inject lateinit var folderRepository: UserFolderRepository
+
+    override val supportsUserCardLongClick: Boolean
+        get() = SessionManager.loggedInUid > 0L && userId == SessionManager.loggedInUid
+
+    override fun onUserCardLongClick(item: UserFeedItem): Boolean {
+        if (!supportsUserCardLongClick) return false
+        val artistId = item.user?.id ?: return false
+        if (artistId <= 0L) return false
+        showItemFolderPickerSheet(
+            context = requireContext(),
+            lifecycleScope = viewLifecycleOwner.lifecycleScope,
+            repository = folderRepository,
+            snapshot = FolderItemSnapshot.fromUserPreview(item.preview),
+        )
+        return true
+    }
 
     // 新链路统一传 Long；Params 的兼容读取保留升级前已保存的 Int USER_ID。
     private val userId: Long by lazy(LazyThreadSafetyMode.NONE) {

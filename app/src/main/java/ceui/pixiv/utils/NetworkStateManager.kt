@@ -98,6 +98,7 @@ class NetworkStateManager @Inject constructor(@ApplicationContext context: Conte
         // 切网（Wi-Fi ↔ 蜂窝 / 断网重连）后清空直连边缘节点冷却期，便于新网络下立即容灾切换。
         if (networkType.isOnline && previous != networkType) {
             CronetInterceptor.onNetworkChanged()
+            ceui.lisa.http.HttpDns.onNetworkChanged()
         }
     }
 }

@@ -3,6 +3,7 @@ package ceui.pixiv.pdf
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import androidx.fragment.app.Fragment
@@ -10,8 +11,10 @@ import androidx.fragment.app.FragmentActivity
 import ceui.lisa.R
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.MetaSinglePage
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -50,6 +53,32 @@ class PdfExportLauncherTest {
         } finally {
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test
+    fun `lite build disables foreground service and skips expedited pdf work request`() {
+        assertFalse(PdfExport.usesForegroundService(isLite = true))
+        assertTrue(PdfExport.usesForegroundService(isLite = false))
+
+        val uri = Uri.parse("content://example.provider/doc/1")
+        val inputFile = File("pdf-urls-test.txt")
+        val liteRequest = PdfExport.buildWorkRequest(
+            uri = uri,
+            urlsFile = inputFile,
+            originalQuality = false,
+            releasePermission = false,
+            useForegroundService = false,
+        )
+        val fullRequest = PdfExport.buildWorkRequest(
+            uri = uri,
+            urlsFile = inputFile,
+            originalQuality = true,
+            releasePermission = true,
+            useForegroundService = true,
+        )
+
+        assertFalse(liteRequest.workSpec.expedited)
+        assertTrue(fullRequest.workSpec.expedited)
     }
 
     private fun await(complete: () -> Boolean) {

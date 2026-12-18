@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ceui.pixiv.witstudio.widget.WitLiquidGlassLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/folder_detail_glass_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/wit_bg"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:id="@+id/folder_detail_top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="6dp">
+
+            <ImageButton
+                android:id="@+id/folder_detail_back"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/folders_cd_back"
+                android:padding="13dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_v3_chevron_left_24" />
+
+            <TextView
+                android:id="@+id/folder_detail_bar_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="@font/montserrat_bold"
+                android:maxLines="1"
+                android:textColor="@color/wit_text_1"
+                android:textSize="18sp" />
+
+            <ImageButton
+                android:id="@+id/folder_detail_add_btn"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/folders_add_content"
+                android:padding="13dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_add_black_24dp" />
+
+            <ImageButton
+                android:id="@+id/folder_detail_more_btn"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/folders_cd_more"
+                android:padding="13dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/wit_ic_more_vert" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <include
+                android:id="@+id/feed_root"
+                layout="@layout/fragment_feed"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
+    </LinearLayout>
+
+</ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>

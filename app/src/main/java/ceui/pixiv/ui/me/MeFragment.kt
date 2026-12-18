@@ -266,6 +266,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
             Entry(R.string.string_321, R.id.follow_user),
         )
         if (!BuildConfig.IS_LITE) {
+            mineEntries.add(0, Entry(R.string.publish_illust_entry, R.id.nav_publish_illust))
             mineEntries += Entry(R.string.community_follows_entry, R.id.nav_community_follows)
         }
         val mine = Section(
@@ -275,12 +276,13 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         val quickAccessEntries = mutableListOf(
             Entry(R.string.view_history, R.id.nav_slideshow),
             Entry(R.string.watch_later, R.id.watch_later),
-            Entry(R.string.artlist_mine_title, R.id.nav_artlists),
+            Entry(R.string.folders_title, R.id.nav_folders),
             Entry(R.string.snapshot_manager_title, R.id.nav_snapshot),
             Entry(R.string.prime_tags, R.id.nav_prime_tags),
             Entry(R.string.muted_history, R.id.muted_list),
         )
         if (!BuildConfig.IS_LITE) {
+            quickAccessEntries.add(2, Entry(R.string.artlist_mine_title, R.id.nav_artlists))
             quickAccessEntries.add(0, Entry(R.string.notifications_and_info, R.id.nav_notifications))
         }
         val quickAccess = Section(

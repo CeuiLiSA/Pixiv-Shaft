@@ -213,7 +213,8 @@
     <string name="secure_dns_domestic_confirm_save">仍然保存</string>
     <string name="secure_dns_domestic_confirm_back">返回修改</string>
     <string name="secure_dns_alpn" translatable="false">ALPN</string>
-    <string name="secure_dns_alpn_hint">按从上到下的顺序优先尝试协议，失败时依次回退</string>
+    <string name="secure_dns_alpn_hint">勾选启用需要的协议并按从上到下顺序优先尝试，失败时依次回退</string>
+    <string name="secure_dns_alpn_need_one_enabled">请至少启用一个 ALPN 协议</string>
     <string name="secure_dns_alpn_transport_tcp" translatable="false">TCP · TLS</string>
     <string name="secure_dns_alpn_transport_quic" translatable="false">QUIC · UDP</string>
     <string name="secure_dns_h3_timeout_title">H3 超时时间</string>
@@ -4498,4 +4499,15 @@
     <string name="ech_test_error_line" translatable="false">error=%1$s</string>
     <string name="ech_apply_fetched_done" translatable="false">已将测试获取的 ECHConfigList 应用为当前配置（%1$s）</string>
     <string name="ech_empty_result_placeholder" translatable="false">可查看/复制当前配置、手动导入 Base64/Hex，或点击上方按钮测试 TCP retry_configs 换取与系统 DNS HTTPS(65) 获取；结果将以人类可读格式回显。</string>
+
+    <string name="developer_badge_title">开发者</string>
+    <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
+    <string name="developer_badge_hint">拖动抛甩 · 点击翻面</string>
+    <string name="developer_badge_back">返回</string>
+    <string name="developer_badge_replay">重新甩入</string>
+    <string name="developer_badge_flip">翻转工牌</string>
+    <string name="developer_badge_finish_holo">全息</string>
+    <string name="developer_badge_finish_glossy">光泽</string>
+    <string name="developer_badge_finish_metallic">金属</string>
+    <string name="developer_badge_finish_matte">哑光</string>
 </resources>
