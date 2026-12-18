@@ -270,10 +270,12 @@ class DohEndpointConfigTest {
     @Test
     fun `each endpoint retains its H3 timeout when H3 is disabled`() {
         val (cloudflare, dnssb) = DohEndpointConfig.DEFAULT_ENDPOINTS
-        val endpoints = DohEndpointConfig.normalize(listOf(
-            cloudflare.copy(alpnOrder = listOf("http/1.1"), h3TimeoutMs = 4500),
-            dnssb.copy(alpnOrder = listOf("http/3"), h3TimeoutMs = 1500),
-        ))
+        val endpoints = DohEndpointConfig.normalize(
+            listOf(
+                cloudflare.copy(alpnOrder = listOf("http/1.1"), h3TimeoutMs = 4500),
+                dnssb.copy(alpnOrder = listOf("http/3"), h3TimeoutMs = 1500),
+            )
+        )
         assertEquals(listOf(4500, 1500), endpoints.map { it.h3TimeoutMs })
         assertEquals(listOf(DohAlpnProtocol.HTTP_1_1), DohEndpointConfig.getAlpnOrder(endpoints[0]))
     }

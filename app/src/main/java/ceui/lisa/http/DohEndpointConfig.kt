@@ -133,11 +133,13 @@ object DohEndpointConfig {
             if (builtin != null) {
                 if (seenIds.add(builtin.id)) {
                     seenUrls.add(builtin.url.lowercase(Locale.ROOT))
-                    result.add(builtin.copy(
-                        enabled = raw.enabled,
-                        alpnOrder = getAlpnOrder(raw).map { it.id },
-                        h3TimeoutMs = normalizeH3TimeoutMs(raw.h3TimeoutMs ?: defaultH3Timeout),
-                    ))
+                    result.add(
+                        builtin.copy(
+                            enabled = raw.enabled,
+                            alpnOrder = getAlpnOrder(raw).map { it.id },
+                            h3TimeoutMs = normalizeH3TimeoutMs(raw.h3TimeoutMs ?: defaultH3Timeout),
+                        )
+                    )
                 }
                 continue
             }
