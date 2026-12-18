@@ -138,8 +138,12 @@ std::uint64_t g_quic_rejected_count = 0;
 bool g_last_is_quic = false;
 bool g_last_accepted = false;
 bool g_last_rejected = false;
-bool g_last_retry_is_quic = false;
-std::vector<std::uint8_t> g_last_retry_configs;
+struct RetrySlot {
+    std::uint64_t seq = 0;
+    std::vector<std::uint8_t> bytes;
+};
+RetrySlot g_quic_retry_slot;
+RetrySlot g_tcp_retry_slot;
 std::string g_last_ssl_error;
 std::atomic<std::uint64_t> g_run_hits{0};
 std::atomic<std::uint64_t> g_run_ech_hits{0};
@@ -158,6 +162,39 @@ bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) {
         }
     }
     return true;
+}
+
+// 只接受结构自洽的 ECHConfigList（RFC 9849）：2 字节总长前缀必须匹配整体长度，
+// 每条 ECHConfig 边界完整，且至少包含一条 0xfe0d 配置。避免握手失败时读出的垃圾短包
+// 覆盖掉有效的 retry_configs。
+bool IsPlausibleEchConfigList(const std::uint8_t* data, std::size_t len) {
+    if (data == nullptr || len < 6 || len > kMaxRetryConfigBytes) {
+        return false;
+    }
+    const std::size_t total_len = (static_cast<std::size_t>(data[0]) << 8) | data[1];
+    if (total_len == 0 || total_len != len - 2) {
+        return false;
+    }
+    std::size_t pos = 2;
+    bool has_supported_entry = false;
+    while (pos + 4 <= len) {
+        const std::uint16_t version =
+            static_cast<std::uint16_t>((static_cast<std::uint16_t>(data[pos]) << 8) | data[pos + 1]);
+        const std::size_t entry_len =
+            (static_cast<std::size_t>(data[pos + 2]) << 8) | data[pos + 3];
+        pos += 4;
+        if (entry_len == 0 || pos + entry_len > len) {
+            return false;
+        }
+        if (version == 0xfe0d) {
+            if (entry_len < 4) {
+                return false;
+            }
+            has_supported_entry = true;
+        }
+        pos += entry_len;
+    }
+    return pos == len && has_supported_entry;
 }
 
 bool IsDirectConnectEchHost(const char* host, std::size_t len, bool is_quic) {
@@ -552,8 +589,9 @@ extern "C" int HookDoHandshake(void* ssl) {
         const std::uint8_t* retry_ptr = nullptr;
         std::size_t retry_len = 0;
         g_api.get_retry_configs(ssl, &retry_ptr, &retry_len);
-        const bool has_retry =
+        const bool has_retry_candidate =
             retry_ptr != nullptr && retry_len > 0 && retry_len <= kMaxRetryConfigBytes;
+        const bool has_retry = has_retry_candidate && IsPlausibleEchConfigList(retry_ptr, retry_len);
         {
             std::lock_guard<std::mutex> obs_lock(g_obs_mutex);
             ++g_obs_seq;
@@ -567,14 +605,18 @@ extern "C" int HookDoHandshake(void* ssl) {
                 ++g_tcp_rejected_count;
             }
             if (has_retry) {
-                g_last_retry_configs.assign(retry_ptr, retry_ptr + retry_len);
-                g_last_retry_is_quic = (tracked.is_quic != 0);
-                ++g_retry_seq;
+                RetrySlot& slot = tracked.is_quic ? g_quic_retry_slot : g_tcp_retry_slot;
+                slot.bytes.assign(retry_ptr, retry_ptr + retry_len);
+                slot.seq = ++g_retry_seq;
             }
         }
         if (has_retry) {
             __android_log_print(ANDROID_LOG_INFO, kLogTag,
                                 "Captured ECH retry_configs (%zu bytes, quic=%u, %s)",
+                                retry_len, static_cast<unsigned>(tracked.is_quic), err_buf);
+        } else if (has_retry_candidate) {
+            __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                                "Ignored malformed ECH retry_configs (%zu bytes, quic=%u, %s)",
                                 retry_len, static_cast<unsigned>(tracked.is_quic), err_buf);
         } else {
             __android_log_print(ANDROID_LOG_WARN, kLogTag,
@@ -788,23 +830,64 @@ Java_ceui_lisa_http_CronetEchNative_nativeSetQuicAllowCfFallback(
     (void)allow;
 }
 
+#if defined(__aarch64__)
+static jbyteArray CopyRetrySlotBytesToJByteArray(
+    JNIEnv* env, const std::vector<std::uint8_t>& bytes) {
+    if (bytes.empty()) {
+        return nullptr;
+    }
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
+    if (out != nullptr) {
+        env->SetByteArrayRegion(
+            out, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<const jbyte*>(bytes.data()));
+    }
+    return out;
+}
+#endif
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_ceui_lisa_http_CronetEchNative_nativeGetLastRetryConfigs(JNIEnv* env, jclass) {
 #if defined(__aarch64__)
     std::vector<std::uint8_t> copy;
     {
         std::lock_guard<std::mutex> lock(g_obs_mutex);
-        copy = g_last_retry_configs;
+        if (g_quic_retry_slot.seq >= g_tcp_retry_slot.seq && g_quic_retry_slot.seq > 0) {
+            copy = g_quic_retry_slot.bytes;
+        } else if (g_tcp_retry_slot.seq > 0) {
+            copy = g_tcp_retry_slot.bytes;
+        }
     }
-    if (copy.empty()) {
-        return nullptr;
+    return CopyRetrySlotBytesToJByteArray(env, copy);
+#else
+    (void)env;
+    return nullptr;
+#endif
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_ceui_lisa_http_CronetEchNative_nativeGetQuicRetryConfigs(JNIEnv* env, jclass) {
+#if defined(__aarch64__)
+    std::vector<std::uint8_t> copy;
+    {
+        std::lock_guard<std::mutex> lock(g_obs_mutex);
+        copy = g_quic_retry_slot.bytes;
     }
-    jbyteArray out = env->NewByteArray(static_cast<jsize>(copy.size()));
-    if (out != nullptr) {
-        env->SetByteArrayRegion(
-            out, 0, static_cast<jsize>(copy.size()), reinterpret_cast<const jbyte*>(copy.data()));
+    return CopyRetrySlotBytesToJByteArray(env, copy);
+#else
+    (void)env;
+    return nullptr;
+#endif
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_ceui_lisa_http_CronetEchNative_nativeGetTcpRetryConfigs(JNIEnv* env, jclass) {
+#if defined(__aarch64__)
+    std::vector<std::uint8_t> copy;
+    {
+        std::lock_guard<std::mutex> lock(g_obs_mutex);
+        copy = g_tcp_retry_slot.bytes;
     }
-    return out;
+    return CopyRetrySlotBytesToJByteArray(env, copy);
 #else
     (void)env;
     return nullptr;
@@ -831,12 +914,12 @@ Java_ceui_lisa_http_CronetEchNative_nativeGetLastSslError(JNIEnv* env, jclass) {
 
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_ceui_lisa_http_CronetEchNative_nativeGetObservationSnapshot(JNIEnv* env, jclass) {
-    jlong values[14] = {0};
+    jlong values[16] = {0};
 #if defined(__aarch64__)
     {
         std::lock_guard<std::mutex> lock(g_obs_mutex);
         values[0] = static_cast<jlong>(g_obs_seq);
-        values[1] = static_cast<jlong>(g_retry_seq);
+        values[1] = static_cast<jlong>(std::max(g_quic_retry_slot.seq, g_tcp_retry_slot.seq));
         values[2] = g_last_is_quic ? 1L : 0L;
         values[3] = g_last_accepted ? 1L : 0L;
         values[4] = g_last_rejected ? 1L : 0L;
@@ -844,16 +927,18 @@ Java_ceui_lisa_http_CronetEchNative_nativeGetObservationSnapshot(JNIEnv* env, jc
         values[6] = static_cast<jlong>(g_tcp_rejected_count);
         values[7] = static_cast<jlong>(g_quic_accepted_count);
         values[8] = static_cast<jlong>(g_quic_rejected_count);
-        values[9] = g_last_retry_is_quic ? 1L : 0L;
+        values[9] = (g_quic_retry_slot.seq > g_tcp_retry_slot.seq) ? 1L : 0L;
         values[10] = static_cast<jlong>(g_run_hits.load(std::memory_order_relaxed));
         values[11] = static_cast<jlong>(g_run_ech_hits.load(std::memory_order_relaxed));
         values[12] = static_cast<jlong>(g_last_hs_flags.load(std::memory_order_relaxed));
         values[13] = static_cast<jlong>(g_last_hs_diag.load(std::memory_order_relaxed));
+        values[14] = static_cast<jlong>(g_quic_retry_slot.seq);
+        values[15] = static_cast<jlong>(g_tcp_retry_slot.seq);
     }
 #endif
-    jlongArray out = env->NewLongArray(14);
+    jlongArray out = env->NewLongArray(16);
     if (out != nullptr) {
-        env->SetLongArrayRegion(out, 0, 14, values);
+        env->SetLongArrayRegion(out, 0, 16, values);
     }
     return out;
 }

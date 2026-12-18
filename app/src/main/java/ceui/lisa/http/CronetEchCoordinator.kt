@@ -56,6 +56,8 @@ internal class CronetEchCoordinator(
         fun setQuicProbeConfigOverride(echConfigList: ByteArray?) {}
         fun setQuicAllowCfFallback(allow: Boolean) {}
         fun getLastRetryConfigs(): ByteArray?
+        fun getQuicRetryConfigs(): ByteArray? = getLastRetryConfigs()
+        fun getTcpRetryConfigs(): ByteArray? = getLastRetryConfigs()
         fun getLastSslError(): String? = null
         fun getObservationSnapshot(): CronetEchNative.ObservationSnapshot
     }
@@ -512,39 +514,37 @@ internal class CronetEchCoordinator(
         val elapsedMs = elapsedNow()
         val afterSnap = nativeBridge.getObservationSnapshot()
 
-        if (afterSnap.retrySeq > beforeSnap.retrySeq) {
-            lastConsumedRetrySeq = maxOf(lastConsumedRetrySeq, afterSnap.retrySeq)
-            val retryBytes = nativeBridge.getLastRetryConfigs()
-            if (retryBytes != null && DnsWireCodec.isValidEchConfigList(retryBytes)) {
-                val matchesCurrent = retryBytes.contentEquals(initialBytes)
-                var changed = false
-                var applied = false
-                if (applyRetryResult) {
-                    changed = !matchesCurrent
-                    val retrySource = if (useQuic || afterSnap.lastRetryIsQuic) {
-                        CronetEchConfigStore.SOURCE_QUIC_RETRY
-                    } else {
-                        CronetEchConfigStore.SOURCE_TCP_RETRY
-                    }
-                    acceptNewConfig(retryBytes, retrySource)
-                    applied = true
+        val captured = selectUnconsumedRetryConfigLocked(afterSnap, beforeSnap)
+        if (captured != null) {
+            val retryBytes = captured.bytes
+            val matchesCurrent = retryBytes.contentEquals(initialBytes)
+            var changed = false
+            var applied = false
+            if (applyRetryResult) {
+                changed = !matchesCurrent
+                val retrySource = if (useQuic) {
+                    CronetEchConfigStore.SOURCE_QUIC_RETRY
+                } else {
+                    captured.source
                 }
-                return TcpExchangeTestResult(
-                    outcome = TcpExchangeOutcomeKind.RETRY_CONFIGS_CAPTURED,
-                    edgeIp = edgeIp,
-                    forceRetryProbe = forceRetryProbe,
-                    httpCode = outcome.httpCode,
-                    protocol = outcome.protocol,
-                    elapsedMs = elapsedMs,
-                    previousBytes = initialBytes,
-                    capturedBytes = retryBytes,
-                    updated = changed,
-                    appliedToRuntime = applied,
-                    matchesCurrent = matchesCurrent,
-                    error = outcome.error,
-                    useQuic = useQuic,
-                )
+                acceptNewConfig(retryBytes, retrySource)
+                applied = true
             }
+            return TcpExchangeTestResult(
+                outcome = TcpExchangeOutcomeKind.RETRY_CONFIGS_CAPTURED,
+                edgeIp = edgeIp,
+                forceRetryProbe = forceRetryProbe,
+                httpCode = outcome.httpCode,
+                protocol = outcome.protocol,
+                elapsedMs = elapsedMs,
+                previousBytes = initialBytes,
+                capturedBytes = retryBytes,
+                updated = changed,
+                appliedToRuntime = applied,
+                matchesCurrent = matchesCurrent,
+                error = outcome.error,
+                useQuic = useQuic,
+            )
         }
 
         val acceptedDelta = if (useQuic) {
@@ -757,21 +757,65 @@ internal class CronetEchCoordinator(
         isTryEchEnabled() && inFlightRefresh == null && consumePendingRetryConfigLocked() != null
     }
 
-    private fun consumePendingRetryConfigLocked(): String? {
-        val snapshot = nativeBridge.getObservationSnapshot()
-        if (snapshot.retrySeq <= lastConsumedRetrySeq) return null
-        lastConsumedRetrySeq = snapshot.retrySeq
-        val bytes = nativeBridge.getLastRetryConfigs() ?: return null
-        if (!DnsWireCodec.isValidEchConfigList(bytes) || bytes.contentEquals(currentConfig)) return null
+    private data class CapturedRetryConfig(val bytes: ByteArray, val source: String)
 
+    /**
+     * 取出尚未消费的合法 retry_configs：
+     * - 新原生层按 QUIC / TCP 分槽上报，QUIC 有未消费的合法配置时优先采用（QUIC 占优），
+     *   否则回退到 TCP 槽；
+     * - 旧快照（无分槽序号）走单槽兼容路径。
+     * 无论选中还是跳过，都会推进 [lastConsumedRetrySeq]，避免同一轮握手被重复消费。
+     */
+    private fun selectUnconsumedRetryConfigLocked(
+        snapshot: CronetEchNative.ObservationSnapshot,
+        baseline: CronetEchNative.ObservationSnapshot? = null,
+    ): CapturedRetryConfig? {
+        val quicSeq = snapshot.quicRetrySeq
+        val tcpSeq = snapshot.tcpRetrySeq
+        if (quicSeq > 0L || tcpSeq > 0L) {
+            val quicFloor = maxOf(lastConsumedRetrySeq, baseline?.quicRetrySeq ?: 0L)
+            val tcpFloor = maxOf(lastConsumedRetrySeq, baseline?.tcpRetrySeq ?: 0L)
+            val quicEligible = quicSeq > quicFloor
+            val tcpEligible = tcpSeq > tcpFloor
+            if (!quicEligible && !tcpEligible) return null
+            lastConsumedRetrySeq = maxOf(lastConsumedRetrySeq, quicSeq, tcpSeq)
+            if (quicEligible) {
+                val quicBytes = nativeBridge.getQuicRetryConfigs()
+                if (quicBytes != null && DnsWireCodec.isValidEchConfigList(quicBytes)) {
+                    return CapturedRetryConfig(quicBytes, CronetEchConfigStore.SOURCE_QUIC_RETRY)
+                }
+            }
+            if (tcpEligible) {
+                val tcpBytes = nativeBridge.getTcpRetryConfigs()
+                if (tcpBytes != null && DnsWireCodec.isValidEchConfigList(tcpBytes)) {
+                    return CapturedRetryConfig(tcpBytes, CronetEchConfigStore.SOURCE_TCP_RETRY)
+                }
+            }
+            return null
+        }
+        if (snapshot.retrySeq <= maxOf(lastConsumedRetrySeq, baseline?.retrySeq ?: 0L)) return null
+        lastConsumedRetrySeq = maxOf(lastConsumedRetrySeq, snapshot.retrySeq)
+        val bytes = nativeBridge.getLastRetryConfigs() ?: return null
+        if (!DnsWireCodec.isValidEchConfigList(bytes)) return null
         val source = if (snapshot.lastRetryIsQuic) {
             CronetEchConfigStore.SOURCE_QUIC_RETRY
         } else {
             CronetEchConfigStore.SOURCE_TCP_RETRY
         }
-        acceptNewConfig(bytes, source)
-        Timber.tag(TAG).i("ECH config refreshed directly from %s retry_configs (%d bytes)", source, bytes.size)
-        return source
+        return CapturedRetryConfig(bytes, source)
+    }
+
+    private fun consumePendingRetryConfigLocked(): String? {
+        val snapshot = nativeBridge.getObservationSnapshot()
+        val captured = selectUnconsumedRetryConfigLocked(snapshot) ?: return null
+        if (captured.bytes.contentEquals(currentConfig)) return null
+        acceptNewConfig(captured.bytes, captured.source)
+        Timber.tag(TAG).i(
+            "ECH config refreshed directly from %s retry_configs (%d bytes)",
+            captured.source,
+            captured.bytes.size,
+        )
+        return captured.source
     }
 
     private fun executeRefreshAsLeader(
@@ -892,36 +936,30 @@ internal class CronetEchCoordinator(
                 synchronized(raceLock) {
                     if (!winnerFound.get()) {
                         val afterSnap = nativeBridge.getObservationSnapshot()
-                        if (afterSnap.retrySeq > beforeSnap.retrySeq) {
-                            lastConsumedRetrySeq = maxOf(lastConsumedRetrySeq, afterSnap.retrySeq)
-                            val retryBytes = nativeBridge.getLastRetryConfigs()
-                            if (retryBytes != null && DnsWireCodec.isValidEchConfigList(retryBytes)) {
-                                val changed = !retryBytes.contentEquals(initialBytes)
-                                val retrySource = if (afterSnap.lastRetryIsQuic) {
-                                    CronetEchConfigStore.SOURCE_QUIC_RETRY
-                                } else {
-                                    CronetEchConfigStore.SOURCE_TCP_RETRY
-                                }
-                                acceptNewConfig(retryBytes, retrySource)
-                                winnerFound.set(true)
-                                winnerRef.set(
-                                    RefreshResult(
-                                        canUseEch = true,
-                                        configUpdated = changed,
-                                        fallbackPlainQuic = false,
-                                        source = retrySource,
-                                        needEngineRotate = true,
-                                    ),
-                                )
-                                Timber.tag(TAG).i(
-                                    "ECH config refreshed via concurrent %s retry_configs (%d bytes, changed=%s)",
-                                    retrySource,
-                                    retryBytes.size,
-                                    changed,
-                                )
-                                doneLatch.countDown()
-                                return
-                            }
+                        val captured = selectUnconsumedRetryConfigLocked(afterSnap, beforeSnap)
+                        if (captured != null) {
+                            val retryBytes = captured.bytes
+                            val changed = !retryBytes.contentEquals(initialBytes)
+                            val retrySource = captured.source
+                            acceptNewConfig(retryBytes, retrySource)
+                            winnerFound.set(true)
+                            winnerRef.set(
+                                RefreshResult(
+                                    canUseEch = true,
+                                    configUpdated = changed,
+                                    fallbackPlainQuic = false,
+                                    source = retrySource,
+                                    needEngineRotate = true,
+                                ),
+                            )
+                            Timber.tag(TAG).i(
+                                "ECH config refreshed via concurrent %s retry_configs (%d bytes, changed=%s)",
+                                retrySource,
+                                retryBytes.size,
+                                changed,
+                            )
+                            doneLatch.countDown()
+                            return
                         }
 
                         val accepted = if (isQuic) {
@@ -1108,6 +1146,8 @@ internal class CronetEchCoordinator(
                 }
 
                 override fun getLastRetryConfigs(): ByteArray? = CronetEchNative.getLastRetryConfigs()
+                override fun getQuicRetryConfigs(): ByteArray? = CronetEchNative.getQuicRetryConfigs()
+                override fun getTcpRetryConfigs(): ByteArray? = CronetEchNative.getTcpRetryConfigs()
 
                 override fun getLastSslError(): String? = CronetEchNative.getLastSslError()
 

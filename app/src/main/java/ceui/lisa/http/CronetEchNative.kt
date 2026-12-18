@@ -38,6 +38,8 @@ internal object CronetEchNative {
         val runEchHits: Long = 0L,
         val lastHsFlags: Long = 0L,
         val lastHsDiag: Long = 0L,
+        val quicRetrySeq: Long = 0L,
+        val tcpRetrySeq: Long = 0L,
     )
 
     @Volatile
@@ -121,6 +123,16 @@ internal object CronetEchNative {
         return runCatching { nativeGetLastRetryConfigs() }.getOrNull()
     }
 
+    fun getQuicRetryConfigs(): ByteArray? {
+        if (!libraryLoaded) return null
+        return runCatching { nativeGetQuicRetryConfigs() }.getOrNull()
+    }
+
+    fun getTcpRetryConfigs(): ByteArray? {
+        if (!libraryLoaded) return null
+        return runCatching { nativeGetTcpRetryConfigs() }.getOrNull()
+    }
+
     fun getLastSslError(): String? {
         if (!libraryLoaded) return null
         return runCatching { nativeGetLastSslError() }.getOrNull()
@@ -149,11 +161,13 @@ internal object CronetEchNative {
             runEchHits = if (arr.size >= 12) arr[11] else 0L,
             lastHsFlags = if (arr.size >= 13) arr[12] else 0L,
             lastHsDiag = if (arr.size >= 14) arr[13] else 0L,
+            quicRetrySeq = if (arr.size >= 15) arr[14] else 0L,
+            tcpRetrySeq = if (arr.size >= 16) arr[15] else 0L,
         )
     }
 
     /**
-     * 仅在显式 QUIC `config_id` 错配强测探针期间，校验服务端回落的证书是否为受系统根证书信任的
+     * QUIC ECH 握手证书校验失败时，校验服务端回落的证书是否为受系统根证书信任的
      * Cloudflare ECH 兜底证书（SAN 含 `cloudflare-ech.com`）。
      */
     @JvmStatic
@@ -226,6 +240,12 @@ internal object CronetEchNative {
 
     @JvmStatic
     private external fun nativeGetLastRetryConfigs(): ByteArray?
+
+    @JvmStatic
+    private external fun nativeGetQuicRetryConfigs(): ByteArray?
+
+    @JvmStatic
+    private external fun nativeGetTcpRetryConfigs(): ByteArray?
 
     @JvmStatic
     private external fun nativeGetLastSslError(): String?
