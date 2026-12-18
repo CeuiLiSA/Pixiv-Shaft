@@ -17,6 +17,7 @@ import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
@@ -47,9 +48,11 @@ import ceui.lisa.utils.ClipBoardUtils
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.plaza.PlazaPost
@@ -71,6 +74,7 @@ import ceui.pixiv.ui.user.binding_loadUserIcon
 import ceui.pixiv.utils.buildPinnedTagPreviewJson
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import ceui.pixiv.ui.navigation.TemplateRoute
 import androidx.core.view.isNotEmpty
@@ -606,15 +610,19 @@ internal fun ArtworkV3Fragment.tagsRenderer() =
                 TagEditSheet.show(childFragmentManager, illust.id)
             }
             b.tagsFlow.onPinTag = { name, translated, newPinned ->
-                val tagBean = TagsBean().apply {
-                    this.name = name
-                    this.translated_name = translated
+                viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this@tagsRenderer)) {
+                    LocalRuleDb.run {
+                        val tagBean = TagsBean().apply {
+                            this.name = name
+                            this.translated_name = translated
+                        }
+                        val previewJson = if (newPinned) buildPinnedTagPreviewJson(tagBean, illust) else null
+                        PixivOperate.insertPinnedSearchHistory(
+                            name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned, previewJson,
+                        )
+                    }
+                    Common.showToast(R.string.operate_success)
                 }
-                val previewJson = if (newPinned) buildPinnedTagPreviewJson(tagBean, illust) else null
-                PixivOperate.insertPinnedSearchHistory(
-                    name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned, previewJson,
-                )
-                Common.showToast(R.string.operate_success)
             }
         }
         b.tagsFlow.setTags(illust.tags.orEmpty())

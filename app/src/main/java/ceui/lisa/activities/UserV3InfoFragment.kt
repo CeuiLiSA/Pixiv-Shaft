@@ -12,18 +12,24 @@ import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentUserV3InfoBinding
 import ceui.lisa.helper.formatWebLinks
 import ceui.lisa.databinding.ItemV3ProfileChipBinding
 import ceui.lisa.models.UserDetailResponse
 import ceui.lisa.models.WorkspaceBean
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.viewmodel.UserViewModel
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.utils.Event
 import ceui.pixiv.api.model.WebUserDetail
 import ceui.pixiv.ui.comments.translateComment
 import ceui.pixiv.session.SessionManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** 作者简介折叠阈值，与 V3 详情页简介一致。 */
 private const val BIO_COLLAPSED_LINES = 5
@@ -63,17 +69,39 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
         _binding?.root?.updatePadding(top = clamped)
     }
 
-    private val muteSwitchListener =
+    private var muteToggleGeneration = 0
+
+    private val muteSwitchListener: android.widget.CompoundButton.OnCheckedChangeListener =
         android.widget.CompoundButton.OnCheckedChangeListener { _, isChecked ->
             val user = userViewModel.user.value?.user ?: return@OnCheckedChangeListener
-            if (isChecked) {
-                PixivOperate.muteUser(user)
-                userViewModel.isUserMuted.value = true
-            } else {
-                PixivOperate.unMuteUser(user)
-                userViewModel.isUserMuted.value = false
+            val desired = isChecked
+            val generation = ++muteToggleGeneration
+            lifecycleScope.launch(DbCallTracker.pageContextElement(this@UserV3InfoFragment)) {
+                val success = try {
+                    LocalRuleDb.run {
+                        if (desired) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                    }
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Timber.w(e, "user mute toggle failed")
+                    false
+                }
+                if (generation != muteToggleGeneration) return@launch
+                if (success) {
+                    userViewModel.isUserMuted.value = desired
+                    userViewModel.refreshEvent.value = Event(100, 0L)
+                } else {
+                    val current = userViewModel.isUserMuted.value == true
+                    val switch = _binding?.muteSwitch ?: return@launch
+                    if (switch.isChecked != current) {
+                        switch.setOnCheckedChangeListener(null)
+                        switch.isChecked = current
+                        switch.setOnCheckedChangeListener(muteSwitchListener)
+                    }
+                }
             }
-            userViewModel.refreshEvent.value = Event(100, 0L)
         }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

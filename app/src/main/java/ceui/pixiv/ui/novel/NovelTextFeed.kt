@@ -27,6 +27,7 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
@@ -42,6 +43,7 @@ import ceui.lisa.helper.WebLinkHelper
 import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
@@ -92,6 +94,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.text.NumberFormat
@@ -866,10 +869,14 @@ fun novelTagsRenderer(
             // 不构造 previewIllustsJson——那是插画强类型的封面预览，置顶标签页对没有
             // 预览的记录会回退成关键词卡，语义正确。
             cell.binding.tagsFlow.onPinTag = { name, _, newPinned ->
-                PixivOperate.insertPinnedSearchHistory(
-                    name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned,
-                )
-                Common.showToast(R.string.operate_success)
+                lifecycleOwner.lifecycleScope.launch {
+                    LocalRuleDb.run {
+                        PixivOperate.insertPinnedSearchHistory(
+                            name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned,
+                        )
+                    }
+                    Common.showToast(R.string.operate_success)
+                }
             }
         },
         recycle = { cell -> slots[cell]?.detach() },

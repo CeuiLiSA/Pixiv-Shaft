@@ -53,10 +53,14 @@ internal fun searchNumericId(
 
         if (illust != null) {
             PixivOperate.openIllustDetail(activity, illust)
-            PixivOperate.insertSearchHistory(keyword, SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID)
+            LocalRuleDb.submit(Runnable {
+                PixivOperate.insertSearchHistory(keyword, SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID)
+            })
         } else {
             if (transportError != null) ErrorCtrl.handleError(transportError) else Common.showToast(R.string.string_206)
-            PixivOperate.insertSearchHistory(keyword, SearchTypeUtil.SEARCH_TYPE_DB_USERID)
+            LocalRuleDb.submit(Runnable {
+                PixivOperate.insertSearchHistory(keyword, SearchTypeUtil.SEARCH_TYPE_DB_USERID)
+            })
             activity.startActivity(Intent(activity, UActivity::class.java).putExtra(Params.USER_ID, id))
         }
         onOpened?.run()

@@ -2,6 +2,7 @@ package ceui.pixiv.widgets
 
 import android.content.ClipData
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.util.AttributeSet
 import android.util.LruCache
@@ -12,9 +13,12 @@ import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.SearchActivity
 import ceui.lisa.activities.Shaft
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.SearchEntity
 import ceui.lisa.models.TagsBean
 import ceui.lisa.utils.ClipBoardUtils
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
@@ -38,6 +42,8 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitTagFlowView
 import ceui.pixiv.witstudio.widget.WitTagItem
 import com.hjq.toast.Toaster
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 internal fun resolveTagTranslationColor(palette: V3Palette): Int {
     // 译文属"非原文"：一律走未增强口径，用户设的颜色不该被增强静默改掉。
@@ -98,7 +104,25 @@ class V3TagFlowView @JvmOverloads constructor(
 
     @JvmOverloads
     fun showTagActionMenu(name: String, translation: String?, allowTopicAuthors: Boolean = true) {
-        val existing = PixivOperate.getSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
+        val appContext = context.applicationContext ?: context
+        localScope().launch {
+            val (existing, alreadyMuted) = LocalRuleDb.run {
+                val existing = PixivOperate.getSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
+                val alreadyMuted = AppDatabase.getAppDatabase(appContext).searchDao()
+                    .getTagMuteEntityByID(name.hashCode()) != null
+                existing to alreadyMuted
+            }
+            showTagActionMenu(name, translation, allowTopicAuthors, existing, alreadyMuted)
+        }
+    }
+
+    private fun showTagActionMenu(
+        name: String,
+        translation: String?,
+        allowTopicAuthors: Boolean,
+        existing: SearchEntity?,
+        alreadyMuted: Boolean,
+    ) {
         val translated = translation?.takeIf { it.isNotBlank() }
             ?: knownTranslations.get(name) ?: pinnedTagTranslation(existing?.previewIllustsJson)
         val hasTranslation = !translated.isNullOrBlank()
@@ -130,16 +154,24 @@ class V3TagFlowView @JvmOverloads constructor(
         val pinned = existing != null && existing.isPinned
         labels.add(context.getString(if (pinned) R.string.string_443 else R.string.string_442))
         actions.add {
-            if (pinHandler != null) pinHandler.invoke(name, translated, !pinned)
-            else {
-                val preview = existing?.previewIllustsJson ?: buildPinnedTagPreviewJson(TagsBean().apply {
-                    this.name = name
-                    this.translated_name = translated
-                })
-                PixivOperate.insertPinnedSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, !pinned, preview)
-                Toaster.showShort(R.string.operate_success)
+            if (pinHandler != null) {
+                pinHandler.invoke(name, translated, !pinned)
+                onTagActionsChanged?.run()
+            } else {
+                launchLocalWrite {
+                    LocalRuleDb.run {
+                        val preview = existing?.previewIllustsJson ?: buildPinnedTagPreviewJson(TagsBean().apply {
+                            this.name = name
+                            this.translated_name = translated
+                        })
+                        PixivOperate.insertPinnedSearchHistory(
+                            name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, !pinned, preview,
+                        )
+                    }
+                    Toaster.showShort(R.string.operate_success)
+                    onTagActionsChanged?.run()
+                }
             }
-            onTagActionsChanged?.run()
         }
         // 同义词词典（issue #904）：长按标签加入词典，备注自动填译文。
         // 功能总开关默认关闭，关闭时菜单与本功能存在之前完全一致。
@@ -151,13 +183,10 @@ class V3TagFlowView @JvmOverloads constructor(
         }
         // 已屏蔽的 tag 给「取消屏蔽」而不是再屏蔽一次（issue #1003）——重复 muteTag 的
         // REPLACE 会把「已屏蔽但未生效」的记录重置成生效，且用户无从在此解除屏蔽。
-        val alreadyMuted = AppDatabase.getAppDatabase(context).searchDao()
-            .getTagMuteEntityByID(name.hashCode()) != null
         if (alreadyMuted) {
             labels.add(context.getString(R.string.v3_tag_menu_unmute))
             actions.add {
                 unMuteTag(name, translated)
-                onTagActionsChanged?.run()
             }
         } else {
             labels.add(context.getString(R.string.v3_tag_menu_mute))
@@ -232,26 +261,40 @@ class V3TagFlowView @JvmOverloads constructor(
             this.name = name
             this.translated_name = translated
         }
-        // Java 方法的参数名对 Kotlin 不可见，这里只能按位置传。
-        val hits = TagRuleConflict.findIncomingConflicts(
-            listOf(bean),
-            false,
-            IllustNovelFilter.getMutedTags(),
-            IllustNovelFilter.getAllowTags(),
-        )
-        if (hits.isEmpty()) {
-            PixivOperate.muteTag(bean)
-            Toaster.showShort(R.string.string_382)
-            onTagActionsChanged?.run()
-            return
-        }
-        TagRuleConflictDialog.show(context, hits) { keep ->
-            val toWrite = TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
-            toWrite.forEach { PixivOperate.muteTag(it) }
-            // 选了「保留白名单」等于没加这条，什么都不该报——它本来就没进过名单，
-            // 说「已取消屏蔽」是答非所问。
-            if (toWrite.isNotEmpty()) Toaster.showShort(R.string.string_382)
-            onTagActionsChanged?.run()
+        launchLocalWrite {
+            // Java 方法的参数名对 Kotlin 不可见，这里只能按位置传。
+            val hits: List<TagRuleConflict.Hit>? = LocalRuleDb.run {
+                val hits = TagRuleConflict.findIncomingConflicts(
+                    listOf(bean),
+                    false,
+                    IllustNovelFilter.getMutedTags(),
+                    IllustNovelFilter.getAllowTags(),
+                )
+                if (hits.isEmpty()) {
+                    PixivOperate.muteTag(bean)
+                    null
+                } else {
+                    hits
+                }
+            }
+            if (hits == null) {
+                Toaster.showShort(R.string.string_382)
+                onTagActionsChanged?.run()
+                return@launchLocalWrite
+            }
+            TagRuleConflictDialog.show(context, hits) { keep ->
+                launchLocalWrite {
+                    val toWrite = LocalRuleDb.run {
+                        val toWrite = TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
+                        toWrite.forEach { PixivOperate.muteTag(it) }
+                        toWrite
+                    }
+                    // 选了「保留白名单」等于没加这条，什么都不该报——它本来就没进过名单，
+                    // 说「已取消屏蔽」是答非所问。
+                    if (toWrite.isNotEmpty()) Toaster.showShort(R.string.string_382)
+                    onTagActionsChanged?.run()
+                }
+            }
         }
     }
 
@@ -260,12 +303,34 @@ class V3TagFlowView @JvmOverloads constructor(
             this.name = name
             this.translated_name = translated
         }
-        PixivOperate.unMuteTag(bean, false)
-        Toaster.showShort(R.string.string_383)
+        launchLocalWrite {
+            LocalRuleDb.run { PixivOperate.unMuteTag(bean, false) }
+            Toaster.showShort(R.string.string_383)
+            onTagActionsChanged?.run()
+        }
+    }
+
+    private fun localScope(): CoroutineScope {
+        val owner = findViewTreeLifecycleOwner() ?: context.findLifecycleOwner()
+        return owner?.lifecycleScope ?: JavaAsync.appScope
+    }
+
+    private fun launchLocalWrite(block: suspend () -> Unit) {
+        localScope().launch { block() }
     }
 
     private companion object {
         // 只记 API 已返回的官方译文；打开菜单不预取网络，搜索历史正文仍保持原文。
         val knownTranslations = LruCache<String, String>(256)
+    }
+}
+
+private fun Context.findLifecycleOwner(): LifecycleOwner? {
+    var current: Context = this
+    while (true) {
+        if (current is LifecycleOwner) return current
+        val base = (current as? ContextWrapper)?.baseContext ?: return null
+        if (base === current) return null
+        current = base
     }
 }

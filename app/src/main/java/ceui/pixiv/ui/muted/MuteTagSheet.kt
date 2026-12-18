@@ -17,9 +17,11 @@ import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.SheetMuteTagBinding
 import ceui.lisa.helper.IllustNovelFilter
@@ -27,8 +29,10 @@ import ceui.lisa.models.TagsBean
 import ceui.loxia.User
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
@@ -40,6 +44,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import ceui.pixiv.ui.navigation.TemplateRoute
 
@@ -118,11 +123,9 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        readMutedState()
         applyAccent()
 
         binding.btnCancel.setOnClickListener { dismissAllowingStateLoss() }
-        binding.btnSave.setOnClickListener { save() }
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(requireContext(), TemplateActivity::class.java).apply {
                 putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MUTED_TAGS.key)
@@ -135,34 +138,51 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
         binding.sectionTagHint.isVisible = tags.isNotEmpty()
         // 只要还有一个维度可勾就得留着保存键：无标签但有作者的作品照样能屏蔽作者。
         binding.btnSave.isVisible = tags.isNotEmpty() || author != null
-        buildChips()
-        bindAuthorSection()
-        updateSummary()
+        binding.btnSave.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this@MuteTagSheet)) {
+            val state = LocalRuleDb.run { loadMutedState() }
+            if (!isAdded) return@launch
+            applyMutedState(state)
+            binding.btnSave.setOnClickListener { save() }
+            binding.btnSave.isEnabled = true
+            buildChips()
+            bindAuthorSection()
+            updateSummary()
+        }
     }
+
+    private data class MutedState(
+        val mutedByName: Map<String, TagsBean>,
+        val authorMuted: Boolean,
+    )
 
     /**
      * 读一次屏蔽表，按标签名匹配（与 legacy 一致：正则模式的记录也只按 name 比对）。
-     * DB 是 `allowMainThreadQueries` 的同步库，条数量级在几百，这里直接读。
+     * 在 [LocalRuleDb] 的 IO 队列上调用，避免在主线程查询 Room。
      */
-    private fun readMutedState() {
-        val muted = IllustNovelFilter.getMutedTags()
-        val mutedByName = muted.filter { !it.name.isNullOrEmpty() }.associateBy { it.name }
+    private fun loadMutedState(): MutedState {
+        val mutedByName = IllustNovelFilter.getMutedTags()
+            .filter { !it.name.isNullOrEmpty() }
+            .associateBy { it.name.orEmpty() }
+        // 作者维度按 id 查一行就够（type=MUTE_USER）。它没有「未生效」这一态——
+        // IllustNovelFilter.judgeUserID 只看记录在不在，所以那一行就是个开 / 关。
+        val authorMuted = author?.let { user ->
+            AppDatabase.getAppDatabase(Shaft.getContext())
+                .searchDao()
+                .getUserMuteEntityByID(user.id) != null
+        } ?: false
+        return MutedState(mutedByName, authorMuted)
+    }
+
+    private fun applyMutedState(state: MutedState) {
         tags.forEach { tag ->
-            val record = mutedByName[tag.name] ?: return@forEach
+            val record = state.mutedByName[tag.name] ?: return@forEach
             originallyMuted.add(tag.name)
             if (!record.isEffective) ineffective.add(tag.name)
         }
         selected.addAll(originallyMuted)
-
-        // 作者维度按 id 查一行就够（type=MUTE_USER）。它没有「未生效」这一态——
-        // IllustNovelFilter.judgeUserID 只看记录在不在，所以那一行就是个开 / 关。
-        author?.let { user ->
-            val authorMuted = AppDatabase.getAppDatabase(Shaft.getContext())
-                .searchDao()
-                .getUserMuteEntityByID(user.id) != null
-            authorOriginallyMuted = authorMuted
-            authorSelected = authorMuted
-        }
+        authorOriginallyMuted = state.authorMuted
+        authorSelected = state.authorMuted
     }
 
     /**
@@ -381,38 +401,53 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
             dismissAllowingStateLoss()
             return
         }
-        val hits = if (toMute.isEmpty()) {
-            emptyList()
-        } else {
-            // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
-            // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
-            val remainingMuted = if (toUnMute.isEmpty()) {
-                IllustNovelFilter.getMutedTags()
-            } else {
-                IllustNovelFilter.getMutedTags().filter { it.name !in toUnMute }
-            }
-            // Java 方法的参数名对 Kotlin 不可见，只能按位置传。
-            TagRuleConflict.findIncomingConflicts(
-                toMute,
-                false,
-                remainingMuted,
-                IllustNovelFilter.getAllowTags(),
-            )
-        }
         // Dialog 需要 Activity 的 window token；dismiss 之后 fragment 的 getActivity() 可能已经空了，
         // 所以先抓住再关 sheet。
         val host = activity
         dismissAllowingStateLoss()
-        if (hits.isEmpty()) {
-            commit(toMute, toUnMute, user)
-            return
-        }
-        // 存在冲突但宿主已销毁、无法弹窗向用户确认时直接放弃整批写入，不绕过冲突裁决落库。
-        if (host == null || host.isFinishing || host.isDestroyed) {
-            return
-        }
-        TagRuleConflictDialog.show(host, hits) { keep ->
-            commit(TagRuleConflictDialog.resolve(hits, keep, toMute), toUnMute, user)
+        val scope = JavaAsync.appScope
+        scope.launch {
+            val hits = if (toMute.isEmpty()) {
+                emptyList()
+            } else {
+                LocalRuleDb.run {
+                    // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
+                    // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
+                    val remainingMuted = if (toUnMute.isEmpty()) {
+                        IllustNovelFilter.getMutedTags()
+                    } else {
+                        IllustNovelFilter.getMutedTags().filter { it.name !in toUnMute }
+                    }
+                    // Java 方法的参数名对 Kotlin 不可见，只能按位置传。
+                    TagRuleConflict.findIncomingConflicts(
+                        toMute,
+                        false,
+                        remainingMuted,
+                        IllustNovelFilter.getAllowTags(),
+                    )
+                }
+            }
+            if (hits.isEmpty()) {
+                LocalRuleDb.run { commit(toMute, toUnMute, user) }
+                showSavedToast()
+                return@launch
+            }
+            // 存在冲突但宿主已销毁、无法弹窗向用户确认时直接放弃整批写入，不绕过冲突裁决落库。
+            if (host == null || host.isFinishing || host.isDestroyed) {
+                return@launch
+            }
+            TagRuleConflictDialog.show(host, hits) { keep ->
+                scope.launch {
+                    val toWrite = LocalRuleDb.run {
+                        val resolved = TagRuleConflictDialog.resolve(hits, keep, toMute)
+                        commit(resolved, toUnMute, user)
+                        resolved
+                    }
+                    if (toWrite.isNotEmpty() || toUnMute.isNotEmpty() || user != null) {
+                        showSavedToast()
+                    }
+                }
+            }
         }
     }
 
@@ -431,6 +466,9 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
                 PixivOperate.unMuteUser(it, false)
             }
         }
+    }
+
+    private fun showSavedToast() {
         Common.showToast(Shaft.getContext().getString(R.string.operate_success))
     }
 

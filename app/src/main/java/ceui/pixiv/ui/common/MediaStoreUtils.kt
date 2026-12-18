@@ -11,6 +11,8 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import ceui.lisa.R
 import ceui.lisa.utils.Common
@@ -35,7 +37,8 @@ private fun mimeFromName(name: String): String {
 }
 
 fun saveImageToGallery(context: Context, imageFile: File, displayName: String) {
-    runCatching {
+    val appContext = context.applicationContext ?: context
+    val message = runCatching<String?> {
         val destination = ceui.pixiv.download.config.DownloadItems.illustGalleryDestination(displayName)
         val handle = ceui.pixiv.download.DownloadsRegistry.downloads.openRaw(
             ceui.pixiv.download.model.Bucket.Illust,
@@ -43,7 +46,7 @@ fun saveImageToGallery(context: Context, imageFile: File, displayName: String) {
             // MediaStore.MIME_TYPE rejects wildcards on Q+, so resolve a concrete
             // type from the extension. Falls back to image/jpeg for unknown ones.
             mimeFromName(displayName),
-        ) ?: return@runCatching
+        ) ?: return@runCatching null
         handle.stream.use { outputStream ->
             FileInputStream(imageFile).use { inputStream ->
                 inputStream.copyTo(outputStream)
@@ -53,14 +56,17 @@ fun saveImageToGallery(context: Context, imageFile: File, displayName: String) {
         // MediaStore writes and triggers MediaScanner for SAF / legacy paths.
         // Without this, gallery apps may not see the image until next rescan.
         handle.onFinish()
-        Toaster.show(context.getString(R.string.string_181))
-    }.onFailure { ex ->
+        appContext.getString(R.string.string_181)
+    }.getOrElse { ex ->
         when (ex) {
             is IOException -> Timber.e("SaveImage IOException while saving image: ${ex.message}")
             is SecurityException -> Timber.e("SaveImage SecurityException: Permission issue: ${ex.message}")
             else -> Timber.e("SaveImage Unexpected error: ${ex.message}")
         }
-        Toaster.show(context.getString(R.string.save_image_failed, ex.message ?: ex.javaClass.simpleName))
+        appContext.getString(R.string.save_image_failed, ex.message ?: ex.javaClass.simpleName)
+    }
+    if (message != null) {
+        Handler(Looper.getMainLooper()).post { Toaster.show(message) }
     }
 }
 
