@@ -110,7 +110,6 @@ std::mutex g_config_mutex;
 bool g_ech_enabled = false;
 bool g_tcp_ech_enabled = false;
 bool g_quic_ech_enabled = false;
-bool g_quic_allow_cf_fallback = false;
 std::vector<std::uint8_t> g_ech_config_list;
 std::vector<std::uint8_t> g_tcp_probe_override_config_list;
 std::vector<std::uint8_t> g_quic_probe_override_config_list;
@@ -270,7 +269,10 @@ bool VerifyCloudflareCertViaJni(void* ssl) {
     return verified;
 }
 
-int HookQuicProbeVerify(void* ssl, std::uint8_t* out_alert) {
+// ECH 被服务端拒绝时，Cloudflare 会用外层 SNI（cloudflare-ech.com）的兜底证书继续握手。
+// 正常 QUIC 路径同样需要放行这张兜底证书，BoringSSL 才能把 ECH_REJECTED 和 retry_configs
+// 吐给上层；只接受系统根证书链可信且 SAN 匹配 cloudflare-ech.com 的证书。
+int HookQuicEchVerify(void* ssl, std::uint8_t* out_alert) {
     FnCustomVerify orig = nullptr;
     bool allow_cf = false;
     {
@@ -335,14 +337,12 @@ int HandleSetSni(void* ssl, const char* host, std::uint8_t is_quic) {
 
     std::vector<std::uint8_t> config_copy;
     bool using_override = false;
-    bool allow_cf_fallback = false;
     {
         std::lock_guard<std::mutex> lock(g_config_mutex);
         const bool path_enabled = is_quic ? g_quic_ech_enabled : g_tcp_ech_enabled;
         const auto& override_config =
             is_quic ? g_quic_probe_override_config_list : g_tcp_probe_override_config_list;
         using_override = !override_config.empty();
-        allow_cf_fallback = g_quic_allow_cf_fallback;
         const auto& selected_config = using_override ? override_config : g_ech_config_list;
         if (!g_ech_enabled || !path_enabled || selected_config.empty()) {
             return sni_ok;
@@ -354,15 +354,15 @@ int HandleSetSni(void* ssl, const char* host, std::uint8_t is_quic) {
     if (ech_ok == 1) {
         FnCustomVerify orig_verify = nullptr;
         std::uint8_t allow_cf = 0;
-        if (is_quic && (using_override || allow_cf_fallback)) {
+        if (is_quic) {
             auto* ssl_config = *reinterpret_cast<std::uint8_t* const*>(
                 reinterpret_cast<const std::uint8_t*>(ssl) + kSslOffsetConfig);
             if (ssl_config != nullptr) {
                 auto* cb_slot = reinterpret_cast<FnCustomVerify*>(
                     ssl_config + kSslConfigOffsetCustomVerify);
-                if (*cb_slot != nullptr && *cb_slot != &HookQuicProbeVerify) {
+                if (*cb_slot != nullptr && *cb_slot != &HookQuicEchVerify) {
                     orig_verify = *cb_slot;
-                    *cb_slot = &HookQuicProbeVerify;
+                    *cb_slot = &HookQuicEchVerify;
                     allow_cf = 1;
                     g_cf_verify_stage.store(1u, std::memory_order_relaxed);
                 } else {
@@ -784,12 +784,8 @@ Java_ceui_lisa_http_CronetEchNative_nativeSetQuicAllowCfFallback(
     JNIEnv*,
     jclass,
     jboolean allow) {
-#if defined(__aarch64__)
-    std::lock_guard<std::mutex> lock(g_config_mutex);
-    g_quic_allow_cf_fallback = (allow == JNI_TRUE);
-#else
+    // 保留 JNI 入口兼容 Java 侧调用；正常 QUIC 路径现已始终放行 Cloudflare 兜底证书。
     (void)allow;
-#endif
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL

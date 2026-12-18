@@ -60,6 +60,7 @@ internal class CronetEdgeRouter(
         CfPreferredEdgeStore.activeIpv4OrNull()
     },
     private val echCoordinator: CronetEchCoordinator? = null,
+    private val echEngineRotateExecutor: ExecutorService = defaultEchEngineRotateExecutor,
 ) {
 
     interface EngineFactory {
@@ -201,6 +202,7 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
+    private val echEngineRotatePending = AtomicBoolean(false)
 
     @Volatile
     private var engineUnavailable = false
@@ -411,7 +413,11 @@ internal class CronetEdgeRouter(
     private fun recreateActiveEngineLocked(): Boolean {
         if (engineUnavailable) return false
         return try {
-            createAndInstallEngineLocked(activeEdgeIp) != null
+            val recreated = createAndInstallEngineLocked(activeEdgeIp) != null
+            if (recreated) {
+                Timber.tag(TAG).i("Recreated CronetEngine(%s) after ECH config update", activeEdgeIp)
+            }
+            recreated
         } catch (t: Throwable) {
             Timber.tag(TAG).e(t, "Failed to recreate CronetEngine(%s) after ECH update", activeEdgeIp)
             false
@@ -442,13 +448,37 @@ internal class CronetEdgeRouter(
     }
 
     fun onRequestSucceeded(edgeIp: String, usedTcp: Boolean) {
-        synchronized(lock) {
-            if (activeEdgeIp == edgeIp) {
+        val onActiveEdge = synchronized(lock) {
+            if (activeEdgeIp != edgeIp) {
+                false
+            } else {
                 consecutiveFailures = 0
-                if (usedTcp && echCoordinator?.applyPendingRetryConfig() == true) {
-                    recreateActiveEngineLocked()
+                true
+            }
+        }
+        if (onActiveEdge && usedTcp && echCoordinator?.applyPendingRetryConfig() == true) {
+            scheduleEchEngineRotate()
+        }
+    }
+
+    /**
+     * TCP 回退成功后已拿到新的 ECH 配置，原生层配置也已热同步；引擎重建放到独立线程，
+     * 避免在业务请求线程上持锁创建 CronetEngine 阻塞后续并发请求。
+     */
+    private fun scheduleEchEngineRotate() {
+        if (!echEngineRotatePending.compareAndSet(false, true)) return
+        try {
+            echEngineRotateExecutor.execute {
+                echEngineRotatePending.set(false)
+                synchronized(lock) {
+                    if (activeEngine != null && !engineUnavailable) {
+                        recreateActiveEngineLocked()
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            echEngineRotatePending.set(false)
+            Timber.tag(TAG).w(t, "Failed to schedule CronetEngine rotation after ECH config update")
         }
     }
 
@@ -922,6 +952,11 @@ internal class CronetEdgeRouter(
         private val defaultShutdownExecutor: ExecutorService by lazy {
             val counter = AtomicInteger(1)
             Executors.newSingleThreadExecutor(daemonThreadFactory("cronet-engine-shutdown-", counter))
+        }
+
+        private val defaultEchEngineRotateExecutor: ExecutorService by lazy {
+            val counter = AtomicInteger(1)
+            Executors.newSingleThreadExecutor(daemonThreadFactory("cronet-engine-rotate-", counter))
         }
 
         private val defaultProbeCallbackExecutor: ExecutorService by lazy {
