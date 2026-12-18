@@ -64,6 +64,16 @@ public class HttpDns implements Dns {
             "210.140.139.131",
     };
 
+    private static final class DohLookupResult {
+        final List<InetAddress> addresses;
+        final String source;
+
+        DohLookupResult(List<InetAddress> addresses, String source) {
+            this.addresses = addresses;
+            this.source = source;
+        }
+    }
+
     private static final class InFlightLookup {
         final CountDownLatch latch = new CountDownLatch(1);
         volatile List<InetAddress> result;
@@ -265,9 +275,9 @@ public class HttpDns implements Dns {
             if (cacheRef.get() != targetCache) {
                 return;
             }
-            List<InetAddress> resolved = resolveViaDoHWithCache(hostname, targetCache, endpoints);
-            if (resolved != null && !resolved.isEmpty()) {
-                Common.showLog("HttpDns resolved " + hostname + " -> " + resolved);
+            DohLookupResult resolved = resolveViaDoHWithCache(hostname, targetCache, endpoints);
+            if (resolved != null) {
+                Common.showLog("HttpDns resolved " + hostname + " -> " + resolved.addresses);
             } else {
                 Common.showLog("HttpDns all DoH failed for " + hostname + ", will use fallback IPs");
             }
@@ -280,7 +290,7 @@ public class HttpDns implements Dns {
      * - 命中 5 分钟负缓存（上次 DoH 全部失败）直接返回 null，避免图片等高频请求重复卡死等待超时；
      * - 同一域名并发请求共享单次 in-flight DoH 查询（single-flight）。
      */
-    List<InetAddress> resolveViaDoHWithCache(
+    private DohLookupResult resolveViaDoHWithCache(
             String hostname,
             VersionedCache targetCache,
             List<DohEndpointItem> endpointsOverride
@@ -290,7 +300,7 @@ public class HttpDns implements Dns {
         }
         List<InetAddress> cached = targetCache.hosts.get(hostname);
         if (cached != null && !cached.isEmpty()) {
-            return cached;
+            return new DohLookupResult(cached, "DoH cache-hit");
         }
         Long failedNs = targetCache.failedAtNs.get(hostname);
         if (failedNs != null) {
@@ -309,14 +319,15 @@ public class HttpDns implements Dns {
                 Thread.currentThread().interrupt();
                 return null;
             }
-            return existing.result;
+            List<InetAddress> shared = existing.result;
+            return shared != null ? new DohLookupResult(shared, "DoH in-flight") : null;
         }
 
         try {
             List<InetAddress> recheck = targetCache.hosts.get(hostname);
             if (recheck != null && !recheck.isEmpty()) {
                 mine.result = recheck;
-                return recheck;
+                return new DohLookupResult(recheck, "DoH cache-hit");
             }
             Long recheckFailedNs = targetCache.failedAtNs.get(hostname);
             if (recheckFailedNs != null && (nanoClock.nanoTime() - recheckFailedNs) < FAILURE_CACHE_TTL_NS) {
@@ -334,7 +345,7 @@ public class HttpDns implements Dns {
                 targetCache.hosts.put(hostname, live);
                 targetCache.failedAtNs.remove(hostname);
                 mine.result = live;
-                return live;
+                return new DohLookupResult(live, "DoH live-query");
             }
             targetCache.failedAtNs.put(hostname, nanoClock.nanoTime());
             mine.result = null;
@@ -357,7 +368,8 @@ public class HttpDns implements Dns {
     }
 
     List<InetAddress> resolveForCurrentCache(String hostname) {
-        return resolveViaDoHWithCache(hostname, cacheRef.get(), null);
+        DohLookupResult result = resolveViaDoHWithCache(hostname, cacheRef.get(), null);
+        return result != null ? result.addresses : null;
     }
 
     boolean isDowngradedForTest() {
@@ -420,11 +432,12 @@ public class HttpDns implements Dns {
         }
         if (isSecureDnsEnabled()) {
             // DoH 开：优先复用缓存，并发请求 single-flight 去重，失败后 5 分钟内直接走兜底避免每张图重复超时
-            List<InetAddress> dohResult = resolveViaDoHWithCache(hostname, cacheRef.get(), null);
-            if (dohResult != null && !dohResult.isEmpty()) {
+            DohLookupResult dohResult = resolveViaDoHWithCache(hostname, cacheRef.get(), null);
+            if (dohResult != null) {
                 long elapsed = (System.nanoTime() - start) / 1_000_000;
-                Common.showLog("HttpDns lookup " + hostname + " → DoH " + dohResult + " [" + elapsed + "ms]");
-                return dohResult;
+                Common.showLog("HttpDns lookup " + hostname + " → " + dohResult.source
+                        + " " + dohResult.addresses + " [" + elapsed + "ms]");
+                return dohResult.addresses;
             }
         } else {
             // DoH 关：用户主动表示本地 DNS 可信，先走系统 DNS（issue #616 的核心诉求）
