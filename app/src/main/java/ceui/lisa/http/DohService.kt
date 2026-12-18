@@ -340,11 +340,12 @@ interface DohService {
                 if (cur is SocketTimeoutException || cur is java.util.concurrent.TimeoutException) {
                     return true
                 }
-                if (cur is org.chromium.net.NetworkException &&
-                    (cur.errorCode == org.chromium.net.NetworkException.ERROR_TIMED_OUT ||
-                        cur.errorCode == org.chromium.net.NetworkException.ERROR_CONNECTION_TIMED_OUT)
-                ) {
-                    return true
+                if (cur is org.chromium.net.NetworkException) {
+                    val isCronetTimeout = cur.errorCode == org.chromium.net.NetworkException.ERROR_TIMED_OUT ||
+                        cur.errorCode == org.chromium.net.NetworkException.ERROR_CONNECTION_TIMED_OUT
+                    if (isCronetTimeout) {
+                        return true
+                    }
                 }
                 val msg = cur.message?.lowercase(Locale.ROOT)
                 if (cur is InterruptedIOException && msg != null && ("timeout" in msg || "timed out" in msg)) {

@@ -68,7 +68,9 @@ public class Local {
         Shaft.applyHapticSettings(settings);
         if (previous != settings && settings != null && (previous == null
                 || previous.isUseSecureDns() != settings.isUseSecureDns()
-                || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings)))) {
+                || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings))
+                || !DohEndpointConfig.getEffectiveAlpnOrder(previous).equals(DohEndpointConfig.getEffectiveAlpnOrder(settings))
+                || DohEndpointConfig.getEffectiveH3TimeoutMs(previous) != DohEndpointConfig.getEffectiveH3TimeoutMs(settings))) {
             HttpDns.invalidate();
         }
         ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(

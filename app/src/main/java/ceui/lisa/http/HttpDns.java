@@ -85,24 +85,31 @@ public class HttpDns implements Dns {
     private final DohHostResolver dohResolver;
     private final NanoClock nanoClock;
     private final DohDowngradeScheduler downgradeScheduler;
+    private static final Object LIFECYCLE_LOCK = new Object();
+    private static volatile boolean sForeground = true;
     private static volatile HttpDns sHttpDns = null;
     private List<InetAddress> fallbackApiAddresses;
     private List<InetAddress> fallbackImageAddresses;
 
     private HttpDns() {
-        this(null, System::nanoTime, true);
+        this(null, System::nanoTime, true, sForeground);
     }
 
     HttpDns(DohHostResolver dohResolver, NanoClock nanoClock, boolean prewarmOnInit) {
+        this(dohResolver, nanoClock, prewarmOnInit, sForeground);
+    }
+
+    HttpDns(DohHostResolver dohResolver, NanoClock nanoClock, boolean prewarmOnInit, boolean initialForeground) {
         this.dohResolver = dohResolver != null ? dohResolver : this::queryDoHBlocking;
         this.nanoClock = nanoClock != null ? nanoClock : System::nanoTime;
         this.downgradeScheduler = new DohDowngradeScheduler(
                 () -> isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null,
                 this::runRecoveryProbe,
                 () -> {
-                    invalidate();
+                    onRecoverySucceeded();
                     return kotlin.Unit.INSTANCE;
-                }
+                },
+                initialForeground
         );
         fallbackApiAddresses = new ArrayList<>();
         for (String ip : FALLBACK_API_IPS) {
@@ -128,14 +135,25 @@ public class HttpDns implements Dns {
     }
 
     public static HttpDns getInstance() {
-        if (sHttpDns == null) {
+        HttpDns instance = sHttpDns;
+        if (instance == null) {
             synchronized (HttpDns.class) {
-                if (sHttpDns == null) {
-                    sHttpDns = new HttpDns();
+                instance = sHttpDns;
+                if (instance == null) {
+                    HttpDns created = new HttpDns();
+                    synchronized (LIFECYCLE_LOCK) {
+                        sHttpDns = created;
+                        if (sForeground) {
+                            created.downgradeScheduler.onForeground();
+                        } else {
+                            created.downgradeScheduler.onBackground();
+                        }
+                    }
+                    instance = created;
                 }
             }
         }
-        return sHttpDns;
+        return instance;
     }
 
     /**
@@ -161,24 +179,42 @@ public class HttpDns implements Dns {
     // 设置项切换时调用：Glide 等持有的 OkHttpClient 仍引用同一个 HttpDns 实例，
     // 所以这里清空已缓存的 DoH 结果，并按当前设置重新预热，让切换立即生效。
     public static void installLifecycleObserver(android.app.Application application) {
-        DohDowngradeScheduler.installLifecycleObserver(
-                application,
-                () -> {
-                    HttpDns instance = sHttpDns;
-                    if (instance != null) {
-                        instance.downgradeScheduler.onForeground();
+        synchronized (LIFECYCLE_LOCK) {
+            boolean installed = DohDowngradeScheduler.installLifecycleObserver(
+                    application,
+                    () -> {
+                        synchronized (LIFECYCLE_LOCK) {
+                            sForeground = true;
+                            HttpDns instance = sHttpDns;
+                            if (instance != null) {
+                                instance.downgradeScheduler.onForeground();
+                            }
+                        }
+                    },
+                    () -> {
+                        synchronized (LIFECYCLE_LOCK) {
+                            sForeground = false;
+                            HttpDns instance = sHttpDns;
+                            if (instance != null) {
+                                instance.downgradeScheduler.onBackground();
+                            }
+                        }
                     }
-                },
-                () -> {
-                    HttpDns instance = sHttpDns;
-                    if (instance != null) {
-                        instance.downgradeScheduler.onBackground();
-                    }
+            );
+            if (installed) {
+                // 首个 Activity 尚未启动，先置为后台，待 onActivityStarted 再切回前台；
+                // 避免后台组件拉起进程（如 Muzei / WorkManager）时误按前台开启周期探测。
+                sForeground = false;
+                HttpDns instance = sHttpDns;
+                if (instance != null) {
+                    instance.downgradeScheduler.onBackground();
                 }
-        );
+            }
+        }
     }
 
     public static void onNetworkChanged() {
+        DohService.resetPathSelection();
         HttpDns instance = sHttpDns;
         if (instance != null) {
             instance.downgradeScheduler.onNetworkChanged();
@@ -198,6 +234,18 @@ public class HttpDns implements Dns {
         }
     }
 
+    private void onRecoverySucceeded() {
+        VersionedCache nextCache = cacheRef.updateAndGet(
+                prev -> new VersionedCache(prev.version + 1L)
+        );
+        if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
+            List<String> endpoints = activeDohEndpoints();
+            for (String domain : PREWARM_DOMAINS) {
+                prewarmViaDoH(domain, endpoints, nextCache);
+            }
+        }
+    }
+
     public static void invalidate() {
         DohService.resetPathSelection();
         HttpDns instance = sHttpDns;
@@ -205,15 +253,7 @@ public class HttpDns implements Dns {
             return;
         }
         instance.downgradeScheduler.reset();
-        VersionedCache nextCache = instance.cacheRef.updateAndGet(
-                prev -> new VersionedCache(prev.version + 1L)
-        );
-        if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
-            List<String> endpoints = activeDohEndpoints();
-            for (String domain : PREWARM_DOMAINS) {
-                instance.prewarmViaDoH(domain, endpoints, nextCache);
-            }
-        }
+        instance.onRecoverySucceeded();
     }
 
     private static boolean isSecureDnsEnabled() {
@@ -283,6 +323,10 @@ public class HttpDns implements Dns {
                 mine.result = null;
                 return null;
             }
+            if (downgradeScheduler.isDowngraded()) {
+                mine.result = null;
+                return null;
+            }
             List<InetAddress> live = endpointsOverride != null
                     ? queryDoHBlocking(hostname, endpointsOverride)
                     : dohResolver.resolve(hostname);
@@ -296,7 +340,11 @@ public class HttpDns implements Dns {
             mine.result = null;
             return null;
         } catch (UnknownHostException e) {
-            if (e instanceof AllEndpointsTimedOutException) {
+            if (Thread.currentThread().isInterrupted()) {
+                mine.result = null;
+                return null;
+            }
+            if (e instanceof AllEndpointsTimedOutException && cacheRef.get() == targetCache) {
                 downgradeScheduler.onAllTimedOut();
             }
             targetCache.failedAtNs.put(hostname, nanoClock.nanoTime());
@@ -312,7 +360,12 @@ public class HttpDns implements Dns {
         return resolveViaDoHWithCache(hostname, cacheRef.get(), null);
     }
 
+    boolean isDowngradedForTest() {
+        return downgradeScheduler.isDowngraded();
+    }
+
     void resetCacheForTest() {
+        downgradeScheduler.reset();
         cacheRef.updateAndGet(prev -> new VersionedCache(prev.version + 1L));
     }
 
@@ -330,6 +383,9 @@ public class HttpDns implements Dns {
         }
         boolean allEndpointsTimedOut = !endpoints.isEmpty();
         for (String endpoint : endpoints) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new UnknownHostException("DoH resolution interrupted for " + hostname);
+            }
             try {
                 List<String> ips = DohService.queryARecordsBlocking(endpoint, hostname);
                 if (!ips.isEmpty()) {
@@ -346,7 +402,10 @@ public class HttpDns implements Dns {
                 }
                 allEndpointsTimedOut = false;
             } catch (Exception e) {
-                if (!(e instanceof DohAllTimedOutException) && !DohService.isTimeoutError(e)) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new UnknownHostException("DoH resolution interrupted for " + hostname);
+                }
+                if (!(e instanceof DohAllTimedOutException)) {
                     allEndpointsTimedOut = false;
                 }
                 Common.showLog("HttpDns DoH blocking failed for " + hostname + " via " + endpoint + ": " + e.getMessage());

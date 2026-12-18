@@ -1204,6 +1204,7 @@ public class Settings {
 
     public void setDohAlpnOrder(List<String> dohAlpnOrder) {
         this.dohAlpnOrder = dohAlpnOrder == null ? null : new ArrayList<>(dohAlpnOrder);
+        this.dohAlpnDefaultHttp1Migrated = true;
     }
 
     public int getDohH3TimeoutMs() {
@@ -2397,7 +2398,7 @@ public class Settings {
             return;
         }
         settings.dohAlpnDefaultHttp1Migrated = true;
-        settings.dohAlpnOrder = java.util.Collections.singletonList("http/1.1");
+        settings.dohAlpnOrder = new ArrayList<>(java.util.Collections.singletonList("http/1.1"));
     }
 
     // 插画V3详情页：下载按钮是否在左（true=左下载右收藏，false=左收藏右下载）

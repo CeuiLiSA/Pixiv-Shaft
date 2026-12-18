@@ -8,7 +8,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HttpDnsTest {
@@ -131,5 +133,77 @@ class HttpDnsTest {
         assertNull(dns.resolveForCurrentCache("app-api.pixiv.net"))
         assertNull(dns.resolveForCurrentCache("oauth.secure.pixiv.net"))
         assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun `stale all-timed-out lookup from previous cache generation does not downgrade reset cache`() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        val expected = listOf(InetAddress.getByAddress("app-api.pixiv.net", byteArrayOf(104, 18, 42, 239.toByte())))
+
+        val dns = HttpDns(
+            { host ->
+                val attempt = calls.incrementAndGet()
+                if (attempt == 1) {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    throw HttpDns.AllEndpointsTimedOutException(host)
+                }
+                expected
+            },
+            { 10_000_000_000L },
+            false,
+        )
+
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val staleFuture = executor.submit(Callable { dns.resolveForCurrentCache("i.pximg.net") })
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+
+            // 模拟旧请求超时前用户修改 DoH 配置触发 invalidate / reset
+            dns.resetCacheForTest()
+            assertFalse(dns.isDowngradedForTest())
+
+            release.countDown()
+            assertNull(staleFuture.get(5, TimeUnit.SECONDS))
+
+            // 旧代际超时不得把新代际打入全域降级
+            assertFalse(dns.isDowngradedForTest())
+            assertEquals(expected, dns.resolveForCurrentCache("app-api.pixiv.net"))
+            assertEquals(2, calls.get())
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `interrupted lookup does not poison 5 minute negative cache`() {
+        val calls = AtomicInteger(0)
+        val expected = listOf(InetAddress.getByAddress("i.pximg.net", byteArrayOf(210.toByte(), 140.toByte(), 139.toByte(), 134.toByte())))
+
+        val dns = HttpDns(
+            { host ->
+                if (calls.incrementAndGet() == 1) {
+                    Thread.currentThread().interrupt()
+                    throw UnknownHostException("interrupted for $host")
+                }
+                expected
+            },
+            { 10_000_000_000L },
+            false,
+        )
+
+        try {
+            assertNull(dns.resolveForCurrentCache("i.pximg.net"))
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+
+        // 中断不写入负缓存，后续正常请求应立即重试并成功
+        assertEquals(expected, dns.resolveForCurrentCache("i.pximg.net"))
+        assertEquals(2, calls.get())
     }
 }

@@ -1,5 +1,6 @@
 package ceui.lisa.http
 
+import android.app.Application
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.URL
@@ -19,7 +20,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class DohEndpointConfigTest {
 
     @Test
@@ -182,6 +188,12 @@ class DohEndpointConfigTest {
         legacy.dohAlpnOrder = listOf("http/2", "http/1.1")
         ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(legacy)
         assertEquals(listOf("http/2", "http/1.1"), legacy.dohAlpnOrder)
+
+        // 新对象显式调用 setDohAlpnOrder 后再迁移也不得被回滚为仅 http/1.1
+        val fresh = ceui.lisa.utils.Settings()
+        fresh.dohAlpnOrder = listOf("http/3", "http/1.1")
+        ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(fresh)
+        assertEquals(listOf("http/3", "http/1.1"), fresh.dohAlpnOrder)
     }
 
     @Test
@@ -527,5 +539,31 @@ class DohEndpointConfigTest {
         }
         assertEquals(listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_1_1), attempted)
         assertEquals("http/1.1", result.negotiatedProtocol)
+    }
+
+    @Test
+    fun `executeAttemptOrder throws DohAllTimedOutException only when every attempt timed out`() {
+        val order = listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1)
+        try {
+            DohService.executeAttemptOrder(order) { alpn ->
+                throw java.net.SocketTimeoutException("timeout on ${alpn.id}")
+            }
+            fail("Expected DohAllTimedOutException when all attempts timed out")
+        } catch (_: DohAllTimedOutException) {
+            // expected
+        }
+
+        try {
+            DohService.executeAttemptOrder(order) { alpn ->
+                when (alpn) {
+                    DohAlpnProtocol.HTTP_2 -> throw IllegalStateException("HTTP 502")
+                    DohAlpnProtocol.HTTP_1_1 -> throw java.net.SocketTimeoutException("timeout on http/1.1")
+                    DohAlpnProtocol.HTTP_3 -> error("unexpected")
+                }
+            }
+            fail("Expected raw SocketTimeoutException when an earlier attempt had a non-timeout error")
+        } catch (e: java.net.SocketTimeoutException) {
+            assertFalse(e is DohAllTimedOutException)
+        }
     }
 }

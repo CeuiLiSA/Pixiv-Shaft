@@ -1,5 +1,8 @@
 package ceui.lisa.http
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -150,5 +153,121 @@ class DohDowngradeSchedulerTest {
         scheduler.onForeground()
         assertTrue(scheduler.isForeground)
         assertEquals(listOf(30 * 60_000L), timer.activeTriggerTimes())
+    }
+
+    @Test
+    fun `starting in background does not schedule probes until foreground`() {
+        val timer = FakeTimerScheduler()
+        var probeCount = 0
+
+        val scheduler = DohDowngradeScheduler(
+            timerScheduler = timer,
+            shouldRunProbe = { true },
+            probeRunner = {
+                probeCount++
+                false
+            },
+            initialForeground = false,
+        )
+
+        scheduler.onAllTimedOut()
+        assertTrue(scheduler.isDowngraded)
+        assertFalse(scheduler.isForeground)
+        assertTrue(timer.activeTriggerTimes().isEmpty())
+
+        scheduler.onNetworkChanged()
+        assertTrue(timer.activeTriggerTimes().isEmpty())
+
+        timer.advanceTo(30 * 60_000L)
+        assertEquals(0, probeCount)
+
+        scheduler.onForeground()
+        assertEquals(listOf(40 * 60_000L), timer.activeTriggerTimes())
+    }
+
+    @Test
+    fun `stale timer firing after network change does not orphan new handle or double schedule`() {
+        val timer = FakeTimerScheduler()
+        var probeCount = 0
+
+        val scheduler = DohDowngradeScheduler(
+            timerScheduler = timer,
+            shouldRunProbe = { true },
+            probeRunner = {
+                probeCount++
+                false
+            },
+        )
+
+        scheduler.onAllTimedOut()
+        val stalePeriodicTask = timer.entries.single().task
+
+        // 模拟旧定时回调已出队待抢锁，此时网络变化取消旧任务并排入新定时
+        timer.nowMs = 8 * 60_000L
+        scheduler.onNetworkChanged()
+        assertEquals(
+            listOf(8 * 60_000L + 10_000L, 18 * 60_000L),
+            timer.activeTriggerTimes(),
+        )
+
+        // 旧定时回调晚一步进入 runProbe：必须直接忽略，不能抹掉新句柄或重复排期
+        stalePeriodicTask.run()
+        assertEquals(0, probeCount)
+        assertEquals(
+            listOf(8 * 60_000L + 10_000L, 18 * 60_000L),
+            timer.activeTriggerTimes(),
+        )
+
+        // 退到后台应能完整取消所有活跃句柄，不留孤儿定时器
+        scheduler.onBackground()
+        assertTrue(timer.activeTriggerTimes().isEmpty())
+    }
+
+    @Test
+    fun `in-flight probe finishing after reset does not trigger recovery or clear newer downgrade`() {
+        val timer = FakeTimerScheduler()
+        val probeStarted = CountDownLatch(1)
+        val allowProbeFinish = CountDownLatch(1)
+        var recoveredCount = 0
+
+        val scheduler = DohDowngradeScheduler(
+            timerScheduler = timer,
+            shouldRunProbe = { true },
+            probeRunner = {
+                probeStarted.countDown()
+                allowProbeFinish.await(5, TimeUnit.SECONDS)
+                true
+            },
+            onRecovered = { recoveredCount++ },
+        )
+
+        scheduler.onAllTimedOut()
+        val periodicEntry = timer.entries.single()
+        periodicEntry.cancelled = true
+
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val future = executor.submit(periodicEntry.task)
+            assertTrue(probeStarted.await(5, TimeUnit.SECONDS))
+
+            // 探测在途期间用户修改设置触发 reset，且新配置再次触发全超时降级
+            scheduler.reset()
+            assertFalse(scheduler.isDowngraded)
+            scheduler.onAllTimedOut()
+            assertTrue(scheduler.isDowngraded)
+            val activeBeforeFinish = timer.activeTriggerTimes()
+            assertEquals(1, activeBeforeFinish.size)
+
+            allowProbeFinish.countDown()
+            future.get(5, TimeUnit.SECONDS)
+
+            // 旧代际探测返回 true 不得回调 onRecovered 或清除新降级
+            assertEquals(0, recoveredCount)
+            assertTrue(scheduler.isDowngraded)
+            assertEquals(activeBeforeFinish, timer.activeTriggerTimes())
+        } finally {
+            allowProbeFinish.countDown()
+            executor.shutdownNow()
+        }
     }
 }

@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * DoH 全域超时降级与恢复探测器：
@@ -21,6 +22,7 @@ internal class DohDowngradeScheduler(
     private val shouldRunProbe: () -> Boolean = { true },
     private val probeRunner: () -> Boolean,
     private val onRecovered: () -> Unit = {},
+    initialForeground: Boolean = true,
 ) {
 
     interface TimerHandle {
@@ -53,7 +55,7 @@ internal class DohDowngradeScheduler(
         private set
 
     @Volatile
-    var isForeground: Boolean = true
+    var isForeground: Boolean = initialForeground
         private set
 
     constructor(
@@ -65,10 +67,27 @@ internal class DohDowngradeScheduler(
         shouldRunProbe = shouldRunProbe,
         probeRunner = probeRunner,
         onRecovered = onRecovered,
+        initialForeground = true,
     )
 
+    constructor(
+        shouldRunProbe: () -> Boolean,
+        probeRunner: () -> Boolean,
+        onRecovered: () -> Unit,
+        initialForeground: Boolean,
+    ) : this(
+        timerScheduler = DefaultTimerScheduler(),
+        shouldRunProbe = shouldRunProbe,
+        probeRunner = probeRunner,
+        onRecovered = onRecovered,
+        initialForeground = initialForeground,
+    )
+
+    private var generation: Long = 0L
     private var probeInFlight: Boolean = false
+    private var networkProbeToken: Long = 0L
     private var networkProbeHandle: TimerHandle? = null
+    private var periodicToken: Long = 0L
     private var periodicHandle: TimerHandle? = null
 
     fun onAllTimedOut() {
@@ -85,15 +104,11 @@ internal class DohDowngradeScheduler(
 
     fun onNetworkChanged() {
         synchronized(lock) {
-            networkProbeHandle?.cancel()
-            networkProbeHandle = null
+            cancelNetworkProbeLocked()
             // 网络变化后重置 10 分钟等待
-            periodicHandle?.cancel()
-            periodicHandle = null
+            cancelPeriodicLocked()
             if (isDowngraded && isForeground) {
-                networkProbeHandle = timerScheduler.schedule(NETWORK_CHANGE_PROBE_DELAY_MS) {
-                    runProbe(isPeriodic = false)
-                }
+                scheduleNetworkProbeLocked()
                 schedulePeriodicLocked()
             }
         }
@@ -111,32 +126,64 @@ internal class DohDowngradeScheduler(
     fun onBackground() {
         synchronized(lock) {
             isForeground = false
-            networkProbeHandle?.cancel()
-            networkProbeHandle = null
-            periodicHandle?.cancel()
-            periodicHandle = null
+            cancelNetworkProbeLocked()
+            cancelPeriodicLocked()
         }
     }
 
     fun reset() {
         synchronized(lock) {
+            generation++
             isDowngraded = false
-            networkProbeHandle?.cancel()
-            networkProbeHandle = null
-            periodicHandle?.cancel()
-            periodicHandle = null
+            cancelNetworkProbeLocked()
+            cancelPeriodicLocked()
+        }
+    }
+
+    private fun cancelNetworkProbeLocked() {
+        networkProbeToken++
+        networkProbeHandle?.cancel()
+        networkProbeHandle = null
+    }
+
+    private fun cancelPeriodicLocked() {
+        periodicToken++
+        periodicHandle?.cancel()
+        periodicHandle = null
+    }
+
+    private fun scheduleNetworkProbeLocked() {
+        cancelNetworkProbeLocked()
+        val token = networkProbeToken
+        val scheduledGeneration = generation
+        networkProbeHandle = timerScheduler.schedule(NETWORK_CHANGE_PROBE_DELAY_MS) {
+            runProbe(isPeriodic = false, expectedToken = token, expectedGeneration = scheduledGeneration)
         }
     }
 
     private fun schedulePeriodicLocked() {
-        periodicHandle?.cancel()
+        cancelPeriodicLocked()
+        val token = periodicToken
+        val scheduledGeneration = generation
         periodicHandle = timerScheduler.schedule(PERIODIC_PROBE_INTERVAL_MS) {
-            runProbe(isPeriodic = true)
+            runProbe(isPeriodic = true, expectedToken = token, expectedGeneration = scheduledGeneration)
         }
     }
 
-    private fun runProbe(isPeriodic: Boolean) {
+    private fun runProbe(
+        isPeriodic: Boolean,
+        expectedToken: Long,
+        expectedGeneration: Long,
+    ) {
         synchronized(lock) {
+            val tokenMatches = if (isPeriodic) {
+                periodicToken == expectedToken
+            } else {
+                networkProbeToken == expectedToken
+            }
+            if (!tokenMatches || generation != expectedGeneration) {
+                return
+            }
             if (isPeriodic) {
                 periodicHandle = null
             } else {
@@ -160,16 +207,16 @@ internal class DohDowngradeScheduler(
             var shouldNotifyRecovered = false
             synchronized(lock) {
                 probeInFlight = false
-                if (recovered) {
-                    isDowngraded = false
-                    networkProbeHandle?.cancel()
-                    networkProbeHandle = null
-                    periodicHandle?.cancel()
-                    periodicHandle = null
-                    shouldNotifyRecovered = true
-                    Common.showLog("HttpDns DoH probe succeeded -> recovered from global downgrade")
-                } else if (isPeriodic && isDowngraded && isForeground && periodicHandle == null) {
-                    schedulePeriodicLocked()
+                if (generation == expectedGeneration && isDowngraded) {
+                    if (recovered) {
+                        isDowngraded = false
+                        cancelNetworkProbeLocked()
+                        cancelPeriodicLocked()
+                        shouldNotifyRecovered = true
+                        Common.showLog("HttpDns DoH probe succeeded -> recovered from global downgrade")
+                    } else if (isPeriodic && isForeground && periodicHandle == null) {
+                        schedulePeriodicLocked()
+                    }
                 }
             }
             if (shouldNotifyRecovered) {
@@ -182,17 +229,15 @@ internal class DohDowngradeScheduler(
         const val NETWORK_CHANGE_PROBE_DELAY_MS: Long = 10_000L
         const val PERIODIC_PROBE_INTERVAL_MS: Long = 10 * 60 * 1000L
 
-        @Volatile
-        private var lifecycleObserverInstalled = false
+        private val lifecycleObserverInstalled = AtomicBoolean(false)
 
         @JvmStatic
         fun installLifecycleObserver(
             application: Application,
             onStart: Runnable,
             onStop: Runnable,
-        ) {
-            if (lifecycleObserverInstalled) return
-            lifecycleObserverInstalled = true
+        ): Boolean {
+            if (!lifecycleObserverInstalled.compareAndSet(false, true)) return false
             application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                 private var startedCount = 0
 
@@ -216,6 +261,7 @@ internal class DohDowngradeScheduler(
                     }
                 }
             })
+            return true
         }
     }
 }
