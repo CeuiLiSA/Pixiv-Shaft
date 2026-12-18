@@ -172,6 +172,8 @@
     <string name="see_pixiv_ez">Notsfsssf / Pix-EzViewer\'a bak</string>
     <string name="use_secure_dns_title">Güvenli DNS (DoH)</string>
     <string name="use_secure_dns_summary">Pixiv alan adlarını DoH ile çöz; yerel DNS\'iniz zaten güvenliyse kapatın</string>
+    <string name="try_ech_title">ECH dene</string>
+    <string name="try_ech_summary">Doğrudan bağlantılarda Encrypted Client Hello dene, başarısız olursa otomatik olarak geri dön</string>
     <string name="manage_secure_dns_title">Güvenli DNS (DoH) Yönetimi</string>
     <string name="manage_secure_dns_value">%1$d etkin</string>
     <string name="secure_dns_test_all">Tümünü Test Et</string>
@@ -2451,6 +2453,8 @@
     <string name="network_test_env_doh_off">Güvenli DNS kapalı</string>
     <string name="network_test_env_direct_on">Doğrudan bağlantı açık</string>
     <string name="network_test_env_direct_off">Doğrudan bağlantı kapalı</string>
+    <string name="network_test_env_ech_on">ECH denemesi açık</string>
+    <string name="network_test_env_ech_off">ECH denemesi kapalı</string>
     <string name="network_test_env_proxy_on">PxveAPI kullanılıyor · %1$s</string>
     <string name="network_test_env_proxy_off">PxveAPI kapalı</string>
     <string name="network_test_empty_hint">Ağ tanısını başlatmak için aşağıdaki &quot;Testi başlat&quot;a dokunun</string>
@@ -2563,6 +2567,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\nProtokol %1$s (doğrudan; TLS el sıkışma ayrıntısı yok)</string>
+    <string name="network_test_hs_ech_config_ready">\nECH yapılandırması hazır (%1$s, %2$d B)</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH yedek modda</string>
+    <string name="network_test_hs_ech_unavailable">\nECH yerel kancaları kullanılamıyor</string>
     <string name="network_test_hs_all_failed">Tümü başarısız (%1$d deneme)</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\nYaygın nedenler: bağlantı sıfırlandı / sertifika güvenilmez / TLS sürüm uyumsuzluğu</string>
@@ -2576,6 +2583,9 @@
     <string name="network_test_trace_step">CDN düğümü · mevcut konum -> düğüm</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">Geçerli alan alınamadı</string>
+    <string name="network_test_trace_sni_encrypted">Trace bağlantısı · Şifreli SNI (sni=encrypted)</string>
+    <string name="network_test_trace_sni_plaintext">Trace bağlantısı · Düz metin SNI (sni=plaintext)</string>
+    <string name="network_test_trace_sni_unknown">Trace bağlantısı · SNI durumu doğrulanamadı</string>
     <string name="network_test_edge_probe_step">Doğrudan bağlantı uç düğüm kontrolü</string>
     <string name="network_test_edge_probing">Kullanılabilir Cloudflare uç düğümleri aranıyor…</string>
     <string name="network_test_edge_probe_switched">%1$s → %2$s olarak değiştirildi (%3$s, %4$dms)</string>

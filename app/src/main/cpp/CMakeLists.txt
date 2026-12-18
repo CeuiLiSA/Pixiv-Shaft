@@ -58,3 +58,28 @@ target_link_options(shaft_filter PRIVATE
 set_target_properties(shaft_filter PROPERTIES
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN YES)
+# Cronet ECH 运行期 hook 伴生库（shaft_cronet_ech.cpp）：与 libcronet 配合开放 ECH 注入与 retry_configs 读取。
+add_library(shaft_cronet_ech SHARED shaft_cronet_ech.cpp)
+
+target_compile_features(shaft_cronet_ech PRIVATE cxx_std_20)
+target_compile_options(shaft_cronet_ech PRIVATE
+        -O2
+        -Wall
+        -Wextra
+        -Werror
+        -ffunction-sections
+        -fdata-sections)
+if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+    target_compile_options(shaft_cronet_ech PRIVATE -mbranch-protection=standard)
+endif()
+target_link_libraries(shaft_cronet_ech PRIVATE log dl)
+target_link_options(shaft_cronet_ech PRIVATE
+        -Wl,--gc-sections
+        -Wl,-z,relro
+        -Wl,-z,now
+        -Wl,-z,max-page-size=16384
+        -Wl,-z,common-page-size=16384)
+
+set_target_properties(shaft_cronet_ech PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN YES)

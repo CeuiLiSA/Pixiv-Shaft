@@ -136,7 +136,7 @@ class CronetEdgeRouterTest {
         assertEquals(0, probes.get())
 
         // 中间成功一次会清零连续失败计数
-        router.onRequestSucceeded("104.18.42.239")
+        router.onRequestSucceeded("104.18.42.239", usedTcp = false)
         assertFalse(router.onTransportFailure("104.18.42.239").shouldRetryIdempotent)
         assertEquals(0, probes.get())
 
@@ -531,6 +531,366 @@ class CronetEdgeRouterTest {
         assertFalse(probeOutcome.switched)
     }
 
+    @Test
+    fun `tcp fallback success adopts pending ECH retry config and rotates engine once`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x42 }
+        val native = object : CronetEchCoordinator.NativeBridge {
+            var configured: ByteArray? = null
+            var retrySeq = 0L
+            var retryBytes: ByteArray? = null
+
+            override fun ensureHooksInstalled(): Boolean = true
+            override fun isAvailable(): Boolean = true
+            override fun configure(
+                echEnabled: Boolean,
+                tcpEchEnabled: Boolean,
+                quicEchEnabled: Boolean,
+                echConfigList: ByteArray?,
+            ) {
+                configured = echConfigList?.copyOf()
+            }
+            override fun getLastRetryConfigs(): ByteArray? = retryBytes?.copyOf()
+            override fun getObservationSnapshot(): CronetEchNative.ObservationSnapshot =
+                CronetEchNative.ObservationSnapshot(
+                    obsSeq = retrySeq,
+                    retrySeq = retrySeq,
+                    lastIsQuic = false,
+                    lastAccepted = false,
+                    lastRejected = retrySeq > 0L,
+                    tcpAcceptedCount = 0L,
+                    tcpRejectedCount = if (retrySeq > 0L) 1L else 0L,
+                    quicAcceptedCount = 0L,
+                    quicRejectedCount = 0L,
+                    lastRetryIsQuic = false,
+                )
+        }
+        val persistence = object : CronetEchConfigStore.Persistence {
+            var saved: CronetEchConfigStore.StoredEchConfig? = null
+            override fun load(): CronetEchConfigStore.StoredEchConfig? = null
+            override fun save(bytes: ByteArray, source: String, updatedAtMs: Long) {
+                saved = CronetEchConfigStore.StoredEchConfig(bytes.copyOf(), source, updatedAtMs)
+            }
+            override fun clear() {
+                saved = null
+            }
+        }
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome = error("Unexpected TCP probe")
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                    error("Unexpected DNS probe")
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+        val created = mutableListOf<FakeCronetEngine>()
+        val router = newTestRouter(
+            engineCreator = { ip, _ -> FakeCronetEngine(ip).also { created += it } },
+            echCoordinator = coordinator,
+        )
+        router.acquireActiveEngine()!!.release()
+        assertEquals(1, created.size)
+
+        // QUIC 成功不走 TCP 回退分支
+        router.onRequestSucceeded("104.18.42.239", usedTcp = false)
+        assertEquals(1, created.size)
+        assertNull(persistence.saved)
+
+        native.retryBytes = freshConfig
+        native.retrySeq = 1L
+        router.onRequestSucceeded("104.18.42.239", usedTcp = true)
+
+        assertEquals(CronetEchConfigStore.SOURCE_TCP_RETRY, persistence.saved?.source)
+        assertTrue(freshConfig.contentEquals(persistence.saved?.bytes))
+        assertTrue(freshConfig.contentEquals(native.configured))
+        assertEquals(2, created.size)
+        assertTrue(created.first().shutdownCalled.get())
+        assertEquals("104.18.42.239", router.getActiveEdgeIp())
+
+        // 同一份 retry_configs 只消费一次，不重复重建引擎
+        router.onRequestSucceeded("104.18.42.239", usedTcp = true)
+        assertEquals(2, created.size)
+    }
+
+    @Test
+    fun `interceptor recovers to h3 via pending QUIC retry config when TCP path is reset`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x43 }
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(native)
+        native.quicRetryBytes = freshConfig
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 1L,
+            retrySeq = 1L,
+            lastIsQuic = true,
+            lastRejected = true,
+            quicRejectedCount = 1L,
+            lastRetryIsQuic = true,
+            quicRetrySeq = 1L,
+        )
+
+        val probeCalls = AtomicInteger(0)
+        val engines = mutableListOf<FakeCronetEngine>()
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, _ ->
+                val first = engines.isEmpty()
+                FakeCronetEngine(
+                    edgeIp = ip,
+                    failWith = if (first) fakeNetworkException(NetworkException.ERROR_CONNECTION_REFUSED) else null,
+                    protocol = "h3",
+                    responseBody = """{"ok":true,"edge":"$ip"}""",
+                ).also { engines += it }
+            },
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 15)
+            },
+            echCoordinator = coordinator,
+        )
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(CronetInterceptor(router))
+            .build()
+        client.newCall(
+            Request.Builder().url("https://app-api.pixiv.net/v1/walkthrough/illusts").get().build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals(Protocol.QUIC, resp.protocol)
+            assertTrue(resp.body!!.string().contains("104.18.42.239"))
+        }
+
+        assertEquals(2, engines.size)
+        assertEquals(0, probeCalls.get())
+        assertEquals("104.18.42.239", router.getActiveEdgeIp())
+        assertTrue(freshConfig.contentEquals(native.configured))
+        assertEquals(CronetEchConfigStore.SOURCE_QUIC_RETRY, native.persistence.saved?.source)
+    }
+
+    @Test
+    fun `interceptor probes QUIC ECH on connection reset and retries over h3 without edge failover`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x44 }
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(
+            native = native,
+            quicExchange = { _, _, _ ->
+                native.quicRetryBytes = freshConfig
+                native.snapshot = native.snapshot.copy(
+                    obsSeq = native.snapshot.obsSeq + 1L,
+                    retrySeq = native.snapshot.retrySeq + 1L,
+                    lastIsQuic = true,
+                    lastRejected = true,
+                    quicRejectedCount = native.snapshot.quicRejectedCount + 1L,
+                    lastRetryIsQuic = true,
+                    quicRetrySeq = native.snapshot.quicRetrySeq + 1L,
+                )
+                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_ECH_REJECTED")
+            },
+        )
+
+        val probeCalls = AtomicInteger(0)
+        val engines = mutableListOf<FakeCronetEngine>()
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            engineCreator = { ip, _ ->
+                val first = engines.isEmpty()
+                FakeCronetEngine(
+                    edgeIp = ip,
+                    failWith = if (first) fakeNetworkException(NetworkException.ERROR_CONNECTION_RESET) else null,
+                    protocol = "h3",
+                    responseBody = """{"ok":true,"edge":"$ip"}""",
+                ).also { engines += it }
+            },
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 15)
+            },
+            echCoordinator = coordinator,
+        )
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(CronetInterceptor(router))
+            .build()
+        client.newCall(
+            Request.Builder().url("https://app-api.pixiv.net/v1/walkthrough/illusts").get().build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals(Protocol.QUIC, resp.protocol)
+            assertTrue(resp.body!!.string().contains("104.18.42.239"))
+        }
+
+        assertEquals(2, engines.size)
+        assertEquals(0, probeCalls.get())
+        assertEquals("104.18.42.239", router.getActiveEdgeIp())
+        assertTrue(freshConfig.contentEquals(native.configured))
+        assertEquals(CronetEchConfigStore.SOURCE_QUIC_RETRY, native.persistence.saved?.source)
+    }
+
+    @Test
+    fun `stale QUIC rejection matching current config rotates engine without disabling ECH`() {
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(native)
+        native.quicRetryBytes = CronetEchConfigStore.seedBytes()
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 1L,
+            retrySeq = 1L,
+            lastIsQuic = true,
+            lastRejected = true,
+            quicRejectedCount = 1L,
+            lastRetryIsQuic = true,
+            quicRetrySeq = 1L,
+        )
+
+        val engineCreates = AtomicInteger(0)
+        val router = newTestRouter(
+            engineCreator = { ip, _ ->
+                engineCreates.incrementAndGet()
+                FakeCronetEngine(ip)
+            },
+            echCoordinator = coordinator,
+        )
+        router.acquireActiveEngine()!!.release()
+        assertEquals(1, engineCreates.get())
+
+        val outcome = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(outcome.shouldRetryIdempotent)
+        assertTrue(outcome.echRecovered)
+        assertEquals(2, engineCreates.get())
+        assertTrue(native.lastQuicEnabled)
+        assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+    }
+
+    @Test
+    fun `concurrent stale QUIC rejection after refresh rotates engine without fusing to plain QUIC`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x45 }
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(native)
+        native.quicRetryBytes = freshConfig
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 1L,
+            retrySeq = 1L,
+            lastIsQuic = true,
+            lastRejected = true,
+            quicRejectedCount = 1L,
+            lastRetryIsQuic = true,
+            quicRetrySeq = 1L,
+        )
+        // 并发请求 A 已经消费并刷新成功。
+        assertEquals(
+            CronetEchCoordinator.PendingRetryAdoption.UPDATED,
+            coordinator.adoptPendingRetryConfig(),
+        )
+
+        val engineCreates = AtomicInteger(0)
+        val router = newTestRouter(
+            engineCreator = { ip, _ ->
+                engineCreates.incrementAndGet()
+                FakeCronetEngine(ip)
+            },
+            echCoordinator = coordinator,
+        )
+        router.acquireActiveEngine()!!.release()
+        assertEquals(1, engineCreates.get())
+
+        // 请求 B 看到的仍是刷新前那一次拒绝（计数 1），pending 槽已被 A 消费。
+        val outcome = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(outcome.shouldRetryIdempotent)
+        assertTrue(outcome.echRecovered)
+        assertEquals(2, engineCreates.get())
+        assertTrue(native.lastQuicEnabled)
+        assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+    }
+
+    @Test
+    fun `QUIC failure on UDP-blocked edge where TCP ECH still succeeds does not deadlock edge failover`() {
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(
+            native = native,
+            tcpExchange = { _, _, _ ->
+                native.snapshot = native.snapshot.copy(
+                    tcpAcceptedCount = native.snapshot.tcpAcceptedCount + 1L,
+                )
+                CronetEchCoordinator.TcpExchangeOutcome(200, "h2", null)
+            },
+            quicExchange = { _, _, _ ->
+                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_QUIC_PROTOCOL_ERROR")
+            },
+        )
+        val probeCalls = AtomicInteger(0)
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239", "172.64.145.17"),
+            prober = { ip, _, _ ->
+                probeCalls.incrementAndGet()
+                if (ip == "172.64.145.17") {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 15)
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 300, "udp blocked")
+                }
+            },
+            echCoordinator = coordinator,
+        )
+        router.acquireActiveEngine()!!.release()
+
+        val first = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = false)
+        assertFalse(first.echRecovered)
+        assertFalse(first.shouldRetryIdempotent)
+
+        val second = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = false)
+        assertFalse(second.echRecovered)
+        assertTrue(second.shouldRetryIdempotent)
+        assertEquals("172.64.145.17", router.getActiveEdgeIp())
+        assertTrue(probeCalls.get() > 0)
+    }
+
+    @Test
+    fun `probeAndSwitch rotates active engine when ECH refresh recovers the same edge IP`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x61 }
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(
+            native = native,
+            quicExchange = { _, _, _ ->
+                native.quicRetryBytes = freshConfig
+                native.snapshot = native.snapshot.copy(
+                    retrySeq = 1L,
+                    quicRetrySeq = 1L,
+                    quicRejectedCount = 1L,
+                    lastRetryIsQuic = true,
+                )
+                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_ECH_REJECTED")
+            },
+        )
+        val engineCreates = AtomicInteger(0)
+        val probeRound = AtomicInteger(0)
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239"),
+            engineCreator = { ip, _ ->
+                engineCreates.incrementAndGet()
+                FakeCronetEngine(ip)
+            },
+            prober = { ip, _, _ ->
+                if (probeRound.incrementAndGet() == 1) {
+                    CronetEdgeRouter.ProbeAttempt(ip, null, null, 20, "ech rejected")
+                } else {
+                    CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 15)
+                }
+            },
+            echCoordinator = coordinator,
+        )
+        router.acquireActiveEngine()!!.release()
+        assertEquals(1, engineCreates.get())
+
+        val outcome = router.probeAndSwitch(force = true)
+        assertEquals("104.18.42.239", outcome.selectedIp)
+        assertEquals(2, engineCreates.get())
+    }
+
     private fun newTestRouter(
         clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
         store: InMemoryIpStore = InMemoryIpStore(),
@@ -547,6 +907,7 @@ class CronetEdgeRouterTest {
         prober: (String, Long, AtomicBoolean) -> CronetEdgeRouter.ProbeAttempt = { ip, _, _ ->
             CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 20)
         },
+        echCoordinator: CronetEchCoordinator? = null,
     ): CronetEdgeRouter {
         val directExecutor = Executor { it.run() }
         val directService = DirectExecutorService(directExecutor)
@@ -579,6 +940,8 @@ class CronetEdgeRouterTest {
             probeExecutor = directService,
             shutdownExecutor = directService,
             dohEnabledProvider = { dohEnabled },
+            echCoordinator = echCoordinator,
+            echEngineRotateExecutor = directService,
         )
     }
 
@@ -691,6 +1054,89 @@ class CronetEdgeRouterTest {
             }
         }
     }
+
+    private class RecordingPersistence : CronetEchConfigStore.Persistence {
+        var saved: CronetEchConfigStore.StoredEchConfig? = null
+        override fun load(): CronetEchConfigStore.StoredEchConfig? = saved
+        override fun save(bytes: ByteArray, source: String, updatedAtMs: Long) {
+            saved = CronetEchConfigStore.StoredEchConfig(bytes.copyOf(), source, updatedAtMs)
+        }
+        override fun clear() {
+            saved = null
+        }
+    }
+
+    private class FakeEchNativeBridge : CronetEchCoordinator.NativeBridge {
+        val persistence = RecordingPersistence()
+
+        @Volatile
+        var configured: ByteArray? = null
+
+        @Volatile
+        var lastQuicEnabled = false
+
+        @Volatile
+        var quicRetryBytes: ByteArray? = null
+
+        @Volatile
+        var tcpRetryBytes: ByteArray? = null
+
+        @Volatile
+        var snapshot = CronetEchNative.ObservationSnapshot(
+            0L, 0L, false, false, false, 0L, 0L, 0L, 0L,
+        )
+
+        override fun ensureHooksInstalled(): Boolean = true
+        override fun isAvailable(): Boolean = true
+        override fun configure(
+            echEnabled: Boolean,
+            tcpEchEnabled: Boolean,
+            quicEchEnabled: Boolean,
+            echConfigList: ByteArray?,
+        ) {
+            configured = echConfigList?.copyOf()
+            lastQuicEnabled = quicEchEnabled
+        }
+        override fun getLastRetryConfigs(): ByteArray? = (quicRetryBytes ?: tcpRetryBytes)?.copyOf()
+        override fun getQuicRetryConfigs(): ByteArray? = quicRetryBytes?.copyOf()
+        override fun getTcpRetryConfigs(): ByteArray? = tcpRetryBytes?.copyOf()
+        override fun getObservationSnapshot(): CronetEchNative.ObservationSnapshot = snapshot
+    }
+
+    private fun newEchCoordinator(
+        native: FakeEchNativeBridge,
+        tryEch: Boolean = true,
+        tcpExchange: (String, Long, () -> Boolean) -> CronetEchCoordinator.TcpExchangeOutcome = { _, _, _ ->
+            CronetEchCoordinator.TcpExchangeOutcome(null, null, "tcp reset")
+        },
+        quicExchange: (String, Long, () -> Boolean) -> CronetEchCoordinator.TcpExchangeOutcome = { _, _, _ ->
+            CronetEchCoordinator.TcpExchangeOutcome(null, null, "quic rejected")
+        },
+        dnsFallback: () -> ByteArray? = { null },
+    ): CronetEchCoordinator = CronetEchCoordinator(
+        nativeBridge = native,
+        persistence = native.persistence,
+        tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+            override fun runExchange(
+                edgeIp: String,
+                timeoutMs: Long,
+                cancelCheck: () -> Boolean,
+            ): CronetEchCoordinator.TcpExchangeOutcome = tcpExchange(edgeIp, timeoutMs, cancelCheck)
+
+            override fun runQuicExchange(
+                edgeIp: String,
+                timeoutMs: Long,
+                cancelCheck: () -> Boolean,
+            ): CronetEchCoordinator.TcpExchangeOutcome = quicExchange(edgeIp, timeoutMs, cancelCheck)
+        },
+        systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+            override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                dnsFallback()
+        },
+        tryEchEnabledProvider = { tryEch },
+        directConnectEnabledProvider = { true },
+        clockMs = { 1000L },
+    )
 
     private fun fakeNetworkException(code: Int): NetworkException =
         object : NetworkException("net error $code", null) {
