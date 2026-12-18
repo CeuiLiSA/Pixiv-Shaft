@@ -1327,6 +1327,16 @@
     <string name="v3_type_illustration">Illustration</string>
     <string name="v3_type_manga">Manga</string>
     <string name="v3_type_ugoira">Ugoira</string>
+    <string name="v3_search_title">Search title</string>
+    <string name="v3_title_search_series_manga">Search manga series title \"%1$s\"</string>
+    <string name="v3_title_search_full_manga">Search full manga title \"%1$s\"</string>
+    <string name="v3_title_search_manga">Search manga titled \"%1$s\"</string>
+    <string name="v3_title_search_all_artworks">Search all artworks titled \"%1$s\"</string>
+    <string name="v3_title_search_series_all">Search series title \"%1$s\"</string>
+    <string name="v3_title_search_full_all">Search full title \"%1$s\"</string>
+    <string name="v3_title_search_exact">Search title \"%1$s\"</string>
+    <string name="v3_title_search_open_series">Open manga series \"%1$s\"</string>
+    <string name="v3_title_copy">Copy title</string>
     <string name="v3_page_count_one">1 page</string>
     <string name="v3_page_count_many">%d pages</string>
     <string name="v3_expand_all_pages_title">Expand remaining %1$d pages</string>

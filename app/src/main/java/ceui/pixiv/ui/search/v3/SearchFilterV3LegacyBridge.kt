@@ -77,11 +77,21 @@ object SearchFilterV3LegacyBridge {
         }
 
         // ── 2. observe：SearchViewModel.filter 变化 → 翻译到 SearchModel ──
+        // 只允许当前激活 tab 对应的 filter 写入共享 SearchModel，防止初始化或后台 tab 监听
+        // 把启动时传入的 illust 专属条件（如 title_and_caption / content_type=manga）冲掉。
         vm.illustFilter.observe(activity) { filter ->
-            if (filter != null) applyToLegacy(filter, searchModel)
+            if (filter != null && searchModel.isNovel.value != true) {
+                applyToLegacy(filter, searchModel)
+            }
         }
         vm.novelFilter.observe(activity) { filter ->
-            if (filter != null) applyToLegacy(filter, searchModel)
+            if (filter != null && searchModel.isNovel.value == true) {
+                applyToLegacy(filter, searchModel)
+            }
+        }
+        searchModel.isNovel.observe(activity) { isNovel ->
+            val active = if (isNovel == true) vm.novelFilter.value else vm.illustFilter.value
+            if (active != null) applyToLegacy(active, searchModel)
         }
 
         // ── 3. 搜索事件 → searchModel.nowGo 触发老 fragment 刷新 ──
@@ -125,7 +135,8 @@ object SearchFilterV3LegacyBridge {
         // 不能种进 novel filter（novel 端点不识别），归一到总热度。
         val sort = (searchModel.sortType.value ?: baseline.sort)
             .let { if (isNovel) SortType.novelSafe(it)!! else it }
-        val target = SearchTarget.entries.firstOrNull { it.apiValue == searchModel.searchType.value }
+        val validTargets = if (isNovel) SearchTarget.forNovel() else SearchTarget.forIllust()
+        val target = validTargets.firstOrNull { it.apiValue == searchModel.searchType.value }
             ?: baseline.searchTarget
 
         // 两条桶独立解析：bookmarkMin/Max 走官方 query，starSize 走关键字后缀。

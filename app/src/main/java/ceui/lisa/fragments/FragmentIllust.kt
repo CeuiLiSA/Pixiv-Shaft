@@ -14,6 +14,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.method.ArrowKeyMovementMethod
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
 import ceui.pixiv.witstudio.haptic.WitHaptics
@@ -58,6 +59,8 @@ import ceui.pixiv.ui.common.MutedUserStore
 import ceui.pixiv.ui.detail.ArtworkThumbsSheet
 import ceui.pixiv.ui.detail.DownloadFab
 import ceui.pixiv.ui.detail.TagEditSheet
+import ceui.pixiv.ui.detail.bindSelectableTitleTap
+import ceui.pixiv.ui.detail.showArtworkTitleSearchMenu
 import ceui.pixiv.ui.detail.UgoiraPlayerAdapter
 import ceui.pixiv.ui.detail.ViewerPageLink
 import ceui.lisa.database.AppDatabase
@@ -713,8 +716,9 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
     }
 
     private fun setupTitle(illust: Illust) {
+        val canSearchTitle = !isSnapshotMode && !illust.title.isNullOrBlank()
         if (!isSnapshotMode && illust.series != null && !TextUtils.isEmpty(illust.series.title)) {
-            val clickableSpan: ClickableSpan = object : ClickableSpan() {
+            val seriesSpan: ClickableSpan = object : ClickableSpan() {
                 override fun onClick(widget: View) {
                     val intent = Intent(mContext, TemplateActivity::class.java)
                     intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.MANGA_SERIES_DETAIL.key)
@@ -730,17 +734,43 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                 }
             }
             val seriesString = getString(R.string.string_229)
-            val spannableString = SpannableString(
-                String.format("@%s %s", seriesString, illust.title.singleLineTitle())
-            )
+            val titlePart = illust.title.singleLineTitle()
+            val fullText = String.format("@%s %s", seriesString, titlePart)
+            val spannableString = SpannableString(fullText)
             spannableString.setSpan(
-                clickableSpan, 0, seriesString.length + 1,
+                seriesSpan, 0, seriesString.length + 1,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
+            if (canSearchTitle && seriesString.length + 2 < fullText.length) {
+                val titleSpan = object : ClickableSpan() {
+                    override fun onClick(widget: View) {
+                        WitHaptics.tick(widget)
+                        showArtworkTitleSearchMenu(mContext, illust, includeSeriesShortcut = false)
+                    }
+
+                    override fun updateDrawState(ds: TextPaint) {
+                        ds.color = baseBind.title.currentTextColor
+                        ds.isUnderlineText = false
+                    }
+                }
+                spannableString.setSpan(
+                    titleSpan, seriesString.length + 2, fullText.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            bindSelectableTitleTap(baseBind.title, enabled = false) {}
             baseBind.title.movementMethod = LinkMovementMethod.getInstance()
             baseBind.title.text = spannableString
         } else {
+            if (baseBind.title.isTextSelectable && baseBind.title.movementMethod !is ArrowKeyMovementMethod) {
+                baseBind.title.movementMethod = ArrowKeyMovementMethod.getInstance()
+            } else if (!baseBind.title.isTextSelectable) {
+                baseBind.title.movementMethod = null
+            }
             baseBind.title.text = illust.title.singleLineTitle()
+            bindSelectableTitleTap(baseBind.title, enabled = canSearchTitle) {
+                showArtworkTitleSearchMenu(mContext, illust, includeSeriesShortcut = false)
+            }
         }
     }
 

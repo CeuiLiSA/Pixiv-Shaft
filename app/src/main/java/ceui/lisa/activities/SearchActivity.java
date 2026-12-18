@@ -62,6 +62,10 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
 
     private final Fragment[] allPages = new Fragment[]{null, null, null};
     private String keyWord = "";
+    @Nullable
+    private String initialSearchType = null;
+    @Nullable
+    private String initialContentType = null;
     private SearchModel searchModel;
     private int index = 0;
     private int mPosition = 0;
@@ -81,6 +85,8 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
     protected void initBundle(Bundle bundle) {
         keyWord = bundle.getString(Params.KEY_WORD);
         index = bundle.getInt(Params.INDEX);
+        initialSearchType = bundle.getString(Params.SEARCH_TYPE);
+        initialContentType = bundle.getString(Params.CONTENT_TYPE);
     }
 
     /**
@@ -98,6 +104,14 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
         hintViewModel = new ViewModelProvider(this).get(SearchHintViewModel.class);
         searchModel.getKeyword().setValue(keyWord);
         searchModel.getIsNovel().setValue(index == 1);
+        if (searchModel.getSearchType().getValue() == null) {
+            if (!TextUtils.isEmpty(initialSearchType)) {
+                searchModel.getSearchType().setValue(initialSearchType);
+            }
+            if (!TextUtils.isEmpty(initialContentType)) {
+                searchModel.getContentType().setValue(initialContentType);
+            }
+        }
 
         // 首搜写历史：无论从哪儿带关键字进来（输入框搜索/提示词/热标签/详情页标签/发现/深链…），
         // 都在这唯一入口收口一次。首搜走 ensureLoaded 不发 nowGo，所以和下面的重搜 observer 不重复。
@@ -224,6 +238,16 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
             public CharSequence getPageTitle(int position) {
                 return TITLES[position];
             }
+
+            @Override
+            public void setPrimaryItem(@NonNull ViewGroup container, int position, @NonNull Object object) {
+                // BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT 在 setPrimaryItem/finishUpdate 内先于
+                // onPageSelected 把新 tab 推进 RESUMED（触发 onResume → ensureLoaded）。
+                // 必须在此之前同步当前 tab 对应的 filter，避免插画专属条件（如 title_and_caption）
+                // 在首次切到小说 tab 时漏进 SearchNovelRepo。
+                syncActiveTab(position);
+                super.setPrimaryItem(container, position, object);
+            }
         });
         baseBind.viewPager.addOnPageChangeListener(new ViewPager.OnPageChangeListener(){
             @Override
@@ -232,17 +256,7 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
             @Override
             public void onPageSelected(int position) {
                 hintViewModel.hideHints();
-                mPosition = position;
-                // V3 filter 不再用抽屉，全程禁掉抽屉触摸；SearchModel.isNovel 保持同步给
-                // V3 filter sheet 判当前 tab 类型（feeds 版搜索 fragment 已改看 searchType gate，不读 isNovel）。
-                MutableLiveData<Boolean> isNovel = searchModel.getIsNovel();
-                if (isNovel.getValue() != null) {
-                    if ((position == 0) && isNovel.getValue()) {
-                        isNovel.setValue(false);
-                    } else if (position == 1 && !isNovel.getValue()) {
-                        isNovel.setValue(true);
-                    }
-                }
+                syncActiveTab(position);
             }
 
             @Override
@@ -483,6 +497,20 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
         };
         getOnBackPressedDispatcher().addCallback(mExitConfirmCallback);
         refreshExitConfirmCallback();
+    }
+
+    private void syncActiveTab(int position) {
+        mPosition = position;
+        // V3 filter 不再用抽屉，全程禁掉抽屉触摸；SearchModel.isNovel 保持同步给
+        // V3 filter sheet 与 legacy bridge 切当前 tab 对应的筛选态。
+        MutableLiveData<Boolean> isNovel = searchModel.getIsNovel();
+        if (isNovel.getValue() != null) {
+            if (position == 0 && isNovel.getValue()) {
+                isNovel.setValue(false);
+            } else if (position == 1 && !isNovel.getValue()) {
+                isNovel.setValue(true);
+            }
+        }
     }
 
     private static final long EXIT_CONFIRM_WINDOW_MS = 2000;

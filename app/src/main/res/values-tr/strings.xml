@@ -1327,6 +1327,16 @@
     <string name="v3_type_illustration">İllüstrasyon</string>
     <string name="v3_type_manga">Manga</string>
     <string name="v3_type_ugoira">Ugoira</string>
+    <string name="v3_search_title">Başlığı ara</string>
+    <string name="v3_title_search_series_manga">\"%1$s\" manga serisini ara</string>
+    <string name="v3_title_search_full_manga">\"%1$s\" tam manga başlığını ara</string>
+    <string name="v3_title_search_manga">\"%1$s\" başlıklı mangaları ara</string>
+    <string name="v3_title_search_all_artworks">\"%1$s\" tüm eserlerde ara</string>
+    <string name="v3_title_search_series_all">\"%1$s\" seri başlığını ara</string>
+    <string name="v3_title_search_full_all">\"%1$s\" tam başlığını ara</string>
+    <string name="v3_title_search_exact">\"%1$s\" başlığını ara</string>
+    <string name="v3_title_search_open_series">\"%1$s\" manga serisini aç</string>
+    <string name="v3_title_copy">Başlığı kopyala</string>
     <string name="v3_page_count_one">1 sayfa</string>
     <string name="v3_page_count_many">%d sayfa</string>
     <string name="v3_expand_all_pages_title">Kalan %1$d sayfayı genişlet</string>

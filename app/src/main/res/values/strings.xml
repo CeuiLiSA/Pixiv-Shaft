@@ -1389,6 +1389,16 @@
     <string name="v3_type_illustration">插画</string>
     <string name="v3_type_manga">漫画</string>
     <string name="v3_type_ugoira">动图</string>
+    <string name="v3_search_title">搜索标题</string>
+    <string name="v3_title_search_series_manga">搜索系列标题「%1$s」（仅漫画）</string>
+    <string name="v3_title_search_full_manga">搜索完整标题「%1$s」（仅漫画）</string>
+    <string name="v3_title_search_manga">按标题搜索漫画「%1$s」</string>
+    <string name="v3_title_search_all_artworks">全站按标题搜索「%1$s」（含插画）</string>
+    <string name="v3_title_search_series_all">搜索系列标题「%1$s」</string>
+    <string name="v3_title_search_full_all">搜索完整标题「%1$s」</string>
+    <string name="v3_title_search_exact">按标题搜索「%1$s」</string>
+    <string name="v3_title_search_open_series">查看所属漫画系列「%1$s」</string>
+    <string name="v3_title_copy">复制标题</string>
     <string name="v3_page_count_one">1 页</string>
     <string name="v3_page_count_many">%d 页</string>
     <string name="v3_expand_all_pages_title">展开剩余 %1$d 张</string>

@@ -36,6 +36,8 @@ import ceui.pixiv.imageloader.awaitFile
 import ceui.pixiv.utils.NetworkStateManager
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.detail.TitleSearchQueryResolver
+import ceui.pixiv.ui.detail.showArtworkTitleSearchMenu
 import ceui.pixiv.ui.detail.showV3Menu
 import ceui.pixiv.ui.task.PageLoadRetryController
 import ceui.pixiv.ui.task.renderImageLoadStatusBanner
@@ -253,6 +255,9 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
 
     private fun wireTopBar() {
         binding.comicTopBar.comicBack.setOnChromeClickListener { activity?.finish() }
+        binding.comicTopBar.comicTitle.setOnChromeClickListener {
+            openTitleSearchMenu(hapticView = binding.comicTopBar.comicTitle)
+        }
         binding.comicTopBar.comicShare.setOnChromeClickListener { shareCurrentIllust() }
         binding.comicTopBar.comicMore.setOnChromeClickListener { showOverflowMenu() }
         binding.comicTopBar.pageStatusRetry.setOnChromeClickListener { retryController.retryAllFailed() }
@@ -481,7 +486,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     /** 顶栏 ⋮：书签 / 评论，有系列时再挂 系列上一篇/下一篇。分享不重复挂——顶栏已有常驻分享按钮。 */
     private fun showOverflowMenu() {
         val anchor = binding.comicTopBar.comicMore
-        val illust = (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded)?.illust
+        val illust = currentIllust()
         val hasSeries = illust?.series?.let { it.id != 0L } == true
         val tone = if (ComicReaderSettings.backgroundDark) {
             WitLiquidGlassView.Tone.DARK
@@ -499,6 +504,11 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
                 if (activeOverflowMenu === created) activeOverflowMenu = null
             }
             item(getString(R.string.comic_reader_bookmarks_button), R.drawable.ic_baseline_bookmark_24) { showBookmarksSheet() }
+            if (!illust?.title.isNullOrBlank()) {
+                item(getString(R.string.v3_search_title), R.drawable.ic_search_black_24dp) {
+                    openTitleSearchMenu()
+                }
+            }
             if (hasSeries) {
                 item(getString(R.string.comic_reader_prev_series), R.drawable.ic_baseline_arrow_back_ios_24) {
                     viewModel.jumpSeriesNeighbor(forward = false)
@@ -516,6 +526,17 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             }
         }
         if (created != null) activeOverflowMenu = created
+    }
+
+    private fun currentIllust(): Illust? =
+        (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded)?.illust
+            ?: ObjectPool.current<Illust>(resolveIllustId())
+
+    private fun openTitleSearchMenu(hapticView: View? = null) {
+        val illust = currentIllust() ?: return
+        if (TitleSearchQueryResolver.resolve(illust.title) == null) return
+        hapticView?.let { WitHaptics.tick(it) }
+        showArtworkTitleSearchMenu(requireContext(), illust, includeSeriesShortcut = true)
     }
 
     private fun showBookmarksSheet() {

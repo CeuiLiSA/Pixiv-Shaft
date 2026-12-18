@@ -1333,6 +1333,16 @@
     <string name="v3_type_illustration">Иллюстрация</string>
     <string name="v3_type_manga">Манга</string>
     <string name="v3_type_ugoira">Угоира</string>
+    <string name="v3_search_title">Поиск по названию</string>
+    <string name="v3_title_search_series_manga">Искать серию «%1$s» (манга)</string>
+    <string name="v3_title_search_full_manga">Искать полное название «%1$s» (манга)</string>
+    <string name="v3_title_search_manga">Искать мангу «%1$s»</string>
+    <string name="v3_title_search_all_artworks">Искать «%1$s» среди всех работ</string>
+    <string name="v3_title_search_series_all">Искать серию «%1$s»</string>
+    <string name="v3_title_search_full_all">Искать полное название «%1$s»</string>
+    <string name="v3_title_search_exact">Искать название «%1$s»</string>
+    <string name="v3_title_search_open_series">Открыть серию манги «%1$s»</string>
+    <string name="v3_title_copy">Копировать название</string>
     <string name="v3_page_count_one">1 стр.</string>
     <string name="v3_page_count_many">%d стр.</string>
     <string name="v3_expand_all_pages_title">Показать оставшиеся %1$d стр.</string>

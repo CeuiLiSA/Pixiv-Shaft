@@ -73,6 +73,7 @@ import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import java.text.NumberFormat
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.witstudio.haptic.WitHaptics
 import androidx.core.view.isNotEmpty
 
 /**
@@ -331,6 +332,19 @@ internal fun ArtworkV3Fragment.heroRenderer() =
         val ctx = requireContext()
         val b = cell.binding
         b.heroTitle.text = illust.title
+        val canSearchTitle = !isSnapshotMode && !illust.title.isNullOrBlank()
+        bindSelectableTitleTap(b.heroTitle, enabled = canSearchTitle) {
+            showArtworkTitleSearchMenu(ctx, illust, includeSeriesShortcut = false)
+        }
+        b.metaSearch.isVisible = canSearchTitle
+        if (canSearchTitle) {
+            b.metaSearch.setOnClickListener {
+                WitHaptics.tick(it)
+                showArtworkTitleSearchMenu(ctx, illust, includeSeriesShortcut = false)
+            }
+        } else {
+            b.metaSearch.setOnClickListener(null)
+        }
         b.metaType.text = when (illust.type) {
             "manga" -> ctx.getString(R.string.v3_type_manga)
             "ugoira" -> ctx.getString(R.string.v3_type_ugoira)

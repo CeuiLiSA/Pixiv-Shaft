@@ -1323,6 +1323,16 @@
     <string name="v3_type_illustration">插畫</string>
     <string name="v3_type_manga">漫畫</string>
     <string name="v3_type_ugoira">動圖</string>
+    <string name="v3_search_title">搜尋標題</string>
+    <string name="v3_title_search_series_manga">搜尋系列標題「%1$s」（僅漫畫）</string>
+    <string name="v3_title_search_full_manga">搜尋完整標題「%1$s」（僅漫畫）</string>
+    <string name="v3_title_search_manga">依標題搜尋漫畫「%1$s」</string>
+    <string name="v3_title_search_all_artworks">全站依標題搜尋「%1$s」（含插畫）</string>
+    <string name="v3_title_search_series_all">搜尋系列標題「%1$s」</string>
+    <string name="v3_title_search_full_all">搜尋完整標題「%1$s」</string>
+    <string name="v3_title_search_exact">依標題搜尋「%1$s」</string>
+    <string name="v3_title_search_open_series">查看所屬漫畫系列「%1$s」</string>
+    <string name="v3_title_copy">複製標題</string>
     <string name="v3_page_count_one">1 頁</string>
     <string name="v3_page_count_many">%d 頁</string>
     <string name="v3_expand_all_pages_title">展開剩餘 %1$d 頁</string>

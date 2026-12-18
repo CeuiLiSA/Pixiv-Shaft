@@ -99,10 +99,23 @@
                     tools:text="1 page" />
             </LinearLayout>
 
+            <ImageView
+                android:id="@+id/meta_search"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="8dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/v3_search_title"
+                android:padding="2dp"
+                android:src="@drawable/ic_search_black_24dp"
+                android:visibility="gone"
+                app:tint="@color/v3_text_2" />
+
             <FrameLayout
                 android:id="@+id/meta_translate_container"
                 android:layout_width="25dp"
-                android:layout_height="25dp">
+                android:layout_height="25dp"
+                android:layout_marginStart="8dp">
 
                 <ImageView
                     android:id="@+id/meta_translate"

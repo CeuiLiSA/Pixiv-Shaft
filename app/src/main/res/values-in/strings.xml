@@ -1331,6 +1331,16 @@
     <string name="v3_type_illustration">Ilustrasi</string>
     <string name="v3_type_manga">Manga</string>
     <string name="v3_type_ugoira">Ugoira</string>
+    <string name="v3_search_title">Cari judul</string>
+    <string name="v3_title_search_series_manga">Cari seri manga \"%1$s\"</string>
+    <string name="v3_title_search_full_manga">Cari judul lengkap manga \"%1$s\"</string>
+    <string name="v3_title_search_manga">Cari manga berjudul \"%1$s\"</string>
+    <string name="v3_title_search_all_artworks">Cari \"%1$s\" di semua karya</string>
+    <string name="v3_title_search_series_all">Cari judul seri \"%1$s\"</string>
+    <string name="v3_title_search_full_all">Cari judul lengkap \"%1$s\"</string>
+    <string name="v3_title_search_exact">Cari judul \"%1$s\"</string>
+    <string name="v3_title_search_open_series">Buka seri manga \"%1$s\"</string>
+    <string name="v3_title_copy">Salin judul</string>
     <string name="v3_page_count_one">1 halaman</string>
     <string name="v3_page_count_many">%d halaman</string>
     <string name="v3_expand_all_pages_title">Buka %1$d gambar lainnya</string>
