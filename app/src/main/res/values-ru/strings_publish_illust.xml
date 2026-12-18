@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">Изображения</string>
     <string name="publish_section_info">Описание и теги</string>
-    <string name="publish_section_classification">Рейтинг и пометки</string>
+    <string name="publish_section_classification">Тип и рейтинг</string>
     <string name="publish_section_visibility">Видимость и настройки</string>
 
     <string name="publish_badge_required">Обязательно</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s работ</string>
     <string name="publish_tags_recommended_label">Рекомендуемые теги</string>
 
+    <string name="publish_field_work_type">Тип работы</string>
+    <string name="publish_work_type_illust">Иллюстрация</string>
+    <string name="publish_work_type_manga">Манга</string>
     <string name="publish_field_age_rating">Возрастной рейтинг</string>
     <string name="publish_rating_all">Для всех</string>
     <string name="publish_field_sexual">Сексуальный контент</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">Нарушение правил может привести к скрытию работы или блокировке аккаунта.</string>
     <string name="publish_guidelines_terms_link">Открыть правила pixiv</string>
 
+    <string name="publish_info_work_type_title">О типе работы</string>
+    <string name="publish_info_work_type_1">Иллюстрация: для одиночных или многостраничных иллюстраций; отображается в разделе и рейтингах иллюстраций pixiv.</string>
+    <string name="publish_info_work_type_2">Манга: для комиксов с раскадровкой или сюжетом; отображается в разделе и рейтингах манги pixiv.</string>
     <string name="publish_info_age_title">Возрастные ограничения</string>
     <string name="publish_info_age_all">Для всех: подходит для любой аудитории.</string>
     <string name="publish_info_age_r18">R-18: содержит материалы для взрослых 18+.</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">Осталось:</string>
     <string name="publish_dock_preview">Предпросмотр</string>
     <string name="publish_dock_publish">Опубликовать</string>
+    <string name="publish_dock_publish_manga">Опубликовать мангу</string>
     <string name="publish_dock_publish_disabled">Осталось пунктов: %1$d</string>
     <string name="publish_dock_retry">Повторить</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">Опубликовано</string>
     <string name="publish_success_subtitle">Иллюстрация успешно размещена на pixiv</string>
+    <string name="publish_success_subtitle_manga">Манга успешно размещена на pixiv</string>
     <string name="publish_success_id_copy">ID работы %1$s · Нажмите для копирования</string>
     <string name="publish_success_work_meta">Изображений: %1$d · Тегов: %2$d</string>
+    <string name="publish_success_work_meta_manga">Страниц: %1$d · Тегов: %2$d</string>
     <string name="publish_success_view_work">Открыть работу</string>
     <string name="publish_success_another">Опубликовать ещё</string>
     <string name="publish_success_done">Готово</string>

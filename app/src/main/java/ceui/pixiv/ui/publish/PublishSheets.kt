@@ -58,6 +58,7 @@ import com.github.panpf.zoomimage.GlideZoomImageView
 
 enum class PublishInfoTopic {
     GUIDELINES,
+    WORK_TYPE,
     AGE_RATING,
     SEXUAL_CONTENT,
     AI_GENERATED,
@@ -215,6 +216,14 @@ class PublishInfoSheet : V3BottomSheetBase() {
             ),
             linkUrl = PublishLimits.PIXIV_GUIDELINES_URL,
             linkLabelRes = R.string.publish_guidelines_terms_link,
+        )
+        PublishInfoTopic.WORK_TYPE -> TopicSpec(
+            iconRes = R.drawable.ic_publish_illust_24,
+            titleRes = R.string.publish_info_work_type_title,
+            bullets = listOf(
+                R.string.publish_info_work_type_1,
+                R.string.publish_info_work_type_2,
+            ),
         )
         PublishInfoTopic.AGE_RATING -> TopicSpec(
             iconRes = R.drawable.ic_publish_shield_24,

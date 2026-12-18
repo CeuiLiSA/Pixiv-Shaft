@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">Kanvas karya</string>
     <string name="publish_section_info">Detail &amp; tag</string>
-    <string name="publish_section_classification">Rating &amp; deklarasi</string>
+    <string name="publish_section_classification">Jenis &amp; deklarasi</string>
     <string name="publish_section_visibility">Visibilitas &amp; kontrol</string>
 
     <string name="publish_badge_required">Wajib</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s karya</string>
     <string name="publish_tags_recommended_label">Tag direkomendasikan</string>
 
+    <string name="publish_field_work_type">Jenis karya</string>
+    <string name="publish_work_type_illust">Ilustrasi</string>
+    <string name="publish_work_type_manga">Manga</string>
     <string name="publish_field_age_rating">Batasan usia</string>
     <string name="publish_rating_all">Semua umur</string>
     <string name="publish_field_sexual">Konten seksual</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">Pelanggaran pedoman dapat menyebabkan karya disembunyikan atau akun ditangguhkan.</string>
     <string name="publish_guidelines_terms_link">Buka pedoman pixiv</string>
 
+    <string name="publish_info_work_type_title">Tentang jenis karya</string>
+    <string name="publish_info_work_type_1">Ilustrasi: Untuk karya ilustrasi satu atau beberapa gambar; tampil di bagian dan peringkat Ilustrasi pixiv.</string>
+    <string name="publish_info_work_type_2">Manga: Untuk komik berpanel atau cerita; tampil di bagian dan peringkat Manga pixiv.</string>
     <string name="publish_info_age_title">Tentang batasan usia</string>
     <string name="publish_info_age_all">Semua umur: Cocok untuk semua audiens.</string>
     <string name="publish_info_age_r18">R-18: Mengandung konten dewasa eksplisit 18+.</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">Kurang:</string>
     <string name="publish_dock_preview">Pratinjau</string>
     <string name="publish_dock_publish">Publikasikan</string>
+    <string name="publish_dock_publish_manga">Publikasikan manga</string>
     <string name="publish_dock_publish_disabled">%1$d item lagi</string>
     <string name="publish_dock_retry">Coba lagi</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">Berhasil dipublikasikan</string>
     <string name="publish_success_subtitle">Ilustrasi Anda kini tayang di pixiv</string>
+    <string name="publish_success_subtitle_manga">Manga Anda kini tayang di pixiv</string>
     <string name="publish_success_id_copy">ID Karya %1$s · Ketuk untuk salin</string>
     <string name="publish_success_work_meta">%1$d halaman · %2$d tag</string>
+    <string name="publish_success_work_meta_manga">%1$d halaman · %2$d tag</string>
     <string name="publish_success_view_work">Lihat karya</string>
     <string name="publish_success_another">Unggah karya lain</string>
     <string name="publish_success_done">Selesai</string>

@@ -355,6 +355,13 @@ class PublishIllustViewModel @Inject constructor(
         }
     }
 
+    fun selectWorkType(workType: PublishWorkType) {
+        if (_uiState.value.isInputLocked) return
+        _uiState.update { state ->
+            state.copy(draft = state.draft.copy(workType = workType))
+        }
+    }
+
     fun selectAgeRating(rating: PublishAgeRating) {
         if (_uiState.value.isInputLocked) return
         _uiState.update { state ->

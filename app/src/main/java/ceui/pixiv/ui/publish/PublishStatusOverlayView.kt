@@ -62,6 +62,7 @@ internal class PublishStatusOverlayView(
     // ── Success mode views ──
     private val successRoot: LinearLayout
     private val successBadge: PublishSuccessBadgeView
+    private val successSubtitle: TextView
     private val successIdPill: TextView
     private val successCover: ImageView
     private val successWorkTitle: TextView
@@ -210,7 +211,7 @@ internal class PublishStatusOverlayView(
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(18) },
         )
 
-        val successSubtitle = context.label(
+        successSubtitle = context.label(
             context.getString(R.string.publish_success_subtitle),
             14f,
             400,
@@ -413,12 +414,17 @@ internal class PublishStatusOverlayView(
                         Common.copy(context, stage.illustId.toString())
                     }
                 }
+                val isManga = stage.illust?.type?.equals(PublishWorkType.MANGA.apiValue, ignoreCase = true)
+                    ?: (state.draft.workType == PublishWorkType.MANGA)
+                successSubtitle.text = context.getString(
+                    if (isManga) R.string.publish_success_subtitle_manga else R.string.publish_success_subtitle,
+                )
                 successWorkTitle.text = stage.illust?.title?.takeIf { it.isNotBlank() }
                     ?: state.draft.title.trim()
                 val pageCount = stage.illust?.page_count?.takeIf { it > 0 } ?: state.draft.media.size
                 val tagCount = stage.illust?.tags?.size?.takeIf { it > 0 } ?: state.draft.tags.size
                 successWorkMeta.text = context.getString(
-                    R.string.publish_success_work_meta,
+                    if (isManga) R.string.publish_success_work_meta_manga else R.string.publish_success_work_meta,
                     pageCount,
                     tagCount,
                 )

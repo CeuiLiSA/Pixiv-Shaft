@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">작품 캔버스</string>
     <string name="publish_section_info">작품 정보 및 태그</string>
-    <string name="publish_section_classification">연령 제한 및 속성</string>
+    <string name="publish_section_classification">종류·연령 제한 및 속성</string>
     <string name="publish_section_visibility">공개 범위 및 설정</string>
 
     <string name="publish_badge_required">필수</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s 작품</string>
     <string name="publish_tags_recommended_label">추천 태그</string>
 
+    <string name="publish_field_work_type">작품 종류</string>
+    <string name="publish_work_type_illust">일러스트</string>
+    <string name="publish_work_type_manga">만화</string>
     <string name="publish_field_age_rating">연령 제한</string>
     <string name="publish_rating_all">전체 이용가</string>
     <string name="publish_field_sexual">성적 묘사</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">규정 위반 시 작품 비공개 처리 또는 계정 정지 조치가 적용될 수 있습니다.</string>
     <string name="publish_guidelines_terms_link">pixiv 이용약관 열기</string>
 
+    <string name="publish_info_work_type_title">작품 종류 안내</string>
+    <string name="publish_info_work_type_1">일러스트: 단컷 또는 여러 장의 일러스트 작품에 적합하며 pixiv 일러스트 탭과 랭킹에 표시됩니다.</string>
+    <string name="publish_info_work_type_2">만화: 컷 구성이나 스토리가 있는 만화 작품에 적합하며 pixiv 만화 탭과 랭킹에 표시됩니다.</string>
     <string name="publish_info_age_title">연령 제한 안내</string>
     <string name="publish_info_age_all">전체 이용가: 모든 연령대가 볼 수 있는 작품입니다.</string>
     <string name="publish_info_age_r18">R-18: 성인용 성적 표현이 포함된 작품입니다.</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">필요 항목:</string>
     <string name="publish_dock_preview">미리보기</string>
     <string name="publish_dock_publish">일러스트 투고</string>
+    <string name="publish_dock_publish_manga">만화 투고</string>
     <string name="publish_dock_publish_disabled">%1$d개 항목 남음</string>
     <string name="publish_dock_retry">다시 시도</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">투고 완료</string>
     <string name="publish_success_subtitle">일러스트가 pixiv에 게시되었습니다</string>
+    <string name="publish_success_subtitle_manga">만화가 pixiv에 게시되었습니다</string>
     <string name="publish_success_id_copy">작품 ID %1$s · 탭하여 복사</string>
     <string name="publish_success_work_meta">총 %1$d장 · 태그 %2$d개</string>
+    <string name="publish_success_work_meta_manga">총 %1$d페이지 · 태그 %2$d개</string>
     <string name="publish_success_view_work">게시된 작품 보기</string>
     <string name="publish_success_another">다음 일러스트 투고</string>
     <string name="publish_success_done">돌아가기</string>

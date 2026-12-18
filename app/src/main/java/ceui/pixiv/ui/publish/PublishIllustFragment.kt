@@ -542,6 +542,37 @@ class PublishIllustFragment : Fragment(R.layout.fragment_publish_illust) {
 
         val classificationCard = kit.studioCard(18)
 
+        // ── 作品种类（一级选插画后的二级作品种类：插画 / 漫画，对应 POST /v2/upload/illust 的 type 字段）──
+        classificationCard.addView(
+            kit.fieldHeaderRow(
+                title = getString(R.string.publish_field_work_type),
+                infoContentDescription = getString(R.string.publish_info_work_type_title),
+                onInfoClick = { PublishInfoSheet.show(parentFragmentManager, PublishInfoTopic.WORK_TYPE) },
+            ),
+            LinearLayout.LayoutParams(-1, -2),
+        )
+        val workTypeSegment = kit.connectedSegments(
+            options = listOf(
+                PublishStudioKit.SegmentOption(getString(R.string.publish_work_type_illust), null),
+                PublishStudioKit.SegmentOption(getString(R.string.publish_work_type_manga), null),
+            ),
+            onSelect = { idx ->
+                viewModel.selectWorkType(PublishWorkType.entries[idx])
+            },
+        )
+        classificationCard.addView(
+            workTypeSegment.container,
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) },
+        )
+
+        classificationCard.addView(
+            View(ctx).apply { setBackgroundColor(palette.cardHairline) },
+            LinearLayout.LayoutParams(-1, ctx.hairlinePx()).apply {
+                topMargin = ctx.dp(14)
+                bottomMargin = ctx.dp(10)
+            },
+        )
+
         // ── 年龄限制 ──
         classificationCard.addView(
             kit.fieldHeaderRow(
@@ -1004,7 +1035,8 @@ class PublishIllustFragment : Fragment(R.layout.fragment_publish_illust) {
         var lastSuggestKey: SuggestRenderKey? = null
         var lastRecommendedKey: Pair<List<PublishTagItem>, Set<String>>? = null
         var lastIssuesKey: List<PublishReadinessIssue>? = null
-        var lastPublishBtnReady: Boolean? = null
+        var lastPublishBtnStyle: PublishStudioKit.DockPrimaryButtonStyle? = null
+        var lastPublishBtnLabel: String? = null
         var lastShowOverlay = false
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -1151,6 +1183,7 @@ class PublishIllustFragment : Fragment(R.layout.fragment_publish_illust) {
                         }
 
                         // 3. Classification
+                        workTypeSegment.select(draft.workType.ordinal)
                         ageRatingSegment.select(draft.ageRating.ordinal)
                         sexualSegment.select(
                             draft.effectiveSexualContent.ordinal,
@@ -1183,7 +1216,11 @@ class PublishIllustFragment : Fragment(R.layout.fragment_publish_illust) {
                             PublishAgeRating.R18 -> kit.pink
                             PublishAgeRating.R18G -> kit.danger
                         }
-                        val ratingSummary = when (draft.ageRating) {
+                        val workTypeSummary = when (draft.workType) {
+                            PublishWorkType.ILLUST -> getString(R.string.publish_work_type_illust)
+                            PublishWorkType.MANGA -> getString(R.string.publish_work_type_manga)
+                        }
+                        val ratingSummary = workTypeSummary + " · " + when (draft.ageRating) {
                             PublishAgeRating.ALL_AGES -> getString(R.string.publish_rating_all)
                             PublishAgeRating.R18 -> "R-18"
                             PublishAgeRating.R18G -> "R-18G"
@@ -1259,19 +1296,41 @@ class PublishIllustFragment : Fragment(R.layout.fragment_publish_illust) {
                             }
                         }
 
+                        val dockBtnStyle = PublishStudioKit.resolveDockButtonStyle(
+                            isReadyToPublish = state.isReadyToPublish,
+                            hasIssues = issues.isNotEmpty(),
+                        )
                         val primaryLabel = when {
                             failedStage != null && state.isReadyToPublish -> getString(R.string.publish_dock_retry)
-                            state.isReadyToPublish -> getString(R.string.publish_dock_publish)
-                            else -> getString(R.string.publish_dock_publish_disabled, issues.size)
+                            state.isReadyToPublish -> getString(
+                                if (draft.workType == PublishWorkType.MANGA) {
+                                    R.string.publish_dock_publish_manga
+                                } else {
+                                    R.string.publish_dock_publish
+                                },
+                            )
+                            issues.isNotEmpty() -> getString(R.string.publish_dock_publish_disabled, issues.size)
+                            else -> getString(
+                                R.string.publish_stage_inspecting,
+                                state.inspectingMediaCount.coerceAtLeast(1),
+                            )
                         }
-                        if (lastPublishBtnReady != state.isReadyToPublish) {
-                            lastPublishBtnReady = state.isReadyToPublish
-                            kit.stylePrimaryDockButton(publishBtn, enabled = state.isReadyToPublish)
+                        val styleChanged = lastPublishBtnStyle != dockBtnStyle
+                        if (styleChanged) {
+                            lastPublishBtnStyle = dockBtnStyle
+                            kit.stylePrimaryDockButton(publishBtn, dockBtnStyle)
                         }
-                        publishBtn.setTextWithIcon(
-                            primaryLabel,
-                            if (state.isReadyToPublish) R.drawable.ic_publish_illust_24 else null,
-                        )
+                        if (styleChanged || lastPublishBtnLabel != primaryLabel) {
+                            lastPublishBtnLabel = primaryLabel
+                            publishBtn.setTextWithIcon(
+                                primaryLabel,
+                                if (dockBtnStyle == PublishStudioKit.DockPrimaryButtonStyle.ACTIVE) {
+                                    R.drawable.ic_publish_illust_24
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }
 

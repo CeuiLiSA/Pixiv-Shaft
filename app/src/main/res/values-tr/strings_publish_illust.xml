@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">Çizim tuvali</string>
     <string name="publish_section_info">Bilgiler ve etiketler</string>
-    <string name="publish_section_classification">Yaş sınırı ve beyan</string>
+    <string name="publish_section_classification">Tür ve yaş sınırı</string>
     <string name="publish_section_visibility">Görünürlük ve ayarlar</string>
 
     <string name="publish_badge_required">Gerekli</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s eser</string>
     <string name="publish_tags_recommended_label">Önerilen etiketler</string>
 
+    <string name="publish_field_work_type">Eser türü</string>
+    <string name="publish_work_type_illust">İllüstrasyon</string>
+    <string name="publish_work_type_manga">Manga</string>
     <string name="publish_field_age_rating">Yaş kısıtlaması</string>
     <string name="publish_rating_all">Tüm yaşlar</string>
     <string name="publish_field_sexual">Cinsel içerik</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">Kuralları ihlal eden eserler gizlenebilir veya hesap askıya alınabilir.</string>
     <string name="publish_guidelines_terms_link">pixiv kurallarını aç</string>
 
+    <string name="publish_info_work_type_title">Eser türü nedir?</string>
+    <string name="publish_info_work_type_1">İllüstrasyon: Tekli veya çok sayfalı çizimler içindir; pixiv İllüstrasyon bölümünde ve sıralamalarında yer alır.</string>
+    <string name="publish_info_work_type_2">Manga: Panelli veya hikâyeli çizgi romanlar içindir; pixiv Manga bölümünde ve sıralamalarında yer alır.</string>
     <string name="publish_info_age_title">Yaş kısıtlaması nedir?</string>
     <string name="publish_info_age_all">Tüm yaşlar: Genel izleyici için uygundur.</string>
     <string name="publish_info_age_r18">R-18: Yetişkinlere yönelik cinsel içerik barındırır.</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">Eksik:</string>
     <string name="publish_dock_preview">Önizle</string>
     <string name="publish_dock_publish">Yayınla</string>
+    <string name="publish_dock_publish_manga">Manga yayınla</string>
     <string name="publish_dock_publish_disabled">%1$d öğe kaldı</string>
     <string name="publish_dock_retry">Tekrar dene</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">Yayınlandı</string>
     <string name="publish_success_subtitle">Çiziminiz pixiv üzerinde yayınlandı</string>
+    <string name="publish_success_subtitle_manga">Manganız pixiv üzerinde yayınlandı</string>
     <string name="publish_success_id_copy">Eser ID %1$s · Kopyalamak için dokun</string>
     <string name="publish_success_work_meta">%1$d görsel · %2$d etiket</string>
+    <string name="publish_success_work_meta_manga">%1$d sayfa · %2$d etiket</string>
     <string name="publish_success_view_work">Eseri görüntüle</string>
     <string name="publish_success_another">Yeni çizim paylaş</string>
     <string name="publish_success_done">Tamam</string>

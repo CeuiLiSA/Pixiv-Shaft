@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">作品畫布</string>
     <string name="publish_section_info">作品資訊</string>
-    <string name="publish_section_classification">分級與內容聲明</string>
+    <string name="publish_section_classification">類型與分級聲明</string>
     <string name="publish_section_visibility">發佈範圍與互動</string>
 
     <string name="publish_badge_required">必填</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s 作品</string>
     <string name="publish_tags_recommended_label">推薦標籤</string>
 
+    <string name="publish_field_work_type">作品種類</string>
+    <string name="publish_work_type_illust">插畫</string>
+    <string name="publish_work_type_manga">漫畫</string>
     <string name="publish_field_age_rating">年齡限制</string>
     <string name="publish_rating_all">全年齡</string>
     <string name="publish_field_sexual">性描寫</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">違反作品投稿利用規則的使用者，將會被停止投稿作品公開，甚至停止帳號使用。</string>
     <string name="publish_guidelines_terms_link">查看 pixiv 服務條款</string>
 
+    <string name="publish_info_work_type_title">什麼是作品種類</string>
+    <string name="publish_info_work_type_1">插畫：適合單圖或多圖插畫作品，將歸類展示在 pixiv 的插畫分區與插畫榜單中。</string>
+    <string name="publish_info_work_type_2">漫畫：適合帶有分格、劇情或連載形式的漫畫作品，將歸類展示在 pixiv 的漫畫分區與漫畫榜單中。</string>
     <string name="publish_info_age_title">什麼是年齡限制</string>
     <string name="publish_info_age_all">全年齡：適合所有年齡層瀏覽的一般插畫作品。</string>
     <string name="publish_info_age_r18">R-18：包含成人向性表現內容，僅限年滿 18 歲且開啟限制級瀏覽的使用者檢視。</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">還差：</string>
     <string name="publish_dock_preview">預覽</string>
     <string name="publish_dock_publish">發佈插畫</string>
+    <string name="publish_dock_publish_manga">發佈漫畫</string>
     <string name="publish_dock_publish_disabled">還差 %1$d 項可發佈</string>
     <string name="publish_dock_retry">重試發佈</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">投稿成功</string>
     <string name="publish_success_subtitle">你的插畫已成功發佈至 pixiv</string>
+    <string name="publish_success_subtitle_manga">你的漫畫已成功發佈至 pixiv</string>
     <string name="publish_success_id_copy">作品 ID %1$s · 點擊複製</string>
     <string name="publish_success_work_meta">共 %1$d 張插畫 · %2$d 個標籤</string>
+    <string name="publish_success_work_meta_manga">共 %1$d 頁漫畫 · %2$d 個標籤</string>
     <string name="publish_success_view_work">查看已發佈作品</string>
     <string name="publish_success_another">繼續投稿下一幅</string>
     <string name="publish_success_done">返回</string>

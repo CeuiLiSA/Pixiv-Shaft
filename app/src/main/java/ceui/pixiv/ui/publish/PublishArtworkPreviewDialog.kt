@@ -28,6 +28,7 @@ import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.annotation.StringRes
 import androidx.core.os.bundleOf
 import androidx.core.text.HtmlCompat
 import androidx.core.view.OneShotPreDrawListener
@@ -236,6 +237,12 @@ internal object PublishArtworkPreviewMapper {
         } else {
             "—"
         }
+    }
+
+    @StringRes
+    fun workTypeLabelRes(workType: PublishWorkType): Int = when (workType) {
+        PublishWorkType.ILLUST -> R.string.v3_type_illustration
+        PublishWorkType.MANGA -> R.string.v3_type_manga
     }
 }
 
@@ -1159,7 +1166,7 @@ class PublishArtworkPreviewDialog : DialogFragment() {
             fun bind() {
                 val ctx = b.root.context
                 b.heroTitle.text = draft.title.trim().ifEmpty { getString(R.string.publish_preview_untitled) }
-                b.metaType.text = ctx.getString(R.string.v3_type_illustration)
+                b.metaType.text = ctx.getString(PublishArtworkPreviewMapper.workTypeLabelRes(draft.workType))
                 val ext = PublishArtworkPreviewMapper.coverExtension(draft)
                 b.metaExt.isVisible = ext != null
                 b.metaExtSep.isVisible = ext != null
@@ -1345,7 +1352,11 @@ class PublishArtworkPreviewDialog : DialogFragment() {
                 val chips = listOf(
                     DetailChipSpec(s(R.string.v3_detail_artwork_id), s(R.string.publish_preview_pending_id), DetailChipTone.ACCENT_MONO),
                     DetailChipSpec(s(R.string.v3_detail_user_id), uid, DetailChipTone.ACCENT_MONO),
-                    DetailChipSpec(s(R.string.v3_detail_type), s(R.string.v3_type_illustration), DetailChipTone.DEFAULT),
+                    DetailChipSpec(
+                        s(R.string.v3_detail_type),
+                        s(PublishArtworkPreviewMapper.workTypeLabelRes(draft.workType)),
+                        DetailChipTone.DEFAULT,
+                    ),
                     DetailChipSpec(
                         s(R.string.v3_detail_resolution),
                         PublishArtworkPreviewMapper.coverResolutionText(draft),

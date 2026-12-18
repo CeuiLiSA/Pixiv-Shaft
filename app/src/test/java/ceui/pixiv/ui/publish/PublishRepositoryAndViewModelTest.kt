@@ -271,7 +271,9 @@ class PublishRepositoryAndViewModelTest {
             // 重复标签不重复加入
             assertFalse(vm.addTag(PublishTagItem("パワーパフガールズ")))
 
-            // 填写标题并保存草稿
+            // 填写标题并保存草稿（同时校验 workType = MANGA 持久化与恢复）
+            vm.selectWorkType(PublishWorkType.MANGA)
+            assertEquals(PublishWorkType.MANGA, vm.uiState.value.draft.workType)
             vm.updateTitle("春日小画")
             vm.setGuidelinesAcknowledged(true)
             assertTrue(vm.uiState.value.isReadyToPublish)
@@ -287,8 +289,55 @@ class PublishRepositoryAndViewModelTest {
             vm2.restoreSavedDraft()
             advanceUntilIdle()
             assertEquals("春日小画", vm2.uiState.value.draft.title)
+            assertEquals(PublishWorkType.MANGA, vm2.uiState.value.draft.workType)
             assertEquals(2, vm2.uiState.value.draft.media.size)
             assertEquals(1, vm2.uiState.value.draft.tags.size)
+        }
+
+    @Test
+    fun `manga work type uploads with type=manga to v2 upload illust and returns manga detail`() =
+        runTest(testDispatcher) {
+            val store = InMemoryDraftStore()
+            val gateway = FakeMediaGateway()
+            val repo = createRepo(store, gateway)
+
+            val draft = PublishDraftData(
+                media = listOf(
+                    gateway.inspectUri("content://mock/p1.jpg"),
+                    gateway.inspectUri("content://mock/p2.jpg"),
+                ),
+                title = "明治深宫的塔菲",
+                caption = "关注塔菲谢谢喵",
+                tags = listOf(
+                    PublishTagItem("塔菲"),
+                    PublishTagItem("バーチャルYouTuber", "虚拟主播"),
+                ),
+                workType = PublishWorkType.MANGA,
+                guidelinesAcknowledged = true,
+            )
+
+            server.enqueue(MockResponse().setBody("""{"convert_key":"4b1b4bf7ecb84d2b6369952031330b25"}"""))
+            server.enqueue(MockResponse().setBody("""{"illust_id":0,"status":"RUNNING"}"""))
+            server.enqueue(MockResponse().setBody("""{"illust_id":153374321,"status":"COMPLETE"}"""))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"illust":{"id":153374321,"title":"明治深宫的塔菲","type":"manga","page_count":2}}""",
+                ),
+            )
+
+            val finalStage = repo.publishIllust(draft) {}
+            assertTrue(finalStage is PublishStage.Succeeded)
+            finalStage as PublishStage.Succeeded
+            assertEquals(153374321L, finalStage.illustId)
+            assertEquals("manga", finalStage.illust?.type)
+
+            val uploadReq = server.takeRequest()
+            assertEquals("POST", uploadReq.method)
+            assertEquals("/v2/upload/illust", uploadReq.path)
+            val bodyUtf8 = uploadReq.body.readUtf8()
+            assertTrue(Regex("""name="type"(?:\r\n[^\r\n]+)*\r\n\r\nmanga\r\n""").containsMatchIn(bodyUtf8))
+            assertTrue(bodyUtf8.contains("明治深宫的塔菲"))
+            assertTrue(bodyUtf8.contains("バーチャルYouTuber"))
         }
 
     @Test

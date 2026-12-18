@@ -62,6 +62,39 @@ class PublishModelsAndDraftTest {
     }
 
     @Test
+    fun `form fields match Pixiv iOS manga upload capture byte-for-byte`() {
+        val mangaDraft = PublishDraftData(
+            media = listOf(validMedia("m1"), validMedia("m2")),
+            title = "明治深宫的塔菲",
+            caption = "关注塔菲谢谢喵",
+            tags = listOf(
+                PublishTagItem("塔菲"),
+                PublishTagItem("バーチャルYouTuber", "虚拟主播"),
+            ),
+            workType = PublishWorkType.MANGA,
+            guidelinesAcknowledged = true,
+        )
+        assertEquals(
+            listOf(
+                "type" to "manga",
+                "title" to "明治深宫的塔菲",
+                "caption" to "关注塔菲谢谢喵",
+                "visibility_scope" to "0",
+                "x_restrict" to "none",
+                "is_sexual" to "false",
+                "illust_ai_type" to "1",
+                "comment_access_control" to "0",
+                "is_allow_citation_work" to "true",
+                "tag_full_lock" to "0",
+                "is_user_event" to "false",
+                "tags[]" to "塔菲",
+                "tags[]" to "バーチャルYouTuber",
+            ),
+            PublishFormFields.buildTextFields(mangaDraft),
+        )
+    }
+
+    @Test
     fun `non-default settings map to exact Pixiv API enums including inverted tag_full_lock`() {
         val draft = validDraft().copy(
             ageRating = PublishAgeRating.R18,
@@ -160,6 +193,7 @@ class PublishModelsAndDraftTest {
     @Test
     fun `draft codec roundtrips full draft cleanly and ignores corrupt input`() {
         val original = validDraft().copy(
+            workType = PublishWorkType.MANGA,
             ageRating = PublishAgeRating.R18G,
             aiType = PublishAiType.AI_GENERATED,
             visibility = PublishVisibility.LOGIN_ONLY,
@@ -173,6 +207,12 @@ class PublishModelsAndDraftTest {
         val decoded = PublishDraftCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(original, decoded)
+        assertEquals(PublishWorkType.MANGA, decoded!!.workType)
+
+        // Legacy v1 draft JSON without work_type defaults cleanly to ILLUST
+        val legacyDecoded = PublishDraftCodec.decode("""{"v":1,"title":"旧草稿","caption":""}""")
+        assertNotNull(legacyDecoded)
+        assertEquals(PublishWorkType.ILLUST, legacyDecoded!!.workType)
         assertNull(PublishDraftCodec.decode("{not-json"))
         assertNull(PublishDraftCodec.decode(""))
     }

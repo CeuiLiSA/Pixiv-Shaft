@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">作品キャンバス</string>
     <string name="publish_section_info">作品情報・タグ</string>
-    <string name="publish_section_classification">年齢制限・属性</string>
+    <string name="publish_section_classification">種類・年齢制限・属性</string>
     <string name="publish_section_visibility">公開範囲・詳細設定</string>
 
     <string name="publish_badge_required">必須</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s 作品</string>
     <string name="publish_tags_recommended_label">おすすめタグ</string>
 
+    <string name="publish_field_work_type">作品の種類</string>
+    <string name="publish_work_type_illust">イラスト</string>
+    <string name="publish_work_type_manga">マンガ</string>
     <string name="publish_field_age_rating">年齢制限</string>
     <string name="publish_rating_all">全年齢</string>
     <string name="publish_field_sexual">性的描写</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">ガイドライン違反が確認された場合、作品の非公開化やアカウント停止の対象となります。</string>
     <string name="publish_guidelines_terms_link">pixiv ガイドラインを開く</string>
 
+    <string name="publish_info_work_type_title">作品の種類について</string>
+    <string name="publish_info_work_type_1">イラスト：1枚絵や複数枚のイラスト作品向け。pixiv のイラストカテゴリ・ランキングに表示されます。</string>
+    <string name="publish_info_work_type_2">マンガ：コマ割りやストーリーのある漫画作品向け。pixiv のマンガカテゴリ・ランキングに表示されます。</string>
     <string name="publish_info_age_title">年齢制限について</string>
     <string name="publish_info_age_all">全年齢：すべての年齢層向けの作品です。</string>
     <string name="publish_info_age_r18">R-18：成人向け性的表現を含む作品です。</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">未入力：</string>
     <string name="publish_dock_preview">プレビュー</string>
     <string name="publish_dock_publish">投稿する</string>
+    <string name="publish_dock_publish_manga">マンガを投稿</string>
     <string name="publish_dock_publish_disabled">あと %1$d 項目</string>
     <string name="publish_dock_retry">再試行</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">投稿完了</string>
     <string name="publish_success_subtitle">イラストが pixiv に公開されました</string>
+    <string name="publish_success_subtitle_manga">マンガが pixiv に公開されました</string>
     <string name="publish_success_id_copy">作品 ID %1$s · タップでコピー</string>
     <string name="publish_success_work_meta">全 %1$d 枚 · タグ %2$d 個</string>
+    <string name="publish_success_work_meta_manga">全 %1$d ページ · タグ %2$d 個</string>
     <string name="publish_success_view_work">公開作品を見る</string>
     <string name="publish_success_another">続けて投稿する</string>
     <string name="publish_success_done">閉じる</string>

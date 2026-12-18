@@ -17,6 +17,22 @@ object PublishLimits {
     const val PIXIV_TERMS_URL = "https://policies.pixiv.net/"
 }
 
+/**
+ * 作品种类（对应 `POST /v2/upload/illust` 的 `type` 字段）：
+ * - `illust`：插画
+ * - `manga`：漫画
+ */
+enum class PublishWorkType(val apiValue: String) {
+    ILLUST("illust"),
+    MANGA("manga"),
+    ;
+
+    companion object {
+        fun fromApi(value: String?): PublishWorkType =
+            entries.firstOrNull { it.apiValue == value } ?: ILLUST
+    }
+}
+
 enum class PublishAgeRating(val apiValue: String) {
     ALL_AGES("none"),
     R18("r18"),
@@ -113,6 +129,7 @@ data class PublishDraftData(
     val title: String = "",
     val caption: String = "",
     val tags: List<PublishTagItem> = emptyList(),
+    val workType: PublishWorkType = PublishWorkType.ILLUST,
     val ageRating: PublishAgeRating = PublishAgeRating.ALL_AGES,
     val sfwSexualContent: PublishSexualContent = PublishSexualContent.NONE,
     val aiType: PublishAiType = PublishAiType.HUMAN,
@@ -223,7 +240,7 @@ object PublishFormFields {
      */
     fun buildTextFields(draft: PublishDraftData): List<Pair<String, String>> {
         val out = mutableListOf(
-            "type" to "illust",
+            "type" to draft.workType.apiValue,
             "title" to draft.title.trim(),
             "caption" to draft.caption,
             "visibility_scope" to draft.visibility.apiValue,
@@ -304,6 +321,7 @@ object PublishDraftCodec {
         root.put("v", VERSION)
         root.put("title", draft.title)
         root.put("caption", draft.caption)
+        root.put("work_type", draft.workType.apiValue)
         root.put("age_rating", draft.ageRating.apiValue)
         root.put("sfw_sexual", draft.sfwSexualContent.apiValue)
         root.put("ai_type", draft.aiType.apiValue)
@@ -387,6 +405,7 @@ object PublishDraftCodec {
                 title = root.optString("title", ""),
                 caption = root.optString("caption", ""),
                 tags = tags.take(PublishLimits.MAX_TAGS),
+                workType = PublishWorkType.fromApi(root.optString("work_type", null)),
                 ageRating = PublishAgeRating.fromApi(root.optString("age_rating", null)),
                 sfwSexualContent = PublishSexualContent.fromApi(root.optString("sfw_sexual", null)),
                 aiType = PublishAiType.fromApi(root.optString("ai_type", null)),

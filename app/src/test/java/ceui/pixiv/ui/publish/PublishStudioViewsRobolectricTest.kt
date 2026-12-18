@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.publish
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -10,12 +11,14 @@ import android.view.ViewGroup
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.BackEventCompat
+import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.FragmentActivity
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.pixiv.ui.navigation.DrawerIconCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,8 +33,14 @@ import org.robolectric.shadows.ShadowLooper
 @Config(sdk = [34])
 class PublishStudioViewsRobolectricTest {
 
-    private fun themedContext(): ContextThemeWrapper =
-        ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme)
+    private fun themedContext(night: Boolean = false): ContextThemeWrapper {
+        val base = RuntimeEnvironment.getApplication()
+        val config = Configuration(base.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }
+        return ContextThemeWrapper(base.createConfigurationContext(config), R.style.AppTheme)
+    }
 
     @Test
     fun `drawer icon catalog returns dedicated publish icon`() {
@@ -130,28 +139,41 @@ class PublishStudioViewsRobolectricTest {
 
         overlay.render(
             PublishUiState(
-                draft = PublishDraftData(title = "星海", tags = listOf(PublishTagItem("原创"))),
+                draft = PublishDraftData(
+                    title = "星海",
+                    tags = listOf(PublishTagItem("原创")),
+                    workType = PublishWorkType.MANGA,
+                ),
                 stage = PublishStage.Succeeded(153336169L, null),
             ),
         )
         overlay.measure(wSpec, hSpec)
         overlay.layout(0, 0, 1080, 1920)
         assertTrue(overlay.measuredHeight > 0)
+        assertTrue(
+            findAllViewsOfType<TextView>(overlay).any {
+                it.text.toString() == ctx.getString(R.string.publish_success_subtitle_manga)
+            },
+        )
     }
 
-    private inline fun <reified T : View> findFirstViewOfType(root: View): T? {
+    private inline fun <reified T : View> findFirstViewOfType(root: View): T? =
+        findAllViewsOfType<T>(root).firstOrNull()
+
+    private inline fun <reified T : View> findAllViewsOfType(root: View): List<T> {
+        val result = mutableListOf<T>()
         val queue = ArrayDeque<View>()
         queue.add(root)
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
-            if (current is T) return current
+            if (current is T) result += current
             if (current is ViewGroup) {
                 for (i in 0 until current.childCount) {
                     queue.add(current.getChildAt(i))
                 }
             }
         }
-        return null
+        return result
     }
 
     @Test
@@ -236,6 +258,8 @@ class PublishStudioViewsRobolectricTest {
             PublishArtworkPreviewMapper.captionToHtml("Line 1\r\n<b>safe</b> & ok"),
         )
         assertEquals("—", PublishArtworkPreviewMapper.coverResolutionText(PublishDraftData()))
+        assertEquals(R.string.v3_type_illustration, PublishArtworkPreviewMapper.workTypeLabelRes(PublishWorkType.ILLUST))
+        assertEquals(R.string.v3_type_manga, PublishArtworkPreviewMapper.workTypeLabelRes(PublishWorkType.MANGA))
     }
 
     @Test
@@ -252,6 +276,7 @@ class PublishStudioViewsRobolectricTest {
             title = "星海少女",
             caption = "第一行说明\n第二行说明",
             tags = listOf(PublishTagItem("オリジナル", "原创")),
+            workType = PublishWorkType.MANGA,
             ageRating = PublishAgeRating.ALL_AGES,
             aiType = PublishAiType.HUMAN,
             visibility = PublishVisibility.PUBLIC,
@@ -272,9 +297,13 @@ class PublishStudioViewsRobolectricTest {
         // 3P collapsed: 1 page + Hero + Artist + Description + Tags + Stats + DetailPanel = 7 items
         assertEquals(7, rv.adapter?.itemCount)
 
-        // Layout RV so Page 0 expands overlay stub, then verify clicking expand reveals all 3 pages
+        // Layout RV so Page 0 expands overlay stub and Hero (index 1) is bound in viewport
         rv.measure(MeasureSpec.makeMeasureSpec(1080, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(2400, MeasureSpec.EXACTLY))
         rv.layout(0, 0, 1080, 2400)
+        val metaType = rv.findViewById<TextView>(R.id.meta_type)
+        assertNotNull(metaType)
+        assertEquals(activity.getString(R.string.v3_type_manga), metaType!!.text.toString())
+
         val expandPill = rv.findViewById<View>(R.id.expand_pill)
         assertNotNull(expandPill)
         expandPill.performClick()
@@ -342,5 +371,90 @@ class PublishStudioViewsRobolectricTest {
         assertEquals(null, PublishPhotoPickerPolicy.resolveSafeAccentColorLong(Color.WHITE))
         assertEquals(null, PublishPhotoPickerPolicy.resolveSafeAccentColorLong(Color.BLACK))
         assertEquals(0xFF686BDDL, PublishPhotoPickerPolicy.resolveSafeAccentColorLong(0xFF686BDD.toInt()))
+    }
+
+    @Test
+    fun `missing readiness chips and incomplete publish dock button use destructive style and switch to active when ready`() {
+        listOf(false, true).forEach { night ->
+            val ctx = themedContext(night = night)
+            val kit = PublishStudioKit(ctx)
+            val expectedDestructive = kit.destructivePillColors()
+
+            // Destructive contrast must meet WCAG AA >= 4.5:1 on the composited fill in both light & dark modes
+            assertTrue(
+                ColorUtils.calculateContrast(expectedDestructive.text, expectedDestructive.fill) >= 4.5,
+            )
+
+            // Readiness issue chip uses destructive fill & text (not theme primary)
+            val chip = kit.readinessIssueChip("添加插画") {}
+            val chipRipple = chip.background as? RippleDrawable
+            assertNotNull(chipRipple)
+            val chipBg = chipRipple!!.getDrawable(0) as? GradientDrawable
+            assertNotNull(chipBg)
+            assertEquals(expectedDestructive.fill, chipBg!!.color?.defaultColor)
+            assertEquals(expectedDestructive.text, chip.currentTextColor)
+            assertNotEquals(kit.palette.textAccent, chip.currentTextColor)
+
+            // Publish dock button starts destructive when items are missing
+            val dockBtn = TextView(ctx)
+            kit.stylePrimaryDockButton(dockBtn, PublishStudioKit.DockPrimaryButtonStyle.DESTRUCTIVE)
+            val destructiveBg = (dockBtn.background as? RippleDrawable)?.getDrawable(0) as? GradientDrawable
+            assertNotNull(destructiveBg)
+            assertEquals(expectedDestructive.fill, destructiveBg!!.color?.defaultColor)
+            assertEquals(expectedDestructive.text, dockBtn.currentTextColor)
+
+            // Transitions to active solid theme primary once all required items are satisfied
+            kit.stylePrimaryDockButton(dockBtn, PublishStudioKit.DockPrimaryButtonStyle.ACTIVE)
+            val activeBg = (dockBtn.background as? RippleDrawable)?.getDrawable(0) as? GradientDrawable
+            assertNotNull(activeBg)
+            assertEquals(kit.palette.primary, activeBg!!.color?.defaultColor)
+            assertEquals(kit.palette.onPrimary, dockBtn.currentTextColor)
+
+            // Pending media inspection uses neutral muted surface instead of destructive red
+            kit.stylePrimaryDockButton(dockBtn, PublishStudioKit.DockPrimaryButtonStyle.PENDING)
+            val pendingBg = (dockBtn.background as? RippleDrawable)?.getDrawable(0) as? GradientDrawable
+            assertNotNull(pendingBg)
+            assertNotEquals(expectedDestructive.fill, pendingBg!!.color?.defaultColor)
+            assertNotEquals(kit.palette.primary, pendingBg.color?.defaultColor)
+
+            // Boolean overload maps false -> destructive, true -> active
+            kit.stylePrimaryDockButton(dockBtn, enabled = false)
+            assertEquals(expectedDestructive.text, dockBtn.currentTextColor)
+            kit.stylePrimaryDockButton(dockBtn, enabled = true)
+            assertEquals(kit.palette.onPrimary, dockBtn.currentTextColor)
+        }
+
+        // State-to-style resolution table: missing -> destructive, ready/retry -> active, inspecting -> pending
+        val missingState = PublishUiState()
+        assertEquals(
+            PublishStudioKit.DockPrimaryButtonStyle.DESTRUCTIVE,
+            PublishStudioKit.resolveDockButtonStyle(missingState.isReadyToPublish, missingState.issues.isNotEmpty()),
+        )
+
+        val validDraft = PublishDraftData(
+            media = listOf(
+                PublishMediaItem("1", "content://test/1.png", "1.png", "image/png", 500_000L, 1000, 1000),
+            ),
+            title = "星空",
+            tags = listOf(PublishTagItem("原创")),
+            guidelinesAcknowledged = true,
+        )
+        val readyState = PublishUiState(draft = validDraft)
+        assertEquals(
+            PublishStudioKit.DockPrimaryButtonStyle.ACTIVE,
+            PublishStudioKit.resolveDockButtonStyle(readyState.isReadyToPublish, readyState.issues.isNotEmpty()),
+        )
+
+        val retryState = PublishUiState(draft = validDraft, stage = PublishStage.Failed("network"))
+        assertEquals(
+            PublishStudioKit.DockPrimaryButtonStyle.ACTIVE,
+            PublishStudioKit.resolveDockButtonStyle(retryState.isReadyToPublish, retryState.issues.isNotEmpty()),
+        )
+
+        val inspectingState = PublishUiState(draft = validDraft, inspectingMediaCount = 1)
+        assertEquals(
+            PublishStudioKit.DockPrimaryButtonStyle.PENDING,
+            PublishStudioKit.resolveDockButtonStyle(inspectingState.isReadyToPublish, inspectingState.issues.isNotEmpty()),
+        )
     }
 }

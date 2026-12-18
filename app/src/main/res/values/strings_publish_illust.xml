@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">作品画布</string>
     <string name="publish_section_info">作品信息</string>
-    <string name="publish_section_classification">分级与内容声明</string>
+    <string name="publish_section_classification">类型与分级声明</string>
     <string name="publish_section_visibility">发布范围与互动</string>
 
     <string name="publish_badge_required">必填</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s 作品</string>
     <string name="publish_tags_recommended_label">推荐标签</string>
 
+    <string name="publish_field_work_type">作品种类</string>
+    <string name="publish_work_type_illust">插画</string>
+    <string name="publish_work_type_manga">漫画</string>
     <string name="publish_field_age_rating">年龄限制</string>
     <string name="publish_rating_all">全年龄</string>
     <string name="publish_field_sexual">性描写</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">违反作品投稿利用规则的用户，将会被停止投稿作品公开，甚至停止账号使用。</string>
     <string name="publish_guidelines_terms_link">查看 pixiv 服务条款</string>
 
+    <string name="publish_info_work_type_title">什么是作品种类</string>
+    <string name="publish_info_work_type_1">插画：适合单图或多图插画作品，将归类展示在 pixiv 的插画分区与插画榜单中。</string>
+    <string name="publish_info_work_type_2">漫画：适合带有分格、剧情或连载形式的漫画作品，将归类展示在 pixiv 的漫画分区与漫画榜单中。</string>
     <string name="publish_info_age_title">什么是年龄限制</string>
     <string name="publish_info_age_all">全年龄：适合所有年龄段浏览的常规插画作品。</string>
     <string name="publish_info_age_r18">R-18：包含成人向性表现内容，仅限年满 18 岁且开启限制级浏览的用户查看。</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">还差：</string>
     <string name="publish_dock_preview">预览</string>
     <string name="publish_dock_publish">发布插画</string>
+    <string name="publish_dock_publish_manga">发布漫画</string>
     <string name="publish_dock_publish_disabled">还差 %1$d 项可发布</string>
     <string name="publish_dock_retry">重试发布</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">投稿成功</string>
     <string name="publish_success_subtitle">你的插画已成功发布至 pixiv</string>
+    <string name="publish_success_subtitle_manga">你的漫画已成功发布至 pixiv</string>
     <string name="publish_success_id_copy">作品 ID %1$s · 点击复制</string>
     <string name="publish_success_work_meta">共 %1$d 张插画 · %2$d 个标签</string>
+    <string name="publish_success_work_meta_manga">共 %1$d 页漫画 · %2$d 个标签</string>
     <string name="publish_success_view_work">查看已发布作品</string>
     <string name="publish_success_another">继续投稿下一幅</string>
     <string name="publish_success_done">返回</string>

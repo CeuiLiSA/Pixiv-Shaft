@@ -14,7 +14,7 @@
 
     <string name="publish_section_artwork">Artwork</string>
     <string name="publish_section_info">Details &amp; tags</string>
-    <string name="publish_section_classification">Rating &amp; declarations</string>
+    <string name="publish_section_classification">Type &amp; declarations</string>
     <string name="publish_section_visibility">Visibility &amp; controls</string>
 
     <string name="publish_badge_required">Required</string>
@@ -64,6 +64,9 @@
     <string name="publish_tag_work_count">%1$s works</string>
     <string name="publish_tags_recommended_label">Recommended tags</string>
 
+    <string name="publish_field_work_type">Work type</string>
+    <string name="publish_work_type_illust">Illustration</string>
+    <string name="publish_work_type_manga">Manga</string>
     <string name="publish_field_age_rating">Age restriction</string>
     <string name="publish_rating_all">All ages</string>
     <string name="publish_field_sexual">Sexual content</string>
@@ -113,6 +116,9 @@
     <string name="publish_guidelines_penalty">Violating posting guidelines may result in works being hidden or your account suspended.</string>
     <string name="publish_guidelines_terms_link">Open pixiv guidelines</string>
 
+    <string name="publish_info_work_type_title">About work type</string>
+    <string name="publish_info_work_type_1">Illustration: For single or multi-page artwork listed under pixiv\'s Illustration section and rankings.</string>
+    <string name="publish_info_work_type_2">Manga: For paneled comics or story works listed under pixiv\'s Manga section and rankings.</string>
     <string name="publish_info_age_title">About age restrictions</string>
     <string name="publish_info_age_all">All ages: Suitable for general audiences.</string>
     <string name="publish_info_age_r18">R-18: Contains explicit adult content. Restricted to users aged 18+ with R-18 viewing enabled.</string>
@@ -137,6 +143,7 @@
     <string name="publish_dock_missing_prefix">Missing:</string>
     <string name="publish_dock_preview">Preview</string>
     <string name="publish_dock_publish">Publish</string>
+    <string name="publish_dock_publish_manga">Publish manga</string>
     <string name="publish_dock_publish_disabled">%1$d item(s) left</string>
     <string name="publish_dock_retry">Retry publish</string>
 
@@ -180,8 +187,10 @@
 
     <string name="publish_success_title">Published</string>
     <string name="publish_success_subtitle">Your illustration is now live on pixiv</string>
+    <string name="publish_success_subtitle_manga">Your manga is now live on pixiv</string>
     <string name="publish_success_id_copy">Artwork ID %1$s · Tap to copy</string>
     <string name="publish_success_work_meta">%1$d page(s) · %2$d tag(s)</string>
+    <string name="publish_success_work_meta_manga">%1$d page(s) · %2$d tag(s)</string>
     <string name="publish_success_view_work">View published artwork</string>
     <string name="publish_success_another">Post another illustration</string>
     <string name="publish_success_done">Done</string>

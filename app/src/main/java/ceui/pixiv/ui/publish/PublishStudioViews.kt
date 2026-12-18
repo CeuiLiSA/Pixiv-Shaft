@@ -192,34 +192,88 @@ internal class PublishStudioKit(private val context: Context) {
         }
     }
 
-    /** 整宽 56dp 实色主按钮（直接复用 V3Palette.pillPrimary，避免 StateListDrawable 淡入在 RippleDrawable 内丢底色）。 */
-    fun stylePrimaryDockButton(button: TextView, enabled: Boolean) {
+    enum class DockPrimaryButtonStyle {
+        /** 不缺失、可正常发布：主题实色胶囊 + `onPrimary` 前景（active）。 */
+        ACTIVE,
+
+        /** 存在缺项或待修复错误：日夜 `v3_danger` 语义破坏性配色（destructive，不随用户主色变化）。 */
+        DESTRUCTIVE,
+
+        /** 无缺项但正在读取新选图片等短暂等待态：中性柔和胶囊，不误报缺项。 */
+        PENDING,
+    }
+
+    internal data class DestructivePillColors(
+        @ColorInt val fill: Int,
+        @ColorInt val stroke: Int,
+        @ColorInt val text: Int,
+        @ColorInt val ripple: Int,
+    )
+
+    /** 缺项提示与未就绪发布按钮共用的日夜破坏性胶囊色板（按合成后背景校正至 WCAG ≥ 4.5:1）。 */
+    internal fun destructivePillColors(): DestructivePillColors {
+        val fill = ColorUtils.compositeColors(
+            ColorUtils.setAlphaComponent(danger, if (palette.isDark) 0x33 else 0x1E),
+            palette.cardFill,
+        )
+        val stroke = ColorUtils.setAlphaComponent(danger, if (palette.isDark) 0x66 else 0x55)
+        val text = contrastText(danger, fill)
+        val ripple = ColorUtils.setAlphaComponent(danger, 0x30)
+        return DestructivePillColors(fill = fill, stroke = stroke, text = text, ripple = ripple)
+    }
+
+    /**
+     * 整宽 56dp 主操作按钮：
+     * - [DockPrimaryButtonStyle.ACTIVE]：复用 `V3Palette.pillPrimary` 实色胶囊（避免 `StateListDrawable` 淡入在 `RippleDrawable` 内丢底色）；
+     * - [DockPrimaryButtonStyle.DESTRUCTIVE]：存在缺项时采用日夜 `v3_danger` 破坏性配色；
+     * - [DockPrimaryButtonStyle.PENDING]：无缺项但图片读取中时使用中性柔和胶囊。
+     */
+    fun stylePrimaryDockButton(button: TextView, style: DockPrimaryButtonStyle) {
         button.apply {
             gravity = Gravity.CENTER
             minHeight = context.dp(56)
             textSize = 15.5f
             typeface = context.v3Font(600)
             setPadding(context.dp(20), context.dp(12), context.dp(20), context.dp(12))
-            if (enabled) {
-                setTextColor(palette.onPrimary)
-                val fill = palette.pillPrimary(context.dpF(28f))
-                background = RippleDrawable(
-                    ColorStateList.valueOf(ColorUtils.setAlphaComponent(palette.onPrimary, 0x33)),
-                    fill,
-                    shape(context.dpF(28f), Color.WHITE),
-                )
-            } else {
-                val mutedFill = ColorUtils.compositeColors(palette.alpha15, palette.cardFill)
-                setTextColor(contrastText(text2, mutedFill))
-                background = RippleDrawable(
-                    ColorStateList.valueOf(palette.alpha20),
-                    shape(context.dpF(28f), mutedFill, palette.cardHairline, context.hairlinePx()),
-                    shape(context.dpF(28f), Color.WHITE),
-                )
+            when (style) {
+                DockPrimaryButtonStyle.ACTIVE -> {
+                    setTextColor(palette.onPrimary)
+                    val fill = palette.pillPrimary(context.dpF(28f))
+                    background = RippleDrawable(
+                        ColorStateList.valueOf(ColorUtils.setAlphaComponent(palette.onPrimary, 0x33)),
+                        fill,
+                        shape(context.dpF(28f), Color.WHITE),
+                    )
+                }
+                DockPrimaryButtonStyle.DESTRUCTIVE -> {
+                    val colors = destructivePillColors()
+                    setTextColor(colors.text)
+                    background = RippleDrawable(
+                        ColorStateList.valueOf(colors.ripple),
+                        shape(context.dpF(28f), colors.fill, colors.stroke, context.hairlinePx()),
+                        shape(context.dpF(28f), Color.WHITE),
+                    )
+                }
+                DockPrimaryButtonStyle.PENDING -> {
+                    val mutedFill = ColorUtils.compositeColors(palette.alpha15, palette.cardFill)
+                    setTextColor(contrastText(text2, mutedFill))
+                    background = RippleDrawable(
+                        ColorStateList.valueOf(palette.alpha20),
+                        shape(context.dpF(28f), mutedFill, palette.cardHairline, context.hairlinePx()),
+                        shape(context.dpF(28f), Color.WHITE),
+                    )
+                }
             }
             isClickable = true
             isFocusable = true
         }
+    }
+
+    fun stylePrimaryDockButton(button: TextView, enabled: Boolean) {
+        stylePrimaryDockButton(
+            button,
+            if (enabled) DockPrimaryButtonStyle.ACTIVE else DockPrimaryButtonStyle.DESTRUCTIVE,
+        )
     }
 
     /** 48–56dp 浅色次级胶囊按钮（预览 / 重置等）。 */
@@ -740,21 +794,19 @@ internal class PublishStudioKit(private val context: Context) {
         }
     }
 
-    /** 底部缺项提示胶囊：点击平滑滚动并聚焦到对应未填字段。 */
+    /** 底部缺项提示胶囊：语义为缺失/待补齐，采用日夜 `v3_danger` 破坏性配色（不随主色变化）；点击平滑滚动并聚焦到对应未填字段。 */
     fun readinessIssueChip(
         text: CharSequence,
         onClick: () -> Unit,
     ): TextView {
-        val fill = ColorUtils.compositeColors(
-            ColorUtils.setAlphaComponent(palette.primary, if (palette.isDark) 0x29 else 0x1A),
-            palette.cardFill,
-        )
-        return context.label(text, 12f, 600, contrastText(palette.textAccent, fill)).apply {
+        val colors = destructivePillColors()
+        return context.label(text, 12f, 600, colors.text).apply {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = context.dp(34)
             setPadding(context.dp(11), context.dp(6), context.dp(11), context.dp(6))
-            background = context.ripple(
-                shape(context.dpF(999f), fill, palette.alpha30, context.hairlinePx()),
+            background = RippleDrawable(
+                ColorStateList.valueOf(colors.ripple),
+                shape(context.dpF(999f), colors.fill, colors.stroke, context.hairlinePx()),
                 shape(context.dpF(999f), Color.WHITE),
             )
             isClickable = true
@@ -782,6 +834,17 @@ internal class PublishStudioKit(private val context: Context) {
         object : InsetDrawable(inner, horizontalPx, verticalPx, horizontalPx, verticalPx) {
             override fun getPadding(padding: Rect): Boolean = false
         }
+
+    companion object {
+        fun resolveDockButtonStyle(
+            isReadyToPublish: Boolean,
+            hasIssues: Boolean,
+        ): DockPrimaryButtonStyle = when {
+            isReadyToPublish -> DockPrimaryButtonStyle.ACTIVE
+            hasIssues -> DockPrimaryButtonStyle.DESTRUCTIVE
+            else -> DockPrimaryButtonStyle.PENDING
+        }
+    }
 }
 
 /**
