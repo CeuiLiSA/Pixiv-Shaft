@@ -220,6 +220,8 @@
     <string name="secure_dns_h3_timeout_title">H3 超时时间</string>
     <string name="secure_dns_h3_timeout_decrease">减少 H3 超时时间</string>
     <string name="secure_dns_h3_timeout_increase">增加 H3 超时时间</string>
+    <string name="secure_dns_concurrent_title">DoH 并发查询</string>
+    <string name="secure_dns_concurrent_hint">默认开启；并发查询所有开启的端点并取最快的有效响应；内置的 cloudflare（cloudflare-dns.com）由系统解析，如果不是预期的 Cloudflare IP 将使用内置的目标 IP 进行尝试；如果设置有优选 IP，将跳过系统解析直接使用；如果关闭并发将按列表的顺序逐个端点尝试</string>
     <string name="show_original_image">图片详情展示原图</string>
     <string name="delete_star_illust">动态过滤已收藏</string>
     <string name="filter_bookmarked_title">过滤已收藏</string>

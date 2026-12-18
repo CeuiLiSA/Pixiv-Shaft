@@ -207,6 +207,8 @@
     <string name="secure_dns_h3_timeout_title">H3 タイムアウト</string>
     <string name="secure_dns_h3_timeout_decrease">H3 タイムアウトを減らす</string>
     <string name="secure_dns_h3_timeout_increase">H3 タイムアウトを増やす</string>
+    <string name="secure_dns_concurrent_title">DoH 並列クエリ</string>
+    <string name="secure_dns_concurrent_hint">既定で有効；有効なすべてのエンドポイントを並列に問い合わせ、最速の有効な応答を使用します。組み込みの cloudflare（cloudflare-dns.com）はシステム DNS で解決し、想定される Cloudflare IP でない場合は組み込みのターゲット IP で試行します。優先 IP が設定されている場合はシステム DNS をスキップして直接使用します。並列クエリを無効にすると、リスト順にエンドポイントを順番に試行します</string>
     <string name="show_original_image">オリジナルの画質で表示</string>
     <string name="delete_star_illust">フォロー新着でブックマーク済みの作品を非表示</string>
     <string name="filter_bookmarked_title">ブックマーク済みを除外</string>
