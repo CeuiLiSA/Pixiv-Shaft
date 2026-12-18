@@ -7,6 +7,7 @@ apply plugin: 'com.google.devtools.ksp'
 apply plugin: 'com.google.dagger.hilt.android'
 apply plugin: 'com.google.gms.google-services'
 apply plugin: 'com.google.firebase.crashlytics'
+apply from: 'cronet-ech-patch.gradle'
 
 // 官方包的 HMAC 密钥只在构建进程里读取，绝不生成进 BuildConfig/String 常量。
 // 任务输出三份随机掩码字节表；C++ 在签名调用期间恢复原始字节、完成 HMAC 后立即清零。
@@ -224,6 +225,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += ['**/libcronet.143.0.7445.0.so']
         }
         resources {
             excludes += ['META-INF/MANIFEST.MF']

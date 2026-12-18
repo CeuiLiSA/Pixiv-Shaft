@@ -170,6 +170,8 @@
     <string name="see_pixiv_ez">Lihat Notsfsssf/Pix-EzViewer</string>
     <string name="use_secure_dns_title">DNS aman (DoH)</string>
     <string name="use_secure_dns_summary">Resolusi domain Pixiv melalui DoH; dapat dimatikan jika DNS lokal sudah tepercaya</string>
+    <string name="try_ech_title">Coba ECH</string>
+    <string name="try_ech_summary">Coba aktifkan Encrypted Client Hello pada koneksi langsung, dan kembali otomatis jika gagal</string>
     <string name="manage_secure_dns_title">Kelola DNS Aman (DoH)</string>
     <string name="manage_secure_dns_value">%1$d aktif</string>
     <string name="secure_dns_test_all">Uji Semua</string>
@@ -2490,6 +2492,8 @@
     <string name="network_test_env_doh_off">DNS aman nonaktif</string>
     <string name="network_test_env_direct_on">Koneksi langsung aktif</string>
     <string name="network_test_env_direct_off">Koneksi langsung nonaktif</string>
+    <string name="network_test_env_ech_on">Percobaan ECH aktif</string>
+    <string name="network_test_env_ech_off">Percobaan ECH nonaktif</string>
     <string name="network_test_env_proxy_on">Pakai PxveAPI · %1$s</string>
     <string name="network_test_env_proxy_off">Pakai PxveAPI · nonaktif</string>
     <string name="network_test_env_host_prefix">Proxy gambar ·</string>
@@ -2602,6 +2606,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\nProtokol %1$s (lewat koneksi langsung, tanpa detail handshake TLS)</string>
+    <string name="network_test_hs_ech_config_ready">\nKonfigurasi ECH siap (%1$s, %2$d B)</string>
+    <string name="network_test_hs_ech_fallback">\nECH QUIC dalam mode fallback</string>
+    <string name="network_test_hs_ech_unavailable">\nHook native ECH tidak tersedia</string>
     <string name="network_test_hs_all_failed">Semua gagal (%1$d kali)</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\nPenyebab umum: koneksi direset / sertifikat tidak tepercaya / versi TLS tidak cocok</string>
@@ -2613,6 +2620,9 @@
     <string name="network_test_trace_step">Node CDN · lokasi saat ini -> node</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">Tidak ada bidang valid yang didapat</string>
+    <string name="network_test_trace_sni_encrypted">Koneksi Trace · SNI terenkripsi (sni=encrypted)</string>
+    <string name="network_test_trace_sni_plaintext">Koneksi Trace · SNI teks biasa (sni=plaintext)</string>
+    <string name="network_test_trace_sni_unknown">Koneksi Trace · Status SNI tidak tersedia</string>
     <string name="network_test_edge_probe_step">Pengecekan node tepi koneksi langsung</string>
     <string name="network_test_edge_probing">Mencari node tepi Cloudflare yang tersedia…</string>
     <string name="network_test_edge_probe_switched">Beralih %1$s → %2$s (%3$s, %4$dms)</string>

@@ -59,6 +59,8 @@ internal class CronetEdgeRouter(
     private val userPreferredIpProvider: () -> String? = {
         CfPreferredEdgeStore.activeIpv4OrNull()
     },
+    private val echCoordinator: CronetEchCoordinator? = null,
+    private val echEngineRotateExecutor: ExecutorService = defaultEchEngineRotateExecutor,
 ) {
 
     interface EngineFactory {
@@ -128,6 +130,7 @@ internal class CronetEdgeRouter(
         val shouldRetryIdempotent: Boolean,
         val activeIp: String,
         val probeOutcome: ProbeOutcome? = null,
+        val echRecovered: Boolean = false,
     )
 
     /**
@@ -200,6 +203,7 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
+    private val echEngineRotatePending = AtomicBoolean(false)
 
     @Volatile
     private var engineUnavailable = false
@@ -239,6 +243,103 @@ internal class CronetEdgeRouter(
             lastAllFailedAtMs = Long.MIN_VALUE
             lastSwitchAtMs = Long.MIN_VALUE
         }
+        echCoordinator?.onNetworkChanged()
+    }
+
+    /** 设置页切换「尝试 ECH」开关后在独立单线程执行原生同步与引擎重建，避免阻塞主线程。 */
+    fun onTryEchChanged() {
+        try {
+            echEngineRotateExecutor.execute {
+                echCoordinator?.onTryEchSettingChanged()
+                synchronized(lock) {
+                    consecutiveFailures = 0
+                    lastAllFailedAtMs = Long.MIN_VALUE
+                    lastSwitchAtMs = Long.MIN_VALUE
+                    if (activeEngine != null && !engineUnavailable) {
+                        recreateActiveEngineLocked()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "Failed to schedule CronetEngine update after tryEch change")
+        }
+    }
+
+    fun snapshotQuicEchRejectedCount(): Long = echCoordinator?.snapshotQuicRejectedCount() ?: 0L
+
+    fun getEchStatusSummary(): CronetEchCoordinator.StatusSummary? = echCoordinator?.getStatusSummary()
+
+    fun getEchConfigSnapshot(): CronetEchCoordinator.ConfigSnapshot? = echCoordinator?.getConfigSnapshot()
+
+    fun applyEchConfig(
+        bytes: ByteArray,
+        source: String = CronetEchConfigStore.SOURCE_MANUAL_IMPORT,
+    ): CronetEchCoordinator.ApplyConfigResult? {
+        val res = echCoordinator?.applyManualConfig(bytes, source) ?: return null
+        if (res.needEngineRotate) {
+            synchronized(lock) {
+                if (activeEngine != null && !engineUnavailable) {
+                    recreateActiveEngineLocked()
+                }
+            }
+        }
+        return res
+    }
+
+    fun resetEchConfigToSeed(): CronetEchCoordinator.ApplyConfigResult? {
+        val res = echCoordinator?.resetToSeedConfig() ?: return null
+        if (res.needEngineRotate) {
+            synchronized(lock) {
+                if (activeEngine != null && !engineUnavailable) {
+                    recreateActiveEngineLocked()
+                }
+            }
+        }
+        return res
+    }
+
+    fun testEchTcpExchange(
+        forceRetryProbe: Boolean = false,
+        cancelCheck: () -> Boolean = { false },
+    ): CronetEchCoordinator.TcpExchangeTestResult? =
+        runEchExchangeTest(useQuic = false, forceRetryProbe = forceRetryProbe, cancelCheck = cancelCheck)
+
+    fun testEchQuicExchange(
+        forceRetryProbe: Boolean = false,
+        cancelCheck: () -> Boolean = { false },
+    ): CronetEchCoordinator.TcpExchangeTestResult? =
+        runEchExchangeTest(useQuic = true, forceRetryProbe = forceRetryProbe, cancelCheck = cancelCheck)
+
+    private fun runEchExchangeTest(
+        useQuic: Boolean,
+        forceRetryProbe: Boolean,
+        cancelCheck: () -> Boolean,
+    ): CronetEchCoordinator.TcpExchangeTestResult? {
+        val coordinator = echCoordinator ?: return null
+        val edgeIp = activeEdgeIp
+        val res = if (useQuic) {
+            coordinator.testQuicExchange(
+                edgeIp = edgeIp,
+                forceRetryProbe = forceRetryProbe,
+                applyRetryResult = !forceRetryProbe,
+                cancelCheck = cancelCheck,
+            )
+        } else {
+            coordinator.testTcpExchange(
+                edgeIp = edgeIp,
+                forceRetryProbe = forceRetryProbe,
+                applyRetryResult = !forceRetryProbe,
+                cancelCheck = cancelCheck,
+            )
+        }
+        if (res.appliedToRuntime && coordinator.isTryEchEnabled() && coordinator.isDirectConnectEnabled()) {
+            synchronized(lock) {
+                if (activeEngine != null && !engineUnavailable) {
+                    recreateActiveEngineLocked()
+                }
+            }
+        }
+        return res
     }
 
     /** 用户优选 CF 域名/IP 变更或冷启动失效时同步更新当前活跃边缘 IP。 */
@@ -307,12 +408,27 @@ internal class CronetEdgeRouter(
             storageAllocator.release(storageDir)
             throw t
         }
+        echCoordinator?.onEngineBuilt()
         val managed = ManagedEngine(edgeIp, engine, storageDir)
         val previous = activeEngine
         activeEngine = managed
         activeEdgeIp = edgeIp
         previous?.retire()
         return managed
+    }
+
+    private fun recreateActiveEngineLocked(): Boolean {
+        if (engineUnavailable) return false
+        return try {
+            val recreated = createAndInstallEngineLocked(activeEdgeIp) != null
+            if (recreated) {
+                Timber.tag(TAG).i("Recreated CronetEngine(%s) after ECH config update", activeEdgeIp)
+            }
+            recreated
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "Failed to recreate CronetEngine(%s) after ECH update", activeEdgeIp)
+            false
+        }
     }
 
     private fun switchActiveEngineLocked(newIp: String, persist: Boolean): Boolean {
@@ -338,11 +454,38 @@ internal class CronetEdgeRouter(
         return true
     }
 
-    fun onRequestSucceeded(edgeIp: String) {
-        synchronized(lock) {
-            if (activeEdgeIp == edgeIp) {
+    fun onRequestSucceeded(edgeIp: String, usedTcp: Boolean) {
+        val onActiveEdge = synchronized(lock) {
+            if (activeEdgeIp != edgeIp) {
+                false
+            } else {
                 consecutiveFailures = 0
+                true
             }
+        }
+        if (onActiveEdge && usedTcp && echCoordinator?.applyPendingRetryConfig() == true) {
+            scheduleEchEngineRotate()
+        }
+    }
+
+    /**
+     * TCP 回退成功后已拿到新的 ECH 配置，原生层配置也已热同步；引擎重建放到独立线程，
+     * 避免在业务请求线程上持锁创建 CronetEngine 阻塞后续并发请求。
+     */
+    private fun scheduleEchEngineRotate() {
+        if (!echEngineRotatePending.compareAndSet(false, true)) return
+        try {
+            echEngineRotateExecutor.execute {
+                echEngineRotatePending.set(false)
+                synchronized(lock) {
+                    if (activeEngine != null && !engineUnavailable) {
+                        recreateActiveEngineLocked()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            echEngineRotatePending.set(false)
+            Timber.tag(TAG).w(t, "Failed to schedule CronetEngine rotation after ECH config update")
         }
     }
 
@@ -353,9 +496,37 @@ internal class CronetEdgeRouter(
     fun onTransportFailure(
         failedIp: String,
         cancelCheck: () -> Boolean = { false },
+    ): FailoverOutcome = onTransportFailureWithEch(
+        failedIp = failedIp,
+        observedQuicEchRejected = false,
+        cancelCheck = cancelCheck,
+    )
+
+    @JvmOverloads
+    fun onTransportFailureWithEch(
+        failedIp: String,
+        observedQuicEchRejected: Boolean,
+        cancelCheck: () -> Boolean = { false },
     ): FailoverOutcome {
         if (engineUnavailable) {
             return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+        }
+        if (echCoordinator != null && echCoordinator.isTryEchEnabled()) {
+            if (observedQuicEchRejected) {
+                return handleQuicEchFailure(failedIp, cancelCheck, allowFuseFallback = true)
+            }
+            // 若并发请求已把活跃边缘切到新节点，直接按新节点重试，不再向旧节点发起主动探测。
+            val currentIpAfterSwitch = synchronized(lock) { activeEdgeIp }
+            if (currentIpAfterSwitch != failedIp) {
+                return FailoverOutcome(shouldRetryIdempotent = true, activeIp = currentIpAfterSwitch)
+            }
+            // TCP 路径随时可能被 RST：即便本次请求没来得及观察到 QUIC ECH 拒绝计数变化，
+            // 只要 ECH 开启就先用已捕获的 retry_configs / QUIC 探测尝试恢复 h3，
+            // 恢复不了再继续走边缘容灾。
+            val proactive = handleQuicEchFailure(failedIp, cancelCheck, allowFuseFallback = false)
+            if (proactive.echRecovered) {
+                return proactive
+            }
         }
         // 用户显式锁定了有效 CF 优选节点时，严格锁定该 IP，禁用自动容灾切换。
         val userLocked = runCatching { userPreferredIpProvider() }.getOrNull()
@@ -476,6 +647,89 @@ internal class CronetEdgeRouter(
         }
     }
 
+    private fun handleQuicEchFailure(
+        failedIp: String,
+        cancelCheck: () -> Boolean,
+        allowFuseFallback: Boolean,
+    ): FailoverOutcome {
+        val coordinator = echCoordinator ?: return FailoverOutcome(false, activeEdgeIp)
+        when (coordinator.adoptPendingRetryConfig()) {
+            CronetEchCoordinator.PendingRetryAdoption.UPDATED -> {
+                rotateActiveEngineAfterEchUpdate(failedIp)
+                return FailoverOutcome(
+                    shouldRetryIdempotent = true,
+                    activeIp = activeEdgeIp,
+                    echRecovered = true,
+                )
+            }
+            CronetEchCoordinator.PendingRetryAdoption.SAME_AS_CURRENT -> {
+                // 服务端 retry_configs 与当前配置一致：拒绝来自旧配置/旧引擎的残留握手，
+                // 重建引擎清掉旧连接后继续用当前 ECH 配置重试，不能因此熔断回普通 QUIC。
+                rotateActiveEngineAfterEchUpdate(failedIp)
+                return FailoverOutcome(
+                    shouldRetryIdempotent = true,
+                    activeIp = activeEdgeIp,
+                    echRecovered = true,
+                )
+            }
+            CronetEchCoordinator.PendingRetryAdoption.NONE -> Unit
+        }
+        if (!allowFuseFallback) {
+            if (!coordinator.isQuicEchActive()) {
+                return FailoverOutcome(false, activeEdgeIp)
+            }
+            val refresh = coordinator.refreshEchConfig(
+                edgeIp = failedIp,
+                force = false,
+                cancelCheck = cancelCheck,
+                allowFuseFallback = false,
+            )
+            if (refresh.needEngineRotate) {
+                rotateActiveEngineAfterEchUpdate(failedIp)
+            }
+            return FailoverOutcome(
+                shouldRetryIdempotent = refresh.canUseEch,
+                activeIp = activeEdgeIp,
+                echRecovered = refresh.canUseEch,
+            )
+        }
+        if (coordinator.shouldSuppressAfterRecentRefresh()) {
+            rotateActiveEngineAfterEchUpdate(failedIp)
+            return FailoverOutcome(
+                shouldRetryIdempotent = true,
+                activeIp = activeEdgeIp,
+                echRecovered = false,
+            )
+        }
+        if (coordinator.wasRecentlyRefreshed()) {
+            // 刚刷新成功但本次拒绝来自刷新前旧引擎/旧握手的残留（并发请求可能已消费掉 pending 槽）：
+            // 重建引擎用当前新配置重试即可，不能误判成“新配置仍被拒”而熔断回普通 QUIC。
+            rotateActiveEngineAfterEchUpdate(failedIp)
+            return FailoverOutcome(
+                shouldRetryIdempotent = true,
+                activeIp = activeEdgeIp,
+                echRecovered = true,
+            )
+        }
+        val refresh = coordinator.refreshEchConfig(failedIp, force = true, cancelCheck = cancelCheck)
+        if (refresh.needEngineRotate) {
+            rotateActiveEngineAfterEchUpdate(failedIp)
+        }
+        return FailoverOutcome(
+            shouldRetryIdempotent = refresh.canUseEch || refresh.fallbackPlainQuic,
+            activeIp = activeEdgeIp,
+            echRecovered = refresh.canUseEch,
+        )
+    }
+
+    private fun rotateActiveEngineAfterEchUpdate(failedIp: String) {
+        synchronized(lock) {
+            if (activeEdgeIp == failedIp) {
+                recreateActiveEngineLocked()
+            }
+        }
+    }
+
     private fun isInCooldownLocked(nowMs: Long): Boolean {
         if (lastAllFailedAtMs != Long.MIN_VALUE && nowMs - lastAllFailedAtMs < allFailedCooldownMs) {
             return true
@@ -518,10 +772,22 @@ internal class CronetEdgeRouter(
         val outcome = try {
             // 第一轮仅使用 0ms 可得的 DoH 缓存 + 内置跨网段 Anycast 候选并发探活，
             // 避免在 DoH 端点被阻断的网络下无谓等待 2s DoH 超时才开始探活。
+            echCoordinator?.onEngineBuilt()
             val initialCandidates = collectInitialCandidates(failedIp)
             val allAttempts = mutableListOf<ProbeAttempt>()
             allAttempts.addAll(runParallelProbe(initialCandidates, cancelCheck))
             var best = pickBestAttempt(allAttempts)
+            var echEngineRotateNeeded = false
+            if (best == null && echCoordinator != null && echCoordinator.isQuicEchActive() && !cancelCheck()) {
+                val echRefresh = echCoordinator.refreshEchConfig(failedIp, force = false, cancelCheck = cancelCheck)
+                if (echRefresh.needEngineRotate) {
+                    echEngineRotateNeeded = true
+                }
+                if ((echRefresh.configUpdated || echRefresh.fallbackPlainQuic) && !cancelCheck()) {
+                    allAttempts.addAll(runParallelProbe(initialCandidates, cancelCheck))
+                    best = pickBestAttempt(allAttempts)
+                }
+            }
 
             // 仅当首轮候选全部不可达且启用安全 DNS、未取消时，再实时查一次 DoH 补探新 IP。
             if (best == null && !engineUnavailable && !cancelCheck() && dohEnabledProvider()) {
@@ -553,7 +819,11 @@ internal class CronetEdgeRouter(
                         if (isValidPublicIpv4(best.ip)) {
                             runCatching { preferredIpStore.save(best.ip) }
                         }
-                        true
+                        if (echEngineRotateNeeded && activeEngine != null) {
+                            recreateActiveEngineLocked()
+                        } else {
+                            true
+                        }
                     }
                     switched = targetChanged && installed
                     consecutiveFailures = 0
@@ -769,6 +1039,11 @@ internal class CronetEdgeRouter(
             Executors.newSingleThreadExecutor(daemonThreadFactory("cronet-engine-shutdown-", counter))
         }
 
+        private val defaultEchEngineRotateExecutor: ExecutorService by lazy {
+            val counter = AtomicInteger(1)
+            Executors.newSingleThreadExecutor(daemonThreadFactory("cronet-engine-rotate-", counter))
+        }
+
         private val defaultProbeCallbackExecutor: ExecutorService by lazy {
             val counter = AtomicInteger(1)
             Executors.newFixedThreadPool(3, daemonThreadFactory("cronet-probe-cb-", counter))
@@ -823,6 +1098,7 @@ internal class CronetEdgeRouter(
                         return code != NetworkException.ERROR_INTERNET_DISCONNECTED &&
                             code != NetworkException.ERROR_NETWORK_CHANGED
                     }
+
                     is SocketTimeoutException -> return true
                     is CronetException -> return true
                     is InterruptedIOException -> return false
@@ -935,12 +1211,14 @@ internal class CronetEdgeRouter(
             }
             val dohProvider = DefaultDohIpProvider()
             val store = MmkvPreferredIpStore()
+            val echCoordinator = CronetEchCoordinator.createDefault(appContext)
             return CronetEdgeRouter(
                 engineFactory = engineFactory,
                 edgeProbe = edgeProbe,
                 dohIpProvider = dohProvider,
                 preferredIpStore = store,
                 storageAllocator = allocator,
+                echCoordinator = echCoordinator,
             )
         }
 

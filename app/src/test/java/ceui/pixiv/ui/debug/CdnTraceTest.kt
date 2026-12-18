@@ -37,13 +37,15 @@ class CdnTraceTest {
         "kex=X25519",
     ).joinToString("\n")
 
-    // ── 解析：取 loc 与 colo 的值 ──────────────────────────────────────
+    // ── 解析 Trace 字段 ──────────────────────────────────────────────────
 
     @Test
-    fun `取 loc 与 colo 的值`() {
+    fun `解析地区、节点、域名和 SNI`() {
         val info = parseCdnTrace(sample)
         assertEquals("JP", info.loc)
         assertEquals("NRT", info.colo)
+        assertEquals("app-api.pixiv.net", info.host)
+        assertEquals("plaintext", info.sni)
     }
 
     @Test

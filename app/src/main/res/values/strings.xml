@@ -181,6 +181,8 @@
     <string name="see_pixiv_ez">详见 Notsfsssf/Pix-EzViewer</string>
     <string name="use_secure_dns_title">安全 DNS（DoH）</string>
     <string name="use_secure_dns_summary">通过 DoH 解析 Pixiv 域名；本地 DNS 已可信时可关闭</string>
+    <string name="try_ech_title">尝试 ECH</string>
+    <string name="try_ech_summary">直连时尝试启用 Encrypted Client Hello，失败时自动回退</string>
     <string name="manage_secure_dns_title">管理安全 DNS（DoH）</string>
     <string name="manage_secure_dns_value">已启用 %1$d 项</string>
     <string name="secure_dns_sheet_domestic_warning" translatable="false">不推荐使用国内 DNS</string>
@@ -2699,6 +2701,8 @@
     <string name="network_test_env_doh_off">安全 DNS 关</string>
     <string name="network_test_env_direct_on">直连开</string>
     <string name="network_test_env_direct_off">直连关</string>
+    <string name="network_test_env_ech_on">尝试 ECH 开</string>
+    <string name="network_test_env_ech_off">尝试 ECH 关</string>
     <string name="network_test_env_proxy_on">使用PxveAPI · %1$s</string>
     <string name="network_test_env_proxy_off">使用PxveAPI · 关</string>
     <string name="network_test_env_host_prefix">图片代理 · </string>
@@ -2827,6 +2831,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\n协议 %1$s（经直连，无 TLS 握手详情）</string>
+    <string name="network_test_hs_ech_config_ready">\nECH 配置已就绪（%1$s，%2$d B）</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH 当前处于降级状态</string>
+    <string name="network_test_hs_ech_unavailable">\nECH 原生钩子不可用</string>
     <string name="network_test_hs_all_failed">全部失败（%1$d 次）</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\n常见原因: 连接被重置 / 证书不受信 / TLS 版本不匹配</string>
@@ -2842,6 +2849,9 @@
     <string name="network_test_trace_step">CDN 命中节点 · 当前位置 -> 节点</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">未取到有效字段</string>
+    <string name="network_test_trace_sni_encrypted">本次 Trace 连接 · SNI 已加密（sni=encrypted）</string>
+    <string name="network_test_trace_sni_plaintext">本次 Trace 连接 · 明文 SNI（sni=plaintext）</string>
+    <string name="network_test_trace_sni_unknown">本次 Trace 连接 · 未取得 SNI 证据</string>
     <string name="network_test_edge_probe_step">直连边缘节点探活</string>
     <string name="network_test_edge_probing">正在探测可用 Cloudflare 边缘节点…</string>
     <string name="network_test_edge_probe_switched">已切换 %1$s → %2$s（%3$s，%4$dms）</string>
@@ -4428,6 +4438,85 @@
     <string name="tag_conflict_mixed_hint">这批里既有跨名单冲突也有同类重复，上面的裁决对它们统一生效。</string>
     <string name="tag_rename_title_block">修改屏蔽标签</string>
     <string name="tag_rename_title_allow">修改白名单标签</string>
+
+    <!-- 试验性 · ECH 配置管理（RFC 9849 / ECHConfigList） -->
+    <string name="ech_manage_title" translatable="false">ECH 配置管理</string>
+    <string name="ech_manage_desc" translatable="false">查看/复制当前 ECHConfigList、手动导入（Base64/Hex），测试 QUIC / TCP retry_configs 换取与系统 DNS HTTPS(65) 获取</string>
+    <string name="ech_row_summary_on" translatable="false">tryEch=ON · %1$d B (%2$s)</string>
+    <string name="ech_row_summary_off" translatable="false">tryEch=OFF · %1$d B (%2$s)</string>
+    <string name="ech_sheet_title" translatable="false">ECH 配置管理（ECHConfigList）</string>
+    <string name="ech_status_card_title" translatable="false">运行时状态（Runtime）</string>
+    <string name="ech_status_line_switch" translatable="false">tryEch：%1$s · Direct：%2$s · Native Hook：%3$s</string>
+    <string name="ech_status_line_quic" translatable="false">QUIC ECH：%1$s · 握手计数 QUIC(acc=%2$d, rej=%3$d) / TCP(acc=%4$d, rej=%5$d)</string>
+    <string name="ech_status_on" translatable="false">ON</string>
+    <string name="ech_status_off" translatable="false">OFF</string>
+    <string name="ech_status_hook_ready" translatable="false">arm64-v8a 已挂载</string>
+    <string name="ech_status_hook_unready" translatable="false">未挂载 / 非 arm64-v8a</string>
+    <string name="ech_status_quic_active" translatable="false">Active（生效中）</string>
+    <string name="ech_status_quic_fallback" translatable="false">Fallback Plain QUIC（已回退）</string>
+    <string name="ech_status_quic_idle" translatable="false">Idle（未激活）</string>
+    <string name="ech_status_inactive_hint" translatable="false">当前直连未启用「尝试 ECH」（tryEch=OFF）。此处手动导入与测试仍可正常执行并持久化到 MMKV，开启 tryEch 后自动生效。</string>
+    <string name="ech_current_card_title" translatable="false">当前 ECHConfigList</string>
+    <string name="ech_current_meta" translatable="false">source=%1$s · %2$d B · updated=%3$s</string>
+    <string name="ech_time_builtin_seed" translatable="false">预置种子</string>
+    <string name="ech_source_seed" translatable="false">seed</string>
+    <string name="ech_source_quic_retry" translatable="false">quic_retry</string>
+    <string name="ech_source_tcp_retry" translatable="false">tcp_retry</string>
+    <string name="ech_source_tcp_confirmed" translatable="false">tcp_confirmed</string>
+    <string name="ech_source_system_dns" translatable="false">system_dns (HTTPS/65)</string>
+    <string name="ech_source_manual" translatable="false">manual_import</string>
+    <string name="ech_parse_summary" translatable="false">RFC 9849 解析：共 %1$d 条 ECHConfig</string>
+    <string name="ech_parse_entry_v13" translatable="false">#%1$d  version=0x%2$04X · config_id=%3$d (0x%3$02X)
+      public_name=%4$s · max_name_len=%5$d
+      KEM=%6$s · PublicKey=%7$d B
+      HPKE=%8$s · Extensions=%9$d B</string>
+    <string name="ech_parse_entry_unknown" translatable="false">#%1$d  version=0x%2$04X · length=%3$d B（未知版本）</string>
+    <string name="ech_parse_invalid" translatable="false">解析失败：不是合法的 RFC 9849 ECHConfigList</string>
+    <string name="ech_btn_copy_base64" translatable="false">复制 Base64</string>
+    <string name="ech_btn_copy_detail" translatable="false">复制可读摘要</string>
+    <string name="ech_btn_manual_import" translatable="false">手动导入</string>
+    <string name="ech_btn_reset_seed" translatable="false">恢复 seed</string>
+    <string name="ech_reset_seed_done" translatable="false">已恢复为预置 ECHConfigList 种子（seed）</string>
+    <string name="ech_import_title" translatable="false">手动导入 ECHConfigList</string>
+    <string name="ech_import_hint" translatable="false">支持 Base64 / Base64URL / Hex（兼容 ech= 前缀）</string>
+    <string name="ech_import_error_empty" translatable="false">请输入 ECHConfigList 内容</string>
+    <string name="ech_import_error_invalid" translatable="false">解码或 RFC 9849 校验失败：请检查 Base64 / Hex 及 version(0xFE0D) 结构</string>
+    <string name="ech_import_success_echo" translatable="false">[导入成功] 已保存 %1$d B（%2$s）</string>
+    <string name="ech_import_runtime_applied" translatable="false">运行态：已热同步到 Native Hook 与 CronetEngine</string>
+    <string name="ech_import_runtime_pending" translatable="false">运行态：已持久化到 MMKV（待 tryEch=ON 后生效）</string>
+    <string name="ech_test_card_title" translatable="false">路径测试与回显</string>
+    <string name="ech_btn_test_quic_exchange" translatable="false">测试 QUIC ECH 握手</string>
+    <string name="ech_btn_test_quic_force_retry" translatable="false">模拟过期强测 QUIC retry_configs</string>
+    <string name="ech_btn_test_tcp_exchange" translatable="false">测试 TCP 换取新配置</string>
+    <string name="ech_btn_test_tcp_force_retry" translatable="false">模拟过期强测 TCP retry_configs</string>
+    <string name="ech_btn_test_system_dns" translatable="false">测试系统 DNS (HTTPS 65)</string>
+    <string name="ech_btn_apply_fetched" translatable="false">应用为当前配置</string>
+    <string name="ech_test_running_exchange" translatable="false">正在经边缘 %1$s 发起专用 %2$s ECH 探测…</string>
+    <string name="ech_test_running_dns" translatable="false">正在向系统 DNS（DnsResolver / UDP:53）查询 cloudflare-ech.com TYPE_HTTPS(65)…</string>
+    <string name="ech_test_exchange_result_captured_updated" translatable="false">[成功] %1$s retry_configs 换取新配置并已应用</string>
+    <string name="ech_test_exchange_result_captured_same" translatable="false">[成功] %1$s retry_configs 已返回配置（与当前字节一致）</string>
+    <string name="ech_test_exchange_result_captured_probe" translatable="false">[成功] %1$s config_id 错配已捕获服务端 retry_configs（%2$s）</string>
+    <string name="ech_test_tcp_probe_diff_same" translatable="false">与当前配置完全一致</string>
+    <string name="ech_test_tcp_probe_diff_changed" translatable="false">与当前配置不同，可点击应用</string>
+    <string name="ech_test_exchange_result_accepted" translatable="false">[已接受] 当前配置在 %1$s 握手直接通过（ECH Accepted），节点未返回 retry_configs</string>
+    <string name="ech_test_exchange_result_rejected" translatable="false">[拒绝] %1$s ECH 被拒绝且未收到合法 retry_configs</string>
+    <string name="ech_test_tcp_result_hooks_unavail" translatable="false">[不可用] 原生 ECH Hook 未就绪（需要 arm64-v8a 与修补后的 libcronet）</string>
+    <string name="ech_test_exchange_result_failed" translatable="false">[失败] 专用 %1$s 探测请求异常</string>
+    <string name="ech_test_exchange_meta" translatable="false">edge=%1$s · transport=%2$s · mode=%3$s · HTTP=%4$s · proto=%5$s · rtt=%6$d ms</string>
+    <string name="ech_test_tcp_mode_current" translatable="false">当前配置</string>
+    <string name="ech_test_tcp_mode_mismatched" translatable="false">config_id 错配探测</string>
+    <string name="ech_test_dns_result_success" translatable="false">[成功] 系统 DNS HTTPS(65) 返回 ECHConfigList（%1$s）</string>
+    <string name="ech_test_dns_result_fail" translatable="false">[失败] 系统 DNS HTTPS(65) 未获取到合法 ECHConfigList</string>
+    <string name="ech_test_dns_meta" translatable="false">host=%1$s · method=%2$s · server=%3$s · rtt=%4$d ms</string>
+    <string name="ech_test_dns_servers" translatable="false">system_dns=%1$s</string>
+    <string name="ech_test_dns_method_api29" translatable="false">DnsResolver.rawQuery(TYPE_HTTPS=65)</string>
+    <string name="ech_test_dns_method_udp" translatable="false">Raw UDP DNS :53 (TYPE_HTTPS=65)</string>
+    <string name="ech_test_dns_method_none" translatable="false">NONE</string>
+    <string name="ech_test_dns_attempts_header" translatable="false">探测轨迹：</string>
+    <string name="ech_test_error_line" translatable="false">error=%1$s</string>
+    <string name="ech_apply_fetched_done" translatable="false">已将测试获取的 ECHConfigList 应用为当前配置（%1$s）</string>
+    <string name="ech_empty_result_placeholder" translatable="false">可查看/复制当前配置、手动导入 Base64/Hex，或点击上方按钮测试 TCP retry_configs 换取与系统 DNS HTTPS(65) 获取；结果将以人类可读格式回显。</string>
+
     <string name="developer_badge_title">开发者</string>
     <string name="developer_badge_entry_desc">CeuiLiSA · Pixiv-Shaft</string>
     <string name="developer_badge_hint">拖动抛甩 · 点击翻面</string>

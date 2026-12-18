@@ -2,6 +2,7 @@ package ceui.lisa.http;
 
 import android.content.Context;
 import android.util.Log;
+import timber.log.Timber;
 
 import org.chromium.net.CronetEngine;
 import org.chromium.net.CronetException;
@@ -112,7 +113,7 @@ public class CronetInterceptor implements Interceptor {
         }
     }
 
-    private static CronetEdgeRouter getRouter(Context context) {
+    static CronetEdgeRouter getRouter(Context context) {
         CronetEdgeRouter current = sRouter;
         if (current == null) {
             synchronized (CronetInterceptor.class) {
@@ -170,6 +171,57 @@ public class CronetInterceptor implements Interceptor {
         if (current != null) {
             current.syncUserPreferredEdge();
         }
+    }
+
+    /** 设置页切换「尝试 ECH」开关后同步原生 ECH 状态并按需重建引擎。 */
+    public static void onTryEchChanged(Context context) {
+        CronetEdgeRouter current = sRouter;
+        if (current != null) {
+            current.onTryEchChanged();
+        }
+    }
+
+    /** 当前直连 ECH 运行时状态摘要（供网络诊断与日志读取）。 */
+    public static final class EchStatusSummary {
+        public final boolean tryEchEnabled;
+        public final boolean nativeHooksAvailable;
+        public final boolean activeForQuic;
+        public final boolean fallbackPlainQuic;
+        public final String configSource;
+        public final int configBytesLength;
+        public final long tcpAcceptedCount;
+        public final long tcpRejectedCount;
+        public final long quicAcceptedCount;
+        public final long quicRejectedCount;
+        public final boolean lastAccepted;
+        public final boolean lastIsQuic;
+
+        EchStatusSummary(CronetEchCoordinator.StatusSummary summary) {
+            this.tryEchEnabled = summary.getTryEchEnabled();
+            this.nativeHooksAvailable = summary.getNativeHooksAvailable();
+            this.activeForQuic = summary.getActiveForQuic();
+            this.fallbackPlainQuic = summary.getFallbackPlainQuic();
+            this.configSource = summary.getConfigSource();
+            this.configBytesLength = summary.getConfigBytesLength();
+            this.tcpAcceptedCount = summary.getTcpAcceptedCount();
+            this.tcpRejectedCount = summary.getTcpRejectedCount();
+            this.quicAcceptedCount = summary.getQuicAcceptedCount();
+            this.quicRejectedCount = summary.getQuicRejectedCount();
+            this.lastAccepted = summary.getLastAccepted();
+            this.lastIsQuic = summary.getLastIsQuic();
+        }
+    }
+
+    public static EchStatusSummary getEchStatusSummary(Context context) {
+        CronetEdgeRouter current = sRouter;
+        if (current == null && context != null) {
+            current = getRouter(context);
+        }
+        if (current == null) {
+            return null;
+        }
+        CronetEchCoordinator.StatusSummary summary = current.getEchStatusSummary();
+        return summary != null ? new EchStatusSummary(summary) : null;
     }
 
     /**
@@ -246,51 +298,67 @@ public class CronetInterceptor implements Interceptor {
             return chain.proceed(request);
         }
 
-        CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireActiveEngine();
-        if (handle == null) {
-            return chain.proceed(request);
-        }
+        int recoveryRetries = 0;
+        boolean usedEchHop = false;
+        while (true) {
+            CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireActiveEngine();
+            if (handle == null) {
+                if (recoveryRetries == 0) {
+                    return chain.proceed(request);
+                }
+                throw new IOException("Cronet engine unavailable on retry");
+            }
 
-        String edgeIp = handle.getEdgeIp();
-        Response firstResponse;
-        IOException firstError = null;
-        try {
-            firstResponse = executeWithEngine(chain, request, handle.getEngine(), edgeIp, handle);
-        } catch (IOException e) {
-            firstResponse = null;
-            firstError = e;
-        }
+            String edgeIp = handle.getEdgeIp();
+            long quicEchRejectedBefore = activeRouter.snapshotQuicEchRejectedCount();
+            IOException attemptError = null;
+            Response response = null;
+            try {
+                response = executeWithEngine(chain, request, handle.getEngine(), edgeIp, handle);
+            } catch (IOException e) {
+                attemptError = e;
+            }
 
-        if (firstError == null) {
-            activeRouter.onRequestSucceeded(edgeIp);
-            return firstResponse;
-        }
+            if (attemptError == null) {
+                activeRouter.onRequestSucceeded(edgeIp, response.protocol() != Protocol.QUIC);
+                return response;
+            }
 
-        if (chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(firstError)) {
-            throw firstError;
-        }
+            boolean echRejected = activeRouter.snapshotQuicEchRejectedCount() > quicEchRejectedBefore;
+            int maxRetries = (echRejected || usedEchHop) ? 2 : 1;
+            if (recoveryRetries >= maxRetries
+                    || chain.call().isCanceled()
+                    || (!echRejected && !CronetEdgeRouter.isFailoverTrigger(attemptError))) {
+                throw attemptError;
+            }
 
-        CronetEdgeRouter.FailoverOutcome failover = activeRouter.onTransportFailure(
-                edgeIp,
-                () -> chain.call().isCanceled()
-        );
-        if (!failover.getShouldRetryIdempotent()
-                || !isIdempotentMethod(request.method())
-                || request.body() != null
-                || chain.call().isCanceled()) {
-            throw firstError;
-        }
+            CronetEdgeRouter.FailoverOutcome failover = activeRouter.onTransportFailureWithEch(
+                    edgeIp,
+                    echRejected,
+                    () -> chain.call().isCanceled()
+            );
+            if (!failover.getShouldRetryIdempotent()
+                    || !isIdempotentMethod(request.method())
+                    || request.body() != null
+                    || chain.call().isCanceled()) {
+                throw attemptError;
+            }
 
-        CronetEdgeRouter.ManagedEngine retryHandle = activeRouter.acquireActiveEngine();
-        if (retryHandle == null) {
-            throw firstError;
+            recoveryRetries++;
+            if (echRejected || failover.getEchRecovered()) {
+                usedEchHop = true;
+            }
+            Timber.tag(TAG).i(
+                    "↻ retry #%d %s %s via edge %s (from %s, echRejected=%s, echRecovered=%s)",
+                    recoveryRetries,
+                    request.method(),
+                    request.url().encodedPath(),
+                    failover.getActiveIp(),
+                    edgeIp,
+                    echRejected,
+                    failover.getEchRecovered()
+            );
         }
-        String retryEdgeIp = retryHandle.getEdgeIp();
-        Log.i(TAG, "↻ retry " + request.method() + " " + request.url().encodedPath()
-                + " via edge " + retryEdgeIp + " (from " + edgeIp + ")");
-        Response retryResponse = executeWithEngine(chain, request, retryHandle.getEngine(), retryEdgeIp, retryHandle);
-        activeRouter.onRequestSucceeded(retryEdgeIp);
-        return retryResponse;
     }
 
     private Response executeWithEngine(

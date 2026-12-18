@@ -287,6 +287,9 @@ public class Settings {
     //DoH 并发查询所有已启用端点：true 取最快有效响应，false 按列表顺序串行
     private boolean dohConcurrentEnabled = true;
 
+    //直连模式下是否尝试为 Cronet 启用 ECH（默认关闭）
+    private boolean tryEch = false;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -1211,6 +1214,14 @@ public class Settings {
 
     public void setDohConcurrentEnabled(boolean dohConcurrentEnabled) {
         this.dohConcurrentEnabled = dohConcurrentEnabled;
+    }
+
+    public boolean isTryEch() {
+        return tryEch;
+    }
+
+    public void setTryEch(boolean tryEch) {
+        this.tryEch = tryEch;
     }
 
     public boolean isMainViewR18() {

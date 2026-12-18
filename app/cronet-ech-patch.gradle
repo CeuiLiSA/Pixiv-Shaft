@@ -1,0 +1,134 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+
+/**
+ * Compile-time binary patcher for arm64-v8a/libcronet.143.0.7445.0.so (org.chromium.net:cronet-embedded:143.7445.0).
+ *
+ * Exposes four BSS hook slots (0x6332a8, 0x6332b0, 0x6332b8, 0x6332c0) and installs 20-byte ARM64
+ * trampolines in existing alignment padding (0xd0fd0, 0xd0fe4, 0xd5d20, 0xd4504) to intercept:
+ *   - TCP (ssl_client_socket_impl) SSL_set_tlsext_host_name (0x3ac96c) -> slot 0x6332a8
+ *   - QUIC (tls_client_handshaker) SSL_set_tlsext_host_name (0x5ab19c) -> slot 0x6332b0
+ *   - TCP/QUIC SSL_do_handshake (0x3ae348, 0x3ae8e4, 0x5ad9e4, 0x5ada48) -> slot 0x6332b8
+ *   - BoringSSL ssl_run_handshake inside SSL_do_handshake (0x49e700) -> slot 0x6332c0 (reads ECH accepted before hs is freed)
+ *
+ * When hook slots are NULL (uninitialized or ECH disabled), trampolines fall straight through to
+ * the original BoringSSL functions.
+ */
+final String EXPECTED_UNPATCHED_SHA256 = '7d955904c4fd86cece96f7bd5f95248bd7907b19da67bcc7b73f436d864b37c4'
+
+def sha256Hex = { byte[] bytes ->
+    MessageDigest md = MessageDigest.getInstance('SHA-256')
+    md.digest(bytes).collect { String.format('%02x', it & 0xff) }.join('')
+}
+
+def patchCronetArm64 = { File soFile ->
+    if (!soFile.isFile()) {
+        return
+    }
+    byte[] raw = soFile.bytes
+    ByteBuffer buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+
+    // Already patched check (idempotent on incremental re-runs where output dir wasn't wiped).
+    if (raw.length > 0x5ab1a0 &&
+            buf.getInt(0xd0fd0) == (int) 0xf0002b10 &&
+            buf.getInt(0xd0fe0) == (int) 0x140f3ada &&
+            buf.getInt(0xd5d20) == (int) 0xd0002af0 &&
+            buf.getInt(0xd4504) == (int) 0xf0002af0 &&
+            buf.getInt(0x3ac96c) == (int) 0x97f49199 &&
+            buf.getInt(0x5ab19c) == (int) 0x97ec9792) {
+        return
+    }
+
+    String actualHash = sha256Hex(raw)
+    if (actualHash != EXPECTED_UNPATCHED_SHA256) {
+        throw new GradleException(
+                "libcronet.143.0.7445.0.so (arm64-v8a) SHA-256 mismatch: expected ${EXPECTED_UNPATCHED_SHA256}, got ${actualHash}. " +
+                "Cronet version must stay locked to 143.7445.0 or ECH patch offsets must be regenerated."
+        )
+    }
+
+    // 1. Extend PT_LOAD[3] (RW .data/.bss segment at vaddr 0x623600) p_memsz 0xfca8 -> 0xfce8
+    //    to allocate 64 zero-initialized bytes at vaddr 0x6332a8..0x6332e8 inside the same 16KB page.
+    if (buf.getLong(0x110) != 0xfca8L) {
+        throw new GradleException("Unexpected PT_LOAD[3] p_memsz in libcronet.so")
+    }
+    buf.putLong(0x110, 0xfce8L)
+
+    // Keep .bss section header consistent as well.
+    long eShoff = buf.getLong(40)
+    int eShentsize = buf.getShort(58) & 0xffff
+    int eShnum = buf.getShort(60) & 0xffff
+    boolean bssUpdated = false
+    for (int i = 0; i < eShnum; i++) {
+        int off = (int) (eShoff + i * eShentsize)
+        long shAddr = buf.getLong(off + 16)
+        long shSize = buf.getLong(off + 32)
+        if (shAddr == 0x625340L && shSize == 0xdf68L) {
+            buf.putLong(off + 32, 0xdfa8L)
+            bssUpdated = true
+            break
+        }
+    }
+    if (!bssUpdated) {
+        throw new GradleException("Failed to locate .bss section header in libcronet.so")
+    }
+
+    // 2. Write 20-byte ARM64 trampolines into verified alignment padding (zero or NOP 0xd503201f).
+    Map<Integer, List> trampolines = [
+            0x0d0fd0: [0, [0xf0002b10, 0xf9415610, 0xb4000050, 0xd61f0200, 0x140f3ada] as int[]],
+            0x0d0fe4: [0, [0xf0002b10, 0xf9415a10, 0xb4000050, 0xd61f0200, 0x140f3ad5] as int[]],
+            0x0d5d20: [0, [0xd0002af0, 0xf9415e10, 0xb4000050, 0xd61f0200, 0x140f2261] as int[]],
+            0x0d4504: [(int) 0xd503201f, [0xf0002af0, 0xf9416210, 0xb4000050, 0xd61f0200, 0x140ef71e] as int[]],
+    ]
+    trampolines.each { int base, List spec ->
+        int expectedPad = spec[0] as int
+        int[] words = spec[1] as int[]
+        for (int i = 0; i < words.length; i++) {
+            int pos = base + i * 4
+            int cur = buf.getInt(pos)
+            if (cur != expectedPad) {
+                throw new GradleException(String.format("Expected padding 0x%08x at 0x%x in libcronet.so, got 0x%08x", expectedPad, pos, cur))
+            }
+            buf.putInt(pos, words[i])
+        }
+    }
+
+    // 3. Redirect BL instructions to our trampolines.
+    Map<Integer, int[]> blPatches = [
+            0x3ac96c: [0x9403cc77, 0x97f49199] as int[], // TCP SSLClientSocketImpl SSL_set_tlsext_host_name -> Tramp_TcpSni (0x0d0fd0)
+            0x5ab19c: [0x97fbd26b, 0x97ec9792] as int[], // QUIC TlsClientHandshaker SSL_set_tlsext_host_name -> Tramp_QuicSni (0x0d0fe4)
+            0x3ae348: [0x9403c0db, 0x97f49e76] as int[], // TCP DoHandshake -> Tramp_Handshake (0x0d5d20)
+            0x3ae8e4: [0x9403bf74, 0x97f49d0f] as int[], // TCP DoPeek handshake -> Tramp_Handshake (0x0d5d20)
+            0x5ad9e4: [0x97fbc334, 0x97eca0cf] as int[], // QUIC TlsHandshaker -> Tramp_Handshake (0x0d5d20)
+            0x5ada48: [0x97fbc31b, 0x97eca0b6] as int[], // QUIC TlsHandshaker -> Tramp_Handshake (0x0d5d20)
+            0x49e700: [0x97ffcea3, 0x97f0d781] as int[], // SSL_do_handshake -> ssl_run_handshake -> Tramp_RunHandshake (0x0d4504)
+    ]
+    blPatches.each { int site, int[] pair ->
+        int actual = buf.getInt(site)
+        if (actual != pair[0]) {
+            throw new GradleException(String.format(
+                    "Unexpected instruction at 0x%x in libcronet.so: expected 0x%08x, got 0x%08x",
+                    site, pair[0], actual))
+        }
+        buf.putInt(site, pair[1])
+    }
+
+    soFile.bytes = raw
+    logger.lifecycle("Patched arm64-v8a/libcronet.143.0.7445.0.so for ECH hooks (${soFile})")
+}
+
+tasks.configureEach { task ->
+    if (task.name.startsWith('merge') && task.name.endsWith('NativeLibs')) {
+        task.inputs.property('cronetEchPatchVersion', 3)
+        task.inputs.property('cronetVersion', libs.versions.cronet.get())
+        task.doLast {
+            task.outputs.files.each { File outDir ->
+                File arm64Cronet = new File(outDir, 'lib/arm64-v8a/libcronet.143.0.7445.0.so')
+                if (arm64Cronet.isFile()) {
+                    patchCronetArm64(arm64Cronet)
+                }
+            }
+        }
+    }
+}

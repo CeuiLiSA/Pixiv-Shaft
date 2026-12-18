@@ -44,6 +44,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
 
     private lateinit var chipDoh: TextView
     private lateinit var chipDirect: TextView
+    private lateinit var chipEch: TextView
     private lateinit var chipProxy: TextView
     private lateinit var chipHost: TextView
     private lateinit var summaryCard: View
@@ -90,6 +91,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
 
         chipDoh = view.findViewById(R.id.chip_doh)
         chipDirect = view.findViewById(R.id.chip_direct)
+        chipEch = view.findViewById(R.id.chip_ech)
         chipProxy = view.findViewById(R.id.chip_proxy)
         chipHost = view.findViewById(R.id.chip_host)
         summaryCard = view.findViewById(R.id.summary_card)
@@ -172,10 +174,10 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
                         btnRun.isEnabled = !isRunning
                         btnRun.alpha = if (isRunning) 0.6f else 1f
                         updateRunButtonText(isRunning, viewModel.selectedModules.value)
+                        renderEnvChips()
                         if (isRunning) {
                             emptyState.visibility = View.GONE
                             resultsSection.visibility = View.VISIBLE
-                            renderEnvChips()
                         }
                     }
                 }
@@ -241,6 +243,12 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
         } else {
             applyPill(chipDirect, getString(R.string.network_test_env_direct_off), R.color.v3_text_3)
         }
+        if (viewModel.tryEchEnabled) {
+            applyPill(chipEch, getString(R.string.network_test_env_ech_on), R.color.v3_green)
+        } else {
+            applyPill(chipEch, getString(R.string.network_test_env_ech_off), R.color.v3_text_2)
+        }
+        chipEch.setTextColor(ContextCompat.getColor(requireContext(), R.color.v3_text_1))
         val proxyRoot = viewModel.proxyRoot
         if (proxyRoot != null) {
             applyPill(chipProxy, getString(R.string.network_test_env_proxy_on, maskProxyUrl(proxyRoot)), R.color.v3_green)

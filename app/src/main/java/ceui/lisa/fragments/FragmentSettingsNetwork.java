@@ -28,6 +28,7 @@ import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.databinding.FragmentSettingsNetworkBinding;
 import ceui.lisa.http.AppApiProxyInterceptor;
+import ceui.lisa.http.CronetInterceptor;
 import ceui.lisa.http.CfPreferredEdgeController;
 import ceui.lisa.http.CfPreferredEdgeState;
 import ceui.lisa.http.CfPreferredEdgeStatus;
@@ -69,7 +70,8 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         baseBind.autoDns.setChecked(Shaft.sSettings.isDirectConnect());
         //安全 DNS（DoH） issue #616
         baseBind.useSecureDns.setChecked(Shaft.sSettings.isUseSecureDns());
-        // DoH 只在直连开启时生效，跟随直连开关显隐
+        baseBind.tryEch.setChecked(Shaft.sSettings.isTryEch());
+        // DoH 与尝试 ECH 只在直连开启时生效，跟随直连开关显隐
         applySecureDnsVisibility(false);
         refreshManageSecureDnsValue();
 
@@ -114,6 +116,16 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
             }
         });
         baseBind.useSecureDnsRela.setOnClickListener(v -> baseBind.useSecureDns.performClick());
+        baseBind.tryEch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                Shaft.sSettings.setTryEch(isChecked);
+                Local.setSettings(Shaft.sSettings);
+                CronetInterceptor.onTryEchChanged(mContext);
+                Common.showToast(getString(R.string.string_428), 2);
+            }
+        });
+        baseBind.tryEchRela.setOnClickListener(v -> baseBind.tryEch.performClick());
         baseBind.manageSecureDnsRela.setOnClickListener(v ->
                 SecureDnsManageSheet.show(
                         mContext,
@@ -206,6 +218,8 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
         baseBind.useSecureDnsRela.setEnabled(directConnect);
         baseBind.useSecureDns.setEnabled(directConnect);
         baseBind.manageSecureDnsRela.setEnabled(directConnect && useSecureDns);
+        baseBind.tryEchRela.setEnabled(directConnect);
+        baseBind.tryEch.setEnabled(directConnect);
     }
 
     // ── 图片加速代理（issue #865） ──────────────────────────────────────

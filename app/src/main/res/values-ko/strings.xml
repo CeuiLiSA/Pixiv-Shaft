@@ -172,6 +172,8 @@
     <string name="see_pixiv_ez">상세 한 내용 은 Notsfsssf / Pix - EzViewer 를 참조 합 니 다.</string>
     <string name="use_secure_dns_title">보안 DNS (DoH)</string>
     <string name="use_secure_dns_summary">DoH로 Pixiv 도메인을 확인합니다. 로컬 DNS를 이미 신뢰할 수 있다면 끄세요</string>
+    <string name="try_ech_title">ECH 시도</string>
+    <string name="try_ech_summary">직접 연결 시 Encrypted Client Hello를 시도하며 실패하면 자동으로 폴백합니다</string>
     <string name="manage_secure_dns_title">보안 DNS(DoH) 관리</string>
     <string name="manage_secure_dns_value">%1$d개 사용 중</string>
     <string name="secure_dns_test_all">전체 테스트</string>
@@ -2447,6 +2449,8 @@
     <string name="network_test_env_doh_off">보안 DNS 꺼짐</string>
     <string name="network_test_env_direct_on">직접 연결 켜짐</string>
     <string name="network_test_env_direct_off">직접 연결 꺼짐</string>
+    <string name="network_test_env_ech_on">ECH 시도 켜짐</string>
+    <string name="network_test_env_ech_off">ECH 시도 꺼짐</string>
     <string name="network_test_env_proxy_on">PxveAPI 사용 중 · %1$s</string>
     <string name="network_test_env_proxy_off">PxveAPI 꺼짐</string>
     <string name="network_test_empty_hint">아래의 &quot;테스트 시작&quot;을 눌러 네트워크 진단을 실행하세요</string>
@@ -2559,6 +2563,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\n프로토콜 %1$s(직접 연결, TLS 핸드셰이크 세부 정보 없음)</string>
+    <string name="network_test_hs_ech_config_ready">\nECH 설정 준비 완료(%1$s, %2$d B)</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH가 폴백 모드로 동작 중</string>
+    <string name="network_test_hs_ech_unavailable">\nECH 네이티브 훅을 사용할 수 없음</string>
     <string name="network_test_hs_all_failed">전체 실패(%1$d회)</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\n일반적인 원인: 연결 재설정 / 신뢰할 수 없는 인증서 / TLS 버전 불일치</string>
@@ -2572,6 +2579,9 @@
     <string name="network_test_trace_step">CDN 연결 노드 · 현재 위치 -> 노드</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">유효한 필드를 가져오지 못함</string>
+    <string name="network_test_trace_sni_encrypted">Trace 연결 · 암호화된 SNI(sni=encrypted)</string>
+    <string name="network_test_trace_sni_plaintext">Trace 연결 · 평문 SNI(sni=plaintext)</string>
+    <string name="network_test_trace_sni_unknown">Trace 연결 · SNI 상태를 확인할 수 없음</string>
     <string name="network_test_edge_probe_step">직접 연결 엣지 노드 점검</string>
     <string name="network_test_edge_probing">사용 가능한 Cloudflare 엣지 노드를 탐색 중…</string>
     <string name="network_test_edge_probe_switched">%1$s → %2$s 전환됨 (%3$s, %4$dms)</string>

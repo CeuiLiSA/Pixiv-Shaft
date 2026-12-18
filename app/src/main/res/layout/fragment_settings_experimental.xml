@@ -322,6 +322,33 @@
 
             </RelativeLayout>
 
+            <!-- 试验性 · ECH 配置管理（RFC 9849 / ECHConfigList），发行包可见。 -->
+            <RelativeLayout
+                android:id="@+id/ech_manage_rela"
+                style="@style/M3SetRow"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/wit_row_single">
+
+                <LinearLayout
+                    style="@style/M3SetTexts"
+                    android:layout_toStartOf="@id/ech_manage_value"
+                    android:layout_marginEnd="12dp">
+
+                    <TextView
+                        style="@style/M3SetTitle"
+                        android:text="@string/ech_manage_title" />
+
+                    <TextView
+                        style="@style/M3SetDesc"
+                        android:text="@string/ech_manage_desc" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/ech_manage_value"
+                    style="@style/M3SetValue" />
+
+            </RelativeLayout>
+
             <!-- 仅 debug：手动制造一次数据库高耗时（可选前台或后台），用于验弹窗/Banner 与异常记录。 -->
             <RelativeLayout
                 android:id="@+id/debug_db_stall_rela"

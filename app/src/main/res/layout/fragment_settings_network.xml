@@ -123,6 +123,29 @@
 
                 </RelativeLayout>
 
+                <RelativeLayout
+                    android:id="@+id/try_ech_rela"
+                    style="@style/M3SetRow"
+                    android:background="@drawable/wit_row_mid">
+
+                    <LinearLayout style="@style/M3SetTexts">
+
+                        <TextView
+                            android:id="@+id/try_ech_title"
+                            style="@style/M3SetTitle"
+                            android:text="@string/try_ech_title" />
+
+                        <TextView
+                            style="@style/M3SetDesc"
+                            android:text="@string/try_ech_summary" />
+                    </LinearLayout>
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/try_ech"
+                        style="@style/M3SetSwitch" />
+
+                </RelativeLayout>
+
             </LinearLayout>
 
             <!-- 图片加载/下载断流阈值：加载 + 下载共用的读超时，分直连 / 非直连两种量程。
