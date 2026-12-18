@@ -2448,6 +2448,8 @@
     <string name="network_test_env_doh_off">安全 DNS 關</string>
     <string name="network_test_env_direct_on">直連開</string>
     <string name="network_test_env_direct_off">直連關</string>
+    <string name="network_test_env_ech_on">嘗試 ECH 開</string>
+    <string name="network_test_env_ech_off">嘗試 ECH 關</string>
     <string name="network_test_env_proxy_on">使用PxveAPI · %1$s</string>
     <string name="network_test_env_proxy_off">使用PxveAPI · 關</string>
     <string name="network_test_empty_hint">點擊下方「開始測試」以執行網路診斷</string>
@@ -2560,6 +2562,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\n協定 %1$s（經直連，無 TLS 握手詳情）</string>
+    <string name="network_test_hs_ech_config_ready">\nECH 設定已就緒（%1$s，%2$d B）</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH 目前處於降級狀態</string>
+    <string name="network_test_hs_ech_unavailable">\nECH 原生掛鉤無法使用</string>
     <string name="network_test_hs_all_failed">全部失敗（%1$d 次）</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\n常見原因: 連線被重置 / 憑證不受信 / TLS 版本不符</string>
@@ -2573,6 +2578,9 @@
     <string name="network_test_trace_step">CDN 命中節點 · 目前位置 -> 節點</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">未取得有效欄位</string>
+    <string name="network_test_trace_sni_encrypted">本次 Trace 連線 · SNI 已加密（sni=encrypted）</string>
+    <string name="network_test_trace_sni_plaintext">本次 Trace 連線 · 明文 SNI（sni=plaintext）</string>
+    <string name="network_test_trace_sni_unknown">本次 Trace 連線 · 未取得 SNI 證據</string>
     <string name="network_test_edge_probe_step">直連邊緣節點探活</string>
     <string name="network_test_edge_probing">正在探測可用 Cloudflare 邊緣節點…</string>
     <string name="network_test_edge_probe_switched">已切換 %1$s → %2$s（%3$s，%4$dms）</string>

@@ -2689,6 +2689,8 @@
     <string name="network_test_env_doh_off">安全 DNS 关</string>
     <string name="network_test_env_direct_on">直连开</string>
     <string name="network_test_env_direct_off">直连关</string>
+    <string name="network_test_env_ech_on">尝试 ECH 开</string>
+    <string name="network_test_env_ech_off">尝试 ECH 关</string>
     <string name="network_test_env_proxy_on">使用PxveAPI · %1$s</string>
     <string name="network_test_env_proxy_off">使用PxveAPI · 关</string>
     <string name="network_test_env_host_prefix">图片代理 · </string>
@@ -2817,9 +2819,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\n协议 %1$s（经直连，无 TLS 握手详情）</string>
-    <string name="network_test_hs_ech_accepted">\nECH 已启用（%1$s，%2$d B）</string>
-    <string name="network_test_hs_ech_fallback">\nECH 已回退普通直连 QUIC</string>
-    <string name="network_test_hs_ech_unavailable">\nECH 原生钩子不可用（已回退普通直连）</string>
+    <string name="network_test_hs_ech_config_ready">\nECH 配置已就绪（%1$s，%2$d B）</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH 当前处于降级状态</string>
+    <string name="network_test_hs_ech_unavailable">\nECH 原生钩子不可用</string>
     <string name="network_test_hs_all_failed">全部失败（%1$d 次）</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\n常见原因: 连接被重置 / 证书不受信 / TLS 版本不匹配</string>
@@ -2835,6 +2837,9 @@
     <string name="network_test_trace_step">CDN 命中节点 · 当前位置 -> 节点</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">未取到有效字段</string>
+    <string name="network_test_trace_sni_encrypted">本次 Trace 连接 · SNI 已加密（sni=encrypted）</string>
+    <string name="network_test_trace_sni_plaintext">本次 Trace 连接 · 明文 SNI（sni=plaintext）</string>
+    <string name="network_test_trace_sni_unknown">本次 Trace 连接 · 未取得 SNI 证据</string>
     <string name="network_test_edge_probe_step">直连边缘节点探活</string>
     <string name="network_test_edge_probing">正在探测可用 Cloudflare 边缘节点…</string>
     <string name="network_test_edge_probe_switched">已切换 %1$s → %2$s（%3$s，%4$dms）</string>

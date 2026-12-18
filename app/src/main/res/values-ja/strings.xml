@@ -2435,6 +2435,8 @@
     <string name="network_test_env_doh_off">セキュア DNS オフ</string>
     <string name="network_test_env_direct_on">直接接続オン</string>
     <string name="network_test_env_direct_off">直接接続オフ</string>
+    <string name="network_test_env_ech_on">ECH の試行オン</string>
+    <string name="network_test_env_ech_off">ECH の試行オフ</string>
     <string name="network_test_env_proxy_on">PxveAPI 使用中 · %1$s</string>
     <string name="network_test_env_proxy_off">PxveAPI オフ</string>
     <string name="network_test_empty_hint">下の「テスト開始」をタップしてネットワーク診断を実行</string>
@@ -2547,6 +2549,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\nプロトコル %1$s（直続、TLS ハンドシェイク詳細なし）</string>
+    <string name="network_test_hs_ech_config_ready">\nECH 設定の準備完了（%1$s、%2$d B）</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH はフォールバック中</string>
+    <string name="network_test_hs_ech_unavailable">\nECH のネイティブフックは利用できません</string>
     <string name="network_test_hs_all_failed">すべて失敗（%1$d 回）</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\nよくある原因: 接続リセット / 証明書が信頼できない / TLS バージョン不一致</string>
@@ -2560,6 +2565,9 @@
     <string name="network_test_trace_step">CDN 接続ノード · 現在地 -> ノード</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">有効なフィールドを取得できません</string>
+    <string name="network_test_trace_sni_encrypted">Trace 接続 · 暗号化された SNI（sni=encrypted）</string>
+    <string name="network_test_trace_sni_plaintext">Trace 接続 · 平文の SNI（sni=plaintext）</string>
+    <string name="network_test_trace_sni_unknown">Trace 接続 · SNI の状態を確認できません</string>
     <string name="network_test_edge_probe_step">直接接続エッジノード確認</string>
     <string name="network_test_edge_probing">利用可能な Cloudflare エッジノードを確認中…</string>
     <string name="network_test_edge_probe_switched">%1$s → %2$s に切り替えました（%3$s、%4$dms）</string>

@@ -2460,6 +2460,8 @@
     <string name="network_test_env_doh_off">Secure DNS off</string>
     <string name="network_test_env_direct_on">Direct connection on</string>
     <string name="network_test_env_direct_off">Direct connection off</string>
+    <string name="network_test_env_ech_on">Try ECH on</string>
+    <string name="network_test_env_ech_off">Try ECH off</string>
     <string name="network_test_env_proxy_on">Use PxveAPI · %1$s</string>
     <string name="network_test_env_proxy_off">Use PxveAPI · off</string>
     <string name="network_test_empty_hint">Tap &quot;Start test&quot; below to run network diagnostics</string>
@@ -2572,9 +2574,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\nProtocol %1$s (direct; no TLS handshake details)</string>
-    <string name="network_test_hs_ech_accepted">\nECH active (%1$s, %2$d B)</string>
-    <string name="network_test_hs_ech_fallback">\nECH fell back to plain direct QUIC</string>
-    <string name="network_test_hs_ech_unavailable">\nECH native hooks unavailable (plain direct QUIC)</string>
+    <string name="network_test_hs_ech_config_ready">\nECH configuration ready (%1$s, %2$d B)</string>
+    <string name="network_test_hs_ech_fallback">\nQUIC ECH is in fallback mode</string>
+    <string name="network_test_hs_ech_unavailable">\nECH native hooks unavailable</string>
     <string name="network_test_hs_all_failed">All failed (%1$d attempts)</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\nCommon causes: connection reset / untrusted certificate / TLS version mismatch</string>
@@ -2588,6 +2590,9 @@
     <string name="network_test_trace_step">CDN node · current location -> node</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">No valid field found</string>
+    <string name="network_test_trace_sni_encrypted">Trace connection · Encrypted SNI (sni=encrypted)</string>
+    <string name="network_test_trace_sni_plaintext">Trace connection · Plaintext SNI (sni=plaintext)</string>
+    <string name="network_test_trace_sni_unknown">Trace connection · No SNI evidence available</string>
     <string name="network_test_edge_probe_step">Direct-connect edge probe</string>
     <string name="network_test_edge_probing">Probing available Cloudflare edge nodes…</string>
     <string name="network_test_edge_probe_switched">Switched %1$s → %2$s (%3$s, %4$dms)</string>

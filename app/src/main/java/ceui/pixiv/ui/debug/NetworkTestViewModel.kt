@@ -111,11 +111,13 @@ internal fun nat64EmbeddedIpv4Candidates(addr: Inet6Address): List<String> {
     return NAT64_V4_OFFSETS.map { idx -> idx.joinToString(".") { (b[it].toInt() and 0xFF).toString() } }
 }
 
-/**
- * `/cdn-cgi/trace` 正文里本页关心的两个字段：`loc=`（Cloudflare 判定的客户端所在地区）与
- * `colo=`（本次实际命中的边缘节点代码，如 NRT / LAX）。
- */
-internal data class CdnTraceInfo(val loc: String?, val colo: String?)
+/** Cloudflare 回传的客户端地区、边缘节点、请求域名和连接的 SNI 状态。 */
+internal data class CdnTraceInfo(
+    val loc: String?,
+    val colo: String?,
+    val host: String?,
+    val sni: String?,
+)
 
 /**
  * 从 Cloudflare trace 正文里取 [CdnTraceInfo]。
@@ -127,6 +129,8 @@ internal data class CdnTraceInfo(val loc: String?, val colo: String?)
 internal fun parseCdnTrace(body: String): CdnTraceInfo {
     var loc: String? = null
     var colo: String? = null
+    var host: String? = null
+    var sni: String? = null
     body.lineSequence().forEach { line ->
         val eq = line.indexOf('=')
         if (eq <= 0) return@forEach
@@ -135,9 +139,11 @@ internal fun parseCdnTrace(body: String): CdnTraceInfo {
         when {
             key.equals("loc", ignoreCase = true) -> loc = value
             key.equals("colo", ignoreCase = true) -> colo = value
+            key.equals("h", ignoreCase = true) -> host = value
+            key.equals("sni", ignoreCase = true) -> sni = value
         }
     }
-    return CdnTraceInfo(loc, colo)
+    return CdnTraceInfo(loc = loc, colo = colo, host = host, sni = sni)
 }
 
 /**
@@ -295,6 +301,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     val dohEnabled: Boolean get() = Shaft.sSettings?.isUseSecureDns == true
     val directConnect: Boolean get() = Shaft.sSettings?.isDirectConnect == true
+    val tryEchEnabled: Boolean get() = Shaft.sSettings?.isTryEch == true
     val proxyEnabled: Boolean get() = Shaft.sSettings?.isUseAppApiProxy == true
     val proxyRoot: String? get() = Shaft.sSettings?.getAppApiProxy()?.let { AppApiProxyInterceptor.normalizeBase(it) }
 
@@ -1379,7 +1386,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                         when {
                             !ech.nativeHooksAvailable -> sb.append(strRes(R.string.network_test_hs_ech_unavailable))
                             ech.fallbackPlainQuic -> sb.append(strRes(R.string.network_test_hs_ech_fallback))
-                            ech.activeForQuic -> sb.append(strRes(R.string.network_test_hs_ech_accepted, ech.configSource, ech.configBytesLength))
+                            ech.activeForQuic -> sb.append(
+                                strRes(R.string.network_test_hs_ech_config_ready, ech.configSource, ech.configBytesLength),
+                            )
                         }
                     }
                 }
@@ -1398,7 +1407,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
      * **位置即语义**：它排在握手采样之后、复用握手那一个客户端（同一套 DNS 钉 IP、同一套拦截器），
      * 所以它**不是连通性判据** —— 失败（超时 / 非 2xx / 正文没有 `colo=`）只落灰色 INFO，
      * 不改卡片状态、不进总览判定。用途是排查「握手通、但某个 CF 节点有问题」这类场景。
-     * 展示口径：`loc=` 是 CF 判定的客户端地区，`colo=` 才是实际命中的节点，显示成「loc 的值 → colo 的值」。
+     * 展示 `loc=` → `colo=`。仅在 Trace 请求成功且 `h=` 匹配时，显示该连接的 `sni=` 状态。
      *
      * 只对**官方** app-api.pixiv.net 调用（PxveAPI 代理目标的 host 是自建源，
      * 它的 trace 反映的是那一跳的边缘，语义不同，不在这里展示）。
@@ -1418,8 +1427,10 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         val traceClient = client.newBuilder()
             .callTimeout(TRACE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
+        val noSniEvidence = strRes(R.string.network_test_trace_sni_unknown)
         try {
             val request = Request.Builder().url("https://${cfg.host}${TRACE_PATH}").get().build()
+            val tryEchAtRequestStart = tryEchEnabled
             traceClient.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 val info = parseCdnTrace(body)
@@ -1442,13 +1453,29 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     loc != null -> strRes(R.string.network_test_trace_node, loc, colo)
                     else -> colo
                 }
+                val sni = info.sni.takeIf {
+                    resp.isSuccessful && request.url.host.equals(info.host, ignoreCase = true)
+                }
+                val sniDetail = when (sni) {
+                    "encrypted" -> strRes(R.string.network_test_trace_sni_encrypted)
+                    "plaintext" -> {
+                        val attempt = if (tryEchAtRequestStart) {
+                            strRes(R.string.network_test_env_ech_on)
+                        } else {
+                            strRes(R.string.network_test_env_ech_off)
+                        }
+                        "${strRes(R.string.network_test_trace_sni_plaintext)}\n$attempt"
+                    }
+                    else -> noSniEvidence
+                }
                 val status = if (resp.isSuccessful && colo != null) StepStatus.OK else StepStatus.INFO
-                updateStep(idx, stepIdx, detail, status)
+                updateStep(idx, stepIdx, "$detail\n$sniDetail", status)
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             val msg = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
-            updateStep(idx, stepIdx, strRes(R.string.network_test_trace_fail), StepStatus.INFO)
+            val detail = strRes(R.string.network_test_trace_fail)
+            updateStep(idx, stepIdx, "$detail\n$noSniEvidence", StepStatus.INFO)
             log("CDN trace 失败: $msg")
         }
     }

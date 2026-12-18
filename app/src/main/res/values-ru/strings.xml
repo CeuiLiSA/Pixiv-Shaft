@@ -2453,6 +2453,8 @@
     <string name="network_test_env_doh_off">Безопасный DNS выключен</string>
     <string name="network_test_env_direct_on">Прямое соединение включено</string>
     <string name="network_test_env_direct_off">Прямое соединение выключено</string>
+    <string name="network_test_env_ech_on">Попытка ECH включена</string>
+    <string name="network_test_env_ech_off">Попытка ECH выключена</string>
     <string name="network_test_env_proxy_on">Используется PxveAPI · %1$s</string>
     <string name="network_test_env_proxy_off">PxveAPI выкл</string>
     <string name="network_test_empty_hint">Нажмите ниже «Начать тест», чтобы запустить диагностику сети</string>
@@ -2565,6 +2567,9 @@
     <string name="network_test_hs_tls">\n%1$s</string>
     <string name="network_test_hs_cipher"> · %1$s</string>
     <string name="network_test_hs_proto_direct">\nПротокол %1$s (прямое подключение, без деталей TLS-рукопожатия)</string>
+    <string name="network_test_hs_ech_config_ready">\nКонфигурация ECH готова (%1$s, %2$d Б)</string>
+    <string name="network_test_hs_ech_fallback">\nECH для QUIC в резервном режиме</string>
+    <string name="network_test_hs_ech_unavailable">\nНативные перехватчики ECH недоступны</string>
     <string name="network_test_hs_all_failed">Все попытки (%1$d) провалились</string>
     <string name="network_test_hs_first_err">\n%1$s</string>
     <string name="network_test_hs_reasons">\nЧастые причины: сброс соединения / недоверенный сертификат / несовместимость версий TLS</string>
@@ -2578,6 +2583,9 @@
     <string name="network_test_trace_step">Узел CDN · текущее положение -> узел</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">Действительные поля не получены</string>
+    <string name="network_test_trace_sni_encrypted">Соединение Trace · SNI зашифровано (sni=encrypted)</string>
+    <string name="network_test_trace_sni_plaintext">Соединение Trace · Открытое SNI (sni=plaintext)</string>
+    <string name="network_test_trace_sni_unknown">Соединение Trace · Статус SNI не подтверждён</string>
     <string name="network_test_edge_probe_step">Проверка узлов прямого подключения</string>
     <string name="network_test_edge_probing">Поиск доступных узлов Cloudflare…</string>
     <string name="network_test_edge_probe_switched">Переключено %1$s → %2$s (%3$s, %4$dms)</string>

@@ -3,6 +3,7 @@ package ceui.pixiv.ui.debug
 import android.content.Context
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.ViewModelStore
+import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import java.io.IOException
@@ -105,10 +106,13 @@ class NetworkCdnTraceProbeTest {
 
     @Test
     fun `successful trace preserves node fields and masks the complete log`() {
-        probe(responseClient("fl=123\nip=203.0.113.45\ncolo=NRT\nloc=JP\nuag=a:b:c:d=e"))
+        val body = "fl=123\nh=app-api.pixiv.net\nsni=encrypted\n" +
+            "ip=203.0.113.45\ncolo=NRT\nloc=JP\nuag=a:b:c:d=e"
+        probe(responseClient(body))
 
         assertInformational(StepStatus.OK)
-        assertEquals("JP → NRT", vm.targets.value!!.single().steps.single().detail)
+        val sniDetail = RuntimeEnvironment.getApplication().getString(R.string.network_test_trace_sni_encrypted)
+        assertEquals("JP → NRT\n$sniDetail", vm.targets.value!!.single().steps.single().detail)
         val log = vm.rawLog.value.orEmpty()
         assertTrue(log, log.contains("ip=203.0.113.*\ncolo=NRT\nloc=JP\nuag=a:b:c:d=e"))
         assertFalse(log, log.contains("203.0.113.45"))
@@ -116,10 +120,43 @@ class NetworkCdnTraceProbeTest {
 
     @Test
     fun `HTTP failure with node fields remains informational`() {
-        probe(responseClient("colo=NRT\nloc=JP", code = 503))
+        probe(responseClient("h=app-api.pixiv.net\nsni=encrypted\ncolo=NRT\nloc=JP", code = 503))
 
         assertInformational(StepStatus.INFO)
         assertTrue(vm.rawLog.value.orEmpty().contains("HTTP 503"))
+        val sniDetail = RuntimeEnvironment.getApplication().getString(R.string.network_test_trace_sni_unknown)
+        assertTrue(vm.targets.value!!.single().steps.single().detail.orEmpty().endsWith(sniDetail))
+    }
+
+    @Test
+    fun `successful trace reports plaintext SNI with ECH attempt off`() {
+        probe(responseClient("h=app-api.pixiv.net\nsni=plaintext\ncolo=NRT"))
+
+        val context = RuntimeEnvironment.getApplication()
+        val sniDetail = context.getString(R.string.network_test_trace_sni_plaintext)
+        val attempt = context.getString(R.string.network_test_env_ech_off)
+        assertEquals("NRT\n$sniDetail\n$attempt", vm.targets.value!!.single().steps.single().detail)
+    }
+
+    @Test
+    fun `plaintext SNI reports the ECH switch at the start of the request`() {
+        Shaft.sSettings.isTryEch = true
+        probe(responseClient("h=app-api.pixiv.net\nsni=plaintext\ncolo=NRT") {
+            Shaft.sSettings.isTryEch = false
+        })
+
+        val context = RuntimeEnvironment.getApplication()
+        val sniDetail = context.getString(R.string.network_test_trace_sni_plaintext)
+        val attempt = context.getString(R.string.network_test_env_ech_on)
+        assertEquals("NRT\n$sniDetail\n$attempt", vm.targets.value!!.single().steps.single().detail)
+    }
+
+    @Test
+    fun `trace for a different host provides no SNI evidence`() {
+        probe(responseClient("h=www.pixiv.net\nsni=encrypted\ncolo=NRT"))
+
+        val sniDetail = RuntimeEnvironment.getApplication().getString(R.string.network_test_trace_sni_unknown)
+        assertEquals("NRT\n$sniDetail", vm.targets.value!!.single().steps.single().detail)
     }
 
     @Test
