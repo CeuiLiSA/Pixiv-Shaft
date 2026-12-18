@@ -381,37 +381,31 @@ public class HttpDns implements Dns {
         if (hostname == null || hostname.isEmpty()) {
             throw new UnknownHostException("Empty hostname");
         }
-        boolean allEndpointsTimedOut = !endpoints.isEmpty();
-        for (String endpoint : endpoints) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw new UnknownHostException("DoH resolution interrupted for " + hostname);
+        if (Thread.currentThread().isInterrupted()) {
+            throw new UnknownHostException("DoH resolution interrupted for " + hostname);
+        }
+        DohEndpointQueryEngine.Outcome outcome = DohEndpointQueryEngine.query(
+                hostname,
+                endpoints,
+                DohEndpointConfig.getEffectiveConcurrentEnabled()
+        );
+        if (outcome.interrupted || Thread.currentThread().isInterrupted()) {
+            throw new UnknownHostException("DoH resolution interrupted for " + hostname);
+        }
+        DohQueryResult result = outcome.result;
+        if (result != null && !result.getIps().isEmpty()) {
+            List<InetAddress> addresses = new ArrayList<>();
+            for (String ip : result.getIps()) {
+                InetAddress addr = CloudflareIpv4Ranges.toInetAddress(hostname, ip);
+                if (addr != null) {
+                    addresses.add(addr);
+                }
             }
-            try {
-                List<String> ips = DohService.queryARecordsBlocking(endpoint, hostname);
-                if (!ips.isEmpty()) {
-                    List<InetAddress> addresses = new ArrayList<>();
-                    for (String ip : ips) {
-                        InetAddress addr = CloudflareIpv4Ranges.toInetAddress(hostname, ip);
-                        if (addr != null) {
-                            addresses.add(addr);
-                        }
-                    }
-                    if (!addresses.isEmpty()) {
-                        return addresses;
-                    }
-                }
-                allEndpointsTimedOut = false;
-            } catch (Exception e) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new UnknownHostException("DoH resolution interrupted for " + hostname);
-                }
-                if (!(e instanceof DohAllTimedOutException)) {
-                    allEndpointsTimedOut = false;
-                }
-                Common.showLog("HttpDns DoH blocking failed for " + hostname + " via " + endpoint + ": " + e.getMessage());
+            if (!addresses.isEmpty()) {
+                return addresses;
             }
         }
-        if (allEndpointsTimedOut) {
+        if (outcome.shouldDowngrade()) {
             throw new AllEndpointsTimedOutException(hostname);
         }
         throw new UnknownHostException("DoH resolution failed for " + hostname);

@@ -73,6 +73,7 @@ object SecureDnsManageSheet {
             val ips: List<String>,
             val protocol: String? = null,
         ) : ItemTestState()
+
         data class Failure(val latencyMs: Long, val message: String) : ItemTestState()
     }
 
@@ -81,6 +82,7 @@ object SecureDnsManageSheet {
             endpoints: List<DohEndpointItem>,
             alpnOrder: List<String>,
             h3TimeoutMs: Int,
+            concurrent: Boolean,
         )
     }
 
@@ -91,6 +93,7 @@ object SecureDnsManageSheet {
         initialEndpoints: List<DohEndpointItem>,
         initialAlpnOrder: List<String>? = DohEndpointConfig.getEffectiveAlpnIds(),
         initialH3TimeoutMs: Int = DohEndpointConfig.getEffectiveH3TimeoutMs(),
+        initialConcurrent: Boolean = DohEndpointConfig.getEffectiveConcurrentEnabled(),
         onSave: OnSaveListener,
     ): WitBottomSheet {
         val sheet = WitBottomSheet(context)
@@ -114,6 +117,7 @@ object SecureDnsManageSheet {
         }.toMutableList()
         val baselineH3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(initialH3TimeoutMs)
         var h3TimeoutDraft = baselineH3TimeoutMs
+        var concurrentDraft = initialConcurrent
         var isAlpnMode = false
         val testStates = HashMap<String, ItemTestState>()
         val runningJobs = HashMap<String, Job>()
@@ -168,6 +172,7 @@ object SecureDnsManageSheet {
                             ips = result.ips,
                             protocol = result.protocol,
                         )
+
                         is DohProbeResult.Failure -> ItemTestState.Failure(result.latencyMs, result.message)
                     }
                     if (!isAlpnMode) {
@@ -198,6 +203,7 @@ object SecureDnsManageSheet {
                 DohEndpointConfig.normalize(draft),
                 alpnDraft.filter { it.enabled }.map { it.protocol.id },
                 h3TimeoutDraft,
+                concurrentDraft,
             )
             sheet.dismiss()
         }
@@ -242,10 +248,12 @@ object SecureDnsManageSheet {
                             current.startsWith("https://", ignoreCase = true) -> {
                                 et.setSelection(current.length)
                             }
+
                             current.startsWith("http://", ignoreCase = true) -> {
                                 editable.replace(0, "http://".length, "https://")
                                 et.setSelection(editable.length)
                             }
+
                             else -> {
                                 editable.insert(0, "https://")
                                 et.setSelection(editable.length)
@@ -329,6 +337,7 @@ object SecureDnsManageSheet {
                             renderList()
                             dialog.dismiss()
                         }
+
                         is DohUrlValidationResult.Invalid -> {
                             val msgRes = when (validation.error) {
                                 DohUrlValidationError.EMPTY -> R.string.secure_dns_error_empty
@@ -544,6 +553,55 @@ object SecureDnsManageSheet {
                     setOnClickListener { onClick() }
                 }
             }
+        }
+
+        fun buildConcurrentCard(): View {
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = context.dpF(14f)
+                    setColor(cardFill)
+                    setStroke(context.hairlinePx(), palette.cardHairline)
+                }
+            }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val checkBox = CheckBox(context).apply {
+                isChecked = concurrentDraft
+                buttonTintList = ColorStateList.valueOf(palette.primary)
+                setOnCheckedChangeListener { _, checked ->
+                    concurrentDraft = checked
+                }
+            }
+            row.addView(
+                checkBox,
+                LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = context.dp(6)
+                }
+            )
+            val title = TextView(context).apply {
+                text = context.getString(R.string.secure_dns_concurrent_title)
+                textSize = 14.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(textPrimary)
+            }
+            row.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(row, LinearLayout.LayoutParams(-1, -2))
+            val hint = TextView(context).apply {
+                text = context.getString(R.string.secure_dns_concurrent_hint)
+                textSize = 12f
+                setTextColor(textSecondary)
+            }
+            card.addView(
+                hint,
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = context.dp(4)
+                }
+            )
+            return card
         }
 
         renderList = {
@@ -800,6 +858,12 @@ object SecureDnsManageSheet {
                     }
                 )
             } else {
+                listContainer.addView(
+                    buildConcurrentCard(),
+                    LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = context.dp(8)
+                    }
+                )
                 draft.forEachIndexed { index, item ->
                     val card = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
@@ -895,6 +959,7 @@ object SecureDnsManageSheet {
                                     text = context.getString(R.string.secure_dns_testing)
                                     setTextColor(textTertiary)
                                 }
+
                                 is ItemTestState.Success -> {
                                     val detail = if (!state.protocol.isNullOrBlank()) {
                                         "${state.protocol} · ${state.ips.joinToString(", ")}"
@@ -908,6 +973,7 @@ object SecureDnsManageSheet {
                                     )
                                     setTextColor(greenColor)
                                 }
+
                                 is ItemTestState.Failure -> {
                                     text = context.getString(
                                         R.string.secure_dns_test_fail,

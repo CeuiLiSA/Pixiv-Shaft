@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.Inet4Address
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.Collections
@@ -20,7 +21,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import okhttp3.Connection
+import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call as OkHttpCall
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.ResponseBody
@@ -46,7 +50,13 @@ class DohAllTimedOutException(cause: Throwable? = null) :
 data class DohQueryResult(
     val ips: List<String>,
     val negotiatedProtocol: String?,
+    val connectedIpv4: String? = null,
 )
+
+internal class DohConnectionTrace {
+    @Volatile
+    var connectedIpv4: String? = null
+}
 
 internal class DohPathSelector(
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
@@ -175,7 +185,7 @@ interface DohService {
     companion object {
 
         // DOH:DNS over HTTPS
-        val CLOUDFLARE_DOH_POINT: String = "https://1.0.0.1/dns-query"
+        val CLOUDFLARE_DOH_POINT: String = "https://cloudflare-dns.com/dns-query"
         val DNSSB_DOH_POINT: String = "https://185.222.222.222/dns-query"
         val ALIDNS_DOH_POINT: String = "https://223.5.5.5/dns-query"
 
@@ -183,29 +193,51 @@ interface DohService {
 
         private val gson: Gson by lazy { Gson() }
 
-        private val dohClientHttp1: OkHttpClient by lazy {
+        private val pendingDohConnectionTrace = ThreadLocal<DohConnectionTrace?>()
+
+        private val lastPreferredDohIpv4 = AtomicReference<String?>(null)
+
+        private fun buildDohOkHttpClient(protocols: List<Protocol>): OkHttpClient =
             OkHttpClient.Builder()
-                .protocols(Collections.singletonList(Protocol.HTTP_1_1))
+                .protocols(protocols)
                 .followSslRedirects(false)
                 .connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(3, TimeUnit.SECONDS)
                 .callTimeout(3500, TimeUnit.MILLISECONDS)
+                .dns(DohCloudflareConnection.okHttpDns)
+                .eventListener(object : EventListener() {
+                    override fun connectionAcquired(call: OkHttpCall, connection: Connection) {
+                        // DoH 请求均为同步 execute()，监听回调在当前查询线程上执行。
+                        val trace = pendingDohConnectionTrace.get() ?: return
+                        val ipv4 = runCatching {
+                            (connection.route().socketAddress.address as? Inet4Address)?.hostAddress
+                        }.getOrNull() ?: return
+                        trace.connectedIpv4 = ipv4
+                    }
+                })
                 .build()
+
+        private val dohClientHttp1: OkHttpClient by lazy {
+            buildDohOkHttpClient(Collections.singletonList(Protocol.HTTP_1_1))
         }
 
         private val dohClientHttp2: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-                .followSslRedirects(false)
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(3, TimeUnit.SECONDS)
-                .callTimeout(3500, TimeUnit.MILLISECONDS)
-                .build()
+            buildDohOkHttpClient(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+        }
+
+        private fun evictDohConnectionsIfPreferredChanged() {
+            val preferred = CfPreferredEdgeStore.activeIpv4OrNull()
+                ?.takeIf { CloudflareIpv4Ranges.isCloudflareIpv4(it) }
+            val previous = lastPreferredDohIpv4.getAndSet(preferred)
+            if (previous != preferred) {
+                runCatching { dohClientHttp1.connectionPool.evictAll() }
+                runCatching { dohClientHttp2.connectionPool.evictAll() }
+            }
         }
 
         private val dynamicServiceHttp1: DohService by lazy {
             Retrofit.Builder()
-                .baseUrl("https://1.0.0.1/")
+                .baseUrl("https://cloudflare-dns.com/")
                 .addConverterFactory(GsonConverterFactory.create(gson))
                 .client(dohClientHttp1)
                 .build()
@@ -214,7 +246,7 @@ interface DohService {
 
         private val dynamicServiceHttp2: DohService by lazy {
             Retrofit.Builder()
-                .baseUrl("https://1.0.0.1/")
+                .baseUrl("https://cloudflare-dns.com/")
                 .addConverterFactory(GsonConverterFactory.create(gson))
                 .client(dohClientHttp2)
                 .build()
@@ -222,61 +254,83 @@ interface DohService {
         }
 
         private val dohCronetExecutor: ExecutorService by lazy {
-            Executors.newFixedThreadPool(2) { r ->
+            Executors.newCachedThreadPool { r ->
                 Thread(r, "doh-cronet").apply { isDaemon = true }
             }
         }
 
         private val cronetInitLock = Any()
 
-        @Volatile
-        private var cronetInitAttempted = false
-
-        @Volatile
-        private var dohCronetEngine: CronetEngine? = null
+        private val cronetEngines = ConcurrentHashMap<String, CronetEngine>()
 
         private val DEFAULT_QUIC_DOH_HOSTS = listOf(
-            "1.0.0.1",
             "185.222.222.222",
             "dns.google",
             "cloudflare-dns.com",
             "dns.quad9.net",
         )
 
-        @Suppress("DEPRECATION")
-        private fun getOrCreateDohCronetEngine(): CronetEngine? {
-            if (cronetInitAttempted) {
-                return dohCronetEngine
-            }
-            synchronized(cronetInitLock) {
-                if (cronetInitAttempted) {
-                    return dohCronetEngine
+        internal fun buildDohCronetExperimentalOptions(
+            pinnedHost: String?,
+            pinnedIpv4: String?,
+        ): String {
+            val hasPin = !pinnedHost.isNullOrBlank() && !pinnedIpv4.isNullOrBlank()
+            return buildString {
+                append('{')
+                if (hasPin) {
+                    append("\"HostResolverRules\":{\"host_resolver_rules\":\"MAP ")
+                    append(pinnedHost)
+                    append(' ')
+                    append(pinnedIpv4)
+                    append("\"},")
                 }
+                append("\"QUIC\":{")
+                append("\"initial_delay_for_broken_alternative_service_seconds\":1,")
+                append("\"store_server_configs_in_properties\":true,")
+                append("\"max_server_configs_stored_in_properties\":16")
+                append("}}")
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun getOrCreateDohCronetEngine(
+            pinnedHost: String? = null,
+            pinnedIpv4: String? = null,
+        ): CronetEngine? {
+            val hasPin = !pinnedHost.isNullOrBlank() && !pinnedIpv4.isNullOrBlank()
+            val cacheKey = if (hasPin) "pin:$pinnedHost=$pinnedIpv4" else "default"
+            cronetEngines[cacheKey]?.let { return it }
+            synchronized(cronetInitLock) {
+                cronetEngines[cacheKey]?.let { return it }
                 val rawContext = Shaft.getContext() ?: return null
                 val context = rawContext.applicationContext ?: rawContext
-                dohCronetEngine = runCatching {
-                    val storageDir = File(context.cacheDir, "cronet_doh")
+                val engine = runCatching {
+                    val storageDirName = if (hasPin) {
+                        "cronet_doh_pin_" + cacheKey.hashCode().toUInt().toString(16)
+                    } else {
+                        "cronet_doh"
+                    }
+                    val storageDir = File(context.cacheDir, storageDirName)
                     val hasStorageDir = storageDir.isDirectory || storageDir.mkdirs()
+                    val experimentalOptions = buildDohCronetExperimentalOptions(pinnedHost, pinnedIpv4)
                     val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
                         .enableQuic(true)
                         .enableHttp2(true)
-                        .setExperimentalOptions(
-                            "{\"QUIC\":{" +
-                                "\"initial_delay_for_broken_alternative_service_seconds\":1," +
-                                "\"store_server_configs_in_properties\":true," +
-                                "\"max_server_configs_stored_in_properties\":16" +
-                                "}}"
-                        )
+                        .setExperimentalOptions(experimentalOptions)
                     if (hasStorageDir && storageDir.isDirectory) {
                         builder.setStoragePath(storageDir.absolutePath)
                     }
-                    for (host in DEFAULT_QUIC_DOH_HOSTS) {
-                        builder.addQuicHint(host, 443, 443)
+                    if (hasPin) {
+                        builder.addQuicHint(pinnedHost, 443, 443)
+                    } else {
+                        for (host in DEFAULT_QUIC_DOH_HOSTS) {
+                            builder.addQuicHint(host, 443, 443)
+                        }
                     }
                     builder.build()
-                }.getOrNull()
-                cronetInitAttempted = true
-                return dohCronetEngine
+                }.getOrNull() ?: return null
+                cronetEngines[cacheKey] = engine
+                return engine
             }
         }
 
@@ -431,6 +485,7 @@ interface DohService {
             executor: (DohAlpnProtocol) -> DohQueryResult,
         ): DohQueryResult {
             var lastError: Throwable? = null
+            var rejectionError: Throwable? = null
             var fallbackCandidate: DohQueryResult? = null
             var fallbackProto: DohAlpnProtocol? = null
             var allAttemptsTimedOut = attemptOrder.isNotEmpty()
@@ -474,6 +529,9 @@ interface DohService {
                     if (!isTimeoutError(t)) {
                         allAttemptsTimedOut = false
                     }
+                    if (DohCloudflareConnection.isCloudflareDohIpRejection(t)) {
+                        rejectionError = t
+                    }
                     lastError = t
                 }
             }
@@ -488,6 +546,9 @@ interface DohService {
             }
 
             onAllFailed()
+            if (rejectionError != null) {
+                throw rejectionError
+            }
             if (lastError != null) {
                 if (allAttemptsTimedOut) {
                     throw (lastError as? DohAllTimedOutException ?: DohAllTimedOutException(lastError))
@@ -503,6 +564,29 @@ interface DohService {
             hostname: String,
         ): DohQueryResult {
             val trimmedUrl = endpointUrl.trim()
+            if (DohCloudflareConnection.isCloudflareDohEndpoint(trimmedUrl)) {
+                evictDohConnectionsIfPreferredChanged()
+            }
+            val connectionTrace = DohConnectionTrace()
+            pendingDohConnectionTrace.set(connectionTrace)
+            try {
+                return executeRetrofitQueryWithFallback(
+                    service = service,
+                    trimmedUrl = trimmedUrl,
+                    hostname = hostname,
+                    connectionTrace = connectionTrace,
+                )
+            } finally {
+                pendingDohConnectionTrace.remove()
+            }
+        }
+
+        private fun executeRetrofitQueryWithFallback(
+            service: DohService,
+            trimmedUrl: String,
+            hostname: String,
+            connectionTrace: DohConnectionTrace,
+        ): DohQueryResult {
             val deadline = SystemClock.elapsedRealtime() + ENDPOINT_BUDGET_MS
             var shouldFallbackToWire = false
             var jsonError: Throwable? = null
@@ -514,7 +598,7 @@ interface DohService {
                 if (response.isSuccessful) {
                     val ips = extractIpv4s(response.body())
                     if (ips.isNotEmpty()) {
-                        return DohQueryResult(ips, negotiatedProtocol)
+                        return DohQueryResult(ips, negotiatedProtocol, connectionTrace.connectedIpv4)
                     }
                     shouldFallbackToWire = true
                 } else if (response.code() in PROTOCOL_FALLBACK_HTTP_CODES) {
@@ -536,7 +620,7 @@ interface DohService {
             val remainingMs = deadline - SystemClock.elapsedRealtime()
             if (!shouldFallbackToWire || remainingMs < 300L) {
                 if (jsonError != null) throw jsonError
-                return DohQueryResult(emptyList(), negotiatedProtocol)
+                return DohQueryResult(emptyList(), negotiatedProtocol, connectionTrace.connectedIpv4)
             }
 
             val dnsParam = DnsWireCodec.encodeAQueryBase64Url(hostname)
@@ -548,7 +632,7 @@ interface DohService {
                 throw IllegalStateException("HTTP ${wireResponse.code()}")
             }
             val bytes = wireResponse.body()?.use { it.bytes() } ?: ByteArray(0)
-            return DohQueryResult(DnsWireCodec.decodeARecords(bytes), wireProtocol)
+            return DohQueryResult(DnsWireCodec.decodeARecords(bytes), wireProtocol, connectionTrace.connectedIpv4)
         }
 
         private fun queryViaCronetBlocking(
@@ -556,10 +640,23 @@ interface DohService {
             hostname: String,
             h3TimeoutMs: Int = DohEndpointConfig.DEFAULT_H3_TIMEOUT_MS,
         ): DohQueryResult {
-            val engine = getOrCreateDohCronetEngine()
-                ?: throw IllegalStateException("Cronet engine unavailable")
             val baseHttpUrl = endpointUrl.trim().toHttpUrlOrNull()
                 ?: throw IllegalArgumentException("Invalid DoH URL: $endpointUrl")
+            val isCloudflareHost = DohCloudflareConnection.isCloudflareDohHost(baseHttpUrl.host)
+            val pinnedIpv4 = if (isCloudflareHost) {
+                DohCloudflareConnection.resolveIpv4s(baseHttpUrl.host)
+                    .firstOrNull()
+                    ?.hostAddress
+                    ?: throw CloudflareDohIpRejectedException(
+                        "No Cloudflare IPv4 address resolved for ${baseHttpUrl.host}"
+                    )
+            } else {
+                null
+            }
+            val engine = getOrCreateDohCronetEngine(
+                pinnedHost = if (isCloudflareHost) DohCloudflareConnection.CLOUDFLARE_DOH_HOST else null,
+                pinnedIpv4 = pinnedIpv4,
+            ) ?: throw IllegalStateException("Cronet engine unavailable")
 
             val deadline = SystemClock.elapsedRealtime() + DohEndpointConfig.normalizeH3TimeoutMs(h3TimeoutMs).toLong()
             var shouldFallbackToWire = false
@@ -585,7 +682,7 @@ interface DohService {
                     val parsed = gson.fromJson(bodyText, CloudFlareDNSResponse::class.java)
                     val ips = extractIpv4s(parsed)
                     if (ips.isNotEmpty()) {
-                        return DohQueryResult(ips, negotiatedProtocol)
+                        return DohQueryResult(ips, negotiatedProtocol, pinnedIpv4)
                     }
                     shouldFallbackToWire = true
                 } else if (jsonResp.httpCode in PROTOCOL_FALLBACK_HTTP_CODES) {
@@ -607,7 +704,7 @@ interface DohService {
             val remainingMs = deadline - SystemClock.elapsedRealtime()
             if (!shouldFallbackToWire || remainingMs < 300L) {
                 if (jsonError != null) throw jsonError
-                return DohQueryResult(emptyList(), negotiatedProtocol)
+                return DohQueryResult(emptyList(), negotiatedProtocol, pinnedIpv4)
             }
 
             val dnsParam = DnsWireCodec.encodeAQueryBase64Url(hostname)
@@ -625,7 +722,7 @@ interface DohService {
             if (wireResp.httpCode !in 200..299) {
                 throw IllegalStateException("HTTP ${wireResp.httpCode}")
             }
-            return DohQueryResult(DnsWireCodec.decodeARecords(wireResp.body), wireProtocol)
+            return DohQueryResult(DnsWireCodec.decodeARecords(wireResp.body), wireProtocol, pinnedIpv4)
         }
 
         internal class CronetGetResponse(

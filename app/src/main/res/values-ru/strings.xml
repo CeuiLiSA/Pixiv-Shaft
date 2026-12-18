@@ -205,6 +205,8 @@
     <string name="secure_dns_h3_timeout_title">Тайм-аут H3</string>
     <string name="secure_dns_h3_timeout_decrease">Уменьшить тайм-аут H3</string>
     <string name="secure_dns_h3_timeout_increase">Увеличить тайм-аут H3</string>
+    <string name="secure_dns_concurrent_title">Параллельные запросы DoH</string>
+    <string name="secure_dns_concurrent_hint">Включено по умолчанию; параллельный опрос всех активных эндпоинтов с выбором самого быстрого корректного ответа; встроенный cloudflare (cloudflare-dns.com) разрешается системным DNS, а если это не ожидаемый IP Cloudflare, выполняется попытка через встроенный целевой IP; если задан предпочтительный IP, системный DNS пропускается и используется он; при отключённом параллельном режиме эндпоинты перебираются по порядку списка</string>
     <string name="show_original_image">Использовать оригинал изображения</string>
     <string name="delete_star_illust">Скрывать произведения из закладок в ленте подписок</string>
     <string name="filter_bookmarked_title">Скрывать работы из закладок</string>

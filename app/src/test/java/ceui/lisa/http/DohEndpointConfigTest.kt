@@ -94,7 +94,7 @@ class DohEndpointConfigTest {
         )
         assertEquals(
             DohUrlValidationResult.Invalid(DohUrlValidationError.DUPLICATE),
-            DohEndpointConfig.validateCustomUrl("https://1.0.0.1/dns-query", existing),
+            DohEndpointConfig.validateCustomUrl(DohService.CLOUDFLARE_DOH_POINT, existing),
         )
         assertTrue(
             DohEndpointConfig.validateCustomUrl("https://[2606:4700:4700::1111]/dns-query", existing)
@@ -102,7 +102,7 @@ class DohEndpointConfigTest {
         )
         // 编辑自身时应允许保留原 URL（excludeItemId 生效）
         val selfEdit = DohEndpointConfig.validateCustomUrl(
-            "https://1.0.0.1/dns-query",
+            DohService.CLOUDFLARE_DOH_POINT,
             existing,
             excludeItemId = DohEndpointConfig.BUILTIN_CLOUDFLARE_ID,
         )
@@ -138,7 +138,13 @@ class DohEndpointConfigTest {
     fun `getActiveUrlsFrom respects enabled flag and order`() {
         val saved = listOf(
             DohEndpointItem("custom", "Google", "https://dns.google/dns-query", enabled = true, builtIn = false),
-            DohEndpointItem(DohEndpointConfig.BUILTIN_CLOUDFLARE_ID, "Cloudflare", DohService.CLOUDFLARE_DOH_POINT, enabled = false, builtIn = true),
+            DohEndpointItem(
+                DohEndpointConfig.BUILTIN_CLOUDFLARE_ID,
+                "Cloudflare",
+                DohService.CLOUDFLARE_DOH_POINT,
+                enabled = false,
+                builtIn = true
+            ),
             DohEndpointItem(DohEndpointConfig.BUILTIN_DNSSB_ID, "DNS.SB", DohService.DNSSB_DOH_POINT, enabled = true, builtIn = true),
         )
         assertEquals(
@@ -214,6 +220,48 @@ class DohEndpointConfigTest {
         assertEquals(DohEndpointConfig.MIN_H3_TIMEOUT_MS, DohEndpointConfig.normalizeH3TimeoutMs(100))
         assertEquals(DohEndpointConfig.MAX_H3_TIMEOUT_MS, DohEndpointConfig.normalizeH3TimeoutMs(60000))
         assertEquals(2000, DohEndpointConfig.normalizeH3TimeoutMs(2000))
+    }
+
+    @Test
+    fun `normalize migrates legacy Cloudflare builtin url to cloudflare-dns host`() {
+        val legacy = listOf(
+            DohEndpointItem(
+                id = DohEndpointConfig.BUILTIN_CLOUDFLARE_ID,
+                name = "Cloudflare",
+                url = "https://1.0.0.1/dns-query",
+                enabled = true,
+                builtIn = true,
+            )
+        )
+        val normalized = DohEndpointConfig.normalize(legacy)
+        val cloudflare = normalized.first { it.id == DohEndpointConfig.BUILTIN_CLOUDFLARE_ID }
+        assertEquals("https://cloudflare-dns.com/dns-query", cloudflare.url)
+    }
+
+    @Test
+    fun `concurrent DoH defaults to enabled and respects saved setting`() {
+        val defaults = com.google.gson.Gson().fromJson("{}", ceui.lisa.utils.Settings::class.java)
+        assertTrue(defaults.isDohConcurrentEnabled)
+        assertTrue(DohEndpointConfig.getEffectiveConcurrentEnabled(null))
+        assertTrue(DohEndpointConfig.getEffectiveConcurrentEnabled(defaults))
+
+        defaults.isDohConcurrentEnabled = false
+        assertFalse(DohEndpointConfig.getEffectiveConcurrentEnabled(defaults))
+    }
+
+    @Test
+    fun `Cronet DoH experimental options pin cloudflare-dns host when provided`() {
+        val pinned = DohService.buildDohCronetExperimentalOptions(
+            pinnedHost = "cloudflare-dns.com",
+            pinnedIpv4 = "104.16.248.249",
+        )
+        assertTrue(
+            pinned.contains(
+                "\"HostResolverRules\":{\"host_resolver_rules\":\"MAP cloudflare-dns.com 104.16.248.249\"}"
+            )
+        )
+        val plain = DohService.buildDohCronetExperimentalOptions(null, null)
+        assertFalse(plain.contains("HostResolverRules"))
     }
 
     @Test
@@ -428,6 +476,7 @@ class DohEndpointConfigTest {
                 uploadDataProvider: UploadDataProvider?,
                 executor: Executor?,
             ): UrlRequest.Builder = this
+
             override fun allowDirectExecutor(): UrlRequest.Builder = this
 
             override fun build(): UrlRequest = object : UrlRequest() {
@@ -440,8 +489,10 @@ class DohEndpointConfigTest {
                     override fun getHttpStatusText(): String = if (statusCode == 200) "OK" else "ERR"
                     override fun getAllHeadersAsList(): MutableList<MutableMap.MutableEntry<String, String>> =
                         mutableListOf()
+
                     override fun getAllHeaders(): MutableMap<String, MutableList<String>> =
                         Collections.emptyMap()
+
                     override fun wasCached(): Boolean = false
                     override fun getNegotiatedProtocol(): String = protocol
                     override fun getProxyServer(): String = ""
@@ -564,6 +615,22 @@ class DohEndpointConfigTest {
             fail("Expected raw SocketTimeoutException when an earlier attempt had a non-timeout error")
         } catch (e: java.net.SocketTimeoutException) {
             assertFalse(e is DohAllTimedOutException)
+        }
+    }
+
+    @Test
+    fun `executeAttemptOrder keeps Cloudflare IP rejection over later timeout`() {
+        val order = listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_1_1)
+        try {
+            DohService.executeAttemptOrder(order) { alpn ->
+                if (alpn == DohAlpnProtocol.HTTP_2) {
+                    throw CloudflareDohIpRejectedException("non-CF connected IP")
+                }
+                throw java.net.SocketTimeoutException("timeout on http/1.1")
+            }
+            fail("Expected Cloudflare IP rejection to be preserved")
+        } catch (e: Throwable) {
+            assertTrue(DohCloudflareConnection.isCloudflareDohIpRejection(e))
         }
     }
 }

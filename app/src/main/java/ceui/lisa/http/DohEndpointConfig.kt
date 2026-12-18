@@ -209,6 +209,11 @@ object DohEndpointConfig {
         normalizeH3TimeoutMs(settings?.dohH3TimeoutMs)
 
     @JvmStatic
+    @JvmOverloads
+    fun getEffectiveConcurrentEnabled(settings: Settings? = Shaft.sSettings): Boolean =
+        settings?.isDohConcurrentEnabled ?: true
+
+    @JvmStatic
     fun deriveDisplayName(url: String): String = url.toHttpUrlOrNull()?.host ?: url
 
     @JvmStatic
@@ -256,7 +261,8 @@ object DohEndpointConfig {
     fun isDomesticDnsUrl(url: String): Boolean = DomesticDnsCatalog.isDomesticUrl(url)
 
     @JvmStatic
-    fun findDomesticEnabledItems(items: List<DohEndpointItem>): List<DohEndpointItem> = items.filter { it.enabled && isDomesticDnsUrl(it.url) }
+    fun findDomesticEnabledItems(items: List<DohEndpointItem>): List<DohEndpointItem> =
+        items.filter { it.enabled && isDomesticDnsUrl(it.url) }
 
     private val IPV4_REGEX = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
     private val DOMAIN_LABEL_REGEX = Regex("""^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$""", RegexOption.IGNORE_CASE)

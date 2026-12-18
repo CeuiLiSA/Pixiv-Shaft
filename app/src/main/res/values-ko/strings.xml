@@ -205,6 +205,8 @@
     <string name="secure_dns_h3_timeout_title">H3 시간 초과</string>
     <string name="secure_dns_h3_timeout_decrease">H3 시간 초과 줄이기</string>
     <string name="secure_dns_h3_timeout_increase">H3 시간 초과 늘리기</string>
+    <string name="secure_dns_concurrent_title">DoH 동시 조회</string>
+    <string name="secure_dns_concurrent_hint">기본 활성화; 활성화된 모든 엔드포인트를 동시에 조회하고 가장 빠른 유효 응답을 사용합니다. 내장 cloudflare(cloudflare-dns.com)는 시스템 DNS로 확인하며, 예상된 Cloudflare IP가 아니면 내장 대상 IP로 시도합니다. 우선 IP가 설정되어 있으면 시스템 DNS를 건너뛰고 바로 사용합니다. 동시 조회를 끄면 목록 순서대로 엔드포인트를 하나씩 시도합니다</string>
     <string name="show_original_image">사진 상세 전시 원 도</string>
     <string name="delete_star_illust">팔로우 피드에서 북마크한 작품 숨기기</string>
     <string name="filter_bookmarked_title">북마크한 작품 숨기기</string>

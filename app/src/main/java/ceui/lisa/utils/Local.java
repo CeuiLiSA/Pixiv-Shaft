@@ -70,7 +70,8 @@ public class Local {
                 || previous.isUseSecureDns() != settings.isUseSecureDns()
                 || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings))
                 || !DohEndpointConfig.getEffectiveAlpnOrder(previous).equals(DohEndpointConfig.getEffectiveAlpnOrder(settings))
-                || DohEndpointConfig.getEffectiveH3TimeoutMs(previous) != DohEndpointConfig.getEffectiveH3TimeoutMs(settings))) {
+                || DohEndpointConfig.getEffectiveH3TimeoutMs(previous) != DohEndpointConfig.getEffectiveH3TimeoutMs(settings)
+                || DohEndpointConfig.getEffectiveConcurrentEnabled(previous) != DohEndpointConfig.getEffectiveConcurrentEnabled(settings))) {
             HttpDns.invalidate();
         }
         ceui.pixiv.sync.CloudSyncAccess.notifyCloudSyncChanged(

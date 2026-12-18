@@ -288,6 +288,9 @@ public class Settings {
     //DoH H3（QUIC）超时时间（毫秒）
     private int dohH3TimeoutMs = 3500;
 
+    //DoH 并发查询所有已启用端点：true 取最快有效响应，false 按列表顺序串行
+    private boolean dohConcurrentEnabled = true;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -1213,6 +1216,14 @@ public class Settings {
 
     public void setDohH3TimeoutMs(int dohH3TimeoutMs) {
         this.dohH3TimeoutMs = dohH3TimeoutMs;
+    }
+
+    public boolean isDohConcurrentEnabled() {
+        return dohConcurrentEnabled;
+    }
+
+    public void setDohConcurrentEnabled(boolean dohConcurrentEnabled) {
+        this.dohConcurrentEnabled = dohConcurrentEnabled;
     }
 
     public boolean isMainViewR18() {

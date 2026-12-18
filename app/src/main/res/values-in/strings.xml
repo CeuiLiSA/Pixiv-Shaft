@@ -203,6 +203,8 @@
     <string name="secure_dns_h3_timeout_title">Batas waktu H3</string>
     <string name="secure_dns_h3_timeout_decrease">Kurangi batas waktu H3</string>
     <string name="secure_dns_h3_timeout_increase">Tambah batas waktu H3</string>
+    <string name="secure_dns_concurrent_title">Kueri DoH bersamaan</string>
+    <string name="secure_dns_concurrent_hint">Aktif secara default; kueri semua endpoint yang aktif secara bersamaan dan ambil respons valid tercepat; cloudflare bawaan (cloudflare-dns.com) di-resolve oleh DNS sistem, jika bukan IP Cloudflare yang diharapkan akan mencoba IP target bawaan; jika ada IP pilihan yang diatur, DNS sistem dilewati dan langsung digunakan; jika kueri bersamaan dimatikan, endpoint dicoba satu per satu sesuai urutan daftar</string>
     <string name="show_original_image">Tampilkan gambar asli di detail gambar</string>
     <string name="delete_star_illust">Feed: sembunyikan yang sudah di-bookmark</string>
     <string name="filter_bookmarked_title">Sembunyikan yang sudah di-bookmark</string>
