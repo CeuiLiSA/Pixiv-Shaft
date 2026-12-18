@@ -38,7 +38,7 @@ sealed class DohUrlValidationResult {
 
 /**
  * DoH 请求可用的 ALPN 协议优先级项。
- * 持久化到 [Settings.dohAlpnOrder]，默认顺序为 `http/1.1 → http/2 → http/3`。
+ * 持久化到 [Settings.dohAlpnOrder]，默认仅启用 `http/1.1`。
  */
 enum class DohAlpnProtocol(val id: String, val label: String) {
     HTTP_1_1("http/1.1", "http/1.1"),
@@ -68,10 +68,15 @@ object DohEndpointConfig {
     const val BUILTIN_DNSSB_ID = "builtin_dnssb"
 
     @JvmField
-    val DEFAULT_ALPN_ORDER: List<DohAlpnProtocol> = listOf(
+    val ALL_ALPN_PROTOCOLS: List<DohAlpnProtocol> = listOf(
         DohAlpnProtocol.HTTP_1_1,
         DohAlpnProtocol.HTTP_2,
         DohAlpnProtocol.HTTP_3,
+    )
+
+    @JvmField
+    val DEFAULT_ALPN_ORDER: List<DohAlpnProtocol> = listOf(
+        DohAlpnProtocol.HTTP_1_1,
     )
 
     const val DEFAULT_H3_TIMEOUT_MS = 3500
@@ -165,9 +170,9 @@ object DohEndpointConfig {
         .map { it.url }
 
     /**
-     * 规范化 ALPN 协议优先级列表：
-     * - 保留有效且不重复的顺序；
-     * - 缺失项按 [DEFAULT_ALPN_ORDER]（`http/1.1 → http/2 → http/3`）补齐。
+     * 规范化已启用的 ALPN 协议优先级列表：
+     * - 保留有效且不重复的顺序，不再自动补齐未启用的协议；
+     * - 为空或无有效协议时回退到 [DEFAULT_ALPN_ORDER]（仅 `http/1.1`）。
      */
     @JvmStatic
     fun normalizeAlpnOrder(saved: List<String>?): List<DohAlpnProtocol> {
@@ -181,10 +186,7 @@ object DohEndpointConfig {
                 ordered.add(proto)
             }
         }
-        for (fallback in DEFAULT_ALPN_ORDER) {
-            ordered.add(fallback)
-        }
-        return ordered.toList()
+        return if (ordered.isEmpty()) DEFAULT_ALPN_ORDER else ordered.toList()
     }
 
     @JvmStatic

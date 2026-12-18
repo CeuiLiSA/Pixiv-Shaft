@@ -211,7 +211,8 @@
     <string name="secure_dns_domestic_confirm_save">仍然保存</string>
     <string name="secure_dns_domestic_confirm_back">返回修改</string>
     <string name="secure_dns_alpn" translatable="false">ALPN</string>
-    <string name="secure_dns_alpn_hint">按从上到下的顺序优先尝试协议，失败时依次回退</string>
+    <string name="secure_dns_alpn_hint">勾选启用需要的协议并按从上到下顺序优先尝试，失败时依次回退</string>
+    <string name="secure_dns_alpn_need_one_enabled">请至少启用一个 ALPN 协议</string>
     <string name="secure_dns_alpn_transport_tcp" translatable="false">TCP · TLS</string>
     <string name="secure_dns_alpn_transport_quic" translatable="false">QUIC · UDP</string>
     <string name="secure_dns_h3_timeout_title">H3 超时时间</string>

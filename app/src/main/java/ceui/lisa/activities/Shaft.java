@@ -617,6 +617,7 @@ public class Shaft extends Application implements ServicesProvider {
         // 应用锁(issue #1197,默认关闭):冷启动 / 从后台回来时盖上锁屏页。必须在第一个 Activity
         // resume 之前注册;依赖 attachBaseContext 里的 MMKV.initialize。锁屏页跟随用户主题色。
         ceui.pixiv.applock.AppLock.install(this, AppThemeStyle::applyTo);
+        ceui.lisa.http.HttpDns.installLifecycleObserver(this);
 
         // 「翻译整部」悬浮小窗(issue #925):每个 Activity 观察 app 级任务状态,有任务才 inflate。
         // 必须在第一个 Activity 创建前注册,否则首屏收不到。

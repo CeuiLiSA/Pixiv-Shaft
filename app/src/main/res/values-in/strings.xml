@@ -198,7 +198,8 @@
     <string name="secure_dns_domestic_confirm_message">DNS domestik Tiongkok aktif (%1$s) dan tidak disarankan. Tetap simpan?</string>
     <string name="secure_dns_domestic_confirm_save">Tetap Simpan</string>
     <string name="secure_dns_domestic_confirm_back">Kembali</string>
-    <string name="secure_dns_alpn_hint">Coba protokol dari atas ke bawah dan mundur secara berurutan</string>
+    <string name="secure_dns_alpn_hint">Centang untuk mengaktifkan protokol; dicoba dari atas ke bawah dan mundur secara berurutan saat gagal</string>
+    <string name="secure_dns_alpn_need_one_enabled">Aktifkan setidaknya satu protokol ALPN</string>
     <string name="secure_dns_h3_timeout_title">Batas waktu H3</string>
     <string name="secure_dns_h3_timeout_decrease">Kurangi batas waktu H3</string>
     <string name="secure_dns_h3_timeout_increase">Tambah batas waktu H3</string>
