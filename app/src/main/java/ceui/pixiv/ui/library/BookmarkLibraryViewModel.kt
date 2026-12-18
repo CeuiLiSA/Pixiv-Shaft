@@ -13,7 +13,9 @@ import ceui.pixiv.db.mirror.BookmarkTagFacet
 import ceui.pixiv.db.mirror.BookmarkYearFacet
 import ceui.pixiv.db.mirror.DownloadFilter
 import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
+import ceui.pixiv.db.mirror.FollowingFolderFilter
 import ceui.pixiv.db.mirror.MirrorContentType
+import java.util.Locale
 import ceui.pixiv.ui.common.DownloadedMarkerStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -199,8 +201,21 @@ class BookmarkLibraryViewModel : ViewModel() {
         }
     }
 
+    private var pendingInitialTag: String? = null
+    private var pendingInitialFolderFilter: FollowingFolderFilter? = null
+
     /** 幂等绑定：Fragment 与 FeedSource 都会调，谁先谁后都行。 */
-    fun bind(shelf: BookmarkShelf) {
+    fun bind(
+        shelf: BookmarkShelf,
+        initialTag: String? = null,
+        initialFolderFilter: FollowingFolderFilter? = null,
+    ) {
+        if (!initialTag.isNullOrBlank() && pendingInitialTag == null) {
+            pendingInitialTag = initialTag.trim().lowercase(Locale.ROOT)
+        }
+        if (initialFolderFilter != null && pendingInitialFolderFilter == null) {
+            pendingInitialFolderFilter = initialFolderFilter
+        }
         if (bound) return
         bound = true
         this.shelf = shelf
@@ -306,11 +321,27 @@ class BookmarkLibraryViewModel : ViewModel() {
         )
     }
 
-    /** 返回是否因未补齐而复位了条件；调用方据此重查列表。 */
+    /** 返回是否因未补齐或应用初始预设筛选而更新了条件；调用方据此重查列表。 */
     fun setMirrorState(state: BookmarkMirrorStateEntity?): Boolean {
         val wasComplete = _mirrorState.value?.isFirstSyncDone == true
         _mirrorState.value = state
-        if (!wasComplete && state?.isFirstSyncDone == true) refreshFacets()
+        if (!wasComplete && state?.isFirstSyncDone == true) {
+            refreshFacets()
+        }
+        if (state?.isFirstSyncDone == true) {
+            val tag = pendingInitialTag
+            val folderFilter = pendingInitialFolderFilter
+            if (tag != null || folderFilter != null) {
+                pendingInitialTag = null
+                pendingInitialFolderFilter = null
+                return updateFilter { current ->
+                    current.copy(
+                        tagNames = if (tag != null) listOf(tag) else current.tagNames,
+                        folderFilter = folderFilter ?: current.folderFilter,
+                    )
+                }
+            }
+        }
         return state?.isFirstSyncDone != true && updateFilter { it }
     }
 

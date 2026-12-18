@@ -8,6 +8,7 @@ import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.services.ServicesProvider
 import ceui.pixiv.services.SettingsProvider
@@ -109,11 +110,33 @@ class BookmarkMirrorService internal constructor(
     private val fetchers: (BookmarkShelf) -> BookmarkShelfFetcher,
     /** 关注画师本地档案被动缓存（零额外请求）。单测兼容构造器可不传。 */
     private val followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>? = null,
+    /** 统一自定义文件夹本地镜像（账号移除时级联清理）。单测兼容构造器可不传。 */
+    private val userFolderRepoLazy: Lazy<UserFolderRepository>? = null,
 ) {
 
     @Inject
     constructor(
         @ApplicationContext app: Context,
+        daoLazy: Lazy<BookmarkMirrorDao>,
+        networkStateManager: NetworkStateManager,
+        settingsProvider: SettingsProvider,
+        sessionManager: SessionManager,
+        followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>,
+        userFolderRepoLazy: Lazy<UserFolderRepository>,
+    ) : this(
+        app = app,
+        daoLazy = daoLazy,
+        networkStateManagerProvider = { networkStateManager },
+        settingsProvider = settingsProvider,
+        sessionManager = sessionManager,
+        fetchers = ::fetcherFor,
+        followingPassiveCacheLazy = followingPassiveCacheLazy,
+        userFolderRepoLazy = userFolderRepoLazy,
+    )
+
+    /** 6 参单测兼容构造器（供不涉文件夹的单测沿用原 Hilt 构造签名）。 */
+    internal constructor(
+        app: Context,
         daoLazy: Lazy<BookmarkMirrorDao>,
         networkStateManager: NetworkStateManager,
         settingsProvider: SettingsProvider,
@@ -127,6 +150,7 @@ class BookmarkMirrorService internal constructor(
         sessionManager = sessionManager,
         fetchers = ::fetcherFor,
         followingPassiveCacheLazy = followingPassiveCacheLazy,
+        userFolderRepoLazy = null,
     )
 
     /** 单测兼容构造器：保留旧单测 `BookmarkMirrorService(context)` / `(context) { fetcher }` 写法。 */
@@ -411,6 +435,7 @@ class BookmarkMirrorService internal constructor(
             }
             dao.purgeOwner(ownerUid)
             followingPassiveCacheLazy?.get()?.purgeOwnerSync(ownerUid)
+            userFolderRepoLazy?.get()?.purgeOwnerSync(ownerUid)
             followingSnapshots.purge(ownerUid)
             followingSnapshotRevision.value++
         }

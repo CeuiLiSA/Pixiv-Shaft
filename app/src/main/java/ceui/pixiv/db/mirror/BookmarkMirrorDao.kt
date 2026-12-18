@@ -248,6 +248,61 @@ interface BookmarkMirrorDao {
     @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE shelfKey IN (:publicKey, :privateKey)")
     fun mirroredFollowedUserIds(publicKey: String, privateKey: String): List<Long>
 
+    /** 按画师 ID 批量读取关注镜像行，供自定义画师文件夹水合完整 3 作品预览。 */
+    @Query(
+        "SELECT * FROM bookmark_mirror_table " +
+            "WHERE shelfKey IN (:shelfKeys) AND targetId IN (:artistIds) " +
+            "ORDER BY bookmarkSeq DESC",
+    )
+    fun findFollowingRowsByArtistIds(shelfKeys: List<String>, artistIds: List<Long>): List<BookmarkMirrorEntity>
+
+    /** 读取本地关注镜像中的全部已关注画师行（按最新关注在前），供文件夹多选添加画师使用。 */
+    @Query(
+        "SELECT * FROM bookmark_mirror_table " +
+            "WHERE shelfKey IN (:shelfKeys) " +
+            "ORDER BY bookmarkSeq DESC, targetId DESC",
+    )
+    fun findFollowingRowsForPicker(shelfKeys: List<String>): List<BookmarkMirrorEntity>
+
+    /** 统计本地关注镜像中尚未归入任何自定义文件夹的去重画师数量。 */
+    @Query(
+        "SELECT COUNT(DISTINCT targetId) FROM bookmark_mirror_table " +
+            "WHERE shelfKey IN (:shelfKeys) AND NOT EXISTS (" +
+            "SELECT 1 FROM user_folder_item_table m " +
+            "WHERE m.ownerUid = :ownerUid AND m.itemKey = ('artist:' || bookmark_mirror_table.targetId)" +
+            ")",
+    )
+    fun countUnfiledFollowingArtists(shelfKeys: List<String>, ownerUid: Long): Int
+
+    /** 聚合某个收藏书架下的镜像标签频次并附带最近一件匹配作品的 JSON，供文件夹添加收藏标签与预览图水合使用。 */
+    @Query(
+        "SELECT t.tagName AS tagName, " +
+            "MIN(t.displayName) AS displayName, " +
+            "MAX(t.translatedName) AS translatedName, " +
+            "COUNT(*) AS hitCount, " +
+            "(SELECT m.payloadJson FROM bookmark_mirror_table m " +
+            "INNER JOIN bookmark_mirror_tag_table t2 " +
+            "ON t2.shelfKey = m.shelfKey AND t2.targetId = m.targetId " +
+            "WHERE t2.shelfKey = :shelfKey AND t2.tagName = t.tagName " +
+            "ORDER BY m.bookmarkSeq DESC LIMIT 1) AS samplePayloadJson " +
+            "FROM bookmark_mirror_tag_table t " +
+            "WHERE t.shelfKey = :shelfKey " +
+            "GROUP BY t.tagName " +
+            "ORDER BY hitCount DESC, displayName ASC " +
+            "LIMIT :limit",
+    )
+    fun findMirroredTagSummaries(shelfKey: String, limit: Int): List<MirroredTagSummaryRow>
+
+    /** 按书架与小写归一标签名查询最新收藏作品 JSON，供收藏标签卡片补封面图。 */
+    @Query(
+        "SELECT m.payloadJson FROM bookmark_mirror_table m " +
+            "INNER JOIN bookmark_mirror_tag_table t " +
+            "ON t.shelfKey = m.shelfKey AND t.targetId = m.targetId " +
+            "WHERE t.shelfKey = :shelfKey AND t.tagName = :tagNameLower " +
+            "ORDER BY m.bookmarkSeq DESC LIMIT 1",
+    )
+    fun findLatestPayloadForTag(shelfKey: String, tagNameLower: String): String?
+
     /** 这批作品里哪些在该账号的镜像中（公开/悄悄两架都算），走 targetId 索引。 */
     @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = :contentType AND targetId IN (:targetIds)")
     fun mirroredAmong(ownerUid: Long, contentType: Int, targetIds: List<Long>): List<Long>
@@ -304,3 +359,12 @@ data class BookmarkYearFacet(val year: Int, val hitCount: Int)
 
 /** 作品 ID 与页数的轻量投影。 */
 data class BookmarkTargetPageCount(val targetId: Long, val pageCount: Int)
+
+/** 收藏标签汇总与示例作品 JSON 投影（供统一文件夹系统添加收藏标签与预览图水合）。 */
+data class MirroredTagSummaryRow(
+    val tagName: String,
+    val displayName: String,
+    val translatedName: String,
+    val hitCount: Int,
+    val samplePayloadJson: String?,
+)

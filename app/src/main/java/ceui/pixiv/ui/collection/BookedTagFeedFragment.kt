@@ -44,6 +44,13 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Locale
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.db.folder.FolderItemSnapshot
+import ceui.pixiv.db.folder.UserFolderRepository
+import ceui.pixiv.ui.folder.FolderNavigation
+import ceui.pixiv.ui.folder.showItemFolderPickerSheet
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * 「按标签筛选」——按收藏标签浏览收藏(feeds 框架版,替代 legacy [ceui.lisa.fragments.FragmentBookedTag]
@@ -62,7 +69,10 @@ import ceui.pixiv.ui.navigation.TemplateRoute
  *
  * 参数:`type`([Params.DATA_TYPE],0 插画/1 小说)、`starType`([Params.STAR_TYPE],公开/私人收藏)。
  */
+@AndroidEntryPoint
 class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
+
+    @Inject lateinit var folderRepository: UserFolderRepository
 
     private val binding by viewBinding(FragmentBookedTagFeedBinding::bind)
 
@@ -102,6 +112,13 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
             setNavigationOnClickListener { activity?.finish() }
         }
         binding.toolbarTitle.text = getString(R.string.string_244)
+
+        // 统一自定义文件夹入口（#1463）
+        binding.toolbar.menu.add(getString(R.string.folders_title))
+            .setOnMenuItemClickListener {
+                FolderNavigation.openFolders(requireContext())
+                true
+            }
 
         // 同义词词典管理入口(issue #904):总开关打开时才显示。
         if (Shaft.sSettings.isSynonymDictEnabled) {
@@ -166,6 +183,29 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
                 }
                 requireContext().appEventBusOrNull()?.publishBookmarkFilter(event)
                 activity?.finish()
+            }
+            cell.binding.root.setOnLongClickListener { view ->
+                val tag = cell.item.tag
+                val tagName = tag.name?.trim().orEmpty()
+                if (tag.count == -1 || tagName.isEmpty() || SessionManager.loggedInUid <= 0L) {
+                    return@setOnLongClickListener false
+                }
+                WitHaptics.longPress(view)
+                val workType = if (type == 1) "novel" else "illust"
+                val restrict = if (starType == Params.TYPE_PRIVATE) "private" else "public"
+                showItemFolderPickerSheet(
+                    context = requireContext(),
+                    lifecycleScope = viewLifecycleOwner.lifecycleScope,
+                    repository = folderRepository,
+                    snapshot = FolderItemSnapshot.fromBookmarkTag(
+                        tagName = tagName,
+                        workType = workType,
+                        restrict = restrict,
+                        count = tag.count.coerceAtLeast(0),
+                        translatedName = tag.translated_name.orEmpty(),
+                    ),
+                )
+                true
             }
         },
     ) { cell ->

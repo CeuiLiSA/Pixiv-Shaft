@@ -139,6 +139,10 @@ object Client {
         clientManager.createPixshaftService(ceui.pixiv.ui.artlist.ArtlistApi::class.java)
     }
 
+    val folders: ceui.pixiv.db.folder.UserFolderApi by lazy {
+        clientManager.createPixshaftService(ceui.pixiv.db.folder.UserFolderApi::class.java)
+    }
+
     val community: ceui.pixiv.community.CommunityApi by lazy {
         clientManager.createPixshaftService(ceui.pixiv.community.CommunityApi::class.java)
     }

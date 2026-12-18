@@ -112,6 +112,7 @@ class EntityWrapperTest {
             override fun comicBookmarkDao() = error("unused")
             override fun bookmarkMirrorDao() = error("unused")
             override fun followingArtistProfileDao() = error("unused")
+            override fun userFolderDao() = error("unused")
             override fun comicReadingStatsDao() = error("unused")
             override fun downloadQueueDao() = error("unused")
             override fun synonymDao() = error("unused")

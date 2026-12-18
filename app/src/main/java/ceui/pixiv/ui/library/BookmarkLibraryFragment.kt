@@ -59,9 +59,15 @@ class BookmarkLibraryFragment :
 
     @Inject lateinit var settingsProvider: SettingsProvider
 
+    @Inject lateinit var folderRepository: ceui.pixiv.db.folder.UserFolderRepository
+
     private val initialShelf: BookmarkShelf by lazy(LazyThreadSafetyMode.NONE) {
         BookmarkLibraryUi.shelfFromArguments(requireArguments(), SessionManager.loggedInUid)
             .copy(contentType = MirrorContentType.ILLUST)
+    }
+
+    private val initialTag: String? by lazy(LazyThreadSafetyMode.NONE) {
+        arguments?.getString(BookmarkLibraryUi.ARG_INITIAL_TAG)?.takeIf { it.isNotBlank() }
     }
 
     private val libraryViewModel: BookmarkLibraryViewModel by viewModels()
@@ -69,7 +75,7 @@ class BookmarkLibraryFragment :
     override val feedViewModel by feedViewModels {
         // 零捕获：只捕获兄弟 VM（同一 ViewModelStore、同生命周期），不碰 Fragment。
         // bind 是幂等的，谁先初始化都行。
-        val vm = libraryViewModel.also { it.bind(initialShelf) }
+        val vm = libraryViewModel.also { it.bind(initialShelf, initialTag = initialTag) }
         BookmarkLibraryFeedSource(vm, MirrorContentType.ILLUST)
     }
 
@@ -110,7 +116,7 @@ class BookmarkLibraryFragment :
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        libraryViewModel.bind(initialShelf)
+        libraryViewModel.bind(initialShelf, initialTag = initialTag)
         ui = BookmarkLibraryUi(
             fragment = this,
             binding = FragmentBookmarkLibraryBinding.bind(view),
@@ -122,6 +128,7 @@ class BookmarkLibraryFragment :
             bookmarkMirror = bookmarkMirror,
             pixivActionQueue = pixivActionQueue,
             networkStateManager = networkStateManager,
+            folderRepository = folderRepository,
         ).also { it.install() }
     }
 

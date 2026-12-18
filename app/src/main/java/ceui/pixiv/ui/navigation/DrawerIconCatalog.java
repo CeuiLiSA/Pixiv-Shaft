@@ -24,6 +24,8 @@ public final class DrawerIconCatalog {
             return R.drawable.ic_watch_later_24;
         } else if (actionId == R.id.nav_artlists) {
             return R.drawable.ic_collections_black_24dp;
+        } else if (actionId == R.id.nav_folders) {
+            return R.drawable.ic_v3_folder_24;
         } else if (actionId == R.id.nav_publish_illust) {
             return R.drawable.ic_publish_illust_24;
         } else if (actionId == R.id.nav_pinned_tags) {

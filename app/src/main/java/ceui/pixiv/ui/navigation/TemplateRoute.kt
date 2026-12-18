@@ -166,6 +166,8 @@ enum class TemplateRoute(@JvmField val key: String) {
     ARTLISTS("画单"),
     ARTLIST_DETAIL("画单详情"),
     ARTLIST_EDIT("编辑画单"),
+    FOLDERS("文件夹"),
+    FOLDER_DETAIL("文件夹详情"),
     UGOIRA_RANK("动图榜"),
 
     /** 动图逐帧：时间轴选帧、标记与保存原帧。 */

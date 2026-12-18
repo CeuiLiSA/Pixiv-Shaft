@@ -24,7 +24,11 @@ import ceui.loxia.User
 import ceui.pixiv.actions.FollowVisibility
 import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.db.folder.FolderBadge
 import ceui.pixiv.db.mirror.FollowingArtistTagCategory
+import ceui.pixiv.ui.folder.FolderColorPalette
+import ceui.pixiv.ui.folder.FolderColorPresets
+import ceui.pixiv.ui.folder.FolderNavigation
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
@@ -235,7 +239,13 @@ abstract class UserFeedFragment(
         userGlide.load(GlideUtil.getUrl(user?.profile_image_urls?.medium))
             .error(R.drawable.no_profile).into(b.userHead)
         renderFollow(b, user?.id ?: 0L, user?.is_followed)
-        renderFollowingMeta(b, user?.id ?: 0L, cell.item.followingMeta, cell.item.rankBadge)
+        renderFollowingMeta(
+            b,
+            user?.id ?: 0L,
+            cell.item.followingMeta,
+            cell.item.rankBadge,
+            cell.item.folderBadges,
+        )
     }
 
     private fun renderFollowingMeta(
@@ -243,40 +253,44 @@ abstract class UserFeedFragment(
         artistId: Long,
         meta: FollowingArtistSearchMeta?,
         rankBadge: String?,
+        folderBadges: List<FolderBadge> = emptyList(),
     ) {
-        if ((meta == null || !meta.hasContent) && rankBadge.isNullOrBlank()) {
+        val hasMeta = meta != null && meta.hasContent
+        val hasRank = !rankBadge.isNullOrBlank()
+        val hasFolders = folderBadges.isNotEmpty()
+        if (!hasMeta && !hasRank && !hasFolders) {
             b.followingMetaContainer.isVisible = false
             b.followingMatchedTags.removeAllViews()
             return
         }
         b.followingMetaContainer.isVisible = true
 
-        if (meta == null || !meta.hasContent) {
-            b.followingAttrSummary.isVisible = true
-            b.followingAttrSummary.setTextColor(palette.textAccent)
-            b.followingAttrSummary.text = rankBadge
+        if (!hasMeta) {
+            b.followingAttrSummary.isVisible = hasRank
+            if (hasRank) {
+                b.followingAttrSummary.setTextColor(palette.textAccent)
+                b.followingAttrSummary.text = rankBadge
+            }
             b.followingBioSnippet.isVisible = false
-            b.followingMatchedTags.isVisible = false
-            b.followingMatchedTags.removeAllViews()
-            return
-        }
+        } else {
+            b.followingAttrSummary.setTextColor(ContextCompat.getColor(b.root.context, R.color.v3_text_2))
+            val summary = meta.buildAttrSummary(b.root.context)
+            b.followingAttrSummary.isVisible = summary.isNotEmpty()
+            if (summary.isNotEmpty()) {
+                b.followingAttrSummary.text = summary
+            }
 
-        b.followingAttrSummary.setTextColor(ContextCompat.getColor(b.root.context, R.color.v3_text_2))
-        val summary = meta.buildAttrSummary(b.root.context)
-        b.followingAttrSummary.isVisible = summary.isNotEmpty()
-        if (summary.isNotEmpty()) {
-            b.followingAttrSummary.text = summary
-        }
-
-        val bio = meta.bioSnippet.orEmpty()
-        b.followingBioSnippet.isVisible = bio.isNotEmpty()
-        if (bio.isNotEmpty()) {
-            b.followingBioSnippet.text = bio
+            val bio = meta.bioSnippet.orEmpty()
+            b.followingBioSnippet.isVisible = bio.isNotEmpty()
+            if (bio.isNotEmpty()) {
+                b.followingBioSnippet.text = bio
+            }
         }
 
         val tagContainer = b.followingMatchedTags
         tagContainer.removeAllViews()
-        if (meta.matchedTags.isEmpty() || artistId <= 0L) {
+        val matchedTags = if (hasMeta && artistId > 0L) meta.matchedTags else emptyList()
+        if (matchedTags.isEmpty() && folderBadges.isEmpty()) {
             tagContainer.isVisible = false
             return
         }
@@ -286,7 +300,43 @@ abstract class UserFeedFragment(
         val chipPadV = ctx.dp(4)
         val chipGap = ctx.dp(6)
         val chipTypeface = ctx.v3Font(600)
-        meta.matchedTags.forEach { tag ->
+
+        folderBadges.take(4).forEach { badge ->
+            val accent = FolderColorPresets.parseHexOrNull(badge.colorHex) ?: palette.primary
+            val fill = FolderColorPalette.withAlpha(accent, 0.14f)
+            val stroke = FolderColorPalette.withAlpha(accent, 0.34f)
+            val ink = if (palette.isDark) {
+                FolderColorPalette.mixRgb(accent, 0xFFFFFFFF.toInt(), 0.45f)
+            } else {
+                FolderColorPalette.mixRgb(accent, 0xFF000000.toInt(), 0.32f)
+            }
+            val pill = TextView(ctx).apply {
+                text = "● ${badge.name}"
+                textSize = 11f
+                typeface = chipTypeface
+                setTextColor(ink)
+                background = shape(ctx.dpF(12f), fill, stroke, ctx.hairlinePx())
+                setPadding(chipPadH, chipPadV, chipPadH, chipPadV)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                isFocusable = true
+                pressScale()
+                setOnClickListener { FolderNavigation.openFolderDetail(ctx, badge.folderId) }
+            }
+            tagContainer.addView(
+                pill,
+                FlexboxLayout.LayoutParams(
+                    FlexboxLayout.LayoutParams.WRAP_CONTENT,
+                    FlexboxLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginEnd = chipGap
+                    bottomMargin = chipGap
+                },
+            )
+        }
+
+        matchedTags.forEach { tag ->
             val label = buildString {
                 append('#')
                 append(tag.displayName)
@@ -526,6 +576,7 @@ class UserFeedItem(
     val preview: UserPreview,
     val followingMeta: FollowingArtistSearchMeta? = null,
     val rankBadge: String? = null,
+    val folderBadges: List<FolderBadge> = emptyList(),
 ) : FeedItem {
 
     val user: User? get() = preview.user
@@ -536,13 +587,15 @@ class UserFeedItem(
         return other is UserFeedItem &&
             other.preview == preview &&
             other.followingMeta == followingMeta &&
-            other.rankBadge == rankBadge
+            other.rankBadge == rankBadge &&
+            other.folderBadges == folderBadges
     }
 
     override fun hashCode(): Int {
         var result = preview.hashCode()
         result = 31 * result + (followingMeta?.hashCode() ?: 0)
         result = 31 * result + (rankBadge?.hashCode() ?: 0)
+        result = 31 * result + folderBadges.hashCode()
         return result
     }
 
@@ -550,6 +603,12 @@ class UserFeedItem(
     fun withFollowed(followed: Boolean): UserFeedItem {
         val u = preview.user ?: return this
         if (u.is_followed == followed) return this
-        return UserFeedItem(preview.copy(user = u.copy(is_followed = followed)), followingMeta, rankBadge)
+        return UserFeedItem(preview.copy(user = u.copy(is_followed = followed)), followingMeta, rankBadge, folderBadges)
+    }
+
+    /** 附加所属文件夹徽章，零 N+1 批量绑定用。 */
+    fun withFolderBadges(badges: List<FolderBadge>): UserFeedItem {
+        if (badges == folderBadges) return this
+        return UserFeedItem(preview, followingMeta, rankBadge, badges)
     }
 }

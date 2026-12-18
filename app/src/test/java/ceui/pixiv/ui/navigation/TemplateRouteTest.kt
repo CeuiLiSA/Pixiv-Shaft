@@ -185,6 +185,8 @@ class TemplateRouteTest {
             "ARTLISTS" to "画单",
             "ARTLIST_DETAIL" to "画单详情",
             "ARTLIST_EDIT" to "编辑画单",
+            "FOLDERS" to "文件夹",
+            "FOLDER_DETAIL" to "文件夹详情",
             "UGOIRA_RANK" to "动图榜",
             "UGOIRA_FRAMES" to "动图逐帧",
             "IMAGE_FILTER" to "图片滤镜",

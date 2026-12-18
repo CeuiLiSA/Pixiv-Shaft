@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?attr/colorControlNormal">
+
+    <!-- 有机弧形肩部文件夹轮廓，与拟物 3D 文件夹呼应 -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3,7.5C3,6.12 4.12,5 5.5,5h3.1c0.82,0 1.59,0.4 2.06,1.08l0.68,0.98c0.35,0.5 0.92,0.8 1.53,0.8H18.5c1.38,0 2.5,1.12 2.5,2.5v6.64c0,1.38 -1.12,2.5 -2.5,2.5H5.5C4.12,19.5 3,18.38 3,17V7.5z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M3.5,11.2h17" />
+</vector>

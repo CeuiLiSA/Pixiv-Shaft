@@ -4,6 +4,7 @@
     <item type="id" name="nav_slideshow"/>
     <item type="id" name="nav_snapshot"/>
     <item type="id" name="nav_artlists"/>
+    <item type="id" name="nav_folders"/>
     <item type="id" name="nav_publish_illust"/>
     <item type="id" name="publish_input_title"/>
     <item type="id" name="publish_input_caption"/>

@@ -92,6 +92,8 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
 
     @Inject lateinit var settingsProvider: SettingsProvider
 
+    @Inject lateinit var folderRepository: ceui.pixiv.db.folder.UserFolderRepository
+
     private val model: ArtlistModel by viewModels()
     override val feedViewModel by feedViewModels<String>(autoLoad = false) { model.lists }
 
@@ -203,8 +205,31 @@ class ArtlistsFragment : FeedFragment(R.layout.fragment_artlists) {
                 } else {
                     null
                 }
-                val longClick: (() -> Unit)? = if (canOrganize) {
-                    { openQuickAssignGroup(item) }
+                val longClick: (() -> Unit)? = if (!picking && viewerUid > 0L) {
+                    {
+                        if (canOrganize) {
+                            WitLiquidGlassMenu.show(cell.binding.root) {
+                                item(getString(R.string.artlist_group_assign_title), R.drawable.ic_local_folder) {
+                                    openQuickAssignGroup(item)
+                                }
+                                item(getString(R.string.folders_add_to_folder), R.drawable.ic_v3_folder_add_24) {
+                                    ceui.pixiv.ui.folder.showItemFolderPickerSheet(
+                                        context = requireContext(),
+                                        lifecycleScope = viewLifecycleOwner.lifecycleScope,
+                                        repository = folderRepository,
+                                        snapshot = ceui.pixiv.db.folder.FolderItemSnapshot.fromArtlist(item, viewerUid),
+                                    )
+                                }
+                            }
+                        } else {
+                            ceui.pixiv.ui.folder.showItemFolderPickerSheet(
+                                context = requireContext(),
+                                lifecycleScope = viewLifecycleOwner.lifecycleScope,
+                                repository = folderRepository,
+                                snapshot = ceui.pixiv.db.folder.FolderItemSnapshot.fromArtlist(item, viewerUid),
+                            )
+                        }
+                    }
                 } else {
                     null
                 }

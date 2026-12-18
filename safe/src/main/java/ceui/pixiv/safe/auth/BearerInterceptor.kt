@@ -31,6 +31,7 @@ object AuthRoutes {
             path == "/v2/auth/qr/approve" ||
             path == "/v2/auth/qr/reject" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
+            path == "/v1/folders" || path.startsWith("/v1/folders/") ||
             path.startsWith("/v1/works/") ||
             path.startsWith("/v1/users/") ||
             path.startsWith("/v1/community/") ||
