@@ -36,6 +36,7 @@ import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -91,7 +92,7 @@ object EchConfigManageSheet {
         val scope = CoroutineScope(
             Dispatchers.Main.immediate + SupervisorJob() + CoroutineName("ech-config-manage"),
         )
-        var sheetAlive = true
+        val sheetAlive = AtomicBoolean(true)
         var runningJob: Job? = null
 
         val surfaceColor = context.color(R.color.v3_bg)
@@ -201,7 +202,7 @@ object EchConfigManageSheet {
                         CronetEchManager.getConfigSnapshot(context)
                     }
                 }.getOrNull()
-                if (!sheetAlive || loaded == null) return@launch
+                if (!sheetAlive.get() || loaded == null) return@launch
                 snapshot = loaded
                 renderContent()
             }
@@ -213,9 +214,9 @@ object EchConfigManageSheet {
                 val applied = withContext(Dispatchers.IO) {
                     CronetEchManager.applyConfig(context, bytes, source)
                 }
-                if (!sheetAlive) return@launch
+                if (!sheetAlive.get()) return@launch
                 snapshot = withContext(Dispatchers.IO) { CronetEchManager.getConfigSnapshot(context) }
-                if (!sheetAlive) return@launch
+                if (!sheetAlive.get()) return@launch
                 if (applied != null && applied.applied) {
                     echoState = if (source == CronetEchConfigStore.SOURCE_MANUAL_IMPORT) {
                         EchoState.ManualImported(bytes, applied)
@@ -264,9 +265,9 @@ object EchConfigManageSheet {
                 val res = withContext(Dispatchers.IO) {
                     CronetEchManager.resetToSeed(context)
                 }
-                if (!sheetAlive) return@launch
+                if (!sheetAlive.get()) return@launch
                 snapshot = withContext(Dispatchers.IO) { CronetEchManager.getConfigSnapshot(context) }
-                if (!sheetAlive) return@launch
+                if (!sheetAlive.get()) return@launch
                 if (res != null) {
                     echoState = EchoState.ResetToSeed(res)
                     onUpdated?.run()
@@ -280,10 +281,11 @@ object EchConfigManageSheet {
             if (isBusy()) return
             runningJob?.cancel()
             val transportLabel = if (useQuic) "QUIC" else "TCP"
+            val edgeIp = ceui.lisa.http.CronetInterceptor.getActiveEdgeIp()
             echoState = EchoState.Running(
                 context.getString(
                     R.string.ech_test_running_exchange,
-                    ceui.lisa.http.CronetInterceptor.getActiveEdgeIp(),
+                    edgeIp,
                     transportLabel,
                 ),
             )
@@ -296,19 +298,24 @@ object EchConfigManageSheet {
                             CronetEchManager.testQuicExchange(
                                 context = context,
                                 forceRetryProbe = forceRetryProbe,
-                                cancelCheck = { !sheetAlive || !isActive },
+                                cancelCheck = { !sheetAlive.get() || !isActive },
                             )
                         } else {
                             CronetEchManager.testTcpExchange(
                                 context = context,
                                 forceRetryProbe = forceRetryProbe,
-                                cancelCheck = { !sheetAlive || !isActive },
+                                cancelCheck = { !sheetAlive.get() || !isActive },
                             )
                         }
                     }
-                    if (!sheetAlive || result == null) return@launch
+                    if (!sheetAlive.get()) return@launch
+                    if (result == null) {
+                        echoState = EchoState.Idle
+                        renderContent()
+                        return@launch
+                    }
                     snapshot = withContext(Dispatchers.IO) { CronetEchManager.getConfigSnapshot(context) }
-                    if (!sheetAlive) return@launch
+                    if (!sheetAlive.get()) return@launch
                     echoState = EchoState.TcpTestCompleted(result)
                     if (result.appliedToRuntime) {
                         onUpdated?.run()
@@ -316,6 +323,26 @@ object EchConfigManageSheet {
                     renderContent()
                 } catch (_: CancellationException) {
                     // Dismissed or superseded
+                } catch (t: Throwable) {
+                    if (!sheetAlive.get()) return@launch
+                    echoState = EchoState.TcpTestCompleted(
+                        CronetEchCoordinator.TcpExchangeTestResult(
+                            outcome = CronetEchCoordinator.TcpExchangeOutcomeKind.REQUEST_FAILED,
+                            edgeIp = edgeIp,
+                            forceRetryProbe = forceRetryProbe,
+                            httpCode = null,
+                            protocol = null,
+                            elapsedMs = 0L,
+                            previousBytes = snapshot.configBytes,
+                            capturedBytes = null,
+                            updated = false,
+                            appliedToRuntime = false,
+                            matchesCurrent = false,
+                            error = t.message ?: t.javaClass.simpleName,
+                            useQuic = useQuic,
+                        ),
+                    )
+                    renderContent()
                 } finally {
                     if (runningJob === jobRef) {
                         runningJob = null
@@ -336,12 +363,12 @@ object EchConfigManageSheet {
                     val result = runInterruptible(Dispatchers.IO) {
                         CronetEchManager.testSystemDns(
                             context = context,
-                            cancelCheck = { !sheetAlive || !isActive },
+                            cancelCheck = { !sheetAlive.get() || !isActive },
                         )
                     }
-                    if (!sheetAlive) return@launch
+                    if (!sheetAlive.get()) return@launch
                     snapshot = withContext(Dispatchers.IO) { CronetEchManager.getConfigSnapshot(context) }
-                    if (!sheetAlive) return@launch
+                    if (!sheetAlive.get()) return@launch
                     echoState = EchoState.SystemDnsCompleted(
                         result = result,
                         currentBytes = snapshot.configBytes,
@@ -349,6 +376,22 @@ object EchConfigManageSheet {
                     renderContent()
                 } catch (_: CancellationException) {
                     // Dismissed or superseded
+                } catch (t: Throwable) {
+                    if (!sheetAlive.get()) return@launch
+                    echoState = EchoState.SystemDnsCompleted(
+                        result = SystemDnsEchResolver.ProbeResult(
+                            host = SystemDnsEchResolver.CLOUDFLARE_ECH_HOST,
+                            echConfigList = null,
+                            method = SystemDnsEchResolver.QueryMethod.NONE,
+                            dnsServer = null,
+                            dnsServersDiscovered = emptyList(),
+                            elapsedMs = 0L,
+                            attempts = emptyList(),
+                            error = t.message ?: t.javaClass.simpleName,
+                        ),
+                        currentBytes = snapshot.configBytes,
+                    )
+                    renderContent()
                 } finally {
                     if (runningJob === jobRef) {
                         runningJob = null
@@ -666,7 +709,7 @@ object EchConfigManageSheet {
             )
         }
         sheet.setOnDismissListener {
-            sheetAlive = false
+            sheetAlive.set(false)
             runningJob?.cancel()
             scope.cancel()
             onUpdated?.run()

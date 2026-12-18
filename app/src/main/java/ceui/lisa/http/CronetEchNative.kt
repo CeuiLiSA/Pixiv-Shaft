@@ -3,6 +3,7 @@ package ceui.lisa.http
 import android.content.Context
 import android.net.http.X509TrustManagerExtensions
 import android.os.Build
+import androidx.annotation.Keep
 import com.getkeepsafe.relinker.ReLinker
 import java.io.ByteArrayInputStream
 import java.security.KeyStore
@@ -170,6 +171,7 @@ internal object CronetEchNative {
      * QUIC ECH 握手证书校验失败时，校验服务端回落的证书是否为受系统根证书信任的
      * Cloudflare ECH 兜底证书（SAN 含 `cloudflare-ech.com`）。
      */
+    @Keep
     @JvmStatic
     fun verifyCloudflareFallbackCertChain(derChain: Array<ByteArray>?): Boolean {
         if (derChain == null || derChain.isEmpty()) {
@@ -203,7 +205,7 @@ internal object CronetEchNative {
                 if (type == 2) (entry.getOrNull(1) as? String)?.lowercase(Locale.US) else null
             }
             val matched = dnsNames.any { name ->
-                name == "cloudflare-ech.com" || name == "*.cloudflare-ech.com"
+                name == "cloudflare-ech.com"
             }
             if (matched) {
                 lastCfVerifyDetail = "ok"

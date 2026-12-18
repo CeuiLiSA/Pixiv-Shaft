@@ -172,6 +172,8 @@
     <string name="see_pixiv_ez">Notsfsssf / Pix-EzViewer\'a bak</string>
     <string name="use_secure_dns_title">Güvenli DNS (DoH)</string>
     <string name="use_secure_dns_summary">Pixiv alan adlarını DoH ile çöz; yerel DNS\'iniz zaten güvenliyse kapatın</string>
+    <string name="try_ech_title">ECH dene</string>
+    <string name="try_ech_summary">Doğrudan bağlantılarda Encrypted Client Hello dene, başarısız olursa otomatik olarak geri dön</string>
     <string name="manage_secure_dns_title">Güvenli DNS (DoH) Yönetimi</string>
     <string name="manage_secure_dns_value">%1$d etkin</string>
     <string name="secure_dns_test_all">Tümünü Test Et</string>

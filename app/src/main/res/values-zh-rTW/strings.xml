@@ -172,6 +172,8 @@
     <string name="see_pixiv_ez">詳見 Notsfsssf/Pix-EzViewer</string>
     <string name="use_secure_dns_title">安全 DNS（DoH）</string>
     <string name="use_secure_dns_summary">透過 DoH 解析 Pixiv 網域；本機 DNS 已可信時可關閉</string>
+    <string name="try_ech_title">嘗試 ECH</string>
+    <string name="try_ech_summary">直連時嘗試啟用 Encrypted Client Hello，失敗時自動回退</string>
     <string name="manage_secure_dns_title">管理安全 DNS（DoH）</string>
     <string name="manage_secure_dns_value">已啟用 %1$d 項</string>
     <string name="secure_dns_test_all">全部測試</string>

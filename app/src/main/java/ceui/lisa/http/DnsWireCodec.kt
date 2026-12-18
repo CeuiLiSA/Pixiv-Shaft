@@ -184,9 +184,8 @@ object DnsWireCodec {
      * 2 字节总长 + 若干个 `(version: u16, length: u16, contents[length])`。
      */
     @JvmStatic
-    fun isValidEchConfigList(bytes: ByteArray?): Boolean {
-        return inspectEchConfigList(bytes)?.let { it.valid && it.entries.any { entry -> entry.version == ECH_DRAFT_13_OR_RFC9849_VERSION } } == true
-    }
+    fun isValidEchConfigList(bytes: ByteArray?): Boolean =
+        inspectEchConfigList(bytes)?.let { it.valid && it.entries.any { entry -> entry.version == ECH_DRAFT_13_OR_RFC9849_VERSION } } == true
 
     /**
      * 解析 RFC 9849 `ECHConfigList` 结构并提取人类可读字段（`config_id`、`KEM`、`HPKE cipher_suites`、`public_name` 等）。

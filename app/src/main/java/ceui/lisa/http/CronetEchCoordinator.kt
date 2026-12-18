@@ -195,8 +195,10 @@ internal class CronetEchCoordinator(
                 protocol == other.protocol &&
                 elapsedMs == other.elapsedMs &&
                 previousBytes.contentEquals(other.previousBytes) &&
-                ((capturedBytes == null && other.capturedBytes == null) ||
-                    (capturedBytes != null && other.capturedBytes != null && capturedBytes.contentEquals(other.capturedBytes))) &&
+                (
+                    (capturedBytes == null && other.capturedBytes == null) ||
+                        (capturedBytes != null && other.capturedBytes != null && capturedBytes.contentEquals(other.capturedBytes))
+                    ) &&
                 updated == other.updated &&
                 appliedToRuntime == other.appliedToRuntime &&
                 matchesCurrent == other.matchesCurrent &&
@@ -213,9 +215,12 @@ internal class CronetEchCoordinator(
     private var currentUpdatedAtMs: Long
     private var fallbackToPlainQuic = false
     private var lastRefreshFailedAtMs = Long.MIN_VALUE
+    private var lastProactiveProbeFailedAtMs = Long.MIN_VALUE
     private var lastRefreshedAtMs = Long.MIN_VALUE
+
     @Volatile
     private var lastConsumedRetrySeq = 0L
+
     /** 最近一次刷新完成时的 QUIC ECH 拒绝计数基线，用于区分“刷新前旧握手的残留拒绝”和“刷新后新配置仍被拒”。 */
     private var quicRejectedBaselineAfterRefresh = 0L
     private var inFlightRefresh: CompletableFuture<RefreshResult>? = null
@@ -253,6 +258,7 @@ internal class CronetEchCoordinator(
         synchronized(lock) {
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
+            lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = Long.MIN_VALUE
         }
         if (isTryEchEnabled()) {
@@ -265,6 +271,7 @@ internal class CronetEchCoordinator(
         synchronized(lock) {
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
+            lastProactiveProbeFailedAtMs = Long.MIN_VALUE
         }
         syncNativeConfig()
     }
@@ -406,6 +413,7 @@ internal class CronetEchCoordinator(
             currentUpdatedAtMs = 0L
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
+            lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = Long.MIN_VALUE
             changed
         }
@@ -529,7 +537,10 @@ internal class CronetEchCoordinator(
         val elapsedMs = elapsedNow()
         val afterSnap = nativeBridge.getObservationSnapshot()
 
-        val captured = selectUnconsumedRetryConfigLocked(afterSnap, beforeSnap)
+        val transportFilter = if (useQuic) RetryTransportFilter.QUIC_ONLY else RetryTransportFilter.TCP_ONLY
+        val captured = synchronized(lock) {
+            selectUnconsumedRetryConfigLocked(afterSnap, beforeSnap, transportFilter)
+        }
         if (captured != null) {
             val retryBytes = captured.bytes
             val matchesCurrent = retryBytes.contentEquals(initialBytes)
@@ -718,7 +729,19 @@ internal class CronetEchCoordinator(
                 isLeader = false
             } else {
                 val now = clockMs()
-                if (!force &&
+                if (!force && !allowFuseFallback &&
+                    lastProactiveProbeFailedAtMs != Long.MIN_VALUE &&
+                    now - lastProactiveProbeFailedAtMs < refreshCooldownMs
+                ) {
+                    return RefreshResult(
+                        canUseEch = false,
+                        configUpdated = false,
+                        fallbackPlainQuic = false,
+                        source = currentSource,
+                        needEngineRotate = false,
+                    )
+                }
+                if (!force && allowFuseFallback &&
                     lastRefreshFailedAtMs != Long.MIN_VALUE &&
                     now - lastRefreshFailedAtMs < refreshCooldownMs
                 ) {
@@ -795,28 +818,39 @@ internal class CronetEchCoordinator(
         consumePendingRetryConfigLocked()
     }
 
+    private enum class RetryTransportFilter {
+        ANY,
+        QUIC_ONLY,
+        TCP_ONLY,
+    }
+
     private data class CapturedRetryConfig(val bytes: ByteArray, val source: String)
 
     /**
      * 取出尚未消费的合法 retry_configs：
      * - 新原生层按 QUIC / TCP 分槽上报，QUIC 有未消费的合法配置时优先采用（QUIC 占优），
-     *   否则回退到 TCP 槽；
+     *   否则回退到 TCP 槽；诊断探测可按通道过滤，避免跨通道误采后台槽位；
      * - 旧快照（无分槽序号）走单槽兼容路径。
      * 无论选中还是跳过，都会推进 [lastConsumedRetrySeq]，避免同一轮握手被重复消费。
      */
     private fun selectUnconsumedRetryConfigLocked(
         snapshot: CronetEchNative.ObservationSnapshot,
         baseline: CronetEchNative.ObservationSnapshot? = null,
+        transportFilter: RetryTransportFilter = RetryTransportFilter.ANY,
     ): CapturedRetryConfig? {
         val quicSeq = snapshot.quicRetrySeq
         val tcpSeq = snapshot.tcpRetrySeq
         if (quicSeq > 0L || tcpSeq > 0L) {
             val quicFloor = maxOf(lastConsumedRetrySeq, baseline?.quicRetrySeq ?: 0L)
             val tcpFloor = maxOf(lastConsumedRetrySeq, baseline?.tcpRetrySeq ?: 0L)
-            val quicEligible = quicSeq > quicFloor
-            val tcpEligible = tcpSeq > tcpFloor
+            val quicEligible = transportFilter != RetryTransportFilter.TCP_ONLY && quicSeq > quicFloor
+            val tcpEligible = transportFilter != RetryTransportFilter.QUIC_ONLY && tcpSeq > tcpFloor
             if (!quicEligible && !tcpEligible) return null
-            lastConsumedRetrySeq = maxOf(lastConsumedRetrySeq, quicSeq, tcpSeq)
+            lastConsumedRetrySeq = when (transportFilter) {
+                RetryTransportFilter.ANY -> maxOf(lastConsumedRetrySeq, quicSeq, tcpSeq)
+                RetryTransportFilter.QUIC_ONLY -> maxOf(lastConsumedRetrySeq, quicSeq)
+                RetryTransportFilter.TCP_ONLY -> maxOf(lastConsumedRetrySeq, tcpSeq)
+            }
             if (quicEligible) {
                 val quicBytes = nativeBridge.getQuicRetryConfigs()
                 if (quicBytes != null && DnsWireCodec.isValidEchConfigList(quicBytes)) {
@@ -831,6 +865,8 @@ internal class CronetEchCoordinator(
             }
             return null
         }
+        if (transportFilter == RetryTransportFilter.QUIC_ONLY && !snapshot.lastRetryIsQuic) return null
+        if (transportFilter == RetryTransportFilter.TCP_ONLY && snapshot.lastRetryIsQuic) return null
         if (snapshot.retrySeq <= maxOf(lastConsumedRetrySeq, baseline?.retrySeq ?: 0L)) return null
         lastConsumedRetrySeq = maxOf(lastConsumedRetrySeq, snapshot.retrySeq)
         val bytes = nativeBridge.getLastRetryConfigs() ?: return null
@@ -900,14 +936,18 @@ internal class CronetEchCoordinator(
             initialSource = initialSource,
             beforeSnap = beforeSnap,
             cancelCheck = cancelCheck,
+            requireQuicOrRetry = !allowFuseFallback,
         )
         if (winnerResult != null) {
             return winnerResult
         }
 
         if (!allowFuseFallback) {
-            // 主动恢复路径：拿不到新配置时保持现状（继续启用 ECH、不写失败冷却、不降级普通 QUIC），
-            // 让上层继续按普通传输失败走边缘容灾。
+            // 主动恢复路径：拿不到新配置时保持现状（继续启用 ECH、不写熔断冷却、不降级普通 QUIC），
+            // 仅记录独立的主动探测冷却避免死节点反复阻塞 4 秒，让上层继续按普通传输失败走边缘容灾。
+            synchronized(lock) {
+                lastProactiveProbeFailedAtMs = clockMs()
+            }
             Timber.tag(TAG).i(
                 "Proactive ECH recovery yielded no usable config; keeping current ECH state",
             )
@@ -967,6 +1007,7 @@ internal class CronetEchCoordinator(
         initialSource: String,
         beforeSnap: CronetEchNative.ObservationSnapshot,
         cancelCheck: () -> Boolean,
+        requireQuicOrRetry: Boolean = false,
     ): RefreshResult? {
         val winnerFound = java.util.concurrent.atomic.AtomicBoolean(false)
         val winnerRef = AtomicReference<RefreshResult?>(null)
@@ -990,7 +1031,9 @@ internal class CronetEchCoordinator(
                 synchronized(raceLock) {
                     if (!winnerFound.get()) {
                         val afterSnap = nativeBridge.getObservationSnapshot()
-                        val captured = selectUnconsumedRetryConfigLocked(afterSnap, beforeSnap)
+                        val captured = synchronized(lock) {
+                            selectUnconsumedRetryConfigLocked(afterSnap, beforeSnap)
+                        }
                         if (captured != null) {
                             val retryBytes = captured.bytes
                             val changed = !retryBytes.contentEquals(initialBytes)
@@ -1021,12 +1064,15 @@ internal class CronetEchCoordinator(
                         } else {
                             afterSnap.tcpAcceptedCount > beforeSnap.tcpAcceptedCount
                         }
-                        if (accepted) {
+                        // 主动恢复 h3 路径下，仅 TCP 接受旧配置（无 retry_configs）不能证明该边缘 IP 的
+                        // QUIC 可用；若直接判为恢复成功会跳过边缘容灾并锁死在 UDP 被阻断的节点上。
+                        if (accepted && (!requireQuicOrRetry || isQuic)) {
                             if (initialSource == CronetEchConfigStore.SOURCE_SEED) {
                                 acceptNewConfig(initialBytes, CronetEchConfigStore.SOURCE_TCP_CONFIRMED)
                             } else {
                                 synchronized(lock) {
                                     fallbackToPlainQuic = false
+                                    lastProactiveProbeFailedAtMs = Long.MIN_VALUE
                                     lastRefreshedAtMs = clockMs()
                                 }
                                 syncNativeConfig()
@@ -1103,6 +1149,7 @@ internal class CronetEchCoordinator(
             currentUpdatedAtMs = nowWall
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
+            lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = clockMs()
         }
         syncNativeConfig()
@@ -1117,31 +1164,7 @@ internal class CronetEchCoordinator(
         future: CompletableFuture<RefreshResult>,
         cancelCheck: () -> Boolean,
     ): RefreshResult {
-        val deadline = clockMs() + TCP_EXCHANGE_TIMEOUT_MS + SYSTEM_DNS_TIMEOUT_MS + 1000L
-        while (!future.isDone) {
-            if (cancelCheck()) {
-                return RefreshResult(
-                    canUseEch = !fallbackToPlainQuic,
-                    configUpdated = false,
-                    fallbackPlainQuic = fallbackToPlainQuic,
-                    source = currentSource,
-                    needEngineRotate = false,
-                )
-            }
-            val rem = deadline - clockMs()
-            if (rem <= 0L) break
-            try {
-                return future.get(minOf(100L, rem), TimeUnit.MILLISECONDS)
-            } catch (_: java.util.concurrent.TimeoutException) {
-                // keep waiting
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                break
-            } catch (_: Throwable) {
-                break
-            }
-        }
-        return runCatching { future.get() }.getOrElse {
+        fun fallbackSnapshot(): RefreshResult = synchronized(lock) {
             RefreshResult(
                 canUseEch = !fallbackToPlainQuic,
                 configUpdated = false,
@@ -1150,6 +1173,27 @@ internal class CronetEchCoordinator(
                 needEngineRotate = false,
             )
         }
+        val deadline = clockMs() + TCP_EXCHANGE_TIMEOUT_MS + SYSTEM_DNS_TIMEOUT_MS + 1000L
+        while (!future.isDone) {
+            if (cancelCheck()) {
+                return fallbackSnapshot()
+            }
+            val rem = deadline - clockMs()
+            if (rem <= 0L) {
+                return fallbackSnapshot()
+            }
+            try {
+                return future.get(minOf(100L, rem), TimeUnit.MILLISECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                // keep waiting
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return fallbackSnapshot()
+            } catch (_: Throwable) {
+                return fallbackSnapshot()
+            }
+        }
+        return runCatching { future.get() }.getOrElse { fallbackSnapshot() }
     }
 
     companion object {

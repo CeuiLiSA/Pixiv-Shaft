@@ -873,4 +873,192 @@ class CronetEchCoordinatorTest {
         assertTrue(coordinator.getStatusSummary().fallbackPlainQuic)
         assertFalse(native.lastQuicEnabled)
     }
+
+    @Test
+    fun `proactive refresh ignores TCP-only acceptance and applies independent proactive cooldown`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        val quicCalls = AtomicInteger(0)
+        val tcpCalls = AtomicInteger(0)
+        var clock = 1000L
+
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome {
+                    tcpCalls.incrementAndGet()
+                    // TCP 确认旧配置仍有效，但未产生新 retry_configs
+                    native.snapshot = native.snapshot.copy(
+                        tcpAcceptedCount = native.snapshot.tcpAcceptedCount + 1L,
+                    )
+                    return CronetEchCoordinator.TcpExchangeOutcome(200, "h2", null)
+                }
+
+                override fun runQuicExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome {
+                    quicCalls.incrementAndGet()
+                    return CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_QUIC_PROTOCOL_ERROR")
+                }
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                    error("Proactive mode must not hit DNS fallback")
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { clock },
+        )
+
+        val first = coordinator.refreshEchConfig("104.18.42.239", force = false, allowFuseFallback = false)
+        assertFalse(first.canUseEch)
+        assertFalse(first.fallbackPlainQuic)
+        assertFalse(first.needEngineRotate)
+        assertEquals(1, quicCalls.get())
+        assertEquals(1, tcpCalls.get())
+
+        // 冷却期内再次主动探测直接跳过，不再反复建双引擎阻塞；但不影响 ECH 激活态。
+        clock += 5_000L
+        val throttled = coordinator.refreshEchConfig("104.18.42.239", force = false, allowFuseFallback = false)
+        assertFalse(throttled.canUseEch)
+        assertFalse(throttled.fallbackPlainQuic)
+        assertEquals(1, quicCalls.get())
+        assertEquals(1, tcpCalls.get())
+        assertTrue(coordinator.isQuicEchActive())
+
+        // 明确的 ECH 拒绝（allowFuseFallback = true, force = true）不受主动探测冷却阻塞。
+        val explicit = coordinator.refreshEchConfig("104.18.42.239", force = true, allowFuseFallback = true)
+        assertTrue(explicit.canUseEch)
+        assertEquals(2, tcpCalls.get())
+    }
+
+    @Test
+    fun `diagnostic QUIC and TCP exchange probes only consume retry_configs from their own transport slot`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        val tcpConfig = makeEchConfigList(0x7A.toByte())
+        val quicConfig = makeEchConfigList(0x7B.toByte())
+
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome {
+                    // 后台 QUIC 产生了一条 retry，而本次 TCP 探测失败无 retry
+                    native.quicRetryBytes = quicConfig
+                    native.snapshot = native.snapshot.copy(
+                        retrySeq = 2L,
+                        quicRetrySeq = 2L,
+                        quicRejectedCount = 1L,
+                        lastRetryIsQuic = true,
+                    )
+                    return CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_CONNECTION_RESET")
+                }
+
+                override fun runQuicExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome {
+                    // 后台 TCP 产生了一条 retry，而本次 QUIC 探测失败无 retry
+                    native.tcpRetryBytes = tcpConfig
+                    native.snapshot = native.snapshot.copy(
+                        retrySeq = 1L,
+                        tcpRetrySeq = 1L,
+                        tcpRejectedCount = 1L,
+                        lastRetryIsQuic = false,
+                    )
+                    return CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_QUIC_PROTOCOL_ERROR")
+                }
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? = null
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+
+        val quicRes = coordinator.testQuicExchange("104.18.42.239", forceRetryProbe = true, applyRetryResult = false)
+        assertEquals(CronetEchCoordinator.TcpExchangeOutcomeKind.REQUEST_FAILED, quicRes.outcome)
+        assertEquals(null, quicRes.capturedBytes)
+
+        val tcpRes = coordinator.testTcpExchange("104.18.42.239", forceRetryProbe = true, applyRetryResult = false)
+        assertEquals(CronetEchCoordinator.TcpExchangeOutcomeKind.REQUEST_FAILED, tcpRes.outcome)
+        assertEquals(null, tcpRes.capturedBytes)
+    }
+
+    @Test
+    fun `follower awaiting stuck leader refresh returns after timeout instead of blocking forever`() {
+        val native = FakeNativeBridge()
+        val persistence = InMemoryPersistence()
+        val leaderEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseLeader = java.util.concurrent.CountDownLatch(1)
+        val clock = java.util.concurrent.atomic.AtomicLong(1000L)
+
+        val coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome {
+                    leaderEntered.countDown()
+                    releaseLeader.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    return CronetEchCoordinator.TcpExchangeOutcome(null, null, "stuck")
+                }
+
+                override fun runQuicExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome {
+                    leaderEntered.countDown()
+                    releaseLeader.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    return CronetEchCoordinator.TcpExchangeOutcome(null, null, "stuck")
+                }
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? = null
+            },
+            tryEchEnabledProvider = { true },
+            clockMs = { clock.getAndAdd(10_000L) },
+        )
+
+        val leaderThread = Thread {
+            coordinator.refreshEchConfig("104.18.42.239", force = true)
+        }
+        leaderThread.start()
+        assertTrue(leaderEntered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+        val followerFinished = java.util.concurrent.CountDownLatch(1)
+        var followerResult: CronetEchCoordinator.RefreshResult? = null
+        val followerThread = Thread {
+            followerResult = coordinator.refreshEchConfig("104.18.42.239", force = true)
+            followerFinished.countDown()
+        }
+        followerThread.start()
+        try {
+            assertTrue(
+                "Follower must return after deadline instead of calling unbounded future.get()",
+                followerFinished.await(1, java.util.concurrent.TimeUnit.SECONDS),
+            )
+            assertFalse(followerResult!!.needEngineRotate)
+        } finally {
+            releaseLeader.countDown()
+            leaderThread.join(2000L)
+            followerThread.join(2000L)
+        }
+    }
 }

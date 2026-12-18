@@ -172,6 +172,8 @@
     <string name="see_pixiv_ez">詳細はNotsfsssf/pix-ezviewerを参照してください。</string>
     <string name="use_secure_dns_title">セキュア DNS（DoH）</string>
     <string name="use_secure_dns_summary">DoH で Pixiv ドメインを解決します。ローカル DNS が信頼できる場合はオフにできます</string>
+    <string name="try_ech_title">ECH を試す</string>
+    <string name="try_ech_summary">直接接続時に Encrypted Client Hello を試行し、失敗時は自動でフォールバックします</string>
     <string name="manage_secure_dns_title">セキュア DNS（DoH）を管理</string>
     <string name="manage_secure_dns_value">%1$d 件有効</string>
     <string name="secure_dns_test_all">すべてテスト</string>

@@ -183,7 +183,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
     }
 
     private void refreshEchManageSummary() {
-        if (baseBind == null) {
+        if (baseBind == null || !isAdded()) {
             return;
         }
         CronetEchConfigStore.StoredEchConfig stored = CronetEchManager.INSTANCE.peekStoredConfig();

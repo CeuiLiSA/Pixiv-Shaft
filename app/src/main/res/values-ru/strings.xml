@@ -172,6 +172,8 @@
     <string name="see_pixiv_ez">См. Notsfsssf / Pix-EzViewer</string>
     <string name="use_secure_dns_title">Защищённый DNS (DoH)</string>
     <string name="use_secure_dns_summary">Разрешать домены Pixiv через DoH; отключите, если локальному DNS уже можно доверять</string>
+    <string name="try_ech_title">Пробовать ECH</string>
+    <string name="try_ech_summary">Пробовать Encrypted Client Hello при прямом подключении с автоматическим откатом при сбое</string>
     <string name="manage_secure_dns_title">Управление защищённым DNS (DoH)</string>
     <string name="manage_secure_dns_value">Вкл.: %1$d</string>
     <string name="secure_dns_test_all">Проверить все</string>

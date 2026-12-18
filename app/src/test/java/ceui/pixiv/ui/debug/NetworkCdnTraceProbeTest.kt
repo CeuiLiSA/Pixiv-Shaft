@@ -141,9 +141,11 @@ class NetworkCdnTraceProbeTest {
     @Test
     fun `plaintext SNI reports the ECH switch at the start of the request`() {
         Shaft.sSettings.isTryEch = true
-        probe(responseClient("h=app-api.pixiv.net\nsni=plaintext\ncolo=NRT") {
-            Shaft.sSettings.isTryEch = false
-        })
+        probe(
+            responseClient("h=app-api.pixiv.net\nsni=plaintext\ncolo=NRT") {
+                Shaft.sSettings.isTryEch = false
+            },
+        )
 
         val context = RuntimeEnvironment.getApplication()
         val sniDetail = context.getString(R.string.network_test_trace_sni_plaintext)

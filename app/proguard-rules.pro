@@ -220,6 +220,9 @@
 -keepclasseswithmembernames,includedescriptorclasses class ceui.lisa.http.CronetEchNative {
     native <methods>;
 }
+-keepclassmembers,includedescriptorclasses class ceui.lisa.http.CronetEchNative {
+    public static boolean verifyCloudflareFallbackCertChain(byte[][]);
+}
 
 # Android test dependencies that also exist on the app runtime classpath are loaded from the
 # target APK. The release runner calls this before test discovery, so it must survive target R8.

@@ -30,6 +30,7 @@ constexpr std::uintptr_t kOffsetErrorStringN = 0x47bf9c;
 constexpr std::uintptr_t kOffsetSkNum = 0x4888d8;
 constexpr std::uintptr_t kOffsetSkValue = 0x4888e8;
 constexpr std::uintptr_t kOffsetSetEchConfigList = 0x48a004;
+constexpr std::uintptr_t kOffsetGetEchNameOverride = 0x48a0c8;
 constexpr std::uintptr_t kOffsetGetRetryConfigs = 0x48a114;
 constexpr std::uintptr_t kOffsetEchAccepted = 0x48a1a4;
 constexpr std::uintptr_t kOffsetRunHandshake = 0x49218c;
@@ -77,6 +78,7 @@ using FnRunHandshake = int (*)(void*, std::uint8_t*);
 using FnDoHandshake = int (*)(void*);
 using FnGetError = int (*)(void*, int);
 using FnEchAccepted = int (*)(const void*);
+using FnGetEchNameOverride = void (*)(const void*, const char**, std::size_t*);
 using FnGetRetryConfigs = void (*)(const void*, const std::uint8_t**, std::size_t*);
 using FnSetEchConfigList = int (*)(void*, const std::uint8_t*, std::size_t);
 
@@ -93,6 +95,7 @@ struct BoringApi {
     FnDoHandshake do_handshake = nullptr;
     FnGetError get_error = nullptr;
     FnEchAccepted ech_accepted = nullptr;
+    FnGetEchNameOverride get_ech_name_override = nullptr;
     FnGetRetryConfigs get_retry_configs = nullptr;
     FnSetEchConfigList set_ech_config_list = nullptr;
 };
@@ -104,6 +107,7 @@ jmethodID g_verify_cf_method = nullptr;
 
 BoringApi g_api{};
 std::atomic<bool> g_hooks_installed{false};
+std::atomic<FnCustomVerify> g_quic_orig_custom_verify{nullptr};
 std::mutex g_install_mutex;
 
 std::mutex g_config_mutex;
@@ -291,9 +295,14 @@ bool VerifyCloudflareCertViaJni(void* ssl) {
             } else {
                 verified = (res == JNI_TRUE);
             }
+        } else if (env->ExceptionCheck()) {
+            env->ExceptionClear();
         }
         env->DeleteLocalRef(chain_arr);
     } else {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
         fail_stage = 8u;
     }
 
@@ -320,9 +329,25 @@ int HookQuicEchVerify(void* ssl, std::uint8_t* out_alert) {
             allow_cf = (it->second.allow_cf_fallback_cert != 0);
         }
     }
+    if (orig == nullptr) {
+        orig = g_quic_orig_custom_verify.load(std::memory_order_acquire);
+    }
     const int res = (orig != nullptr) ? orig(ssl, out_alert) : 1;
     if (res != 1 || !allow_cf) {
         return res;
+    }
+    // 仅在 BoringSSL 明确处于 ECH 被拒分支且外层回落域名为 cloudflare-ech.com 时
+    // 放行兜底证书：BoringSSL 在此校验完成后会无条件以 SSL_R_ECH_REJECTED 终止握手，
+    // 绝不会用兜底证书发送任何应用层数据。
+    if (g_api.get_ech_name_override == nullptr) {
+        return 1;
+    }
+    const char* override_name = nullptr;
+    std::size_t override_len = 0;
+    g_api.get_ech_name_override(ssl, &override_name, &override_len);
+    if (override_name == nullptr ||
+        !EqualsIgnoreCaseAscii(std::string_view(override_name, override_len), "cloudflare-ech.com")) {
+        return 1;
     }
     if (VerifyCloudflareCertViaJni(ssl)) {
         g_cf_verify_stage.store(2u, std::memory_order_relaxed);
@@ -363,6 +388,12 @@ void TrackSslHandle(
 }
 
 int HandleSetSni(void* ssl, const char* host, std::uint8_t is_quic) {
+    if (ssl != nullptr) {
+        // 清理已释放后被分配器复用同一地址的旧 SSL* 残留追踪状态，
+        // 避免无关连接（如关闭 ECH 或非直连域名）误入 ECH 统计与钩子路径。
+        std::lock_guard<std::mutex> lock(g_track_mutex);
+        g_tracked_ssl.erase(ssl);
+    }
     const int sni_ok = g_api.set_sni(ssl, host);
     if (sni_ok != 1 || ssl == nullptr || host == nullptr) {
         return sni_ok;
@@ -399,9 +430,13 @@ int HandleSetSni(void* ssl, const char* host, std::uint8_t is_quic) {
                     ssl_config + kSslConfigOffsetCustomVerify);
                 if (*cb_slot != nullptr && *cb_slot != &HookQuicEchVerify) {
                     orig_verify = *cb_slot;
+                    g_quic_orig_custom_verify.store(orig_verify, std::memory_order_release);
                     *cb_slot = &HookQuicEchVerify;
                     allow_cf = 1;
                     g_cf_verify_stage.store(1u, std::memory_order_relaxed);
+                } else if (*cb_slot == &HookQuicEchVerify) {
+                    orig_verify = g_quic_orig_custom_verify.load(std::memory_order_acquire);
+                    allow_cf = (orig_verify != nullptr) ? 1 : 0;
                 } else {
                     g_cf_verify_stage.store(5u, std::memory_order_relaxed);
                 }
@@ -665,13 +700,70 @@ std::uintptr_t FindCronetBaseAddress() {
     return state.base;
 }
 
-bool InstallCronetHooksInternal() {
+bool InitJniRefsLocked(JNIEnv* env, jclass clazz) {
+    if (env == nullptr || clazz == nullptr) {
+        return false;
+    }
+    if (g_jvm == nullptr) {
+        if (env->GetJavaVM(&g_jvm) != JNI_OK || g_jvm == nullptr) {
+            return false;
+        }
+    }
+    if (g_native_class == nullptr) {
+        jobject ref = env->NewGlobalRef(clazz);
+        if (env->ExceptionCheck() || ref == nullptr) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            return false;
+        }
+        g_native_class = reinterpret_cast<jclass>(ref);
+    }
+    if (g_verify_cf_method == nullptr) {
+        jmethodID mid = env->GetStaticMethodID(
+            clazz, "verifyCloudflareFallbackCertChain", "([[B)Z");
+        if (env->ExceptionCheck() || mid == nullptr) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            __android_log_print(
+                ANDROID_LOG_ERROR, kLogTag,
+                "Failed to resolve CronetEchNative.verifyCloudflareFallbackCertChain([[B)Z");
+            return false;
+        }
+        g_verify_cf_method = mid;
+    }
+    if (g_byte_array_class == nullptr) {
+        jclass local_ba = env->FindClass("[B");
+        if (env->ExceptionCheck() || local_ba == nullptr) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            return false;
+        }
+        jobject ref = env->NewGlobalRef(local_ba);
+        env->DeleteLocalRef(local_ba);
+        if (env->ExceptionCheck() || ref == nullptr) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            return false;
+        }
+        g_byte_array_class = reinterpret_cast<jclass>(ref);
+    }
+    return true;
+}
+
+bool InstallCronetHooksInternal(JNIEnv* env, jclass clazz) {
     if (g_hooks_installed.load(std::memory_order_acquire)) {
         return true;
     }
     std::lock_guard<std::mutex> lock(g_install_mutex);
     if (g_hooks_installed.load(std::memory_order_relaxed)) {
         return true;
+    }
+    if (!InitJniRefsLocked(env, clazz)) {
+        return false;
     }
 
     const std::uintptr_t base = FindCronetBaseAddress();
@@ -706,6 +798,8 @@ bool InstallCronetHooksInternal() {
     g_api.do_handshake = reinterpret_cast<FnDoHandshake>(base + kOffsetDoHandshake);
     g_api.get_error = reinterpret_cast<FnGetError>(base + kOffsetGetError);
     g_api.ech_accepted = reinterpret_cast<FnEchAccepted>(base + kOffsetEchAccepted);
+    g_api.get_ech_name_override =
+        reinterpret_cast<FnGetEchNameOverride>(base + kOffsetGetEchNameOverride);
     g_api.get_retry_configs = reinterpret_cast<FnGetRetryConfigs>(base + kOffsetGetRetryConfigs);
     g_api.set_ech_config_list = reinterpret_cast<FnSetEchConfigList>(base + kOffsetSetEchConfigList);
 
@@ -744,22 +838,7 @@ std::vector<std::uint8_t> ReadJByteArray(JNIEnv* env, jbyteArray array) {
 extern "C" JNIEXPORT jboolean JNICALL
 Java_ceui_lisa_http_CronetEchNative_nativeInstallHooks(JNIEnv* env, jclass clazz) {
 #if defined(__aarch64__)
-    if (g_jvm == nullptr && env != nullptr) {
-        env->GetJavaVM(&g_jvm);
-    }
-    if (env != nullptr && g_native_class == nullptr && clazz != nullptr) {
-        g_native_class = reinterpret_cast<jclass>(env->NewGlobalRef(clazz));
-        g_verify_cf_method = env->GetStaticMethodID(
-            clazz, "verifyCloudflareFallbackCertChain", "([[B)Z");
-    }
-    if (env != nullptr && g_byte_array_class == nullptr) {
-        jclass local_ba = env->FindClass("[B");
-        if (local_ba != nullptr) {
-            g_byte_array_class = reinterpret_cast<jclass>(env->NewGlobalRef(local_ba));
-            env->DeleteLocalRef(local_ba);
-        }
-    }
-    return InstallCronetHooksInternal() ? JNI_TRUE : JNI_FALSE;
+    return InstallCronetHooksInternal(env, clazz) ? JNI_TRUE : JNI_FALSE;
 #else
     (void)env;
     (void)clazz;
