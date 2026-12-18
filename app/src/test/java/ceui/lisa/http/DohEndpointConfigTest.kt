@@ -182,24 +182,49 @@ class DohEndpointConfigTest {
     }
 
     @Test
-    fun `migrateLegacyDohAlpnOrder resets legacy users to http1_1 once and preserves later choices`() {
-        val legacy = com.google.gson.Gson().fromJson(
-            "{\"dohAlpnOrder\":[\"http/1.1\",\"http/2\",\"http/3\"]}",
+    fun `legacy global ALPN is discarded and each endpoint starts with its own default`() {
+        val gson = com.google.gson.Gson()
+        val legacy = gson.fromJson(
+            """
+            {
+                "dohAlpnOrder": ["http/2", "http/3"],
+                "dohAlpnDefaultHttp1Migrated": true,
+                "dohEndpoints": [
+                    {"id": "custom", "url": "https://dns.google/dns-query", "enabled": true},
+                    {"id": "builtin_cloudflare", "url": "https://1.0.0.1/dns-query", "enabled": false},
+                    {"id": "builtin_dnssb", "url": "https://doh.dns.sb/dns-query", "enabled": true}
+                ]
+            }
+            """.trimIndent(),
             ceui.lisa.utils.Settings::class.java,
         )
-        ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(legacy)
-        assertEquals(listOf("http/1.1"), legacy.dohAlpnOrder)
+        val endpoints = DohEndpointConfig.getEffectiveList(legacy)
+        assertEquals(listOf("custom", "builtin_cloudflare", "builtin_dnssb"), endpoints.map { it.id })
+        assertEquals(listOf("http/1.1"), endpoints[0].alpnOrder)
+        assertEquals(listOf("http/3"), endpoints[1].alpnOrder)
+        assertFalse(endpoints[1].enabled)
+        assertEquals(listOf("http/1.1"), endpoints[2].alpnOrder)
+        assertFalse(gson.toJson(legacy).contains("dohAlpnOrder"))
+    }
 
-        // 迁移后用户在新版中自行启用 http/2，不应再次被覆盖
-        legacy.dohAlpnOrder = listOf("http/2", "http/1.1")
-        ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(legacy)
-        assertEquals(listOf("http/2", "http/1.1"), legacy.dohAlpnOrder)
-
-        // 新对象显式调用 setDohAlpnOrder 后再迁移也不得被回滚为仅 http/1.1
-        val fresh = ceui.lisa.utils.Settings()
-        fresh.dohAlpnOrder = listOf("http/3", "http/1.1")
-        ceui.lisa.utils.Settings.migrateLegacyDohAlpnOrder(fresh)
-        assertEquals(listOf("http/3", "http/1.1"), fresh.dohAlpnOrder)
+    @Test
+    fun `per-endpoint ALPN edits round trip independently for built-in and custom endpoints`() {
+        val gson = com.google.gson.Gson()
+        val (cloudflare, dnssb) = DohEndpointConfig.DEFAULT_ENDPOINTS
+        val custom = DohEndpointConfig.createCustomItem("https://dns.google/dns-query")
+        assertEquals(listOf(DohAlpnProtocol.HTTP_1_1), DohEndpointConfig.getAlpnOrder(custom))
+        val settings = ceui.lisa.utils.Settings().apply {
+            dohEndpoints = listOf(
+                cloudflare.copy(alpnOrder = listOf("h2", "http/1.1", "h2")),
+                dnssb,
+                custom.copy(alpnOrder = listOf("h3", "h2")),
+            )
+        }
+        val restored = gson.fromJson(gson.toJson(settings), ceui.lisa.utils.Settings::class.java)
+        assertEquals(
+            listOf(listOf("http/2", "http/1.1"), listOf("http/1.1"), listOf("http/3", "http/2")),
+            DohEndpointConfig.getActiveEndpoints(restored).map { it.alpnOrder },
+        )
     }
 
     @Test
@@ -212,6 +237,45 @@ class DohEndpointConfigTest {
         assertNull(DohService.normalizeProtocolLabel("unknown"))
         assertNull(DohService.normalizeProtocolLabel("  "))
         assertNull(DohService.normalizeProtocolLabel(null))
+    }
+
+    @Test
+    fun `legacy H3 timeout seeds existing endpoints and preserves explicit values`() {
+        val gson = com.google.gson.Gson()
+        val settings = gson.fromJson(
+            """
+            {
+                "dohH3TimeoutMs": 6000,
+                "dohEndpoints": [
+                    {"id": "custom", "url": "https://dns.google/dns-query"},
+                    {"id": "builtin_cloudflare", "h3TimeoutMs": 2500}
+                ]
+            }
+            """.trimIndent(),
+            ceui.lisa.utils.Settings::class.java,
+        )
+        ceui.lisa.utils.Settings.migrateLegacyDohH3Timeout(settings)
+        val byId = DohEndpointConfig.getEffectiveList(settings).associateBy { it.id }
+        assertEquals(6000, byId.getValue("custom").h3TimeoutMs)
+        assertEquals(2500, byId.getValue(DohEndpointConfig.BUILTIN_CLOUDFLARE_ID).h3TimeoutMs)
+        assertEquals(6000, byId.getValue(DohEndpointConfig.BUILTIN_DNSSB_ID).h3TimeoutMs)
+        val saved = gson.toJson(settings)
+        assertFalse(saved.contains("dohH3TimeoutMs"))
+        val restored = gson.fromJson(saved, ceui.lisa.utils.Settings::class.java)
+        ceui.lisa.utils.Settings.migrateLegacyDohH3Timeout(restored)
+        assertEquals(byId, DohEndpointConfig.getEffectiveList(restored).associateBy { it.id })
+        assertEquals(3500, DohEndpointConfig.createCustomItem("https://dns.quad9.net/dns-query").h3TimeoutMs)
+    }
+
+    @Test
+    fun `each endpoint retains its H3 timeout when H3 is disabled`() {
+        val (cloudflare, dnssb) = DohEndpointConfig.DEFAULT_ENDPOINTS
+        val endpoints = DohEndpointConfig.normalize(listOf(
+            cloudflare.copy(alpnOrder = listOf("http/1.1"), h3TimeoutMs = 4500),
+            dnssb.copy(alpnOrder = listOf("http/3"), h3TimeoutMs = 1500),
+        ))
+        assertEquals(listOf(4500, 1500), endpoints.map { it.h3TimeoutMs })
+        assertEquals(listOf(DohAlpnProtocol.HTTP_1_1), DohEndpointConfig.getAlpnOrder(endpoints[0]))
     }
 
     @Test
@@ -436,6 +500,7 @@ class DohEndpointConfigTest {
                 endpointUrl = "https://1.0.0.1/dns-query",
                 hostname = "app-api.pixiv.net",
                 alpnOrder = listOf(DohAlpnProtocol.HTTP_1_1, DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3),
+                h3TimeoutMs = DohEndpointConfig.DEFAULT_H3_TIMEOUT_MS,
                 usePathSelection = false,
             )
             fail("Expected InterruptedIOException when calling thread is already interrupted")
@@ -542,6 +607,25 @@ class DohEndpointConfigTest {
                 override fun getStatus(listener: StatusListener?) {}
             }
         }
+    }
+
+    @Test
+    fun `H3 only rejects responses negotiated over another or unknown protocol`() {
+        val order = listOf(DohAlpnProtocol.HTTP_3)
+        for (protocol in listOf("http/2", "http/1.1", null)) {
+            try {
+                DohService.executeAttemptOrder(order) {
+                    DohQueryResult(listOf("1.2.3.4"), protocol)
+                }
+                fail("Expected rejection for protocol $protocol")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains(protocol ?: "unknown"))
+            }
+        }
+        val result = DohService.executeAttemptOrder(order) {
+            DohQueryResult(listOf("1.2.3.4"), "http/3")
+        }
+        assertEquals("http/3", result.negotiatedProtocol)
     }
 
     @Test

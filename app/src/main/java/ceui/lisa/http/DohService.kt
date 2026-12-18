@@ -424,8 +424,8 @@ interface DohService {
         fun queryARecordsBlocking(
             endpointUrl: String,
             hostname: String,
-            alpnOrder: List<DohAlpnProtocol> = DohEndpointConfig.getEffectiveAlpnOrder(),
-            h3TimeoutMs: Int = DohEndpointConfig.getEffectiveH3TimeoutMs(),
+            alpnOrder: List<DohAlpnProtocol>,
+            h3TimeoutMs: Int,
             usePathSelection: Boolean = true,
         ): List<String> = queryARecordsWithProtocolBlocking(
             endpointUrl = endpointUrl,
@@ -440,8 +440,8 @@ interface DohService {
         fun queryARecordsWithProtocolBlocking(
             endpointUrl: String,
             hostname: String,
-            alpnOrder: List<DohAlpnProtocol> = DohEndpointConfig.getEffectiveAlpnOrder(),
-            h3TimeoutMs: Int = DohEndpointConfig.getEffectiveH3TimeoutMs(),
+            alpnOrder: List<DohAlpnProtocol>,
+            h3TimeoutMs: Int,
             usePathSelection: Boolean = true,
         ): DohQueryResult {
             val configuredOrder = alpnOrder.ifEmpty { DohEndpointConfig.DEFAULT_ALPN_ORDER }
@@ -454,6 +454,7 @@ interface DohService {
             val normalizedH3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(h3TimeoutMs)
             return executeAttemptOrder(
                 attemptOrder = attemptOrder,
+                allowedProtocols = configuredOrder,
                 onSuccess = { result, matchedProto ->
                     if (usePathSelection) {
                         globalPathSelector.recordSuccess(
@@ -480,6 +481,7 @@ interface DohService {
 
         internal inline fun executeAttemptOrder(
             attemptOrder: List<DohAlpnProtocol>,
+            allowedProtocols: List<DohAlpnProtocol> = attemptOrder,
             onSuccess: (DohQueryResult, DohAlpnProtocol) -> Unit = { _, _ -> },
             onAllFailed: () -> Unit = {},
             executor: (DohAlpnProtocol) -> DohQueryResult,
@@ -501,7 +503,11 @@ interface DohService {
                 try {
                     val result = executor(alpn)
                     if (result.ips.isNotEmpty()) {
-                        val actualProto = DohAlpnProtocol.fromId(result.negotiatedProtocol) ?: alpn
+                        val actualProto = DohAlpnProtocol.fromId(result.negotiatedProtocol)
+                        if (actualProto == null || actualProto !in allowedProtocols) {
+                            val negotiated = result.negotiatedProtocol ?: "unknown"
+                            throw IOException("DoH negotiated an unselected protocol: $negotiated")
+                        }
                         if (actualProto == alpn) {
                             onSuccess(result, alpn)
                             return result
@@ -627,7 +633,7 @@ interface DohService {
             val wireCall = service.queryDnsMessage(trimmedUrl, dnsParam)
             wireCall.timeout().timeout(remainingMs, TimeUnit.MILLISECONDS)
             val wireResponse = wireCall.execute()
-            val wireProtocol = normalizeProtocolLabel(wireResponse.raw().protocol.toString()) ?: negotiatedProtocol
+            val wireProtocol = normalizeProtocolLabel(wireResponse.raw().protocol.toString())
             if (!wireResponse.isSuccessful) {
                 throw IllegalStateException("HTTP ${wireResponse.code()}")
             }
@@ -718,7 +724,7 @@ interface DohService {
                 acceptHeader = "application/dns-message",
                 timeoutMs = remainingMs,
             )
-            val wireProtocol = normalizeProtocolLabel(wireResp.negotiatedProtocol) ?: negotiatedProtocol
+            val wireProtocol = normalizeProtocolLabel(wireResp.negotiatedProtocol)
             if (wireResp.httpCode !in 200..299) {
                 throw IllegalStateException("HTTP ${wireResp.httpCode}")
             }
@@ -845,8 +851,8 @@ interface DohService {
         fun probeEndpointBlocking(
             endpointUrl: String,
             hostname: String = "app-api.pixiv.net",
-            alpnOrder: List<DohAlpnProtocol> = DohEndpointConfig.getEffectiveAlpnOrder(),
-            h3TimeoutMs: Int = DohEndpointConfig.getEffectiveH3TimeoutMs(),
+            alpnOrder: List<DohAlpnProtocol>,
+            h3TimeoutMs: Int,
             usePathSelection: Boolean = true,
         ): DohProbeResult {
             val started = SystemClock.elapsedRealtime()

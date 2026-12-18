@@ -33,15 +33,23 @@ object DohEndpointQueryEngine {
     )
 
     @JvmStatic
-    fun query(hostname: String, endpoints: List<String>, concurrent: Boolean): Outcome =
-        queryWith(
+    fun query(hostname: String, endpoints: List<DohEndpointItem>, concurrent: Boolean): Outcome {
+        val endpointsByUrl = endpoints.distinctBy { it.url }.associateBy { it.url }
+        return queryWith(
             hostname = hostname,
-            endpoints = endpoints,
+            endpoints = endpointsByUrl.keys.toList(),
             concurrent = concurrent,
-            queryEndpoint = { endpoint ->
-                DohService.queryARecordsWithProtocolBlocking(endpoint, hostname)
+            queryEndpoint = { url ->
+                val endpoint = endpointsByUrl.getValue(url)
+                DohService.queryARecordsWithProtocolBlocking(
+                    endpointUrl = url,
+                    hostname = hostname,
+                    alpnOrder = DohEndpointConfig.getAlpnOrder(endpoint),
+                    h3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(endpoint.h3TimeoutMs),
+                )
             },
         )
+    }
 
     internal fun queryWith(
         hostname: String,

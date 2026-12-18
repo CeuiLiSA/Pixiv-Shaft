@@ -47,7 +47,7 @@ public class Local {
             Settings.migrateLegacyDoubleTapZoom(settings);
             Settings.migrateLegacyLongPressBehavior(settings);
             Settings.migrateLegacyDownloadToasts(settings);
-            Settings.migrateLegacyDohAlpnOrder(settings);
+            Settings.migrateLegacyDohH3Timeout(settings);
         }
         return settings == null ? new Settings() : settings;
     }
@@ -57,7 +57,7 @@ public class Local {
             Settings.migrateLegacyDoubleTapZoom(settings);
             Settings.migrateLegacyLongPressBehavior(settings);
             Settings.migrateLegacyDownloadToasts(settings);
-            Settings.migrateLegacyDohAlpnOrder(settings);
+            Settings.migrateLegacyDohH3Timeout(settings);
         }
         String settingsGson = Shaft.sGson.toJson(settings);
         SharedPreferences.Editor editor = Shaft.sPreferences.edit();
@@ -68,9 +68,7 @@ public class Local {
         Shaft.applyHapticSettings(settings);
         if (previous != settings && settings != null && (previous == null
                 || previous.isUseSecureDns() != settings.isUseSecureDns()
-                || !DohEndpointConfig.getActiveUrls(previous).equals(DohEndpointConfig.getActiveUrls(settings))
-                || !DohEndpointConfig.getEffectiveAlpnOrder(previous).equals(DohEndpointConfig.getEffectiveAlpnOrder(settings))
-                || DohEndpointConfig.getEffectiveH3TimeoutMs(previous) != DohEndpointConfig.getEffectiveH3TimeoutMs(settings)
+                || !DohEndpointConfig.getActiveEndpoints(previous).equals(DohEndpointConfig.getActiveEndpoints(settings))
                 || DohEndpointConfig.getEffectiveConcurrentEnabled(previous) != DohEndpointConfig.getEffectiveConcurrentEnabled(settings))) {
             HttpDns.invalidate();
         }

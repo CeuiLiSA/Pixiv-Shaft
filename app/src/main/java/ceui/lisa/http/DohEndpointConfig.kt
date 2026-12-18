@@ -22,6 +22,10 @@ data class DohEndpointItem(
     val enabled: Boolean = true,
     @SerializedName("builtIn")
     val builtIn: Boolean = false,
+    @SerializedName("alpnOrder")
+    val alpnOrder: List<String>? = null,
+    @SerializedName("h3TimeoutMs")
+    val h3TimeoutMs: Int? = null,
 )
 
 enum class DohUrlValidationError {
@@ -38,7 +42,7 @@ sealed class DohUrlValidationResult {
 
 /**
  * DoH 请求可用的 ALPN 协议优先级项。
- * 持久化到 [Settings.dohAlpnOrder]，默认仅启用 `http/1.1`。
+ * 每个端点独立保存已启用的协议及优先级。
  */
 enum class DohAlpnProtocol(val id: String, val label: String) {
     HTTP_1_1("http/1.1", "http/1.1"),
@@ -79,6 +83,8 @@ object DohEndpointConfig {
         DohAlpnProtocol.HTTP_1_1,
     )
 
+    private val CLOUDFLARE_ALPN_ORDER = listOf(DohAlpnProtocol.HTTP_3)
+
     const val DEFAULT_H3_TIMEOUT_MS = 3500
     const val MIN_H3_TIMEOUT_MS = 500
     const val MAX_H3_TIMEOUT_MS = 10000
@@ -91,6 +97,7 @@ object DohEndpointConfig {
             url = DohService.CLOUDFLARE_DOH_POINT,
             enabled = true,
             builtIn = true,
+            alpnOrder = CLOUDFLARE_ALPN_ORDER.map { it.id },
         ),
         DohEndpointItem(
             id = BUILTIN_DNSSB_ID,
@@ -98,6 +105,7 @@ object DohEndpointConfig {
             url = DohService.DNSSB_DOH_POINT,
             enabled = true,
             builtIn = true,
+            alpnOrder = DEFAULT_ALPN_ORDER.map { it.id },
         ),
     )
 
@@ -110,9 +118,11 @@ object DohEndpointConfig {
      * - 过滤无效空 URL 的自定义项。
      */
     @JvmStatic
-    fun normalize(saved: List<DohEndpointItem>?): List<DohEndpointItem> {
+    @JvmOverloads
+    fun normalize(saved: List<DohEndpointItem>?, legacyH3TimeoutMs: Int? = null): List<DohEndpointItem> {
+        val defaultH3Timeout = normalizeH3TimeoutMs(legacyH3TimeoutMs)
         if (saved.isNullOrEmpty()) {
-            return DEFAULT_ENDPOINTS.map { it.copy() }
+            return DEFAULT_ENDPOINTS.map { it.copy(h3TimeoutMs = defaultH3Timeout) }
         }
         val result = mutableListOf<DohEndpointItem>()
         val seenIds = HashSet<String>()
@@ -123,7 +133,11 @@ object DohEndpointConfig {
             if (builtin != null) {
                 if (seenIds.add(builtin.id)) {
                     seenUrls.add(builtin.url.lowercase(Locale.ROOT))
-                    result.add(builtin.copy(enabled = raw.enabled))
+                    result.add(builtin.copy(
+                        enabled = raw.enabled,
+                        alpnOrder = getAlpnOrder(raw).map { it.id },
+                        h3TimeoutMs = normalizeH3TimeoutMs(raw.h3TimeoutMs ?: defaultH3Timeout),
+                    ))
                 }
                 continue
             }
@@ -143,6 +157,8 @@ object DohEndpointConfig {
                     url = trimmedUrl,
                     enabled = raw.enabled,
                     builtIn = false,
+                    alpnOrder = getAlpnOrder(raw).map { it.id },
+                    h3TimeoutMs = normalizeH3TimeoutMs(raw.h3TimeoutMs ?: defaultH3Timeout),
                 )
             )
         }
@@ -150,7 +166,7 @@ object DohEndpointConfig {
         // 兜底补齐缺失的内置项（如老版本升级或手动篡改配置）
         for (builtin in DEFAULT_ENDPOINTS) {
             if (seenIds.add(builtin.id)) {
-                result.add(builtin.copy())
+                result.add(builtin.copy(h3TimeoutMs = defaultH3Timeout))
             }
         }
         return result
@@ -162,22 +178,32 @@ object DohEndpointConfig {
 
     @JvmStatic
     @JvmOverloads
+    fun getActiveEndpoints(settings: Settings? = Shaft.sSettings): List<DohEndpointItem> =
+        activeEndpointsFrom(settings?.dohEndpoints)
+
+    @JvmStatic
+    @JvmOverloads
     fun getActiveUrls(settings: Settings? = Shaft.sSettings): List<String> = getActiveUrlsFrom(settings?.dohEndpoints)
 
     @JvmStatic
-    fun getActiveUrlsFrom(saved: List<DohEndpointItem>?): List<String> = normalize(saved)
-        .filter { it.enabled && it.url.isNotBlank() }
-        .map { it.url }
+    fun getActiveUrlsFrom(saved: List<DohEndpointItem>?): List<String> =
+        activeEndpointsFrom(saved).map { it.url }
+
+    private fun activeEndpointsFrom(saved: List<DohEndpointItem>?): List<DohEndpointItem> =
+        normalize(saved).filter { it.enabled && it.url.isNotBlank() }
 
     /**
      * 规范化已启用的 ALPN 协议优先级列表：
      * - 保留有效且不重复的顺序，不再自动补齐未启用的协议；
-     * - 为空或无有效协议时回退到 [DEFAULT_ALPN_ORDER]（仅 `http/1.1`）。
+     * - 为空或无有效协议时使用端点默认顺序。
      */
     @JvmStatic
-    fun normalizeAlpnOrder(saved: List<String>?): List<DohAlpnProtocol> {
+    fun normalizeAlpnOrder(
+        saved: List<String>?,
+        defaultOrder: List<DohAlpnProtocol> = DEFAULT_ALPN_ORDER,
+    ): List<DohAlpnProtocol> {
         if (saved.isNullOrEmpty()) {
-            return DEFAULT_ALPN_ORDER
+            return defaultOrder
         }
         val ordered = LinkedHashSet<DohAlpnProtocol>()
         for (raw in saved) {
@@ -186,27 +212,17 @@ object DohEndpointConfig {
                 ordered.add(proto)
             }
         }
-        return if (ordered.isEmpty()) DEFAULT_ALPN_ORDER else ordered.toList()
+        return if (ordered.isEmpty()) defaultOrder else ordered.toList()
     }
 
-    @JvmStatic
-    @JvmOverloads
-    fun getEffectiveAlpnOrder(settings: Settings? = Shaft.sSettings): List<DohAlpnProtocol> =
-        normalizeAlpnOrder(settings?.dohAlpnOrder)
-
-    @JvmStatic
-    @JvmOverloads
-    fun getEffectiveAlpnIds(settings: Settings? = Shaft.sSettings): List<String> =
-        getEffectiveAlpnOrder(settings).map { it.id }
+    fun getAlpnOrder(endpoint: DohEndpointItem): List<DohAlpnProtocol> = normalizeAlpnOrder(
+        endpoint.alpnOrder,
+        if (endpoint.id == BUILTIN_CLOUDFLARE_ID) CLOUDFLARE_ALPN_ORDER else DEFAULT_ALPN_ORDER,
+    )
 
     @JvmStatic
     fun normalizeH3TimeoutMs(rawMs: Int?): Int =
         (rawMs ?: DEFAULT_H3_TIMEOUT_MS).coerceIn(MIN_H3_TIMEOUT_MS, MAX_H3_TIMEOUT_MS)
-
-    @JvmStatic
-    @JvmOverloads
-    fun getEffectiveH3TimeoutMs(settings: Settings? = Shaft.sSettings): Int =
-        normalizeH3TimeoutMs(settings?.dohH3TimeoutMs)
 
     @JvmStatic
     @JvmOverloads
@@ -255,6 +271,7 @@ object DohEndpointConfig {
         url = normalizedUrl,
         enabled = true,
         builtIn = false,
+        h3TimeoutMs = DEFAULT_H3_TIMEOUT_MS,
     )
 
     @JvmStatic

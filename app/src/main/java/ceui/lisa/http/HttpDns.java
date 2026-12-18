@@ -20,8 +20,8 @@ import okhttp3.Dns;
 
 public class HttpDns implements Dns {
 
-    private static List<String> activeDohEndpoints() {
-        return DohEndpointConfig.getActiveUrls();
+    private static List<DohEndpointItem> activeDohEndpoints() {
+        return DohEndpointConfig.getActiveEndpoints();
     }
 
     private static final String[] DOMAINS = {
@@ -127,7 +127,7 @@ public class HttpDns implements Dns {
         }
         if (prewarmOnInit && isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
             VersionedCache cache = cacheRef.get();
-            List<String> endpoints = activeDohEndpoints();
+            List<DohEndpointItem> endpoints = activeDohEndpoints();
             for (String domain : PREWARM_DOMAINS) {
                 prewarmViaDoH(domain, endpoints, cache);
             }
@@ -222,7 +222,7 @@ public class HttpDns implements Dns {
     }
 
     private boolean runRecoveryProbe() {
-        List<String> endpoints = activeDohEndpoints();
+        List<DohEndpointItem> endpoints = activeDohEndpoints();
         if (endpoints.isEmpty()) {
             return false;
         }
@@ -239,7 +239,7 @@ public class HttpDns implements Dns {
                 prev -> new VersionedCache(prev.version + 1L)
         );
         if (isSecureDnsEnabled() && CfPreferredEdgeStore.activeIpv4OrNull() == null) {
-            List<String> endpoints = activeDohEndpoints();
+            List<DohEndpointItem> endpoints = activeDohEndpoints();
             for (String domain : PREWARM_DOMAINS) {
                 prewarmViaDoH(domain, endpoints, nextCache);
             }
@@ -260,7 +260,7 @@ public class HttpDns implements Dns {
         return Shaft.sSettings != null && Shaft.sSettings.isUseSecureDns();
     }
 
-    private void prewarmViaDoH(String hostname, List<String> endpoints, VersionedCache targetCache) {
+    private void prewarmViaDoH(String hostname, List<DohEndpointItem> endpoints, VersionedCache targetCache) {
         prewarmExecutor.execute(() -> {
             if (cacheRef.get() != targetCache) {
                 return;
@@ -283,7 +283,7 @@ public class HttpDns implements Dns {
     List<InetAddress> resolveViaDoHWithCache(
             String hostname,
             VersionedCache targetCache,
-            List<String> endpointsOverride
+            List<DohEndpointItem> endpointsOverride
     ) {
         if (hostname == null || hostname.isEmpty() || downgradeScheduler.isDowngraded()) {
             return null;
@@ -377,7 +377,7 @@ public class HttpDns implements Dns {
         return queryDoHBlocking(hostname, activeDohEndpoints());
     }
 
-    private List<InetAddress> queryDoHBlocking(String hostname, List<String> endpoints) throws UnknownHostException {
+    private List<InetAddress> queryDoHBlocking(String hostname, List<DohEndpointItem> endpoints) throws UnknownHostException {
         if (hostname == null || hostname.isEmpty()) {
             throw new UnknownHostException("Empty hostname");
         }
