@@ -20,6 +20,9 @@ import ceui.lisa.http.TrustAllCertManager
 import ceui.lisa.http.fromJson
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
+import ceui.pixiv.download.ImageHeaderHedgeCall
+import ceui.pixiv.download.ImageRangeRequestTiming
+import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.network.HeaderInterceptor
 import ceui.pixiv.network.WebHeaderInterceptor
 import com.google.gson.Gson
@@ -463,6 +466,13 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                             plainHttp = imagePlainHttp,
                             displayName = imageDisplay,
                         )
+                    } else if (ImageHostManager.isCloudflareEdgeMode()) {
+                        TargetConfig(
+                            "i.pximg.net",
+                            Shaft.getContext().getString(R.string.image_host_pixiv_cf),
+                            PIXIV_CIDRS,
+                            TargetKind.IMAGE,
+                        )
                     } else {
                         TargetConfig(
                             "i.pximg.net",
@@ -760,6 +770,30 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         }
 
         val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
+        if (!isCfDomainActive && cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
+            val edgeIp = CronetInterceptor.getActiveEdgeIp()
+            val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp) as? Inet4Address
+            if (pinnedAddr != null) {
+                addStep(
+                    idx,
+                    TestStep(
+                        strRes(R.string.network_test_dns_step),
+                        strRes(R.string.network_test_dns_cf_ip_skipped, edgeIp),
+                        StepStatus.INFO,
+                    ),
+                )
+                log("PIXIV_CF 模式下 i.pximg.net 映射 CF 边缘 IP ($edgeIp)，跳过本地 DNS 与 HttpDns")
+                return finishTargetWithIp(
+                    idx = idx,
+                    cfg = cfg,
+                    connPort = connPort,
+                    direct = direct,
+                    targetIp = pinnedAddr,
+                    polluted = false,
+                    hasExtraDirtyIpv4 = false,
+                )
+            }
+        }
         val dnsHost = if (isCfDomainActive) cfState!!.configured else originalHost
         val effectiveCidrs = if (isCfDomainActive) (cfg.cidrs ?: CloudflareIpv4Ranges.CIDRS) else cfg.cidrs
         if (isCfDomainActive) {
@@ -1127,9 +1161,15 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 if (direct) addCronet(builder)
             }
             TargetKind.IMAGE -> {
-                // 直连覆写（无 SNI / HttpDns 硬编码 IP）只对官方 i.pximg.net 有效；
-                // 反代模式（pixiv.cat / 自定义反代）必须走系统 DNS + 标准 TLS。
-                if (direct && !ImageHostManager.requiresStandardClient()) {
+                if (ImageHostManager.isCloudflareEdgeMode()) {
+                    if (direct) {
+                        addCronet(builder)
+                    } else if (!pin || ip == null) {
+                        builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
+                    }
+                } else if (direct && !ImageHostManager.requiresStandardClient()) {
+                    // 直连覆写（无 SNI / HttpDns 硬编码 IP）只对官方 i.pximg.net 有效；
+                    // 反代模式（pixiv.cat / 自定义反代）必须走系统 DNS + 标准 TLS。
                     try {
                         builder.sslSocketFactory(RubySSLSocketFactory(), TrustAllCertManager())
                         builder.hostnameVerifier { _, _ -> true }
@@ -1160,8 +1200,14 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     /** 该目标本次握手实际走的路径，标在步骤 label 上让用户看清测的是哪条链路。 */
     private fun handshakePathDesc(cfg: TargetConfig, direct: Boolean): String = when (cfg.kind) {
         TargetKind.IMAGE -> {
-            if (direct && !ImageHostManager.requiresStandardClient()) strRes(R.string.network_test_path_no_sni)
-            else strRes(R.string.network_test_path_standard_tls)
+            if (ImageHostManager.isCloudflareEdgeMode()) {
+                if (direct) strRes(R.string.network_test_path_cronet)
+                else strRes(R.string.network_test_path_standard_tls)
+            } else if (direct && !ImageHostManager.requiresStandardClient()) {
+                strRes(R.string.network_test_path_no_sni)
+            } else {
+                strRes(R.string.network_test_path_standard_tls)
+            }
         }
         TargetKind.PIXSHAFT -> strRes(R.string.network_test_path_standard_tls)
         else -> if (direct) strRes(R.string.network_test_path_cronet) else strRes(R.string.network_test_path_standard_tls)
@@ -1181,7 +1227,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     ): HandshakeResult {
         val canProbeCronet = direct &&
             cfg.rootUrl == null &&
-            (cfg.kind == TargetKind.APP_API || cfg.kind == TargetKind.WEB_API)
+            (cfg.kind == TargetKind.APP_API ||
+                cfg.kind == TargetKind.WEB_API ||
+                (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()))
         // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
         val first = httpsHandshakeSampled(
             idx,
@@ -1865,6 +1913,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
      */
     private fun buildImageDownloadClient(): OkHttpClient {
         val builder = OkHttpClient.Builder()
+            .eventListener(ImageRangeRequestTiming.LISTENER)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
@@ -1903,7 +1952,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     /** 下一张真图：HTTP 200 + magic bytes 校验，报告字节数 / TTFB / 数据传输耗时 / 吞吐 / 实际请求 host。
      *  @param judgeSpeed 是否做「下载缓慢」判定：头像只有 ~10KB，测得吞吐几乎全是 RTT 噪声，传 false 跳过。
      *  @return (步骤, 是否下载缓慢)。 */
-    private fun downloadImageStep(label: String, rawUrl: String, judgeSpeed: Boolean = true): Pair<TestStep, Boolean> {
+    private suspend fun downloadImageStep(label: String, rawUrl: String, judgeSpeed: Boolean = true): Pair<TestStep, Boolean> {
         val realUrl = ImageHostManager.rewrite(rawUrl)
         val customImageProxy = ImageHostManager.getMode() == ImageHostManager.Mode.CUSTOM
         val displayRealUrl = if (customImageProxy) maskProxyUrl(realUrl) else realUrl
@@ -1920,7 +1969,8 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 .header("x-client-hash", pixivHeaders.xClientHash)
                 .get()
                 .build()
-            result = client.newCall(request).execute().use { resp ->
+            val call = ImageHeaderHedgeCall(client, request)
+            result = call.execute().use { resp ->
                 // TTFB：响应头到达（execute 返回）。注意连接池为 0，每次都是新建连接，
                 // 所以这个 TTFB 天然含 TCP+TLS 握手再加一个往返，必然大于握手采样值——
                 // 不能套握手的 500/1000ms 阈值，用 IMAGE_TTFB_* 单独一套（见常量注释）。
@@ -1931,7 +1981,14 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     log("$label: HTTP $code 无响应体")
                     TestStep(label, strRes(R.string.network_test_dl_no_body, code), StepStatus.FAIL) to false
                 } else {
-                    val (data, truncated) = readCapped(body.byteStream(), MAX_IMAGE_DOWNLOAD_BYTES)
+                    val transfer = if (code == 200) ParallelRangeTransfer.from(client, resp) else null
+                    val (data, truncated) = if (transfer != null && transfer.total <= MAX_IMAGE_DOWNLOAD_BYTES) {
+                        val bytes = ByteArray(transfer.total.toInt())
+                        transfer.write(call, resp, bytes) { _, _ -> }
+                        bytes to false
+                    } else {
+                        readCapped(body.byteStream(), MAX_IMAGE_DOWNLOAD_BYTES)
+                    }
                     val ms = System.currentTimeMillis() - t0
                     val format = imageMagic(data)
                     val sizeTxt = formatBytes(data.size) + if (truncated) "+" else ""
