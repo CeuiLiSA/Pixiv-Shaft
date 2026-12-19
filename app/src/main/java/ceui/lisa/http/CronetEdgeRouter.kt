@@ -1000,10 +1000,24 @@ internal class CronetEdgeRouter(
             ),
         )
 
+        internal const val PXIMG_I_HOST = "i.pximg.net"
+
         @JvmField
         val DIRECT_CONNECT_HOSTS: Set<String> = Collections.unmodifiableSet(
             LinkedHashSet(DIRECT_CONNECT_HOST_LIST),
         )
+
+        /**
+         * 当前生效的直连白名单域名：开启「Pixiv 官方 (Cloudflare CDN)」时额外纳入
+         * `i.pximg.net`，复用同一套 Anycast 边缘 IP、QUIC(H3) 与 ECH 配置。
+         */
+        @JvmStatic
+        fun activeDirectConnectHostList(): List<String> =
+            if (ImageHostManager.isCloudflareEdgeMode()) {
+                DIRECT_CONNECT_HOST_LIST + PXIMG_I_HOST
+            } else {
+                DIRECT_CONNECT_HOST_LIST
+            }
 
         /**
          * 多网段 Cloudflare Anycast 候选池：
@@ -1057,7 +1071,7 @@ internal class CronetEdgeRouter(
         @JvmStatic
         fun buildHostResolverRules(edgeIp: String): String {
             require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax for HostResolverRules: $edgeIp" }
-            return DIRECT_CONNECT_HOST_LIST.joinToString(", ") { host -> "MAP $host $edgeIp" }
+            return activeDirectConnectHostList().joinToString(", ") { host -> "MAP $host $edgeIp" }
         }
 
         @JvmStatic
@@ -1238,7 +1252,7 @@ internal class CronetEdgeRouter(
                 }
                 builder.setStoragePath(storageDir.absolutePath)
             }
-            for (host in DIRECT_CONNECT_HOST_LIST) {
+            for (host in activeDirectConnectHostList()) {
                 builder.addQuicHint(host, 443, 443)
             }
             return builder.build()

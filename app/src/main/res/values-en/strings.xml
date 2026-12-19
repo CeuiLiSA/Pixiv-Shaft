@@ -3054,6 +3054,7 @@
     <string name="image_host_title">Image proxy</string>
     <string name="image_host_recommendation">If you use your own proxy or are outside mainland China, we recommend %1$s.</string>
     <string name="image_host_pixiv_official">Pixiv official (i.pximg.net)</string>
+    <string name="image_host_pixiv_cf">Pixiv official (Cloudflare CDN)</string>
     <string name="image_host_pixiv_cat">pixiv.cat proxy</string>
     <string name="image_host_pixiv_re">pixiv.re proxy (mainland China)</string>
     <string name="image_host_pixiv_nl">pixiv.nl proxy</string>

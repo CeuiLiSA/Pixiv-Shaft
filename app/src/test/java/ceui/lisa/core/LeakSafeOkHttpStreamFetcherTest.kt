@@ -1,5 +1,6 @@
 package ceui.lisa.core
 
+import ceui.lisa.http.ImageHostManager
 import ceui.pixiv.download.ImageRangeRequestTiming
 import ceui.pixiv.progress.DownloadProgress
 import ceui.pixiv.progress.ProgressTracker
@@ -223,6 +224,61 @@ class LeakSafeOkHttpStreamFetcherTest {
             assertNull(server.takeRequest().getHeader("Range"))
             assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
         } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF fast small image finishes on single stream without standby range`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client, server.url("/cf-fast.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(1, server.requestCount)
+        } finally {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF slow small image wakes standby range slice`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setBody(Buffer().write(payload))
+                    .throttleBody(1024, 250, TimeUnit.MILLISECONDS)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                    .setBody(Buffer().write(payload, start, end - start + 1))
+            }
+        }
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client, server.url("/cf-slow.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(8, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+        } finally {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
             fetcher.cleanup()
         }
     }

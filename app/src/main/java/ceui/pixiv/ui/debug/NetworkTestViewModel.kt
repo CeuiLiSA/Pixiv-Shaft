@@ -1870,7 +1870,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
             .protocols(listOf(Protocol.HTTP_1_1))
-        if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
+        if (directConnect && ImageHostManager.isCloudflareEdgeMode()) {
+            addCronet(builder)
+        } else if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
             if (directConnect) {
                 try {
                     builder.sslSocketFactory(RubySSLSocketFactory(), TrustAllCertManager())
@@ -2095,6 +2097,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     private fun imageHostDesc(): String = when (ImageHostManager.getMode()) {
         ImageHostManager.Mode.PIXIV -> strRes(R.string.network_test_route_official)
+        ImageHostManager.Mode.PIXIV_CF -> strRes(R.string.image_host_pixiv_cf)
         ImageHostManager.Mode.PIXIV_CAT -> strRes(R.string.network_test_route_cat)
         ImageHostManager.Mode.PIXIV_RE -> strRes(R.string.network_test_route_re)
         ImageHostManager.Mode.PIXIV_NL -> strRes(R.string.network_test_route_nl)
@@ -2106,7 +2109,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     /** 当前图片代理的完整域名；官方模式返回 null。自定义反代从 URL 前缀抽取 host[:port]。 */
     private fun imageProxyDomain(): String? = when (ImageHostManager.getMode()) {
-        ImageHostManager.Mode.PIXIV -> null
+        ImageHostManager.Mode.PIXIV, ImageHostManager.Mode.PIXIV_CF -> null
         ImageHostManager.Mode.PIXIV_CAT -> "i.pixiv.cat"
         ImageHostManager.Mode.PIXIV_RE -> "i.pixiv.re"
         ImageHostManager.Mode.PIXIV_NL -> "i.pixiv.nl"

@@ -11,6 +11,7 @@ import org.chromium.net.UrlResponseInfo;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
@@ -19,11 +20,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.Headers;
 import okhttp3.Interceptor;
@@ -61,6 +65,7 @@ public class CronetInterceptor implements Interceptor {
 
     private static volatile CronetEdgeRouter sRouter;
     private static final ExecutorService sExecutor = Executors.newFixedThreadPool(4);
+    private static final ExecutorService sImageExecutor = Executors.newFixedThreadPool(8);
 
     /** 边缘探活取消回调（避免依赖高 API level 的函数式接口）。 */
     public interface CancelSignal {
@@ -148,7 +153,13 @@ public class CronetInterceptor implements Interceptor {
     }
 
     public static boolean shouldInterceptHost(String host) {
-        return host != null && CronetEdgeRouter.DIRECT_CONNECT_HOSTS.contains(host.toLowerCase(Locale.US));
+        if (host == null) {
+            return false;
+        }
+        String lower = host.toLowerCase(Locale.US);
+        return CronetEdgeRouter.DIRECT_CONNECT_HOSTS.contains(lower)
+                || (ImageHostManager.INSTANCE.isCloudflareEdgeMode()
+                        && CronetEdgeRouter.PXIMG_I_HOST.equals(lower));
     }
 
     /** 当前直连活跃的边缘 IP；尚未初始化引擎时读取已持久化的优选 IP（不触发原生库加载）。 */
@@ -361,6 +372,11 @@ public class CronetInterceptor implements Interceptor {
         }
     }
 
+    private static boolean isStreamingImageRequest(Request request) {
+        return "GET".equalsIgnoreCase(request.method())
+                && CronetEdgeRouter.PXIMG_I_HOST.equalsIgnoreCase(request.url().host());
+    }
+
     private Response executeWithEngine(
             Chain chain,
             Request request,
@@ -368,6 +384,9 @@ public class CronetInterceptor implements Interceptor {
             String edgeIp,
             CronetEdgeRouter.ManagedEngine managedHandle
     ) throws IOException {
+        if (isStreamingImageRequest(request)) {
+            return executeStreamingImage(chain, request, engine, edgeIp, managedHandle);
+        }
         AtomicBoolean handleReleased = new AtomicBoolean(false);
         final File[] uploadSpoolFile = {null};
         Runnable releaseHandleOnce = () -> {
@@ -601,6 +620,359 @@ public class CronetInterceptor implements Interceptor {
             if (!requestStarted) {
                 releaseHandleOnce.run();
             }
+        }
+    }
+
+    /**
+     * Streams `i.pximg.net` GET responses as soon as headers arrive instead of buffering the entire
+     * body before returning. Uses a dedicated callback pool so large images cannot stall app-api.
+     */
+    private Response executeStreamingImage(
+            Chain chain,
+            Request request,
+            CronetEngine engine,
+            String edgeIp,
+            CronetEdgeRouter.ManagedEngine managedHandle
+    ) throws IOException {
+        AtomicBoolean handleReleased = new AtomicBoolean(false);
+        Runnable releaseHandleOnce = () -> {
+            if (managedHandle != null && handleReleased.compareAndSet(false, true)) {
+                managedHandle.release();
+            }
+        };
+        boolean requestStarted = false;
+        try {
+            String url = request.url().toString();
+            String path = request.url().encodedPath();
+            String query = request.url().encodedQuery();
+            String shortUrl = path + (query != null ? "?" + query : "");
+            String edgeSuffix = edgeIp != null ? " @" + edgeIp : "";
+            long startTime = System.nanoTime();
+            Log.d(TAG, "──→ GET " + request.url().host() + shortUrl + edgeSuffix);
+
+            CountDownLatch headersLatch = new CountDownLatch(1);
+            final Throwable[] headerError = {null};
+            final UrlResponseInfo[] responseInfo = {null};
+            final long[] ttfb = {0};
+            final StreamState stream = new StreamState(shortUrl, edgeSuffix, startTime, ttfb);
+
+            UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
+                @Override
+                public void onRedirectReceived(UrlRequest req, UrlResponseInfo info, String newUrl) {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.d(TAG, "  ↳ redirect [" + elapsed + "ms] → " + newUrl);
+                    req.followRedirect();
+                }
+
+                @Override
+                public void onResponseStarted(UrlRequest req, UrlResponseInfo info) {
+                    responseInfo[0] = info;
+                    ttfb[0] = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.d(TAG, "  ↳ response started [TTFB " + ttfb[0] + "ms] "
+                            + info.getHttpStatusCode() + " " + info.getNegotiatedProtocol() + edgeSuffix);
+                    headersLatch.countDown();
+                    if (stream.closed.get()) {
+                        req.cancel();
+                        return;
+                    }
+                    req.read(ByteBuffer.allocateDirect(32768));
+                }
+
+                @Override
+                public void onReadCompleted(UrlRequest req, UrlResponseInfo info, ByteBuffer buf) {
+                    buf.flip();
+                    int remaining = buf.remaining();
+                    if (remaining > 0) {
+                        byte[] copy = new byte[remaining];
+                        buf.get(copy);
+                        stream.bytesRead.addAndGet(remaining);
+                        stream.queue.offer(new StreamChunk(copy, null, false));
+                    }
+                    buf.clear();
+                    if (stream.closed.get()) {
+                        req.cancel();
+                        return;
+                    }
+                    req.read(buf);
+                }
+
+                @Override
+                public void onSucceeded(UrlRequest req, UrlResponseInfo info) {
+                    stream.finish(info, null);
+                    headersLatch.countDown();
+                    releaseHandleOnce.run();
+                }
+
+                @Override
+                public void onFailed(UrlRequest req, UrlResponseInfo info, CronetException e) {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.e(TAG, "  ✗ failed [" + elapsed + "ms]" + edgeSuffix + " " + e.getMessage());
+                    if (responseInfo[0] == null) {
+                        headerError[0] = e;
+                    }
+                    stream.finish(info, e);
+                    headersLatch.countDown();
+                    releaseHandleOnce.run();
+                }
+
+                @Override
+                public void onCanceled(UrlRequest req, UrlResponseInfo info) {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    if (stream.closed.get()) {
+                        Log.d(TAG, "  ↳ cancelled by caller [" + elapsed + "ms]" + edgeSuffix);
+                    } else {
+                        Log.w(TAG, "  ✗ cancelled [" + elapsed + "ms]" + edgeSuffix);
+                    }
+                    IOException canceled = new IOException("Request cancelled");
+                    if (responseInfo[0] == null && headerError[0] == null) {
+                        headerError[0] = canceled;
+                    }
+                    stream.finish(info, canceled);
+                    headersLatch.countDown();
+                    releaseHandleOnce.run();
+                }
+            }, sImageExecutor);
+
+            Headers headers = request.headers();
+            for (int i = 0; i < headers.size(); i++) {
+                builder.addHeader(headers.name(i), headers.value(i));
+            }
+
+            UrlRequest urlRequest = builder.build();
+            stream.request = urlRequest;
+            urlRequest.start();
+            requestStarted = true;
+
+            long chainBudgetMillis = (long) chain.writeTimeoutMillis() + (long) chain.readTimeoutMillis();
+            long timeoutMillis = Math.max(requestTimeoutMillis(), chainBudgetMillis);
+            long deadlineNanos = startTime + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+            while (headersLatch.getCount() != 0L) {
+                if (chain.call().isCanceled()) {
+                    stream.close();
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.w(TAG, "←── GET " + shortUrl + " CANCELLED [" + elapsed + "ms]" + edgeSuffix);
+                    throw new IOException("Canceled");
+                }
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    stream.close();
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    Log.e(TAG, "←── GET " + shortUrl + " TIMEOUT [" + elapsed + "ms]" + edgeSuffix);
+                    throw new SocketTimeoutException("Cronet request timed out after " + timeoutMillis + "ms");
+                }
+                long waitMillis = Math.min(
+                        CANCEL_POLL_MILLIS,
+                        Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos))
+                );
+                try {
+                    headersLatch.await(waitMillis, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    stream.close();
+                    Thread.currentThread().interrupt();
+                    InterruptedIOException interrupted =
+                            new InterruptedIOException("Cronet request interrupted");
+                    interrupted.initCause(e);
+                    throw interrupted;
+                }
+            }
+
+            if (chain.call().isCanceled()) {
+                stream.close();
+                throw new IOException("Canceled");
+            }
+            if (headerError[0] != null) {
+                long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                Log.e(TAG, "←── GET " + shortUrl + " FAILED [" + elapsed + "ms]"
+                        + edgeSuffix + " " + headerError[0].getMessage());
+                throw new IOException("Cronet failed: " + headerError[0].getMessage(), headerError[0]);
+            }
+            UrlResponseInfo info = responseInfo[0];
+            if (info == null) {
+                throw new IOException("No response received");
+            }
+
+            boolean identityEncoding = true;
+            for (Map.Entry<String, List<String>> entry : info.getAllHeaders().entrySet()) {
+                if ("content-encoding".equalsIgnoreCase(entry.getKey())) {
+                    for (String value : entry.getValue()) {
+                        if (value != null && !"identity".equalsIgnoreCase(value.trim())) {
+                            identityEncoding = false;
+                        }
+                    }
+                }
+            }
+
+            Headers.Builder responseHeaders = new Headers.Builder();
+            long contentLength = -1L;
+            for (Map.Entry<String, List<String>> entry : info.getAllHeaders().entrySet()) {
+                String key = entry.getKey();
+                if (!identityEncoding && ("content-encoding".equalsIgnoreCase(key)
+                        || "content-length".equalsIgnoreCase(key))) {
+                    continue;
+                }
+                for (String value : entry.getValue()) {
+                    responseHeaders.add(key, value);
+                    if (identityEncoding && "content-length".equalsIgnoreCase(key) && value != null) {
+                        try {
+                            contentLength = Long.parseLong(value.trim());
+                        } catch (NumberFormatException ignored) {
+                            contentLength = -1L;
+                        }
+                    }
+                }
+            }
+
+            String protocol = info.getNegotiatedProtocol();
+            Protocol okProtocol;
+            if (CronetEdgeRouter.isQuicProtocol(protocol)) {
+                okProtocol = Protocol.QUIC;
+            } else if ("h2".equalsIgnoreCase(protocol)) {
+                okProtocol = Protocol.HTTP_2;
+            } else {
+                okProtocol = Protocol.HTTP_1_1;
+            }
+
+            MediaType mediaType = contentTypeOf(info);
+            long finalContentLength = contentLength;
+            final okio.BufferedSource source = Okio.buffer(Okio.source(stream.asInputStream()));
+            ResponseBody streamingBody = new ResponseBody() {
+                @Override
+                public MediaType contentType() {
+                    return mediaType;
+                }
+
+                @Override
+                public long contentLength() {
+                    return finalContentLength;
+                }
+
+                @Override
+                public okio.BufferedSource source() {
+                    return source;
+                }
+            };
+
+            return new Response.Builder()
+                    .request(request)
+                    .protocol(okProtocol)
+                    .code(info.getHttpStatusCode())
+                    .message(info.getHttpStatusText() != null ? info.getHttpStatusText() : "")
+                    .headers(responseHeaders.build())
+                    .body(streamingBody)
+                    .build();
+        } finally {
+            if (!requestStarted) {
+                releaseHandleOnce.run();
+            }
+        }
+    }
+
+    private static final class StreamChunk {
+        final byte[] data;
+        final Throwable error;
+        final boolean eof;
+
+        StreamChunk(byte[] data, Throwable error, boolean eof) {
+            this.data = data;
+            this.error = error;
+            this.eof = eof;
+        }
+    }
+
+    private static final class StreamState {
+        final BlockingQueue<StreamChunk> queue = new LinkedBlockingQueue<>();
+        final AtomicBoolean closed = new AtomicBoolean(false);
+        final AtomicBoolean logged = new AtomicBoolean(false);
+        final AtomicLong bytesRead = new AtomicLong(0);
+        final String shortUrl;
+        final String edgeSuffix;
+        final long startTime;
+        final long[] ttfb;
+        volatile UrlRequest request;
+
+        StreamState(String shortUrl, String edgeSuffix, long startTime, long[] ttfb) {
+            this.shortUrl = shortUrl;
+            this.edgeSuffix = edgeSuffix;
+            this.startTime = startTime;
+            this.ttfb = ttfb;
+        }
+
+        void finish(UrlResponseInfo info, Throwable error) {
+            queue.offer(new StreamChunk(null, error, true));
+            if (logged.compareAndSet(false, true) && info != null && error == null) {
+                long totalTime = (System.nanoTime() - startTime) / 1_000_000;
+                long bodyTime = Math.max(0L, totalTime - ttfb[0]);
+                Log.d(TAG, "←── GET " + shortUrl + " " + info.getHttpStatusCode()
+                        + " " + info.getNegotiatedProtocol() + edgeSuffix
+                        + " [total " + totalTime + "ms | TTFB " + ttfb[0]
+                        + "ms | body " + bodyTime + "ms | " + bytesRead.get() + " bytes]");
+            }
+        }
+
+        void close() {
+            if (closed.compareAndSet(false, true)) {
+                UrlRequest req = request;
+                if (req != null) {
+                    req.cancel();
+                }
+                queue.offer(new StreamChunk(null, new IOException("Stream closed"), true));
+            }
+        }
+
+        InputStream asInputStream() {
+            return new InputStream() {
+                private byte[] current;
+                private int offset;
+                private boolean eof;
+
+                @Override
+                public int read() throws IOException {
+                    byte[] single = new byte[1];
+                    int n = read(single, 0, 1);
+                    return n == -1 ? -1 : (single[0] & 0xFF);
+                }
+
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                    if (len == 0) {
+                        return 0;
+                    }
+                    if (eof) {
+                        return -1;
+                    }
+                    while (current == null || offset >= current.length) {
+                        StreamChunk chunk;
+                        try {
+                            chunk = queue.take();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new InterruptedIOException("Cronet stream read interrupted");
+                        }
+                        if (chunk.error != null) {
+                            eof = true;
+                            if (chunk.error instanceof IOException) {
+                                throw (IOException) chunk.error;
+                            }
+                            throw new IOException("Cronet stream failed: " + chunk.error.getMessage(), chunk.error);
+                        }
+                        if (chunk.eof) {
+                            eof = true;
+                            return -1;
+                        }
+                        current = chunk.data;
+                        offset = 0;
+                    }
+                    int count = Math.min(len, current.length - offset);
+                    System.arraycopy(current, offset, b, off, count);
+                    offset += count;
+                    return count;
+                }
+
+                @Override
+                public void close() {
+                    StreamState.this.close();
+                }
+            };
         }
     }
 

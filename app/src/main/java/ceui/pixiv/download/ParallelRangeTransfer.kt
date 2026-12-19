@@ -1,5 +1,6 @@
 package ceui.pixiv.download
 
+import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.isReadTimeoutFailure
 import java.io.File
 import java.io.IOException
@@ -31,6 +32,7 @@ internal class ParallelRangeTransfer(
     val total: Long,
     val headerWaitMs: Long,
     private val etag: String?,
+    private val tailStartDelayMs: Long = 0L,
 ) {
     val partCount: Int get() = 2
 
@@ -87,8 +89,32 @@ internal class ParallelRangeTransfer(
         val tail = Slice(midpoint, total - 1, progress)
         val originalInput = firstResponse.body?.byteStream() ?: throw IOException("Missing original response body")
         var originalConsumed = false
+        val standbyLock = Any()
+        var frontDone = false
+        var backStarted = false
         try {
             coroutineScope {
+                val back = async(transferDispatcher) {
+                    if (tailStartDelayMs > 0) {
+                        delay(tailStartDelayMs)
+                        val shouldStart = synchronized(standbyLock) {
+                            if (frontDone) false else {
+                                backStarted = true
+                                true
+                            }
+                        }
+                        if (!shouldStart) return@async
+                        Timber.tag("PixivImageRanges").d(
+                            "standby range start from=%d host=%s", midpoint, request.url.host,
+                        )
+                    } else {
+                        synchronized(standbyLock) { backStarted = true }
+                    }
+                    val failure = tryRead { readRange(request, tail, writeRange) }
+                    if (failure is StalledSlice && !tail.complete) {
+                        tryRead { rescue(request, tail, failure, writeRange) }
+                    }
+                }
                 val front = async(transferDispatcher) {
                     val failure = tryRead { readOriginal(firstCall, originalInput, 0, head, writeRange) }
                     if (failure != null) {
@@ -97,21 +123,24 @@ internal class ParallelRangeTransfer(
                             tryRead { rescue(request, head, failure, writeRange) }
                         }
                     }
-                    failure == null
-                }
-                val back = async(transferDispatcher) {
-                    val failure = tryRead { readRange(request, tail, writeRange) }
-                    if (failure is StalledSlice && !tail.complete) {
-                        tryRead { rescue(request, tail, failure, writeRange) }
+                    val cancelBack = synchronized(standbyLock) {
+                        frontDone = true
+                        !backStarted
                     }
+                    if (cancelBack) back.cancel()
+                    failure == null
                 }
 
                 val originalAvailable = front.await()
-                back.await()
+                if (synchronized(standbyLock) { backStarted }) {
+                    back.await()
+                }
                 if ((originalAvailable && !tail.complete) || !head.complete || !tail.complete) {
                     withContext(transferDispatcher) {
                         if (originalAvailable && !tail.complete) {
-                            Timber.tag("PixivImageRanges").d("continue original from=%d host=%s", midpoint, request.url.host)
+                            if (synchronized(standbyLock) { backStarted }) {
+                                Timber.tag("PixivImageRanges").d("continue original from=%d host=%s", midpoint, request.url.host)
+                            }
                             val failure = tryRead { readOriginal(firstCall, originalInput, midpoint, tail, writeRange) }
                             originalConsumed = failure == null
                             if (failure != null) firstCall.cancel()
@@ -300,6 +329,8 @@ internal class ParallelRangeTransfer(
 
     companion object {
         private const val PROGRESS_INTERVAL_BYTES = 64L * 1024
+        private const val CF_IMMEDIATE_SPLIT_BYTES = 256L * 1024
+        private const val CF_STANDBY_TAIL_DELAY_MS = 350L
         private val transferDispatcher = Dispatchers.IO
 
         fun from(client: Call.Factory, response: Response): ParallelRangeTransfer? {
@@ -312,7 +343,12 @@ internal class ParallelRangeTransfer(
             val total = response.body?.contentLength() ?: return null
             if (total < 2) return null
             val etag = response.header("ETag")?.takeIf { it.length >= 2 && it.first() == '"' && it.last() == '"' }
-            return ParallelRangeTransfer(client, total, headerWaitMs(response), etag)
+            val tailDelayMs = if (ImageHostManager.isCloudflareEdgeMode() && total < CF_IMMEDIATE_SPLIT_BYTES) {
+                CF_STANDBY_TAIL_DELAY_MS
+            } else {
+                0L
+            }
+            return ParallelRangeTransfer(client, total, headerWaitMs(response), etag, tailDelayMs)
         }
 
         fun headerWaitMs(response: Response): Long =

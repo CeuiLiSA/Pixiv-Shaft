@@ -1045,22 +1045,27 @@ public class Shaft extends Application implements ServicesProvider {
         // 原始 i.pximg.net 有效，会打死 pixiv.cat / 自定义反代。所以非 PIXIV 模式下
         // 图片客户端退回系统 DNS + 标准 TLS。API 客户端(Retro/Client 的 Cronet 直连)
         // 与本客户端相互独立，不受影响。
-        if (sSettings.isDirectConnect()
-                && !ceui.lisa.http.ImageHostManager.INSTANCE.requiresStandardClient()) {
-            // 图片走 https://i.pximg.net 原始 URL，在 OkHttp 层面：
-            // 1. 自定义 DNS 绕过 DNS 污染
-            // 2. 无 SNI 的 TLS 绕过 GFW（图片服务器不要求 SNI）
-            // 3. HTTP/1.1 已在上面统一强制（既避免 H2 写坏崩溃，也避免 H2 复用连接被 GFW 整体干扰）
-            try {
-                ceui.lisa.http.TrustAllCertManager trustManager = new ceui.lisa.http.TrustAllCertManager();
-                glideBuilder.sslSocketFactory(new ceui.lisa.http.RubySSLSocketFactory(), trustManager);
-                glideBuilder.hostnameVerifier((hostname, session) -> true);
-            } catch (Exception e) {
-                Timber.e(e, "Direct-connect SSL init error");
+        if (sSettings.isDirectConnect()) {
+            if (ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
+                // Pixiv 官方 (Cloudflare CDN) + 直连：复用 app-api 同款 Cronet(H3 / 优选 CF IP / ECH) 路径，
+                // 保持原始 i.pximg.net URL 与 SNI。
+                ceui.lisa.http.CronetInterceptor.installOn(glideBuilder, this);
+            } else if (!ceui.lisa.http.ImageHostManager.INSTANCE.requiresStandardClient()) {
+                // 图片走 https://i.pximg.net 原始 URL，在 OkHttp 层面：
+                // 1. 自定义 DNS 绕过 DNS 污染
+                // 2. 无 SNI 的 TLS 绕过 GFW（图片服务器不要求 SNI）
+                // 3. HTTP/1.1 已在上面统一强制（既避免 H2 写坏崩溃，也避免 H2 复用连接被 GFW 整体干扰）
+                try {
+                    ceui.lisa.http.TrustAllCertManager trustManager = new ceui.lisa.http.TrustAllCertManager();
+                    glideBuilder.sslSocketFactory(new ceui.lisa.http.RubySSLSocketFactory(), trustManager);
+                    glideBuilder.hostnameVerifier((hostname, session) -> true);
+                } catch (Exception e) {
+                    Timber.e(e, "Direct-connect SSL init error");
+                }
+                glideBuilder.dns(ceui.lisa.http.HttpDns.getInstance());
+                glideBuilder.connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS);
+                // 读超时不再在这里硬编码：已按「网络设置 → 图片读超时」在 if 外统一设置(直连默认 30s)。
             }
-            glideBuilder.dns(ceui.lisa.http.HttpDns.getInstance());
-            glideBuilder.connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS);
-            // 读超时不再在这里硬编码：已按「网络设置 → 图片读超时」在 if 外统一设置(直连默认 30s)。
         }
         return glideBuilder.build();
     }
