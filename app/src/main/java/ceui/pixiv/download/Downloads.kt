@@ -63,14 +63,19 @@ class Downloads(
     }
 
     private fun plan(item: DownloadItem, filenameSuffix: String?): Plan {
-        val resolved: ResolvedBucket = resolveBucket(item.bucket)
+        val config = configProvider()
+        val resolved: ResolvedBucket = resolveBucket(item.bucket, config)
 
         // Resilient render: a malformed persisted template must not crash the
         // download (the legacy DownloadItem constructor renders eagerly via
         // resolvePath on the main thread, before any caller can catch). On
         // failure SafeTemplateRender falls back to the bucket default.
         val raw: RelativePath = SafeTemplateRender.render(
-            resolved.template, item.bucket, item.meta, item.ext, configProvider().pageNumbering,
+            resolved.template,
+            item.bucket,
+            item.meta,
+            item.ext,
+            config.pageNumbering,
         )
         val cleaned: RelativePath = FsSanitizer.clean(raw).withFilenameSuffix(filenameSuffix)
         val backend: StorageBackend = backendFactory(resolved.storage)
@@ -86,10 +91,16 @@ class Downloads(
      * says so (Rename suffixes, SAF provider auto-rename) — that decision
      * belongs to [plan] at download time, on a worker thread.
      */
-    fun resolvePath(item: DownloadItem): RelativePath {
-        val resolved: ResolvedBucket = resolveBucket(item.bucket)
+    fun resolvePath(item: DownloadItem): RelativePath = resolvePath(item, configProvider())
+
+    private fun resolvePath(item: DownloadItem, config: DownloadConfig): RelativePath {
+        val resolved: ResolvedBucket = resolveBucket(item.bucket, config)
         val raw: RelativePath = SafeTemplateRender.render(
-            resolved.template, item.bucket, item.meta, item.ext, configProvider().pageNumbering,
+            resolved.template,
+            item.bucket,
+            item.meta,
+            item.ext,
+            config.pageNumbering,
         )
         return FsSanitizer.clean(raw)
     }
@@ -100,8 +111,9 @@ class Downloads(
      * SAF fast path probes via createFile). Blocking I/O — worker thread only.
      */
     fun existsAt(item: DownloadItem): Boolean {
-        val resolved: ResolvedBucket = resolveBucket(item.bucket)
-        return backendFactory(resolved.storage).exists(resolvePath(item))
+        val config = configProvider()
+        val resolved: ResolvedBucket = resolveBucket(item.bucket, config)
+        return backendFactory(resolved.storage).exists(resolvePath(item, config))
     }
 
     /**
@@ -184,8 +196,8 @@ class Downloads(
         }
     }
 
-    private fun resolveBucket(bucket: Bucket): ResolvedBucket =
-        if (bucket == Bucket.TempCache) TEMP_CACHE_FIXED else configProvider().resolve(bucket)
+    private fun resolveBucket(bucket: Bucket, config: DownloadConfig): ResolvedBucket =
+        if (bucket == Bucket.TempCache) TEMP_CACHE_FIXED else config.resolve(bucket)
 
     private fun applyOverwritePolicy(
         path: RelativePath,
