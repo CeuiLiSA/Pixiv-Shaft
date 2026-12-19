@@ -1,13 +1,14 @@
 package ceui.pixiv.download
 
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.Request
 
-/** Per-call deadline. The response-header budget starts only after the request headers are sent. */
+/** Setup and header deadlines. Header timing starts when the request headers have been sent. */
 internal class ImageRangeRequestTiming(
-    initial: Phase = Phase.CONNECT,
     private val onRequestSent: (() -> Unit)? = null,
 ) {
     enum class Phase(val timeoutMillis: Long) {
@@ -18,12 +19,16 @@ internal class ImageRangeRequestTiming(
 
     data class Deadline(val phase: Phase, val atNs: Long, val expired: Boolean = false)
 
-    private val deadline = AtomicReference(nextDeadline(initial))
+    private val deadline = AtomicReference(nextDeadline(Phase.CONNECT))
+    private val phaseChanged = Channel<Unit>(Channel.CONFLATED)
     val current: Deadline get() = deadline.get()
 
-    fun bodyProgress() {
-        deadline.updateAndGet { if (it.expired || it.phase == Phase.BODY) it else nextDeadline(Phase.BODY) }
+    fun responseReceived() {
+        val previous = deadline.getAndUpdate { if (it.expired || it.phase == Phase.BODY) it else nextDeadline(Phase.BODY) }
+        if (!previous.expired && previous.phase != Phase.BODY) phaseChanged.trySend(Unit)
     }
+
+    suspend fun awaitPhaseChange(timeoutMillis: Long) = withTimeoutOrNull(timeoutMillis) { phaseChanged.receive() }
 
     fun expire(expected: Deadline): Boolean =
         deadline.compareAndSet(expected, expected.copy(expired = true))
@@ -33,6 +38,7 @@ internal class ImageRangeRequestTiming(
             val current = deadline.get()
             if (current.phase != Phase.CONNECT || current.expired) return
             if (deadline.compareAndSet(current, nextDeadline(Phase.HEADERS))) {
+                phaseChanged.trySend(Unit)
                 onRequestSent?.invoke()
                 return
             }

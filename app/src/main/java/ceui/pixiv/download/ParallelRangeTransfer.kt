@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -32,9 +33,12 @@ internal class ParallelRangeTransfer(
     val total: Long,
     val headerWaitMs: Long,
     private val etag: String?,
-    private val tailStartDelayMs: Long = 0L,
+    private val tailStartDelayMs: Long,
 ) {
-    val partCount: Int get() = 2
+    private val rangeRequests = AtomicInteger()
+    val rangeRequestCount: Int get() = rangeRequests.get()
+    var contiguousBytes: Long = 0L
+        private set
 
     suspend fun write(
         firstCall: Call,
@@ -84,7 +88,7 @@ internal class ParallelRangeTransfer(
         }
 
         val request = firstResponse.request
-        val midpoint = total / partCount
+        val midpoint = total / 2
         val head = Slice(0, midpoint - 1, progress)
         val tail = Slice(midpoint, total - 1, progress)
         val originalInput = firstResponse.body?.byteStream() ?: throw IOException("Missing original response body")
@@ -95,24 +99,18 @@ internal class ParallelRangeTransfer(
         try {
             coroutineScope {
                 val back = async(transferDispatcher) {
-                    if (tailStartDelayMs > 0) {
-                        delay(tailStartDelayMs)
-                        val shouldStart = synchronized(standbyLock) {
-                            if (frontDone) {
-                                false
-                            } else {
-                                backStarted = true
-                                true
-                            }
+                    if (tailStartDelayMs > 0) delay(tailStartDelayMs)
+                    val shouldStart = synchronized(standbyLock) {
+                        if (tailStartDelayMs > 0 && frontDone) {
+                            false
+                        } else {
+                            backStarted = true
+                            true
                         }
-                        if (!shouldStart) return@async
-                        Timber.tag("PixivImageRanges").d(
-                            "standby range start from=%d host=%s",
-                            midpoint,
-                            request.url.host,
-                        )
-                    } else {
-                        synchronized(standbyLock) { backStarted = true }
+                    }
+                    if (!shouldStart) return@async
+                    if (tailStartDelayMs > 0) {
+                        Timber.tag("PixivImageRanges").d("standby range start from=%d host=%s", midpoint, request.url.host)
                     }
                     val failure = tryRead { readRange(request, tail, writeRange) }
                     if (failure is StalledSlice && !tail.complete) {
@@ -121,29 +119,30 @@ internal class ParallelRangeTransfer(
                 }
                 val front = async(transferDispatcher) {
                     val failure = tryRead { readOriginal(firstCall, originalInput, 0, head, writeRange) }
-                    if (failure != null) {
-                        firstCall.cancel()
-                        if (failure is StalledSlice && !head.complete) {
-                            tryRead { rescue(request, head, failure, writeRange) }
+                    if (failure != null) firstCall.cancel()
+                    if (tailStartDelayMs > 0) {
+                        val cancelStandby = synchronized(standbyLock) {
+                            frontDone = true
+                            !backStarted
                         }
+                        if (cancelStandby) back.cancel()
                     }
-                    val cancelBack = synchronized(standbyLock) {
-                        frontDone = true
-                        !backStarted
-                    }
-                    if (cancelBack) back.cancel()
                     failure == null
                 }
 
                 val originalAvailable = front.await()
-                if (synchronized(standbyLock) { backStarted }) {
+                if (tailStartDelayMs == 0L || synchronized(standbyLock) { backStarted }) {
                     back.await()
                 }
-                if ((originalAvailable && !tail.complete) || !head.complete || !tail.complete) {
+                if (!head.complete || !tail.complete) {
                     withContext(transferDispatcher) {
                         if (originalAvailable && !tail.complete) {
                             if (synchronized(standbyLock) { backStarted }) {
-                                Timber.tag("PixivImageRanges").d("continue original from=%d host=%s", midpoint, request.url.host)
+                                Timber.tag("PixivImageRanges").d(
+                                    "continue original from=%d host=%s",
+                                    midpoint,
+                                    request.url.host,
+                                )
                             }
                             val failure = tryRead { readOriginal(firstCall, originalInput, midpoint, tail, writeRange) }
                             originalConsumed = failure == null
@@ -165,6 +164,7 @@ internal class ParallelRangeTransfer(
                 }
             }
         } finally {
+            contiguousBytes = if (head.complete) tail.next else head.next
             if (!originalConsumed) firstCall.cancel()
         }
     }
@@ -215,10 +215,8 @@ internal class ParallelRangeTransfer(
         writeRange: (InputStream, LongRange, (Int) -> Unit) -> Unit,
     ) {
         var position = from
-        val timing = ImageRangeRequestTiming(ImageRangeRequestTiming.Phase.BODY)
-        readWithWatchdog(call, timing) {
+        call.readCancellable {
             writeRange(input, from..slice.end) { count ->
-                timing.bodyProgress()
                 position += count
                 slice.advanceTo(position)
             }
@@ -244,8 +242,9 @@ internal class ParallelRangeTransfer(
         )
         try {
             readWithWatchdog(call, timing) {
+                rangeRequests.incrementAndGet()
                 call.execute().use { response ->
-                    timing.bodyProgress()
+                    timing.responseReceived()
                     val rangeHeader = StageStore.parseContentRange(response.header("Content-Range"))
                     if (response.code != 206 ||
                         response.request.url != request.url ||
@@ -262,7 +261,6 @@ internal class ParallelRangeTransfer(
                     }
                     val input = body.byteStream()
                     writeRange(input, range) { count ->
-                        timing.bodyProgress()
                         slice.advanceTo(slice.next + count)
                     }
                     if (input.read() != -1) throw IOException("Image range exceeds $range")
@@ -287,7 +285,7 @@ internal class ParallelRangeTransfer(
                 if (limit.phase == ImageRangeRequestTiming.Phase.BODY) return@launch
                 val remainingNs = limit.atNs - System.nanoTime()
                 if (remainingNs > 0) {
-                    delay((remainingNs + 999_999) / 1_000_000)
+                    timing.awaitPhaseChange((remainingNs + 999_999) / 1_000_000)
                 } else if (timing.expire(limit)) {
                     call.cancel()
                     return@launch

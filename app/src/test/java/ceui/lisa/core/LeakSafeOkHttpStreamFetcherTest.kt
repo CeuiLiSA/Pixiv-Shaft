@@ -13,6 +13,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -242,7 +243,7 @@ class LeakSafeOkHttpStreamFetcherTest {
     }
 
     @Test
-    fun `PIXIV_CF fast small image finishes on single stream without standby range`() {
+    fun `PIXIV_CF fast small image finishes on the original stream`() {
         val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
         server.enqueue(MockResponse().setBody(Buffer().write(payload)))
         ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
@@ -266,13 +267,57 @@ class LeakSafeOkHttpStreamFetcherTest {
     }
 
     @Test
-    fun `PIXIV_CF slow small image wakes standby range slice`() {
+    fun `PIXIV_CF small image with a fast head requests the tail after a read timeout`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val split = payload.size / 2
+        val originalAtNs = AtomicLong()
+        val rangeAtNs = AtomicLong()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == null) {
+                    originalAtNs.set(System.nanoTime())
+                    return MockResponse()
+                        .setBody(Buffer().write(payload))
+                        .throttleBody(split.toLong(), 3, TimeUnit.SECONDS)
+                }
+                rangeAtNs.set(System.nanoTime())
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $split-${payload.lastIndex}/${payload.size}")
+                    .setBody(Buffer().write(payload, split, split))
+            }
+        }
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client.newBuilder().readTimeout(2, TimeUnit.SECONDS).build(),
+            server.url("/cf-tail-stall.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=$split-${payload.lastIndex}", server.takeRequest().getHeader("Range"))
+            assertTrue(rangeAtNs.get() - originalAtNs.get() >= TimeUnit.SECONDS.toNanos(2))
+        } finally {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF slow head wakes the standby range`() {
         val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val range = request.getHeader("Range") ?: return MockResponse()
                     .setBody(Buffer().write(payload))
-                    .throttleBody(1024, 250, TimeUnit.MILLISECONDS)
+                    .throttleBody(1024, 150, TimeUnit.MILLISECONDS)
                 val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
                 return MockResponse()
                     .setResponseCode(206)
@@ -303,7 +348,7 @@ class LeakSafeOkHttpStreamFetcherTest {
     }
 
     @Test
-    fun `slow body slice is not canceled by header watchdog`() {
+    fun `slow body slice is allowed to finish within the client read timeout`() {
         val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -315,7 +360,7 @@ class LeakSafeOkHttpStreamFetcherTest {
                     .setHeader("Content-Range", "bytes $start-16383/16384")
                     .setBody(Buffer().write(payload, start, payload.size - start))
                     .apply {
-                        if (start == 8192) throttleBody(4096, 1500, TimeUnit.MILLISECONDS)
+                        if (start == 8192) throttleBody(4096, 1_500, TimeUnit.MILLISECONDS)
                     }
             }
         }

@@ -198,9 +198,8 @@ internal class LeakSafeOkHttpStreamFetcher(
                     buffer.close()
                 } else {
                     Timber.tag("PixivImageRanges").d(
-                        "single memory_limit bytes=%d plannedParts=%d headerWaitMs=%d trace=%s",
+                        "single memory_limit bytes=%d headerWaitMs=%d trace=%s",
                         transfer.total,
-                        transfer.partCount,
                         transfer.headerWaitMs,
                         traceId,
                     )
@@ -298,9 +297,9 @@ internal class LeakSafeOkHttpStreamFetcher(
                     input.close()
                 } else {
                     Timber.tag("PixivImageRanges").d(
-                        "assembled storage=memory bytes=%d parts=%d headerWaitMs=%d trace=%s",
+                        "assembled storage=memory bytes=%d rangeRequests=%d headerWaitMs=%d trace=%s",
                         transfer.total,
-                        transfer.partCount,
+                        transfer.rangeRequestCount,
                         transfer.headerWaitMs,
                         traceId,
                     )

@@ -23,13 +23,14 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 
 /**
  * 原图断点续传加载器：基于原生 OkHttp 支持 Range 请求头与 .part 临时文件追加写入，
  * 完成后原子提交至原图专属缓存目录。
  */
 class ResumableOkHttpFetcher(
-    private val clientProvider: () -> OkHttpClient = { (Shaft.getContext() as Shaft).okHttpClient },
+    private val clientProvider: () -> OkHttpClient = { (Shaft.getContext() as Shaft).imageLoadingOkHttpClient },
     private val contextProvider: () -> Context = { Shaft.getContext() },
     private val cacheDirProvider: () -> File = { OriginalImageCacheManager.getCacheDir(contextProvider()) },
     private val stagingDirProvider: () -> File = { OriginalImageCacheManager.getStagingDir(contextProvider()) },
@@ -130,13 +131,32 @@ class ResumableOkHttpFetcher(
                     if (!integrity.isValid) throw IOException("Image integrity check failed: ${integrity.reason}")
                     currentCoroutineContext().ensureActive()
                     Timber.d(
-                        "[ResumableFetcher] parallel image complete bytes=%d parts=%d headerWaitMs=%d",
+                        "[ResumableFetcher] parallel image complete bytes=%d rangeRequests=%d headerWaitMs=%d",
                         scratch.length(),
-                        parallel.partCount,
+                        parallel.rangeRequestCount,
                         parallel.headerWaitMs,
                     )
                     return OriginalImageCacheManager.commit(cacheDir, stagingDir, url, scratch)
                 } finally {
+                    val prefix = parallel.contiguousBytes
+                    if (prefix in 1 until parallel.total && partFile.length() == 0L) {
+                        try {
+                            RandomAccessFile(scratch, "rw").use { it.setLength(prefix) }
+                            if (scratch.renameTo(partFile)) {
+                                StageStore.writeManifest(
+                                    metaFile,
+                                    StageStore.buildManifest(
+                                        url,
+                                        response.header("ETag"),
+                                        response.header("Last-Modified"),
+                                        parallel.total,
+                                    ),
+                                )
+                            }
+                        } catch (failure: IOException) {
+                            Timber.d(failure, "[ResumableFetcher] could not preserve image prefix")
+                        }
+                    }
                     response.close()
                     scratch.delete()
                 }

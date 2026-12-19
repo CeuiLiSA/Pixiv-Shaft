@@ -56,7 +56,7 @@ public class GlideConfiguration extends AppGlideModule {
     public void registerComponents(Context context, Glide glide, Registry registry) {
         Shaft application = (Shaft) context.getApplicationContext();
         // Glide 原请求和 Range 子请求共享此池。24 条空闲位可覆盖实测 19 条连接的突发峰值。
-        OkHttpClient imageClient = application.getOkHttpClient().newBuilder()
+        OkHttpClient imageClient = application.getImageLoadingOkHttpClient().newBuilder()
                 .connectionPool(new ConnectionPool(
                         MAX_IDLE_IMAGE_CONNECTIONS, IMAGE_CONNECTION_KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
                 .build();

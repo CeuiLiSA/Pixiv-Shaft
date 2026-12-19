@@ -20,15 +20,16 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
+import okhttp3.Call;
 import okhttp3.Headers;
 import okhttp3.Interceptor;
 import okhttp3.MediaType;
@@ -654,7 +655,8 @@ public class CronetInterceptor implements Interceptor {
             final Throwable[] headerError = {null};
             final UrlResponseInfo[] responseInfo = {null};
             final long[] ttfb = {0};
-            final StreamState stream = new StreamState(shortUrl, edgeSuffix, startTime, ttfb);
+            final StreamState stream = new StreamState(
+                    shortUrl, edgeSuffix, startTime, ttfb, chain.call(), chain.readTimeoutMillis());
 
             UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
                 @Override
@@ -681,19 +683,13 @@ public class CronetInterceptor implements Interceptor {
                 @Override
                 public void onReadCompleted(UrlRequest req, UrlResponseInfo info, ByteBuffer buf) {
                     buf.flip();
-                    int remaining = buf.remaining();
-                    if (remaining > 0) {
-                        byte[] copy = new byte[remaining];
-                        buf.get(copy);
-                        stream.bytesRead.addAndGet(remaining);
-                        stream.queue.offer(new StreamChunk(copy, null, false));
-                    }
-                    buf.clear();
                     if (stream.closed.get()) {
                         req.cancel();
                         return;
                     }
-                    req.read(buf);
+                    // The consumer returns this buffer for the next read after draining it.
+                    stream.bytesRead.addAndGet(buf.remaining());
+                    stream.queue.offer(new StreamChunk(buf, null));
                 }
 
                 @Override
@@ -868,19 +864,18 @@ public class CronetInterceptor implements Interceptor {
     }
 
     private static final class StreamChunk {
-        final byte[] data;
+        final ByteBuffer data;
         final Throwable error;
-        final boolean eof;
 
-        StreamChunk(byte[] data, Throwable error, boolean eof) {
+        StreamChunk(ByteBuffer data, Throwable error) {
             this.data = data;
             this.error = error;
-            this.eof = eof;
         }
     }
 
     private static final class StreamState {
-        final BlockingQueue<StreamChunk> queue = new LinkedBlockingQueue<>();
+        // A body chunk plus a terminal signal. Cronet waits for consumption before the next read.
+        final BlockingQueue<StreamChunk> queue = new ArrayBlockingQueue<>(2);
         final AtomicBoolean closed = new AtomicBoolean(false);
         final AtomicBoolean logged = new AtomicBoolean(false);
         final AtomicLong bytesRead = new AtomicLong(0);
@@ -888,17 +883,21 @@ public class CronetInterceptor implements Interceptor {
         final String edgeSuffix;
         final long startTime;
         final long[] ttfb;
+        final Call call;
+        final int readTimeoutMillis;
         volatile UrlRequest request;
 
-        StreamState(String shortUrl, String edgeSuffix, long startTime, long[] ttfb) {
+        StreamState(String shortUrl, String edgeSuffix, long startTime, long[] ttfb, Call call, int readTimeoutMillis) {
             this.shortUrl = shortUrl;
             this.edgeSuffix = edgeSuffix;
             this.startTime = startTime;
             this.ttfb = ttfb;
+            this.call = call;
+            this.readTimeoutMillis = readTimeoutMillis;
         }
 
         void finish(UrlResponseInfo info, Throwable error) {
-            queue.offer(new StreamChunk(null, error, true));
+            queue.offer(new StreamChunk(null, error));
             if (logged.compareAndSet(false, true) && info != null && error == null) {
                 long totalTime = (System.nanoTime() - startTime) / 1_000_000;
                 long bodyTime = Math.max(0L, totalTime - ttfb[0]);
@@ -915,14 +914,45 @@ public class CronetInterceptor implements Interceptor {
                 if (req != null) {
                     req.cancel();
                 }
-                queue.offer(new StreamChunk(null, new IOException("Stream closed"), true));
+                queue.clear();
+                queue.offer(new StreamChunk(null, new IOException("Stream closed")));
+            }
+        }
+
+        private void checkCanceled() throws IOException {
+            if (closed.get() || call.isCanceled()) {
+                close();
+                throw new IOException("Canceled");
+            }
+        }
+
+        private StreamChunk awaitChunk() throws IOException {
+            long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(readTimeoutMillis);
+            long waitStartedAt = System.nanoTime();
+            while (true) {
+                checkCanceled();
+                long remainingNanos = timeoutNanos - (System.nanoTime() - waitStartedAt);
+                if (readTimeoutMillis != 0 && remainingNanos <= 0) {
+                    close();
+                    throw new SocketTimeoutException("Cronet image body read timed out");
+                }
+                long pollNanos = TimeUnit.MILLISECONDS.toNanos(CANCEL_POLL_MILLIS);
+                try {
+                    StreamChunk chunk = queue.poll(
+                            readTimeoutMillis == 0 ? pollNanos : Math.min(pollNanos, remainingNanos),
+                            TimeUnit.NANOSECONDS);
+                    if (chunk != null) return chunk;
+                } catch (InterruptedException e) {
+                    close();
+                    Thread.currentThread().interrupt();
+                    throw new InterruptedIOException("Cronet stream read interrupted");
+                }
             }
         }
 
         InputStream asInputStream() {
             return new InputStream() {
-                private byte[] current;
-                private int offset;
+                private ByteBuffer current;
                 private boolean eof;
 
                 @Override
@@ -940,14 +970,18 @@ public class CronetInterceptor implements Interceptor {
                     if (eof) {
                         return -1;
                     }
-                    while (current == null || offset >= current.length) {
-                        StreamChunk chunk;
-                        try {
-                            chunk = queue.take();
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            throw new InterruptedIOException("Cronet stream read interrupted");
+                    checkCanceled();
+                    while (current == null || !current.hasRemaining()) {
+                        if (current != null && !request.isDone()) {
+                            current.clear();
+                            try {
+                                request.read(current);
+                            } catch (IllegalStateException e) {
+                                checkCanceled();
+                                if (!request.isDone()) throw new IOException("Cronet image read failed", e);
+                            }
                         }
+                        StreamChunk chunk = awaitChunk();
                         if (chunk.error != null) {
                             eof = true;
                             if (chunk.error instanceof IOException) {
@@ -955,16 +989,14 @@ public class CronetInterceptor implements Interceptor {
                             }
                             throw new IOException("Cronet stream failed: " + chunk.error.getMessage(), chunk.error);
                         }
-                        if (chunk.eof) {
+                        if (chunk.data == null) {
                             eof = true;
                             return -1;
                         }
                         current = chunk.data;
-                        offset = 0;
                     }
-                    int count = Math.min(len, current.length - offset);
-                    System.arraycopy(current, offset, b, off, count);
-                    offset += count;
+                    int count = Math.min(len, current.remaining());
+                    current.get(b, off, count);
                     return count;
                 }
 

@@ -333,6 +333,39 @@ class ResumableOkHttpFetcherTest {
     }
 
     @Test
+    fun `failed split persists contiguous bytes for the next load`() = runTest {
+        val url = testUrl()
+        val partFile = StageStore.partFile(stagingDir, StageStore.keyForUrl(url))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range")
+                if (range == null) {
+                    return MockResponse()
+                        .setBody(Buffer().write(payload))
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                        .apply { throttleBody(200, 3, TimeUnit.SECONDS) }
+                }
+                if (!range.endsWith("-")) return MockResponse().setResponseCode(503)
+                val start = range.removePrefix("bytes=").removeSuffix("-").toInt()
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-${payload.lastIndex}/${payload.size}")
+                    .setBody(Buffer().write(payload, start, payload.size - start))
+            }
+        }
+
+        val fetcher = testFetcher()
+        val failure = runCatching { fetcher.fetch(url) {} }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        val prefix = partFile.readBytes()
+        assertTrue(prefix.size in 1 until payload.size)
+        assertArrayEquals(payload.copyOf(prefix.size), prefix)
+        val previousRequestCount = server.requestCount
+        assertArrayEquals(payload, fetcher.fetch(url) {}.readBytes())
+        assertEquals(previousRequestCount + 1, server.requestCount)
+    }
+
+    @Test
     fun `read timeout retains partial bytes for subsequent resume`() = runTest {
         val url = testUrl()
         val key = StageStore.keyForUrl(url)
