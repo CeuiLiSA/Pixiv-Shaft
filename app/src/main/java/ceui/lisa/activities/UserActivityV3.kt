@@ -1299,7 +1299,7 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                     val nowMuted = !isMuted
                     val user = data.user
                     lifecycleScope.launch(DbCallTracker.pageContextElement(this@UserActivityV3)) {
-                        LocalRuleDb.run {
+                        LocalRuleDb.execute {
                             if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
                         }
                         mUserViewModel.isUserMuted.value = nowMuted

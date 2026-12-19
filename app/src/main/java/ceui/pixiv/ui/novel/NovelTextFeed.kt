@@ -870,7 +870,7 @@ fun novelTagsRenderer(
             // 预览的记录会回退成关键词卡，语义正确。
             cell.binding.tagsFlow.onPinTag = { name, _, newPinned ->
                 lifecycleOwner.lifecycleScope.launch {
-                    LocalRuleDb.run {
+                    LocalRuleDb.execute {
                         PixivOperate.insertPinnedSearchHistory(
                             name,
                             SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,

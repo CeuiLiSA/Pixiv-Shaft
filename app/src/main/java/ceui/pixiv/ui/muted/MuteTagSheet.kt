@@ -140,7 +140,7 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
         binding.btnSave.isVisible = tags.isNotEmpty() || author != null
         binding.btnSave.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this@MuteTagSheet)) {
-            val state = LocalRuleDb.run { loadMutedState() }
+            val state = LocalRuleDb.execute { loadMutedState() }
             if (!isAdded) return@launch
             applyMutedState(state)
             binding.btnSave.setOnClickListener { save() }
@@ -410,7 +410,7 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
             val hits = if (toMute.isEmpty()) {
                 emptyList()
             } else {
-                LocalRuleDb.run {
+                LocalRuleDb.execute {
                     // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
                     // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
                     val remainingMuted = if (toUnMute.isEmpty()) {
@@ -428,7 +428,7 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
                 }
             }
             if (hits.isEmpty()) {
-                LocalRuleDb.run { commit(toMute, toUnMute, user) }
+                LocalRuleDb.execute { commit(toMute, toUnMute, user) }
                 showSavedToast()
                 return@launch
             }
@@ -438,7 +438,7 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
             }
             TagRuleConflictDialog.show(host, hits) { keep ->
                 scope.launch {
-                    val toWrite = LocalRuleDb.run {
+                    val toWrite = LocalRuleDb.execute {
                         val resolved = TagRuleConflictDialog.resolve(hits, keep, toMute)
                         commit(resolved, toUnMute, user)
                         resolved

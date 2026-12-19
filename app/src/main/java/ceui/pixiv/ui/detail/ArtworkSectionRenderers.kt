@@ -611,7 +611,7 @@ internal fun ArtworkV3Fragment.tagsRenderer() =
             }
             b.tagsFlow.onPinTag = { name, translated, newPinned ->
                 viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this@tagsRenderer)) {
-                    LocalRuleDb.run {
+                    LocalRuleDb.execute {
                         val tagBean = TagsBean().apply {
                             this.name = name
                             this.translated_name = translated

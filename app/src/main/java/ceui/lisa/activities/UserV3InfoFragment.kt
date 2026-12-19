@@ -78,7 +78,7 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
             val generation = ++muteToggleGeneration
             lifecycleScope.launch(DbCallTracker.pageContextElement(this@UserV3InfoFragment)) {
                 val success = try {
-                    LocalRuleDb.run {
+                    LocalRuleDb.execute {
                         if (desired) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
                     }
                     true

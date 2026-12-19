@@ -17,7 +17,7 @@ import timber.log.Timber
 object LocalRuleDb {
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
 
-    suspend fun <T> run(block: () -> T): T = withContext(dispatcher) { block() }
+    suspend fun <T> execute(block: () -> T): T = withContext(dispatcher) { block() }
 
     /** 不需要等待结果的写入，供 Java 调用方复用同一条串行队列。 */
     @JvmStatic

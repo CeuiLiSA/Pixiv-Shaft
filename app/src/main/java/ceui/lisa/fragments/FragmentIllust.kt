@@ -1020,7 +1020,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         flow.setOnItemLongClickListener(null)
         flow.onPinTag = { name, translated, pinned ->
             viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this@FragmentIllust)) {
-                LocalRuleDb.run {
+                LocalRuleDb.execute {
                     val tag = ceui.lisa.models.TagsBean().apply {
                         this.name = name
                         this.translated_name = translated

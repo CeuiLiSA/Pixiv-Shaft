@@ -106,7 +106,7 @@ class V3TagFlowView @JvmOverloads constructor(
     fun showTagActionMenu(name: String, translation: String?, allowTopicAuthors: Boolean = true) {
         val appContext = context.applicationContext ?: context
         localScope().launch {
-            val (existing, alreadyMuted) = LocalRuleDb.run {
+            val (existing, alreadyMuted) = LocalRuleDb.execute {
                 val existing = PixivOperate.getSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
                 val alreadyMuted = AppDatabase.getAppDatabase(appContext).searchDao()
                     .getTagMuteEntityByID(name.hashCode()) != null
@@ -159,7 +159,7 @@ class V3TagFlowView @JvmOverloads constructor(
                 onTagActionsChanged?.run()
             } else {
                 launchLocalWrite {
-                    LocalRuleDb.run {
+                    LocalRuleDb.execute {
                         val preview = existing?.previewIllustsJson ?: buildPinnedTagPreviewJson(
                             TagsBean().apply {
                                 this.name = name
@@ -268,7 +268,7 @@ class V3TagFlowView @JvmOverloads constructor(
         }
         launchLocalWrite {
             // Java 方法的参数名对 Kotlin 不可见，这里只能按位置传。
-            val hits: List<TagRuleConflict.Hit>? = LocalRuleDb.run {
+            val hits: List<TagRuleConflict.Hit>? = LocalRuleDb.execute {
                 val hits = TagRuleConflict.findIncomingConflicts(
                     listOf(bean),
                     false,
@@ -289,7 +289,7 @@ class V3TagFlowView @JvmOverloads constructor(
             }
             TagRuleConflictDialog.show(context, hits) { keep ->
                 launchLocalWrite {
-                    val toWrite = LocalRuleDb.run {
+                    val toWrite = LocalRuleDb.execute {
                         val toWrite = TagRuleConflictDialog.resolve(hits, keep, listOf(bean))
                         toWrite.forEach { PixivOperate.muteTag(it) }
                         toWrite
@@ -309,7 +309,7 @@ class V3TagFlowView @JvmOverloads constructor(
             this.translated_name = translated
         }
         launchLocalWrite {
-            LocalRuleDb.run { PixivOperate.unMuteTag(bean, false) }
+            LocalRuleDb.execute { PixivOperate.unMuteTag(bean, false) }
             Toaster.showShort(R.string.string_383)
             onTagActionsChanged?.run()
         }
