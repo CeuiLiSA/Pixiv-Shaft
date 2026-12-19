@@ -955,10 +955,28 @@ public class CronetInterceptor implements Interceptor {
             if (readLogEnabled) {
                 GlideImageTraceId trace = httpRequest.tag(GlideImageTraceId.class);
                 String range = httpRequest.header("Range");
+                String ifRange = httpRequest.header("If-Range");
+                String cl = firstHeaderIgnoreCase(info, "content-length");
+                String ce = firstHeaderIgnoreCase(info, "content-encoding");
+                String cr = firstHeaderIgnoreCase(info, "content-range");
                 logReadEvent("headers", " trace=" + (trace == null ? "-" : trace.getValue())
-                        + " range=" + (range == null ? "-" : range) + " code=" + info.getHttpStatusCode()
+                        + " range=" + (range == null ? "-" : range)
+                        + " ifRange=" + (ifRange == null ? "-" : ifRange)
+                        + " code=" + info.getHttpStatusCode()
+                        + " cl=" + (cl == null ? "-" : cl)
+                        + " ce=" + (ce == null ? "-" : ce)
+                        + " cr=" + (cr == null ? "-" : cr)
                         + " protocol=" + info.getNegotiatedProtocol() + " path=" + httpRequest.url().encodedPath());
             }
+        }
+
+        private static String firstHeaderIgnoreCase(UrlResponseInfo info, String name) {
+            for (Map.Entry<String, List<String>> entry : info.getAllHeaders().entrySet()) {
+                if (name.equalsIgnoreCase(entry.getKey()) && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                    return entry.getValue().get(0);
+                }
+            }
+            return null;
         }
 
         synchronized void startReading() {
