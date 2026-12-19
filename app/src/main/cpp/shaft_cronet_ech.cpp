@@ -216,6 +216,7 @@ bool IsDirectConnectEchHost(const char* host, std::size_t len, bool is_quic) {
         "accounts.pixiv.net",
         "comic.pixiv.net",
         "api.fanbox.cc",
+        "i.pximg.net",
     };
     for (std::string_view candidate : kDirectHosts) {
         if (EqualsIgnoreCaseAscii(sv, candidate)) {

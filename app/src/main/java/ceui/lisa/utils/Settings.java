@@ -290,6 +290,9 @@ public class Settings {
     //直连模式下是否尝试为 Cronet 启用 ECH（默认关闭）
     private boolean tryEch = false;
 
+    private String cronetAlpnMode = "auto";
+    private volatile boolean cronetImageReadLogEnabled;
+
     private boolean relatedIllustNoLimit = true;
 
     //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
@@ -1222,6 +1225,22 @@ public class Settings {
 
     public void setTryEch(boolean tryEch) {
         this.tryEch = tryEch;
+    }
+
+    public String getCronetAlpnMode() {
+        return cronetAlpnMode;
+    }
+
+    public void setCronetAlpnMode(String cronetAlpnMode) {
+        this.cronetAlpnMode = cronetAlpnMode;
+    }
+
+    public boolean isCronetImageReadLogEnabled() {
+        return cronetImageReadLogEnabled;
+    }
+
+    public void setCronetImageReadLogEnabled(boolean cronetImageReadLogEnabled) {
+        this.cronetImageReadLogEnabled = cronetImageReadLogEnabled;
     }
 
     public boolean isMainViewR18() {

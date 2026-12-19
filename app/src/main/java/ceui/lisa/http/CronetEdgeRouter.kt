@@ -61,6 +61,7 @@ internal class CronetEdgeRouter(
     },
     private val echCoordinator: CronetEchCoordinator? = null,
     private val echEngineRotateExecutor: ExecutorService = defaultEchEngineRotateExecutor,
+    val alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO,
 ) {
 
     interface EngineFactory {
@@ -1212,16 +1213,18 @@ internal class CronetEdgeRouter(
         @JvmStatic
         fun createDefault(context: Context): CronetEdgeRouter {
             val appContext = context.applicationContext ?: context
+            val alpnMode = CronetAlpnMode.fromId(Shaft.sSettings?.cronetAlpnMode)
             val allocator = DirectoryStorageAllocator(File(appContext.cacheDir, "cronet"))
             val engineFactory = object : EngineFactory {
-                override fun create(edgeIp: String, storageDir: File?): CronetEngine = buildCronetEngine(appContext, edgeIp, storageDir)
+                override fun create(edgeIp: String, storageDir: File?): CronetEngine =
+                    buildCronetEngine(appContext, edgeIp, storageDir, alpnMode)
             }
             val edgeProbe = object : EdgeProbe {
                 override fun probe(
                     edgeIp: String,
                     timeoutMs: Long,
                     cancelSignal: AtomicBoolean,
-                ): ProbeAttempt = probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal)
+                ): ProbeAttempt = probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal, alpnMode)
             }
             val dohProvider = DefaultDohIpProvider()
             val store = MmkvPreferredIpStore()
@@ -1233,6 +1236,7 @@ internal class CronetEdgeRouter(
                 preferredIpStore = store,
                 storageAllocator = allocator,
                 echCoordinator = echCoordinator,
+                alpnMode = alpnMode,
             )
         }
 
@@ -1241,10 +1245,11 @@ internal class CronetEdgeRouter(
             context: Context,
             edgeIp: String,
             storageDir: File?,
+            alpnMode: CronetAlpnMode,
         ): CronetEngine {
             val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
+                .enableQuic(alpnMode.quicEnabled)
+                .enableHttp2(alpnMode.http2Enabled)
                 .setExperimentalOptions(buildExperimentalOptions(edgeIp))
             if (storageDir != null) {
                 if (!storageDir.exists()) {
@@ -1252,8 +1257,10 @@ internal class CronetEdgeRouter(
                 }
                 builder.setStoragePath(storageDir.absolutePath)
             }
-            for (host in activeDirectConnectHostList()) {
-                builder.addQuicHint(host, 443, 443)
+            if (alpnMode.quicEnabled) {
+                for (host in activeDirectConnectHostList()) {
+                    builder.addQuicHint(host, 443, 443)
+                }
             }
             return builder.build()
         }
@@ -1268,15 +1275,16 @@ internal class CronetEdgeRouter(
             edgeIp: String,
             timeoutMs: Long,
             cancelSignal: AtomicBoolean,
+            alpnMode: CronetAlpnMode,
         ): ProbeAttempt {
             val startMs = SystemClock.elapsedRealtime()
             if (cancelSignal.get()) {
                 return ProbeAttempt(edgeIp, null, null, 1L, "cancelled")
             }
             val probeEngine = org.chromium.net.ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
-                .addQuicHint(PROBE_HOST, 443, 443)
+                .enableQuic(alpnMode.quicEnabled)
+                .enableHttp2(alpnMode.http2Enabled)
+                .apply { if (alpnMode.quicEnabled) addQuicHint(PROBE_HOST, 443, 443) }
                 .setExperimentalOptions(buildExperimentalOptions(edgeIp))
                 .build()
 
@@ -1394,10 +1402,14 @@ internal class CronetEdgeRouter(
             val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
             val info = responseInfoRef.get()
             if (info != null) {
+                val protocol = info.negotiatedProtocol
+                if (!alpnMode.accepts(protocol)) {
+                    return ProbeAttempt(edgeIp, null, protocol, elapsed, alpnMode.mismatchMessage(protocol))
+                }
                 return ProbeAttempt(
                     ip = edgeIp,
                     httpCode = info.httpStatusCode,
-                    protocol = info.negotiatedProtocol,
+                    protocol = protocol,
                     elapsedMs = elapsed,
                 )
             }

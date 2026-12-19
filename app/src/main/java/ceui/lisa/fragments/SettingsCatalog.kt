@@ -263,6 +263,18 @@ object SettingsCatalog {
         add(Entry(EXPERIMENTAL, R.id.log_file_enable_rela, R.string.setting_log_file_enable, R.string.setting_log_file_desc, keywords = "日志 文件 调试 落盘 log timber"))
         add(Entry(EXPERIMENTAL, R.id.db_stall_records_rela, R.string.db_stall_records_title, R.string.db_stall_records_entry_desc, keywords = "数据库 死锁 排队 耗时 异常 记录 卡顿 sql db stall"))
         add(Entry(EXPERIMENTAL, R.id.ech_manage_rela, R.string.ech_manage_title, R.string.ech_manage_desc, keywords = "ech encrypted client hello echconfiglist retry_configs https 65 dns base64 hex quic 试验性"))
+        add(Entry(EXPERIMENTAL, R.id.cronet_alpn_rela, R.string.cronet_alpn_title, R.string.cronet_alpn_desc, keywords = "cronet alpn http/1.1 h2 h3 quic 直连"))
+        if (ceui.lisa.BuildConfig.IS_DEBUG_MODE) {
+            add(
+                Entry(
+                    EXPERIMENTAL,
+                    R.id.cronet_image_read_log,
+                    R.string.cronet_image_read_log_title,
+                    R.string.cronet_image_read_log_desc,
+                    keywords = "cronet PixivImageCronetRead 图片 日志 read data eof",
+                ),
+            )
+        }
         add(Entry(EXPERIMENTAL, R.id.is_firebase_enable, R.string.string_367, keywords = "统计 分析 隐私 数据收集 遥测 firebase analytics"))
     }
 

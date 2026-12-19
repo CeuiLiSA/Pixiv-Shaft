@@ -10,6 +10,7 @@ import ceui.lisa.http.CfBlockDetector
 import ceui.lisa.http.CfPreferredDns
 import ceui.lisa.http.CfPreferredEdgeStore
 import ceui.lisa.http.CloudflareIpv4Ranges
+import ceui.lisa.http.CronetAlpnMode
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.HttpDns
 import ceui.lisa.http.IPv4OnlyDns
@@ -1202,7 +1203,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         TargetKind.IMAGE -> {
             if (ImageHostManager.isCloudflareEdgeMode()) {
                 if (direct) {
-                    strRes(R.string.network_test_path_cronet)
+                    cronetPathDescription()
                 } else {
                     strRes(R.string.network_test_path_standard_tls)
                 }
@@ -1213,7 +1214,17 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             }
         }
         TargetKind.PIXSHAFT -> strRes(R.string.network_test_path_standard_tls)
-        else -> if (direct) strRes(R.string.network_test_path_cronet) else strRes(R.string.network_test_path_standard_tls)
+        else -> if (direct) cronetPathDescription() else strRes(R.string.network_test_path_standard_tls)
+    }
+
+    private fun cronetPathDescription(bypassDns: Boolean = false): String {
+        val mode = CronetInterceptor.getActiveAlpnMode(Shaft.getContext())
+        return if (mode == CronetAlpnMode.AUTO) {
+            strRes(if (bypassDns) R.string.network_test_path_cronet_bypass else R.string.network_test_path_cronet)
+        } else {
+            val label = if (bypassDns) R.string.network_test_path_cronet_alpn_bypass else R.string.network_test_path_cronet_alpn
+            strRes(label, mode.id.uppercase())
+        }
     }
 
     /**
@@ -1228,12 +1239,17 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         direct: Boolean,
         bypassDns: Boolean = false,
     ): HandshakeResult {
+        // 固定边缘 IP 的单协议诊断只报告指定 IP 的结果。
         val canProbeCronet = direct &&
             cfg.rootUrl == null &&
             (
                 cfg.kind == TargetKind.APP_API ||
                     cfg.kind == TargetKind.WEB_API ||
                     (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode())
+                ) &&
+            (
+                CfPreferredEdgeStore.activeIpv4OrNull() == null ||
+                    CronetInterceptor.getActiveAlpnMode(Shaft.getContext()) == CronetAlpnMode.AUTO
                 )
         // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
         val first = httpsHandshakeSampled(
@@ -1319,7 +1335,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     ): HandshakeResult {
         val pathDesc = when {
             fakeIp -> strRes(R.string.network_test_path_fakeip)
-            bypassDns -> strRes(R.string.network_test_path_cronet_bypass)
+            bypassDns -> cronetPathDescription(bypassDns = true)
             else -> handshakePathDesc(cfg, direct)
         }
         val stepIdx = work[idx].steps.size

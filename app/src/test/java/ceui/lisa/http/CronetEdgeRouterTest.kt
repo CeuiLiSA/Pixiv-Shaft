@@ -1,5 +1,7 @@
 package ceui.lisa.http
 
+import ceui.lisa.activities.Shaft
+import ceui.lisa.utils.Settings
 import ceui.pixiv.download.ImageHeaderHedgeCall
 import java.io.File
 import java.io.IOException
@@ -48,6 +50,46 @@ class CronetEdgeRouterTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun `Cronet ALPN defaults to auto and each explicit mode accepts its protocol`() {
+        assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId(Settings().cronetAlpnMode))
+        assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId(null))
+        assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId("unknown"))
+        for ((mode, expectedProtocol) in listOf(
+            CronetAlpnMode.AUTO to Protocol.HTTP_2,
+            CronetAlpnMode.HTTP_1_1 to Protocol.HTTP_1_1,
+            CronetAlpnMode.H2 to Protocol.HTTP_2,
+            CronetAlpnMode.H3 to Protocol.QUIC,
+        )) {
+            val protocol = if (mode == CronetAlpnMode.AUTO) "h2" else mode.id
+            val engine = FakeCronetEngine("104.18.42.239", protocol = protocol)
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine, mode)).build()
+            val request = Request.Builder().url("https://app-api.pixiv.net/check").build()
+            client.newCall(request).execute().use { response ->
+                assertEquals(expectedProtocol, response.protocol)
+            }
+        }
+    }
+
+    @Test
+    fun `strict H3 rejects TCP before reading API or image bodies`() {
+        withCloudflareImages {
+            for (url in listOf("https://app-api.pixiv.net/check", "https://i.pximg.net/image.jpg")) {
+                for (protocol in listOf("h2", "http/1.1")) {
+                    val engine = FakeCronetEngine("104.18.42.239", protocol = protocol)
+                    val client = OkHttpClient.Builder()
+                        .addInterceptor(CronetInterceptor(engine, CronetAlpnMode.H3))
+                        .build()
+                    val request = Request.Builder().url(url).build()
+                    val failure = runCatching { client.newCall(request).execute().close() }.exceptionOrNull()
+                    assertTrue(failure is IOException)
+                    assertTrue(failure!!.message.orEmpty().contains("requires h3, negotiated $protocol"))
+                    assertEquals(0, engine.readCount.get())
+                }
+            }
+        }
+    }
+
+    @Test
     fun `Cronet image prefetches before the consumer reads and enforces its read timeout`() {
         withCloudflareImages {
             val engine = FakeCronetEngine("104.18.42.239", responseBody = "image", stallAfterFirstRead = true)
@@ -70,8 +112,24 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `Cronet image read log defaults off while recording the request summary`() {
+        withCloudflareImages {
+            val engine = FakeCronetEngine("104.18.42.239", responseBody = "image")
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val request = Request.Builder().url("https://i.pximg.net/quiet-test.jpg").build()
+            client.newCall(request).execute().use { response ->
+                assertEquals("image", response.body?.string())
+            }
+            assertTrue(ShadowLog.getLogsForTag("PixivImageCronetRead").isEmpty())
+            assertTrue(engine.bodyCompleted.await(2, TimeUnit.SECONDS))
+            assertTrue(ShadowLog.getLogsForTag("CronetInterceptor").any { it.msg.contains("GET /quiet-test.jpg 200") })
+        }
+    }
+
+    @Test
     fun `Cronet image prefetches to EOF before the consumer reads and logs each callback`() {
         withCloudflareImages {
+            Shaft.sSettings.isCronetImageReadLogEnabled = true
             val payload = "01234".repeat(20_000)
             val engine = FakeCronetEngine("104.18.42.239", responseBody = payload)
             val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
@@ -171,10 +229,13 @@ class CronetEdgeRouterTest {
 
     private fun withCloudflareImages(test: () -> Unit) {
         val previous = ImageHostManager.getMode()
+        val previousSettings = Shaft.sSettings
         ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        Shaft.sSettings = Settings()
         try {
             test()
         } finally {
+            Shaft.sSettings = previousSettings
             ImageHostManager.setMode(previous)
         }
     }

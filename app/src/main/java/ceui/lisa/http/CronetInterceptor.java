@@ -3,7 +3,9 @@ package ceui.lisa.http;
 import android.content.Context;
 import android.util.Log;
 import ceui.lisa.BuildConfig;
+import ceui.lisa.activities.Shaft;
 import ceui.lisa.core.GlideImageTraceId;
+import ceui.lisa.utils.Settings;
 import timber.log.Timber;
 
 import org.chromium.net.CronetEngine;
@@ -15,6 +17,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.net.ProtocolException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -111,14 +114,16 @@ public class CronetInterceptor implements Interceptor {
     }
 
     /**
-     * 直连开启时给 client 挂上 Cronet。libcronet 加载失败（安装包里的 .so 损坏、ABI 缺失等）时
-     * 不挂，client 退回普通 OkHttp：直连不可用，但不能因此每次发请求都崩。
+     * 直连开启时给 client 挂上 Cronet。引擎不可用时，自动模式退回 OkHttp，
+     * 指定 ALPN 时由拦截器报告失败，避免把其他协议当成测试成功。
      */
     public static void installOn(OkHttpClient.Builder builder, Context context) {
         CronetEdgeRouter router = getRouter(context);
         CronetEdgeRouter.ManagedEngine handle = router.acquireActiveEngine();
         if (handle != null) {
             handle.release();
+        }
+        if (handle != null || router.getAlpnMode() != CronetAlpnMode.AUTO) {
             File cacheDir = context != null ? context.getApplicationContext().getCacheDir() : null;
             builder.addInterceptor(new CronetInterceptor(router, cacheDir));
         }
@@ -141,11 +146,17 @@ public class CronetInterceptor implements Interceptor {
     private final CronetEngine fixedEngine;
     private final CronetEdgeRouter router;
     private final File uploadSpoolDir;
+    private final CronetAlpnMode alpnMode;
 
     public CronetInterceptor(CronetEngine engine) {
+        this(engine, CronetAlpnMode.AUTO);
+    }
+
+    CronetInterceptor(CronetEngine engine, CronetAlpnMode alpnMode) {
         this.fixedEngine = engine;
         this.router = null;
         this.uploadSpoolDir = null;
+        this.alpnMode = alpnMode;
     }
 
     CronetInterceptor(CronetEdgeRouter router) {
@@ -156,6 +167,11 @@ public class CronetInterceptor implements Interceptor {
         this.fixedEngine = null;
         this.router = router;
         this.uploadSpoolDir = uploadSpoolDir;
+        this.alpnMode = router.getAlpnMode();
+    }
+
+    public static CronetAlpnMode getActiveAlpnMode(Context context) {
+        return getRouter(context).getAlpnMode();
     }
 
     public static boolean shouldInterceptHost(String host) {
@@ -320,10 +336,10 @@ public class CronetInterceptor implements Interceptor {
         while (true) {
             CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireActiveEngine();
             if (handle == null) {
-                if (recoveryRetries == 0) {
+                if (recoveryRetries == 0 && alpnMode == CronetAlpnMode.AUTO) {
                     return chain.proceed(request);
                 }
-                throw new IOException("Cronet engine unavailable on retry");
+                throw new IOException("Cronet engine unavailable for ALPN " + alpnMode.getId());
             }
 
             String edgeIp = handle.getEdgeIp();
@@ -383,6 +399,14 @@ public class CronetInterceptor implements Interceptor {
                 && CronetEdgeRouter.PXIMG_I_HOST.equalsIgnoreCase(request.url().host());
     }
 
+    private boolean rejectUnexpectedProtocol(UrlRequest request, UrlResponseInfo info, Throwable[] error) {
+        String protocol = info.getNegotiatedProtocol();
+        if (alpnMode.accepts(protocol)) return false;
+        error[0] = new ProtocolException(alpnMode.mismatchMessage(protocol));
+        request.cancel();
+        return true;
+    }
+
     private Response executeWithEngine(
             Chain chain,
             Request request,
@@ -430,6 +454,7 @@ public class CronetInterceptor implements Interceptor {
             UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
                 @Override
                 public void onRedirectReceived(UrlRequest req, UrlResponseInfo info, String newUrl) {
+                    if (rejectUnexpectedProtocol(req, info, error)) return;
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
                     Log.d(TAG, "  ↳ redirect [" + elapsed + "ms] → " + newUrl);
                     req.followRedirect();
@@ -437,6 +462,7 @@ public class CronetInterceptor implements Interceptor {
 
                 @Override
                 public void onResponseStarted(UrlRequest req, UrlResponseInfo info) {
+                    if (rejectUnexpectedProtocol(req, info, error)) return;
                     responseInfo[0] = info;
                     ttfb[0] = (System.nanoTime() - startTime) / 1_000_000;
                     Log.d(TAG, "  ↳ response started [TTFB " + ttfb[0] + "ms] "
@@ -470,7 +496,7 @@ public class CronetInterceptor implements Interceptor {
                 public void onFailed(UrlRequest req, UrlResponseInfo info, CronetException e) {
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
                     Log.e(TAG, "  ✗ failed [" + elapsed + "ms]" + edgeSuffix + " " + e.getMessage());
-                    error[0] = e;
+                    if (error[0] == null) error[0] = e;
                     latch.countDown();
                     releaseHandleOnce.run();
                 }
@@ -666,6 +692,7 @@ public class CronetInterceptor implements Interceptor {
             UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
                 @Override
                 public void onRedirectReceived(UrlRequest req, UrlResponseInfo info, String newUrl) {
+                    if (rejectUnexpectedProtocol(req, info, headerError)) return;
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
                     Log.d(TAG, "  ↳ redirect [" + elapsed + "ms] → " + newUrl);
                     req.followRedirect();
@@ -673,6 +700,7 @@ public class CronetInterceptor implements Interceptor {
 
                 @Override
                 public void onResponseStarted(UrlRequest req, UrlResponseInfo info) {
+                    if (rejectUnexpectedProtocol(req, info, headerError)) return;
                     responseInfo[0] = info;
                     ttfb[0] = (System.nanoTime() - startTime) / 1_000_000;
                     Log.d(TAG, "  ↳ response started [TTFB " + ttfb[0] + "ms] "
@@ -703,7 +731,7 @@ public class CronetInterceptor implements Interceptor {
                 public void onFailed(UrlRequest req, UrlResponseInfo info, CronetException e) {
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
                     Log.e(TAG, "  ✗ failed [" + elapsed + "ms]" + edgeSuffix + " " + e.getMessage());
-                    if (responseInfo[0] == null) {
+                    if (responseInfo[0] == null && headerError[0] == null) {
                         headerError[0] = e;
                     }
                     stream.finish(info, e);
@@ -902,6 +930,7 @@ public class CronetInterceptor implements Interceptor {
         final String edgeSuffix;
         final long startTime;
         final String streamId;
+        final boolean readLogEnabled;
         final long[] ttfb;
         final Call call;
         final int readTimeoutMillis;
@@ -914,14 +943,16 @@ public class CronetInterceptor implements Interceptor {
             this.shortUrl = shortUrl;
             this.edgeSuffix = edgeSuffix;
             this.startTime = startTime;
-            this.streamId = Long.toString(startTime, 36);
+            Settings settings = Shaft.sSettings;
+            this.readLogEnabled = BuildConfig.IS_DEBUG_MODE && settings != null && settings.isCronetImageReadLogEnabled();
+            this.streamId = readLogEnabled ? Long.toString(startTime, 36) : "";
             this.ttfb = ttfb;
             this.call = call;
             this.readTimeoutMillis = readTimeoutMillis;
         }
 
         void logHeaders(Request httpRequest, UrlResponseInfo info) {
-            if (BuildConfig.IS_DEBUG_MODE) {
+            if (readLogEnabled) {
                 GlideImageTraceId trace = httpRequest.tag(GlideImageTraceId.class);
                 String range = httpRequest.header("Range");
                 logReadEvent("headers", " trace=" + (trace == null ? "-" : trace.getValue())
@@ -938,7 +969,7 @@ public class CronetInterceptor implements Interceptor {
         synchronized boolean pausePrefetchAt(long offset) {
             if (bytesRead.get() >= offset) return false;
             prefetchLimit = offset;
-            if (BuildConfig.IS_DEBUG_MODE) logReadEvent("prefetch_limit", " limit=" + offset);
+            if (readLogEnabled) logReadEvent("prefetch_limit", " limit=" + offset);
             return true;
         }
 
@@ -959,8 +990,10 @@ public class CronetInterceptor implements Interceptor {
             readBuffer.clear();
             readBuffer.limit((int) Math.min(remaining, readBuffer.capacity()));
             readPending = true;
-            readSequence.incrementAndGet();
-            logReadEvent("read", "");
+            if (readLogEnabled) {
+                readSequence.incrementAndGet();
+                logReadEvent("read", "");
+            }
             try {
                 request.read(readBuffer);
             } catch (IllegalStateException failure) {
@@ -975,7 +1008,7 @@ public class CronetInterceptor implements Interceptor {
             readPending = false;
             int count = buffer.remaining();
             bytesRead.addAndGet(count);
-            if (BuildConfig.IS_DEBUG_MODE) logReadEvent("data", " bytes=" + count);
+            if (readLogEnabled) logReadEvent("data", " bytes=" + count);
             if (closed.get()) {
                 request.cancel();
                 return;
@@ -989,7 +1022,7 @@ public class CronetInterceptor implements Interceptor {
         }
 
         private void logReadEvent(String event, String detail) {
-            if (BuildConfig.IS_DEBUG_MODE) {
+            if (readLogEnabled) {
                 long now = System.nanoTime();
                 Log.d(IMAGE_READ_TAG, "stream=" + streamId + " event=" + event + " readSeq=" + readSequence.get()
                         + " atNs=" + now + " elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(now - startTime)
@@ -999,7 +1032,7 @@ public class CronetInterceptor implements Interceptor {
 
         void finish(UrlResponseInfo info, Throwable error) {
             if (!finished.compareAndSet(false, true)) return;
-            if (BuildConfig.IS_DEBUG_MODE) {
+            if (readLogEnabled) {
                 if (error == null) {
                     logReadEvent("eof", "");
                 } else {
