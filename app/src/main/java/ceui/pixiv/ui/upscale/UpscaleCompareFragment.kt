@@ -9,12 +9,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.pixiv.ui.common.saveImageToGallery
 import ceui.pixiv.ui.common.setupZoomSync
 import ceui.pixiv.utils.loadZoomImage
 import com.bumptech.glide.Glide
 import com.github.panpf.zoomimage.GlideZoomImageView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class UpscaleCompareFragment : Fragment() {
@@ -46,16 +50,26 @@ class UpscaleCompareFragment : Fragment() {
         imageEnhanced.loadZoomImage(File(upscaledPath), requestManager = glide)
 
         view.findViewById<TextView>(R.id.save_original).setOnClickListener {
+            val appContext = requireContext().applicationContext
             val file = File(originalPath)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "original_${System.currentTimeMillis()}.png")
+            viewLifecycleOwner.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    if (file.exists()) {
+                        saveImageToGallery(appContext, file, "original_${System.currentTimeMillis()}.png")
+                    }
+                }
             }
         }
 
         view.findViewById<TextView>(R.id.save_enhanced).setOnClickListener {
+            val appContext = requireContext().applicationContext
             val file = File(upscaledPath)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "upscaled_${System.currentTimeMillis()}.png")
+            viewLifecycleOwner.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    if (file.exists()) {
+                        saveImageToGallery(appContext, file, "upscaled_${System.currentTimeMillis()}.png")
+                    }
+                }
             }
         }
 

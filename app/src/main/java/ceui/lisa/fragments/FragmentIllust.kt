@@ -73,8 +73,10 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.SystemBarMetrics
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.lisa.utils.ShareIllust
 import ceui.pixiv.cache.ObjectPool
@@ -1047,13 +1049,21 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         }
         flow.setOnItemLongClickListener(null)
         flow.onPinTag = { name, translated, pinned ->
-            val tag = ceui.lisa.models.TagsBean().apply {
-                this.name = name
-                this.translated_name = translated
+            viewLifecycleOwner.lifecycleScope.launch(DbCallTracker.pageContextElement(this@FragmentIllust)) {
+                LocalRuleDb.execute {
+                    val tag = ceui.lisa.models.TagsBean().apply {
+                        this.name = name
+                        this.translated_name = translated
+                    }
+                    PixivOperate.insertPinnedSearchHistory(
+                        name,
+                        SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                        pinned,
+                        if (pinned) buildPinnedTagPreviewJson(tag, illust) else null,
+                    )
+                }
+                Common.showToast(R.string.operate_success)
             }
-            PixivOperate.insertPinnedSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
-                pinned, if (pinned) buildPinnedTagPreviewJson(tag, illust) else null)
-            Common.showToast(R.string.operate_success)
         }
         flow.onViewAuthorWorks = illust.user?.id?.takeIf { it > 0L }?.let { userId ->
             { tagName ->

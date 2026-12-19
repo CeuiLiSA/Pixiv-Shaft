@@ -29,10 +29,12 @@ import ceui.lisa.models.UserFollowDetail
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.DensityUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SystemBarMetrics
 import ceui.pixiv.feeds.FeedFragment
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
@@ -1333,14 +1335,15 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                     if (isMuted) getString(R.string.cancel_block_this_users_work)
                     else getString(R.string.block_this_users_work)
                 ) {
-                    if (isMuted) {
-                        PixivOperate.unMuteUser(data.user)
-                        mUserViewModel.isUserMuted.value = false
-                    } else {
-                        PixivOperate.muteUser(data.user)
-                        mUserViewModel.isUserMuted.value = true
+                    val nowMuted = !isMuted
+                    val user = data.user
+                    lifecycleScope.launch(DbCallTracker.pageContextElement(this@UserActivityV3)) {
+                        LocalRuleDb.execute {
+                            if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                        }
+                        mUserViewModel.isUserMuted.value = nowMuted
+                        mUserViewModel.refreshEvent.value = Event(100, 0L)
                     }
-                    mUserViewModel.refreshEvent.value = Event(100, 0L)
                 }
                 item(getString(R.string.pixiv_block_menu)) {
                     ceui.pixiv.ui.user.PixivBlockOperate.showBlockDialog(this@UserActivityV3, data.user, isMuted) {
