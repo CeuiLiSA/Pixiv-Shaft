@@ -577,6 +577,40 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `H3 mode forces quic origins while AUTO does not`() {
+        val autoOptions = CronetEdgeRouter.buildExperimentalOptions("172.64.146.116", CronetAlpnMode.AUTO)
+        assertFalse(autoOptions.contains("origins_to_force_quic_on"))
+        assertFalse(autoOptions.contains("exponential_backoff_on_initial_delay"))
+
+        val h3Options = CronetEdgeRouter.buildExperimentalOptions("172.64.146.116", CronetAlpnMode.H3)
+        assertTrue(h3Options.contains("\"origins_to_force_quic_on\":\""))
+        assertTrue(h3Options.contains("app-api.pixiv.net:443"))
+        assertTrue(h3Options.contains("\"exponential_backoff_on_initial_delay\":false"))
+
+        val h2Options = CronetEdgeRouter.buildExperimentalOptions("172.64.146.116", CronetAlpnMode.H2)
+        assertTrue(h2Options.contains("\"exponential_backoff_on_initial_delay\":false"))
+        assertFalse(h2Options.contains("origins_to_force_quic_on"))
+    }
+
+    @Test
+    fun `clearBrokenAlternativeServices removes broken entries while preserving server cache`() {
+        val dir = kotlin.io.path.createTempDirectory("cronet-prefs-").toFile()
+        try {
+            val prefsDir = java.io.File(dir, "prefs").apply { mkdirs() }
+            val prefsFile = java.io.File(prefsDir, "local_prefs.json")
+            prefsFile.writeText(
+                """{"net":{"http_server_properties":{"broken_alternative_services":[{"host":"i.pximg.net","broken_count":35}],"servers":[{"server":"https://i.pximg.net"}],"version":5}}}""",
+            )
+            CronetEdgeRouter.clearBrokenAlternativeServices(dir)
+            val updated = prefsFile.readText()
+            assertFalse(updated.contains("broken_alternative_services"))
+            assertTrue(updated.contains("https://i.pximg.net"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `cached doh candidates are only read when secure dns is enabled`() {
         val cachedCalls = AtomicInteger(0)
         val routerDisabled = newTestRouter(

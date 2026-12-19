@@ -1075,23 +1075,57 @@ internal class CronetEdgeRouter(
             return activeDirectConnectHostList().joinToString(", ") { host -> "MAP $host $edgeIp" }
         }
 
+        private val clearedBrokenAltSvcOnStartup = AtomicBoolean(false)
+
         @JvmStatic
-        fun buildExperimentalOptions(edgeIp: String): String {
+        internal fun clearBrokenAlternativeServices(storageDir: File?) {
+            val prefsFile = storageDir?.let { File(it, "prefs/local_prefs.json") } ?: return
+            if (!prefsFile.isFile) return
+            runCatching {
+                val root = com.google.gson.JsonParser.parseString(prefsFile.readText()).asJsonObject
+                val props = root.getAsJsonObject("net")?.getAsJsonObject("http_server_properties") ?: return
+                if (props.remove("broken_alternative_services") != null) {
+                    prefsFile.writeText(root.toString())
+                    Timber.tag("CronetEdgeRouter").i("Cleared persisted broken_alternative_services before H3 engine build")
+                }
+            }.onFailure { failure ->
+                Timber.tag("CronetEdgeRouter").w(failure, "Failed to clear broken_alternative_services")
+            }
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO): String {
             val rules = buildHostResolverRules(edgeIp)
-            // 1. HostResolverRules：把全部 6 个白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
+            val backoffOption = if (alpnMode != CronetAlpnMode.AUTO) {
+                ",\"exponential_backoff_on_initial_delay\":false"
+            } else {
+                ""
+            }
+            val forceQuicOrigins = if (alpnMode == CronetAlpnMode.H3) {
+                val origins = activeDirectConnectHostList().joinToString(",") { host -> "$host:443" }
+                ",\"origins_to_force_quic_on\":\"$origins\""
+            } else {
+                ""
+            }
+            // 1. HostResolverRules：把全部白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
             // 2. QUIC 参数（经 libcronet url_request_context_config 确认支持）：
             //    - retry_without_alt_svc_on_quic_errors=false：QUIC 偶发失败时不要静默退回必遭
             //      TCP RST 的路径，让故障清晰上浮给 CronetEdgeRouter 计次与容灾切节点；
             //    - initial_delay_for_broken_alternative_service_seconds=1：避免单次 UDP 抖动把
             //      该域名的 QUIC 封禁默认的 300 秒；
             //    - store_server_configs_in_properties=true + max_server_configs_stored_in_properties=16：
-            //      持久化 6 个域名的 QUIC ServerConfig，加速复连握手。
+            //      持久化白名单域名的 QUIC ServerConfig，加速复连握手；
+            //    - 非 AUTO 模式下关闭 exponential_backoff_on_initial_delay；
+            //    - 仅 H3 严格模式下设置 origins_to_force_quic_on，避免 Cronet 在首连时抢跑 TCP HTTP/1.1。
             return "{\"HostResolverRules\":{\"host_resolver_rules\":\"$rules\"}," +
                 "\"QUIC\":{" +
                 "\"retry_without_alt_svc_on_quic_errors\":false," +
                 "\"initial_delay_for_broken_alternative_service_seconds\":1," +
                 "\"store_server_configs_in_properties\":true," +
                 "\"max_server_configs_stored_in_properties\":16" +
+                backoffOption +
+                forceQuicOrigins +
                 "}}"
         }
 
@@ -1250,10 +1284,13 @@ internal class CronetEdgeRouter(
             val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
                 .enableQuic(alpnMode.quicEnabled)
                 .enableHttp2(alpnMode.http2Enabled)
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp, alpnMode))
             if (storageDir != null) {
                 if (!storageDir.exists()) {
                     storageDir.mkdirs()
+                }
+                if (alpnMode != CronetAlpnMode.AUTO || clearedBrokenAltSvcOnStartup.compareAndSet(false, true)) {
+                    clearBrokenAlternativeServices(storageDir)
                 }
                 builder.setStoragePath(storageDir.absolutePath)
             }
@@ -1285,7 +1322,7 @@ internal class CronetEdgeRouter(
                 .enableQuic(alpnMode.quicEnabled)
                 .enableHttp2(alpnMode.http2Enabled)
                 .apply { if (alpnMode.quicEnabled) addQuicHint(PROBE_HOST, 443, 443) }
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp, alpnMode))
                 .build()
 
             val responseInfoRef = AtomicReference<UrlResponseInfo?>(null)
