@@ -12,8 +12,10 @@ import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -24,6 +26,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 原图断点续传加载器：基于原生 OkHttp 支持 Range 请求头与 .part 临时文件追加写入，
@@ -202,33 +205,55 @@ class ResumableOkHttpFetcher(
                     val append = decision.mode == StageStore.WriteMode.APPEND
                     var written = if (append) decision.startOffset else 0L
                     val total = decision.total
+                    val probedTotalRef = AtomicLong(if (total > 0) total else -1L)
                     var lastReportedPercent = -1
                     var lastReportedBytes = written
 
-                    lastReportedPercent = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 99) else 0
-                    onProgress(ImageFetcher.Progress(lastReportedPercent, written, total))
+                    val initialTotal = probedTotalRef.get()
+                    lastReportedPercent = if (initialTotal > 0) ((written * 100) / initialTotal).toInt().coerceIn(0, 99) else 0
+                    onProgress(ImageFetcher.Progress(lastReportedPercent, written, initialTotal))
 
-                    runInterruptible {
-                        responseBody.byteStream().use { inputStream ->
-                            FileOutputStream(partFile, append).use { outputStream ->
-                                val buffer = ByteArray(16384)
-                                var bytesRead: Int
-                                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                                    outputStream.write(buffer, 0, bytesRead)
-                                    written += bytesRead
-                                    val percent = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 99) else 0
-                                    if (percent != lastReportedPercent || written - lastReportedBytes >= 64 * 1024) {
-                                        lastReportedPercent = percent
-                                        lastReportedBytes = written
-                                        onProgress(ImageFetcher.Progress(percent, written, total))
+                    coroutineScope {
+                        val probeJob = if (total <= 0) {
+                            launch(Dispatchers.IO) {
+                                probeTotalBytes(client, request)?.let { probed ->
+                                    if (probedTotalRef.compareAndSet(-1L, probed)) {
+                                        val currentWritten = written
+                                        val percent = ((currentWritten * 100) / probed).toInt().coerceIn(0, 99)
+                                        onProgress(ImageFetcher.Progress(percent, currentWritten, probed))
                                     }
                                 }
-                                outputStream.flush()
                             }
+                        } else {
+                            null
+                        }
+                        try {
+                            runInterruptible {
+                                responseBody.byteStream().use { inputStream ->
+                                    FileOutputStream(partFile, append).use { outputStream ->
+                                        val buffer = ByteArray(16384)
+                                        var bytesRead: Int
+                                        while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                                            outputStream.write(buffer, 0, bytesRead)
+                                            written += bytesRead
+                                            val effectiveTotal = probedTotalRef.get()
+                                            val percent = if (effectiveTotal > 0) ((written * 100) / effectiveTotal).toInt().coerceIn(0, 99) else 0
+                                            if (percent != lastReportedPercent || written - lastReportedBytes >= 64 * 1024) {
+                                                lastReportedPercent = percent
+                                                lastReportedBytes = written
+                                                onProgress(ImageFetcher.Progress(percent, written, effectiveTotal))
+                                            }
+                                        }
+                                        outputStream.flush()
+                                    }
+                                }
+                            }
+                        } finally {
+                            probeJob?.cancel()
                         }
                     }
                     if (written != lastReportedBytes) {
-                        onProgress(ImageFetcher.Progress(lastReportedPercent, written, total))
+                        onProgress(ImageFetcher.Progress(lastReportedPercent, written, probedTotalRef.get()))
                     }
 
                     if (decision.total >= 0) {
@@ -262,6 +287,37 @@ class ResumableOkHttpFetcher(
             throw ce
         } finally {
             response?.close()
+        }
+    }
+
+    private suspend fun probeTotalBytes(client: OkHttpClient, originalRequest: Request): Long? {
+        val probeRequest = originalRequest.newBuilder()
+            .header("Range", "bytes=0-0")
+            .removeHeader("If-Range")
+            .build()
+        val call = client.newCall(probeRequest)
+        return try {
+            runInterruptible {
+                call.execute().use { resp ->
+                    if (resp.code != 206) {
+                        Timber.d("[ResumableFetcher] size probe ignored (HTTP %d)", resp.code)
+                        return@runInterruptible null
+                    }
+                    val total = StageStore.parseContentRange(resp.header("Content-Range"))?.total ?: -1L
+                    if (total > 0) {
+                        Timber.d("[ResumableFetcher] size probe total=%d", total)
+                        total
+                    } else {
+                        null
+                    }
+                }
+            }
+        } catch (ce: CancellationException) {
+            call.cancel()
+            throw ce
+        } catch (e: IOException) {
+            Timber.d(e, "[ResumableFetcher] size probe failed")
+            null
         }
     }
 }

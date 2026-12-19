@@ -287,6 +287,30 @@ class ResumableOkHttpFetcherTest {
     }
 
     @Test
+    fun `byte progress without content length probes total via range 0-0`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == "bytes=0-0") {
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 0-0/${payload.size}")
+                        .setBody(Buffer().write(payload, 0, 1))
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setChunkedBody(Buffer().write(payload), 128)
+                    .throttleBody(128, 80, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+        }
+
+        val progress = java.util.Collections.synchronizedList(mutableListOf<ImageFetcher.Progress>())
+        val file = testFetcher().fetchWithProgress(testUrl()) { progress.add(it) }
+
+        assertEquals(1000L, file.length())
+        assertTrue(progress.any { it.totalBytes == 1000L && it.percent > 0 })
+    }
+
+    @Test
     fun `byte progress without content length keeps total unknown and percent at zero`() = runTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
