@@ -98,14 +98,18 @@ internal class ParallelRangeTransfer(
                     if (tailStartDelayMs > 0) {
                         delay(tailStartDelayMs)
                         val shouldStart = synchronized(standbyLock) {
-                            if (frontDone) false else {
+                            if (frontDone) {
+                                false
+                            } else {
                                 backStarted = true
                                 true
                             }
                         }
                         if (!shouldStart) return@async
                         Timber.tag("PixivImageRanges").d(
-                            "standby range start from=%d host=%s", midpoint, request.url.host,
+                            "standby range start from=%d host=%s",
+                            midpoint,
+                            request.url.host,
                         )
                     } else {
                         synchronized(standbyLock) { backStarted = true }
@@ -149,7 +153,10 @@ internal class ParallelRangeTransfer(
                         for (slice in listOf(head, tail)) {
                             if (!slice.complete) {
                                 Timber.tag("PixivImageRanges").d(
-                                    "fill gap from=%d to=%d host=%s", slice.next, slice.end, request.url.host,
+                                    "fill gap from=%d to=%d host=%s",
+                                    slice.next,
+                                    slice.end,
+                                    request.url.host,
                                 )
                                 readRange(request, slice, writeRange)
                             }
@@ -191,7 +198,11 @@ internal class ParallelRangeTransfer(
         writeRange: (InputStream, LongRange, (Int) -> Unit) -> Unit,
     ) {
         Timber.tag("PixivImageRanges").d(
-            "range rescue phase=%s from=%d to=%d host=%s", stall.phase, slice.next, slice.end, request.url.host,
+            "range rescue phase=%s from=%d to=%d host=%s",
+            stall.phase,
+            slice.next,
+            slice.end,
+            request.url.host,
         )
         readRange(request, slice, writeRange)
     }

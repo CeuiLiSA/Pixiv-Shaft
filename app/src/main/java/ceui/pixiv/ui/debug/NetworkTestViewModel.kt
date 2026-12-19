@@ -1201,8 +1201,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     private fun handshakePathDesc(cfg: TargetConfig, direct: Boolean): String = when (cfg.kind) {
         TargetKind.IMAGE -> {
             if (ImageHostManager.isCloudflareEdgeMode()) {
-                if (direct) strRes(R.string.network_test_path_cronet)
-                else strRes(R.string.network_test_path_standard_tls)
+                if (direct) {
+                    strRes(R.string.network_test_path_cronet)
+                } else {
+                    strRes(R.string.network_test_path_standard_tls)
+                }
             } else if (direct && !ImageHostManager.requiresStandardClient()) {
                 strRes(R.string.network_test_path_no_sni)
             } else {
@@ -1227,9 +1230,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     ): HandshakeResult {
         val canProbeCronet = direct &&
             cfg.rootUrl == null &&
-            (cfg.kind == TargetKind.APP_API ||
-                cfg.kind == TargetKind.WEB_API ||
-                (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()))
+            (
+                cfg.kind == TargetKind.APP_API ||
+                    cfg.kind == TargetKind.WEB_API ||
+                    (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode())
+                )
         // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
         val first = httpsHandshakeSampled(
             idx,

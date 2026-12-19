@@ -131,7 +131,9 @@ class ResumableOkHttpFetcher(
                     currentCoroutineContext().ensureActive()
                     Timber.d(
                         "[ResumableFetcher] parallel image complete bytes=%d parts=%d headerWaitMs=%d",
-                        scratch.length(), parallel.partCount, parallel.headerWaitMs,
+                        scratch.length(),
+                        parallel.partCount,
+                        parallel.headerWaitMs,
                     )
                     return OriginalImageCacheManager.commit(cacheDir, stagingDir, url, scratch)
                 } finally {

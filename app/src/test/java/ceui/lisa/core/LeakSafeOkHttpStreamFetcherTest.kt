@@ -6,6 +6,13 @@ import ceui.pixiv.progress.DownloadProgress
 import ceui.pixiv.progress.ProgressTracker
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.data.DataFetcher
+import java.io.InputStream
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -22,13 +29,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.io.InputStream
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * [LeakSafeOkHttpStreamFetcher] 的行为验证，核心是上游 OkHttpStreamFetcher 的泄漏场景：
@@ -91,7 +91,11 @@ class LeakSafeOkHttpStreamFetcherTest {
         val progress = CopyOnWriteArrayList<DownloadProgress>()
         val trackedClient = tracker.install(client.newBuilder()).build()
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            trackedClient, url, emptyMap(), rangeBuffers = buffers, progressTracker = tracker,
+            trackedClient,
+            url,
+            emptyMap(),
+            rangeBuffers = buffers,
+            progressTracker = tracker,
         )
         val callback = ParkingCallback()
         try {
@@ -125,7 +129,10 @@ class LeakSafeOkHttpStreamFetcherTest {
         }
         val buffers = ImageRangeBufferPool(maxTotalBytes = payload.size)
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/thumbnail.jpg").toString(), emptyMap(), rangeBuffers = buffers,
+            client,
+            server.url("/thumbnail.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = buffers,
         )
         val callback = ParkingCallback()
         try {
@@ -156,7 +163,10 @@ class LeakSafeOkHttpStreamFetcherTest {
         }
         val buffers = ImageRangeBufferPool(maxTotalBytes = payload.size)
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/avatar.jpg").toString(), emptyMap(), rangeBuffers = buffers,
+            client,
+            server.url("/avatar.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = buffers,
         )
         val callback = ParkingCallback()
         try {
@@ -211,7 +221,10 @@ class LeakSafeOkHttpStreamFetcherTest {
         )
 
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/slow-headers.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            client,
+            server.url("/slow-headers.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -234,7 +247,10 @@ class LeakSafeOkHttpStreamFetcherTest {
         server.enqueue(MockResponse().setBody(Buffer().write(payload)))
         ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/cf-fast.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            client,
+            server.url("/cf-fast.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -266,7 +282,10 @@ class LeakSafeOkHttpStreamFetcherTest {
         }
         ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/cf-slow.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            client,
+            server.url("/cf-slow.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -302,7 +321,10 @@ class LeakSafeOkHttpStreamFetcherTest {
         }
 
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/slow-body.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            client,
+            server.url("/slow-body.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -331,7 +353,10 @@ class LeakSafeOkHttpStreamFetcherTest {
             chain.proceed(chain.request())
         }.build()
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            slowSetupClient, server.url("/slow-primary-setup.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            slowSetupClient,
+            server.url("/slow-primary-setup.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -360,7 +385,10 @@ class LeakSafeOkHttpStreamFetcherTest {
             chain.proceed(chain.request())
         }.build()
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            slowSetupClient, server.url("/slow-setup.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            slowSetupClient,
+            server.url("/slow-setup.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -399,7 +427,10 @@ class LeakSafeOkHttpStreamFetcherTest {
             }
         }
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/closed-prefix.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            client,
+            server.url("/closed-prefix.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {

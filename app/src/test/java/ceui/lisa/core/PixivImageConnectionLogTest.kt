@@ -127,10 +127,12 @@ class PixivImageConnectionLogTest {
                 assertTrue(Regex("""(?:^|,)dial:\d+:0:0(?:,|$)""").containsMatchIn(newPool))
                 assertTrue(Regex("""(?:^|,)start:\d+:1:1(?:,|$)""").containsMatchIn(reusedPool))
                 assertFalse(reusedPool.contains("dial:"))
-                assertTrue(listOf(newPool, reusedPool).all { samples ->
-                    Regex("""(?:^|,)acquired:\d+:1:0(?:,|$)""").containsMatchIn(samples) &&
-                        Regex("""(?:^|,)released:\d+:1:1(?:,|$)""").containsMatchIn(samples)
-                })
+                assertTrue(
+                    listOf(newPool, reusedPool).all { samples ->
+                        Regex("""(?:^|,)acquired:\d+:1:0(?:,|$)""").containsMatchIn(samples) &&
+                            Regex("""(?:^|,)released:\d+:1:1(?:,|$)""").containsMatchIn(samples)
+                    }
+                )
                 val flow = Regex("localIp=127[.]0[.]0[.]1 localPort=([0-9]+) peer=127[.]0[.]0[.]1 peerPort=${server.port}")
                 val localPort = checkNotNull(flow.find(messages[0])).groupValues[1].toInt()
                 assertTrue(localPort > 0)

@@ -199,7 +199,10 @@ internal class LeakSafeOkHttpStreamFetcher(
                 } else {
                     Timber.tag("PixivImageRanges").d(
                         "single memory_limit bytes=%d plannedParts=%d headerWaitMs=%d trace=%s",
-                        transfer.total, transfer.partCount, transfer.headerWaitMs, traceId,
+                        transfer.total,
+                        transfer.partCount,
+                        transfer.headerWaitMs,
+                        traceId,
                     )
                 }
             } else if (response.isSuccessful && traceId != null) {
@@ -207,7 +210,10 @@ internal class LeakSafeOkHttpStreamFetcher(
                 val headerWaitMs = ParallelRangeTransfer.headerWaitMs(response)
                 Timber.tag("PixivImageRanges").d(
                     "single ineligible bytes=%d headerWaitMs=%d acceptsRanges=%s trace=%s",
-                    bytes, headerWaitMs, response.header("Accept-Ranges"), traceId,
+                    bytes,
+                    headerWaitMs,
+                    response.header("Accept-Ranges"),
+                    traceId,
                 )
             }
         }
@@ -293,7 +299,10 @@ internal class LeakSafeOkHttpStreamFetcher(
                 } else {
                     Timber.tag("PixivImageRanges").d(
                         "assembled storage=memory bytes=%d parts=%d headerWaitMs=%d trace=%s",
-                        transfer.total, transfer.partCount, transfer.headerWaitMs, traceId,
+                        transfer.total,
+                        transfer.partCount,
+                        transfer.headerWaitMs,
+                        traceId,
                     )
                     progress?.report(transfer.total, transfer.total, isDone = true)
                     recipient.onDataReady(input)
