@@ -37,10 +37,34 @@ object CfPreferredDns : Dns {
     }
 
     @JvmStatic
-    fun isCfHost(hostname: String?): Boolean =
-        hostname != null && hostname.lowercase(Locale.US) in CF_HOSTS
+    fun isCfHost(hostname: String?): Boolean {
+        if (hostname == null) return false
+        val lower = hostname.lowercase(Locale.US)
+        return lower in CF_HOSTS || (ImageHostManager.isCloudflareEdgeMode() && lower == CronetEdgeRouter.PXIMG_I_HOST)
+    }
 
     override fun lookup(hostname: String): List<InetAddress> = CfPreferredEdgeStore.resolvePinnedIfActive(hostname) ?: Dns.SYSTEM.lookup(hostname)
+
+    /**
+     * OkHttp [Dns] for `PIXIV_CF` when direct-connect (Cronet H3) is off: maps `i.pximg.net`
+     * to the active Cloudflare edge IP (user preferred IP first, then `CronetEdgeRouter`'s
+     * active/default edge pool) while keeping standard TLS SNI and delegating other hosts to [IPv4OnlyDns].
+     */
+    @JvmStatic
+    fun cloudflareImageEdgeDns(): Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            if (!hostname.equals(CronetEdgeRouter.PXIMG_I_HOST, ignoreCase = true)) {
+                return IPv4OnlyDns.lookup(hostname)
+            }
+            CfPreferredEdgeStore.resolvePinnedIfActive(hostname)?.let { return it }
+            val candidates = LinkedHashSet<String>().apply {
+                add(CronetEdgeRouter.peekPreferredEdgeIp())
+                addAll(CronetEdgeRouter.DEFAULT_EDGE_IPS)
+            }
+            val addresses = candidates.mapNotNull { CloudflareIpv4Ranges.toInetAddress(hostname, it) }
+            return if (addresses.isNotEmpty()) addresses else IPv4OnlyDns.lookup(hostname)
+        }
+    }
 }
 
 enum class CfPreferredEdgeStatus {

@@ -73,7 +73,9 @@ public class ProgressTracker @JvmOverloads constructor(
         val response = chain.proceed(chain.request())
         val body = response.body
         if (body == null || !response.isSuccessful) return@Interceptor response
-        val key = chain.call().request().url.toString()
+        val originalRequest = chain.call().request()
+        val manual = originalRequest.tag(ManualProgress::class.java)
+        val key = originalRequest.url.toString()
         if (!isTracked(key)) return@Interceptor response
         response.newBuilder()
             .body(
@@ -81,10 +83,30 @@ public class ProgressTracker @JvmOverloads constructor(
                     body = body,
                     refreshIntervalMs = refreshIntervalMs,
                     clock = clock,
-                    sink = { progress -> dispatch(key, progress) },
+                    sink = { progress -> if (manual?.isActive != true) dispatch(key, progress) },
                 ),
             )
             .build()
+    }
+
+    /** Switch a request and its cloned requests from per-body events to one aggregate progress. */
+    public fun manualProgress(url: String): ManualProgress {
+        val key = normalize(url)
+        return ManualProgress { progress -> dispatch(key, progress) }
+    }
+
+    public class ManualProgress internal constructor(private val sink: (DownloadProgress) -> Unit) {
+        @Volatile
+        internal var isActive: Boolean = false
+            private set
+
+        public fun start() {
+            isActive = true
+        }
+
+        public fun report(bytesRead: Long, contentLength: Long, isDone: Boolean) {
+            sink(DownloadProgress(bytesRead, contentLength, isDone))
+        }
     }
 
     /** 把 [interceptor] 挂到 [builder] 上，返回同一个 builder 方便链式调用。 */

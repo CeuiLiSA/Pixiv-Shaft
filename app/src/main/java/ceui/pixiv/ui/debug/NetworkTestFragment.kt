@@ -260,6 +260,7 @@ class NetworkTestFragment : Fragment(R.layout.fragment_network_perf_test) {
 
     private fun imageHostLabel(): String = when (ImageHostManager.getMode()) {
         ImageHostManager.Mode.PIXIV -> getString(R.string.image_host_pixiv_official)
+        ImageHostManager.Mode.PIXIV_CF -> getString(R.string.image_host_pixiv_cf)
         ImageHostManager.Mode.PIXIV_CAT -> getString(R.string.image_host_pixiv_cat)
         ImageHostManager.Mode.PIXIV_RE -> getString(R.string.image_host_pixiv_re)
         ImageHostManager.Mode.PIXIV_NL -> getString(R.string.image_host_pixiv_nl)

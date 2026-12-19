@@ -19,6 +19,7 @@ import com.google.firebase.analytics.FirebaseAnalytics;
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.databinding.FragmentSettingsExperimentalBinding;
+import ceui.lisa.http.CronetAlpnMode;
 import ceui.lisa.http.CronetEchConfigStore;
 import ceui.lisa.http.CronetEchManager;
 import ceui.lisa.utils.Common;
@@ -66,6 +67,8 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         bindDbCallTraceRow();
         bindDbStallRecordsRow();
         bindEchManageRow();
+        bindCronetAlpnRow();
+        bindCronetImageReadLogRow();
         bindDebugDbStallRow();
         bindDebugFakeInvalidRow();
 
@@ -180,6 +183,51 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         refreshEchManageSummary();
         baseBind.echManageRela.setOnClickListener(v ->
             EchConfigManageSheet.show(mContext, this::refreshEchManageSummary));
+    }
+
+    private void bindCronetAlpnRow() {
+        CronetAlpnMode selected = CronetAlpnMode.fromId(Shaft.sSettings.getCronetAlpnMode());
+        baseBind.cronetAlpnValue.setText(cronetAlpnLabel(selected));
+        baseBind.cronetAlpnRela.setOnClickListener(view -> {
+            CronetAlpnMode current = CronetAlpnMode.fromId(Shaft.sSettings.getCronetAlpnMode());
+            CronetAlpnMode[] modes = CronetAlpnMode.values();
+            String[] labels = new String[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                labels[i] = cronetAlpnLabel(modes[i]);
+            }
+            new WitDialog.CheckableDialogBuilder(mContext)
+                    .setCollapsibleHint(getString(R.string.cronet_alpn_choice_hint))
+                    .setHintExpanded(true)
+                    .setCheckedIndex(current.ordinal())
+                    .addItems(labels, (dialog, which) -> {
+                        dialog.dismiss();
+                        CronetAlpnMode next = modes[which];
+                        if (current == next) return;
+                        Shaft.sSettings.setCronetAlpnMode(next.getId());
+                        Local.setSettings(Shaft.sSettings);
+                        baseBind.cronetAlpnValue.setText(cronetAlpnLabel(next));
+                        Common.showToast(getString(R.string.please_restart_app), 2);
+                    })
+                    .create()
+                    .show();
+        });
+    }
+
+    private String cronetAlpnLabel(CronetAlpnMode mode) {
+        if (mode == CronetAlpnMode.AUTO) return getString(R.string.cronet_alpn_auto);
+        return mode.getId().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private void bindCronetImageReadLogRow() {
+        if (!ceui.lisa.BuildConfig.IS_DEBUG_MODE) {
+            baseBind.cronetImageReadLog.setVisibility(View.GONE);
+            return;
+        }
+        baseBind.cronetImageReadLog.setChecked(Shaft.sSettings.isCronetImageReadLogEnabled());
+        baseBind.cronetImageReadLog.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Shaft.sSettings.setCronetImageReadLogEnabled(isChecked);
+            Local.setSettings(Shaft.sSettings);
+        });
     }
 
     private void refreshEchManageSummary() {

@@ -1,5 +1,23 @@
 package ceui.lisa.http
 
+import ceui.lisa.activities.Shaft
+import ceui.lisa.utils.Settings
+import ceui.pixiv.download.ImageHeaderHedgeCall
+import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandlerFactory
+import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -22,20 +40,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
-import java.io.IOException
-import java.net.URL
-import java.net.URLConnection
-import java.net.URLStreamHandlerFactory
-import java.nio.ByteBuffer
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -43,6 +48,197 @@ class CronetEdgeRouterTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `Cronet ALPN defaults to auto and each explicit mode accepts its protocol`() {
+        assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId(Settings().cronetAlpnMode))
+        assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId(null))
+        assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId("unknown"))
+        for ((mode, expectedProtocol) in listOf(
+            CronetAlpnMode.AUTO to Protocol.HTTP_2,
+            CronetAlpnMode.HTTP_1_1 to Protocol.HTTP_1_1,
+            CronetAlpnMode.H2 to Protocol.HTTP_2,
+            CronetAlpnMode.H3 to Protocol.QUIC,
+        )) {
+            val protocol = if (mode == CronetAlpnMode.AUTO) "h2" else mode.id
+            val engine = FakeCronetEngine("104.18.42.239", protocol = protocol)
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine, mode)).build()
+            val request = Request.Builder().url("https://app-api.pixiv.net/check").build()
+            client.newCall(request).execute().use { response ->
+                assertEquals(expectedProtocol, response.protocol)
+            }
+        }
+    }
+
+    @Test
+    fun `strict H3 rejects TCP before reading API or image bodies`() {
+        withCloudflareImages {
+            for (url in listOf("https://app-api.pixiv.net/check", "https://i.pximg.net/image.jpg")) {
+                for (protocol in listOf("h2", "http/1.1")) {
+                    val engine = FakeCronetEngine("104.18.42.239", protocol = protocol)
+                    val client = OkHttpClient.Builder()
+                        .addInterceptor(CronetInterceptor(engine, CronetAlpnMode.H3))
+                        .build()
+                    val request = Request.Builder().url(url).build()
+                    val failure = runCatching { client.newCall(request).execute().close() }.exceptionOrNull()
+                    assertTrue(failure is IOException)
+                    assertTrue(failure!!.message.orEmpty().contains("requires h3, negotiated $protocol"))
+                    assertEquals(0, engine.readCount.get())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `Cronet image prefetches before the consumer reads and enforces its read timeout`() {
+        withCloudflareImages {
+            val engine = FakeCronetEngine("104.18.42.239", responseBody = "image", stallAfterFirstRead = true)
+            val client = OkHttpClient.Builder()
+                .addInterceptor(CronetInterceptor(engine))
+                .readTimeout(250, TimeUnit.MILLISECONDS)
+                .build()
+            val request = Request.Builder().url("https://i.pximg.net/image.jpg").build()
+            client.newCall(request).execute().use { response ->
+                assertTrue(engine.secondRead.await(2, TimeUnit.SECONDS))
+                val body = checkNotNull(response.body).byteStream()
+                val bytes = ByteArray(5)
+                assertEquals(bytes.size, body.read(bytes))
+                assertEquals("image", String(bytes))
+                assertEquals(2, engine.readCount.get())
+                assertTrue(runCatching { body.read() }.exceptionOrNull() is SocketTimeoutException)
+                assertTrue(engine.canceled.await(2, TimeUnit.SECONDS))
+            }
+        }
+    }
+
+    @Test
+    fun `Cronet image read log defaults off while recording the request summary`() {
+        withCloudflareImages {
+            val engine = FakeCronetEngine("104.18.42.239", responseBody = "image")
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val request = Request.Builder().url("https://i.pximg.net/quiet-test.jpg").build()
+            client.newCall(request).execute().use { response ->
+                assertEquals("image", response.body?.string())
+            }
+            assertTrue(ShadowLog.getLogsForTag("PixivImageCronetRead").isEmpty())
+            assertTrue(engine.bodyCompleted.await(2, TimeUnit.SECONDS))
+            assertTrue(ShadowLog.getLogsForTag("CronetInterceptor").any { it.msg.contains("GET /quiet-test.jpg 200") })
+        }
+    }
+
+    @Test
+    fun `Cronet image prefetches to EOF before the consumer reads and logs each callback`() {
+        withCloudflareImages {
+            Shaft.sSettings.isCronetImageReadLogEnabled = true
+            val payload = "01234".repeat(20_000)
+            val engine = FakeCronetEngine("104.18.42.239", responseBody = payload)
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val request = Request.Builder()
+                .url("https://i.pximg.net/prefetch-test.jpg")
+                .header("Range", "bytes=0-99999")
+                .build()
+            client.newCall(request).execute().use { response ->
+                assertTrue(engine.bodyCompleted.await(2, TimeUnit.SECONDS))
+                val body = response.body as CronetInterceptor.StreamingImageBody
+                assertFalse(body.pausePrefetchAt(50_000))
+                assertEquals(payload, body.string())
+
+                val logs = ShadowLog.getLogsForTag("PixivImageCronetRead").map { it.msg }
+                val headers = logs.single { it.contains("path=/prefetch-test.jpg") }
+                assertTrue(headers.contains("range=bytes=0-99999"))
+                val stream = headers.substringBefore(' ')
+                val events = logs.filter { it.startsWith("$stream ") }
+                assertEquals(
+                    listOf("headers", "read", "data", "read", "data", "read", "data", "read", "data", "read", "eof"),
+                    events.map { it.substringAfter("event=").substringBefore(' ') },
+                )
+                val times = events.map { it.substringAfter("atNs=").substringBefore(' ').toLong() }
+                assertEquals(times.sorted(), times)
+                assertTrue(events.last().contains("receivedBytes=100000"))
+            }
+        }
+    }
+
+    @Test
+    fun `Cronet original prefetch pauses at the split point and resumes on fallback`() {
+        withCloudflareImages {
+            val firstReadAllowed = CountDownLatch(1)
+            val payload = "01234".repeat(20_000)
+            val split = 48 * 1024L
+            val engine = FakeCronetEngine(
+                "104.18.42.239",
+                responseBody = payload,
+                beforeRead = { count ->
+                    if (count == 1) assertTrue(firstReadAllowed.await(2, TimeUnit.SECONDS))
+                },
+            )
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val request = Request.Builder().url("https://i.pximg.net/split-test.jpg").build()
+            client.newCall(request).execute().use { response ->
+                val body = response.body as CronetInterceptor.StreamingImageBody
+                assertTrue(body.pausePrefetchAt(split))
+                firstReadAllowed.countDown()
+                val source = body.source()
+                assertEquals(payload.substring(0, split.toInt()), String(source.readByteArray(split)))
+                assertFalse(engine.thirdRead.await(200, TimeUnit.MILLISECONDS))
+                body.resumePrefetch()
+                assertEquals(payload.substring(split.toInt()), source.readUtf8())
+            }
+        }
+    }
+
+    @Test
+    fun `canceling a Cronet image call wakes a blocked body read`() {
+        withCloudflareImages {
+            val engine = FakeCronetEngine("104.18.42.239", responseBody = "image", stallAfterFirstRead = true)
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val call = client.newCall(Request.Builder().url("https://i.pximg.net/image.jpg").build())
+            val reader = Executors.newSingleThreadExecutor()
+            try {
+                call.execute().use { response ->
+                    val body = checkNotNull(response.body).byteStream()
+                    val bytes = ByteArray(5)
+                    assertEquals(bytes.size, body.read(bytes))
+                    assertEquals("image", String(bytes))
+                    val result = reader.submit<Throwable?> { runCatching { body.read() }.exceptionOrNull() }
+                    assertTrue(engine.secondRead.await(2, TimeUnit.SECONDS))
+                    call.cancel()
+                    assertEquals("Canceled", result.get(2, TimeUnit.SECONDS)?.message)
+                    assertTrue(engine.canceled.await(2, TimeUnit.SECONDS))
+                }
+            } finally {
+                reader.shutdownNow()
+            }
+        }
+    }
+
+    @Test(timeout = 8_000)
+    fun `Cronet dispatch does not start the primary header hedge`() {
+        withCloudflareImages {
+            val payload = "01234".repeat(15_000)
+            val engine = FakeCronetEngine("104.18.42.239", responseBody = payload, responseHeadersDelayMs = 1_750)
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val request = Request.Builder().url("https://i.pximg.net/image.jpg").build()
+            ImageHeaderHedgeCall(client, request).execute().use { response ->
+                assertEquals(200, response.code)
+                assertEquals(1, engine.requestCount.get())
+                assertEquals(payload, response.body?.string())
+            }
+        }
+    }
+
+    private fun withCloudflareImages(test: () -> Unit) {
+        val previous = ImageHostManager.getMode()
+        val previousSettings = Shaft.sSettings
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        Shaft.sSettings = Settings()
+        try {
+            test()
+        } finally {
+            Shaft.sSettings = previousSettings
+            ImageHostManager.setMode(previous)
+        }
+    }
 
     @Test
     fun `public ipv4 validator rejects private fake-ip reserved and malformed inputs`() {
@@ -378,6 +574,40 @@ class CronetEdgeRouterTest {
         // 再次单次失败也不会立刻触发阈值 2 的探活
         assertFalse(router.onTransportFailure("104.18.42.239").shouldRetryIdempotent)
         assertEquals(0, probeCalls.get())
+    }
+
+    @Test
+    fun `H3 mode forces quic origins while AUTO does not`() {
+        val autoOptions = CronetEdgeRouter.buildExperimentalOptions("172.64.146.116", CronetAlpnMode.AUTO)
+        assertFalse(autoOptions.contains("origins_to_force_quic_on"))
+        assertFalse(autoOptions.contains("exponential_backoff_on_initial_delay"))
+
+        val h3Options = CronetEdgeRouter.buildExperimentalOptions("172.64.146.116", CronetAlpnMode.H3)
+        assertTrue(h3Options.contains("\"origins_to_force_quic_on\":\""))
+        assertTrue(h3Options.contains("app-api.pixiv.net:443"))
+        assertTrue(h3Options.contains("\"exponential_backoff_on_initial_delay\":false"))
+
+        val h2Options = CronetEdgeRouter.buildExperimentalOptions("172.64.146.116", CronetAlpnMode.H2)
+        assertTrue(h2Options.contains("\"exponential_backoff_on_initial_delay\":false"))
+        assertFalse(h2Options.contains("origins_to_force_quic_on"))
+    }
+
+    @Test
+    fun `clearBrokenAlternativeServices removes broken entries while preserving server cache`() {
+        val dir = kotlin.io.path.createTempDirectory("cronet-prefs-").toFile()
+        try {
+            val prefsDir = java.io.File(dir, "prefs").apply { mkdirs() }
+            val prefsFile = java.io.File(prefsDir, "local_prefs.json")
+            prefsFile.writeText(
+                """{"net":{"http_server_properties":{"broken_alternative_services":[{"host":"i.pximg.net","broken_count":35}],"servers":[{"server":"https://i.pximg.net"}],"version":5}}}""",
+            )
+            CronetEdgeRouter.clearBrokenAlternativeServices(dir)
+            val updated = prefsFile.readText()
+            assertFalse(updated.contains("broken_alternative_services"))
+            assertTrue(updated.contains("https://i.pximg.net"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
@@ -975,9 +1205,17 @@ class CronetEdgeRouterTest {
         private val responseBody: String = """{"ok":true}""",
         private val protocol: String = "h3",
         private val onRequestStart: (() -> Unit)? = null,
+        private val stallAfterFirstRead: Boolean = false,
+        private val responseHeadersDelayMs: Long = 0,
+        private val beforeRead: ((Int) -> Unit)? = null,
     ) : CronetEngine() {
         val shutdownCalled = AtomicBoolean(false)
         val requestCount = AtomicInteger(0)
+        val readCount = AtomicInteger(0)
+        val secondRead = CountDownLatch(1)
+        val thirdRead = CountDownLatch(1)
+        val bodyCompleted = CountDownLatch(1)
+        val canceled = CountDownLatch(1)
 
         override fun getVersionString(): String = "fake-cronet"
         override fun shutdown() { shutdownCalled.set(true) }
@@ -1006,6 +1244,7 @@ class CronetEdgeRouterTest {
             override fun build(): UrlRequest = object : UrlRequest() {
                 private val bytes = responseBody.toByteArray()
                 private var offset = 0
+                private val done = AtomicBoolean(false)
                 private val info = object : UrlResponseInfo() {
                     override fun getUrl(): String = url
                     override fun getUrlChain(): MutableList<String> = mutableListOf(url)
@@ -1025,7 +1264,9 @@ class CronetEdgeRouterTest {
                     requestCount.incrementAndGet()
                     onRequestStart?.invoke()
                     executor.execute {
+                        if (responseHeadersDelayMs > 0) Thread.sleep(responseHeadersDelayMs)
                         if (failWith != null) {
+                            done.set(true)
                             callback.onFailed(this, null, failWith)
                         } else {
                             callback.onResponseStarted(this, info)
@@ -1036,20 +1277,32 @@ class CronetEdgeRouterTest {
                 override fun followRedirect() {}
 
                 override fun read(buffer: ByteBuffer) {
+                    val readNumber = readCount.incrementAndGet()
+                    if (readNumber == 2) secondRead.countDown()
+                    if (readNumber == 3) thirdRead.countDown()
+                    if (stallAfterFirstRead && readNumber > 1) return
                     executor.execute {
+                        beforeRead?.invoke(readNumber)
                         if (offset < bytes.size) {
                             val n = minOf(buffer.remaining(), bytes.size - offset)
                             buffer.put(bytes, offset, n)
                             offset += n
                             callback.onReadCompleted(this, info, buffer)
                         } else {
+                            done.set(true)
                             callback.onSucceeded(this, info)
+                            bodyCompleted.countDown()
                         }
                     }
                 }
 
-                override fun cancel() {}
-                override fun isDone(): Boolean = true
+                override fun cancel() {
+                    if (done.compareAndSet(false, true)) {
+                        canceled.countDown()
+                        executor.execute { callback.onCanceled(this, info) }
+                    }
+                }
+                override fun isDone(): Boolean = done.get()
                 override fun getStatus(listener: StatusListener?) {}
             }
         }

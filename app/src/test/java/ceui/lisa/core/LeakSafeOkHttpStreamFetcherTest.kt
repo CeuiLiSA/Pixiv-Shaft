@@ -1,11 +1,28 @@
 package ceui.lisa.core
 
+import ceui.lisa.http.ImageHostManager
+import ceui.pixiv.download.ImageRangeRequestTiming
+import ceui.pixiv.progress.DownloadProgress
+import ceui.pixiv.progress.ProgressTracker
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.data.DataFetcher
+import java.io.InputStream
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -13,10 +30,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.io.InputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 
 /**
  * [LeakSafeOkHttpStreamFetcher] 的行为验证，核心是上游 OkHttpStreamFetcher 的泄漏场景：
@@ -33,7 +46,7 @@ class LeakSafeOkHttpStreamFetcherTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        client = OkHttpClient()
+        client = OkHttpClient.Builder().eventListener(ImageRangeRequestTiming.LISTENER).build()
     }
 
     @After
@@ -51,6 +64,434 @@ class LeakSafeOkHttpStreamFetcherTest {
             // cancel() 现在把关流挪到后台线程；单测用同线程 executor 保持关闭后可立即断言
             Executor { it.run() },
         )
+    }
+
+    @Test
+    fun `small Glide image without etag uses two streams and whole image progress`() {
+        val payload = ByteArray(12 * 1024 + 3) { (it % 251).toByte() }
+        val ranges = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setHeader("Accept-Ranges", "bytes")
+                    .setBody(Buffer().write(payload))
+
+                ranges.countDown()
+                if (!ranges.await(2, TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
+                if (request.getHeader("If-Range") != null) return MockResponse().setResponseCode(412)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                    .setBody(Buffer().write(payload, start, end - start + 1))
+            }
+        }
+        val url = server.url("/avatar.jpg").toString()
+        val buffers = ImageRangeBufferPool(maxTotalBytes = payload.size)
+        val tracker = ProgressTracker()
+        val progress = CopyOnWriteArrayList<DownloadProgress>()
+        val trackedClient = tracker.install(client.newBuilder()).build()
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            trackedClient,
+            url,
+            emptyMap(),
+            rangeBuffers = buffers,
+            progressTracker = tracker,
+        )
+        val callback = ParkingCallback()
+        try {
+            tracker.track(url) { progress.add(it) }.use {
+                fetcher.loadData(Priority.NORMAL, callback)
+                assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+                assertNull(callback.error)
+                assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+                assertNull(buffers.tryAcquire(1))
+                assertEquals(2, server.requestCount)
+                assertEquals(0L, ranges.count)
+                assertTrue(progress.isNotEmpty())
+                assertTrue(progress.all { it.contentLength == payload.size.toLong() })
+                assertEquals(DownloadProgress(payload.size.toLong(), payload.size.toLong(), true), progress.last())
+            }
+        } finally {
+            fetcher.cleanup()
+            checkNotNull(buffers.tryAcquire(payload.size.toLong())).close()
+        }
+    }
+
+    @Test
+    fun `Glide server ignoring ranges continues the original response`() {
+        val payload = ByteArray(320 * 1024) { (it % 251).toByte() }
+        val wholeRequests = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == null) wholeRequests.incrementAndGet()
+                return MockResponse().setHeader("ETag", "\"thumbnail-v1\"").setBody(Buffer().write(payload))
+            }
+        }
+        val buffers = ImageRangeBufferPool(maxTotalBytes = payload.size)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/thumbnail.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = buffers,
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(1, wholeRequests.get())
+            assertEquals(2, server.requestCount)
+        } finally {
+            fetcher.cleanup()
+            checkNotNull(buffers.tryAcquire(payload.size.toLong())).close()
+        }
+    }
+
+    @Test
+    fun `cancelling Glide ranges releases the buffer without retrying`() {
+        val requests = CountDownLatch(1)
+        val payload = ByteArray(12 * 1024)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == null) {
+                    return MockResponse().setHeader("ETag", "\"v1\"").setBody(Buffer().write(payload))
+                }
+                requests.countDown()
+                return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val buffers = ImageRangeBufferPool(maxTotalBytes = payload.size)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/avatar.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = buffers,
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(requests.await(5, TimeUnit.SECONDS))
+            fetcher.cancel()
+
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var available = buffers.tryAcquire(payload.size.toLong())
+            while (available == null && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+                available = buffers.tryAcquire(payload.size.toLong())
+            }
+            checkNotNull(available).close()
+            assertEquals(2, server.requestCount)
+            assertEquals(1L, callback.ready.count)
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `image beyond the memory budget keeps its original response`() {
+        val payload = ByteArray(384 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setHeader("ETag", "\"budget-test\"").setBody(Buffer().write(payload)))
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/preview.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(maxImageBytes = 128 * 1024),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(1, server.requestCount)
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `backup GET wins stalled headers and still starts the second slice`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        server.enqueue(
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
+                .setBody(Buffer().write(payload, 8192, 8192)),
+        )
+
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/slow-headers.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(3, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF fast small image finishes on the original stream`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/cf-fast.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(1, server.requestCount)
+        } finally {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF small image with a fast head requests the tail after a read timeout`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val split = payload.size / 2
+        val originalAtNs = AtomicLong()
+        val rangeAtNs = AtomicLong()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == null) {
+                    originalAtNs.set(System.nanoTime())
+                    return MockResponse()
+                        .setBody(Buffer().write(payload))
+                        .throttleBody(split.toLong(), 3, TimeUnit.SECONDS)
+                }
+                rangeAtNs.set(System.nanoTime())
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $split-${payload.lastIndex}/${payload.size}")
+                    .setBody(Buffer().write(payload, split, split))
+            }
+        }
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client.newBuilder().readTimeout(2, TimeUnit.SECONDS).build(),
+            server.url("/cf-tail-stall.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=$split-${payload.lastIndex}", server.takeRequest().getHeader("Range"))
+            assertTrue(rangeAtNs.get() - originalAtNs.get() >= TimeUnit.SECONDS.toNanos(2))
+        } finally {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF slow head wakes the standby range`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setBody(Buffer().write(payload))
+                    .throttleBody(1024, 150, TimeUnit.MILLISECONDS)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                    .setBody(Buffer().write(payload, start, end - start + 1))
+            }
+        }
+        ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/cf-slow.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(8, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+        } finally {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `slow body slice is allowed to finish within the client read timeout`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range")
+                    ?: return MockResponse().setBody(Buffer().write(payload))
+                val start = range.removePrefix("bytes=").substringBefore("-").toInt()
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-16383/16384")
+                    .setBody(Buffer().write(payload, start, payload.size - start))
+                    .apply {
+                        if (start == 8192) throttleBody(4096, 1_500, TimeUnit.MILLISECONDS)
+                    }
+            }
+        }
+
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/slow-body.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(8, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `header hedge does not fire before primary request headers are sent`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        server.enqueue(
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
+                .setBody(Buffer().write(payload, 8192, 8192)),
+        )
+        val slowSetupClient = client.newBuilder().addNetworkInterceptor { chain ->
+            if (chain.request().header("Range") == null) Thread.sleep(1_750)
+            chain.proceed(chain.request())
+        }.build()
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            slowSetupClient,
+            server.url("/slow-primary-setup.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `range header deadline does not include time before the request is sent`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        server.enqueue(
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
+                .setBody(Buffer().write(payload, 8192, 8192)),
+        )
+        val slowSetupClient = client.newBuilder().addNetworkInterceptor { chain ->
+            if (chain.request().header("Range") != null) Thread.sleep(1_750)
+            chain.proceed(chain.request())
+        }.build()
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            slowSetupClient,
+            server.url("/slow-setup.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `closed original fills only the missing prefix`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.getHeader("Range")) {
+                null -> MockResponse()
+                    .setBody(Buffer().write(payload, 0, 4096))
+                    .setHeader("Content-Length", payload.size)
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
+                "bytes=8192-16383" -> MockResponse().setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 8192-16383/16384")
+                    .setBody(Buffer().write(payload, 8192, 8192))
+                else -> {
+                    val start = request.getHeader("Range")?.removePrefix("bytes=")?.substringBefore("-")?.toIntOrNull()
+                    if (start == null || start !in 0..8191) {
+                        MockResponse().setResponseCode(400)
+                    } else {
+                        MockResponse().setResponseCode(206)
+                            .setHeader("Content-Range", "bytes $start-8191/16384")
+                            .setBody(Buffer().write(payload, start, 8192 - start))
+                    }
+                }
+            }
+        }
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/closed-prefix.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(3, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+            val gap = checkNotNull(server.takeRequest().getHeader("Range"))
+            assertTrue(gap.endsWith("-8191"))
+            assertTrue(gap.removePrefix("bytes=").substringBefore("-").toInt() in 0..8191)
+        } finally {
+            fetcher.cleanup()
+        }
     }
 
     /** 模拟 SourceGenerator：拿到流只暂存不消费（dataToCache 的 park 行为）。 */

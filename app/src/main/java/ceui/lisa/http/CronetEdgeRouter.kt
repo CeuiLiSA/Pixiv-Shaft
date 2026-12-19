@@ -61,6 +61,7 @@ internal class CronetEdgeRouter(
     },
     private val echCoordinator: CronetEchCoordinator? = null,
     private val echEngineRotateExecutor: ExecutorService = defaultEchEngineRotateExecutor,
+    val alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO,
 ) {
 
     interface EngineFactory {
@@ -1000,10 +1001,24 @@ internal class CronetEdgeRouter(
             ),
         )
 
+        internal const val PXIMG_I_HOST = "i.pximg.net"
+
         @JvmField
         val DIRECT_CONNECT_HOSTS: Set<String> = Collections.unmodifiableSet(
             LinkedHashSet(DIRECT_CONNECT_HOST_LIST),
         )
+
+        /**
+         * 当前生效的直连白名单域名：开启「Pixiv 官方 (Cloudflare CDN)」时额外纳入
+         * `i.pximg.net`，复用同一套 Anycast 边缘 IP、QUIC(H3) 与 ECH 配置。
+         */
+        @JvmStatic
+        fun activeDirectConnectHostList(): List<String> =
+            if (ImageHostManager.isCloudflareEdgeMode()) {
+                DIRECT_CONNECT_HOST_LIST + PXIMG_I_HOST
+            } else {
+                DIRECT_CONNECT_HOST_LIST
+            }
 
         /**
          * 多网段 Cloudflare Anycast 候选池：
@@ -1057,26 +1072,60 @@ internal class CronetEdgeRouter(
         @JvmStatic
         fun buildHostResolverRules(edgeIp: String): String {
             require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax for HostResolverRules: $edgeIp" }
-            return DIRECT_CONNECT_HOST_LIST.joinToString(", ") { host -> "MAP $host $edgeIp" }
+            return activeDirectConnectHostList().joinToString(", ") { host -> "MAP $host $edgeIp" }
+        }
+
+        private val clearedBrokenAltSvcOnStartup = AtomicBoolean(false)
+
+        @JvmStatic
+        internal fun clearBrokenAlternativeServices(storageDir: File?) {
+            val prefsFile = storageDir?.let { File(it, "prefs/local_prefs.json") } ?: return
+            if (!prefsFile.isFile) return
+            runCatching {
+                val root = com.google.gson.JsonParser.parseString(prefsFile.readText()).asJsonObject
+                val props = root.getAsJsonObject("net")?.getAsJsonObject("http_server_properties") ?: return
+                if (props.remove("broken_alternative_services") != null) {
+                    prefsFile.writeText(root.toString())
+                    Timber.tag("CronetEdgeRouter").i("Cleared persisted broken_alternative_services before H3 engine build")
+                }
+            }.onFailure { failure ->
+                Timber.tag("CronetEdgeRouter").w(failure, "Failed to clear broken_alternative_services")
+            }
         }
 
         @JvmStatic
-        fun buildExperimentalOptions(edgeIp: String): String {
+        @JvmOverloads
+        fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO): String {
             val rules = buildHostResolverRules(edgeIp)
-            // 1. HostResolverRules：把全部 6 个白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
+            val backoffOption = if (alpnMode != CronetAlpnMode.AUTO) {
+                ",\"exponential_backoff_on_initial_delay\":false"
+            } else {
+                ""
+            }
+            val forceQuicOrigins = if (alpnMode == CronetAlpnMode.H3) {
+                val origins = activeDirectConnectHostList().joinToString(",") { host -> "$host:443" }
+                ",\"origins_to_force_quic_on\":\"$origins\""
+            } else {
+                ""
+            }
+            // 1. HostResolverRules：把全部白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
             // 2. QUIC 参数（经 libcronet url_request_context_config 确认支持）：
             //    - retry_without_alt_svc_on_quic_errors=false：QUIC 偶发失败时不要静默退回必遭
             //      TCP RST 的路径，让故障清晰上浮给 CronetEdgeRouter 计次与容灾切节点；
             //    - initial_delay_for_broken_alternative_service_seconds=1：避免单次 UDP 抖动把
             //      该域名的 QUIC 封禁默认的 300 秒；
             //    - store_server_configs_in_properties=true + max_server_configs_stored_in_properties=16：
-            //      持久化 6 个域名的 QUIC ServerConfig，加速复连握手。
+            //      持久化白名单域名的 QUIC ServerConfig，加速复连握手；
+            //    - 非 AUTO 模式下关闭 exponential_backoff_on_initial_delay；
+            //    - 仅 H3 严格模式下设置 origins_to_force_quic_on，避免 Cronet 在首连时抢跑 TCP HTTP/1.1。
             return "{\"HostResolverRules\":{\"host_resolver_rules\":\"$rules\"}," +
                 "\"QUIC\":{" +
                 "\"retry_without_alt_svc_on_quic_errors\":false," +
                 "\"initial_delay_for_broken_alternative_service_seconds\":1," +
                 "\"store_server_configs_in_properties\":true," +
                 "\"max_server_configs_stored_in_properties\":16" +
+                backoffOption +
+                forceQuicOrigins +
                 "}}"
         }
 
@@ -1198,16 +1247,18 @@ internal class CronetEdgeRouter(
         @JvmStatic
         fun createDefault(context: Context): CronetEdgeRouter {
             val appContext = context.applicationContext ?: context
+            val alpnMode = CronetAlpnMode.fromId(Shaft.sSettings?.cronetAlpnMode)
             val allocator = DirectoryStorageAllocator(File(appContext.cacheDir, "cronet"))
             val engineFactory = object : EngineFactory {
-                override fun create(edgeIp: String, storageDir: File?): CronetEngine = buildCronetEngine(appContext, edgeIp, storageDir)
+                override fun create(edgeIp: String, storageDir: File?): CronetEngine =
+                    buildCronetEngine(appContext, edgeIp, storageDir, alpnMode)
             }
             val edgeProbe = object : EdgeProbe {
                 override fun probe(
                     edgeIp: String,
                     timeoutMs: Long,
                     cancelSignal: AtomicBoolean,
-                ): ProbeAttempt = probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal)
+                ): ProbeAttempt = probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal, alpnMode)
             }
             val dohProvider = DefaultDohIpProvider()
             val store = MmkvPreferredIpStore()
@@ -1219,6 +1270,7 @@ internal class CronetEdgeRouter(
                 preferredIpStore = store,
                 storageAllocator = allocator,
                 echCoordinator = echCoordinator,
+                alpnMode = alpnMode,
             )
         }
 
@@ -1227,19 +1279,25 @@ internal class CronetEdgeRouter(
             context: Context,
             edgeIp: String,
             storageDir: File?,
+            alpnMode: CronetAlpnMode,
         ): CronetEngine {
             val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .enableQuic(alpnMode.quicEnabled)
+                .enableHttp2(alpnMode.http2Enabled)
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp, alpnMode))
             if (storageDir != null) {
                 if (!storageDir.exists()) {
                     storageDir.mkdirs()
                 }
+                if (alpnMode != CronetAlpnMode.AUTO || clearedBrokenAltSvcOnStartup.compareAndSet(false, true)) {
+                    clearBrokenAlternativeServices(storageDir)
+                }
                 builder.setStoragePath(storageDir.absolutePath)
             }
-            for (host in DIRECT_CONNECT_HOST_LIST) {
-                builder.addQuicHint(host, 443, 443)
+            if (alpnMode.quicEnabled) {
+                for (host in activeDirectConnectHostList()) {
+                    builder.addQuicHint(host, 443, 443)
+                }
             }
             return builder.build()
         }
@@ -1254,16 +1312,17 @@ internal class CronetEdgeRouter(
             edgeIp: String,
             timeoutMs: Long,
             cancelSignal: AtomicBoolean,
+            alpnMode: CronetAlpnMode,
         ): ProbeAttempt {
             val startMs = SystemClock.elapsedRealtime()
             if (cancelSignal.get()) {
                 return ProbeAttempt(edgeIp, null, null, 1L, "cancelled")
             }
             val probeEngine = org.chromium.net.ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
-                .addQuicHint(PROBE_HOST, 443, 443)
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .enableQuic(alpnMode.quicEnabled)
+                .enableHttp2(alpnMode.http2Enabled)
+                .apply { if (alpnMode.quicEnabled) addQuicHint(PROBE_HOST, 443, 443) }
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp, alpnMode))
                 .build()
 
             val responseInfoRef = AtomicReference<UrlResponseInfo?>(null)
@@ -1380,10 +1439,14 @@ internal class CronetEdgeRouter(
             val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
             val info = responseInfoRef.get()
             if (info != null) {
+                val protocol = info.negotiatedProtocol
+                if (!alpnMode.accepts(protocol)) {
+                    return ProbeAttempt(edgeIp, null, protocol, elapsed, alpnMode.mismatchMessage(protocol))
+                }
                 return ProbeAttempt(
                     ip = edgeIp,
                     httpCode = info.httpStatusCode,
-                    protocol = info.negotiatedProtocol,
+                    protocol = protocol,
                     elapsedMs = elapsed,
                 )
             }
@@ -1477,7 +1540,7 @@ internal class CronetEdgeRouter(
             .filter { isValidPublicIpv4(it) }
 
         override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> {
-            val endpoints = DohEndpointConfig.getActiveUrls()
+            val endpoints = DohEndpointConfig.getActiveEndpoints()
             if (endpoints.isEmpty()) return emptyList()
             val collected = CopyOnWriteArrayList<String>()
             val latch = CountDownLatch(endpoints.size)
@@ -1485,7 +1548,12 @@ internal class CronetEdgeRouter(
                 defaultDohExecutor.execute {
                     try {
                         if (cancelCheck()) return@execute
-                        val ips = DohService.queryARecordsBlocking(endpoint, PROBE_HOST)
+                        val ips = DohService.queryARecordsBlocking(
+                            endpointUrl = endpoint.url,
+                            hostname = PROBE_HOST,
+                            alpnOrder = DohEndpointConfig.getAlpnOrder(endpoint),
+                            h3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(endpoint.h3TimeoutMs),
+                        )
                         for (ip in ips) {
                             if (isValidPublicIpv4(ip)) {
                                 collected.add(ip)

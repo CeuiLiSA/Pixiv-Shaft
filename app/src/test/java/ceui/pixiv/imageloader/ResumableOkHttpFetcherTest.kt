@@ -1,7 +1,14 @@
 package ceui.pixiv.imageloader
 
+import ceui.pixiv.download.ImageRangeRequestTiming
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.download.repairablePngBytes
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -19,10 +26,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ResumableOkHttpFetcherTest {
@@ -31,6 +34,7 @@ class ResumableOkHttpFetcherTest {
     private lateinit var cacheDir: File
     private lateinit var stagingDir: File
     private val client = OkHttpClient.Builder()
+        .eventListener(ImageRangeRequestTiming.LISTENER)
         .readTimeout(2, TimeUnit.SECONDS)
         .build()
 
@@ -62,6 +66,55 @@ class ResumableOkHttpFetcherTest {
     )
 
     private fun testUrl(): String = server.url("/img-original/img/2026/01/01/00/00/00/12345_p0.jpg").toString()
+
+    @Test
+    fun `fresh original assembles concurrently requested ranges in byte order`() = runTest {
+        val original = ByteArray(768 * 1024 + 7) { (it % 251).toByte() }
+        val requests = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setHeader("ETag", etag)
+                    .setBody(Buffer().write(original))
+
+                requests.countDown()
+                if (!requests.await(2, TimeUnit.SECONDS)) return MockResponse().setResponseCode(500)
+                if (request.getHeader("If-Range") != etag) return MockResponse().setResponseCode(412)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $start-$end/${original.size}")
+                    .setBody(Buffer().write(original, start, end - start + 1))
+            }
+        }
+
+        val file = testFetcher().fetch(testUrl()) {}
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(2, server.requestCount)
+        assertEquals(0, requests.count)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `a server ignoring image ranges keeps reading the original response`() = runTest {
+        val original = ByteArray(512 * 1024) { (it % 251).toByte() }
+        val fullRequests = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == null) fullRequests.incrementAndGet()
+                return MockResponse()
+                    .setHeader("ETag", etag)
+                    .setBody(Buffer().write(original))
+            }
+        }
+
+        val file = testFetcher().fetch(testUrl()) {}
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(1, fullRequests.get())
+        assertEquals(2, server.requestCount)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
 
     @Test
     fun `fresh png with an unrecognized source trailer is cached byte for byte`() = runTest {
@@ -234,6 +287,30 @@ class ResumableOkHttpFetcherTest {
     }
 
     @Test
+    fun `byte progress without content length probes total via range 0-0`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == "bytes=0-0") {
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 0-0/${payload.size}")
+                        .setBody(Buffer().write(payload, 0, 1))
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setChunkedBody(Buffer().write(payload), 128)
+                    .throttleBody(128, 80, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+        }
+
+        val progress = java.util.Collections.synchronizedList(mutableListOf<ImageFetcher.Progress>())
+        val file = testFetcher().fetchWithProgress(testUrl()) { progress.add(it) }
+
+        assertEquals(1000L, file.length())
+        assertTrue(progress.any { it.totalBytes == 1000L && it.percent > 0 })
+    }
+
+    @Test
     fun `byte progress without content length keeps total unknown and percent at zero`() = runTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -280,6 +357,39 @@ class ResumableOkHttpFetcherTest {
     }
 
     @Test
+    fun `failed split persists contiguous bytes for the next load`() = runTest {
+        val url = testUrl()
+        val partFile = StageStore.partFile(stagingDir, StageStore.keyForUrl(url))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range")
+                if (range == null) {
+                    return MockResponse()
+                        .setBody(Buffer().write(payload))
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                        .apply { throttleBody(200, 3, TimeUnit.SECONDS) }
+                }
+                if (!range.endsWith("-")) return MockResponse().setResponseCode(503)
+                val start = range.removePrefix("bytes=").removeSuffix("-").toInt()
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-${payload.lastIndex}/${payload.size}")
+                    .setBody(Buffer().write(payload, start, payload.size - start))
+            }
+        }
+
+        val fetcher = testFetcher()
+        val failure = runCatching { fetcher.fetch(url) {} }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        val prefix = partFile.readBytes()
+        assertTrue(prefix.size in 1 until payload.size)
+        assertArrayEquals(payload.copyOf(prefix.size), prefix)
+        val previousRequestCount = server.requestCount
+        assertArrayEquals(payload, fetcher.fetch(url) {}.readBytes())
+        assertEquals(previousRequestCount + 1, server.requestCount)
+    }
+
+    @Test
     fun `read timeout retains partial bytes for subsequent resume`() = runTest {
         val url = testUrl()
         val key = StageStore.keyForUrl(url)
@@ -292,6 +402,7 @@ class ResumableOkHttpFetcherTest {
                     .setResponseCode(200)
                     .setHeader("Content-Length", payload.size)
                     .setBody(partialBuffer)
+                    .setHeader("Accept-Ranges", "none")
                     .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
             }
         }

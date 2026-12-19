@@ -9,38 +9,39 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.view.View
-import androidx.cardview.widget.CardView
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
+import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
-import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.lisa.adapters.IllustAdapter
+import ceui.lisa.databinding.RecyIllustStaggerBinding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.transformer.CpuBlurTransformation
-import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
-import ceui.lisa.databinding.RecyIllustStaggerBinding
-import ceui.pixiv.api.model.Illust
+import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.snapshot.SnapshotIndex
+import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
 import ceui.pixiv.ui.debug.DebugInvalidWorks
 import ceui.pixiv.ui.recommend.formatTrendingScore
-import ceui.pixiv.widget.IllustBadgeRowView
-import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.dp
-import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.utils.playLikePressHaptic
 import ceui.pixiv.utils.playUnlikeHaptic
 import ceui.pixiv.utils.setOnClick
-import android.graphics.drawable.Drawable
+import ceui.pixiv.widget.IllustBadgeRowView
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.load.model.GlideUrl
@@ -122,8 +123,7 @@ private data class IllustImageRequestKey(
  * 随 view 生死（[FeedFragment.onDestroyView] 清 adapter），引用 Fragment 安全 —— 不违反
  * `feedViewModels` 的零捕获约定（那条约定管的是 VM 长期持有的 FeedSource / mapper）。
  */
-internal fun IllustFeedFragment.staggerIllustRenderer():
-        FeedRenderer<IllustFeedItem, RecyIllustStaggerBinding> =
+internal fun IllustFeedFragment.staggerIllustRenderer(traceImages: Boolean = false): FeedRenderer<IllustFeedItem, RecyIllustStaggerBinding> =
     feedRenderer<IllustFeedItem, RecyIllustStaggerBinding>(
         inflate = RecyIllustStaggerBinding::inflate,
         create = { cell ->
@@ -194,6 +194,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             cell.binding.spoilerParticles.animate().cancel()
             cell.binding.spoilerParticles.alpha = 1f
             cell.binding.spoilerParticles.setParticleAnimationRunning(false)
+            if (traceImages) FeedImageDisplayTrace.clear(cell.binding.illustImage)
             illustGlide.clear(cell.binding.illustImage)
             cell.binding.illustImage.tag = null
             cell.binding.root.setTag(R.id.tag_feed_thumbnail_load_failed, false)
@@ -239,7 +240,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
                     // 一律用 illust.id（Long）当名单 key：legacy bean.id 是 int，
                     // 两边混着用早晚会在同一份名单里对不上号
                     val spoilered = isIllustSpoilered(bean)
-                    loadIllustImage(cell.binding, bean, spoilered)
+                    loadIllustImage(cell.binding, bean, spoilered, traceImages)
                     // 这条路径是用户刚点下「屏蔽 / 取消屏蔽」的那一下：粒子淡进淡出，
                     // 跟 Glide 换图的 crossfade 同步，不要硬切
                     renderSpoilerParticles(
@@ -312,7 +313,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer():
             show = spoilered,
             animate = false,
         )
-        loadIllustImage(cell.binding, display, spoilered)
+        loadIllustImage(cell.binding, display, spoilered, traceImages)
 
         // 角标行整行交给自绘 View（原本是 7 个 TextView，每张卡无条件建一遍）。
         // 顺序与原布局一致：站长推荐 -> 已关注 -> R-18 -> 页数 -> W -> GIF -> AI -> NEW。
@@ -542,6 +543,7 @@ private fun IllustFeedFragment.loadIllustImage(
     binding: RecyIllustStaggerBinding,
     bean: Illust,
     spoilered: Boolean,
+    traceImages: Boolean,
 ) {
     // 取图策略统一走共享解析：large（开关开） / medium（常规） / square_medium（极端高宽比兜底）。
     val columnWidth = illustColumnWidthPx
@@ -577,6 +579,10 @@ private fun IllustFeedFragment.loadIllustImage(
     val requestKey = IllustImageRequestKey(imgUrl?.cacheKey, requestWidth, columnHeight, spoilered)
     if (binding.illustImage.tag == requestKey) return
     binding.illustImage.tag = requestKey
+    val displayTrace = if (traceImages) FeedImageDisplayTrace.start(binding.illustImage) else null
+    if (displayTrace != null && imgUrl is GlideUrlChild) {
+        imgUrl.imageTraceId = displayTrace.id
+    }
     binding.root.setTag(R.id.tag_feed_thumbnail_load_failed, false)
 
     // 这里曾经挂过一个 .error(...) 兜底：它加载的是**同一个 imgUrl**，参数逐字相同 ——
@@ -605,6 +611,7 @@ private fun IllustFeedFragment.loadIllustImage(
                 target: Target<Drawable>,
                 isFirstResource: Boolean,
             ): Boolean {
+                displayTrace?.loadFailed()
                 FeedThumbnailFailureNotifier.onThumbnailFailed(binding.root)
                 return false
             }
@@ -616,6 +623,7 @@ private fun IllustFeedFragment.loadIllustImage(
                 dataSource: DataSource,
                 isFirstResource: Boolean,
             ): Boolean {
+                displayTrace?.resourceReady(dataSource)
                 binding.root.setTag(R.id.tag_feed_thumbnail_load_failed, false)
                 return false
             }

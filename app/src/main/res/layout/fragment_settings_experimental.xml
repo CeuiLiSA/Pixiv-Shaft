@@ -349,6 +349,40 @@
 
             </RelativeLayout>
 
+            <RelativeLayout
+                android:id="@+id/cronet_alpn_rela"
+                style="@style/M3SetRow"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/wit_row_single">
+
+                <LinearLayout
+                    style="@style/M3SetTexts"
+                    android:layout_toStartOf="@id/cronet_alpn_value"
+                    android:layout_marginEnd="12dp">
+
+                    <TextView
+                        style="@style/M3SetTitle"
+                        android:text="@string/cronet_alpn_title" />
+
+                    <TextView
+                        style="@style/M3SetDesc"
+                        android:text="@string/cronet_alpn_desc" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/cronet_alpn_value"
+                    style="@style/M3SetValue" />
+            </RelativeLayout>
+
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/cronet_image_read_log"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
+                android:layout_marginTop="14dp"
+                app:m3Title="@string/cronet_image_read_log_title"
+                app:m3Desc="@string/cronet_image_read_log_desc"
+                app:m3Accessory="toggle" />
+
             <!-- 仅 debug：手动制造一次数据库高耗时（可选前台或后台），用于验弹窗/Banner 与异常记录。 -->
             <RelativeLayout
                 android:id="@+id/debug_db_stall_rela"
