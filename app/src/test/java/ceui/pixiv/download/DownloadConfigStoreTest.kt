@@ -13,6 +13,12 @@ import ceui.pixiv.download.model.Bucket
 import com.hjq.toast.Toaster
 import com.hjq.toast.config.IToastInterceptor
 import com.tencent.mmkv.MMKV
+import java.util.Collections
+import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,12 +37,6 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
-import java.util.Collections
-import java.util.IdentityHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -169,7 +169,10 @@ class DownloadConfigStoreTest {
             DownloadConfigJson.toJson(config("stored/{id}.{ext}")),
         )
         var fallbackCalls = 0
-        val store = DownloadConfigStore({ fallbackCalls++; fallbackConfig })
+        val store = DownloadConfigStore({
+            fallbackCalls++
+            fallbackConfig
+        })
         assertTrue(store.load() is DownloadConfigStore.LoadResult.Ok)
         assertEquals(1, MemoryMMKV.decodeCount.get())
 
@@ -187,7 +190,10 @@ class DownloadConfigStoreTest {
     fun `corrupt payload is reported every time, preserved, and recovers when repaired`() {
         MemoryMMKV.put(DownloadConfigStore.DEFAULT_MMKV_ID, KEY, "{not-json")
         var fallbackCalls = 0
-        val store = DownloadConfigStore({ fallbackCalls++; fallbackConfig })
+        val store = DownloadConfigStore({
+            fallbackCalls++
+            fallbackConfig
+        })
 
         val first = store.load()
         val second = store.load()

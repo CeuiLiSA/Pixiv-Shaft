@@ -71,7 +71,11 @@ class Downloads(
         // resolvePath on the main thread, before any caller can catch). On
         // failure SafeTemplateRender falls back to the bucket default.
         val raw: RelativePath = SafeTemplateRender.render(
-            resolved.template, item.bucket, item.meta, item.ext, config.pageNumbering,
+            resolved.template,
+            item.bucket,
+            item.meta,
+            item.ext,
+            config.pageNumbering,
         )
         val cleaned: RelativePath = FsSanitizer.clean(raw).withFilenameSuffix(filenameSuffix)
         val backend: StorageBackend = backendFactory(resolved.storage)
@@ -92,7 +96,11 @@ class Downloads(
     private fun resolvePath(item: DownloadItem, config: DownloadConfig): RelativePath {
         val resolved: ResolvedBucket = resolveBucket(item.bucket, config)
         val raw: RelativePath = SafeTemplateRender.render(
-            resolved.template, item.bucket, item.meta, item.ext, config.pageNumbering,
+            resolved.template,
+            item.bucket,
+            item.meta,
+            item.ext,
+            config.pageNumbering,
         )
         return FsSanitizer.clean(raw)
     }

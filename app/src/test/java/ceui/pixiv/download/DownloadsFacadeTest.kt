@@ -249,7 +249,13 @@ class DownloadsFacadeTest {
     @Test fun `plan, resolvePath and existsAt each read the config provider once`() {
         var configCalls = 0
         val config = configWith()
-        val facade = Downloads({ configCalls++; config }, { FakeBackend() })
+        val facade = Downloads(
+            {
+                configCalls++
+                config
+            },
+            { FakeBackend() },
+        )
 
         assertEquals(listOf("d", "a 1.png"), facade.resolvePath(item).segments)
         assertEquals(1, configCalls)
