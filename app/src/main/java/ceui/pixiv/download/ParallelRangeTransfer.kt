@@ -1,5 +1,6 @@
 package ceui.pixiv.download
 
+import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.isReadTimeoutFailure
 import java.io.File
@@ -91,7 +92,9 @@ internal class ParallelRangeTransfer(
         val midpoint = total / 2
         val head = Slice(0, midpoint - 1, progress)
         val tail = Slice(midpoint, total - 1, progress)
-        val originalInput = firstResponse.body?.byteStream() ?: throw IOException("Missing original response body")
+        val originalBody = firstResponse.body ?: throw IOException("Missing original response body")
+        val prefetchedBody = originalBody as? CronetInterceptor.StreamingImageBody
+        val originalInput = originalBody.byteStream()
         var originalConsumed = false
         val standbyLock = Any()
         var frontDone = false
@@ -102,6 +105,9 @@ internal class ParallelRangeTransfer(
                     if (tailStartDelayMs > 0) delay(tailStartDelayMs)
                     val shouldStart = synchronized(standbyLock) {
                         if (tailStartDelayMs > 0 && frontDone) {
+                            false
+                        } else if (prefetchedBody?.pausePrefetchAt(midpoint) == false) {
+                            // The original already reached the split point. Let it finish.
                             false
                         } else {
                             backStarted = true
@@ -137,6 +143,7 @@ internal class ParallelRangeTransfer(
                 if (!head.complete || !tail.complete) {
                     withContext(transferDispatcher) {
                         if (originalAvailable && !tail.complete) {
+                            prefetchedBody?.resumePrefetch()
                             if (synchronized(standbyLock) { backStarted }) {
                                 Timber.tag("PixivImageRanges").d(
                                     "continue original from=%d host=%s",
