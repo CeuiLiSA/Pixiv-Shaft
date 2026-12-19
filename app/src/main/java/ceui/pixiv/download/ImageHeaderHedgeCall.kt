@@ -20,15 +20,25 @@ import timber.log.Timber
 internal class ImageHeaderHedgeCall(
     private val factory: Call.Factory,
     private val originalRequest: Request,
-    private val primary: Call = factory.newCall(originalRequest),
-) : Call by primary {
+    private var primary: Call? = null,
+) : Call {
     private val lock = Any()
+    private val primaryCall: Call = primary ?: factory.newCall(
+        originalRequest.newBuilder()
+            .tag(ImageRangeRequestTiming::class.java, ImageRangeRequestTiming(onRequestSent = ::onPrimaryRequestSent))
+            .build(),
+    ).also { primary = it }
     private var backup: Call? = null
     private var timer: Job? = null
+    private var activeRace: Callback? = null
     private var executed = false
     private var canceled = false
     private var finished = false
     private var failures = 0
+
+    override fun request(): Request = primaryCall.request()
+
+    override fun timeout() = primaryCall.timeout()
 
     override fun enqueue(responseCallback: Callback) {
         val race = object : Callback {
@@ -66,7 +76,7 @@ internal class ImageHeaderHedgeCall(
                     if (isCanceled()) onFailure(call, IOException("Image request canceled"))
                     return
                 }
-                if (call === primary) backup?.cancel() else primary.cancel()
+                if (call === primaryCall) backup?.cancel() else primaryCall.cancel()
                 responseCallback.onResponse(this@ImageHeaderHedgeCall, response)
             }
         }
@@ -74,26 +84,28 @@ internal class ImageHeaderHedgeCall(
         synchronized(lock) {
             check(!executed) { "Already executed" }
             executed = true
-            primary.enqueue(race)
+            activeRace = race
+            primaryCall.enqueue(race)
+        }
+    }
+
+    private fun onPrimaryRequestSent() {
+        synchronized(lock) {
+            if (finished || canceled || backup != null || timer != null) return
+            val race = activeRace ?: return
             timer = scheduleBackup(HEADER_STALL_MS, race)
         }
     }
 
-    private fun scheduleBackup(delayMs: Long, race: Callback): Job = CoroutineScope(backupDispatcher).launch {
-        delay(delayMs)
+    private fun scheduleBackup(delayMs: Long, race: Callback): Job = CoroutineScope(Dispatchers.Default).launch {
+        if (delayMs > 0) delay(delayMs)
         val extra = synchronized(lock) {
             if (finished || canceled || backup != null) return@launch
             factory.newCall(originalRequest.newBuilder().tag(Backup::class.java, Backup()).build())
                 .also { backup = it }
         }
         Timber.tag("PixivImageRanges").d("header hedge host=%s", originalRequest.url.host)
-        val response = try {
-            extra.execute()
-        } catch (failure: IOException) {
-            race.onFailure(extra, failure)
-            return@launch
-        }
-        race.onResponse(extra, response)
+        extra.enqueue(race)
     }
 
     override fun execute(): Response {
@@ -124,7 +136,7 @@ internal class ImageHeaderHedgeCall(
             timer?.cancel()
             backup
         }
-        primary.cancel()
+        primaryCall.cancel()
         extra?.cancel()
     }
 
@@ -138,6 +150,5 @@ internal class ImageHeaderHedgeCall(
 
     companion object {
         const val HEADER_STALL_MS = 1_500L
-        private val backupDispatcher = Dispatchers.IO.limitedParallelism(4)
     }
 }

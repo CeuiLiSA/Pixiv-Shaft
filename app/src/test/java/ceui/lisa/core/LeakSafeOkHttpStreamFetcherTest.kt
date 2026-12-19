@@ -228,7 +228,7 @@ class LeakSafeOkHttpStreamFetcherTest {
     }
 
     @Test
-    fun `stalled body slice is rescued starting after its written bytes`() {
+    fun `slow body slice is not canceled by header watchdog`() {
         val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -240,7 +240,7 @@ class LeakSafeOkHttpStreamFetcherTest {
                     .setHeader("Content-Range", "bytes $start-16383/16384")
                     .setBody(Buffer().write(payload, start, payload.size - start))
                     .apply {
-                        if (start == 8192) throttleBody(1024, 2500, TimeUnit.MILLISECONDS)
+                        if (start == 8192) throttleBody(4096, 1500, TimeUnit.MILLISECONDS)
                     }
             }
         }
@@ -251,15 +251,41 @@ class LeakSafeOkHttpStreamFetcherTest {
         val callback = ParkingCallback()
         try {
             fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(8, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `header hedge does not fire before primary request headers are sent`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        server.enqueue(
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
+                .setBody(Buffer().write(payload, 8192, 8192)),
+        )
+        val slowSetupClient = client.newBuilder().addNetworkInterceptor { chain ->
+            if (chain.request().header("Range") == null) Thread.sleep(1_750)
+            chain.proceed(chain.request())
+        }.build()
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            slowSetupClient, server.url("/slow-primary-setup.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
             assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
             assertNull(callback.error)
             assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
-            assertEquals(3, server.requestCount)
+            assertEquals(2, server.requestCount)
             assertNull(server.takeRequest().getHeader("Range"))
             assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
-            val rescuedRange = checkNotNull(server.takeRequest().getHeader("Range"))
-            assertTrue(rescuedRange.endsWith("-16383"))
-            assertTrue(rescuedRange.removePrefix("bytes=").substringBefore("-").toInt() in 8193..16383)
         } finally {
             fetcher.cleanup()
         }
@@ -293,21 +319,21 @@ class LeakSafeOkHttpStreamFetcherTest {
     }
 
     @Test
-    fun `closed original and failed rescue retry only the missing prefix`() {
+    fun `closed original fills only the missing prefix`() {
         val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
-        val failFirstRescue = AtomicBoolean(true)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.getHeader("Range")) {
-                null -> MockResponse().setBody(Buffer().write(payload)).throttleBody(1024, 2500, TimeUnit.MILLISECONDS)
+                null -> MockResponse()
+                    .setBody(Buffer().write(payload, 0, 4096))
+                    .setHeader("Content-Length", payload.size)
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
                 "bytes=8192-16383" -> MockResponse().setResponseCode(206)
                     .setHeader("Content-Range", "bytes 8192-16383/16384")
                     .setBody(Buffer().write(payload, 8192, 8192))
                 else -> {
                     val start = request.getHeader("Range")?.removePrefix("bytes=")?.substringBefore("-")?.toIntOrNull()
-                    if (start == null || start !in 1..8191) {
+                    if (start == null || start !in 0..8191) {
                         MockResponse().setResponseCode(400)
-                    } else if (failFirstRescue.getAndSet(false)) {
-                        MockResponse().setResponseCode(503)
                     } else {
                         MockResponse().setResponseCode(206)
                             .setHeader("Content-Range", "bytes $start-8191/16384")
@@ -317,7 +343,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             }
         }
         val fetcher = LeakSafeOkHttpStreamFetcher(
-            client, server.url("/slow-prefix.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
+            client, server.url("/closed-prefix.jpg").toString(), emptyMap(), rangeBuffers = ImageRangeBufferPool(),
         )
         val callback = ParkingCallback()
         try {
@@ -325,13 +351,12 @@ class LeakSafeOkHttpStreamFetcherTest {
             assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
             assertNull(callback.error)
             assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
-            assertEquals(4, server.requestCount)
+            assertEquals(3, server.requestCount)
             assertNull(server.takeRequest().getHeader("Range"))
             assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
             val gap = checkNotNull(server.takeRequest().getHeader("Range"))
             assertTrue(gap.endsWith("-8191"))
-            assertTrue(gap.removePrefix("bytes=").substringBefore("-").toInt() in 1..8191)
-            assertEquals(gap, server.takeRequest().getHeader("Range"))
+            assertTrue(gap.removePrefix("bytes=").substringBefore("-").toInt() in 0..8191)
         } finally {
             fetcher.cleanup()
         }

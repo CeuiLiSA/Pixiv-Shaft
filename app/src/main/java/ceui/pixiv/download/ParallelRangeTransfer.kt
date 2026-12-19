@@ -108,20 +108,22 @@ internal class ParallelRangeTransfer(
 
                 val originalAvailable = front.await()
                 back.await()
-                withContext(transferDispatcher) {
-                    if (originalAvailable && !tail.complete) {
-                        Timber.tag("PixivImageRanges").d("continue original from=%d host=%s", midpoint, request.url.host)
-                        val failure = tryRead { readOriginal(firstCall, originalInput, midpoint, tail, writeRange) }
-                        originalConsumed = failure == null
-                        if (failure != null) firstCall.cancel()
-                    }
-                    // Preserve both slices and request only gaps if the original socket stopped.
-                    for (slice in listOf(head, tail)) {
-                        if (!slice.complete) {
-                            Timber.tag("PixivImageRanges").d(
-                                "fill gap from=%d to=%d host=%s", slice.next, slice.end, request.url.host,
-                            )
-                            readRange(request, slice, writeRange)
+                if ((originalAvailable && !tail.complete) || !head.complete || !tail.complete) {
+                    withContext(transferDispatcher) {
+                        if (originalAvailable && !tail.complete) {
+                            Timber.tag("PixivImageRanges").d("continue original from=%d host=%s", midpoint, request.url.host)
+                            val failure = tryRead { readOriginal(firstCall, originalInput, midpoint, tail, writeRange) }
+                            originalConsumed = failure == null
+                            if (failure != null) firstCall.cancel()
+                        }
+                        // Preserve both slices and request only gaps if the original socket stopped.
+                        for (slice in listOf(head, tail)) {
+                            if (!slice.complete) {
+                                Timber.tag("PixivImageRanges").d(
+                                    "fill gap from=%d to=%d host=%s", slice.next, slice.end, request.url.host,
+                                )
+                                readRange(request, slice, writeRange)
+                            }
                         }
                     }
                 }
@@ -242,6 +244,7 @@ internal class ParallelRangeTransfer(
         val watcher = launch(Dispatchers.Default) {
             while (true) {
                 val limit = timing.current
+                if (limit.phase == ImageRangeRequestTiming.Phase.BODY) return@launch
                 val remainingNs = limit.atNs - System.nanoTime()
                 if (remainingNs > 0) {
                     delay((remainingNs + 999_999) / 1_000_000)
@@ -255,7 +258,7 @@ internal class ParallelRangeTransfer(
             call.readCancellable(read)
         } catch (failure: IOException) {
             val deadline = timing.current
-            if (deadline.expired || isReadTimeoutFailure(failure)) {
+            if (deadline.expired || (deadline.phase != ImageRangeRequestTiming.Phase.BODY && isReadTimeoutFailure(failure))) {
                 throw StalledSlice(deadline.phase, failure)
             }
             throw failure
@@ -297,7 +300,7 @@ internal class ParallelRangeTransfer(
 
     companion object {
         private const val PROGRESS_INTERVAL_BYTES = 64L * 1024
-        private val transferDispatcher = Dispatchers.IO.limitedParallelism(8)
+        private val transferDispatcher = Dispatchers.IO
 
         fun from(client: Call.Factory, response: Response): ParallelRangeTransfer? {
             if (response.code != 200 || response.cacheResponse != null || !response.hasIdentityEncoding() ||
