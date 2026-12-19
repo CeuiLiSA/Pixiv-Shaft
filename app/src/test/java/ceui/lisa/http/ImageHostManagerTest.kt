@@ -289,11 +289,16 @@ class ImageHostManagerTest {
         assertTrue(CronetEdgeRouter.activeDirectConnectHostList().contains("i.pximg.net"))
         assertTrue(CronetInterceptor.shouldInterceptHost("i.pximg.net"))
         assertFalse(CronetInterceptor.shouldInterceptHost("s.pximg.net"))
+        assertTrue(CfPreferredDns.isCfHost("i.pximg.net"))
+        val edgeIps = CfPreferredDns.cloudflareImageEdgeDns().lookup("i.pximg.net").map { it.hostAddress }
+        assertTrue(edgeIps.isNotEmpty())
+        assertTrue(edgeIps.all { it in CronetEdgeRouter.DEFAULT_EDGE_IPS })
 
         ImageHostManager.setMode(Mode.PIXIV)
         assertFalse(ImageHostManager.isCloudflareEdgeMode())
         assertFalse(CronetEdgeRouter.activeDirectConnectHostList().contains("i.pximg.net"))
         assertFalse(CronetInterceptor.shouldInterceptHost("i.pximg.net"))
+        assertFalse(CfPreferredDns.isCfHost("i.pximg.net"))
     }
 
     @Test fun `setModeOrdinal clamps out-of-range to PIXIV`() {

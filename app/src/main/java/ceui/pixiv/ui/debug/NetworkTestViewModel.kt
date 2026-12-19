@@ -1872,6 +1872,8 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             .protocols(listOf(Protocol.HTTP_1_1))
         if (directConnect && ImageHostManager.isCloudflareEdgeMode()) {
             addCronet(builder)
+        } else if (ImageHostManager.isCloudflareEdgeMode()) {
+            builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
         } else if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
             if (directConnect) {
                 try {

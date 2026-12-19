@@ -1066,6 +1066,9 @@ public class Shaft extends Application implements ServicesProvider {
                 glideBuilder.connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS);
                 // 读超时不再在这里硬编码：已按「网络设置 → 图片读超时」在 if 外统一设置(直连默认 30s)。
             }
+        } else if (ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
+            // PIXIV_CF 未开直连：走标准 OkHttp + TLS(SNI=i.pximg.net)，仍将 i.pximg.net 映射到 Cloudflare 边缘 IP。
+            glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns());
         }
         return glideBuilder.build();
     }
