@@ -1,6 +1,11 @@
 package ceui.lisa.core
 
 import ceui.lisa.http.BufferCorruptionGuardInterceptor
+import ceui.lisa.utils.GlideUrlChild
+import ceui.pixiv.download.ImageHeaderHedgeCall
+import ceui.pixiv.download.ImageRangeRequestTiming
+import ceui.pixiv.download.ParallelRangeTransfer
+import ceui.pixiv.progress.ProgressTracker
 import ceui.pixiv.shaftapi.MediaHttpTransport
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.DataSource
@@ -17,11 +22,20 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import timber.log.Timber
 
 /**
  * 官方 okhttp3-integration `OkHttpUrlLoader` 的替代品，修复其 fetcher 的连接泄漏
@@ -41,7 +55,11 @@ import okhttp3.ResponseBody
  * 取消后的加载结果本来就会被整体丢弃；cancel 可能撞上引擎正在另一线程读同一条流写盘缓存，
  * 所以交出去的流经 [ReadCloseExclusiveInputStream] 让读与关互斥，见其注释。
  */
-class LeakSafeOkHttpUrlLoader(private val client: Call.Factory) : ModelLoader<GlideUrl, InputStream> {
+class LeakSafeOkHttpUrlLoader internal constructor(
+    private val client: Call.Factory,
+    private val rangeBuffers: ImageRangeBufferPool,
+    private val progressTracker: ProgressTracker,
+) : ModelLoader<GlideUrl, InputStream> {
 
     override fun handles(model: GlideUrl): Boolean = true
 
@@ -52,14 +70,29 @@ class LeakSafeOkHttpUrlLoader(private val client: Call.Factory) : ModelLoader<Gl
         options: Options,
     ): ModelLoader.LoadData<InputStream> {
         // fetcher 只拿纯字符串 url + headers，不依赖 GlideUrl（方便纯 JVM 单测）
-        return ModelLoader.LoadData(model, LeakSafeOkHttpStreamFetcher(client, model.toStringUrl(), model.headers))
+        val trace = (model as? GlideUrlChild)?.imageTraceId
+        return ModelLoader.LoadData(
+            model,
+            LeakSafeOkHttpStreamFetcher(
+                client,
+                model.toStringUrl(),
+                model.headers,
+                traceId = trace,
+                rangeBuffers = rangeBuffers,
+                progressTracker = progressTracker,
+            ),
+        )
     }
 
-    class Factory(private val client: Call.Factory) : ModelLoaderFactory<GlideUrl, InputStream> {
+    class Factory(
+        private val client: Call.Factory,
+        private val progressTracker: ProgressTracker,
+    ) : ModelLoaderFactory<GlideUrl, InputStream> {
 
-        override fun build(multiFactory: MultiModelLoaderFactory): ModelLoader<GlideUrl, InputStream> {
-            return LeakSafeOkHttpUrlLoader(client)
-        }
+        private val rangeBuffers = ImageRangeBufferPool()
+
+        override fun build(multiFactory: MultiModelLoaderFactory): ModelLoader<GlideUrl, InputStream> =
+            LeakSafeOkHttpUrlLoader(client, rangeBuffers, progressTracker)
 
         override fun teardown() = Unit
     }
@@ -90,6 +123,7 @@ class GlideFirstPartyMediaRouter(
         @JvmStatic
         fun create(defaultClient: Call.Factory): Call.Factory {
             val firstPartyClient = MediaHttpTransport.storageClient.newBuilder()
+                .eventListener(ImageRangeRequestTiming.LISTENER)
                 .protocols(listOf(Protocol.HTTP_1_1))
                 .addNetworkInterceptor(BufferCorruptionGuardInterceptor())
                 .build()
@@ -100,18 +134,22 @@ class GlideFirstPartyMediaRouter(
 
 /**
  * 与上游 OkHttpStreamFetcher 行为对齐（含 [ContentLengthInputStream] 截断检测），
- * 仅额外做两件事：
+ * 远端图片可按 Range 并发读取，组装后的流沿用 Glide 的缓存和解码链路。
+ * 覆盖以下取消场景：
  * - [cancel] 关闭已到达的 stream/body（见 [LeakSafeOkHttpUrlLoader] 的 bug 链说明），
  *   关流在 [cleanupExecutor] 后台线程做——[cancel] 由 Glide.clear() 在主线程触发，
  *   而关 OkHttp body 会读/写 socket（见 [cancel]），主线程直接关会 NetworkOnMainThreadException；
  * - cancel 之后才送达的响应直接关掉并按失败上报，不再把流交给已取消的引擎。
  */
-class LeakSafeOkHttpStreamFetcher(
+internal class LeakSafeOkHttpStreamFetcher(
     private val client: Call.Factory,
     private val url: String,
     private val headers: Map<String, String>,
     // 关流需读/写 socket，只能后台执行；单测注入同线程 executor 保持关闭后可立即断言。
     private val cleanupExecutor: Executor = CLEANUP_EXECUTOR,
+    private val traceId: String? = null,
+    private val rangeBuffers: ImageRangeBufferPool? = null,
+    private val progressTracker: ProgressTracker? = null,
 ) : DataFetcher<InputStream>, okhttp3.Callback {
 
     private val lock = Any()
@@ -119,6 +157,7 @@ class LeakSafeOkHttpStreamFetcher(
     /** guarded by [lock]（cancel 来自主线程，onResponse/cleanup 在 OkHttp / Glide 线程） */
     private var stream: InputStream? = null
     private var responseBody: ResponseBody? = null
+    private var rangeJob: Job? = null
 
     @Volatile
     private var callback: DataFetcher.DataCallback<in InputStream>? = null
@@ -131,13 +170,18 @@ class LeakSafeOkHttpStreamFetcher(
 
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
         val requestBuilder = Request.Builder().url(url)
+        if (traceId != null) requestBuilder.tag(GlideImageTraceId::class.java, GlideImageTraceId(traceId))
         for ((key, value) in headers) {
             requestBuilder.addHeader(key, value)
         }
-        this.callback = callback
-        val newCall = client.newCall(requestBuilder.build())
-        call = newCall
-        newCall.enqueue(this)
+        if (rangeBuffers != null) {
+            requestBuilder.tag(ProgressTracker.ManualProgress::class.java, progressTracker?.manualProgress(url))
+        }
+        synchronized(lock) {
+            if (isCancelled) return
+            this.callback = callback
+            enqueueLocked(requestBuilder.build())
+        }
     }
 
     override fun onFailure(call: Call, e: IOException) {
@@ -145,10 +189,33 @@ class LeakSafeOkHttpStreamFetcher(
     }
 
     override fun onResponse(call: Call, response: Response) {
+        if (rangeBuffers != null) {
+            val transfer = ParallelRangeTransfer.from(client, response)
+            if (transfer != null) {
+                val buffer = rangeBuffers.tryAcquire(transfer.total)
+                if (buffer != null) {
+                    if (startRanges(call, response, buffer, transfer)) return
+                    buffer.close()
+                } else {
+                    Timber.tag("PixivImageRanges").d(
+                        "single memory_limit bytes=%d plannedParts=%d headerWaitMs=%d trace=%s",
+                        transfer.total, transfer.partCount, transfer.headerWaitMs, traceId,
+                    )
+                }
+            } else if (response.isSuccessful && traceId != null) {
+                val bytes = response.body?.contentLength() ?: -1L
+                val headerWaitMs = ParallelRangeTransfer.headerWaitMs(response)
+                Timber.tag("PixivImageRanges").d(
+                    "single ineligible bytes=%d headerWaitMs=%d acceptsRanges=%s trace=%s",
+                    bytes, headerWaitMs, response.header("Accept-Ranges"), traceId,
+                )
+            }
+        }
+
         val localStream: InputStream?
         synchronized(lock) {
             responseBody = response.body
-            if (isCancelled) {
+            if (isCancelled || callback == null) {
                 // cancel 与响应送达赛跑输了半步：引擎已放弃这次加载，流交出去
                 // 也没人 cleanup（上游泄漏点），这里直接关掉。
                 closeLocked()
@@ -157,8 +224,14 @@ class LeakSafeOkHttpStreamFetcher(
             }
             localStream = if (response.isSuccessful) {
                 val body = checkNotNull(responseBody)
+                val length = body.contentLength()
+                val readLog = traceId?.let {
+                    val source = body.source()
+                    PixivImageBodyReadLog(it, length, bufferedBytes = { source.buffer.size })
+                }
                 ReadCloseExclusiveInputStream(
-                    ContentLengthInputStream.obtain(body.byteStream(), body.contentLength())
+                    ContentLengthInputStream.obtain(body.byteStream(), length),
+                    readLog,
                 ).also {
                     stream = it
                 }
@@ -173,15 +246,88 @@ class LeakSafeOkHttpStreamFetcher(
         }
     }
 
+    private fun enqueueLocked(request: Request) {
+        val next = if (rangeBuffers != null) {
+            ImageHeaderHedgeCall(client, request)
+        } else {
+            client.newCall(request)
+        }
+        call = next
+        next.enqueue(this)
+    }
+
+    @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+    private fun startRanges(
+        firstCall: Call,
+        response: Response,
+        buffer: ImageRangeBufferPool.Buffer,
+        transfer: ParallelRangeTransfer,
+    ): Boolean {
+        val job = Job()
+        synchronized(lock) {
+            if (isCancelled || callback == null) return false
+            rangeJob = job
+        }
+        val progress = firstCall.request().tag(ProgressTracker.ManualProgress::class.java)
+        // The initial response already owns a socket, so even a pre-dispatch cancellation must run finally.
+        CoroutineScope(Dispatchers.IO + job).launch(start = CoroutineStart.ATOMIC) {
+            var handedOff = false
+            try {
+                ensureActive()
+                progress?.start()
+                response.use {
+                    transfer.write(firstCall, it, buffer.bytes) { bytes, total ->
+                        progress?.report(bytes, total, isDone = false)
+                    }
+                }
+                ensureActive()
+                val input = ReadCloseExclusiveInputStream(buffer.openStream())
+                val recipient = synchronized(lock) {
+                    callback?.takeUnless { isCancelled }?.also {
+                        stream = input
+                        handedOff = true
+                    }
+                }
+                if (recipient == null) {
+                    input.close()
+                } else {
+                    Timber.tag("PixivImageRanges").d(
+                        "assembled storage=memory bytes=%d parts=%d headerWaitMs=%d trace=%s",
+                        transfer.total, transfer.partCount, transfer.headerWaitMs, traceId,
+                    )
+                    progress?.report(transfer.total, transfer.total, isDone = true)
+                    recipient.onDataReady(input)
+                }
+            } catch (failure: IOException) {
+                firstCall.cancel()
+                Timber.tag("PixivImageRanges").d(failure, "range failed trace=%s", traceId)
+                val recipient = synchronized(lock) { callback?.takeUnless { isCancelled } }
+                recipient?.onLoadFailed(failure)
+            } finally {
+                response.close()
+                if (!handedOff) buffer.close()
+                synchronized(lock) {
+                    if (rangeJob == job) rangeJob = null
+                }
+                job.complete()
+            }
+        }
+        return true
+    }
+
     override fun cleanup() {
         synchronized(lock) {
+            callback = null
+            rangeJob?.cancel()
             closeLocked()
         }
-        callback = null
     }
 
     override fun cancel() {
-        isCancelled = true
+        synchronized(lock) {
+            isCancelled = true
+            rangeJob?.cancel()
+        }
         // call.cancel() 纯 socket close（HTTP/2 走 closeLater），不触发主线程网络守卫，留原线程；
         // 兜底吞异常同下：取消是「加载已废弃后的 best-effort 清理」，任何清理异常都不该上抛。
         try {
@@ -237,26 +383,29 @@ class LeakSafeOkHttpStreamFetcher(
      * —— 线上甚至崩在尚未入池的新连接建代理隧道（RealConnection.createTunnel）时。
      * 关闭之后的读抛 IOException（引擎按加载失败处理），不再碰已关闭的 okio source。
      */
-    internal class ReadCloseExclusiveInputStream(delegate: InputStream) : FilterInputStream(delegate) {
+    internal class ReadCloseExclusiveInputStream(
+        delegate: InputStream,
+        private val readLog: PixivImageBodyReadLog? = null,
+    ) : FilterInputStream(delegate) {
 
         private var closed = false
 
         @Synchronized
         override fun read(): Int {
             ensureOpen()
-            return super.read()
+            return traceRead(1, read = { super.read() }) { if (it >= 0) 1L else -1L }
         }
 
         @Synchronized
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             ensureOpen()
-            return super.read(b, off, len)
+            return traceRead(len.toLong(), read = { super.read(b, off, len) }) { it.toLong() }
         }
 
         @Synchronized
         override fun skip(n: Long): Long {
             ensureOpen()
-            return super.skip(n)
+            return traceRead(n, skip = true, read = { super.skip(n) }) { it }
         }
 
         @Synchronized
@@ -269,7 +418,36 @@ class LeakSafeOkHttpStreamFetcher(
         override fun close() {
             if (closed) return
             closed = true
-            super.close()
+            val log = readLog
+            if (log == null) {
+                super.close()
+                return
+            }
+            val startedAtNs = log.now()
+            try {
+                super.close()
+            } finally {
+                log.closed(startedAtNs)
+            }
+        }
+
+        private inline fun <T> traceRead(
+            requestedBytes: Long,
+            skip: Boolean = false,
+            read: () -> T,
+            byteCount: (T) -> Long,
+        ): T {
+            val log = readLog ?: return read()
+            val bufferedBefore = log.bufferSize()
+            val startedAtNs = log.now()
+            val result = try {
+                read()
+            } catch (failure: IOException) {
+                log.readFinished(startedAtNs, requestedBytes, bufferedBefore, 0, skip, failure)
+                throw failure
+            }
+            log.readFinished(startedAtNs, requestedBytes, bufferedBefore, byteCount(result), skip)
+            return result
         }
 
         private fun ensureOpen() {

@@ -104,4 +104,5 @@
     <item type="id" name="tag_feed_thumbnail_load_failed"/>
     <item type="id" name="tag_followed_border_drawable"/>
     <item type="id" name="tag_feed_thumbnail_visibility_observer"/>
+    <item type="id" name="tag_feed_image_display_trace"/>
 </resources>

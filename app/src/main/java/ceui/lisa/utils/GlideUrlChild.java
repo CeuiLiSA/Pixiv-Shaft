@@ -18,6 +18,17 @@ public class GlideUrlChild extends GlideUrl {
      */
     private static volatile CachedHeaders sCachedHeaders;
 
+    // 调试关联 ID 随模型传给请求，不参与 Glide 的缓存键。
+    private String imageTraceId;
+
+    public String getImageTraceId() {
+        return imageTraceId;
+    }
+
+    public void setImageTraceId(String imageTraceId) {
+        this.imageTraceId = imageTraceId;
+    }
+
     public GlideUrlChild(String url) {
         this(url, formatHeader());
     }

@@ -6,7 +6,9 @@ import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.PixivHeaders
 import ceui.lisa.utils.Params
 import ceui.pixiv.cache.OriginalImageCacheManager
+import ceui.pixiv.download.ImageHeaderHedgeCall
 import ceui.pixiv.download.ImageIntegrityValidator
+import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -108,10 +110,35 @@ class ResumableOkHttpFetcher(
         val request = reqBuilder.build()
         val client = clientProvider()
 
-        val call = client.newCall(request)
+        val call = if (allowResume && existingLen == 0L) {
+            ImageHeaderHedgeCall(client, request)
+        } else {
+            client.newCall(request)
+        }
         var response: Response? = null
         return try {
             response = runInterruptible { call.execute() }
+            val parallel = if (allowResume && existingLen == 0L) ParallelRangeTransfer.from(client, response) else null
+            if (parallel != null) {
+                val scratch = File.createTempFile("image-ranges-", ".part", stagingDir)
+                try {
+                    parallel.write(call, response, scratch) { written, total ->
+                        val percent = ((written * 100) / total).toInt().coerceIn(0, 99)
+                        onProgress(ImageFetcher.Progress(percent, written, total))
+                    }
+                    val integrity = ImageIntegrityValidator.validateAndRepair(scratch, scratch.length())
+                    if (!integrity.isValid) throw IOException("Image integrity check failed: ${integrity.reason}")
+                    currentCoroutineContext().ensureActive()
+                    Timber.d(
+                        "[ResumableFetcher] parallel image complete bytes=%d parts=%d headerWaitMs=%d",
+                        scratch.length(), parallel.partCount, parallel.headerWaitMs,
+                    )
+                    return OriginalImageCacheManager.commit(cacheDir, stagingDir, url, scratch)
+                } finally {
+                    response.close()
+                    scratch.delete()
+                }
+            }
             val code = response.code
             if (!response.isSuccessful && code != 416) {
                 throw IOException("HTTP $code ${response.message}")

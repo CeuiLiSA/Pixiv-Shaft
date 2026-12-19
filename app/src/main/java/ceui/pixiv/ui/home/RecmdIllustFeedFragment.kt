@@ -445,12 +445,10 @@ open class RecmdIllustFeedFragment(
         )
     }
 
-    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
-        return listOf(
-            rankHeaderRenderer(),
-            staggerIllustRenderer(),
-        )
-    }
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> = listOf(
+        rankHeaderRenderer(),
+        staggerIllustRenderer(traceImages = true),
+    )
 
     private fun rankHeaderRenderer() = feedRenderer<RankPreviewHeaderItem, RecyRecmdHeaderBinding>(
         inflate = RecyRecmdHeaderBinding::inflate,

@@ -1028,6 +1028,7 @@ public class Shaft extends Application implements ServicesProvider {
         // 下载(Manager)、ugoira 由本 client newBuilder() 派生，自动继承；聊天 WebSocket 是独立 client，不在内。
         OkHttpClient.Builder glideBuilder = downloadProgress.install(
                 new OkHttpClient.Builder()
+                        .eventListener(ceui.pixiv.download.ImageRangeRequestTiming.LISTENER)
                         .addNetworkInterceptor(new ceui.lisa.http.BufferCorruptionGuardInterceptor()));
         // 图片客户端一律强制 HTTP/1.1。Glide 加载缩略图网格会在单条 H2 连接上并发开大量
         // stream，okhttp 的 Http2Writer 共享帧缓冲在这种高并发下会被写坏，抛出
