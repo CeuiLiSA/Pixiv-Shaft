@@ -1026,8 +1026,10 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                         this.translated_name = translated
                     }
                     PixivOperate.insertPinnedSearchHistory(
-                        name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
-                        pinned, if (pinned) buildPinnedTagPreviewJson(tag, illust) else null,
+                        name,
+                        SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                        pinned,
+                        if (pinned) buildPinnedTagPreviewJson(tag, illust) else null,
                     )
                 }
                 Common.showToast(R.string.operate_success)

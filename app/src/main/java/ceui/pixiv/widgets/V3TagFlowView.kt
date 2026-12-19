@@ -160,12 +160,17 @@ class V3TagFlowView @JvmOverloads constructor(
             } else {
                 launchLocalWrite {
                     LocalRuleDb.run {
-                        val preview = existing?.previewIllustsJson ?: buildPinnedTagPreviewJson(TagsBean().apply {
-                            this.name = name
-                            this.translated_name = translated
-                        })
+                        val preview = existing?.previewIllustsJson ?: buildPinnedTagPreviewJson(
+                            TagsBean().apply {
+                                this.name = name
+                                this.translated_name = translated
+                            },
+                        )
                         PixivOperate.insertPinnedSearchHistory(
-                            name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, !pinned, preview,
+                            name,
+                            SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                            !pinned,
+                            preview,
                         )
                     }
                     Toaster.showShort(R.string.operate_success)

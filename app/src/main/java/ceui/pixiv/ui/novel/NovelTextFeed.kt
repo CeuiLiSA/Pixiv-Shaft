@@ -872,7 +872,9 @@ fun novelTagsRenderer(
                 lifecycleOwner.lifecycleScope.launch {
                     LocalRuleDb.run {
                         PixivOperate.insertPinnedSearchHistory(
-                            name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned,
+                            name,
+                            SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                            newPinned,
                         )
                     }
                     Common.showToast(R.string.operate_success)

@@ -618,7 +618,10 @@ internal fun ArtworkV3Fragment.tagsRenderer() =
                         }
                         val previewJson = if (newPinned) buildPinnedTagPreviewJson(tagBean, illust) else null
                         PixivOperate.insertPinnedSearchHistory(
-                            name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned, previewJson,
+                            name,
+                            SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                            newPinned,
+                            previewJson,
                         )
                     }
                     Common.showToast(R.string.operate_success)
