@@ -411,9 +411,9 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         private val TRACE_URL = "https://speed.cloudflare.com/cdn-cgi/trace".toHttpUrl()
         private val IO_EXECUTOR = Dispatchers.IO.asExecutor()
         private val SEED_HOSTS = listOf(
-            "www.visa.com", "dynadot.com", "www.shopify.com", "time.is",
-            "speed.cloudflare.com", "www.cloudflare.com", "cdnjs.cloudflare.com",
-            "cf.090227.xyz", "cf.877774.xyz", "cf.cloudflare.182682.xyz", "www.notion.so", "www.canva.com",
+            "www.visa.com", "dynadot.com", "www.shopify.com", "cloudflare.byoip.top",
+            "speed.cloudflare.com", "www.wemod.com", "imgs.hcaptcha.com",
+            "cloudflare.19931110.xyz", "www.byoip.top", "www.notion.so", "www.canva.com",
             "www.udemy.com", "www.shopify.com", "www.speedtest.net",
         )
 
