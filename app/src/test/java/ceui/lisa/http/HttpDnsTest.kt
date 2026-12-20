@@ -25,6 +25,45 @@ import timber.log.Timber
 class HttpDnsTest {
 
     @Test
+    fun `Cloudflare images use edge addresses without querying or consuming image DNS`() {
+        val hostname = "i.pximg.net"
+        val calls = AtomicInteger()
+        val origin = listOf(InetAddress.getByName("210.140.139.134"))
+        val dns = HttpDns(
+            {
+                calls.incrementAndGet()
+                origin
+            },
+            { 1_000_000L },
+            false,
+        )
+        val previousSettings = Shaft.sSettings
+        val previousMode = ImageHostManager.getMode()
+        Shaft.sSettings = Settings().apply { setUseSecureDns(true) }
+        try {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            assertEquals(origin, dns.lookup(hostname))
+
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+            val edge = CfPreferredDns.cloudflareImageEdgeDns().lookup(hostname)
+            assertTrue(edge.isNotEmpty())
+            assertEquals(edge, dns.lookup(hostname))
+            assertEquals(edge, dns.lookup("I.PXIMG.NET"))
+            assertEquals(edge, IPv4OnlyDns.lookup(hostname))
+            assertEquals(edge, CfPreferredDns.lookup(hostname))
+            assertNull(dns.resolveForCurrentCache(hostname))
+            assertEquals(1, calls.get())
+
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            assertEquals(origin, dns.lookup(hostname))
+            assertEquals(1, calls.get())
+        } finally {
+            Shaft.sSettings = previousSettings
+            ImageHostManager.setMode(previousMode)
+        }
+    }
+
+    @Test
     fun `lookup logs live DoH query and subsequent cache hit separately`() {
         val host = "i.pximg.net"
         val expected = listOf(InetAddress.getByName("210.140.139.134"))

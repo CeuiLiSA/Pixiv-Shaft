@@ -9,6 +9,7 @@ import com.tencent.mmkv.MMKV
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,7 +26,7 @@ import timber.log.Timber
 
 /**
  * 统一的 Cloudflare CDN 域名优选 [Dns]：命中已知 CF 域名且存在有效优选 IP 时，
- * 直接返回显式构造的 [InetAddress]（不触发系统 DNS / DoH），其余域名原样放行给 [Dns.SYSTEM]。
+ * 直接返回显式构造的 [InetAddress]。Cloudflare 图片模式固定走边缘地址，其余请求交给 [Dns.SYSTEM]。
  */
 object CfPreferredDns : Dns {
 
@@ -40,31 +41,45 @@ object CfPreferredDns : Dns {
     fun isCfHost(hostname: String?): Boolean {
         if (hostname == null) return false
         val lower = hostname.lowercase(Locale.US)
-        return lower in CF_HOSTS || (ImageHostManager.isCloudflareEdgeMode() && lower == CronetEdgeRouter.PXIMG_I_HOST)
+        return lower in CF_HOSTS || bypassImageDns(lower)
     }
 
-    override fun lookup(hostname: String): List<InetAddress> = CfPreferredEdgeStore.resolvePinnedIfActive(hostname) ?: Dns.SYSTEM.lookup(hostname)
+    @JvmStatic
+    fun bypassImageDns(hostname: String): Boolean =
+        ImageHostManager.isCloudflareEdgeMode() && isImageHost(hostname)
+
+    override fun lookup(hostname: String): List<InetAddress> =
+        if (bypassImageDns(hostname)) {
+            cloudflareImageAddresses(hostname)
+        } else {
+            CfPreferredEdgeStore.resolvePinnedIfActive(hostname) ?: Dns.SYSTEM.lookup(hostname)
+        }
 
     /**
-     * OkHttp [Dns] for `PIXIV_CF` when direct-connect (Cronet H3) is off: maps `i.pximg.net`
-     * to the active Cloudflare edge IP (user preferred IP first, then `CronetEdgeRouter`'s
-     * active/default edge pool) while keeping standard TLS SNI and delegating other hosts to [IPv4OnlyDns].
+     * OkHttp routing for Cloudflare images. The image host always uses the edge addresses,
+     * and its URL and TLS SNI stay unchanged.
      */
     @JvmStatic
     fun cloudflareImageEdgeDns(): Dns = object : Dns {
-        override fun lookup(hostname: String): List<InetAddress> {
-            if (!hostname.equals(CronetEdgeRouter.PXIMG_I_HOST, ignoreCase = true)) {
-                return IPv4OnlyDns.lookup(hostname)
-            }
-            CfPreferredEdgeStore.resolvePinnedIfActive(hostname)?.let { return it }
-            val candidates = LinkedHashSet<String>().apply {
-                add(CronetEdgeRouter.peekPreferredEdgeIp())
-                addAll(CronetEdgeRouter.DEFAULT_EDGE_IPS)
-            }
-            val addresses = candidates.mapNotNull { CloudflareIpv4Ranges.toInetAddress(hostname, it) }
-            return if (addresses.isNotEmpty()) addresses else IPv4OnlyDns.lookup(hostname)
-        }
+        override fun lookup(hostname: String): List<InetAddress> =
+            if (isImageHost(hostname)) cloudflareImageAddresses(hostname) else IPv4OnlyDns.lookup(hostname)
     }
+
+    @JvmStatic
+    @Throws(UnknownHostException::class)
+    fun cloudflareImageAddresses(hostname: String): List<InetAddress> {
+        CfPreferredEdgeStore.resolvePinnedIfActive(hostname)?.let { return it }
+        val candidates = LinkedHashSet<String>().apply {
+            add(CronetEdgeRouter.peekPreferredEdgeIp())
+            addAll(CronetEdgeRouter.DEFAULT_EDGE_IPS)
+        }
+        val addresses = candidates.mapNotNull { CloudflareIpv4Ranges.toInetAddress(hostname, it) }
+        if (addresses.isEmpty()) throw UnknownHostException("No configured Cloudflare edge IPv4 for $hostname")
+        return addresses
+    }
+
+    private fun isImageHost(hostname: String): Boolean =
+        hostname.equals(CronetEdgeRouter.PXIMG_I_HOST, ignoreCase = true)
 }
 
 enum class CfPreferredEdgeStatus {

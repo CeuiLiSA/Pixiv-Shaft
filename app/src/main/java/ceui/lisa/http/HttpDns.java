@@ -271,8 +271,9 @@ public class HttpDns implements Dns {
     }
 
     private void prewarmViaDoH(String hostname, List<DohEndpointItem> endpoints, VersionedCache targetCache) {
+        if (CfPreferredDns.bypassImageDns(hostname)) return;
         prewarmExecutor.execute(() -> {
-            if (cacheRef.get() != targetCache) {
+            if (cacheRef.get() != targetCache || CfPreferredDns.bypassImageDns(hostname)) {
                 return;
             }
             DohLookupResult resolved = resolveViaDoHWithCache(hostname, targetCache, endpoints);
@@ -295,7 +296,8 @@ public class HttpDns implements Dns {
             VersionedCache targetCache,
             List<DohEndpointItem> endpointsOverride
     ) {
-        if (hostname == null || hostname.isEmpty() || downgradeScheduler.isDowngraded()) {
+        if (hostname == null || hostname.isEmpty()
+                || CfPreferredDns.bypassImageDns(hostname) || downgradeScheduler.isDowngraded()) {
             return null;
         }
         List<InetAddress> cached = targetCache.hosts.get(hostname);
@@ -425,6 +427,9 @@ public class HttpDns implements Dns {
 
     @Override
     public List<InetAddress> lookup(String hostname) throws UnknownHostException {
+        if (CfPreferredDns.bypassImageDns(hostname)) {
+            return CfPreferredDns.cloudflareImageAddresses(hostname);
+        }
         long start = System.nanoTime();
         List<InetAddress> pinned = CfPreferredEdgeStore.resolvePinnedIfActive(hostname);
         if (pinned != null) {

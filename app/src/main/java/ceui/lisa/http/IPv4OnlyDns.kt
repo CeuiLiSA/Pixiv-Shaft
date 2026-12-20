@@ -42,6 +42,7 @@ internal fun keepIpv4IfPossible(hostname: String, resolved: List<InetAddress>): 
 object IPv4OnlyDns : Dns {
 
     override fun lookup(hostname: String): List<InetAddress> {
+        if (CfPreferredDns.bypassImageDns(hostname)) return CfPreferredDns.cloudflareImageAddresses(hostname)
         CfPreferredEdgeStore.resolvePinnedIfActive(hostname)?.let { return it }
         return keepIpv4IfPossible(hostname, Dns.SYSTEM.lookup(hostname))
     }
