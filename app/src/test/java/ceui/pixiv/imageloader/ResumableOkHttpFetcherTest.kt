@@ -303,11 +303,17 @@ class ResumableOkHttpFetcherTest {
             }
         }
 
-        val progress = java.util.Collections.synchronizedList(mutableListOf<ImageFetcher.Progress>())
+        val progress = mutableListOf<ImageFetcher.Progress>()
         val file = testFetcher().fetchWithProgress(testUrl()) { progress.add(it) }
 
         assertEquals(1000L, file.length())
         assertTrue(progress.any { it.totalBytes == 1000L && it.percent > 0 })
+        assertTrue(
+            progress.zipWithNext().all { (previous, next) ->
+                previous.bytesRead <= next.bytesRead && previous.totalBytes <= next.totalBytes
+            }
+        )
+        assertEquals(1000L, progress.last().bytesRead)
     }
 
     @Test

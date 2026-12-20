@@ -959,6 +959,11 @@ public class CronetInterceptor implements Interceptor {
                 String cl = firstHeaderIgnoreCase(info, "content-length");
                 String ce = firstHeaderIgnoreCase(info, "content-encoding");
                 String cr = firstHeaderIgnoreCase(info, "content-range");
+                String te = firstHeaderIgnoreCase(info, "transfer-encoding");
+                String ar = firstHeaderIgnoreCase(info, "accept-ranges");
+                String cf = firstHeaderIgnoreCase(info, "cf-cache-status");
+                String ct = firstHeaderIgnoreCase(info, "content-type");
+                String ray = firstHeaderIgnoreCase(info, "cf-ray");
                 logReadEvent("headers", " trace=" + (trace == null ? "-" : trace.getValue())
                         + " range=" + (range == null ? "-" : range)
                         + " ifRange=" + (ifRange == null ? "-" : ifRange)
@@ -966,6 +971,11 @@ public class CronetInterceptor implements Interceptor {
                         + " cl=" + (cl == null ? "-" : cl)
                         + " ce=" + (ce == null ? "-" : ce)
                         + " cr=" + (cr == null ? "-" : cr)
+                        + " te=" + (te == null ? "-" : te)
+                        + " ar=" + (ar == null ? "-" : ar)
+                        + " cf=" + (cf == null ? "-" : cf)
+                        + " ct=" + (ct == null ? "-" : ct)
+                        + " ray=" + (ray == null ? "-" : ray)
                         + " protocol=" + info.getNegotiatedProtocol() + " path=" + httpRequest.url().encodedPath());
             }
         }

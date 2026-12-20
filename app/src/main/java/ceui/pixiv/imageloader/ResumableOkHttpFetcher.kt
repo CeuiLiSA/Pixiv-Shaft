@@ -26,7 +26,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 原图断点续传加载器：基于原生 OkHttp 支持 Range 请求头与 .part 临时文件追加写入，
@@ -205,22 +204,29 @@ class ResumableOkHttpFetcher(
                     val append = decision.mode == StageStore.WriteMode.APPEND
                     var written = if (append) decision.startOffset else 0L
                     val total = decision.total
-                    val probedTotalRef = AtomicLong(if (total > 0) total else -1L)
+                    val progressLock = Any()
+                    var effectiveTotal = if (total > 0) total else -1L
                     var lastReportedPercent = -1
                     var lastReportedBytes = written
 
-                    val initialTotal = probedTotalRef.get()
-                    lastReportedPercent = if (initialTotal > 0) ((written * 100) / initialTotal).toInt().coerceIn(0, 99) else 0
-                    onProgress(ImageFetcher.Progress(lastReportedPercent, written, initialTotal))
+                    // Keep the byte count, total and callback ordered across the reader and probe.
+                    fun reportProgress(force: Boolean = false) {
+                        val percent = if (effectiveTotal > 0) ((written * 100) / effectiveTotal).toInt().coerceIn(0, 99) else 0
+                        if (force || percent != lastReportedPercent || written - lastReportedBytes >= 64 * 1024) {
+                            lastReportedPercent = percent
+                            lastReportedBytes = written
+                            onProgress(ImageFetcher.Progress(percent, written, effectiveTotal))
+                        }
+                    }
+                    reportProgress()
 
                     coroutineScope {
                         val probeJob = if (total <= 0) {
                             launch(Dispatchers.IO) {
                                 probeTotalBytes(client, request)?.let { probed ->
-                                    if (probedTotalRef.compareAndSet(-1L, probed)) {
-                                        val currentWritten = written
-                                        val percent = ((currentWritten * 100) / probed).toInt().coerceIn(0, 99)
-                                        onProgress(ImageFetcher.Progress(percent, currentWritten, probed))
+                                    synchronized(progressLock) {
+                                        effectiveTotal = probed
+                                        reportProgress(force = true)
                                     }
                                 }
                             }
@@ -235,13 +241,9 @@ class ResumableOkHttpFetcher(
                                         var bytesRead: Int
                                         while (inputStream.read(buffer).also { bytesRead = it } != -1) {
                                             outputStream.write(buffer, 0, bytesRead)
-                                            written += bytesRead
-                                            val effectiveTotal = probedTotalRef.get()
-                                            val percent = if (effectiveTotal > 0) ((written * 100) / effectiveTotal).toInt().coerceIn(0, 99) else 0
-                                            if (percent != lastReportedPercent || written - lastReportedBytes >= 64 * 1024) {
-                                                lastReportedPercent = percent
-                                                lastReportedBytes = written
-                                                onProgress(ImageFetcher.Progress(percent, written, effectiveTotal))
+                                            synchronized(progressLock) {
+                                                written += bytesRead
+                                                reportProgress()
                                             }
                                         }
                                         outputStream.flush()
@@ -253,7 +255,7 @@ class ResumableOkHttpFetcher(
                         }
                     }
                     if (written != lastReportedBytes) {
-                        onProgress(ImageFetcher.Progress(lastReportedPercent, written, probedTotalRef.get()))
+                        reportProgress(force = true)
                     }
 
                     if (decision.total >= 0) {
