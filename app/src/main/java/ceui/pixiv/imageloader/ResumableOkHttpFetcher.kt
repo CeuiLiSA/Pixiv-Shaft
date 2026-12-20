@@ -188,7 +188,7 @@ class ResumableOkHttpFetcher(
                     return OriginalImageCacheManager.commit(cacheDir, stagingDir, url, scratch)
                 } finally {
                     val offsets = parallel.offsets
-                    if (scratch.isFile && offsets.tailEnd == parallel.total / 2 && offsets.headEnd > 0) {
+                    if (scratch.isFile && offsets.headEnd > 0 && offsets.receivedBytes(parallel.total) == offsets.headEnd) {
                         try {
                             RandomAccessFile(scratch, "rw").use { it.setLength(offsets.headEnd) }
                             if (scratch.renameTo(partFile)) {

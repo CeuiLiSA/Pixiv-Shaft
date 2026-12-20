@@ -522,4 +522,44 @@ class ResumableOkHttpFetcherTest {
         assertEquals(original.size.toLong(), checkpoint.offsets.tailEnd)
         assertArrayEquals(original.copyOfRange(midpoint, original.size), stage.file.readBytes().copyOfRange(midpoint, original.size))
     }
+
+    @Test
+    fun `four-way resume keeps all three completed ranges behind a stalled head`() = runTest {
+        val url = testUrl()
+        val original = ByteArray(1024 * 1024) { (it % 251).toByte() }
+        val quarter = original.size / 4
+        val otherSlicesWritten = CountDownLatch(1)
+        val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range")
+                if (range == null) {
+                    return MockResponse().setHeader("ETag", etag)
+                        .setBody(Buffer().write(original)).setBodyDelay(3, TimeUnit.SECONDS)
+                }
+                requested += range
+                val start = range.substringAfter("bytes=").substringBefore('-').toInt()
+                val end = range.substringAfter('-').toInt()
+                return MockResponse().setResponseCode(206)
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $start-$end/${original.size}")
+                    .setBody(Buffer().write(original, start, end - start + 1))
+            }
+        }
+        val fetcher = testFetcher()
+        val load = launch {
+            fetcher.fetchWithProgress(url, ImageReadPause()) { progress ->
+                if (progress.bytesRead >= 3 * quarter) otherSlicesWritten.countDown()
+            }
+        }
+        assertTrue(withContext(Dispatchers.IO) { otherSlicesWritten.await(5, TimeUnit.SECONDS) })
+        load.cancelAndJoin()
+
+        val stage = OriginalImageRangeStage(stagingDir, StageStore.keyForUrl(url))
+        val checkpoint = requireNotNull(stage.read(url))
+        assertEquals(listOf(0L, 2L * quarter, 3L * quarter, 4L * quarter), checkpoint.offsets.sliceEnds)
+        requested.clear()
+        assertArrayEquals(original, fetcher.fetch(url) {}.readBytes())
+        assertEquals(listOf("bytes=0-${quarter - 1}"), requested.toList())
+    }
 }

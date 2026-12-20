@@ -106,8 +106,9 @@ class ImageLoadTask(
     }
 
     /** Keep the task tied to the whole page even if a row leaves the viewport or is recycled. */
+    @JvmOverloads
     @Synchronized
-    fun retainForView(owner: LifecycleOwner) {
+    fun retainForView(owner: LifecycleOwner, lifecycleTracksViewport: Boolean = true) {
         if (readPause == null || owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         if (!viewLifecycles.add(owner.lifecycle)) return
         viewManaged = true
@@ -122,21 +123,15 @@ class ImageLoadTask(
             }
 
             override fun onResume(owner: LifecycleOwner) {
-                if (resumed) return
+                if (!lifecycleTracksViewport || resumed) return
                 resumed = true
-                synchronized(this@ImageLoadTask) {
-                    viewportOwners++
-                    syncThrottle()
-                }
+                updateViewport(true)
             }
 
             override fun onPause(owner: LifecycleOwner) {
                 if (!resumed) return
                 resumed = false
-                synchronized(this@ImageLoadTask) {
-                    viewportOwners = (viewportOwners - 1).coerceAtLeast(0)
-                    syncThrottle()
-                }
+                updateViewport(false)
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -153,6 +148,12 @@ class ImageLoadTask(
                 owner.lifecycle.removeObserver(this)
             }
         })
+    }
+
+    @Synchronized
+    internal fun updateViewport(visible: Boolean) {
+        viewportOwners = (viewportOwners + if (visible) 1 else -1).coerceAtLeast(0)
+        syncThrottle()
     }
 
     @Synchronized

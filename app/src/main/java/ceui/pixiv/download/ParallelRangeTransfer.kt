@@ -45,7 +45,23 @@ internal class ParallelRangeTransfer(
 ) {
     private val rangeRequests = AtomicInteger()
     val rangeRequestCount: Int get() = rangeRequests.get()
-    data class Offsets(val headEnd: Long, val tailEnd: Long)
+    data class Offsets(val headEnd: Long, val tailEnd: Long, val sliceEnds: List<Long>? = null) {
+        fun ends(): List<Long> = sliceEnds ?: listOf(headEnd, tailEnd)
+
+        fun isValid(total: Long, fileLength: Long): Boolean {
+            if (total < 2 || fileLength > total || (sliceEnds != null && (sliceEnds.size != 4 || total < 4))) return false
+            val boundaries = sliceBoundaries(total, sliceEnds != null)
+            val ends = ends()
+            return ends.indices.all { index ->
+                val start = boundaries[index]
+                val end = ends[index]
+                end in start..boundaries[index + 1] && (end == start || end <= fileLength)
+            } && ends.indices.any { ends[it] > boundaries[it] }
+        }
+
+        fun receivedBytes(total: Long): Long =
+            ends().zip(sliceBoundaries(total, sliceEnds != null)) { end, start -> end - start }.sum()
+    }
 
     var offsets = Offsets(0, total / 2)
         private set
@@ -68,8 +84,7 @@ internal class ParallelRangeTransfer(
         saved: Offsets,
         onProgress: (Long, Long) -> Unit,
     ) {
-        val midpoint = total / 2
-        var written = saved.headEnd + saved.tailEnd - midpoint
+        var written = saved.receivedBytes(total)
         var reported = written
         onProgress(written, total)
         val progress: (Long) -> Unit = { count ->
@@ -79,10 +94,12 @@ internal class ParallelRangeTransfer(
                 onProgress(written, total)
             }
         }
-        val head = Slice(saved.headEnd, midpoint - 1, progress)
-        val tail = Slice(saved.tailEnd, total - 1, progress)
+        val boundaries = sliceBoundaries(total, saved.sliceEnds != null)
+        val slices = saved.ends().mapIndexed { index, end ->
+            Slice(end, boundaries[index + 1] - 1, progress)
+        }
         try {
-            for (slice in listOf(head, tail)) {
+            for (slice in slices) {
                 if (!slice.complete) {
                     readRange(request, slice, writeRange = { input, range, advanced ->
                         RandomAccessFile(output, "rw").use { file ->
@@ -93,7 +110,7 @@ internal class ParallelRangeTransfer(
                 }
             }
         } finally {
-            offsets = Offsets(head.next, tail.next)
+            offsets = computeOffsets(slices, total / 2)
         }
     }
 
@@ -166,20 +183,8 @@ internal class ParallelRangeTransfer(
 
         val request = firstResponse.request
         val midpoint = total / 2
-        val slices: List<Slice> = if (total >= FOUR_WAY_MIN_BYTES) {
-            val firstQuarter = midpoint / 2
-            val thirdBoundary = midpoint + (total - midpoint) / 2
-            listOf(
-                Slice(0, firstQuarter - 1, progress),
-                Slice(firstQuarter, midpoint - 1, progress),
-                Slice(midpoint, thirdBoundary - 1, progress),
-                Slice(thirdBoundary, total - 1, progress),
-            )
-        } else {
-            listOf(
-                Slice(0, midpoint - 1, progress),
-                Slice(midpoint, total - 1, progress),
-            )
+        val slices = sliceBoundaries(total, total >= FOUR_WAY_MIN_BYTES).zipWithNext { start, end ->
+            Slice(start, end - 1, progress)
         }
         val head = slices.first()
         val tail = slices.last()
@@ -488,11 +493,12 @@ internal class ParallelRangeTransfer(
     }
 
     private fun computeOffsets(slices: List<Slice>, midpoint: Long): Offsets {
-        val headEnd = slices.first().next
-        if (slices.size == 2) return Offsets(headEnd, slices.last().next)
+        val head = slices.first()
+        if (slices.size == 2) return Offsets(head.next, slices.last().next)
+        val headEnd = if (head.complete) slices[1].next else head.next
         val middle = slices[2]
         val tailEnd = if (middle.complete) slices[3].next else maxOf(midpoint, middle.next)
-        return Offsets(headEnd, tailEnd)
+        return Offsets(headEnd, tailEnd, slices.map { it.next })
     }
 
     private class Slice(start: Long, val end: Long, private val progress: (Long) -> Unit) {
@@ -736,6 +742,15 @@ internal class ParallelRangeTransfer(
         private const val EDGE_JUMP_PROBE_MS = 2_500L
         private const val FOUR_WAY_MIN_BYTES = 1024L * 1024
         private val transferDispatcher = Dispatchers.IO
+
+        private fun sliceBoundaries(total: Long, fourWay: Boolean): List<Long> {
+            val midpoint = total / 2
+            return if (fourWay) {
+                listOf(0, midpoint / 2, midpoint, midpoint + (total - midpoint) / 2, total)
+            } else {
+                listOf(0, midpoint, total)
+            }
+        }
 
         internal fun matchesEdgeJumpProbe(
             response: Response,

@@ -8,7 +8,7 @@ import java.io.File
 import java.io.IOException
 import timber.log.Timber
 
-/** A sparse original-image file with two independently written prefixes. */
+/** A sparse original-image file with independently written slice prefixes. */
 internal class OriginalImageRangeStage(directory: File, key: String) {
     private val rangeKey = "$key.ranges"
     val file = StageStore.partFile(directory, rangeKey)
@@ -26,20 +26,12 @@ internal class OriginalImageRangeStage(directory: File, key: String) {
             val saved = metadata.openRead().bufferedReader(Charsets.UTF_8).use { gson.fromJson(it, Checkpoint::class.java) }
                 ?: return null
             val total = saved.representation.total
-            val midpoint = total / 2
-            val length = file.length()
-            saved.takeIf {
-                saved.representation.url == url && total >= 2 && length <= total &&
-                    saved.offsets.headEnd in 0..minOf(midpoint, length) &&
-                    saved.offsets.tailEnd in midpoint..total &&
-                    (saved.offsets.tailEnd == midpoint || saved.offsets.tailEnd <= length) &&
-                    (saved.offsets.headEnd > 0 || saved.offsets.tailEnd > midpoint)
-            }
+            saved.takeIf { saved.representation.url == url && saved.offsets.isValid(total, file.length()) }
         }.getOrNull()
     }
 
     fun save(representation: StageStore.Manifest, offsets: ParallelRangeTransfer.Offsets) {
-        if (offsets.headEnd == 0L && offsets.tailEnd == representation.total / 2) {
+        if (offsets.receivedBytes(representation.total) == 0L) {
             clear()
             return
         }
