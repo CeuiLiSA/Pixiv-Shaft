@@ -7,6 +7,7 @@ import ceui.pixiv.download.repairablePngBytes
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -98,6 +99,33 @@ class ResumableOkHttpFetcherTest {
         assertArrayEquals(original, file.readBytes())
         assertEquals(2, server.requestCount)
         assertEquals(0, requests.count)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `large original splits into four concurrent streams`() = runTest {
+        val original = ByteArray(1024 * 1024 + 13) { (it % 251).toByte() }
+        val ranges = ConcurrentHashMap.newKeySet<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setHeader("ETag", etag)
+                    .setBody(Buffer().write(original))
+                ranges += range
+                if (request.getHeader("If-Range") != etag) return MockResponse().setResponseCode(412)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $start-$end/${original.size}")
+                    .setBody(Buffer().write(original, start, end - start + 1))
+            }
+        }
+
+        val file = testFetcher().fetch(testUrl()) {}
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(4, server.requestCount)
+        assertEquals(3, ranges.size)
         assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
     }
 

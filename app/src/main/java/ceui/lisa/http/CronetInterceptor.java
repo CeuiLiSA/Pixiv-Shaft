@@ -23,9 +23,11 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -52,6 +54,7 @@ import okhttp3.ResponseBody;
 import okio.Buffer;
 import okio.BufferedSink;
 import okio.Okio;
+import timber.log.Timber;
 
 /**
  * OkHttp Interceptor 将请求通过 Cronet (QUIC/HTTP3) 发送。
@@ -377,13 +380,35 @@ public class CronetInterceptor implements Interceptor {
     }
 
     public static ImageEdgeAffinity selectOriginalImageRecovery(Response response) {
+        return selectOriginalImageRecovery(response, Collections.emptySet(), response.protocol());
+    }
+
+    public static ImageEdgeAffinity selectOriginalImageRecovery(Response response, Set<String> excludeIps) {
+        return selectOriginalImageRecovery(response, excludeIps, response.protocol());
+    }
+
+    public static ImageEdgeAffinity selectOriginalImageRecovery(
+            Response response, Set<String> excludeIps, Protocol protocol) {
+        CronetEdgeRouter image = originalImageRecoveryRouter(response);
+        if (image == null) return null;
+        ImageEdgeAffinity affinity = response.request().tag(ImageEdgeAffinity.class);
+        return image.selectImageRecovery(affinity.ip, protocol, excludeIps);
+    }
+
+    private static CronetEdgeRouter originalImageRecoveryRouter(Response response) {
         CronetEdgeRouter current = sRouter;
         ImageEdgeAffinity affinity = response.request().tag(ImageEdgeAffinity.class);
         if (current == null || affinity == null || !response.request().url().encodedPath().startsWith("/img-original/")) {
+            Timber.tag("PixivImageRanges").i("original edge jump unavailable reason=request affinity=%s path=%s",
+                    affinity != null, response.request().url().encodedPath());
             return null;
         }
         CronetEdgeRouter image = current.initializedImageRouter();
-        return image == null ? null : image.selectImageRecovery(affinity.ip, response.protocol());
+        if (image == null) {
+            Timber.tag("PixivImageRanges").i("original edge jump unavailable reason=no-image-router");
+            return null;
+        }
+        return image;
     }
 
     private static Request withImageEdge(Request request, String ip) {

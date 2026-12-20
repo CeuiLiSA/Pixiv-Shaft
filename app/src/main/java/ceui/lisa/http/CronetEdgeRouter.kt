@@ -399,18 +399,39 @@ internal class CronetEdgeRouter(
             .takeUnless { it == activeEdgeIp }
     }
 
-    fun selectImageRecovery(currentIp: String, protocol: okhttp3.Protocol): CronetInterceptor.ImageEdgeAffinity? {
-        if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
-        val record = CfDiscoveredEdges.load()
-        val ip = record.recoveryImageIps(currentIp).firstOrNull() ?: return null
-        val mode = if (alpnMode != CronetAlpnMode.AUTO) {
-            alpnMode
-        } else if (protocol == okhttp3.Protocol.HTTP_1_1) {
-            CronetAlpnMode.H3
-        } else {
-            CronetAlpnMode.HTTP_1_1
+    fun selectImageRecovery(
+        currentIp: String,
+        protocol: okhttp3.Protocol,
+        excludeIps: Set<String> = emptySet(),
+    ): CronetInterceptor.ImageEdgeAffinity? {
+        if (!isImageLoadingRouter) return null
+        if (CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) {
+            Timber.tag("PixivImageRanges").i("original edge jump unavailable reason=preferred-edge")
+            return null
         }
-        return CronetInterceptor.ImageEdgeAffinity(ip, mode)
+        val record = CfDiscoveredEdges.load()
+        val candidates = record.recoveryImageIps(currentIp)
+        if (candidates.isEmpty()) {
+            Timber.tag("PixivImageRanges").i(
+                "original edge jump unavailable reason=no-candidate current=%s recorded=%s",
+                currentIp,
+                record.imageIps,
+            )
+            return null
+        }
+        val ip = candidates.firstOrNull { it !in excludeIps } ?: candidates.first()
+        return CronetInterceptor.ImageEdgeAffinity(ip, recoveryMode(protocol))
+    }
+
+    private fun recoveryMode(protocol: okhttp3.Protocol): CronetAlpnMode {
+        if (alpnMode != CronetAlpnMode.AUTO) return alpnMode
+        // 没有 ECH 时明文 TCP 路径大概率被中间人 RST，只在 QUIC 上硬换 IP。
+        if (echCoordinator?.isQuicEchActive() != true) return CronetAlpnMode.H3
+        return when (protocol) {
+            okhttp3.Protocol.QUIC -> CronetAlpnMode.HTTP_1_1
+            okhttp3.Protocol.HTTP_1_1 -> CronetAlpnMode.H2
+            else -> CronetAlpnMode.H3
+        }
     }
 
     @JvmOverloads

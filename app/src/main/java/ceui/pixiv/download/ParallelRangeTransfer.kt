@@ -1,5 +1,6 @@
 package ceui.pixiv.download
 
+import ceui.lisa.http.CronetAlpnMode
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.isReadTimeoutFailure
@@ -9,7 +10,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -21,10 +21,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
@@ -113,6 +113,38 @@ internal class ParallelRangeTransfer(
         }
     }
 
+    private class RoundGate {
+        class Round(val route: CronetInterceptor.ImageEdgeAffinity?, val epoch: Int)
+
+        private val lock = Any()
+        private val calls = mutableSetOf<Call>()
+        private var current = Round(null, 0)
+
+        val round: Round get() = synchronized(lock) { current }
+
+        fun register(call: Call, epoch: Int) {
+            val cancel = synchronized(lock) {
+                if (epoch != current.epoch) {
+                    true
+                } else {
+                    calls.add(call)
+                    false
+                }
+            }
+            if (cancel) call.cancel()
+        }
+
+        fun unregister(call: Call) {
+            synchronized(lock) { calls.remove(call) }
+        }
+
+        fun switchTo(route: CronetInterceptor.ImageEdgeAffinity): Round = synchronized(lock) {
+            calls.forEach { it.cancel() }
+            calls.clear()
+            Round(route, current.epoch + 1).also { current = it }
+        }
+    }
+
     private suspend fun transfer(
         firstCall: Call,
         firstResponse: Response,
@@ -134,8 +166,25 @@ internal class ParallelRangeTransfer(
 
         val request = firstResponse.request
         val midpoint = total / 2
-        val head = Slice(0, midpoint - 1, progress)
-        val tail = Slice(midpoint, total - 1, progress)
+        val slices: List<Slice> = if (total >= FOUR_WAY_MIN_BYTES) {
+            val firstQuarter = midpoint / 2
+            val thirdBoundary = midpoint + (total - midpoint) / 2
+            listOf(
+                Slice(0, firstQuarter - 1, progress),
+                Slice(firstQuarter, midpoint - 1, progress),
+                Slice(midpoint, thirdBoundary - 1, progress),
+                Slice(thirdBoundary, total - 1, progress),
+            )
+        } else {
+            listOf(
+                Slice(0, midpoint - 1, progress),
+                Slice(midpoint, total - 1, progress),
+            )
+        }
+        val head = slices.first()
+        val tail = slices.last()
+        val allComplete = { slices.all { it.complete } }
+        val progressBytes = { slices.sumOf { it.next } }
         val originalBody = firstResponse.body ?: throw IOException("Missing original response body")
         val prefetchedBody = originalBody as? CronetInterceptor.StreamingImageBody
         val readPause = request.tag(ImageReadPause::class.java)
@@ -149,124 +198,294 @@ internal class ParallelRangeTransfer(
         val standbyLock = Any()
         var frontDone = false
         var backStarted = false
-        val jump = AtomicReference<CronetInterceptor.ImageEdgeAffinity?>()
-        val tailCall = AtomicReference<Call?>()
+        val gate = RoundGate()
+        val initialRound = gate.round
+        val watcherEligible = allowEdgeJump && (etag != null || lastModified != null)
         try {
             coroutineScope {
-                val watcher = if (allowEdgeJump && etag != null) {
+                val watcher = if (watcherEligible) {
                     launch(transferDispatcher) {
-                        while (!head.complete || !tail.complete) {
-                            readPause?.awaitResume()
-                            val before = head.next + tail.next
-                            delay(EDGE_JUMP_SAMPLE_MS)
-                            if (readPause?.isPaused == true || (head.complete && tail.complete)) continue
-                            if (head.next + tail.next - before >= EDGE_JUMP_MIN_BYTES) continue
-                            val route = CronetInterceptor.selectOriginalImageRecovery(firstResponse) ?: return@launch
-                            if (!edgeJumpSlot.tryAcquire()) continue
-                            try {
-                                if (!verifyEdgeJump(request, route)) {
-                                    Timber.tag("PixivImageRanges").d("original edge jump declined ip=%s ALPN=%s", route.ip, route.mode.id)
+                        Timber.tag(TAG).i("original edge jump armed host=%s slices=%d", request.url.host, slices.size)
+                        var currentRoute: CronetInterceptor.ImageEdgeAffinity? = null
+                        var currentIp = request.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip
+                        var currentProtocol = firstResponse.protocol
+                        val triedIps = mutableSetOf<String>()
+                        currentIp?.let { triedIps += it }
+                        val roundRates = mutableListOf<Pair<CronetInterceptor.ImageEdgeAffinity, Long>>()
+                        var peakRate = 0L
+                        var slowStreak = 0
+                        var samples = 0
+                        var cooldown = 0
+                        var rounds = 0
+                        var roundRecorded = false
+                        var roundStartAt = System.nanoTime()
+                        var roundStartBytes = progressBytes()
+                        var lastAt = roundStartAt
+                        var lastBytes = roundStartBytes
+                        run {
+                            while (!allComplete()) {
+                                readPause?.awaitResume()
+                                delay(EDGE_JUMP_SAMPLE_MS)
+                                if (readPause?.isPaused == true || allComplete()) {
+                                    lastAt = System.nanoTime()
+                                    lastBytes = progressBytes()
+                                    continue
+                                }
+                                val now = System.nanoTime()
+                                val bytesNow = progressBytes()
+                                val elapsed = (now - lastAt).coerceAtLeast(1_000_000L)
+                                val rate = (bytesNow - lastBytes).coerceAtLeast(0) * 1_000_000_000L / elapsed
+                                lastAt = now
+                                lastBytes = bytesNow
+                                samples++
+                                if (rate > peakRate) peakRate = rate
+                                val relativeSlow = peakRate >= EDGE_JUMP_PEAK_MIN_RATE &&
+                                    rate * 100 <= peakRate * EDGE_JUMP_SLOW_PERCENT
+                                val absoluteSlow = samples > EDGE_JUMP_WARMUP_SAMPLES && rate < EDGE_JUMP_FLOOR_RATE
+                                if (!relativeSlow && !absoluteSlow) {
+                                    slowStreak = 0
+                                    continue
+                                }
+                                slowStreak++
+                                if (slowStreak < EDGE_JUMP_SLOW_STREAK) continue
+                                if (cooldown > 0) {
+                                    cooldown--
+                                    continue
+                                }
+                                val roundNanos = (now - roundStartAt).coerceAtLeast(1L)
+                                val roundRate = (bytesNow - roundStartBytes).coerceAtLeast(0) * 1_000_000_000L / roundNanos
+                                val settle = rounds >= EDGE_JUMP_MAX_ROUNDS
+                                val measured = currentRoute
+                                if (measured != null && rounds >= 1 && !roundRecorded) {
+                                    roundRates += measured to roundRate
+                                    roundRecorded = true
+                                }
+                                val route: CronetInterceptor.ImageEdgeAffinity?
+                                if (settle) {
+                                    val learned = roundRates.maxByOrNull { it.second }?.first
+                                    if (learned == null) {
+                                        Timber.tag(TAG).i("original edge jump settled: no measured edge")
+                                        return@launch
+                                    }
+                                    if (learned.ip == currentRoute?.ip && learned.mode == currentRoute?.mode) {
+                                        Timber.tag(TAG).i(
+                                            "original edge jump settled ip=%s ALPN=%s rounds=%d rates=%s",
+                                            learned.ip,
+                                            learned.mode.id,
+                                            rounds,
+                                            roundRates.map { it.first.ip to it.second },
+                                        )
+                                        return@launch
+                                    }
+                                    route = learned
+                                } else {
+                                    route = CronetInterceptor.selectOriginalImageRecovery(
+                                        firstResponse,
+                                        triedIps,
+                                        currentProtocol,
+                                    )
+                                    if (route == null) {
+                                        Timber.tag(TAG).i("original edge jump unavailable host=%s", request.url.host)
+                                        return@launch
+                                    }
+                                }
+                                if (!settle) {
+                                    Timber.tag(TAG).i(
+                                        "original edge jump probing ip=%s ALPN=%s round=%d",
+                                        route.ip,
+                                        route.mode.id,
+                                        rounds + 1,
+                                    )
+                                    if (!verifyEdgeJump(request, route)) {
+                                        Timber.tag(TAG).d(
+                                            "original edge jump declined ip=%s ALPN=%s retryInSamples=%d",
+                                            route.ip,
+                                            route.mode.id,
+                                            EDGE_JUMP_RETRY_SAMPLES,
+                                        )
+                                        triedIps += route.ip
+                                        cooldown = EDGE_JUMP_RETRY_SAMPLES
+                                        slowStreak = 0
+                                        continue
+                                    }
+                                }
+                                if (readPause?.isPaused == true || allComplete()) return@launch
+                                val switched = gate.switchTo(route)
+                                rounds++
+                                triedIps += route.ip
+                                if (settle) {
+                                    Timber.tag(TAG).i(
+                                        "original edge jump fixed ip=%s ALPN=%s rounds=%d rates=%s",
+                                        route.ip,
+                                        route.mode.id,
+                                        rounds,
+                                        roundRates.map { it.first.ip to it.second },
+                                    )
                                     return@launch
                                 }
-                                if (readPause?.isPaused == true || (head.complete && tail.complete)) return@launch
-                                if (head.next + tail.next - before >= EDGE_JUMP_MIN_BYTES) continue
-                                jump.set(route)
-                                Timber.tag("PixivImageRanges").i("original edge jump ip=%s ALPN=%s", route.ip, route.mode.id)
-                                firstCall.cancel()
-                                tailCall.get()?.cancel()
-                                return@launch
-                            } finally {
-                                if (jump.get() == null) edgeJumpSlot.release()
+                                Timber.tag(TAG).i(
+                                    "original edge jump ip=%s ALPN=%s round=%d epoch=%d",
+                                    route.ip,
+                                    route.mode.id,
+                                    rounds,
+                                    switched.epoch,
+                                )
+                                currentRoute = route
+                                currentIp = route.ip
+                                currentProtocol = when (route.mode) {
+                                    CronetAlpnMode.H3 -> Protocol.QUIC
+                                    CronetAlpnMode.H2 -> Protocol.HTTP_2
+                                    else -> Protocol.HTTP_1_1
+                                }
+                                peakRate = 0
+                                slowStreak = 0
+                                samples = 0
+                                cooldown = 0
+                                roundRecorded = false
+                                roundStartAt = System.nanoTime()
+                                roundStartBytes = progressBytes()
+                                lastAt = roundStartAt
+                                lastBytes = roundStartBytes
                             }
                         }
                     }
                 } else {
+                    if (allowEdgeJump) {
+                        Timber.tag(TAG).i(
+                            "original edge jump disabled: no strong ETag or Last-Modified host=%s etag=%s lastModified=%s",
+                            request.url.host,
+                            etag,
+                            lastModified,
+                        )
+                    }
                     null
                 }
-                val back = async(transferDispatcher) {
-                    if (tailStartDelayMs > 0) delay(tailStartDelayMs)
-                    val shouldStart = synchronized(standbyLock) {
-                        if (tailStartDelayMs > 0 && frontDone) {
-                            false
-                        } else if (prefetchedBody?.pausePrefetchAt(midpoint) == false) {
-                            // The original already reached the split point. Let it finish.
-                            false
-                        } else {
-                            backStarted = true
-                            true
-                        }
-                    }
-                    if (!shouldStart) return@async
-                    if (tailStartDelayMs > 0) {
-                        Timber.tag("PixivImageRanges").d("standby range start from=%d host=%s", midpoint, request.url.host)
-                    }
-                    val register: (Call) -> Unit = { call ->
-                        tailCall.set(call)
-                        if (jump.get() != null) call.cancel()
-                    }
-                    val failure = tryRead { readRange(request, tail, writeRange, register) }
-                    if (failure is StalledSlice && !tail.complete && jump.get() == null) {
-                        tryRead { rescue(request, tail, failure, writeRange, register) }
-                    }
-                }
-                val front = async(transferDispatcher) {
-                    val failure = tryRead { readOriginal(firstCall, originalInput, 0, head, writeRange) }
-                    if (failure != null) firstCall.cancel()
-                    if (tailStartDelayMs > 0) {
-                        val cancelStandby = synchronized(standbyLock) {
-                            frontDone = true
-                            !backStarted
-                        }
-                        if (cancelStandby) back.cancel()
-                    }
-                    failure == null
-                }
-
-                val originalAvailable = front.await()
-                if (tailStartDelayMs == 0L || synchronized(standbyLock) { backStarted }) {
-                    back.await()
-                }
-                watcher?.cancelAndJoin()
-                val replacement = jump.get()?.let { route ->
-                    request.newBuilder().tag(CronetInterceptor.ImageEdgeAffinity::class.java, route).build()
-                }
-                if (!head.complete || !tail.complete) {
-                    withContext(transferDispatcher) {
-                        if (replacement == null && originalAvailable && !tail.complete) {
-                            prefetchedBody?.resumePrefetch()
-                            if (synchronized(standbyLock) { backStarted }) {
-                                Timber.tag("PixivImageRanges").d(
-                                    "continue original from=%d host=%s",
-                                    midpoint,
-                                    request.url.host,
-                                )
+                try {
+                    gate.register(firstCall, initialRound.epoch)
+                    val backs = slices.drop(1).map { slice ->
+                        val isTail = slice === tail
+                        async(transferDispatcher) {
+                            if (isTail) {
+                                if (tailStartDelayMs > 0) delay(tailStartDelayMs)
+                                val shouldStart = synchronized(standbyLock) {
+                                    if (tailStartDelayMs > 0 && frontDone) {
+                                        false
+                                    } else if (prefetchedBody?.pausePrefetchAt(midpoint) == false) {
+                                        // The original already reached the split point. Let it finish.
+                                        false
+                                    } else {
+                                        backStarted = true
+                                        true
+                                    }
+                                }
+                                if (!shouldStart) return@async
+                                if (tailStartDelayMs > 0) {
+                                    Timber.tag(TAG).d("standby range start from=%d host=%s", midpoint, request.url.host)
+                                }
                             }
-                            val failure = tryRead { readOriginal(firstCall, originalInput, midpoint, tail, writeRange) }
-                            originalConsumed = failure == null
-                            if (failure != null) firstCall.cancel()
+                            val register: (Call) -> Unit = { call -> gate.register(call, initialRound.epoch) }
+                            val failure = tryRead { readRange(request, slice, writeRange, register) }
+                            if (failure is StalledSlice && !slice.complete && gate.round.epoch == initialRound.epoch) {
+                                tryRead { rescue(request, slice, failure, writeRange, register) }
+                            }
                         }
-                        // Preserve both slices and request only gaps if the original socket stopped.
-                        for (slice in listOf(head, tail)) {
-                            if (!slice.complete) {
-                                Timber.tag("PixivImageRanges").d(
+                    }
+                    val front = async(transferDispatcher) {
+                        val failure = tryRead { readOriginal(firstCall, originalInput, 0, head, writeRange) }
+                        if (failure != null) firstCall.cancel()
+                        if (tailStartDelayMs > 0) {
+                            val cancelStandby = synchronized(standbyLock) {
+                                frontDone = true
+                                !backStarted
+                            }
+                            if (cancelStandby) backs.last().cancel()
+                        }
+                        failure == null
+                    }
+
+                    val originalAvailable = front.await()
+                    if (tailStartDelayMs == 0L || synchronized(standbyLock) { backStarted }) {
+                        backs.forEach { it.await() }
+                    }
+
+                    var seenRound = initialRound
+                    while (!allComplete()) {
+                        val round = gate.round
+                        if (round !== seenRound && round.route != null) {
+                            seenRound = round
+                            val replacement = request.newBuilder()
+                                .tag(CronetInterceptor.ImageEdgeAffinity::class.java, round.route)
+                                .build()
+                            coroutineScope {
+                                slices.filter { !it.complete }.forEach { slice ->
+                                    launch(transferDispatcher) {
+                                        val register: (Call) -> Unit = { call -> gate.register(call, round.epoch) }
+                                        val failure = tryRead { readRange(replacement, slice, writeRange, register) }
+                                        if (gate.round.epoch != round.epoch) return@launch
+                                        if (failure is StalledSlice && !slice.complete) {
+                                            val rescued = tryRead {
+                                                rescue(replacement, slice, failure, writeRange, register)
+                                            }
+                                            if (rescued != null && gate.round.epoch == round.epoch) throw rescued
+                                        } else if (failure != null && !slice.complete) {
+                                            throw failure
+                                        }
+                                    }
+                                }
+                            }
+                            continue
+                        }
+                        val roundEpoch = round.epoch
+                        withContext(transferDispatcher) {
+                            if (slices.size == 2 && originalAvailable && !tail.complete && gate.round.epoch == roundEpoch) {
+                                prefetchedBody?.resumePrefetch()
+                                if (synchronized(standbyLock) { backStarted }) {
+                                    Timber.tag(TAG).d("continue original from=%d host=%s", midpoint, request.url.host)
+                                }
+                                val failure = tryRead { readOriginal(firstCall, originalInput, midpoint, tail, writeRange) }
+                                originalConsumed = failure == null
+                                if (failure != null) firstCall.cancel()
+                            }
+                            // Preserve the slices and request only gaps if the original socket stopped.
+                            var interrupted = false
+                            for (slice in slices) {
+                                if (interrupted || slice.complete) continue
+                                Timber.tag(TAG).d(
                                     "fill gap from=%d to=%d host=%s",
                                     slice.next,
                                     slice.end,
                                     request.url.host,
                                 )
-                                if (replacement == null || tryRead { readRange(replacement, slice, writeRange) } != null) {
-                                    if (!slice.complete) readRange(request, slice, writeRange)
+                                try {
+                                    readRange(request, slice, writeRange) { call -> gate.register(call, roundEpoch) }
+                                } catch (failure: IOException) {
+                                    if (gate.round.epoch != roundEpoch) {
+                                        interrupted = true
+                                    } else {
+                                        throw failure
+                                    }
                                 }
                             }
                         }
+                        if (gate.round.epoch != roundEpoch) continue
+                        break
                     }
+                } finally {
+                    watcher?.cancelAndJoin()
                 }
             }
         } finally {
-            if (jump.get() != null) edgeJumpSlot.release()
-            offsets = Offsets(head.next, tail.next)
+            offsets = computeOffsets(slices, midpoint)
             if (!originalConsumed) firstCall.cancel()
         }
+    }
+
+    private fun computeOffsets(slices: List<Slice>, midpoint: Long): Offsets {
+        val headEnd = slices.first().next
+        if (slices.size == 2) return Offsets(headEnd, slices.last().next)
+        val middle = slices[2]
+        val tailEnd = if (middle.complete) slices[3].next else maxOf(midpoint, middle.next)
+        return Offsets(headEnd, tailEnd)
     }
 
     private class Slice(start: Long, val end: Long, private val progress: (Long) -> Unit) {
@@ -391,7 +610,7 @@ internal class ParallelRangeTransfer(
     }
 
     private suspend fun verifyEdgeJump(request: Request, route: CronetInterceptor.ImageEdgeAffinity): Boolean {
-        val validator = etag ?: return false
+        val validator = etag ?: lastModified ?: return false
         val probe = client.newCall(
             request.newBuilder()
                 .header("Range", "bytes=0-0")
@@ -402,15 +621,28 @@ internal class ParallelRangeTransfer(
         )
         return withTimeoutOrNull(EDGE_JUMP_PROBE_MS) {
             var valid = false
-            tryRead {
+            val failure = tryRead {
                 probe.readCancellable {
                     probe.execute().use { response ->
-                        if (response.request.url == request.url && matchesEdgeJumpProbe(response, validator, total)) {
+                        if (response.request.url == request.url && matchesEdgeJumpProbe(response, etag, lastModified, total)) {
                             val input = response.body?.byteStream()
                             valid = input != null && input.read() >= 0 && input.read() == -1
+                        } else {
+                            Timber.tag(TAG).i(
+                                "original edge jump probe mismatch ip=%s code=%d etag=%s lastModified=%s contentRange=%s total=%d",
+                                route.ip,
+                                response.code,
+                                response.header("ETag"),
+                                response.header("Last-Modified"),
+                                response.header("Content-Range"),
+                                total,
+                            )
                         }
                     }
                 }
+            }
+            if (failure != null) {
+                Timber.tag(TAG).i("original edge jump probe failed ip=%s error=%s", route.ip, failure.message)
             }
             valid
         } == true
@@ -482,18 +714,38 @@ internal class ParallelRangeTransfer(
     }
 
     companion object {
+        private const val TAG = "PixivImageRanges"
         private const val PROGRESS_INTERVAL_BYTES = 64L * 1024
         private const val CF_IMMEDIATE_SPLIT_BYTES = 256L * 1024
         private const val CF_STANDBY_TAIL_DELAY_MS = 350L
-        private const val EDGE_JUMP_SAMPLE_MS = 5_000L
-        private const val EDGE_JUMP_MIN_BYTES = 5 * 64 * 1024L
+        private const val EDGE_JUMP_SAMPLE_MS = 1_000L
+        private const val EDGE_JUMP_SLOW_STREAK = 2
+        private const val EDGE_JUMP_WARMUP_SAMPLES = 2
+        private const val EDGE_JUMP_PEAK_MIN_RATE = 64L * 1024
+        private const val EDGE_JUMP_FLOOR_RATE = 256L * 1024
+        private const val EDGE_JUMP_SLOW_PERCENT = 30L
+        private const val EDGE_JUMP_RETRY_SAMPLES = 3
+        private const val EDGE_JUMP_MAX_ROUNDS = 2
         private const val EDGE_JUMP_PROBE_MS = 2_500L
-        private val edgeJumpSlot = Semaphore(1)
+        private const val FOUR_WAY_MIN_BYTES = 1024L * 1024
         private val transferDispatcher = Dispatchers.IO
 
-        internal fun matchesEdgeJumpProbe(response: Response, etag: String, total: Long): Boolean =
-            response.code == 206 && response.header("ETag") == etag && response.hasIdentityEncoding() &&
-                StageStore.parseContentRange(response.header("Content-Range")) == StageStore.ContentRange(0, 0, total)
+        internal fun matchesEdgeJumpProbe(
+            response: Response,
+            etag: String?,
+            lastModified: String?,
+            total: Long,
+        ): Boolean {
+            if (response.code != 206 || !response.hasIdentityEncoding()) return false
+            if (StageStore.parseContentRange(response.header("Content-Range")) != StageStore.ContentRange(0, 0, total)) {
+                return false
+            }
+            return if (etag != null) {
+                response.header("ETag") == etag
+            } else {
+                lastModified != null && response.header("Last-Modified") == lastModified
+            }
+        }
 
         fun from(client: Call.Factory, response: Response, allowEdgeJump: Boolean = false): ParallelRangeTransfer? {
             if (response.code != 200 || response.cacheResponse != null || !response.hasIdentityEncoding() ||
@@ -505,12 +757,21 @@ internal class ParallelRangeTransfer(
             val total = response.body?.contentLength() ?: return null
             if (total < 2) return null
             val etag = response.header("ETag")?.takeIf { it.length >= 2 && it.first() == '"' && it.last() == '"' }
+            val lastModified = response.header("Last-Modified")?.takeIf { it.isNotBlank() }
             val tailDelayMs = if (ImageHostManager.isCloudflareEdgeMode() && total < CF_IMMEDIATE_SPLIT_BYTES) {
                 CF_STANDBY_TAIL_DELAY_MS
             } else {
                 0L
             }
-            return ParallelRangeTransfer(client, total, headerWaitMs(response), etag, tailDelayMs, allowEdgeJump = allowEdgeJump)
+            return ParallelRangeTransfer(
+                client,
+                total,
+                headerWaitMs(response),
+                etag,
+                tailDelayMs,
+                lastModified,
+                allowEdgeJump,
+            )
         }
 
         fun headerWaitMs(response: Response): Long =
