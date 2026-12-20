@@ -2,6 +2,7 @@ package ceui.pixiv.imageloader
 
 import android.content.Context
 import ceui.lisa.activities.Shaft
+import ceui.lisa.http.CloudflareIpv4Ranges
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.PixivHeaders
@@ -120,9 +121,12 @@ class ResumableOkHttpFetcher(
 
         if (existingLen > 0) {
             reqBuilder.header("Range", "bytes=$existingLen-")
+            reqBuilder.tag(CronetInterceptor.ImageEdgeAffinity::class.java, savedImageEdge(manifest?.imageEdgeIp))
             if (manifest != null && manifest.validator != null &&
-                (manifest.validatorType == StageStore.VALIDATOR_ETAG ||
-                        manifest.validatorType == StageStore.VALIDATOR_LASTMOD)
+                (
+                    manifest.validatorType == StageStore.VALIDATOR_ETAG ||
+                        manifest.validatorType == StageStore.VALIDATOR_LASTMOD
+                    )
             ) {
                 reqBuilder.header("If-Range", manifest.validator)
             }
@@ -149,6 +153,8 @@ class ResumableOkHttpFetcher(
                 readPause?.awaitRunning(call)
                 call.execute()
             }
+            val responseRequest = response.request
+            val imageEdgeIp = responseRequest.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip
             val parallel = if (allowResume && existingLen == 0L) ParallelRangeTransfer.from(client, response) else null
             if (parallel != null) {
                 val scratch = rangeStage.file
@@ -157,7 +163,7 @@ class ResumableOkHttpFetcher(
                     response.header("ETag")?.takeUnless { it.startsWith("W/", ignoreCase = true) },
                     response.header("Last-Modified"),
                     parallel.total,
-                )
+                ).copy(imageEdgeIp = imageEdgeIp)
                 try {
                     parallel.write(call, response, scratch) { written, total ->
                         val percent = ((written * 100) / total).toInt().coerceIn(0, 99)
@@ -215,7 +221,6 @@ class ResumableOkHttpFetcher(
 
                 StageStore.WriteMode.ALREADY_COMPLETE -> {
                     onProgress(ImageFetcher.Progress(99, existingLen, decision.total))
-
                 }
 
                 StageStore.WriteMode.FRESH, StageStore.WriteMode.APPEND -> {
@@ -227,7 +232,7 @@ class ResumableOkHttpFetcher(
                             response.header("ETag"),
                             response.header("Last-Modified"),
                             decision.total
-                        )
+                        ).copy(imageEdgeIp = imageEdgeIp)
                     )
 
                     val append = decision.mode == StageStore.WriteMode.APPEND
@@ -252,7 +257,7 @@ class ResumableOkHttpFetcher(
                     coroutineScope {
                         val probeJob = if (total <= 0) {
                             launch(Dispatchers.IO) {
-                                probeTotalBytes(client, request)?.let { probed ->
+                                probeTotalBytes(client, responseRequest)?.let { probed ->
                                     synchronized(progressLock) {
                                         effectiveTotal = probed
                                         reportProgress(force = true)
@@ -347,7 +352,10 @@ class ResumableOkHttpFetcher(
             lastModified = representation.validator.takeIf { representation.validatorType == StageStore.VALIDATOR_LASTMOD },
         )
         try {
-            transfer.resume(request, stage.file, saved.offsets) { written, total ->
+            val pinnedRequest = request.newBuilder()
+                .tag(CronetInterceptor.ImageEdgeAffinity::class.java, savedImageEdge(representation.imageEdgeIp))
+                .build()
+            transfer.resume(pinnedRequest, stage.file, saved.offsets) { written, total ->
                 val percent = ((written * 100) / total).toInt().coerceIn(0, 99)
                 onProgress(ImageFetcher.Progress(percent, written, total))
             }
@@ -367,6 +375,9 @@ class ResumableOkHttpFetcher(
             if (stage.file.isFile) stage.save(representation, transfer.offsets) else stage.clear()
         }
     }
+
+    private fun savedImageEdge(ip: String?): CronetInterceptor.ImageEdgeAffinity? =
+        ip?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4)?.let { CronetInterceptor.ImageEdgeAffinity(it) }
 
     private suspend fun probeTotalBytes(client: OkHttpClient, originalRequest: Request): Long? {
         val probeRequest = originalRequest.newBuilder()

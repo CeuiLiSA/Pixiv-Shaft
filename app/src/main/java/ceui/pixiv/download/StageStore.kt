@@ -92,6 +92,7 @@ object StageStore {
         @JvmField val validator: String?,
         @JvmField val validatorType: String,
         @JvmField val total: Long,
+        val imageEdgeIp: String? = null,
     )
 
     const val VALIDATOR_ETAG = "etag"
@@ -189,10 +190,13 @@ object StageStore {
     enum class WriteMode {
         /** 从 offset 0 全量写（截断已有 `.part`）。对应 200 或校验不通过的兜底。 */
         FRESH,
+
         /** 从 [WriteDecision.startOffset] 追加。对应校验通过的 206。 */
         APPEND,
+
         /** 服务器 416 且我们已持有全部字节 —— 不必再下，直接提交现有 `.part`。 */
         ALREADY_COMPLETE,
+
         /** 无法安全续传（206 offset 对不上 / 416 但字节数矛盾）—— 弃掉 partial 整段重下。 */
         ABORT,
     }

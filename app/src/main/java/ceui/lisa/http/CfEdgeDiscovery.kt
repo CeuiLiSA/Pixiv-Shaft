@@ -140,12 +140,19 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         }
         val now = System.currentTimeMillis()
         if (apiIp != null || imageIp != null) {
+            val imageAlternates = if (imageIp != null) {
+                result.images.sortedBy { it.imageTotalMs }.map { it.ip }
+                    .filter { it != imageIp && CloudflareIpv4Ranges.isCloudflareIpv4(it) }.distinct().take(2)
+            } else {
+                previous.imageAlternates
+            }
             val saved = CfDiscoveredEdges.save(
                 CfDiscoveredEdges(
                     apiIp ?: previous.apiIp,
                     if (apiIp != null) now else previous.apiAtMs,
                     imageIp ?: previous.imageIp,
                     if (imageIp != null) now else previous.imageAtMs,
+                    imageAlternates,
                 ),
             )
             if (saved) {
@@ -154,7 +161,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                     imageIp != null && imageIp != result.currentImageIp,
                 )
                 apiIp?.let { appendReport("API / 网页 · 已记录 $it · 当前 ${CronetInterceptor.getActiveEdgeIp()}") }
-                imageIp?.let { appendReport("图片 · 已记录 $it · 当前 ${CronetInterceptor.getActiveImageEdgeIp()}") }
+                imageIp?.let { appendReport("图片 · 已记录 ${(listOf(it) + imageAlternates).joinToString()}") }
             } else {
                 appendReport("边缘记录保存失败。")
             }

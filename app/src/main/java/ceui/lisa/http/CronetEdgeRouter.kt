@@ -68,6 +68,7 @@ internal class CronetEdgeRouter(
     val alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO,
     private val discoveredIpProvider: () -> String? = { null },
     imageRouterFactory: (() -> CronetEdgeRouter)? = null,
+    val isImageLoadingRouter: Boolean = false,
 ) {
     private val imageRouter = lazy { imageRouterFactory?.invoke() }
 
@@ -219,6 +220,7 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
+    private val imageEngines = LinkedHashMap<String, ManagedEngine>(4, 0.75f, true)
     private val busyHandles = AtomicInteger()
     private val echEngineRotatePending = AtomicBoolean(false)
 
@@ -281,6 +283,8 @@ internal class CronetEdgeRouter(
                     consecutiveFailures = 0
                     lastAllFailedAtMs = Long.MIN_VALUE
                     lastSwitchAtMs = Long.MIN_VALUE
+                    imageEngines.values.forEach { it.retire() }
+                    imageEngines.clear()
                     if (activeEngine != null && !engineUnavailable) {
                         recreateActiveEngineLocked()
                     }
@@ -386,6 +390,28 @@ internal class CronetEdgeRouter(
         }
     }
 
+    fun selectImageEdge(imageUrl: String): String? {
+        if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
+        val record = CfDiscoveredEdges.load()
+        if (record.imageIp != activeEdgeIp || record.imageAlternates.isEmpty()) return null
+        return imageEdgeForUrl(imageUrl, listOfNotNull(record.imageIp) + record.imageAlternates)
+            .takeUnless { it == activeEdgeIp }
+    }
+
+    fun acquireImageEngine(ip: String): ManagedEngine? = synchronized(lock) {
+        if (!isValidPublicIpv4(ip) || engineUnavailable) return null
+        if (ip == activeEdgeIp) return acquireActiveEngine()
+        imageEngines[ip]?.let { if (it.tryAcquire()) return it }
+        val engine = createManagedEngineLocked(ip) ?: return null
+        imageEngines[ip] = engine
+        if (imageEngines.size > 3) {
+            val oldest = imageEngines.entries.iterator()
+            oldest.next().value.retire()
+            oldest.remove()
+        }
+        engine.takeIf { it.tryAcquire() }
+    }
+
     /** 仅用于测试或诊断，强制把当前活跃引擎切到指定 IP（允许 TEST-NET IP 模拟黑洞故障）。 */
     fun forceEdgeIpForTest(edgeIp: String): Boolean {
         require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax: $edgeIp" }
@@ -422,7 +448,7 @@ internal class CronetEdgeRouter(
         }
     }
 
-    private fun createAndInstallEngineLocked(edgeIp: String): ManagedEngine? {
+    private fun createManagedEngineLocked(edgeIp: String): ManagedEngine? {
         val storageDir = storageAllocator.allocate()
         val engine = try {
             engineFactory.create(edgeIp, storageDir)
@@ -436,7 +462,12 @@ internal class CronetEdgeRouter(
             throw t
         }
         echCoordinator?.onEngineBuilt()
-        val managed = ManagedEngine(edgeIp, engine, storageDir)
+        return ManagedEngine(edgeIp, engine, storageDir)
+    }
+
+    private fun createAndInstallEngineLocked(edgeIp: String): ManagedEngine? {
+        val managed = createManagedEngineLocked(edgeIp) ?: return null
+        imageEngines.remove(edgeIp)?.retire()
         val previous = activeEngine
         activeEngine = managed
         activeEdgeIp = edgeIp
@@ -1288,6 +1319,9 @@ internal class CronetEdgeRouter(
             return createDefault(appContext, CronetEchCoordinator.createDefault(appContext), image = false)
         }
 
+        internal fun imageEdgeForUrl(imageUrl: String, edges: List<String>): String =
+            edges[Math.floorMod(imageUrl.hashCode(), edges.size)]
+
         private fun createDefault(
             appContext: Context,
             echCoordinator: CronetEchCoordinator,
@@ -1337,6 +1371,7 @@ internal class CronetEdgeRouter(
                     CfDiscoveredEdges.load().let { if (image) it.imageIp else it.apiIp }
                 },
                 imageRouterFactory = if (image) null else ({ createDefault(appContext, echCoordinator, image = true) }),
+                isImageLoadingRouter = image,
             )
         }
 

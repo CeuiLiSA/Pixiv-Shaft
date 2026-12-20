@@ -7,6 +7,7 @@ internal data class CfDiscoveredEdges(
     val apiAtMs: Long,
     val imageIp: String?,
     val imageAtMs: Long,
+    val imageAlternates: List<String> = emptyList(),
 ) {
     fun needsRefresh(includeImages: Boolean, nowMs: Long): Boolean =
         !isFresh(apiIp, apiAtMs, nowMs) || (includeImages && !isFresh(imageIp, imageAtMs, nowMs))
@@ -26,12 +27,15 @@ internal data class CfDiscoveredEdges(
                 fields.getOrNull(1)?.toLongOrNull() ?: 0,
                 fields.getOrNull(2)?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4),
                 fields.getOrNull(3)?.toLongOrNull() ?: 0,
+                fields.getOrNull(4)?.split(',').orEmpty()
+                    .filter(CloudflareIpv4Ranges::isCloudflareIpv4).distinct().take(2),
             )
         }
 
         fun save(record: CfDiscoveredEdges): Boolean = MMKV.defaultMMKV()?.encode(
             KEY,
-            "${record.apiIp.orEmpty()}|${record.apiAtMs}|${record.imageIp.orEmpty()}|${record.imageAtMs}",
+            "${record.apiIp.orEmpty()}|${record.apiAtMs}|${record.imageIp.orEmpty()}|${record.imageAtMs}|" +
+                record.imageAlternates.joinToString(","),
         ) == true
 
         fun clear() {

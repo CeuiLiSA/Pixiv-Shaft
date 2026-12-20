@@ -131,7 +131,7 @@ public class CronetInterceptor implements Interceptor {
         if (handle != null) {
             handle.release();
         }
-        if (handle != null || router.getAlpnMode() != CronetAlpnMode.AUTO) {
+        if (handle != null || router.isImageLoadingRouter() || router.getAlpnMode() != CronetAlpnMode.AUTO) {
             File cacheDir = context != null ? context.getApplicationContext().getCacheDir() : null;
             builder.addInterceptor(new CronetInterceptor(router, cacheDir));
         }
@@ -345,6 +345,19 @@ public class CronetInterceptor implements Interceptor {
         return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
     }
 
+    /** Local request metadata propagated from the original GET to its Range requests. */
+    public static final class ImageEdgeAffinity {
+        public final String ip;
+
+        public ImageEdgeAffinity(String ip) {
+            this.ip = ip;
+        }
+    }
+
+    private static Request withImageEdge(Request request, String ip) {
+        return request.newBuilder().tag(ImageEdgeAffinity.class, new ImageEdgeAffinity(ip)).build();
+    }
+
     @Override
     public Response intercept(Chain chain) throws IOException {
         Request request = chain.request();
@@ -359,6 +372,25 @@ public class CronetInterceptor implements Interceptor {
         CronetEdgeRouter activeRouter = this.router;
         if (activeRouter == null) {
             return chain.proceed(request);
+        }
+
+        boolean image = activeRouter.isImageLoadingRouter() && isStreamingImageRequest(request);
+        ImageEdgeAffinity affinity = image ? request.tag(ImageEdgeAffinity.class) : null;
+        String imageIp = affinity != null ? affinity.ip
+                : image ? activeRouter.selectImageEdge(request.url().toString()) : null;
+        if (imageIp != null) {
+            CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireImageEngine(imageIp);
+            if (handle != null) {
+                try {
+                    return executeWithEngine(chain, withImageEdge(request, imageIp), handle.getEngine(), imageIp, handle);
+                } catch (IOException failure) {
+                    if (affinity != null || chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(failure)) {
+                        throw failure;
+                    }
+                }
+            } else if (affinity != null) {
+                throw new IOException("Cronet image edge unavailable: " + imageIp);
+            }
         }
 
         int recoveryRetries = 0;
@@ -377,7 +409,8 @@ public class CronetInterceptor implements Interceptor {
             IOException attemptError = null;
             Response response = null;
             try {
-                response = executeWithEngine(chain, request, handle.getEngine(), edgeIp, handle);
+                Request routedRequest = image ? withImageEdge(request, edgeIp) : request;
+                response = executeWithEngine(chain, routedRequest, handle.getEngine(), edgeIp, handle);
             } catch (IOException e) {
                 attemptError = e;
             }
