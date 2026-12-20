@@ -28,4 +28,7 @@ interface ImageFetcher {
     /** 需要字节进度的调用方走这里；旧实现仍可只提供百分比。 */
     suspend fun fetchWithProgress(url: String, onProgress: (Progress) -> Unit): File =
         fetch(url) { onProgress(Progress(it)) }
+
+    suspend fun fetchWithProgress(url: String, readPause: ImageReadPause?, onProgress: (Progress) -> Unit): File =
+        fetchWithProgress(url, onProgress)
 }

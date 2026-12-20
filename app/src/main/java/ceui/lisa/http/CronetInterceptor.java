@@ -6,6 +6,7 @@ import ceui.lisa.BuildConfig;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.core.GlideImageTraceId;
 import ceui.lisa.utils.Settings;
+import ceui.pixiv.imageloader.ImageReadPause;
 import timber.log.Timber;
 
 import org.chromium.net.CronetEngine;
@@ -687,7 +688,8 @@ public class CronetInterceptor implements Interceptor {
             final UrlResponseInfo[] responseInfo = {null};
             final long[] ttfb = {0};
             final StreamState stream = new StreamState(
-                    shortUrl, edgeSuffix, startTime, ttfb, chain.call(), chain.readTimeoutMillis());
+                    shortUrl, edgeSuffix, startTime, ttfb, chain.call(), chain.readTimeoutMillis(),
+                    request.tag(ImageReadPause.class));
 
             UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
                 @Override
@@ -934,12 +936,14 @@ public class CronetInterceptor implements Interceptor {
         final long[] ttfb;
         final Call call;
         final int readTimeoutMillis;
+        final ImageReadPause readPause;
         volatile UrlRequest request;
         private ByteBuffer readBuffer;
         private boolean readPending;
         private long prefetchLimit = Long.MAX_VALUE;
 
-        StreamState(String shortUrl, String edgeSuffix, long startTime, long[] ttfb, Call call, int readTimeoutMillis) {
+        StreamState(String shortUrl, String edgeSuffix, long startTime, long[] ttfb, Call call,
+                    int readTimeoutMillis, ImageReadPause readPause) {
             this.shortUrl = shortUrl;
             this.edgeSuffix = edgeSuffix;
             this.startTime = startTime;
@@ -949,6 +953,7 @@ public class CronetInterceptor implements Interceptor {
             this.ttfb = ttfb;
             this.call = call;
             this.readTimeoutMillis = readTimeoutMillis;
+            this.readPause = readPause;
         }
 
         void logHeaders(Request httpRequest, UrlResponseInfo info) {
@@ -1012,6 +1017,7 @@ public class CronetInterceptor implements Interceptor {
         // until the next data or terminal callback.
         private void readIfNeeded() {
             long remaining = prefetchLimit - bytesRead.get();
+            if (readPause != null && readPause.isPaused()) return;
             if (readPending || readBuffer == null || remaining <= 0 || closed.get() || finished.get() || request.isDone()) {
                 return;
             }
@@ -1101,15 +1107,25 @@ public class CronetInterceptor implements Interceptor {
             long waitStartedAt = System.nanoTime();
             while (true) {
                 checkCanceled();
+                boolean paused = readPause != null && readPause.isPaused();
+                if (paused) {
+                    // Drain bytes already delivered by Cronet without requesting another block.
+                    waitStartedAt = System.nanoTime();
+                } else if (readPause != null) {
+                    // An in-flight read may have completed while prefetch was paused.
+                    synchronized (this) {
+                        readIfNeeded();
+                    }
+                }
                 long remainingNanos = timeoutNanos - (System.nanoTime() - waitStartedAt);
-                if (readTimeoutMillis != 0 && remainingNanos <= 0) {
+                if (!paused && readTimeoutMillis != 0 && remainingNanos <= 0) {
                     close();
                     throw new SocketTimeoutException("Cronet image body read timed out");
                 }
                 long pollNanos = TimeUnit.MILLISECONDS.toNanos(CANCEL_POLL_MILLIS);
                 try {
                     StreamChunk chunk = queue.poll(
-                            readTimeoutMillis == 0 ? pollNanos : Math.min(pollNanos, remainingNanos),
+                            paused || readTimeoutMillis == 0 ? pollNanos : Math.min(pollNanos, remainingNanos),
                             TimeUnit.NANOSECONDS);
                     if (chunk != null) return chunk;
                 } catch (InterruptedException e) {

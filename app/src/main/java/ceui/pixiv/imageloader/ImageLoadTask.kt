@@ -1,9 +1,18 @@
 package ceui.pixiv.imageloader
 
 import android.os.SystemClock
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,8 +21,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.io.File
-import java.io.IOException
 
 /**
  * V3 图片加载系统里「一张图 = 一个任务」的最小单元。
@@ -59,6 +66,77 @@ class ImageLoadTask(
     val currentFile: File? get() = _state.value.fileOrNull?.takeIf { it.isUsableImageFile() }
 
     private var job: Job? = null
+    private val readPause = if (request.isOriginal) ImageReadPause() else null
+    private val viewLifecycles = mutableSetOf<Lifecycle>()
+    private var viewManaged = false
+    private var consumers = 0
+    private var pauseTimeout: Job? = null
+    private var expiringJob: Job? = null
+
+    @Synchronized
+    internal fun hasInFlightOriginal(): Boolean =
+        readPause != null && job?.isCompleted == false
+
+    @Synchronized
+    internal fun cancelPausedTransfer(): Job? {
+        val active = job ?: return null
+        if (readPause?.isPaused != true || active.isCompleted) return null
+        pauseTimeout?.cancel()
+        pauseTimeout = null
+        expiringJob = active
+        active.cancel()
+        return active
+    }
+
+    /** Keep the task tied to the whole page even if a row leaves the viewport or is recycled. */
+    @Synchronized
+    fun retainForView(owner: LifecycleOwner) {
+        if (readPause == null || owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        if (!viewLifecycles.add(owner.lifecycle)) return
+        viewManaged = true
+        owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            private var retained = false
+
+            override fun onStart(owner: LifecycleOwner) {
+                retained = true
+                retain()
+                start()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                if (retained) {
+                    retained = false
+                    release()
+                }
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                onStop(owner)
+                viewLifecycles.remove(owner.lifecycle)
+                owner.lifecycle.removeObserver(this)
+            }
+        })
+    }
+
+    @Synchronized
+    private fun retain() {
+        consumers++
+        pauseTimeout?.cancel()
+        pauseTimeout = null
+        readPause?.setPaused(false)
+    }
+
+    @Synchronized
+    private fun release() {
+        consumers--
+        val pause = readPause ?: return
+        if (consumers != 0 || job?.isActive != true) return
+        pause.setPaused(true)
+        pauseTimeout = scope.launch {
+            delay(PAUSED_IMAGE_GRACE_MS)
+            cancelPausedTransfer()
+        }
+    }
 
     /**
      * 幂等启动:正在下载/已成功/已失败都不重复触发。B、C 各自 start() 时,只有第一个真正拉起下载,
@@ -66,7 +144,8 @@ class ImageLoadTask(
      */
     @Synchronized
     fun start() {
-        if (job?.isActive == true) return
+        if (job?.isActive == true || expiringJob != null || readPause?.isPaused == true) return
+        if (viewManaged && consumers == 0) return
         when (val current = _state.value) {
             // 磁盘缓存文件还在就直接复用;被清了(exists=false)才落到下面重抓。
             is ImageLoadState.Success -> {
@@ -80,12 +159,25 @@ class ImageLoadTask(
             else -> Unit
         }
         Timber.d("[ImgV3] task start url=$shortUrl")
-        job = scope.launch { runDownload() }
+        val next = scope.launch(start = CoroutineStart.LAZY) { runDownload() }
+        job = next
+        next.invokeOnCompletion {
+            synchronized(this) {
+                if (expiringJob === next) {
+                    expiringJob = null
+                    job = null
+                    if (_state.value is ImageLoadState.Loading) _state.value = ImageLoadState.Idle
+                    if (consumers > 0) start()
+                }
+            }
+        }
+        next.start()
     }
 
     /** 失败/需要重来时重置状态并重新下载。 */
     @Synchronized
     fun retry() {
+        if (expiringJob != null) return
         Timber.d("[ImgV3] task retry url=$shortUrl")
         job?.cancel()
         job = null
@@ -100,6 +192,18 @@ class ImageLoadTask(
     suspend fun awaitFile(
         onDetailedProgress: ((ImageLoadState.Loading) -> Unit)? = null,
         onProgress: (Int) -> Unit = {},
+    ): File {
+        retain()
+        try {
+            return awaitResult(onDetailedProgress, onProgress)
+        } finally {
+            release()
+        }
+    }
+
+    private suspend fun awaitResult(
+        onDetailedProgress: ((ImageLoadState.Loading) -> Unit)?,
+        onProgress: (Int) -> Unit,
     ): File {
         // 上一次失败就重来一次(对齐旧 TaskPool「取到 errored 任务即换新重下」的行为);否则幂等启动。
         // 这是显式「我要这个文件」的取用点(保存/AI),不是列表滚动,重试一次不会造成风暴。
@@ -132,7 +236,7 @@ class ImageLoadTask(
         var stallRetryUsed = false
         while (true) {
             try {
-                val file = fetcher.fetchWithProgress(request.url) { progress ->
+                val file = fetcher.fetchWithProgress(request.url, readPause) { progress ->
                     // 只在下载中推进百分比,原子 CAS 避免覆盖已到来的终态。
                     _state.update {
                         if (it is ImageLoadState.Loading) {
@@ -152,6 +256,7 @@ class ImageLoadTask(
                 Timber.d("[ImgV3] task CANCELLED url=$shortUrl")
                 throw ce
             } catch (ex: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (!stallRetryUsed && shouldRetryStall(ex)) {
                     stallRetryUsed = true
                     Timber.w("[ImgV3] task STALL retry url=$shortUrl cause=${ex.javaClass.simpleName}")
@@ -166,6 +271,7 @@ class ImageLoadTask(
     }
 
     companion object {
+        private const val PAUSED_IMAGE_GRACE_MS = 30_000L
         internal fun File.isUsableImageFile(): Boolean = exists() && length() > 0
     }
 }

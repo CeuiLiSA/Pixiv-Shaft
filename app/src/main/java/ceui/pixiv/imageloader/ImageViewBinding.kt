@@ -15,6 +15,7 @@ fun ImageLoadTask.observeState(
     owner: LifecycleOwner,
     onState: (ImageLoadState) -> Unit,
 ): Disposable {
+    retainForView(owner)
     val job = owner.lifecycleScope.launch {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             state.collect { onState(it) }

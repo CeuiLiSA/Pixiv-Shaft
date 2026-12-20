@@ -217,19 +217,19 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
         });
 
-        loadCacheSizeAsync(baseBind.originalCacheSize, LegacyFile.originalImageCacheFolder(mContext));
+        loadOriginalCacheSizeAsync(baseBind.originalCacheSize);
         baseBind.originalCacheSize.setOnClickListener(v -> {
-            final File originalCache = LegacyFile.originalImageCacheFolder(mContext);
+            final Context appContext = mContext.getApplicationContext();
             final M3SetRowView sizeText = baseBind.originalCacheSize;
             sizeText.setText("…");
             new Thread(() -> {
-                OriginalImageCacheManager.clearAll(mContext);
+                OriginalImageCacheManager.clearAll(appContext);
                 sizeText.post(() -> {
                     if (!isAdded()) {
                         return;
                     }
                     Common.showToast(getString(R.string.success_clear_original_cache), 2);
-                    loadCacheSizeAsync(sizeText, originalCache);
+                    loadOriginalCacheSizeAsync(sizeText);
                 });
             }, "orig-cache-clear").start();
         });
@@ -739,6 +739,18 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
                 }
             });
         }, "cache-size-calc").start();
+    }
+
+    private void loadOriginalCacheSizeAsync(M3SetRowView target) {
+        Context appContext = mContext.getApplicationContext();
+        target.setText("…");
+        new Thread(() -> {
+            long bytes = OriginalImageCacheManager.totalSizeBytes(appContext);
+            String size = Formatter.formatShortFileSize(appContext, bytes);
+            target.post(() -> {
+                if (isAdded()) target.setText(size);
+            });
+        }, "orig-cache-size").start();
     }
 
     /**

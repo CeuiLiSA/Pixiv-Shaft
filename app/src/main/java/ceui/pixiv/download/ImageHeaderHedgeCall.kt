@@ -1,6 +1,7 @@
 package ceui.pixiv.download
 
 import ceui.lisa.http.isReadTimeoutFailure
+import ceui.pixiv.imageloader.ImageReadPause
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.CompletableFuture
@@ -99,6 +100,7 @@ internal class ImageHeaderHedgeCall(
 
     private fun scheduleBackup(delayMs: Long, race: Callback): Job = CoroutineScope(Dispatchers.Default).launch {
         if (delayMs > 0) delay(delayMs)
+        originalRequest.tag(ImageReadPause::class.java)?.awaitResume()
         val extra = synchronized(lock) {
             if (finished || canceled || backup != null) return@launch
             factory.newCall(originalRequest.newBuilder().tag(Backup::class.java, Backup()).build())

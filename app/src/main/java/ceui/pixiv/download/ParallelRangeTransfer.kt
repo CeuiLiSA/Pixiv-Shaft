@@ -3,6 +3,7 @@ package ceui.pixiv.download
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.isReadTimeoutFailure
+import ceui.pixiv.imageloader.ImageReadPause
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -35,10 +36,13 @@ internal class ParallelRangeTransfer(
     val headerWaitMs: Long,
     private val etag: String?,
     private val tailStartDelayMs: Long,
+    private val lastModified: String? = null,
 ) {
     private val rangeRequests = AtomicInteger()
     val rangeRequestCount: Int get() = rangeRequests.get()
-    var contiguousBytes: Long = 0L
+    data class Offsets(val headEnd: Long, val tailEnd: Long)
+
+    var offsets = Offsets(0, total / 2)
         private set
 
     suspend fun write(
@@ -50,6 +54,41 @@ internal class ParallelRangeTransfer(
         RandomAccessFile(output, "rw").use { file ->
             file.seek(range.first)
             copyRange(input, range, progress) { buffer, count -> file.write(buffer, 0, count) }
+        }
+    }
+
+    suspend fun resume(
+        request: Request,
+        output: File,
+        saved: Offsets,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        val midpoint = total / 2
+        var written = saved.headEnd + saved.tailEnd - midpoint
+        var reported = written
+        onProgress(written, total)
+        val progress: (Long) -> Unit = { count ->
+            written += count
+            if (written == total || written - reported >= PROGRESS_INTERVAL_BYTES) {
+                reported = written
+                onProgress(written, total)
+            }
+        }
+        val head = Slice(saved.headEnd, midpoint - 1, progress)
+        val tail = Slice(saved.tailEnd, total - 1, progress)
+        try {
+            for (slice in listOf(head, tail)) {
+                if (!slice.complete) {
+                    readRange(request, slice) { input, range, advanced ->
+                        RandomAccessFile(output, "rw").use { file ->
+                            file.seek(range.first)
+                            copyRange(input, range, advanced) { buffer, count -> file.write(buffer, 0, count) }
+                        }
+                    }
+                }
+            }
+        } finally {
+            offsets = Offsets(head.next, tail.next)
         }
     }
 
@@ -94,7 +133,13 @@ internal class ParallelRangeTransfer(
         val tail = Slice(midpoint, total - 1, progress)
         val originalBody = firstResponse.body ?: throw IOException("Missing original response body")
         val prefetchedBody = originalBody as? CronetInterceptor.StreamingImageBody
-        val originalInput = originalBody.byteStream()
+        val readPause = request.tag(ImageReadPause::class.java)
+        val rawOriginalInput = originalBody.byteStream()
+        val originalInput = if (prefetchedBody == null && readPause != null) {
+            readPause.gate(rawOriginalInput, firstCall)
+        } else {
+            rawOriginalInput
+        }
         var originalConsumed = false
         val standbyLock = Any()
         var frontDone = false
@@ -171,7 +216,7 @@ internal class ParallelRangeTransfer(
                 }
             }
         } finally {
-            contiguousBytes = if (head.complete) tail.next else head.next
+            offsets = Offsets(head.next, tail.next)
             if (!originalConsumed) firstCall.cancel()
         }
     }
@@ -236,6 +281,8 @@ internal class ParallelRangeTransfer(
         writeRange: (InputStream, LongRange, (Int) -> Unit) -> Unit,
     ) {
         val range = slice.next..slice.end
+        val readPause = request.tag(ImageReadPause::class.java)
+        readPause?.awaitResume()
         val timing = ImageRangeRequestTiming()
         val call = client.newCall(
             request.newBuilder()
@@ -243,7 +290,8 @@ internal class ParallelRangeTransfer(
                 .header("Accept-Encoding", "identity")
                 .tag(ImageRangeRequestTiming::class.java, timing)
                 .apply {
-                    if (etag == null) removeHeader("If-Range") else header("If-Range", etag)
+                    val validator = etag ?: lastModified
+                    if (validator == null) removeHeader("If-Range") else header("If-Range", validator)
                 }
                 .build(),
         )
@@ -253,29 +301,40 @@ internal class ParallelRangeTransfer(
                 call.execute().use { response ->
                     timing.responseReceived()
                     val rangeHeader = StageStore.parseContentRange(response.header("Content-Range"))
-                    if (response.code != 206 ||
-                        response.request.url != request.url ||
+                    if (response.code == 200 || response.code == 416) {
+                        throw InvalidImageRange("HTTP ${response.code} for $range")
+                    }
+                    if (response.code != 206) {
+                        throw IOException("HTTP ${response.code} for image range $range")
+                    }
+                    if (response.request.url != request.url ||
                         (etag != null && response.header("ETag") != etag) ||
+                        (lastModified != null && response.header("Last-Modified") != lastModified) ||
                         !response.hasIdentityEncoding() ||
                         rangeHeader != StageStore.ContentRange(range.first, range.last, total)
                     ) {
-                        throw IOException("Unexpected image range: HTTP ${response.code}, requested $range")
+                        throw InvalidImageRange("Unexpected image range: $range")
                     }
                     val body = response.body ?: throw IOException("Missing range response body")
                     val length = body.contentLength()
                     if (length >= 0 && length != range.last - range.first + 1) {
                         throw IOException("Unexpected range length: $length")
                     }
-                    val input = body.byteStream()
+                    val rawInput = body.byteStream()
+                    val input = if (body !is CronetInterceptor.StreamingImageBody && readPause != null) {
+                        readPause.gate(rawInput, call)
+                    } else {
+                        rawInput
+                    }
                     writeRange(input, range) { count ->
                         slice.advanceTo(slice.next + count)
                     }
-                    if (input.read() != -1) throw IOException("Image range exceeds $range")
+                    if (input.read() != -1) throw InvalidImageRange("Image range exceeds $range")
                 }
             }
         } catch (failure: IOException) {
             // If framing failed at EOF, the last attempt did not produce a valid complete range.
-            if (slice.complete) slice.next = range.first
+            if (slice.complete && (readPause == null || failure is InvalidImageRange)) slice.next = range.first
             throw failure
         }
     }
@@ -314,6 +373,8 @@ internal class ParallelRangeTransfer(
 
     private class StalledSlice(val phase: ImageRangeRequestTiming.Phase, cause: IOException) :
         IOException("Image slice stalled during $phase", cause)
+
+    class InvalidImageRange(message: String) : IOException(message)
 
     private fun copyRange(
         input: InputStream,

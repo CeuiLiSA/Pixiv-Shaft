@@ -3,6 +3,7 @@ package ceui.lisa.http
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
 import ceui.pixiv.download.ImageHeaderHedgeCall
+import ceui.pixiv.imageloader.ImageReadPause
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -183,6 +184,40 @@ class CronetEdgeRouterTest {
                 assertFalse(engine.thirdRead.await(200, TimeUnit.MILLISECONDS))
                 body.resumePrefetch()
                 assertEquals(payload.substring(split.toInt()), source.readUtf8())
+            }
+        }
+    }
+
+    @Test
+    fun `paused original does not issue another Cronet read until the same response resumes`() {
+        withCloudflareImages {
+            val allowFirstRead = CountDownLatch(1)
+            val reading = CountDownLatch(1)
+            val payload = "01234".repeat(20_000)
+            val engine = FakeCronetEngine(
+                "104.18.42.239",
+                responseBody = payload,
+                beforeRead = { count ->
+                    if (count == 1) {
+                        reading.countDown()
+                        assertTrue(allowFirstRead.await(2, TimeUnit.SECONDS))
+                    }
+                },
+            )
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(engine)).build()
+            val pause = ImageReadPause()
+            val request = Request.Builder()
+                .url("https://i.pximg.net/page-pause-test.jpg")
+                .tag(ImageReadPause::class.java, pause)
+                .build()
+            client.newCall(request).execute().use { response ->
+                assertTrue(reading.await(2, TimeUnit.SECONDS))
+                pause.setPaused(true)
+                allowFirstRead.countDown()
+                assertFalse(engine.secondRead.await(150, TimeUnit.MILLISECONDS))
+                assertFalse(engine.canceled.await(20, TimeUnit.MILLISECONDS))
+                pause.setPaused(false)
+                assertEquals(payload, response.body?.string())
             }
         }
     }

@@ -2,6 +2,7 @@ package ceui.pixiv.imageloader
 
 import android.content.Context
 import ceui.lisa.activities.Shaft
+import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.PixivHeaders
 import ceui.lisa.utils.Params
@@ -10,6 +11,10 @@ import ceui.pixiv.download.ImageHeaderHedgeCall
 import ceui.pixiv.download.ImageIntegrityValidator
 import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -22,10 +27,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.RandomAccessFile
 
 /**
  * 原图断点续传加载器：基于原生 OkHttp 支持 Range 请求头与 .part 临时文件追加写入，
@@ -46,13 +47,26 @@ class ResumableOkHttpFetcher(
 
         override suspend fun fetchWithProgress(url: String, onProgress: (ImageFetcher.Progress) -> Unit): File =
             defaultInstance.fetchWithProgress(url, onProgress)
+
+        override suspend fun fetchWithProgress(
+            url: String,
+            readPause: ImageReadPause?,
+            onProgress: (ImageFetcher.Progress) -> Unit,
+        ): File = defaultInstance.fetchWithProgress(url, readPause, onProgress)
     }
 
     override suspend fun fetch(url: String, onProgress: (Int) -> Unit): File =
         fetchWithProgress(url) { onProgress(it.percent) }
 
     // 调用方是 ImageTaskRegistry.scope（Main.immediate）：从查缓存、读 .part / manifest 起就全在 IO 上做。
-    override suspend fun fetchWithProgress(url: String, onProgress: (ImageFetcher.Progress) -> Unit): File = withContext(Dispatchers.IO) {
+    override suspend fun fetchWithProgress(url: String, onProgress: (ImageFetcher.Progress) -> Unit): File =
+        fetchWithProgress(url, null, onProgress)
+
+    override suspend fun fetchWithProgress(
+        url: String,
+        readPause: ImageReadPause?,
+        onProgress: (ImageFetcher.Progress) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
         val cacheDir = cacheDirProvider()
         val cached = OriginalImageCacheManager.find(cacheDir, url)
         if (cached != null) {
@@ -66,13 +80,16 @@ class ResumableOkHttpFetcher(
             stagingDir.mkdirs()
         }
 
-        fetchToCache(url, cacheDir, stagingDir, onProgress, allowResume = true)
+        OriginalImageCacheManager.withStage(stagingDir, StageStore.keyForUrl(url)) {
+            fetchToCache(url, cacheDir, stagingDir, readPause, onProgress, allowResume = true)
+        }
     }
 
     private suspend fun fetchToCache(
         url: String,
         cacheDir: File,
         stagingDir: File,
+        readPause: ImageReadPause?,
         onProgress: (ImageFetcher.Progress) -> Unit,
         allowResume: Boolean,
     ): File {
@@ -99,6 +116,7 @@ class ResumableOkHttpFetcher(
             .header(Params.USER_AGENT, Params.PHONE_MODEL)
             .header("x-client-time", pixivHeaders.xClientTime)
             .header("x-client-hash", pixivHeaders.xClientHash)
+            .tag(ImageReadPause::class.java, readPause)
 
         if (existingLen > 0) {
             reqBuilder.header("Range", "bytes=$existingLen-")
@@ -112,6 +130,13 @@ class ResumableOkHttpFetcher(
 
         val request = reqBuilder.build()
         val client = clientProvider()
+        val rangeStage = OriginalImageRangeStage(stagingDir, key)
+        val checkpoint = if (allowResume) rangeStage.read(url) else null
+        if (checkpoint != null) {
+            val resumed = resumeRanges(client, request, rangeStage, checkpoint, cacheDir, stagingDir, onProgress)
+            if (resumed != null) return resumed
+        }
+        rangeStage.clear()
 
         val call = if (allowResume && existingLen == 0L) {
             ImageHeaderHedgeCall(client, request)
@@ -120,17 +145,29 @@ class ResumableOkHttpFetcher(
         }
         var response: Response? = null
         return try {
-            response = runInterruptible { call.execute() }
+            response = runInterruptible {
+                readPause?.awaitRunning(call)
+                call.execute()
+            }
             val parallel = if (allowResume && existingLen == 0L) ParallelRangeTransfer.from(client, response) else null
             if (parallel != null) {
-                val scratch = File.createTempFile("image-ranges-", ".part", stagingDir)
+                val scratch = rangeStage.file
+                val representation = StageStore.buildManifest(
+                    url,
+                    response.header("ETag")?.takeUnless { it.startsWith("W/", ignoreCase = true) },
+                    response.header("Last-Modified"),
+                    parallel.total,
+                )
                 try {
                     parallel.write(call, response, scratch) { written, total ->
                         val percent = ((written * 100) / total).toInt().coerceIn(0, 99)
                         onProgress(ImageFetcher.Progress(percent, written, total))
                     }
                     val integrity = ImageIntegrityValidator.validateAndRepair(scratch, scratch.length())
-                    if (!integrity.isValid) throw IOException("Image integrity check failed: ${integrity.reason}")
+                    if (!integrity.isValid) {
+                        rangeStage.clear()
+                        throw IOException("Image integrity check failed: ${integrity.reason}")
+                    }
                     currentCoroutineContext().ensureActive()
                     Timber.d(
                         "[ResumableFetcher] parallel image complete bytes=%d rangeRequests=%d headerWaitMs=%d",
@@ -140,27 +177,19 @@ class ResumableOkHttpFetcher(
                     )
                     return OriginalImageCacheManager.commit(cacheDir, stagingDir, url, scratch)
                 } finally {
-                    val prefix = parallel.contiguousBytes
-                    if (prefix in 1 until parallel.total && partFile.length() == 0L) {
+                    val offsets = parallel.offsets
+                    if (scratch.isFile && offsets.tailEnd == parallel.total / 2 && offsets.headEnd > 0) {
                         try {
-                            RandomAccessFile(scratch, "rw").use { it.setLength(prefix) }
+                            RandomAccessFile(scratch, "rw").use { it.setLength(offsets.headEnd) }
                             if (scratch.renameTo(partFile)) {
-                                StageStore.writeManifest(
-                                    metaFile,
-                                    StageStore.buildManifest(
-                                        url,
-                                        response.header("ETag"),
-                                        response.header("Last-Modified"),
-                                        parallel.total,
-                                    ),
-                                )
+                                StageStore.writeManifest(metaFile, representation)
                             }
                         } catch (failure: IOException) {
                             Timber.d(failure, "[ResumableFetcher] could not preserve image prefix")
                         }
                     }
+                    if (scratch.isFile) rangeStage.save(representation, offsets) else rangeStage.clear()
                     response.close()
-                    scratch.delete()
                 }
             }
             val code = response.code
@@ -235,11 +264,18 @@ class ResumableOkHttpFetcher(
                         }
                         try {
                             runInterruptible {
-                                responseBody.byteStream().use { inputStream ->
+                                val rawInput = responseBody.byteStream()
+                                val input = if (responseBody !is CronetInterceptor.StreamingImageBody && readPause != null) {
+                                    readPause.gate(rawInput, call)
+                                } else {
+                                    rawInput
+                                }
+                                input.use { inputStream ->
                                     FileOutputStream(partFile, append).use { outputStream ->
                                         val buffer = ByteArray(16384)
-                                        var bytesRead: Int
-                                        while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                                        while (true) {
+                                            val bytesRead = inputStream.read(buffer)
+                                            if (bytesRead == -1) break
                                             outputStream.write(buffer, 0, bytesRead)
                                             synchronized(progressLock) {
                                                 written += bytesRead
@@ -276,7 +312,7 @@ class ResumableOkHttpFetcher(
             if (!integrity.isValid) {
                 StageStore.clear(stagingDir, key)
                 if (integrity.needsFreshDownload && allowResume) {
-                    return fetchToCache(url, cacheDir, stagingDir, onProgress, allowResume = false)
+                    return fetchToCache(url, cacheDir, stagingDir, readPause, onProgress, allowResume = false)
                 }
                 throw IOException("Image integrity check failed: ${integrity.reason}")
             }
@@ -292,6 +328,46 @@ class ResumableOkHttpFetcher(
         }
     }
 
+    private suspend fun resumeRanges(
+        client: OkHttpClient,
+        request: Request,
+        stage: OriginalImageRangeStage,
+        saved: OriginalImageRangeStage.Checkpoint,
+        cacheDir: File,
+        stagingDir: File,
+        onProgress: (ImageFetcher.Progress) -> Unit,
+    ): File? {
+        val representation = saved.representation
+        val transfer = ParallelRangeTransfer(
+            client = client,
+            total = representation.total,
+            headerWaitMs = 0,
+            etag = representation.validator.takeIf { representation.validatorType == StageStore.VALIDATOR_ETAG },
+            tailStartDelayMs = 0,
+            lastModified = representation.validator.takeIf { representation.validatorType == StageStore.VALIDATOR_LASTMOD },
+        )
+        try {
+            transfer.resume(request, stage.file, saved.offsets) { written, total ->
+                val percent = ((written * 100) / total).toInt().coerceIn(0, 99)
+                onProgress(ImageFetcher.Progress(percent, written, total))
+            }
+            val integrity = ImageIntegrityValidator.validateAndRepair(stage.file, representation.total)
+            currentCoroutineContext().ensureActive()
+            if (!integrity.isValid) {
+                stage.clear()
+                return null
+            }
+            return OriginalImageCacheManager.commit(cacheDir, stagingDir, representation.url, stage.file)
+        } catch (rejected: ParallelRangeTransfer.InvalidImageRange) {
+            currentCoroutineContext().ensureActive()
+            Timber.d(rejected, "[ResumableFetcher] saved ranges no longer match the response")
+            stage.clear()
+            return null
+        } finally {
+            if (stage.file.isFile) stage.save(representation, transfer.offsets) else stage.clear()
+        }
+    }
+
     private suspend fun probeTotalBytes(client: OkHttpClient, originalRequest: Request): Long? {
         val probeRequest = originalRequest.newBuilder()
             .header("Range", "bytes=0-0")
@@ -300,6 +376,7 @@ class ResumableOkHttpFetcher(
         val call = client.newCall(probeRequest)
         return try {
             runInterruptible {
+                probeRequest.tag(ImageReadPause::class.java)?.awaitRunning(call)
                 call.execute().use { resp ->
                     if (resp.code != 206) {
                         Timber.d("[ResumableFetcher] size probe ignored (HTTP %d)", resp.code)

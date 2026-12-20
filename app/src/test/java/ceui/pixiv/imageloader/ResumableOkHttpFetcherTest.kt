@@ -1,6 +1,7 @@
 package ceui.pixiv.imageloader
 
 import ceui.pixiv.download.ImageRangeRequestTiming
+import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.download.repairablePngBytes
 import java.io.File
@@ -9,8 +10,12 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -424,5 +429,69 @@ class ResumableOkHttpFetcherTest {
         assertTrue(failed)
         assertTrue(partFile.exists())
         assertTrue(partFile.length() in 1..400)
+    }
+
+    @Test
+    fun `resume fills only the gap before an already saved tail`() = runTest {
+        val url = testUrl()
+        val stage = OriginalImageRangeStage(stagingDir, StageStore.keyForUrl(url))
+        java.io.RandomAccessFile(stage.file, "rw").use { file ->
+            file.write(payload, 0, 200)
+            file.seek(500)
+            file.write(payload, 500, 500)
+        }
+        stage.save(
+            StageStore.buildManifest(url, etag, null, payload.size.toLong()),
+            ParallelRangeTransfer.Offsets(200, 1000),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setResponseCode(206)
+                .setHeader("ETag", etag)
+                .setHeader("Content-Range", "bytes 200-499/1000")
+                .setBody(Buffer().write(payload, 200, 300))
+        }
+
+        val file = testFetcher().fetch(url) {}
+        assertArrayEquals(payload, file.readBytes())
+        assertEquals("bytes=200-499", server.takeRequest().getHeader("Range"))
+        assertEquals(1, server.requestCount)
+        assertTrue(!stage.file.exists())
+    }
+
+    @Test
+    fun `canceling a split original checkpoints the tail even when the head is stalled`() = runTest {
+        val url = testUrl()
+        val original = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val midpoint = original.size / 2
+        val tailWritten = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == null) {
+                    return MockResponse()
+                        .setHeader("ETag", etag)
+                        .setBody(Buffer().write(original))
+                        .setBodyDelay(3, TimeUnit.SECONDS)
+                }
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $midpoint-${original.lastIndex}/${original.size}")
+                    .setBody(Buffer().write(original, midpoint, midpoint))
+            }
+        }
+        val load = launch {
+            testFetcher().fetchWithProgress(url, ImageReadPause()) { progress ->
+                if (progress.bytesRead >= midpoint) tailWritten.countDown()
+            }
+        }
+        assertTrue(withContext(Dispatchers.IO) { tailWritten.await(2, TimeUnit.SECONDS) })
+        load.cancelAndJoin()
+
+        val stage = OriginalImageRangeStage(stagingDir, StageStore.keyForUrl(url))
+        val checkpoint = requireNotNull(stage.read(url))
+        assertTrue(checkpoint.offsets.headEnd < midpoint)
+        assertEquals(original.size.toLong(), checkpoint.offsets.tailEnd)
+        assertArrayEquals(original.copyOfRange(midpoint, original.size), stage.file.readBytes().copyOfRange(midpoint, original.size))
     }
 }
