@@ -29,6 +29,9 @@ object ImageTaskRegistry {
     /** 下载协程的宿主作用域,进程级、不随 UI 销毁。 */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** 原图带宽钳制：视口内有原图在下载时对非视口原图主动限速。 */
+    internal val throttle = OriginalImageThrottle()
+
     /**
      * 按 [ImageRequest.isOriginal] 选抓字节的实现,任务本身不认识 Glide/OkHttp。
      *
@@ -63,12 +66,16 @@ object ImageTaskRegistry {
         }
 
         val fetcher = resolveFetcher(request)
-        val task = ImageLoadTask(request, scope, fetcher, initialFile = initialFile)
+        val task = ImageLoadTask(request, scope, fetcher, initialFile = initialFile, throttle = throttle)
         if (taskMap.size >= MAX_CACHE_SIZE) {
             // A paused original still owns its stage file and must remain single-flight.
             val entries = taskMap.entries.iterator()
             while (taskMap.size >= MAX_CACHE_SIZE && entries.hasNext()) {
-                if (!entries.next().value.hasInFlightOriginal()) entries.remove()
+                val entry = entries.next()
+                if (!entry.value.hasInFlightOriginal()) {
+                    throttle.remove(entry.key)
+                    entries.remove()
+                }
             }
         }
         taskMap[request.key] = task
@@ -109,6 +116,7 @@ object ImageTaskRegistry {
     @Synchronized
     fun remove(url: String) {
         val removed = taskMap.remove(url)
+        throttle.remove(url)
         Timber.d("[ImgV3] registry REMOVE url=${url.substringAfterLast('/')} found=${removed != null} pool=${taskMap.size}")
     }
 }

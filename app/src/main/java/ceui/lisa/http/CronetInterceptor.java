@@ -91,9 +91,15 @@ public class CronetInterceptor implements Interceptor {
         thread.setDaemon(true);
         return thread;
     });
+    private static final ScheduledThreadPoolExecutor sImageThrottleScheduler = new ScheduledThreadPoolExecutor(1, task -> {
+        Thread thread = new Thread(task, "pixiv-image-throttle");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     static {
         sImageStallWatcher.setRemoveOnCancelPolicy(true);
+        sImageThrottleScheduler.setRemoveOnCancelPolicy(true);
     }
 
     /** 边缘探活取消回调（避免依赖高 API level 的函数式接口）。 */
@@ -1085,6 +1091,7 @@ public class CronetInterceptor implements Interceptor {
         volatile UrlRequest request;
         private ByteBuffer readBuffer;
         private boolean readPending;
+        private boolean throttleWakePending;
         private long prefetchLimit = Long.MAX_VALUE;
         private ScheduledFuture<?> stallWatcher;
         private long pendingReadAt;
@@ -1180,8 +1187,17 @@ public class CronetInterceptor implements Interceptor {
             if (readPending || readBuffer == null || remaining <= 0 || closed.get() || finished.get() || request.isDone()) {
                 return;
             }
+            int limit = (int) Math.min(remaining, readBuffer.capacity());
+            if (readPause != null && limit > 0) {
+                int budget = readPause.acquireReadBudget(limit);
+                if (budget <= 0) {
+                    scheduleThrottledRead(readPause.nextReadDelayMs());
+                    return;
+                }
+                limit = budget;
+            }
             readBuffer.clear();
-            readBuffer.limit((int) Math.min(remaining, readBuffer.capacity()));
+            readBuffer.limit(limit);
             readPending = true;
             if (watchBodyStalls) pendingReadAt = System.nanoTime();
             if (readLogEnabled) {
@@ -1196,6 +1212,17 @@ public class CronetInterceptor implements Interceptor {
                     request.cancel();
                 }
             }
+        }
+
+        private void scheduleThrottledRead(long delayMs) {
+            if (throttleWakePending) return;
+            throttleWakePending = true;
+            sImageThrottleScheduler.schedule(() -> {
+                synchronized (StreamState.this) {
+                    throttleWakePending = false;
+                    readIfNeeded();
+                }
+            }, Math.max(10L, delayMs), TimeUnit.MILLISECONDS);
         }
 
         synchronized void onData(ByteBuffer buffer) {
@@ -1225,7 +1252,7 @@ public class CronetInterceptor implements Interceptor {
         }
 
         private boolean isReadPaused() {
-            return readPause != null && readPause.isPaused();
+            return readPause != null && (readPause.isPaused() || readPause.isThrottled());
         }
 
         private synchronized void checkBodyStall() {
@@ -1308,17 +1335,19 @@ public class CronetInterceptor implements Interceptor {
             while (true) {
                 checkCanceled();
                 boolean paused = readPause != null && readPause.isPaused();
-                if (paused) {
+                boolean throttled = readPause != null && readPause.isThrottled();
+                if (paused || throttled) {
                     // Drain bytes already delivered by Cronet without requesting another block.
                     waitStartedAt = System.nanoTime();
-                } else if (readPause != null) {
+                }
+                if (!paused && !throttled && readPause != null) {
                     // An in-flight read may have completed while prefetch was paused.
                     synchronized (this) {
                         readIfNeeded();
                     }
                 }
                 long remainingNanos = timeoutNanos - (System.nanoTime() - waitStartedAt);
-                if (!paused && readTimeoutMillis != 0 && remainingNanos <= 0) {
+                if (!paused && !throttled && readTimeoutMillis != 0 && remainingNanos <= 0) {
                     close();
                     throw new SocketTimeoutException("Cronet image body read timed out");
                 }

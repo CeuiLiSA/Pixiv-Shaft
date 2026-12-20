@@ -49,6 +49,7 @@ class ImageLoadTask(
      */
     private val shouldRetryStall: (Throwable) -> Boolean = ::shouldSilentlyRetryImageStall,
     initialFile: File? = null,
+    private val throttle: OriginalImageThrottle? = null,
 ) {
 
     private val shortUrl = request.url.substringAfterLast('/')
@@ -70,8 +71,24 @@ class ImageLoadTask(
     private val viewLifecycles = mutableSetOf<Lifecycle>()
     private var viewManaged = false
     private var consumers = 0
+    private var viewportOwners = 0
     private var pauseTimeout: Job? = null
     private var expiringJob: Job? = null
+
+    init {
+        if (readPause != null && throttle != null) {
+            readPause.attachThrottle(request.key, throttle)
+        }
+    }
+
+    /** 视口内且有原图正在下载的任务不需要限速；其余任务在视口原图下载期间让出带宽。 */
+    @Synchronized
+    private fun syncThrottle() {
+        val throttle = throttle ?: return
+        if (readPause == null) return
+        val loading = job?.isActive == true && _state.value is ImageLoadState.Loading
+        throttle.update(request.key, viewport = viewportOwners > 0, loading = loading)
+    }
 
     @Synchronized
     internal fun hasInFlightOriginal(): Boolean =
@@ -96,11 +113,30 @@ class ImageLoadTask(
         viewManaged = true
         owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             private var retained = false
+            private var resumed = false
 
             override fun onStart(owner: LifecycleOwner) {
                 retained = true
                 retain()
                 start()
+            }
+
+            override fun onResume(owner: LifecycleOwner) {
+                if (resumed) return
+                resumed = true
+                synchronized(this@ImageLoadTask) {
+                    viewportOwners++
+                    syncThrottle()
+                }
+            }
+
+            override fun onPause(owner: LifecycleOwner) {
+                if (!resumed) return
+                resumed = false
+                synchronized(this@ImageLoadTask) {
+                    viewportOwners = (viewportOwners - 1).coerceAtLeast(0)
+                    syncThrottle()
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -111,6 +147,7 @@ class ImageLoadTask(
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                onPause(owner)
                 onStop(owner)
                 viewLifecycles.remove(owner.lifecycle)
                 owner.lifecycle.removeObserver(this)
@@ -124,6 +161,7 @@ class ImageLoadTask(
         pauseTimeout?.cancel()
         pauseTimeout = null
         readPause?.setPaused(false)
+        syncThrottle()
     }
 
     @Synchronized
@@ -132,6 +170,7 @@ class ImageLoadTask(
         val pause = readPause ?: return
         if (consumers != 0 || job?.isActive != true) return
         pause.setPaused(true)
+        syncThrottle()
         pauseTimeout = scope.launch {
             delay(PAUSED_IMAGE_GRACE_MS)
             cancelPausedTransfer()
@@ -167,11 +206,15 @@ class ImageLoadTask(
                     expiringJob = null
                     job = null
                     if (_state.value is ImageLoadState.Loading) _state.value = ImageLoadState.Idle
+                    syncThrottle()
                     if (consumers > 0) start()
+                } else {
+                    syncThrottle()
                 }
             }
         }
         next.start()
+        syncThrottle()
     }
 
     /** 失败/需要重来时重置状态并重新下载。 */
@@ -230,6 +273,7 @@ class ImageLoadTask(
     private suspend fun runDownload() {
         val startMs = elapsedRealtime()
         _state.value = ImageLoadState.Loading(0)
+        syncThrottle()
         // 「图片加载也容许一次断流超时并静默重试」：读超时（对端沉默）不落 Error，静默重来一次 ——
         // 与下载侧同一套额度口径（每条任务只给一次，避免对端真挂了时无限重下）。
         // 重试期间状态一直停在 Loading（进度从 0 重走），外部观察者看不到失败，对用户是「没发生过」。
@@ -250,6 +294,7 @@ class ImageLoadTask(
                     throw IOException("fetched file is missing or empty: ${file.path}")
                 }
                 _state.value = ImageLoadState.Success(file)
+                syncThrottle()
                 Timber.d("[ImgV3] task SUCCESS url=$shortUrl totalMs=${elapsedRealtime() - startMs} size=${file.length()}")
                 return
             } catch (ce: CancellationException) {
@@ -264,6 +309,7 @@ class ImageLoadTask(
                     continue
                 }
                 _state.value = ImageLoadState.Error(ex)
+                syncThrottle()
                 Timber.e(ex, "[ImgV3] task ERROR url=$shortUrl totalMs=${elapsedRealtime() - startMs}")
                 return
             }

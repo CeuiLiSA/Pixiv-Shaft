@@ -231,6 +231,13 @@ internal class ParallelRangeTransfer(
                                     lastBytes = progressBytes()
                                     continue
                                 }
+                                if (readPause?.isThrottled() == true) {
+                                    // 主动限速期间不跳转：慢是钳制造成的，不代表边缘变差。
+                                    lastAt = System.nanoTime()
+                                    lastBytes = progressBytes()
+                                    slowStreak = 0
+                                    continue
+                                }
                                 val now = System.nanoTime()
                                 val bytesNow = progressBytes()
                                 val elapsed = (now - lastAt).coerceAtLeast(1_000_000L)
