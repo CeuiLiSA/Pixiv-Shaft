@@ -25,6 +25,8 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 
+import com.bumptech.glide.Glide;
+
 import ceui.pixiv.utils.AppFileUtils;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
@@ -212,9 +214,21 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
         // 缓存
         loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
         baseBind.imageCacheSize.setOnClickListener(v -> {
-            AppFileUtils.deleteAllInDir(LegacyFile.imageCacheFolder(mContext));
-            Common.showToast(getString(R.string.success_clearImageCache));
-            loadCacheSizeAsync(baseBind.imageCacheSize, LegacyFile.imageCacheFolder(mContext));
+            Context appContext = mContext.getApplicationContext();
+            M3SetRowView sizeText = baseBind.imageCacheSize;
+            sizeText.setEnabled(false);
+            sizeText.setText("…");
+            new Thread(() -> {
+                Glide.get(appContext).clearDiskCache();
+                String size = AppFileUtils.formatSize(LegacyFile.imageCacheFolder(appContext));
+                sizeText.post(() -> {
+                    sizeText.setEnabled(true);
+                    if (isAdded()) {
+                        sizeText.setText(size);
+                        Common.showToast(getString(R.string.success_clearImageCache));
+                    }
+                });
+            }, "thumbnail-cache-clear").start();
         });
 
         loadOriginalCacheSizeAsync(baseBind.originalCacheSize);

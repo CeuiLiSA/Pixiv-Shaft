@@ -3,9 +3,13 @@ package ceui.pixiv.cache
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
+import ceui.lisa.R
+import ceui.lisa.activities.MainActivity
 import com.bumptech.glide.request.Request
 import timber.log.Timber
 import java.lang.ref.WeakReference
@@ -21,7 +25,8 @@ import java.util.WeakHashMap
  * 时实测仍有 450 MB 位图。
  *
  * - [ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN]（整个 app 不可见）：只释放切走那一刻用户就看不见的页面
- *   —— 切出去马上回来，眼前的画面不重载。半透明的大图页（ImageViewerTheme）下面那层详情页也算看得见；
+ *   —— 切出去马上回来，眼前的画面不重载。半透明的大图页（ImageViewerTheme）下面那层详情页也算看得见。
+ *   首页离开时视口内已完成的缩略图也保留，避免从设置返回后重新加载。
  * - [ComponentCallbacks2.TRIM_MEMORY_BACKGROUND]（进程进 cached LRU）：全部释放，随后 Glide 自己清空内存缓存与 BitmapPool。
  *
  * 释放与 Glide 自己的 `RequestTracker.pauseAllRequests` 同一个动作：对已完成的请求调 [Request.clear]，
@@ -38,11 +43,16 @@ import java.util.WeakHashMap
  *
  * 只在主线程使用：生命周期回调与 onTrimMemory 都在主线程分发。
  */
-class BackgroundBitmapReleaser : Application.ActivityLifecycleCallbacks {
+class BackgroundBitmapReleaser(
+    private val homeContent: (Activity) -> View? = { activity ->
+        (activity as? MainActivity)?.findViewById(R.id.view_pager)
+    },
+) : Application.ActivityLifecycleCallbacks {
 
     private val alive: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val started: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val released = WeakHashMap<Activity, MutableList<WeakReference<View>>>()
+    private val visibleHomeImages = WeakHashMap<Activity, Map<View, WeakReference<Request>>>()
 
     // 最近一次 onPause 那一刻仍 STARTED 的页面 = app 被切走时用户眼前的画面。只认「最后 resume 的那个」
     // 会漏掉半透明页下面那层：它一直 STARTED、拖拽退出大图时就露出来。
@@ -63,30 +73,37 @@ class BackgroundBitmapReleaser : Application.ActivityLifecycleCallbacks {
         var count = 0
         for (activity in alive.toList()) {
             if (keepVisible && activity in visibleAtLastPause) continue
-            count += release(activity)
+            count += release(activity, if (keepVisible) visibleHomeImages[activity] else null)
         }
+        if (!keepVisible) visibleHomeImages.clear()
         Timber.tag(TAG).d("trim level=%d released %d image requests, keepVisible=%b", level, count, keepVisible)
     }
 
-    private fun release(activity: Activity): Int {
+    private fun release(activity: Activity, visibleImages: Map<View, WeakReference<Request>>?): Int {
         if (activity in started || activity.isDestroyed) return 0
         val root = activity.window?.peekDecorView() ?: return 0
         var count = 0
-        val stack = ArrayDeque<View>()
-        stack.addLast(root)
-        while (stack.isNotEmpty()) {
-            val view = stack.removeLast()
+        root.walk { view ->
             val request = view.getTag(GLIDE_TARGET_TAG) as? Request
-            if (request != null && request.isComplete) {
+            if (request != null && request.isComplete && visibleImages?.get(view)?.get() !== request) {
                 request.clear()
                 released.getOrPut(activity) { ArrayList() }.add(WeakReference(view))
                 count++
             }
+        }
+        return count
+    }
+
+    private inline fun View.walk(visit: (View) -> Unit) {
+        val stack = ArrayDeque<View>()
+        stack.addLast(this)
+        while (stack.isNotEmpty()) {
+            val view = stack.removeLast()
+            visit(view)
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) stack.addLast(view.getChildAt(i))
             }
         }
-        return count
     }
 
     override fun onActivityStarted(activity: Activity) {
@@ -107,6 +124,18 @@ class BackgroundBitmapReleaser : Application.ActivityLifecycleCallbacks {
     override fun onActivityPaused(activity: Activity) {
         visibleAtLastPause.clear()
         visibleAtLastPause.addAll(started)
+        val home = homeContent(activity) ?: return
+        val visible = WeakHashMap<View, WeakReference<Request>>()
+        val bounds = Rect()
+        home.walk { view ->
+            if (view is ImageView && view.drawable != null && view.isShown && view.alpha > 0f &&
+                view.getGlobalVisibleRect(bounds)
+            ) {
+                val request = view.getTag(GLIDE_TARGET_TAG) as? Request
+                if (request?.isComplete == true) visible[view] = WeakReference(request)
+            }
+        }
+        visibleHomeImages[activity] = visible
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
@@ -117,6 +146,7 @@ class BackgroundBitmapReleaser : Application.ActivityLifecycleCallbacks {
         alive -= activity
         started -= activity
         released.remove(activity)
+        visibleHomeImages.remove(activity)
     }
 
     override fun onActivityResumed(activity: Activity) = Unit
