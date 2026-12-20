@@ -235,7 +235,8 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 }
             }.awaitAll().filterNotNull()
         }
-        val selected = selectForImageProbe(traceResults)
+        val ranked = rankTraceCandidates(traceResults)
+        val selected = ranked.take(IMAGE_CANDIDATE_LIMIT)
         Timber.tag(TAG).i("Trace shortlist (%d): %s", selected.size, selected)
         appendReport("响应探测完成，${traceResults.size} 个地址通过，${selected.size} 个入围。")
         selected.forEach { appendReport("${it.ip} · 响应 ${it.responseMs} ms · 失败 ${it.failedAttempts} 次") }
@@ -244,7 +245,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             return emptyList()
         }
         // Run these sequentially so the samples do not compete for bandwidth.
-        return selected.mapNotNull { trace ->
+        return collectImageSamples(ranked) { trace ->
             appendReport("正在测试 ${trace.ip} 的单流收图速度…")
             val result = withTimeoutOrNull(IMAGE_TIMEOUT_MS) { measureImage(trace, alpnMode) }
             appendReport(if (result == null) "${trace.ip} · 未取得图片测速样本" else formatMeasurements(listOf(result)))
@@ -411,10 +412,10 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         private val TRACE_URL = "https://speed.cloudflare.com/cdn-cgi/trace".toHttpUrl()
         private val IO_EXECUTOR = Dispatchers.IO.asExecutor()
         private val SEED_HOSTS = listOf(
-            "www.visa.com", "dynadot.com", "www.shopify.com", "cloudflare.byoip.top",
-            "speed.cloudflare.com", "www.wemod.com", "imgs.hcaptcha.com",
-            "cloudflare.19931110.xyz", "www.byoip.top", "www.notion.so", "www.canva.com",
-            "www.udemy.com", "www.shopify.com", "www.speedtest.net",
+            "www.visa.com", "dynadot.com", "www.shopify.com",
+            "cloudflare.byoip.top", "speed.cloudflare.com", "www.wemod.com",
+            "imgs.hcaptcha.com", "www.canva.com", "www.udemy.com",
+            "www.shopify.com", "www.speedtest.net", "z.ainsource.com"
         )
 
         internal fun traceMeasurement(ip: String, successfulTimes: List<Long>): TraceMeasurement? =
@@ -422,7 +423,17 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 TraceMeasurement(ip, it.average().toLong(), TRACE_ATTEMPTS - it.size)
             }
 
-        internal fun selectForImageProbe(results: List<TraceMeasurement>): List<TraceMeasurement> =
-            results.sortedWith(compareBy({ it.failedAttempts }, { it.responseMs }, { it.ip })).take(IMAGE_CANDIDATE_LIMIT)
+        internal fun rankTraceCandidates(results: List<TraceMeasurement>): List<TraceMeasurement> =
+            results.sortedWith(compareBy({ it.failedAttempts }, { it.responseMs }, { it.ip }))
+
+        internal suspend fun <T : Any> collectImageSamples(
+            ranked: List<TraceMeasurement>,
+            measure: suspend (TraceMeasurement) -> T?,
+        ): List<T> = buildList {
+            for (candidate in ranked) {
+                measure(candidate)?.let(::add)
+                if (size == IMAGE_CANDIDATE_LIMIT) break
+            }
+        }
     }
 }
