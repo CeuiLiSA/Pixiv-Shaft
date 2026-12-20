@@ -995,8 +995,9 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         holder.baseBind.illust.setImageDrawable(null);
         holder.baseBind.illust.setTag(R.id.tag_image_url, null);
         holder.baseBind.reload.setVisibility(View.GONE);
-        holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
+        holder.baseBind.progressLayout.donutProgress.setIndeterminate(false);
         holder.baseBind.progressLayout.donutProgress.setProgress(0);
+        holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
     }
 
     private boolean showsPageImage(RecyIllustDetailBinding binding, int position) {
@@ -1038,8 +1039,9 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             return;
         }
 
-        holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
+        holder.baseBind.progressLayout.donutProgress.setIndeterminate(false);
         holder.baseBind.progressLayout.donutProgress.setProgress(0);
+        holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
 
         if (!loadOriginal) {
             Runnable loadLarge = () -> renderBase(holder, position, changeSize,
@@ -1087,9 +1089,14 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
             }
             if (state instanceof ImageLoadState.Loading) {
                 waitedForOriginal[0] = true;
-                int percent = ((ImageLoadState.Loading) state).getPercent();
+                ImageLoadState.Loading loading = (ImageLoadState.Loading) state;
+                int percent = loading.getPercent();
+                boolean indeterminate = loading.getTotalBytes() <= 0;
+                holder.baseBind.progressLayout.donutProgress.setIndeterminate(indeterminate);
+                if (!indeterminate) {
+                    holder.baseBind.progressLayout.donutProgress.setProgress(percent);
+                }
                 holder.baseBind.progressLayout.donutProgress.setVisibility(View.VISIBLE);
-                holder.baseBind.progressLayout.donutProgress.setProgress(percent);
                 reportPageStatus(position, new TaskStatus.Executing(percent));
             } else if (state instanceof ImageLoadState.Success) {
                 // 原图就绪 → 加载进「顶层」illust_hd，就绪后淡入盖住底层 large(large 从不被清 → 零闪烁)。

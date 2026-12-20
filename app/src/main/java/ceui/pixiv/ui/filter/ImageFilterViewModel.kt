@@ -177,7 +177,11 @@ class ImageFilterViewModel @Inject constructor(
             ?: error("no image url for page $page")
         // 复用看图页同一个共享下载任务（已加载直接拿到，没加载就等它下完），本地已下载这一页直接用本地文件。
         return when (val src = PageImageSourceResolver.resolve(appContext, illust, page, url)) {
-            is PageImageSource.Remote -> src.task.awaitFile { _load.value = FilterLoad.Loading(it) }
+            is PageImageSource.Remote -> src.task.awaitFile(
+                onDetailedProgress = { progress ->
+                    _load.value = FilterLoad.Loading(progress.percent.takeIf { progress.totalBytes > 0 })
+                },
+            )
             else -> src.awaitFile(appContext)
         } ?: error("page image unavailable: $url")
     }

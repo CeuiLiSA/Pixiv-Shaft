@@ -970,14 +970,19 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                 when (state) {
                     ImageLoadState.Idle -> {
                         // 对齐旧 setUpWithTaskStatus 的 NotStart：先亮出进度条(0)，别留空白。
-                        baseBind.progressCircular.visibility = View.VISIBLE
+                        baseBind.progressCircular.isIndeterminate = false
                         baseBind.progressCircular.progress = 0
+                        baseBind.progressCircular.visibility = View.VISIBLE
                     }
                     is ImageLoadState.Loading -> {
                         waitedForOriginal = true
                         // large 占位下，进度条照旧盖在图上显示原图下载进度（与一级详情页 B 一致）。
+                        val indeterminate = state.totalBytes <= 0
+                        baseBind.progressCircular.isIndeterminate = indeterminate
+                        if (!indeterminate) {
+                            baseBind.progressCircular.progress = state.percent
+                        }
                         baseBind.progressCircular.visibility = View.VISIBLE
-                        baseBind.progressCircular.progress = state.percent
                     }
                     is ImageLoadState.Success -> {
                         baseBind.progressCircular.visibility = View.GONE
