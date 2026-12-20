@@ -114,6 +114,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.lisa.update.ApkDownloadManager apkDownloadManager;
     @Inject ceui.pixiv.analytics.Analytics analytics;
     @Inject ceui.lisa.http.CfPreferredEdgeController cfPreferredEdgeController;
+    @Inject ceui.lisa.http.CfEdgeDiscovery cfEdgeDiscovery;
     @Inject ceui.pixiv.db.DbStallRecordStore dbStallRecordStore;
     @Inject ceui.pixiv.db.DbStallBanner dbStallBanner;
 
@@ -1032,6 +1033,10 @@ public class Shaft extends Application implements ServicesProvider {
         return downloadProgress;
     }
 
+    public void trackApiActivity(OkHttpClient.Builder builder) {
+        cfEdgeDiscovery.track(builder, true);
+    }
+
     private OkHttpClient buildOkHttpClient() {
         // 退回 H1.1 后同款 AIOOBE 仍在线上复现（栈里已经是 Http1ExchangeCodec.writeRequest），
         // 说明成因不是 H2 帧缓冲，而是一条连接被两个 exchange 同时拿去写请求头。okhttp 连接池
@@ -1042,8 +1047,8 @@ public class Shaft extends Application implements ServicesProvider {
         // 下载(Manager)、ugoira 由本 client newBuilder() 派生，自动继承；聊天 WebSocket 是独立 client，不在内。
         OkHttpClient.Builder glideBuilder = downloadProgress.install(
                 new OkHttpClient.Builder()
-                        .eventListener(ceui.pixiv.download.ImageRangeRequestTiming.LISTENER)
                         .addNetworkInterceptor(new ceui.lisa.http.BufferCorruptionGuardInterceptor()));
+        cfEdgeDiscovery.track(glideBuilder, false);
         // 图片客户端一律强制 HTTP/1.1。Glide 加载缩略图网格会在单条 H2 连接上并发开大量
         // stream，okhttp 的 Http2Writer 共享帧缓冲在这种高并发下会被写坏，抛出
         // ArrayIndexOutOfBoundsException(okio checkOffsetAndCount / AsyncTimeout.write)导致崩溃。

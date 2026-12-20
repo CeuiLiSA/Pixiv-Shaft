@@ -73,6 +73,7 @@ public class Retro {
      */
     private static Retrofit buildRetrofit(String baseUrl, boolean directConnect) {
         OkHttpClient.Builder builder = getLogClient();
+        ((Shaft) Shaft.getContext()).trackApiActivity(builder);
         // OAuth 刷新 / PxveAPI 代理共用 AppApiTimeouts。
         builder.connectTimeout(AppApiTimeouts.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .readTimeout(AppApiTimeouts.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)

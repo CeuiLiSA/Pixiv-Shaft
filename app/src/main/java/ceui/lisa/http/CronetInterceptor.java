@@ -191,6 +191,11 @@ public class CronetInterceptor implements Interceptor {
         return current != null ? current.getActiveEdgeIp() : CronetEdgeRouter.peekPreferredEdgeIp();
     }
 
+    static boolean hasActiveRequests() {
+        CronetEdgeRouter current = sRouter;
+        return current != null && current.hasActiveRequests();
+    }
+
     /** 网络切换后清空容灾冷却，让新网络可以立即触发探活切换。 */
     public static void onNetworkChanged() {
         CronetEdgeRouter current = sRouter;

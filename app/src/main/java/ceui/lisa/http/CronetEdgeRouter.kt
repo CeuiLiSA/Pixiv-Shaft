@@ -20,7 +20,9 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import okhttp3.HttpUrl
 import org.chromium.net.CronetEngine
 import org.chromium.net.CronetException
 import org.chromium.net.NetworkException
@@ -97,6 +99,7 @@ internal class CronetEdgeRouter(
         val protocol: String?,
         val elapsedMs: Long,
         val error: String? = null,
+        val traceResponseHeaders: String? = null,
     ) {
         /**
          * 分级评分，数值越小越优：
@@ -154,6 +157,7 @@ internal class CronetEdgeRouter(
                 false
             } else {
                 inFlight++
+                busyHandles.incrementAndGet()
                 true
             }
         }
@@ -162,6 +166,7 @@ internal class CronetEdgeRouter(
             val shouldShutdown = synchronized(stateLock) {
                 if (inFlight > 0) {
                     inFlight--
+                    busyHandles.decrementAndGet()
                 }
                 if (retired && inFlight == 0 && !shutdownScheduled) {
                     shutdownScheduled = true
@@ -204,6 +209,7 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
+    private val busyHandles = AtomicInteger()
     private val echEngineRotatePending = AtomicBoolean(false)
 
     @Volatile
@@ -234,6 +240,14 @@ internal class CronetEdgeRouter(
     }
 
     fun isUnavailable(): Boolean = engineUnavailable
+
+    fun hasActiveRequests(): Boolean = busyHandles.get() != 0 || synchronized(lock) { inFlightProbe != null }
+
+    internal fun closeMeasurementEngine() = synchronized(lock) {
+        engineUnavailable = true
+        activeEngine?.retire()
+        activeEngine = null
+    }
 
     fun getActiveEdgeIp(): String = activeEdgeIp
 
@@ -1071,8 +1085,12 @@ internal class CronetEdgeRouter(
 
         @JvmStatic
         fun buildHostResolverRules(edgeIp: String): String {
+            return buildHostResolverRules(edgeIp, activeDirectConnectHostList())
+        }
+
+        private fun buildHostResolverRules(edgeIp: String, hosts: List<String>): String {
             require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax for HostResolverRules: $edgeIp" }
-            return activeDirectConnectHostList().joinToString(", ") { host -> "MAP $host $edgeIp" }
+            return hosts.joinToString(", ") { host -> "MAP $host $edgeIp" }
         }
 
         private val clearedBrokenAltSvcOnStartup = AtomicBoolean(false)
@@ -1095,15 +1113,18 @@ internal class CronetEdgeRouter(
 
         @JvmStatic
         @JvmOverloads
-        fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO): String {
-            val rules = buildHostResolverRules(edgeIp)
+        fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO): String =
+            buildExperimentalOptions(edgeIp, alpnMode, activeDirectConnectHostList())
+
+        private fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode, hosts: List<String>): String {
+            val rules = buildHostResolverRules(edgeIp, hosts)
             val backoffOption = if (alpnMode != CronetAlpnMode.AUTO) {
                 ",\"exponential_backoff_on_initial_delay\":false"
             } else {
                 ""
             }
             val forceQuicOrigins = if (alpnMode == CronetAlpnMode.H3) {
-                val origins = activeDirectConnectHostList().joinToString(",") { host -> "$host:443" }
+                val origins = hosts.joinToString(",") { host -> "$host:443" }
                 ",\"origins_to_force_quic_on\":\"$origins\""
             } else {
                 ""
@@ -1274,6 +1295,34 @@ internal class CronetEdgeRouter(
             )
         }
 
+        internal fun forImageMeasurement(context: Context, ip: String, mode: CronetAlpnMode): CronetEdgeRouter =
+            CronetEdgeRouter(
+                engineFactory = object : EngineFactory {
+                    override fun create(edgeIp: String, storageDir: File?): CronetEngine =
+                        buildCronetEngine(context, edgeIp, null, mode)
+                },
+                edgeProbe = object : EdgeProbe {
+                    override fun probe(edgeIp: String, timeoutMs: Long, cancelSignal: AtomicBoolean): ProbeAttempt =
+                        error("A pinned image measurement cannot switch edge")
+                },
+                dohIpProvider = object : DohIpProvider {
+                    override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> = emptyList()
+                },
+                preferredIpStore = object : PreferredIpStore {
+                    override fun load(): String? = null
+                    override fun save(ip: String) = Unit
+                },
+                storageAllocator = object : StorageAllocator {
+                    override fun allocate(): File? = null
+                    override fun release(dir: File?) = Unit
+                },
+                defaultCandidates = listOf(ip),
+                failureThreshold = Int.MAX_VALUE,
+                dohEnabledProvider = { false },
+                userPreferredIpProvider = { null },
+                alpnMode = mode,
+            )
+
         @Suppress("DEPRECATION")
         private fun buildCronetEngine(
             context: Context,
@@ -1302,6 +1351,15 @@ internal class CronetEdgeRouter(
             return builder.build()
         }
 
+        internal fun probeTraceWithCronet(
+            context: Context,
+            edgeIp: String,
+            target: HttpUrl,
+            timeoutMs: Long,
+            cancelSignal: AtomicBoolean,
+            mode: CronetAlpnMode,
+        ): ProbeAttempt = probeEdgeWithCronet(context, edgeIp, timeoutMs, cancelSignal, mode, target)
+
         /**
          * 用无盘临时 CronetEngine 对指定边缘 IP 发起真实业务探活：
          * 仅读取响应头（拿到状态码和协商协议即取消响应体读取），等待终态回调后再安全 shutdown。
@@ -1313,6 +1371,7 @@ internal class CronetEdgeRouter(
             timeoutMs: Long,
             cancelSignal: AtomicBoolean,
             alpnMode: CronetAlpnMode,
+            traceTarget: HttpUrl? = null,
         ): ProbeAttempt {
             val startMs = SystemClock.elapsedRealtime()
             if (cancelSignal.get()) {
@@ -1321,11 +1380,19 @@ internal class CronetEdgeRouter(
             val probeEngine = org.chromium.net.ExperimentalCronetEngine.Builder(context)
                 .enableQuic(alpnMode.quicEnabled)
                 .enableHttp2(alpnMode.http2Enabled)
-                .apply { if (alpnMode.quicEnabled) addQuicHint(PROBE_HOST, 443, 443) }
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp, alpnMode))
+                .apply { if (alpnMode.quicEnabled) addQuicHint(traceTarget?.host ?: PROBE_HOST, 443, 443) }
+                .setExperimentalOptions(
+                    if (traceTarget == null) {
+                        buildExperimentalOptions(edgeIp, alpnMode)
+                    } else {
+                        buildExperimentalOptions(edgeIp, alpnMode, listOf(traceTarget.host))
+                    },
+                )
                 .build()
 
+            val traceStartedAtMs = SystemClock.elapsedRealtime()
             val responseInfoRef = AtomicReference<UrlResponseInfo?>(null)
+            val headersElapsedMs = AtomicLong()
             val errorRef = AtomicReference<Throwable?>(null)
             val finishedLatch = CountDownLatch(1)
             val shutdownSubmitted = AtomicBoolean(false)
@@ -1347,7 +1414,7 @@ internal class CronetEdgeRouter(
             var requestStarted = false
             try {
                 val request = probeEngine.newUrlRequestBuilder(
-                    PROBE_URL,
+                    traceTarget?.toString() ?: PROBE_URL,
                     object : UrlRequest.Callback() {
                         override fun onRedirectReceived(
                             req: UrlRequest,
@@ -1359,6 +1426,9 @@ internal class CronetEdgeRouter(
                         }
 
                         override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
+                            if (traceTarget != null) {
+                                headersElapsedMs.set((SystemClock.elapsedRealtime() - traceStartedAtMs).coerceAtLeast(1L))
+                            }
                             responseInfoRef.compareAndSet(null, info)
                             // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
                             req.cancel()
@@ -1447,7 +1517,16 @@ internal class CronetEdgeRouter(
                     ip = edgeIp,
                     httpCode = info.httpStatusCode,
                     protocol = protocol,
-                    elapsedMs = elapsed,
+                    elapsedMs = headersElapsedMs.get().takeIf { it > 0 } ?: elapsed,
+                    traceResponseHeaders = if (traceTarget != null && info.httpStatusCode !in 200..299) {
+                        listOf("server", "cf-ray", "cf-mitigated").joinToString(" ") { name ->
+                            val value = info.allHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }
+                                ?.value?.firstOrNull().orEmpty().ifBlank { "-" }
+                            "$name=$value"
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
             val err = errorRef.get()

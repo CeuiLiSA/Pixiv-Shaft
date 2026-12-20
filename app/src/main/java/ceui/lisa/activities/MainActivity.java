@@ -106,6 +106,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Inject ProfileManager profileManager;
     @Inject ceui.pixiv.login.LoginInviteRedemptionManager loginInviteRedemptionManager;
     @Inject ceui.pixiv.community.CommunityCenter communityCenter;
+    @Inject ceui.lisa.http.CfEdgeDiscovery cfEdgeDiscovery;
     @Nullable private TextView drawerNotificationBadgeView = null;
     private int communityUnreadCount = 0;
 
@@ -1157,6 +1158,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 root.postDelayed(() -> Looper.myQueue().addIdleHandler(() -> {
                     postSplashSettled = true;
                     startFirstFramePump();
+                    if (!isFinishing() && !isDestroyed()) {
+                        cfEdgeDiscovery.onHomeSettled(MainActivity.this);
+                    }
                     return false;
                 }), POST_SPLASH_SETTLE_MS);
             }

@@ -15,11 +15,10 @@ import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.HttpDns
 import ceui.lisa.http.IPv4OnlyDns
 import ceui.lisa.http.ImageHostManager
-import ceui.lisa.http.PixivHeaders
+import ceui.lisa.http.ImageProbeSample
 import ceui.lisa.http.RubySSLSocketFactory
 import ceui.lisa.http.TrustAllCertManager
 import ceui.lisa.http.fromJson
-import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
 import ceui.pixiv.download.ImageHeaderHedgeCall
 import ceui.pixiv.download.ImageRangeRequestTiming
@@ -29,6 +28,15 @@ import ceui.pixiv.network.WebHeaderInterceptor
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.UnknownHostException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -46,21 +54,10 @@ import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.net.UnknownHostException
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /** 点分四段 IPv4 前缀（可后接 :port / 路径），用于把 IP 按「段」而不是按字符数脱敏。 */
 private val IPV4_PREFIX = Regex("""^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}""")
@@ -1632,7 +1629,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     log("Pixshaft /health 失败: HTTP ${resp.code} ${ms}ms")
                 } else {
                     val bodyStr = resp.body?.byteStream()
-                        ?.let { readCapped(it, MAX_HEALTH_RESPONSE_BYTES).first.toString(Charsets.UTF_8) }
+                        ?.let { ImageProbeSample.readCapped(it, MAX_HEALTH_RESPONSE_BYTES).first.toString(Charsets.UTF_8) }
                         .orEmpty()
                     val json = runCatching { probeGson.fromJson(bodyStr, JsonObject::class.java) }.getOrNull()
                     val ok = json?.get("ok")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
@@ -1828,7 +1825,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 avatarUrl = fetched.second
                 dimSource = if (illustUrl != null) strRes(R.string.network_test_dl_source_live) else fallbackSource
             }
-            if (illustUrl == null) illustUrl = FALLBACK_ILLUST_URL
+            if (illustUrl == null) illustUrl = ImageProbeSample.ILLUST_URL
             if (avatarUrl == null) avatarUrl = FALLBACK_AVATAR_URL
             replaceLast(
                 TestStep(
@@ -1981,15 +1978,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         val t0 = System.currentTimeMillis()
         var result: Pair<TestStep, Boolean>
         try {
-            val pixivHeaders = PixivHeaders()
-            val request = Request.Builder()
-                .url(realUrl)
-                .header("referer", Params.IMAGE_REFERER)
-                .header("user-agent", Params.PHONE_MODEL)
-                .header("x-client-time", pixivHeaders.xClientTime)
-                .header("x-client-hash", pixivHeaders.xClientHash)
-                .get()
-                .build()
+            val request = ImageProbeSample.request(realUrl)
             val call = ImageHeaderHedgeCall(client, request)
             result = call.execute().use { resp ->
                 // TTFB：响应头到达（execute 返回）。注意连接池为 0，每次都是新建连接，
@@ -2003,15 +1992,15 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     TestStep(label, strRes(R.string.network_test_dl_no_body, code), StepStatus.FAIL) to false
                 } else {
                     val transfer = if (code == 200) ParallelRangeTransfer.from(client, resp) else null
-                    val (data, truncated) = if (transfer != null && transfer.total <= MAX_IMAGE_DOWNLOAD_BYTES) {
+                    val (data, truncated) = if (transfer != null && transfer.total <= ImageProbeSample.MAX_BYTES) {
                         val bytes = ByteArray(transfer.total.toInt())
                         transfer.write(call, resp, bytes) { _, _ -> }
                         bytes to false
                     } else {
-                        readCapped(body.byteStream(), MAX_IMAGE_DOWNLOAD_BYTES)
+                        ImageProbeSample.readCapped(body.byteStream(), ImageProbeSample.MAX_BYTES)
                     }
                     val ms = System.currentTimeMillis() - t0
-                    val format = imageMagic(data)
+                    val format = ImageProbeSample.imageMagic(data)
                     val sizeTxt = formatBytes(data.size) + if (truncated) "+" else ""
                     // 数据传输时间 = 整包耗时 - TTFB（不含服务端首字节前的处理），吞吐按它算。
                     val transferMs = (ms - ttfb).coerceAtLeast(0)
@@ -2201,36 +2190,6 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 host.substringAfter("://").substringBefore('/').substringBefore('?')
             }
         }
-    }
-
-    /** 最多读 [max] 字节，返回 (数据, 是否被截断)。 */
-    private fun readCapped(input: InputStream, max: Int): Pair<ByteArray, Boolean> {
-        val out = ByteArrayOutputStream(minOf(max, 8192))
-        val buf = ByteArray(8192)
-        var truncated = false
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            if (total + n > max) {
-                out.write(buf, 0, max - total)
-                truncated = true
-                break
-            }
-            out.write(buf, 0, n)
-            total += n
-        }
-        return out.toByteArray() to truncated
-    }
-
-    /** 根据 magic bytes 识别图片格式，不是图片返回 null。 */
-    private fun imageMagic(b: ByteArray): String? {
-        if (b.size >= 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() && b[2] == 0xFF.toByte()) return "JPEG"
-        if (b.size >= 8 && b[0] == 0x89.toByte() && b[1] == 0x50.toByte() && b[2] == 0x4E.toByte() && b[3] == 0x47.toByte()) return "PNG"
-        if (b.size >= 12 && b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte() && b[3] == 'F'.code.toByte()
-            && b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte() && b[10] == 'B'.code.toByte() && b[11] == 'P'.code.toByte()) return "WebP"
-        if (b.size >= 4 && b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte() && b[3] == '8'.code.toByte()) return "GIF"
-        return null
     }
 
     private fun formatBytes(n: Int): String = when {
@@ -2550,12 +2509,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
          * 网页探测（/ajax/illust/{id}）与尺寸探测（/ajax/illust/{id}/pages）会拿不到
          * 实时数据，退化到下面的内置兜底地址 —— 探测仍能跑，但「图片代理路由」卡片
          * 的样本代表性下降。更换样例时需同步三处：SAMPLE_ILLUST_ID、
-         * FALLBACK_ILLUST_URL、FALLBACK_AVATAR_URL。
+         * ImageProbeSample.ILLUST_URL、FALLBACK_AVATAR_URL。
          */
         private const val SAMPLE_ILLUST_ID = 73949833L
-        private const val MAX_IMAGE_DOWNLOAD_BYTES = 1024 * 1024
-        private const val FALLBACK_ILLUST_URL =
-            "https://i.pximg.net/c/540x540_70/img-master/img/2019/03/30/16/33/50/73949833_p0_master1200.jpg"
         private const val FALLBACK_AVATAR_URL =
             "https://i.pximg.net/user-profile/img/2017/04/27/10/00/38/12474975_a0a699ea19f387df0f98bc5a9b7d26d3_170.png"
 

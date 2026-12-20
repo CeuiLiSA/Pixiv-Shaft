@@ -259,6 +259,7 @@ class ClientManager {
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
 
         RequestLogInterceptor.installOn(okhttpClientBuilder, "Net/AppApi")
+        (Shaft.getContext() as Shaft).trackApiActivity(okhttpClientBuilder)
         okhttpClientBuilder.addInterceptor(HeaderInterceptor())
         // Between Header and TokenFetcher on purpose: the borrowed-account marker is only still on
         // the request here (see OwnSearchLoadInterceptor). Lite still contributes Premium accounts
