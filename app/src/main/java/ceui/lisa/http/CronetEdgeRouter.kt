@@ -69,6 +69,7 @@ internal class CronetEdgeRouter(
     private val discoveredIpProvider: () -> String? = { null },
     imageRouterFactory: (() -> CronetEdgeRouter)? = null,
     val isImageLoadingRouter: Boolean = false,
+    private val imageProtocolEngineFactory: ((String, File?, CronetAlpnMode) -> CronetEngine)? = null,
 ) {
     private val imageRouter = lazy { imageRouterFactory?.invoke() }
 
@@ -220,7 +221,7 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
-    private val imageEngines = LinkedHashMap<String, ManagedEngine>(4, 0.75f, true)
+    private val imageEngines = LinkedHashMap<Pair<String, CronetAlpnMode>, ManagedEngine>(6, 0.75f, true)
     private val busyHandles = AtomicInteger()
     private val echEngineRotatePending = AtomicBoolean(false)
 
@@ -394,17 +395,34 @@ internal class CronetEdgeRouter(
         if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
         val record = CfDiscoveredEdges.load()
         if (record.imageIp != activeEdgeIp || record.imageAlternates.isEmpty()) return null
-        return imageEdgeForUrl(imageUrl, listOfNotNull(record.imageIp) + record.imageAlternates)
+        return imageEdgeForUrl(imageUrl, record.activeImageIps)
             .takeUnless { it == activeEdgeIp }
     }
 
-    fun acquireImageEngine(ip: String): ManagedEngine? = synchronized(lock) {
+    fun selectImageRecovery(currentIp: String, protocol: okhttp3.Protocol): CronetInterceptor.ImageEdgeAffinity? {
+        if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
+        val record = CfDiscoveredEdges.load()
+        val ip = record.recoveryImageIps(currentIp).firstOrNull() ?: return null
+        val mode = if (alpnMode != CronetAlpnMode.AUTO) {
+            alpnMode
+        } else if (protocol == okhttp3.Protocol.HTTP_1_1) {
+            CronetAlpnMode.H3
+        } else {
+            CronetAlpnMode.HTTP_1_1
+        }
+        return CronetInterceptor.ImageEdgeAffinity(ip, mode)
+    }
+
+    @JvmOverloads
+    fun acquireImageEngine(ip: String, mode: CronetAlpnMode = alpnMode): ManagedEngine? = synchronized(lock) {
         if (!isValidPublicIpv4(ip) || engineUnavailable) return null
-        if (ip == activeEdgeIp) return acquireActiveEngine()
-        imageEngines[ip]?.let { if (it.tryAcquire()) return it }
-        val engine = createManagedEngineLocked(ip) ?: return null
-        imageEngines[ip] = engine
-        if (imageEngines.size > 3) {
+        if (mode != alpnMode && (alpnMode != CronetAlpnMode.AUTO || imageProtocolEngineFactory == null)) return null
+        if (ip == activeEdgeIp && mode == alpnMode) return acquireActiveEngine()
+        val key = ip to mode
+        imageEngines[key]?.let { if (it.tryAcquire()) return it }
+        val engine = createManagedEngineLocked(ip, mode) ?: return null
+        imageEngines[key] = engine
+        if (imageEngines.size > 5) {
             val oldest = imageEngines.entries.iterator()
             oldest.next().value.retire()
             oldest.remove()
@@ -448,10 +466,14 @@ internal class CronetEdgeRouter(
         }
     }
 
-    private fun createManagedEngineLocked(edgeIp: String): ManagedEngine? {
+    private fun createManagedEngineLocked(edgeIp: String, mode: CronetAlpnMode = alpnMode): ManagedEngine? {
         val storageDir = storageAllocator.allocate()
         val engine = try {
-            engineFactory.create(edgeIp, storageDir)
+            if (mode == alpnMode) {
+                engineFactory.create(edgeIp, storageDir)
+            } else {
+                checkNotNull(imageProtocolEngineFactory).invoke(edgeIp, storageDir, mode)
+            }
         } catch (e: UnsatisfiedLinkError) {
             storageAllocator.release(storageDir)
             engineUnavailable = true
@@ -467,7 +489,7 @@ internal class CronetEdgeRouter(
 
     private fun createAndInstallEngineLocked(edgeIp: String): ManagedEngine? {
         val managed = createManagedEngineLocked(edgeIp) ?: return null
-        imageEngines.remove(edgeIp)?.retire()
+        imageEngines.remove(edgeIp to alpnMode)?.retire()
         val previous = activeEngine
         activeEngine = managed
         activeEdgeIp = edgeIp
@@ -1372,6 +1394,11 @@ internal class CronetEdgeRouter(
                 },
                 imageRouterFactory = if (image) null else ({ createDefault(appContext, echCoordinator, image = true) }),
                 isImageLoadingRouter = image,
+                imageProtocolEngineFactory = if (image) {
+                    { ip, dir, mode -> buildCronetEngine(appContext, ip, dir, mode) }
+                } else {
+                    null
+                },
             )
         }
 

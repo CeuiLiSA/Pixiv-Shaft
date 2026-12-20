@@ -12,6 +12,21 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CfEdgeDiscoveryTest {
     @Test
+    fun `three image edges distribute traffic and any other edge can take over a stalled original`() {
+        val ips = (1..5).map { "104.18.0.$it" }
+        val record = CfDiscoveredEdges(null, 0, ips.first(), 1, ips.drop(1))
+        assertEquals(ips.take(3), record.activeImageIps)
+        assertEquals(ips, record.imageIps)
+        val distributed = (1..200).map { "https://i.pximg.net/$it.jpg" }
+            .map { CronetEdgeRouter.imageEdgeForUrl(it, record.activeImageIps) }
+            .toSet()
+        assertEquals(ips.take(3).toSet(), distributed)
+        assertEquals(ips.drop(1), record.recoveryImageIps(ips.first()))
+        assertEquals(ips.take(1) + ips.drop(2), record.recoveryImageIps(ips[1]))
+        assertEquals(ips.take(2) + ips.drop(3), record.recoveryImageIps(ips[2]))
+    }
+
+    @Test
     fun `automatic discovery stops waiting when foreground traffic clears`() = runTest {
         assertTrue(CfEdgeDiscovery.awaitIdleWindow { currentTime < 400 })
         assertEquals(400L, currentTime)

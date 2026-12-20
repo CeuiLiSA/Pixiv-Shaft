@@ -27,10 +27,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,6 +65,9 @@ public class CronetInterceptor implements Interceptor {
 
     private static final String TAG = "CronetInterceptor";
     private static final String IMAGE_READ_TAG = "PixivImageCronetRead";
+    private static final String IMAGE_STALL_TAG = "PixivImageBodyStall";
+    private static final long IMAGE_STALL_NANOS = TimeUnit.SECONDS.toNanos(1);
+    private static final long IMAGE_STALL_REPEAT_NANOS = TimeUnit.SECONDS.toNanos(5);
     private static final int IMAGE_READ_BUFFER_BYTES = 32 * 1024;
     private static final int MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // 10MB
     private static final long FILE_SPOOL_UPLOAD_THRESHOLD_BYTES = 2L * 1024L * 1024L; // 2MB
@@ -76,6 +82,16 @@ public class CronetInterceptor implements Interceptor {
     private static volatile CronetEdgeRouter sRouter;
     private static final ExecutorService sExecutor = Executors.newFixedThreadPool(4);
     private static final ExecutorService sImageExecutor = Executors.newFixedThreadPool(8);
+    private static final Map<String, Integer> sImageCallsByEdge = new ConcurrentHashMap<>();
+    private static final ScheduledThreadPoolExecutor sImageStallWatcher = new ScheduledThreadPoolExecutor(1, task -> {
+        Thread thread = new Thread(task, "pixiv-image-stall");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static {
+        sImageStallWatcher.setRemoveOnCancelPolicy(true);
+    }
 
     /** 边缘探活取消回调（避免依赖高 API level 的函数式接口）。 */
     public interface CancelSignal {
@@ -348,10 +364,26 @@ public class CronetInterceptor implements Interceptor {
     /** Local request metadata propagated from the original GET to its Range requests. */
     public static final class ImageEdgeAffinity {
         public final String ip;
+        public final CronetAlpnMode mode;
 
         public ImageEdgeAffinity(String ip) {
-            this.ip = ip;
+            this(ip, null);
         }
+
+        public ImageEdgeAffinity(String ip, CronetAlpnMode mode) {
+            this.ip = ip;
+            this.mode = mode;
+        }
+    }
+
+    public static ImageEdgeAffinity selectOriginalImageRecovery(Response response) {
+        CronetEdgeRouter current = sRouter;
+        ImageEdgeAffinity affinity = response.request().tag(ImageEdgeAffinity.class);
+        if (current == null || affinity == null || !response.request().url().encodedPath().startsWith("/img-original/")) {
+            return null;
+        }
+        CronetEdgeRouter image = current.initializedImageRouter();
+        return image == null ? null : image.selectImageRecovery(affinity.ip, response.protocol());
     }
 
     private static Request withImageEdge(Request request, String ip) {
@@ -379,10 +411,12 @@ public class CronetInterceptor implements Interceptor {
         String imageIp = affinity != null ? affinity.ip
                 : image ? activeRouter.selectImageEdge(request.url().toString()) : null;
         if (imageIp != null) {
-            CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireImageEngine(imageIp);
+            CronetAlpnMode mode = affinity != null && affinity.mode != null ? affinity.mode : alpnMode;
+            CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireImageEngine(imageIp, mode);
             if (handle != null) {
                 try {
-                    return executeWithEngine(chain, withImageEdge(request, imageIp), handle.getEngine(), imageIp, handle);
+                    Request routed = affinity != null ? request : withImageEdge(request, imageIp);
+                    return executeWithEngine(chain, routed, handle.getEngine(), imageIp, handle);
                 } catch (IOException failure) {
                     if (affinity != null || chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(failure)) {
                         throw failure;
@@ -463,9 +497,14 @@ public class CronetInterceptor implements Interceptor {
     }
 
     private boolean rejectUnexpectedProtocol(UrlRequest request, UrlResponseInfo info, Throwable[] error) {
+        return rejectUnexpectedProtocol(request, info, error, alpnMode);
+    }
+
+    private static boolean rejectUnexpectedProtocol(
+            UrlRequest request, UrlResponseInfo info, Throwable[] error, CronetAlpnMode mode) {
         String protocol = info.getNegotiatedProtocol();
-        if (alpnMode.accepts(protocol)) return false;
-        error[0] = new ProtocolException(alpnMode.mismatchMessage(protocol));
+        if (mode.accepts(protocol)) return false;
+        error[0] = new ProtocolException(mode.mismatchMessage(protocol));
         request.cancel();
         return true;
     }
@@ -730,6 +769,11 @@ public class CronetInterceptor implements Interceptor {
             CronetEdgeRouter.ManagedEngine managedHandle
     ) throws IOException {
         AtomicBoolean handleReleased = new AtomicBoolean(false);
+        final boolean technicalProbe = request.tag(TechnicalEdgeProbe.class) != null;
+        ImageEdgeAffinity affinity = request.tag(ImageEdgeAffinity.class);
+        final CronetAlpnMode expectedMode = affinity == null || affinity.mode == null ? alpnMode : affinity.mode;
+        final String trackedEdge = technicalProbe ? null : edgeIp;
+        boolean trackingStarted = false;
         Runnable releaseHandleOnce = () -> {
             if (managedHandle != null && handleReleased.compareAndSet(false, true)) {
                 managedHandle.release();
@@ -751,13 +795,12 @@ public class CronetInterceptor implements Interceptor {
             final long[] ttfb = {0};
             final StreamState stream = new StreamState(
                     shortUrl, edgeSuffix, startTime, ttfb, chain.call(), chain.readTimeoutMillis(),
-                    request.tag(ImageReadPause.class));
-            final boolean technicalProbe = request.tag(TechnicalEdgeProbe.class) != null;
+                    request, trackedEdge);
 
             UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
                 @Override
                 public void onRedirectReceived(UrlRequest req, UrlResponseInfo info, String newUrl) {
-                    if (rejectUnexpectedProtocol(req, info, headerError)) return;
+                    if (rejectUnexpectedProtocol(req, info, headerError, expectedMode)) return;
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
                     Log.d(TAG, "  ↳ redirect [" + elapsed + "ms] → " + newUrl);
                     req.followRedirect();
@@ -765,7 +808,7 @@ public class CronetInterceptor implements Interceptor {
 
                 @Override
                 public void onResponseStarted(UrlRequest req, UrlResponseInfo info) {
-                    if (rejectUnexpectedProtocol(req, info, headerError)) return;
+                    if (rejectUnexpectedProtocol(req, info, headerError, expectedMode)) return;
                     responseInfo[0] = info;
                     ttfb[0] = (System.nanoTime() - startTime) / 1_000_000;
                     Log.d(TAG, "  ↳ response started [TTFB " + ttfb[0] + "ms] "
@@ -829,6 +872,10 @@ public class CronetInterceptor implements Interceptor {
 
             UrlRequest urlRequest = builder.build();
             stream.request = urlRequest;
+            if (trackedEdge != null) {
+                sImageCallsByEdge.merge(trackedEdge, 1, Integer::sum);
+                trackingStarted = true;
+            }
             urlRequest.start();
             requestStarted = true;
 
@@ -932,8 +979,15 @@ public class CronetInterceptor implements Interceptor {
                     .build();
         } finally {
             if (!requestStarted) {
+                if (trackingStarted) untrackImageCall(trackedEdge);
                 releaseHandleOnce.run();
             }
+        }
+    }
+
+    private static void untrackImageCall(String edgeIp) {
+        if (edgeIp != null) {
+            sImageCallsByEdge.computeIfPresent(edgeIp, (ip, count) -> count <= 1 ? null : count - 1);
         }
     }
 
@@ -1000,26 +1054,39 @@ public class CronetInterceptor implements Interceptor {
         final Call call;
         final int readTimeoutMillis;
         final ImageReadPause readPause;
+        final String trackedEdge;
+        final String range;
+        final boolean watchBodyStalls;
         volatile UrlRequest request;
         private ByteBuffer readBuffer;
         private boolean readPending;
         private long prefetchLimit = Long.MAX_VALUE;
+        private ScheduledFuture<?> stallWatcher;
+        private long pendingReadAt;
+        private long lastDataAt;
+        private long lastStallLogAt;
+        private String negotiatedProtocol;
 
         StreamState(String shortUrl, String edgeSuffix, long startTime, long[] ttfb, Call call,
-                    int readTimeoutMillis, ImageReadPause readPause) {
+                    int readTimeoutMillis, Request httpRequest, String trackedEdge) {
             this.shortUrl = shortUrl;
             this.edgeSuffix = edgeSuffix;
             this.startTime = startTime;
             Settings settings = Shaft.sSettings;
             this.readLogEnabled = BuildConfig.IS_DEBUG_MODE && settings != null && settings.isCronetImageReadLogEnabled();
-            this.streamId = readLogEnabled ? Long.toString(startTime, 36) : "";
+            this.streamId = Long.toString(startTime, 36);
             this.ttfb = ttfb;
             this.call = call;
             this.readTimeoutMillis = readTimeoutMillis;
-            this.readPause = readPause;
+            this.readPause = httpRequest.tag(ImageReadPause.class);
+            this.trackedEdge = trackedEdge;
+            this.range = httpRequest.header("Range");
+            this.watchBodyStalls = httpRequest.url().encodedPath().startsWith("/img-original/")
+                    && httpRequest.tag(TechnicalEdgeProbe.class) == null;
         }
 
         void logHeaders(Request httpRequest, UrlResponseInfo info) {
+            negotiatedProtocol = info.getNegotiatedProtocol();
             if (readLogEnabled) {
                 GlideImageTraceId trace = httpRequest.tag(GlideImageTraceId.class);
                 String range = httpRequest.header("Range");
@@ -1058,6 +1125,10 @@ public class CronetInterceptor implements Interceptor {
         }
 
         synchronized void startReading() {
+            if (watchBodyStalls && !closed.get() && !finished.get()) {
+                stallWatcher = sImageStallWatcher.scheduleWithFixedDelay(
+                        this::checkBodyStall, 1, 1, TimeUnit.SECONDS);
+            }
             readBuffer = ByteBuffer.allocateDirect(IMAGE_READ_BUFFER_BYTES);
             readIfNeeded();
         }
@@ -1087,6 +1158,7 @@ public class CronetInterceptor implements Interceptor {
             readBuffer.clear();
             readBuffer.limit((int) Math.min(remaining, readBuffer.capacity()));
             readPending = true;
+            if (watchBodyStalls) pendingReadAt = System.nanoTime();
             if (readLogEnabled) {
                 readSequence.incrementAndGet();
                 logReadEvent("read", "");
@@ -1102,8 +1174,17 @@ public class CronetInterceptor implements Interceptor {
         }
 
         synchronized void onData(ByteBuffer buffer) {
-            readPending = false;
             int count = buffer.remaining();
+            if (watchBodyStalls && count > 0) {
+                long now = System.nanoTime();
+                if (readPending && !closed.get() && (lastStallLogAt != 0
+                        || (now - pendingReadAt >= IMAGE_STALL_NANOS && !isReadPaused()))) {
+                    logBodyStall("data", now, count);
+                }
+                lastDataAt = now;
+            }
+            readPending = false;
+            lastStallLogAt = 0;
             bytesRead.addAndGet(count);
             if (readLogEnabled) logReadEvent("data", " bytes=" + count);
             if (closed.get()) {
@@ -1118,6 +1199,32 @@ public class CronetInterceptor implements Interceptor {
             readIfNeeded();
         }
 
+        private boolean isReadPaused() {
+            return readPause != null && readPause.isPaused();
+        }
+
+        private synchronized void checkBodyStall() {
+            if (!readPending || closed.get() || finished.get() || isReadPaused()) return;
+            long now = System.nanoTime();
+            if (now - pendingReadAt < IMAGE_STALL_NANOS
+                    || (lastStallLogAt != 0 && now - lastStallLogAt < IMAGE_STALL_REPEAT_NANOS)) return;
+            logBodyStall("waiting", now, 0);
+            lastStallLogAt = now;
+        }
+
+        // Called with the stream monitor held. receivedBytes is the offset before this callback.
+        private void logBodyStall(String event, long now, int chunkBytes) {
+            Log.d(IMAGE_STALL_TAG, "event=" + event + " stream=" + streamId
+                    + " method=" + (range == null ? "GET" : "Range")
+                    + " range=" + (range == null ? "-" : range)
+                    + " path=" + shortUrl + edgeSuffix + " protocol=" + negotiatedProtocol
+                    + " receivedBytes=" + bytesRead.get() + " chunkBytes=" + chunkBytes
+                    + " pendingReadMs=" + TimeUnit.NANOSECONDS.toMillis(now - pendingReadAt)
+                    + " sinceDataMs=" + (lastDataAt == 0 ? "-" : TimeUnit.NANOSECONDS.toMillis(now - lastDataAt))
+                    + " edgeInFlight=" + (trackedEdge == null ? "-" : sImageCallsByEdge.getOrDefault(trackedEdge, 0))
+                    + " queuedChunks=" + queue.size());
+        }
+
         private void logReadEvent(String event, String detail) {
             if (readLogEnabled) {
                 long now = System.nanoTime();
@@ -1127,8 +1234,13 @@ public class CronetInterceptor implements Interceptor {
             }
         }
 
-        void finish(UrlResponseInfo info, Throwable error) {
+        synchronized void finish(UrlResponseInfo info, Throwable error) {
             if (!finished.compareAndSet(false, true)) return;
+            if (stallWatcher != null) stallWatcher.cancel(false);
+            if (lastStallLogAt != 0 && readPending) {
+                logBodyStall(error == null ? "eof" : "terminated", System.nanoTime(), 0);
+            }
+            untrackImageCall(trackedEdge);
             if (readLogEnabled) {
                 if (error == null) {
                     logReadEvent("eof", "");

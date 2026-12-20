@@ -9,6 +9,12 @@ internal data class CfDiscoveredEdges(
     val imageAtMs: Long,
     val imageAlternates: List<String> = emptyList(),
 ) {
+    val activeImageIps: List<String> get() = listOfNotNull(imageIp) + imageAlternates.take(ACTIVE_IMAGE_COUNT - 1)
+    val imageIps: List<String> get() = listOfNotNull(imageIp) + imageAlternates
+
+    /** 原图掉速跳转的候选：所有已记录图片边缘中排除当前节点。 */
+    fun recoveryImageIps(currentIp: String): List<String> = imageIps.filter { it != currentIp }
+
     fun needsRefresh(includeImages: Boolean, nowMs: Long): Boolean =
         !isFresh(apiIp, apiAtMs, nowMs) || (includeImages && !isFresh(imageIp, imageAtMs, nowMs))
 
@@ -17,6 +23,8 @@ internal data class CfDiscoveredEdges(
 
     companion object {
         private const val KEY = "cf_edge_discovery_routes_v1"
+        private const val ACTIVE_IMAGE_COUNT = 3
+        const val MAX_IMAGE_ALTERNATES = 4
         private const val REFRESH_MS = 3 * 60 * 60 * 1000L
 
         fun load(): CfDiscoveredEdges {
@@ -28,7 +36,7 @@ internal data class CfDiscoveredEdges(
                 fields.getOrNull(2)?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4),
                 fields.getOrNull(3)?.toLongOrNull() ?: 0,
                 fields.getOrNull(4)?.split(',').orEmpty()
-                    .filter(CloudflareIpv4Ranges::isCloudflareIpv4).distinct().take(2),
+                    .filter(CloudflareIpv4Ranges::isCloudflareIpv4).distinct().take(MAX_IMAGE_ALTERNATES),
             )
         }
 

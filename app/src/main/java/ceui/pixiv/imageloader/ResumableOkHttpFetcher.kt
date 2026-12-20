@@ -155,7 +155,11 @@ class ResumableOkHttpFetcher(
             }
             val responseRequest = response.request
             val imageEdgeIp = responseRequest.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip
-            val parallel = if (allowResume && existingLen == 0L) ParallelRangeTransfer.from(client, response) else null
+            val parallel = if (allowResume && existingLen == 0L) {
+                ParallelRangeTransfer.from(client, response, allowEdgeJump = true)
+            } else {
+                null
+            }
             if (parallel != null) {
                 val scratch = rangeStage.file
                 val representation = StageStore.buildManifest(

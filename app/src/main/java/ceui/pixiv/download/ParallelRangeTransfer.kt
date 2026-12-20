@@ -9,17 +9,21 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
@@ -37,6 +41,7 @@ internal class ParallelRangeTransfer(
     private val etag: String?,
     private val tailStartDelayMs: Long,
     private val lastModified: String? = null,
+    private val allowEdgeJump: Boolean = false,
 ) {
     private val rangeRequests = AtomicInteger()
     val rangeRequestCount: Int get() = rangeRequests.get()
@@ -79,12 +84,12 @@ internal class ParallelRangeTransfer(
         try {
             for (slice in listOf(head, tail)) {
                 if (!slice.complete) {
-                    readRange(request, slice) { input, range, advanced ->
+                    readRange(request, slice, writeRange = { input, range, advanced ->
                         RandomAccessFile(output, "rw").use { file ->
                             file.seek(range.first)
                             copyRange(input, range, advanced) { buffer, count -> file.write(buffer, 0, count) }
                         }
-                    }
+                    })
                 }
             }
         } finally {
@@ -144,8 +149,40 @@ internal class ParallelRangeTransfer(
         val standbyLock = Any()
         var frontDone = false
         var backStarted = false
+        val jump = AtomicReference<CronetInterceptor.ImageEdgeAffinity?>()
+        val tailCall = AtomicReference<Call?>()
         try {
             coroutineScope {
+                val watcher = if (allowEdgeJump && etag != null) {
+                    launch(transferDispatcher) {
+                        while (!head.complete || !tail.complete) {
+                            readPause?.awaitResume()
+                            val before = head.next + tail.next
+                            delay(EDGE_JUMP_SAMPLE_MS)
+                            if (readPause?.isPaused == true || (head.complete && tail.complete)) continue
+                            if (head.next + tail.next - before >= EDGE_JUMP_MIN_BYTES) continue
+                            val route = CronetInterceptor.selectOriginalImageRecovery(firstResponse) ?: return@launch
+                            if (!edgeJumpSlot.tryAcquire()) continue
+                            try {
+                                if (!verifyEdgeJump(request, route)) {
+                                    Timber.tag("PixivImageRanges").d("original edge jump declined ip=%s ALPN=%s", route.ip, route.mode.id)
+                                    return@launch
+                                }
+                                if (readPause?.isPaused == true || (head.complete && tail.complete)) return@launch
+                                if (head.next + tail.next - before >= EDGE_JUMP_MIN_BYTES) continue
+                                jump.set(route)
+                                Timber.tag("PixivImageRanges").i("original edge jump ip=%s ALPN=%s", route.ip, route.mode.id)
+                                firstCall.cancel()
+                                tailCall.get()?.cancel()
+                                return@launch
+                            } finally {
+                                if (jump.get() == null) edgeJumpSlot.release()
+                            }
+                        }
+                    }
+                } else {
+                    null
+                }
                 val back = async(transferDispatcher) {
                     if (tailStartDelayMs > 0) delay(tailStartDelayMs)
                     val shouldStart = synchronized(standbyLock) {
@@ -163,9 +200,13 @@ internal class ParallelRangeTransfer(
                     if (tailStartDelayMs > 0) {
                         Timber.tag("PixivImageRanges").d("standby range start from=%d host=%s", midpoint, request.url.host)
                     }
-                    val failure = tryRead { readRange(request, tail, writeRange) }
-                    if (failure is StalledSlice && !tail.complete) {
-                        tryRead { rescue(request, tail, failure, writeRange) }
+                    val register: (Call) -> Unit = { call ->
+                        tailCall.set(call)
+                        if (jump.get() != null) call.cancel()
+                    }
+                    val failure = tryRead { readRange(request, tail, writeRange, register) }
+                    if (failure is StalledSlice && !tail.complete && jump.get() == null) {
+                        tryRead { rescue(request, tail, failure, writeRange, register) }
                     }
                 }
                 val front = async(transferDispatcher) {
@@ -185,9 +226,13 @@ internal class ParallelRangeTransfer(
                 if (tailStartDelayMs == 0L || synchronized(standbyLock) { backStarted }) {
                     back.await()
                 }
+                watcher?.cancelAndJoin()
+                val replacement = jump.get()?.let { route ->
+                    request.newBuilder().tag(CronetInterceptor.ImageEdgeAffinity::class.java, route).build()
+                }
                 if (!head.complete || !tail.complete) {
                     withContext(transferDispatcher) {
-                        if (originalAvailable && !tail.complete) {
+                        if (replacement == null && originalAvailable && !tail.complete) {
                             prefetchedBody?.resumePrefetch()
                             if (synchronized(standbyLock) { backStarted }) {
                                 Timber.tag("PixivImageRanges").d(
@@ -209,20 +254,23 @@ internal class ParallelRangeTransfer(
                                     slice.end,
                                     request.url.host,
                                 )
-                                readRange(request, slice, writeRange)
+                                if (replacement == null || tryRead { readRange(replacement, slice, writeRange) } != null) {
+                                    if (!slice.complete) readRange(request, slice, writeRange)
+                                }
                             }
                         }
                     }
                 }
             }
         } finally {
+            if (jump.get() != null) edgeJumpSlot.release()
             offsets = Offsets(head.next, tail.next)
             if (!originalConsumed) firstCall.cancel()
         }
     }
 
     private class Slice(start: Long, val end: Long, private val progress: (Long) -> Unit) {
-        var next = start
+        @Volatile var next = start
         private var reported = start
         val complete: Boolean get() = next > end
 
@@ -248,6 +296,7 @@ internal class ParallelRangeTransfer(
         slice: Slice,
         stall: StalledSlice,
         writeRange: (InputStream, LongRange, (Int) -> Unit) -> Unit,
+        register: (Call) -> Unit,
     ) {
         Timber.tag("PixivImageRanges").d(
             "range rescue phase=%s from=%d to=%d host=%s",
@@ -256,7 +305,7 @@ internal class ParallelRangeTransfer(
             slice.end,
             request.url.host,
         )
-        readRange(request, slice, writeRange)
+        readRange(request, slice, writeRange, register)
     }
 
     private suspend fun readOriginal(
@@ -279,6 +328,7 @@ internal class ParallelRangeTransfer(
         request: Request,
         slice: Slice,
         writeRange: (InputStream, LongRange, (Int) -> Unit) -> Unit,
+        register: (Call) -> Unit = {},
     ) {
         val range = slice.next..slice.end
         val readPause = request.tag(ImageReadPause::class.java)
@@ -295,6 +345,7 @@ internal class ParallelRangeTransfer(
                 }
                 .build(),
         )
+        register(call)
         try {
             readWithWatchdog(call, timing) {
                 rangeRequests.incrementAndGet()
@@ -337,6 +388,32 @@ internal class ParallelRangeTransfer(
             if (slice.complete && (readPause == null || failure is InvalidImageRange)) slice.next = range.first
             throw failure
         }
+    }
+
+    private suspend fun verifyEdgeJump(request: Request, route: CronetInterceptor.ImageEdgeAffinity): Boolean {
+        val validator = etag ?: return false
+        val probe = client.newCall(
+            request.newBuilder()
+                .header("Range", "bytes=0-0")
+                .header("If-Range", validator)
+                .header("Accept-Encoding", "identity")
+                .tag(CronetInterceptor.ImageEdgeAffinity::class.java, route)
+                .build(),
+        )
+        return withTimeoutOrNull(EDGE_JUMP_PROBE_MS) {
+            var valid = false
+            tryRead {
+                probe.readCancellable {
+                    probe.execute().use { response ->
+                        if (response.request.url == request.url && matchesEdgeJumpProbe(response, validator, total)) {
+                            val input = response.body?.byteStream()
+                            valid = input != null && input.read() >= 0 && input.read() == -1
+                        }
+                    }
+                }
+            }
+            valid
+        } == true
     }
 
     private suspend fun readWithWatchdog(
@@ -408,9 +485,17 @@ internal class ParallelRangeTransfer(
         private const val PROGRESS_INTERVAL_BYTES = 64L * 1024
         private const val CF_IMMEDIATE_SPLIT_BYTES = 256L * 1024
         private const val CF_STANDBY_TAIL_DELAY_MS = 350L
+        private const val EDGE_JUMP_SAMPLE_MS = 5_000L
+        private const val EDGE_JUMP_MIN_BYTES = 5 * 64 * 1024L
+        private const val EDGE_JUMP_PROBE_MS = 2_500L
+        private val edgeJumpSlot = Semaphore(1)
         private val transferDispatcher = Dispatchers.IO
 
-        fun from(client: Call.Factory, response: Response): ParallelRangeTransfer? {
+        internal fun matchesEdgeJumpProbe(response: Response, etag: String, total: Long): Boolean =
+            response.code == 206 && response.header("ETag") == etag && response.hasIdentityEncoding() &&
+                StageStore.parseContentRange(response.header("Content-Range")) == StageStore.ContentRange(0, 0, total)
+
+        fun from(client: Call.Factory, response: Response, allowEdgeJump: Boolean = false): ParallelRangeTransfer? {
             if (response.code != 200 || response.cacheResponse != null || !response.hasIdentityEncoding() ||
                 response.request.header("Range") != null ||
                 response.header("Accept-Ranges").equals("none", ignoreCase = true)
@@ -425,7 +510,7 @@ internal class ParallelRangeTransfer(
             } else {
                 0L
             }
-            return ParallelRangeTransfer(client, total, headerWaitMs(response), etag, tailDelayMs)
+            return ParallelRangeTransfer(client, total, headerWaitMs(response), etag, tailDelayMs, allowEdgeJump = allowEdgeJump)
         }
 
         fun headerWaitMs(response: Response): Long =

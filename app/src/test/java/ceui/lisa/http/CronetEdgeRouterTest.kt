@@ -196,6 +196,32 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `original image stalls identify GET and Range without verbose read logs`() = withCloudflareImages {
+        val edge = "104.18.0.1"
+        val router = newTestRouter(
+            candidates = listOf(edge),
+            engineCreator = { ip, _ -> FakeCronetEngine(ip, responseBody = "image", stallAfterFirstRead = true) },
+        )
+        val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(router)).build()
+        val original = Request.Builder().url("https://i.pximg.net/img-original/stall-summary.png").build()
+        val range = original.newBuilder().header("Range", "bytes=32-63").build()
+        client.newCall(original).execute().use {
+            client.newCall(range).execute().use {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+                fun summaries() = ShadowLog.getLogsForTag("PixivImageBodyStall").map { it.msg }
+                    .filter { "path=/img-original/stall-summary.png" in it && "edgeInFlight=2" in it }
+                while (summaries().size < 2 && System.nanoTime() < deadline) Thread.sleep(25)
+                val logs = summaries()
+                assertTrue(logs.toString(), logs.any { "event=waiting" in it && "method=GET" in it })
+                assertTrue(logs.toString(), logs.any { "event=waiting" in it && "method=Range range=bytes=32-63" in it })
+                assertTrue(logs.toString(), logs.any { "receivedBytes=5" in it && "sinceDataMs=-" !in it })
+                assertTrue(logs.toString(), logs.any { "receivedBytes=0" in it && "sinceDataMs=-" in it })
+                assertTrue(ShadowLog.getLogsForTag("PixivImageCronetRead").isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun `Cronet image prefetches to EOF before the consumer reads and logs each callback`() {
         withCloudflareImages {
             Shaft.sSettings.isCronetImageReadLogEnabled = true
