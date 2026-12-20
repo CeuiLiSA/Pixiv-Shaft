@@ -695,6 +695,7 @@ public class CronetInterceptor implements Interceptor {
             final StreamState stream = new StreamState(
                     shortUrl, edgeSuffix, startTime, ttfb, chain.call(), chain.readTimeoutMillis(),
                     request.tag(ImageReadPause.class));
+            final boolean technicalProbe = request.tag(TechnicalEdgeProbe.class) != null;
 
             UrlRequest.Builder builder = engine.newUrlRequestBuilder(url, new UrlRequest.Callback() {
                 @Override
@@ -737,7 +738,7 @@ public class CronetInterceptor implements Interceptor {
                 @Override
                 public void onFailed(UrlRequest req, UrlResponseInfo info, CronetException e) {
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                    Log.e(TAG, "  ✗ failed [" + elapsed + "ms]" + edgeSuffix + " " + e.getMessage());
+                    if (!technicalProbe) Log.e(TAG, "  ✗ failed [" + elapsed + "ms]" + edgeSuffix + " " + e.getMessage());
                     if (responseInfo[0] == null && headerError[0] == null) {
                         headerError[0] = e;
                     }
@@ -752,7 +753,7 @@ public class CronetInterceptor implements Interceptor {
                     if (stream.closed.get()) {
                         Log.d(TAG, "  ↳ cancelled by caller [" + elapsed + "ms]" + edgeSuffix);
                     } else {
-                        Log.w(TAG, "  ✗ cancelled [" + elapsed + "ms]" + edgeSuffix);
+                        if (!technicalProbe) Log.w(TAG, "  ✗ cancelled [" + elapsed + "ms]" + edgeSuffix);
                     }
                     IOException canceled = new IOException("Request cancelled");
                     if (responseInfo[0] == null && headerError[0] == null) {
@@ -781,14 +782,14 @@ public class CronetInterceptor implements Interceptor {
                 if (chain.call().isCanceled()) {
                     stream.close();
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                    Log.w(TAG, "←── GET " + shortUrl + " CANCELLED [" + elapsed + "ms]" + edgeSuffix);
+                    if (!technicalProbe) Log.w(TAG, "←── GET " + shortUrl + " CANCELLED [" + elapsed + "ms]" + edgeSuffix);
                     throw new IOException("Canceled");
                 }
                 long remainingNanos = deadlineNanos - System.nanoTime();
                 if (remainingNanos <= 0L) {
                     stream.close();
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                    Log.e(TAG, "←── GET " + shortUrl + " TIMEOUT [" + elapsed + "ms]" + edgeSuffix);
+                    if (!technicalProbe) Log.e(TAG, "←── GET " + shortUrl + " TIMEOUT [" + elapsed + "ms]" + edgeSuffix);
                     throw new SocketTimeoutException("Cronet request timed out after " + timeoutMillis + "ms");
                 }
                 long waitMillis = Math.min(
@@ -813,7 +814,7 @@ public class CronetInterceptor implements Interceptor {
             }
             if (headerError[0] != null) {
                 long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                Log.e(TAG, "←── GET " + shortUrl + " FAILED [" + elapsed + "ms]"
+                if (!technicalProbe) Log.e(TAG, "←── GET " + shortUrl + " FAILED [" + elapsed + "ms]"
                         + edgeSuffix + " " + headerError[0].getMessage());
                 throw new IOException("Cronet failed: " + headerError[0].getMessage(), headerError[0]);
             }

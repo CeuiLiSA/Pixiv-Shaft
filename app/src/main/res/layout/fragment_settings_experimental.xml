@@ -383,6 +383,14 @@
                 app:m3Desc="@string/cronet_image_read_log_desc"
                 app:m3Accessory="toggle" />
 
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/cf_edge_discovery"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_single"
+                android:layout_marginTop="14dp"
+                app:m3Title="Cloudflare 边缘探测"
+                app:m3Desc="手动探测、查看过程与结果、清理记录" />
+
             <!-- 仅 debug：手动制造一次数据库高耗时（可选前台或后台），用于验弹窗/Banner 与异常记录。 -->
             <RelativeLayout
                 android:id="@+id/debug_db_stall_rela"

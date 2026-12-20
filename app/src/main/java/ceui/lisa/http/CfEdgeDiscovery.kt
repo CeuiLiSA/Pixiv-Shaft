@@ -28,6 +28,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -35,13 +37,13 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Dns
@@ -52,6 +54,8 @@ import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
 
+internal object TechnicalEdgeProbe
+
 /** Cold-start measurements only. The stored candidates are never read by a production router. */
 @Singleton
 class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val context: Context) {
@@ -59,6 +63,70 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     private val apiSucceeded = MutableStateFlow(false)
     private val inFlight = AtomicInteger()
     private var started = false
+    private var automaticDisabledForSession = false
+    private var automaticJob: Job? = null
+    private var manualJob: Job? = null
+    private val _report = MutableStateFlow("")
+    val report = _report.asStateFlow()
+
+    fun currentReport(): String = _report.value.ifBlank {
+        val records = runCatching {
+            Gson().fromJson(MMKV.defaultMMKV()?.decodeString(STORE_KEY), Array<ImageMeasurement>::class.java)
+        }.getOrNull()
+        if (records.isNullOrEmpty()) "暂无探测记录。" else formatMeasurements(records.toList())
+    }
+
+    fun runNow(owner: LifecycleOwner) {
+        if (manualJob?.isActive == true) return
+        if (!discoveryEnabled()) {
+            _report.value = "请先开启直连，并清空手动优选域名或 IP。"
+            return
+        }
+        val network = connectivity?.activeNetwork
+        if (network == null) {
+            _report.value = "当前没有可用网络。"
+            return
+        }
+        automaticDisabledForSession = true
+        val previous = automaticJob
+        previous?.cancel()
+        manualJob = owner.lifecycleScope.launch {
+            try {
+                previous?.join()
+                val result = scanWhileIdle(network, force = true)
+                if (result == null) appendReport("探测已停止，网络或设置发生变化。")
+                else saveResult(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                appendReport("探测未完成。请查看 CfEdgeDiscovery 日志。")
+                Timber.tag(TAG).d(failure, "Manual edge discovery failed")
+            }
+        }
+    }
+
+    fun clearMeasurements() {
+        automaticJob?.cancel()
+        manualJob?.cancel()
+        automaticDisabledForSession = true
+        MMKV.defaultMMKV()?.removeValueForKey(STORE_KEY)
+        _report.value = "已停止探测并清除记录。"
+    }
+
+    private fun appendReport(line: String) {
+        _report.value += "\n$line"
+    }
+
+    private fun saveResult(result: List<ImageMeasurement>) {
+        if (result.isNotEmpty() && discoveryEnabled()) {
+            MMKV.defaultMMKV()?.encode(STORE_KEY, Gson().toJson(result))
+            appendReport("已保存 ${result.size} 条测速结果。")
+        }
+        Timber.tag(TAG).i("Candidate measurements (%d): %s", result.size, result)
+    }
+
+    private fun formatMeasurements(result: List<ImageMeasurement>): String =
+        result.joinToString("\n") { "${it.ip} · ${it.protocol} · ${it.bytesPerSecond / 1024} KiB/s · 首包 ${it.imageTtfbMs} ms" }
 
     fun track(builder: OkHttpClient.Builder, pixivApi: Boolean) {
         builder.eventListenerFactory {
@@ -91,9 +159,9 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     }
 
     fun onHomeSettled(owner: LifecycleOwner) {
-        if (started || !discoveryEnabled()) return
+        if (started || automaticDisabledForSession || !discoveryEnabled()) return
         started = true
-        owner.lifecycleScope.launch {
+        automaticJob = owner.lifecycleScope.launch {
             var completed = false
             try {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -104,15 +172,8 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                         if (isBusy()) continue
                         val network = connectivity?.activeNetwork ?: continue
                         val result = scanWhileIdle(network) ?: continue
-                        if (result.isNotEmpty()) {
-                            withContext(Dispatchers.IO) {
-                                if (discoveryEnabled()) {
-                                    MMKV.defaultMMKV()?.encode(STORE_KEY, Gson().toJson(result))
-                                }
-                            }
-                        }
+                        saveResult(result)
                         completed = true
-                        Timber.tag(TAG).i("Candidate measurements (%d): %s", result.size, result)
                     }
                 }
             } finally {
@@ -127,12 +188,12 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     private fun discoveryEnabled(): Boolean =
         Shaft.sSettings?.isDirectConnect == true && CfPreferredEdgeStore.DefaultBackend.loadConfigured().isBlank()
 
-    private suspend fun scanWhileIdle(network: Network): List<ImageMeasurement>? = coroutineScope {
+    private suspend fun scanWhileIdle(network: Network, force: Boolean = false): List<ImageMeasurement>? = coroutineScope {
         val scan = async { scan(network) }
         val watcher = launch {
             while (scan.isActive) {
                 delay(IDLE_CHECK_MS)
-                if (isBusy() || connectivity?.activeNetwork != network || !discoveryEnabled()) scan.cancel()
+                if ((!force && isBusy()) || connectivity?.activeNetwork != network || !discoveryEnabled()) scan.cancel()
             }
         }
         try {
@@ -144,23 +205,30 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     }
 
     private suspend fun scan(network: Network): List<ImageMeasurement> {
+        _report.value = "正在通过系统 DNS 查找 Cloudflare IPv4 地址…"
         val alpnMode = CronetAlpnMode.fromId(Shaft.sSettings?.cronetAlpnMode)
-        val addresses = coroutineScope {
+        val sourcesByIp = coroutineScope {
             SEED_HOSTS.map { host ->
                 async {
                     withTimeoutOrNull(DNS_TIMEOUT_MS) { resolveSystem(network, host) }.orEmpty()
+                        .filterIsInstance<Inet4Address>()
+                        .mapNotNull { it.hostAddress }
+                        .filter(CloudflareIpv4Ranges::isCloudflareIpv4)
+                        .distinct()
+                        .map { ip -> ip to host }
                 }
-            }.awaitAll().flatten().filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
-                .filter(CloudflareIpv4Ranges::isCloudflareIpv4).distinct()
+            }.awaitAll().flatten().groupBy({ it.first }, { it.second })
         }
+        val addresses = sourcesByIp.keys
         Timber.tag(TAG).d("System DNS produced %d Cloudflare IPv4 candidates", addresses.size)
+        appendReport("找到 ${addresses.size} 个地址，正在并行探测响应…")
         val traceSlots = Semaphore(TRACE_CONCURRENCY)
         val traceResults = coroutineScope {
             addresses.map { ip ->
                 async {
                     traceSlots.withPermit {
                         val times = List(TRACE_ATTEMPTS) { index ->
-                            traceResponseMs(ip, alpnMode, index + 1)
+                            traceResponseMs(ip, alpnMode, index + 1, sourcesByIp.getValue(ip))
                         }.filterNotNull()
                         traceMeasurement(ip, times)
                     }
@@ -169,16 +237,28 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         }
         val selected = selectForImageProbe(traceResults)
         Timber.tag(TAG).i("Trace shortlist (%d): %s", selected.size, selected)
-        if (!ImageHostManager.isCloudflareEdgeMode()) return emptyList()
+        appendReport("响应探测完成，${traceResults.size} 个地址通过，${selected.size} 个入围。")
+        selected.forEach { appendReport("${it.ip} · 响应 ${it.responseMs} ms · 失败 ${it.failedAttempts} 次") }
+        if (!ImageHostManager.isCloudflareEdgeMode()) {
+            appendReport("当前图片源只测响应耗时。")
+            return emptyList()
+        }
         // Run these sequentially so the samples do not compete for bandwidth.
         return selected.mapNotNull { trace ->
+            appendReport("正在测试 ${trace.ip} 的单流收图速度…")
             val result = withTimeoutOrNull(IMAGE_TIMEOUT_MS) { measureImage(trace, alpnMode) }
+            appendReport(if (result == null) "${trace.ip} · 未取得图片测速样本" else formatMeasurements(listOf(result)))
             if (result == null) Timber.tag(TAG).d("No image throughput sample for %s", trace.ip)
             result
         }
     }
 
-    private suspend fun traceResponseMs(ip: String, mode: CronetAlpnMode, number: Int): Long? = runInterruptible(Dispatchers.IO) {
+    private suspend fun traceResponseMs(
+        ip: String,
+        mode: CronetAlpnMode,
+        number: Int,
+        dnsSources: List<String>,
+    ): Long? = runInterruptible(Dispatchers.IO) {
         val attempt = try {
             CronetEdgeRouter.probeTraceWithCronet(context, ip, TRACE_URL, TRACE_TIMEOUT_MS, AtomicBoolean(), mode)
         } catch (e: Exception) {
@@ -199,7 +279,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             else -> "no HTTP response"
         }
         Timber.tag(TAG).d(
-            "Trace %s attempt=%d/%d ALPN=%s negotiated=%s http=%s elapsed=%dms result=%s",
+            "Trace %s attempt=%d/%d ALPN=%s negotiated=%s http=%s elapsed=%dms dnsSources=%s result=%s",
             ip,
             number,
             TRACE_ATTEMPTS,
@@ -207,6 +287,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             attempt.protocol ?: "-",
             code?.toString() ?: "-",
             attempt.elapsedMs,
+            dnsSources.joinToString(","),
             reason,
         )
         attempt.elapsedMs.takeIf { success }
@@ -225,7 +306,10 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             .build()
         return try {
             val start = System.nanoTime()
-            client.measure(ImageProbeSample.request(ImageProbeSample.ILLUST_URL)) { response ->
+            val request = ImageProbeSample.request(ImageProbeSample.ILLUST_URL).newBuilder()
+                .tag(TechnicalEdgeProbe::class.java, TechnicalEdgeProbe)
+                .build()
+            client.measure(request) { response ->
                 val body = response.body?.takeIf { response.isSuccessful } ?: return@measure null
                 val headersAt = System.nanoTime()
                 val (bytes, _) = ImageProbeSample.readCapped(body.byteStream(), ImageProbeSample.MAX_BYTES)

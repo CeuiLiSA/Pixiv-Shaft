@@ -20,6 +20,7 @@ import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.databinding.FragmentSettingsExperimentalBinding;
 import ceui.lisa.http.CronetAlpnMode;
+import ceui.lisa.http.CfEdgeDiscovery;
 import ceui.lisa.http.CronetEchConfigStore;
 import ceui.lisa.http.CronetEchManager;
 import ceui.lisa.utils.Common;
@@ -29,6 +30,7 @@ import ceui.pixiv.snapshot.AutoSnapshotEngine;
 import ceui.pixiv.snapshot.AutoSnapshotQuota;
 import ceui.pixiv.ui.settings.DebugAppAuthorizationSettings;
 import ceui.pixiv.ui.settings.EchConfigManageSheet;
+import ceui.pixiv.ui.settings.CfEdgeDiscoveryDialog;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
 import ceui.pixiv.witstudio.dialog.WitDialogView;
@@ -37,7 +39,10 @@ import ceui.pixiv.witstudio.theme.V3Palette;
 /**
  * 设置 · 试验性
  */
+@dagger.hilt.android.AndroidEntryPoint
 public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentSettingsExperimentalBinding> {
+
+    @javax.inject.Inject CfEdgeDiscovery cfEdgeDiscovery;
 
     @Override
     public void initLayout() {
@@ -54,6 +59,8 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         DebugAppAuthorizationSettings.bind(this, baseBind.appAuthorizationRela, baseBind.appAuthorizationStatus);
+        baseBind.cfEdgeDiscovery.setOnClickListener(v ->
+                CfEdgeDiscoveryDialog.show(requireContext(), getViewLifecycleOwner(), cfEdgeDiscovery));
     }
 
     @Override
