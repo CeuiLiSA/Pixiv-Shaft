@@ -17,6 +17,7 @@ import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.tencent.mmkv.MMKV
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.FilterInputStream
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -27,8 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
@@ -56,7 +57,7 @@ import timber.log.Timber
 
 internal object TechnicalEdgeProbe
 
-/** Cold-start measurements only. The stored candidates are never read by a production router. */
+/** Compares direct-connect edge candidates with the active routes before publishing new selections. */
 @Singleton
 class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -70,10 +71,15 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     val report = _report.asStateFlow()
 
     fun currentReport(): String = _report.value.ifBlank {
+        val routes = CfDiscoveredEdges.load()
         val records = runCatching {
             Gson().fromJson(MMKV.defaultMMKV()?.decodeString(STORE_KEY), Array<ImageMeasurement>::class.java)
         }.getOrNull()
-        if (records.isNullOrEmpty()) "暂无探测记录。" else formatMeasurements(records.toList())
+        listOfNotNull(
+            routes.apiIp?.let { "API / 网页 · $it · ${java.util.Date(routes.apiAtMs)}" },
+            routes.imageIp?.let { "图片 · $it · ${java.util.Date(routes.imageAtMs)}" },
+            records?.takeIf { it.isNotEmpty() }?.let { formatMeasurements(it.toList()) },
+        ).joinToString("\n").ifBlank { "暂无探测记录。" }
     }
 
     fun runNow(owner: LifecycleOwner) {
@@ -94,8 +100,11 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             try {
                 previous?.join()
                 val result = scanWhileIdle(network, force = true)
-                if (result == null) appendReport("探测已停止，网络或设置发生变化。")
-                else saveResult(result)
+                if (result == null) {
+                    appendReport("探测已停止，网络或设置发生变化。")
+                } else {
+                    saveResult(result)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -110,6 +119,8 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         manualJob?.cancel()
         automaticDisabledForSession = true
         MMKV.defaultMMKV()?.removeValueForKey(STORE_KEY)
+        CfDiscoveredEdges.clear()
+        CronetInterceptor.syncEdgeSelection(true, true)
         _report.value = "已停止探测并清除记录。"
     }
 
@@ -117,16 +128,46 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         _report.value += "\n$line"
     }
 
-    private fun saveResult(result: List<ImageMeasurement>) {
-        if (result.isNotEmpty() && discoveryEnabled()) {
-            MMKV.defaultMMKV()?.encode(STORE_KEY, Gson().toJson(result))
-            appendReport("已保存 ${result.size} 条测速结果。")
+    private fun saveResult(result: ScanResult) {
+        if (!discoveryEnabled()) return
+        val previous = CfDiscoveredEdges.load()
+        val apiIp = result.apiIp?.takeIf {
+            CloudflareIpv4Ranges.isCloudflareIpv4(it) && result.currentApiIp == CronetInterceptor.getActiveEdgeIp()
         }
-        Timber.tag(TAG).i("Candidate measurements (%d): %s", result.size, result)
+        val imageIp = result.imageIp?.takeIf {
+            CloudflareIpv4Ranges.isCloudflareIpv4(it) && ImageHostManager.isCloudflareEdgeMode() &&
+                result.currentImageIp == CronetInterceptor.getActiveImageEdgeIp()
+        }
+        val now = System.currentTimeMillis()
+        if (apiIp != null || imageIp != null) {
+            val saved = CfDiscoveredEdges.save(
+                CfDiscoveredEdges(
+                    apiIp ?: previous.apiIp,
+                    if (apiIp != null) now else previous.apiAtMs,
+                    imageIp ?: previous.imageIp,
+                    if (imageIp != null) now else previous.imageAtMs,
+                ),
+            )
+            if (saved) {
+                CronetInterceptor.syncEdgeSelection(
+                    apiIp != null && apiIp != result.currentApiIp,
+                    imageIp != null && imageIp != result.currentImageIp,
+                )
+                apiIp?.let { appendReport("API / 网页 · 已记录 $it · 当前 ${CronetInterceptor.getActiveEdgeIp()}") }
+                imageIp?.let { appendReport("图片 · 已记录 $it · 当前 ${CronetInterceptor.getActiveImageEdgeIp()}") }
+            } else {
+                appendReport("边缘记录保存失败。")
+            }
+        }
+        if (result.images.isNotEmpty()) MMKV.defaultMMKV()?.encode(STORE_KEY, Gson().toJson(result.images))
+        Timber.tag(TAG).i("Edge discovery result: %s", result)
     }
 
     private fun formatMeasurements(result: List<ImageMeasurement>): String =
-        result.joinToString("\n") { "${it.ip} · ${it.protocol} · ${it.bytesPerSecond / 1024} KiB/s · 首包 ${it.imageTtfbMs} ms" }
+        result.joinToString("\n") {
+            val total = if (it.imageTotalMs > 0) " · 整图 ${it.imageTotalMs} ms" else ""
+            "${it.ip} · ${it.protocol}$total · 首字节 ${it.imageTtfbMs} ms · ${it.bytesPerSecond / 1024} KiB/s"
+        }
 
     fun track(builder: OkHttpClient.Builder, pixivApi: Boolean) {
         builder.eventListenerFactory {
@@ -159,14 +200,14 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     }
 
     fun onHomeSettled(owner: LifecycleOwner) {
-        if (started || automaticDisabledForSession || !discoveryEnabled()) return
+        if (started || automaticDisabledForSession || !discoveryEnabled() || !needsRefresh()) return
         started = true
         automaticJob = owner.lifecycleScope.launch {
             var completed = false
             try {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     apiSucceeded.first { it }
-                    while (!completed && discoveryEnabled()) {
+                    while (!completed && discoveryEnabled() && needsRefresh()) {
                         delay(IDLE_CHECK_MS)
                         if (!discoveryEnabled()) break
                         if (isBusy()) continue
@@ -188,7 +229,10 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     private fun discoveryEnabled(): Boolean =
         Shaft.sSettings?.isDirectConnect == true && CfPreferredEdgeStore.DefaultBackend.loadConfigured().isBlank()
 
-    private suspend fun scanWhileIdle(network: Network, force: Boolean = false): List<ImageMeasurement>? = coroutineScope {
+    private fun needsRefresh(): Boolean =
+        CfDiscoveredEdges.load().needsRefresh(ImageHostManager.isCloudflareEdgeMode(), System.currentTimeMillis())
+
+    private suspend fun scanWhileIdle(network: Network, force: Boolean = false): ScanResult? = coroutineScope {
         val scan = async { scan(network) }
         val watcher = launch {
             while (scan.isActive) {
@@ -204,9 +248,13 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         }
     }
 
-    private suspend fun scan(network: Network): List<ImageMeasurement> {
+    private suspend fun scan(network: Network): ScanResult {
         _report.value = "正在通过系统 DNS 查找 Cloudflare IPv4 地址…"
         val alpnMode = CronetAlpnMode.fromId(Shaft.sSettings?.cronetAlpnMode)
+        val currentApiIp = CronetInterceptor.getActiveEdgeIp()
+        val currentImageIp = CronetInterceptor.getActiveImageEdgeIp().takeIf { ImageHostManager.isCloudflareEdgeMode() }
+        val currentIps = setOfNotNull(currentApiIp, currentImageIp)
+        appendReport("当前边缘 · API / 网页 $currentApiIp · 图片 ${currentImageIp ?: "未启用"}")
         val sourcesByIp = coroutineScope {
             SEED_HOSTS.map { host ->
                 async {
@@ -219,8 +267,8 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 }
             }.awaitAll().flatten().groupBy({ it.first }, { it.second })
         }
-        val addresses = sourcesByIp.keys
-        Timber.tag(TAG).d("System DNS produced %d Cloudflare IPv4 candidates", addresses.size)
+        val addresses = sourcesByIp.keys + currentIps
+        Timber.tag(TAG).d("System DNS produced %d Cloudflare IPv4 candidates", sourcesByIp.size)
         appendReport("找到 ${addresses.size} 个地址，正在并行探测响应…")
         val traceSlots = Semaphore(TRACE_CONCURRENCY)
         val traceResults = coroutineScope {
@@ -228,7 +276,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 async {
                     traceSlots.withPermit {
                         val times = List(TRACE_ATTEMPTS) { index ->
-                            traceResponseMs(ip, alpnMode, index + 1, sourcesByIp.getValue(ip))
+                            traceResponseMs(ip, alpnMode, index + 1, sourcesByIp[ip].orEmpty(), ip in currentIps)
                         }.filterNotNull()
                         traceMeasurement(ip, times)
                     }
@@ -236,22 +284,40 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             }.awaitAll().filterNotNull()
         }
         val ranked = rankTraceCandidates(traceResults)
+        currentIps.forEach { ip ->
+            val baseline = ranked.firstOrNull { it.ip == ip }
+            appendReport(
+                if (baseline == null) {
+                    "当前 $ip · Trace 无有效响应"
+                } else {
+                    "当前 $ip · Trace ${baseline.responseMs} ms · 失败 ${baseline.failedAttempts} 次"
+                },
+            )
+        }
         val selected = ranked.take(IMAGE_CANDIDATE_LIMIT)
         Timber.tag(TAG).i("Trace shortlist (%d): %s", selected.size, selected)
         appendReport("响应探测完成，${traceResults.size} 个地址通过，${selected.size} 个入围。")
         selected.forEach { appendReport("${it.ip} · 响应 ${it.responseMs} ms · 失败 ${it.failedAttempts} 次") }
-        if (!ImageHostManager.isCloudflareEdgeMode()) {
+        val apiIp = selectApiEdge(ranked, currentApiIp)?.ip
+        if (currentImageIp == null) {
             appendReport("当前图片源只测响应耗时。")
-            return emptyList()
+            return ScanResult(currentApiIp, null, apiIp, null, emptyList())
         }
         // Run these sequentially so the samples do not compete for bandwidth.
-        return collectImageSamples(ranked) { trace ->
-            appendReport("正在测试 ${trace.ip} 的单流收图速度…")
-            val result = withTimeoutOrNull(IMAGE_TIMEOUT_MS) { measureImage(trace, alpnMode) }
-            appendReport(if (result == null) "${trace.ip} · 未取得图片测速样本" else formatMeasurements(listOf(result)))
-            if (result == null) Timber.tag(TAG).d("No image throughput sample for %s", trace.ip)
-            result
+        suspend fun sample(ip: String): ImageMeasurement? {
+            appendReport("正在测试 $ip 的整图收取耗时…")
+            val result = withTimeoutOrNull(IMAGE_TIMEOUT_MS) { measureImage(ip, alpnMode) }
+            appendReport(if (result == null) "$ip · 未取得图片测速样本" else formatMeasurements(listOf(result)))
+            if (result == null) Timber.tag(TAG).d("No image throughput sample for %s", ip)
+            return result
         }
+        val currentImage = sample(currentImageIp)
+        val candidates = collectImageSamples(
+            sourcesByIp.keys.filterNot { it == currentImageIp },
+            ::sample,
+        )
+        val imageIp = selectImageEdge(candidates, currentImage)?.ip
+        return ScanResult(currentApiIp, currentImageIp, apiIp, imageIp, listOfNotNull(currentImage) + candidates)
     }
 
     private suspend fun traceResponseMs(
@@ -259,6 +325,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         mode: CronetAlpnMode,
         number: Int,
         dnsSources: List<String>,
+        current: Boolean,
     ): Long? = runInterruptible(Dispatchers.IO) {
         val attempt = try {
             CronetEdgeRouter.probeTraceWithCronet(context, ip, TRACE_URL, TRACE_TIMEOUT_MS, AtomicBoolean(), mode)
@@ -280,7 +347,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             else -> "no HTTP response"
         }
         Timber.tag(TAG).d(
-            "Trace %s attempt=%d/%d ALPN=%s negotiated=%s http=%s elapsed=%dms dnsSources=%s result=%s",
+            "Trace %s attempt=%d/%d ALPN=%s negotiated=%s http=%s elapsed=%dms dnsSources=%s current=%s result=%s",
             ip,
             number,
             TRACE_ATTEMPTS,
@@ -289,13 +356,14 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             code?.toString() ?: "-",
             attempt.elapsedMs,
             dnsSources.joinToString(","),
+            current,
             reason,
         )
         attempt.elapsedMs.takeIf { success }
     }
 
-    private suspend fun measureImage(trace: TraceMeasurement, mode: CronetAlpnMode): ImageMeasurement? {
-        val router = CronetEdgeRouter.forImageMeasurement(context, trace.ip, mode)
+    private suspend fun measureImage(ip: String, mode: CronetAlpnMode): ImageMeasurement? {
+        val router = CronetEdgeRouter.forImageMeasurement(context, ip, mode)
         val client = OkHttpClient.Builder()
             .addInterceptor(CronetInterceptor(router))
             .dns(object : Dns {
@@ -311,19 +379,28 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 .tag(TechnicalEdgeProbe::class.java, TechnicalEdgeProbe)
                 .build()
             client.measure(request) { response ->
-                val body = response.body?.takeIf { response.isSuccessful } ?: return@measure null
+                val body = response.body?.takeIf { response.code == 200 } ?: return@measure null
                 val headersAt = System.nanoTime()
-                val (bytes, _) = ImageProbeSample.readCapped(body.byteStream(), ImageProbeSample.MAX_BYTES)
-                val transferNs = (System.nanoTime() - headersAt).coerceAtLeast(1)
-                if (ImageProbeSample.imageMagic(bytes) == null) return@measure null
+                var firstByteAt = 0L
+                val input = object : FilterInputStream(body.byteStream()) {
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                        super.read(buffer, offset, length).also { count ->
+                            if (count > 0 && firstByteAt == 0L) firstByteAt = System.nanoTime()
+                        }
+                }
+                val (bytes, truncated) = ImageProbeSample.readCapped(input, ImageProbeSample.MAX_BYTES)
+                if (truncated || ImageProbeSample.imageMagic(bytes) == null) return@measure null
+                val expectedBytes = body.contentLength()
+                if (expectedBytes >= 0 && expectedBytes != bytes.size.toLong()) return@measure null
+                val finishedAt = System.nanoTime()
+                val transferNs = (finishedAt - headersAt).coerceAtLeast(1)
                 ImageMeasurement(
-                    trace.ip,
-                    trace.responseMs,
-                    trace.failedAttempts,
-                    TimeUnit.NANOSECONDS.toMillis(headersAt - start),
+                    ip,
+                    TimeUnit.NANOSECONDS.toMillis(firstByteAt - start),
                     bytes.size,
                     bytes.size * 1_000_000_000L / transferNs,
                     response.protocol.toString(),
+                    TimeUnit.NANOSECONDS.toMillis(finishedAt - start).coerceAtLeast(1),
                 )
             }
         } finally {
@@ -389,14 +466,21 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
 
     internal data class TraceMeasurement(val ip: String, val responseMs: Long, val failedAttempts: Int)
 
-    private data class ImageMeasurement(
+    internal data class ImageMeasurement(
         @SerializedName("ip") val ip: String,
-        @SerializedName("traceResponseMs") val traceResponseMs: Long,
-        @SerializedName("traceFailedAttempts") val traceFailedAttempts: Int,
         @SerializedName("imageTtfbMs") val imageTtfbMs: Long,
         @SerializedName("bytes") val bytes: Int,
         @SerializedName("bytesPerSecond") val bytesPerSecond: Long,
         @SerializedName("protocol") val protocol: String,
+        @SerializedName("imageTotalMs") val imageTotalMs: Long,
+    )
+
+    private data class ScanResult(
+        val currentApiIp: String,
+        val currentImageIp: String?,
+        val apiIp: String?,
+        val imageIp: String?,
+        val images: List<ImageMeasurement>,
     )
 
     companion object {
@@ -426,11 +510,34 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         internal fun rankTraceCandidates(results: List<TraceMeasurement>): List<TraceMeasurement> =
             results.sortedWith(compareBy({ it.failedAttempts }, { it.responseMs }, { it.ip }))
 
+        internal fun selectApiEdge(ranked: List<TraceMeasurement>, currentIp: String): TraceMeasurement? {
+            val current = ranked.firstOrNull { it.ip == currentIp }
+            if (current == null) return ranked.firstOrNull()
+            return ranked.firstOrNull {
+                it.ip != currentIp && CloudflareIpv4Ranges.isCloudflareIpv4(it.ip) &&
+                    withinBaseline(it.responseMs, it.failedAttempts, current.responseMs, current.failedAttempts)
+            } ?: current
+        }
+
+        internal fun selectImageEdge(candidates: List<ImageMeasurement>, current: ImageMeasurement?): ImageMeasurement? {
+            val measured = listOfNotNull(current) + candidates
+            val fastestMs = measured.minOfOrNull { it.imageTotalMs } ?: return null
+            val closeEnoughMs = fastestMs + maxOf(20L, fastestMs / 20)
+            return measured.filter { it.imageTotalMs <= closeEnoughMs }.minWithOrNull(
+                compareBy<ImageMeasurement> { it.imageTtfbMs }
+                    .thenByDescending { it.bytesPerSecond }
+                    .thenBy { it.imageTotalMs },
+            )
+        }
+
+        private fun withinBaseline(ms: Long, failures: Int, currentMs: Long, currentFailures: Int): Boolean =
+            failures <= currentFailures && ms <= currentMs + maxOf(50L, currentMs / 4)
+
         internal suspend fun <T : Any> collectImageSamples(
-            ranked: List<TraceMeasurement>,
-            measure: suspend (TraceMeasurement) -> T?,
+            candidates: List<String>,
+            measure: suspend (String) -> T?,
         ): List<T> = buildList {
-            for (candidate in ranked) {
+            for (candidate in candidates) {
                 measure(candidate)?.let(::add)
                 if (size == IMAGE_CANDIDATE_LIMIT) break
             }

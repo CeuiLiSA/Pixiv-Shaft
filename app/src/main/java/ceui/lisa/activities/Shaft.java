@@ -1022,7 +1022,7 @@ public class Shaft extends Application implements ServicesProvider {
         }
         if (imageLoadingOkHttpClient == null) {
             OkHttpClient.Builder builder = base.newBuilder();
-            ceui.lisa.http.CronetInterceptor.installOn(builder, this);
+            ceui.lisa.http.CronetInterceptor.installOnImageLoading(builder, this);
             imageLoadingOkHttpClient = builder.build();
         }
         return imageLoadingOkHttpClient;

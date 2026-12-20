@@ -51,6 +51,40 @@ class CronetEdgeRouterTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun `stored discovery is used at startup and manual preference wins after refresh`() {
+        var discovered: String? = "104.18.0.1"
+        var manual: String? = null
+        val legacy = "104.18.0.2"
+        val router = newTestRouter(
+            store = InMemoryIpStore(legacy),
+            userPreferredIpProvider = { manual },
+            discoveredIpProvider = { discovered },
+        )
+        val initial = requireNotNull(router.acquireActiveEngine())
+        try {
+            assertEquals("104.18.0.1", initial.edgeIp)
+            discovered = "104.18.0.3"
+            router.syncUserPreferredEdge()
+            val replacement = requireNotNull(router.acquireActiveEngine())
+            try {
+                assertEquals(discovered, replacement.edgeIp)
+                assertEquals("104.18.0.1", initial.edgeIp)
+            } finally {
+                replacement.release()
+            }
+            manual = "104.18.0.4"
+            router.syncUserPreferredEdge()
+            assertEquals(manual, router.getActiveEdgeIp())
+            manual = null
+            discovered = null
+            router.syncUserPreferredEdge()
+            assertEquals(legacy, router.getActiveEdgeIp())
+        } finally {
+            initial.release()
+        }
+    }
+
+    @Test
     fun `Cronet ALPN defaults to auto and each explicit mode accepts its protocol`() {
         assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId(Settings().cronetAlpnMode))
         assertEquals(CronetAlpnMode.AUTO, CronetAlpnMode.fromId(null))
@@ -1173,6 +1207,8 @@ class CronetEdgeRouterTest {
             CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 20)
         },
         echCoordinator: CronetEchCoordinator? = null,
+        userPreferredIpProvider: () -> String? = { CfPreferredEdgeStore.activeIpv4OrNull() },
+        discoveredIpProvider: () -> String? = { null },
     ): CronetEdgeRouter {
         val directExecutor = Executor { it.run() }
         val directService = DirectExecutorService(directExecutor)
@@ -1205,8 +1241,10 @@ class CronetEdgeRouterTest {
             probeExecutor = directService,
             shutdownExecutor = directService,
             dohEnabledProvider = { dohEnabled },
+            userPreferredIpProvider = userPreferredIpProvider,
             echCoordinator = echCoordinator,
             echEngineRotateExecutor = directService,
+            discoveredIpProvider = discoveredIpProvider,
         )
     }
 

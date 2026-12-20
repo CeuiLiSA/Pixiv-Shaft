@@ -119,7 +119,14 @@ public class CronetInterceptor implements Interceptor {
      * 指定 ALPN 时由拦截器报告失败，避免把其他协议当成测试成功。
      */
     public static void installOn(OkHttpClient.Builder builder, Context context) {
-        CronetEdgeRouter router = getRouter(context);
+        installOn(builder, context, getRouter(context));
+    }
+
+    public static void installOnImageLoading(OkHttpClient.Builder builder, Context context) {
+        installOn(builder, context, getRouter(context).imageLoadingRouter());
+    }
+
+    private static void installOn(OkHttpClient.Builder builder, Context context, CronetEdgeRouter router) {
         CronetEdgeRouter.ManagedEngine handle = router.acquireActiveEngine();
         if (handle != null) {
             handle.release();
@@ -188,12 +195,19 @@ public class CronetInterceptor implements Interceptor {
     /** 当前直连活跃的边缘 IP；尚未初始化引擎时读取已持久化的优选 IP（不触发原生库加载）。 */
     public static String getActiveEdgeIp() {
         CronetEdgeRouter current = sRouter;
-        return current != null ? current.getActiveEdgeIp() : CronetEdgeRouter.peekPreferredEdgeIp();
+        return current != null ? current.getActiveEdgeIp() : CronetEdgeRouter.peekDiscoveredEdgeIp(false);
     }
 
     static boolean hasActiveRequests() {
         CronetEdgeRouter current = sRouter;
-        return current != null && current.hasActiveRequests();
+        CronetEdgeRouter image = current != null ? current.initializedImageRouter() : null;
+        return current != null && (current.hasActiveRequests() || (image != null && image.hasActiveRequests()));
+    }
+
+    static String getActiveImageEdgeIp() {
+        CronetEdgeRouter current = sRouter;
+        CronetEdgeRouter image = current != null ? current.initializedImageRouter() : null;
+        return image != null ? image.getActiveEdgeIp() : CronetEdgeRouter.peekDiscoveredEdgeIp(true);
     }
 
     /** 网络切换后清空容灾冷却，让新网络可以立即触发探活切换。 */
@@ -201,14 +215,22 @@ public class CronetInterceptor implements Interceptor {
         CronetEdgeRouter current = sRouter;
         if (current != null) {
             current.onNetworkChanged();
+            CronetEdgeRouter image = current.initializedImageRouter();
+            if (image != null) image.onNetworkChanged();
         }
     }
 
     /** 用户优选 CF 域名/IP 变更或冷启动失效时同步更新活跃边缘 IP。 */
     public static void onPreferredEdgeChanged(Context context) {
+        syncEdgeSelection(true, true);
+    }
+
+    static void syncEdgeSelection(boolean apiChanged, boolean imageChanged) {
         CronetEdgeRouter current = sRouter;
         if (current != null) {
-            current.syncUserPreferredEdge();
+            if (apiChanged) current.syncUserPreferredEdge();
+            CronetEdgeRouter image = current.initializedImageRouter();
+            if (imageChanged && image != null) image.syncUserPreferredEdge();
         }
     }
 
@@ -217,6 +239,8 @@ public class CronetInterceptor implements Interceptor {
         CronetEdgeRouter current = sRouter;
         if (current != null) {
             current.onTryEchChanged();
+            CronetEdgeRouter image = current.initializedImageRouter();
+            if (image != null) image.onTryEchChanged();
         }
     }
 
