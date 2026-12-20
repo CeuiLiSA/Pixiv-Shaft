@@ -99,7 +99,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         manualJob = owner.lifecycleScope.launch {
             try {
                 previous?.join()
-                val result = scanWhileIdle(network, force = true)
+                val result = scanOnNetwork(network, automatic = false)
                 if (result == null) {
                     appendReport("探测已停止，网络或设置发生变化。")
                 } else {
@@ -206,7 +206,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         }
     }
 
-    fun onHomeSettled(owner: LifecycleOwner) {
+    fun onHomeLaidOut(owner: LifecycleOwner) {
         if (started || automaticDisabledForSession || !discoveryEnabled() || !needsRefresh()) return
         started = true
         automaticJob = owner.lifecycleScope.launch {
@@ -214,12 +214,20 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             try {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     apiSucceeded.first { it }
+                    if (completed || !discoveryEnabled() || !needsRefresh()) return@repeatOnLifecycle
+                    val idle = awaitIdleWindow(::isBusy)
+                    Timber.tag(TAG).d("Automatic edge discovery idle window found=%s", idle)
                     while (!completed && discoveryEnabled() && needsRefresh()) {
-                        delay(IDLE_CHECK_MS)
-                        if (!discoveryEnabled()) break
-                        if (isBusy()) continue
-                        val network = connectivity?.activeNetwork ?: continue
-                        val result = scanWhileIdle(network) ?: continue
+                        val network = connectivity?.activeNetwork
+                        if (network == null) {
+                            delay(IDLE_CHECK_MS)
+                            continue
+                        }
+                        val result = scanOnNetwork(network, automatic = true)
+                        if (result == null) {
+                            delay(IDLE_CHECK_MS)
+                            continue
+                        }
                         saveResult(result)
                         completed = true
                     }
@@ -239,12 +247,12 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     private fun needsRefresh(): Boolean =
         CfDiscoveredEdges.load().needsRefresh(ImageHostManager.isCloudflareEdgeMode(), System.currentTimeMillis())
 
-    private suspend fun scanWhileIdle(network: Network, force: Boolean = false): ScanResult? = coroutineScope {
-        val scan = async { scan(network) }
+    private suspend fun scanOnNetwork(network: Network, automatic: Boolean): ScanResult? = coroutineScope {
+        val scan = async { scan(network, automatic) }
         val watcher = launch {
             while (scan.isActive) {
                 delay(IDLE_CHECK_MS)
-                if ((!force && isBusy()) || connectivity?.activeNetwork != network || !discoveryEnabled()) scan.cancel()
+                if (connectivity?.activeNetwork != network || !discoveryEnabled()) scan.cancel()
             }
         }
         try {
@@ -255,7 +263,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         }
     }
 
-    private suspend fun scan(network: Network): ScanResult {
+    private suspend fun scan(network: Network, automatic: Boolean): ScanResult {
         _report.value = "正在通过系统 DNS 查找 Cloudflare IPv4 地址…"
         val alpnMode = CronetAlpnMode.fromId(Shaft.sSettings?.cronetAlpnMode)
         val currentApiIp = CronetInterceptor.getActiveEdgeIp()
@@ -277,7 +285,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         val addresses = sourcesByIp.keys + currentIps
         Timber.tag(TAG).d("System DNS produced %d Cloudflare IPv4 candidates", sourcesByIp.size)
         appendReport("找到 ${addresses.size} 个地址，正在并行探测响应…")
-        val traceSlots = Semaphore(TRACE_CONCURRENCY)
+        val traceSlots = Semaphore(if (automatic) AUTO_TRACE_CONCURRENCY else TRACE_CONCURRENCY)
         val traceResults = coroutineScope {
             addresses.map { ip ->
                 async {
@@ -494,11 +502,13 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         private const val TAG = "CfEdgeDiscovery"
         private const val STORE_KEY = "cf_edge_discovery_measurements_v1"
         private const val IDLE_CHECK_MS = 200L
+        private const val AUTO_IDLE_WAIT_MS = 10_000L
         private const val DNS_TIMEOUT_MS = 700L
         private const val TRACE_TIMEOUT_MS = 1_600L
         private const val IMAGE_TIMEOUT_MS = 8_000L
         private const val TRACE_ATTEMPTS = 2
         private const val TRACE_CONCURRENCY = 8
+        private const val AUTO_TRACE_CONCURRENCY = 3
         private const val IMAGE_CANDIDATE_LIMIT = 5
         private val TRACE_URL = "https://speed.cloudflare.com/cdn-cgi/trace".toHttpUrl()
         private val IO_EXECUTOR = Dispatchers.IO.asExecutor()
@@ -508,6 +518,12 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             "imgs.hcaptcha.com", "www.canva.com", "www.udemy.com",
             "www.shopify.com", "www.speedtest.net", "z.ainsource.com"
         )
+
+        internal suspend fun awaitIdleWindow(isBusy: () -> Boolean): Boolean =
+            withTimeoutOrNull(AUTO_IDLE_WAIT_MS) {
+                while (isBusy()) delay(IDLE_CHECK_MS)
+                true
+            } ?: false
 
         internal fun traceMeasurement(ip: String, successfulTimes: List<Long>): TraceMeasurement? =
             successfulTimes.takeIf { it.isNotEmpty() }?.let {

@@ -1,5 +1,7 @@
 package ceui.lisa.http
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,7 +9,20 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CfEdgeDiscoveryTest {
+    @Test
+    fun `automatic discovery stops waiting when foreground traffic clears`() = runTest {
+        assertTrue(CfEdgeDiscovery.awaitIdleWindow { currentTime < 400 })
+        assertEquals(400L, currentTime)
+    }
+
+    @Test
+    fun `continuous foreground traffic does not block automatic discovery indefinitely`() = runTest {
+        assertFalse(CfEdgeDiscovery.awaitIdleWindow { true })
+        assertEquals(10_000L, currentTime)
+    }
+
     @Test
     fun `trace ranking prefers two successful handshakes and keeps backup candidates`() {
         val reliable = (1..5).map { n ->

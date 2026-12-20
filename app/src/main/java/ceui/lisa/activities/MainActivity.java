@@ -300,6 +300,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                         baseBind.getRoot().getViewTreeObserver().removeOnGlobalLayoutListener(this);
                         firstFrameReached = true;
                         startFirstFramePump();
+                        baseBind.getRoot().postDelayed(() -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                cfEdgeDiscovery.onHomeLaidOut(MainActivity.this);
+                            }
+                        }, POST_SPLASH_SETTLE_MS);
                     }
                 });
 
@@ -1158,9 +1163,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 root.postDelayed(() -> Looper.myQueue().addIdleHandler(() -> {
                     postSplashSettled = true;
                     startFirstFramePump();
-                    if (!isFinishing() && !isDestroyed()) {
-                        cfEdgeDiscovery.onHomeSettled(MainActivity.this);
-                    }
                     return false;
                 }), POST_SPLASH_SETTLE_MS);
             }
