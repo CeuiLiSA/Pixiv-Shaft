@@ -312,8 +312,8 @@ object FolderPoseMath {
                 val spreadSpan = when (n) {
                     1 -> 0f
                     2 -> bodyW * 0.34f
-                    3 -> bodyW * 0.44f
-                    else -> bodyW * 0.50f
+                    3 -> bodyW * 0.39f
+                    else -> bodyW * 0.42f
                 }
                 val arcDrop = (u * u) * bodyH * 0.10f
                 val dropJitter = SPREAD_DROP[clampedIdx % SPREAD_DROP.size] * bodyH

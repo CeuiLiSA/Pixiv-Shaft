@@ -208,4 +208,87 @@ class UserFolderDaoAndQueryTest {
         assertTrue(folderDao.listFolderItemsSync(ownerUid, 10L).isEmpty())
         assertEquals(1, folderDao.listFolderItemsSync(ownerUid, 20L).size)
     }
+
+    @Test
+    fun `replaceItemMemberships preserves preview across moves skips missing local folder and touches updatedAt`() {
+        val ownerUid = 1001L
+        folderDao.upsertFolders(
+            listOf(
+                UserFolderEntity(id = 1L, ownerUid = ownerUid, name = "旧组", sortOrder = 0, createdAt = 10L, updatedAt = 10L),
+                UserFolderEntity(id = 2L, ownerUid = ownerUid, name = "新组", sortOrder = 1, createdAt = 20L, updatedAt = 20L),
+            ),
+        )
+        val itemKey = FolderItemKey.artist(8888L)
+        folderDao.upsertItem(
+            UserFolderItemEntity(
+                folderId = 1L,
+                ownerUid = ownerUid,
+                itemKey = itemKey,
+                itemType = FolderItemType.ARTIST.apiValue,
+                targetId = "8888",
+                title = "米山舞",
+                subtitle = "@yoneyamai",
+                avatarUrl = "https://i.pximg.net/user-profile/avatar.jpg",
+                previewImageUrl = "https://i.pximg.net/c/540x540_70/work1.jpg",
+                metaJson = "{}",
+                addedAt = 50L,
+            ),
+        )
+
+        // 从旧组移动到新组 + 带入一个本地尚不存在的 folderId=999，且新快照缺少 previewImageUrl/subtitle
+        val hasMissingLocal = folderDao.replaceItemMemberships(
+            ownerUid = ownerUid,
+            itemKey = itemKey,
+            targetFolderIds = listOf(2L, 999L),
+            snapshot = FolderItemSnapshot.fromArtist(
+                artistId = 8888L,
+                name = "米山舞",
+                avatarUrl = "https://i.pximg.net/user-profile/avatar.jpg",
+            ),
+            timestampMs = 500L,
+        )
+
+        assertTrue("missing local folder 999 should be reported for background resync", hasMissingLocal)
+        assertTrue(folderDao.listFolderItemsSync(ownerUid, 1L).isEmpty())
+        val movedItems = folderDao.listFolderItemsSync(ownerUid, 2L)
+        assertEquals(1, movedItems.size)
+        assertEquals("https://i.pximg.net/c/540x540_70/work1.jpg", movedItems[0].previewImageUrl)
+        assertEquals("@yoneyamai", movedItems[0].subtitle)
+        assertEquals(500L, folderDao.findFolderSync(ownerUid, 1L)?.updatedAt)
+        assertEquals(500L, folderDao.findFolderSync(ownerUid, 2L)?.updatedAt)
+    }
+
+    @Test
+    fun `bookmark tag meta distinguishes pixiv bookmark tags from mirror work tags`() {
+        val pixivSnap = FolderItemSnapshot.fromBookmarkTag(
+            tagName = "壁纸",
+            workType = "illust",
+            restrict = "public",
+            count = 42,
+            translatedName = "Wallpaper",
+            source = FolderItemKey.BOOKMARK_TAG_SOURCE_PIXIV,
+        )
+        val parsedPixiv = FolderItemKey.parseBookmarkTagMeta(pixivSnap.metaJson)
+        assertTrue(parsedPixiv.isPixivSource)
+        assertEquals(FolderItemKey.BOOKMARK_TAG_SOURCE_PIXIV, parsedPixiv.source)
+        assertEquals(42, parsedPixiv.count)
+
+        val mirrorSnap = FolderItemSnapshot.fromBookmarkTag(
+            tagName = "風景",
+            workType = "novel",
+            restrict = "private",
+            count = 7,
+            source = FolderItemKey.BOOKMARK_TAG_SOURCE_MIRROR,
+        )
+        val parsedMirror = FolderItemKey.parseBookmarkTagMeta(mirrorSnap.metaJson)
+        assertEquals(false, parsedMirror.isPixivSource)
+        assertEquals(FolderItemKey.BOOKMARK_TAG_SOURCE_MIRROR, parsedMirror.source)
+        assertTrue(parsedMirror.isNovel)
+        assertTrue(parsedMirror.isPrivate)
+
+        // 历史未携带 source 的数据保持向后兼容（isPixivSource == false → 走本地收藏库）
+        val legacyParsed = FolderItemKey.parseBookmarkTagMeta("""{"workType":"illust","restrict":"public","count":3}""")
+        assertEquals(false, legacyParsed.isPixivSource)
+        assertEquals("", legacyParsed.source)
+    }
 }

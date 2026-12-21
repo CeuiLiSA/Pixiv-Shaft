@@ -10,6 +10,7 @@ import ceui.pixiv.db.folder.FolderItemPreview
 import ceui.pixiv.db.folder.FolderItemType
 import ceui.pixiv.db.folder.UserFolderItemEntity
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.ui.library.BookmarkLibraryUi
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -94,16 +95,34 @@ object FolderNavigation {
                 val tagName = targetId.trim()
                 if (tagName.isEmpty()) return
                 val meta = FolderItemKey.parseBookmarkTagMeta(metaJson)
-                val contentType = if (meta.isNovel) MirrorContentType.NOVEL else MirrorContentType.ILLUST
                 val starType = if (meta.isPrivate) Params.TYPE_PRIVATE else Params.TYPE_PUBLIC
-                context.startActivity(
-                    Intent(context, TemplateActivity::class.java).apply {
-                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.BOOKMARK_LIBRARY.key)
-                        putExtra(BookmarkLibraryUi.ARG_CONTENT_TYPE, contentType.code)
-                        putExtra(Params.STAR_TYPE, starType)
-                        putExtra(BookmarkLibraryUi.ARG_INITIAL_TAG, tagName)
-                    },
-                )
+                if (meta.isPixivSource) {
+                    val uid = SessionManager.loggedInUid
+                    if (uid <= 0L) return
+                    val route = if (meta.isNovel) {
+                        TemplateRoute.NOVEL_BOOKMARKS
+                    } else {
+                        TemplateRoute.ILLUST_BOOKMARKS
+                    }
+                    context.startActivity(
+                        Intent(context, TemplateActivity::class.java).apply {
+                            putExtra(TemplateActivity.EXTRA_FRAGMENT, route.key)
+                            putExtra(Params.USER_ID, uid)
+                            putExtra(Params.STAR_TYPE, starType)
+                            putExtra(Params.KEY_WORD, tagName)
+                        },
+                    )
+                } else {
+                    val contentType = if (meta.isNovel) MirrorContentType.NOVEL else MirrorContentType.ILLUST
+                    context.startActivity(
+                        Intent(context, TemplateActivity::class.java).apply {
+                            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.BOOKMARK_LIBRARY.key)
+                            putExtra(BookmarkLibraryUi.ARG_CONTENT_TYPE, contentType.code)
+                            putExtra(Params.STAR_TYPE, starType)
+                            putExtra(BookmarkLibraryUi.ARG_INITIAL_TAG, tagName)
+                        },
+                    )
+                }
             }
         }
     }

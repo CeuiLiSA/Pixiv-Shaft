@@ -12,6 +12,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -37,6 +38,7 @@ import ceui.pixiv.db.folder.FolderOverviewFilter
 import ceui.pixiv.db.folder.FolderSortMode
 import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.folder.UserFolderSummary
+import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.IconButton
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -56,8 +58,9 @@ import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 private val FOLDER_BG = ceui.pixiv.witstudio.R.color.wit_bg
 private val FOLDER_TEXT_1 = ceui.pixiv.witstudio.R.color.wit_text_1
@@ -93,12 +96,14 @@ class FoldersFragment : Fragment() {
     private lateinit var unfiledChip: TextView
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var recyclerView: RecyclerView
+    private lateinit var initialLoadingView: ProgressBar
     private lateinit var emptyStateScroll: ScrollView
     private lateinit var filteredEmptyView: TextView
     private lateinit var fabView: TextView
 
     private lateinit var adapter: FolderGridAdapter
     private var latestState: FoldersUiState = FoldersUiState()
+    private val creatingPresets = HashSet<Int>()
 
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -250,15 +255,12 @@ class FoldersFragment : Fragment() {
             overScrollMode = View.OVER_SCROLL_NEVER
             setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(96))
         }
+        contentStage.addView(recyclerView, FrameLayout.LayoutParams(-1, -1))
 
-        swipeRefresh = SwipeRefreshLayout(ctx).apply {
-            clipChildren = false
-            clipToPadding = false
-            setColorSchemeColors(palette.primary)
-            setOnRefreshListener { viewModel.refresh(force = true) }
-            addView(recyclerView, ViewGroup.LayoutParams(-1, -1))
+        initialLoadingView = ProgressBar(ctx).apply {
+            isVisible = false
         }
-        contentStage.addView(swipeRefresh, FrameLayout.LayoutParams(-1, -1))
+        contentStage.addView(initialLoadingView, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         emptyStateScroll = buildInteractiveEmptyState(ctx, palette)
         contentStage.addView(emptyStateScroll, FrameLayout.LayoutParams(-1, -1))
@@ -274,7 +276,23 @@ class FoldersFragment : Fragment() {
         }
         contentStage.addView(filteredEmptyView, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
 
-        pageCol.addView(contentStage, LinearLayout.LayoutParams(-1, 0, 1f))
+        // 统一把内容舞台包进 SwipeRefreshLayout：无论空态、离线失败还是有内容均可下拉刷新
+        swipeRefresh = SwipeRefreshLayout(ctx).apply {
+            clipChildren = false
+            clipToPadding = false
+            setColorSchemeColors(palette.primary)
+            setOnChildScrollUpCallback { _, _ ->
+                when {
+                    recyclerView.isVisible -> recyclerView.canScrollVertically(-1)
+                    emptyStateScroll.isVisible -> emptyStateScroll.canScrollVertically(-1)
+                    else -> false
+                }
+            }
+            setOnRefreshListener { viewModel.refresh(force = true) }
+            addView(contentStage, ViewGroup.LayoutParams(-1, -1))
+        }
+
+        pageCol.addView(swipeRefresh, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // 4. 底部悬浮 Extended FAB（空态隐藏，遵循「空态单主 CTA」原则）
         fabView = ctx.pillButton(
@@ -300,6 +318,7 @@ class FoldersFragment : Fragment() {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             topBar.updatePadding(top = bars.top + ctx.dp(6))
             recyclerView.updatePadding(bottom = bars.bottom + ctx.dp(96))
+            emptyStateScroll.updatePadding(bottom = bars.bottom + ctx.dp(24))
             (fabView.layoutParams as FrameLayout.LayoutParams).bottomMargin = bars.bottom + ctx.dp(20)
             fabView.requestLayout()
             insets
@@ -344,7 +363,6 @@ class FoldersFragment : Fragment() {
     private fun renderState(state: FoldersUiState) {
         latestState = state
         backCallback.isEnabled = state.openFolderId != null
-        swipeRefresh.isRefreshing = state.syncing && state.allFolders.isNotEmpty()
 
         val ctx = requireContext()
         val palette = V3Palette.from(ctx)
@@ -367,8 +385,11 @@ class FoldersFragment : Fragment() {
 
         val hasAny = state.allFolders.isNotEmpty()
         val hasVisible = state.visibleFolders.isNotEmpty()
-        emptyStateScroll.isVisible = !hasAny
-        swipeRefresh.isVisible = hasAny
+        val waitingFirstSync = !hasAny && !state.initialSyncDone && state.loggedIn
+        swipeRefresh.isRefreshing = state.syncing && !waitingFirstSync
+        initialLoadingView.isVisible = waitingFirstSync
+        emptyStateScroll.isVisible = !hasAny && !waitingFirstSync
+        recyclerView.isVisible = hasAny && hasVisible
         filteredEmptyView.isVisible = hasAny && !hasVisible
         fabView.isVisible = hasAny
 
@@ -384,10 +405,17 @@ class FoldersFragment : Fragment() {
             Toast.makeText(ctx, R.string.folders_login_required, Toast.LENGTH_SHORT).show()
             return
         }
-        showFolderEditorSheet(ctx) { name, desc, colorHex, material ->
-            viewModel.createFolder(name, desc, colorHex, material) { created ->
-                Toast.makeText(ctx, ctx.getString(R.string.folders_created_toast, created.name), Toast.LENGTH_SHORT).show()
-            }
+        showFolderEditorSheet(ctx, viewLifecycleOwner.lifecycleScope) { name, desc, colorHex, material, reqId ->
+            viewModel.createFolderResult(name, desc, colorHex, material, requestId = reqId)
+                .onSuccess { created ->
+                    if (isAdded) {
+                        Toast.makeText(
+                            ctx,
+                            ctx.getString(R.string.folders_created_toast, created.name),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
         }
     }
 
@@ -418,6 +446,9 @@ class FoldersFragment : Fragment() {
         val ctx = requireContext()
         val ordered = latestState.allFolders
         val index = ordered.indexOfFirst { it.id == summary.id }
+        val allowReorder = latestState.sortMode == FolderSortMode.CUSTOM &&
+            latestState.filter == FolderOverviewFilter.ALL &&
+            ordered.size > 1
         WitLiquidGlassMenu.show(glassRoot, anchor) {
             item(ctx.getString(R.string.folders_open), R.drawable.ic_v3_folder_24) {
                 FolderNavigation.openFolderDetail(ctx, summary.id)
@@ -428,21 +459,25 @@ class FoldersFragment : Fragment() {
             item(ctx.getString(R.string.folders_edit_appearance)) {
                 showFolderEditorSheet(
                     context = ctx,
+                    lifecycleScope = viewLifecycleOwner.lifecycleScope,
                     initial = summary.folder,
                     initialPreviews = summary.previewCards,
                     initialItemCount = summary.itemCount,
-                ) { name, desc, colorHex, material ->
-                    viewModel.updateFolder(summary.id, name, desc, colorHex, material) {
-                        Toast.makeText(ctx, R.string.folders_updated_toast, Toast.LENGTH_SHORT).show()
-                    }
+                ) { name, desc, colorHex, material, _ ->
+                    viewModel.updateFolderResult(summary.id, name, desc, colorHex, material)
+                        .onSuccess {
+                            if (isAdded) {
+                                Toast.makeText(ctx, R.string.folders_updated_toast, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                 }
             }
-            if (index > 0) {
+            if (allowReorder && index > 0) {
                 item(ctx.getString(R.string.folders_move_up)) {
                     viewModel.moveFolder(summary.id, -1)
                 }
             }
-            if (index in 0 until ordered.lastIndex) {
+            if (allowReorder && index in 0 until ordered.lastIndex) {
                 item(ctx.getString(R.string.folders_move_down)) {
                     viewModel.moveFolder(summary.id, +1)
                 }
@@ -476,7 +511,7 @@ class FoldersFragment : Fragment() {
                 folderName = summary.name,
                 existingItemKeys = currentKeys,
             ) { add, removeKeys ->
-                viewModel.updateFolderItems(summary.id, add, removeKeys)
+                viewModel.updateFolderItemsResult(summary.id, add, removeKeys)
             }
             repository.syncFolderDetail(summary.id)
         }
@@ -544,12 +579,14 @@ class FoldersFragment : Fragment() {
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = ctx.dp(28) },
         )
 
-        val presets = listOf(
-            Triple(R.string.folders_preset_illustration, "#5227FF", FolderMaterial.SOLID),
-            Triple(R.string.folders_preset_scenery, "#0EA5E9", FolderMaterial.GLASS),
-            Triple(R.string.folders_preset_artlists, "#F59E0B", FolderMaterial.SOLID),
-            Triple(R.string.folders_preset_bookmarks, "#10B981", FolderMaterial.MATTE),
-        )
+        val presets = buildList {
+            add(Triple(R.string.folders_preset_illustration, "#5227FF", FolderMaterial.SOLID))
+            add(Triple(R.string.folders_preset_scenery, "#0EA5E9", FolderMaterial.GLASS))
+            if (ArtlistNavigation.isAvailable()) {
+                add(Triple(R.string.folders_preset_artlists, "#F59E0B", FolderMaterial.SOLID))
+            }
+            add(Triple(R.string.folders_preset_bookmarks, "#10B981", FolderMaterial.MATTE))
+        }
         val gridRow1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val gridRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         presets.forEachIndexed { idx, (nameRes, hex, mat) ->
@@ -563,14 +600,43 @@ class FoldersFragment : Fragment() {
                 isClickable = true
                 isFocusable = true
                 pressScale(0.96f)
-                setOnClickListener {
-                    WitHaptics.confirm(it)
+                setOnClickListener { btn ->
+                    if (!creatingPresets.add(nameRes)) return@setOnClickListener
+                    WitHaptics.confirm(btn)
                     if (!latestState.loggedIn) {
+                        creatingPresets.remove(nameRes)
                         Toast.makeText(ctx, R.string.folders_login_required, Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
                     }
-                    viewModel.createFolder(name, "", hex, mat) { created ->
-                        Toast.makeText(ctx, ctx.getString(R.string.folders_created_toast, created.name), Toast.LENGTH_SHORT).show()
+                    btn.isEnabled = false
+                    btn.alpha = 0.6f
+                    val reqId = UUID.randomUUID().toString()
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        try {
+                            viewModel.createFolderResult(name, "", hex, mat, requestId = reqId)
+                                .onSuccess { created ->
+                                    if (isAdded) {
+                                        Toast.makeText(
+                                            ctx,
+                                            ctx.getString(R.string.folders_created_toast, created.name),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                .onFailure { err ->
+                                    if (isAdded) {
+                                        Toast.makeText(
+                                            ctx,
+                                            err.message ?: ctx.getString(R.string.folders_err_action_failed),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                        } finally {
+                            creatingPresets.remove(nameRes)
+                            btn.isEnabled = true
+                            btn.alpha = 1f
+                        }
                     }
                 }
             }
@@ -594,7 +660,9 @@ class FoldersFragment : Fragment() {
             )
         }
         col.addView(gridRow1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(12) })
-        col.addView(gridRow2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+        if (gridRow2.childCount > 0) {
+            col.addView(gridRow2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+        }
 
         return scroll
     }
@@ -812,8 +880,26 @@ private class FolderGridAdapter(
             onOpenDetail(summary)
         }
 
+        val metaText = formatFolderCompositionShort(ctx, summary)
+        holder.folderView.contentDescription = "${summary.name}, $metaText"
         holder.titleView.text = summary.name
-        holder.metaView.text = formatFolderCompositionShort(ctx, summary)
+        holder.metaView.text = metaText
+        // 点击标题/副标题区一键直达详情，消除卡片底半部死区；长按卡片任意区域同样呼出操作菜单
+        val openDirect = View.OnClickListener {
+            WitHaptics.selection(it)
+            onOpenDetail(summary)
+        }
+        val openMenuLong = View.OnLongClickListener { view ->
+            WitHaptics.longPress(view)
+            onMoreClick(view, summary)
+            true
+        }
+        holder.titleView.setOnClickListener(openDirect)
+        holder.metaView.setOnClickListener(openDirect)
+        holder.itemView.setOnClickListener(openDirect)
+        holder.titleView.setOnLongClickListener(openMenuLong)
+        holder.metaView.setOnLongClickListener(openMenuLong)
+        holder.itemView.setOnLongClickListener(openMenuLong)
         holder.moreBtn.setOnClickListener { onMoreClick(it, summary) }
     }
 
@@ -873,12 +959,16 @@ private class FolderGridAdapter(
     }
 
     companion object {
+        /** 始终返回非空 payload，确保 RecyclerView 原位复用同一 ViewHolder，3D 弹簧与胶囊动效不被交叉淡入打断。 */
+        private val PAYLOAD_IN_PLACE = Any()
         private val DIFF = object : DiffUtil.ItemCallback<FolderGridCellItem>() {
             override fun areItemsTheSame(a: FolderGridCellItem, b: FolderGridCellItem): Boolean =
                 a.summary.id == b.summary.id
 
             override fun areContentsTheSame(a: FolderGridCellItem, b: FolderGridCellItem): Boolean =
                 a == b
+
+            override fun getChangePayload(a: FolderGridCellItem, b: FolderGridCellItem): Any = PAYLOAD_IN_PLACE
         }
     }
 }

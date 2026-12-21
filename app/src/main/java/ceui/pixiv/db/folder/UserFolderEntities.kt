@@ -43,6 +43,12 @@ enum class FolderItemType(val apiValue: String) {
 
 /** 规范化 `itemKey` 与各类型元数据编解码。 */
 object FolderItemKey {
+    /** Pixiv 官网/接口原生的用户收藏标签（打开时走 Pixiv 收藏标签接口）。 */
+    const val BOOKMARK_TAG_SOURCE_PIXIV = "pixiv"
+
+    /** 本地收藏库镜像里的作品标签筛选（打开时走本地收藏库预筛标签）。 */
+    const val BOOKMARK_TAG_SOURCE_MIRROR = "mirror"
+
     fun artist(artistId: Long): String = "artist:$artistId"
 
     fun artlist(artlistId: Long): String = "artlist:$artlistId"
@@ -58,9 +64,12 @@ object FolderItemKey {
         val restrict: String = "public",
         val count: Int = 0,
         val translatedName: String = "",
+        /** `"pixiv"` = Pixiv 收藏标签；`"mirror"` = 本地收藏库作品标签；空串兼容历史数据。 */
+        val source: String = "",
     ) {
         val isNovel: Boolean get() = workType == "novel"
         val isPrivate: Boolean get() = restrict == "private"
+        val isPixivSource: Boolean get() = source.equals(BOOKMARK_TAG_SOURCE_PIXIV, ignoreCase = true)
 
         fun toJson(): String {
             val obj = JsonObject()
@@ -68,6 +77,9 @@ object FolderItemKey {
             obj.addProperty("restrict", if (isPrivate) "private" else "public")
             if (count > 0) obj.addProperty("count", count)
             if (translatedName.isNotBlank()) obj.addProperty("translatedName", translatedName.take(80))
+            if (source == BOOKMARK_TAG_SOURCE_PIXIV || source == BOOKMARK_TAG_SOURCE_MIRROR) {
+                obj.addProperty("source", source)
+            }
             return obj.toString()
         }
     }
@@ -98,7 +110,10 @@ object FolderItemKey {
                 ?.takeIf { it == "public" || it == "private" } ?: "public"
             val count = obj.get("count")?.asInt?.coerceAtLeast(0) ?: 0
             val translated = obj.get("translatedName")?.asString.orEmpty()
-            BookmarkTagMeta(workType, restrict, count, translated)
+            val source = obj.get("source")?.asString?.lowercase(Locale.ROOT)
+                ?.takeIf { it == BOOKMARK_TAG_SOURCE_PIXIV || it == BOOKMARK_TAG_SOURCE_MIRROR }
+                .orEmpty()
+            BookmarkTagMeta(workType, restrict, count, translated, source)
         }.getOrDefault(BookmarkTagMeta())
     }
 
@@ -344,15 +359,20 @@ data class FolderItemSnapshot(
             count: Int = 0,
             translatedName: String = "",
             previewImageUrl: String = "",
+            source: String = "",
         ): FolderItemSnapshot {
             val cleanTag = tagName.trim().take(120)
             val normWork = if (workType.equals("novel", ignoreCase = true)) "novel" else "illust"
             val normRestrict = if (restrict.equals("private", ignoreCase = true)) "private" else "public"
+            val normSource = source.lowercase(Locale.ROOT)
+                .takeIf { it == FolderItemKey.BOOKMARK_TAG_SOURCE_PIXIV || it == FolderItemKey.BOOKMARK_TAG_SOURCE_MIRROR }
+                .orEmpty()
             val meta = FolderItemKey.BookmarkTagMeta(
                 workType = normWork,
                 restrict = normRestrict,
                 count = count,
                 translatedName = translatedName.trim(),
+                source = normSource,
             )
             return FolderItemSnapshot(
                 itemKey = FolderItemKey.bookmarkTag(normWork, normRestrict, cleanTag),

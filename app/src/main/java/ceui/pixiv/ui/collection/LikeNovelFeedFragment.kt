@@ -97,7 +97,12 @@ class LikeNovelFeedFragment : NovelFeedFragment() {
         if (showToolbar) {
             val binding = FragmentToolbarFeedBinding.bind(view)
             setUpToolbar(binding, feedBinding.feedListView)
-            binding.toolbarTitle.setText(R.string.string_192) // 小说收藏
+            val initialTag = requireArguments().getString(Params.KEY_WORD)?.trim().orEmpty()
+            if (initialTag.isNotEmpty()) {
+                binding.toolbarTitle.text = if (initialTag.startsWith("#")) initialTag else "#$initialTag"
+            } else {
+                binding.toolbarTitle.setText(R.string.string_192) // 小说收藏
+            }
         }
         // 「按标签筛选」页的选择回流：公开/私密两 tab 并存，匹配本页 starType 才认领。
         requireContext().appEventBusOrNull()?.bookmarkFilters?.let { filters ->

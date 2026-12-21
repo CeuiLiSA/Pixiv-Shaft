@@ -33,6 +33,7 @@ import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.FollowingFolderFilter
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.db.mirror.MirrorRestrict
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedUiState
@@ -59,8 +60,8 @@ import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 /**
  * 关注库 —— 「我的关注」的本地镜像版，[BookmarkLibraryFragment] / [NovelBookmarkLibraryFragment]
@@ -99,18 +100,34 @@ class FollowingLibraryFragment :
         }
     }
 
+    // 从文件夹总览/详情跳入关注库按文件夹或未归类筛选时，默认切到「全部（公开+悄悄）」以便与未归类统计口径一致
+    private val wantsAllFollowingInitially: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        initialFolderFilter != null
+    }
+
     private val libraryViewModel: BookmarkLibraryViewModel by viewModels()
 
-    override val feedViewModel by feedViewModels {
-        val vm = libraryViewModel.also {
-            it.bind(initialShelf, initialFolderFilter = initialFolderFilter)
+    private fun bindInitialFollowingShelves(vm: BookmarkLibraryViewModel) {
+        val alreadyBound = vm.bound
+        vm.bind(initialShelf, initialFolderFilter = initialFolderFilter)
+        if (!alreadyBound && wantsAllFollowingInitially) {
+            val uid = initialShelf.ownerUid
+            val publicShelf = BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PUBLIC)
+            val privateShelf = BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PRIVATE)
+            vm.switchToAllFollowingShelves(publicShelf, listOf(privateShelf.key))
         }
+    }
+
+    override val feedViewModel by feedViewModels {
+        val vm = libraryViewModel.also { bindInitialFollowingShelves(it) }
         BookmarkLibraryFeedSource(vm, MirrorContentType.USER)
     }
 
     private var ui: BookmarkLibraryUi? = null
     private var latestFolders: List<UserFolderSummary> = emptyList()
     private var latestArtistBadges: Map<Long, List<FolderBadge>> = emptyMap()
+    private var hasReceivedInitialBadges: Boolean = false
+    private var hasReceivedInitialFolders: Boolean = false
     private var latestUnfiledCount: Int = 0
 
     override val supportsUserCardLongClick: Boolean = true
@@ -174,7 +191,7 @@ class FollowingLibraryFragment :
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        libraryViewModel.bind(initialShelf, initialFolderFilter = initialFolderFilter)
+        bindInitialFollowingShelves(libraryViewModel)
         ui = BookmarkLibraryUi(
             fragment = this,
             binding = FragmentBookmarkLibraryBinding.bind(view),
@@ -205,14 +222,32 @@ class FollowingLibraryFragment :
                     folderRepository.observeFolderSummaries(uid).collect { summaries ->
                         latestFolders = summaries
                         latestUnfiledCount = folderRepository.countUnfiledFollowingArtists(uid)
+                        // 若当前按某文件夹筛选而该文件夹已被删除，自动回到「全部已关注」避免卡在失效筛选态
+                        val activeFolderFilter = libraryViewModel.filter.value.folderFilter
+                        if (hasReceivedInitialFolders &&
+                            activeFolderFilter is FollowingFolderFilter.InFolder &&
+                            summaries.none { it.id == activeFolderFilter.folderId }
+                        ) {
+                            if (libraryViewModel.updateFilter { it.copy(folderFilter = null) }) {
+                                ui?.applyFilterChange()
+                            }
+                        }
+                        hasReceivedInitialFolders = true
                         ui?.refreshFolderChip()
                         rerenderFeedState()
                     }
                 }
                 launch {
                     folderRepository.observeArtistBadges(uid).collect { badges ->
+                        val changed = badges != latestArtistBadges
                         latestArtistBadges = badges
                         rerenderFeedState()
+                        // 当前激活文件夹/未归类筛选时，成员归属变动必须重查 SQLite 让画师即时进出列表
+                        if (hasReceivedInitialBadges && changed && libraryViewModel.filter.value.folderFilter != null) {
+                            libraryViewModel.refreshCounts()
+                            feedViewModel.refresh()
+                        }
+                        hasReceivedInitialBadges = true
                     }
                 }
             }
@@ -282,28 +317,17 @@ class FollowingLibraryFragment :
             b.shelfInviteCta.setTextColor(palette.textAccent)
             b.shelfInviteCard.setOnClickListener {
                 WitHaptics.selection(it)
-                showFolderEditorSheet(ctx) { name, desc, colorHex, material ->
-                    viewLifecycleOwner.lifecycleScope.launch {
-                        folderRepository.createFolder(name, desc, colorHex, material)
-                            .onSuccess { created ->
-                                if (isAdded) {
-                                    Toast.makeText(
-                                        ctx,
-                                        ctx.getString(R.string.folders_created_toast, created.name),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
+                showFolderEditorSheet(ctx, viewLifecycleOwner.lifecycleScope) { name, desc, colorHex, material, reqId ->
+                    folderRepository.createFolder(name, desc, colorHex, material, requestId = reqId)
+                        .onSuccess { created ->
+                            if (isAdded) {
+                                Toast.makeText(
+                                    ctx,
+                                    ctx.getString(R.string.folders_created_toast, created.name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             }
-                            .onFailure { err ->
-                                if (isAdded) {
-                                    Toast.makeText(
-                                        ctx,
-                                        err.message ?: ctx.getString(R.string.folders_err_action_failed),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
-                    }
+                        }
                 }
             }
         },
@@ -403,20 +427,36 @@ private class FollowingFolderShelfAdapter(
         val isSameFolder = holder.boundFolderId == summary.id
         holder.boundFolderId = summary.id
 
+        val isOpen = openFolderId == summary.id
         holder.folderView.bindFolder(
             colorHex = summary.colorHex,
             material = summary.material,
             tabBadgeText = summary.itemCount.toString(),
             previews = summary.previewCards,
-            isOpen = if (isSameFolder) holder.folderView.isOpen() else false,
-            animateStateChange = false,
+            isOpen = isOpen,
+            animateStateChange = isSameFolder,
         )
+        holder.folderView.contentDescription = summary.name
+        holder.folderView.onOpenStateChanged = { nowOpen ->
+            val prevOpen = openFolderId
+            val nextOpen = if (nowOpen) summary.id else null
+            if (prevOpen != nextOpen) {
+                openFolderId = nextOpen
+                if (prevOpen != null) {
+                    val prevIdx = currentList.indexOfFirst { it.id == prevOpen }
+                    if (prevIdx >= 0) notifyItemChanged(prevIdx, PAYLOAD_IN_PLACE)
+                }
+            }
+        }
         holder.folderView.onOpenFolderBodyClick = { onOpenDetail(summary) }
         holder.folderView.onPreviewCardClick = { preview -> onPreviewClick(preview) }
         holder.folderView.onFolderLongClick = { onOpenDetail(summary) }
         holder.nameView.text = summary.name
         holder.nameView.setOnClickListener { onOpenDetail(summary) }
+        holder.itemView.setOnClickListener { onOpenDetail(summary) }
     }
+
+    private var openFolderId: Long? = null
 
     class Holder(
         root: View,
@@ -427,9 +467,11 @@ private class FollowingFolderShelfAdapter(
     }
 
     companion object {
+        private val PAYLOAD_IN_PLACE = Any()
         private val DIFF = object : DiffUtil.ItemCallback<UserFolderSummary>() {
             override fun areItemsTheSame(a: UserFolderSummary, b: UserFolderSummary): Boolean = a.id == b.id
             override fun areContentsTheSame(a: UserFolderSummary, b: UserFolderSummary): Boolean = a == b
+            override fun getChangePayload(a: UserFolderSummary, b: UserFolderSummary): Any = PAYLOAD_IN_PLACE
         }
     }
 }

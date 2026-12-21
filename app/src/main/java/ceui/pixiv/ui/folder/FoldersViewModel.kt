@@ -13,6 +13,7 @@ import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.folder.UserFolderSummary
 import ceui.pixiv.session.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class FoldersUiState(
     val allFolders: List<UserFolderSummary> = emptyList(),
@@ -35,6 +35,7 @@ data class FoldersUiState(
     val totalDistinctItems: Int = 0,
     val openFolderId: Long? = null,
     val syncing: Boolean = false,
+    val initialSyncDone: Boolean = false,
     val loggedIn: Boolean = true,
 )
 
@@ -60,6 +61,7 @@ class FoldersViewModel @Inject constructor(
     private val sortState = MutableStateFlow(FolderSortMode.CUSTOM)
     private val openFolderIdState = MutableStateFlow<Long?>(null)
     private val unfiledCountState = MutableStateFlow(0)
+    private val initialSyncDoneState = MutableStateFlow(sessionManager.loggedInUid <= 0L)
 
     private val _events = MutableSharedFlow<FoldersUiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<FoldersUiEvent> = _events.asSharedFlow()
@@ -76,8 +78,12 @@ class FoldersViewModel @Inject constructor(
         filterState,
         sortState,
         openFolderIdState,
-        combine(unfiledCountState, repository.syncing) { unfiled, syncing -> unfiled to syncing },
-    ) { (uid, folders, distinctCount), filter, sortMode, openId, (unfiled, syncing) ->
+        combine(
+            unfiledCountState,
+            repository.syncing,
+            initialSyncDoneState,
+        ) { unfiled, syncing, initDone -> Triple(unfiled, syncing, initDone) },
+    ) { (uid, folders, distinctCount), filter, sortMode, openId, (unfiled, syncing, initDone) ->
         val filtered = when (filter) {
             FolderOverviewFilter.ALL -> folders
             FolderOverviewFilter.HAS_ARTISTS -> folders.filter { it.artistCount > 0 }
@@ -106,12 +112,13 @@ class FoldersViewModel @Inject constructor(
             totalDistinctItems = distinctCount,
             openFolderId = validOpenId,
             syncing = syncing,
+            initialSyncDone = initDone || folders.isNotEmpty(),
             loggedIn = uid > 0L,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = FoldersUiState(loggedIn = ownerUid > 0L),
+        initialValue = FoldersUiState(loggedIn = ownerUid > 0L, initialSyncDone = ownerUid <= 0L),
     )
 
     init {
@@ -121,14 +128,21 @@ class FoldersViewModel @Inject constructor(
     fun refresh(force: Boolean = true) {
         val uid = ownerUid
         ownerUidState.value = uid
-        if (uid <= 0L) return
+        if (uid <= 0L) {
+            initialSyncDoneState.value = true
+            return
+        }
         viewModelScope.launch {
-            repository.syncFromServer(uid, force = force)
-                .onFailure { err ->
-                    if (force) {
-                        _events.tryEmit(FoldersUiEvent.Toast(err.message))
+            try {
+                repository.syncFromServer(uid, force = force)
+                    .onFailure { err ->
+                        if (force) {
+                            _events.tryEmit(FoldersUiEvent.Toast(err.message))
+                        }
                     }
-                }
+            } finally {
+                initialSyncDoneState.value = true
+            }
             refreshUnfiledCount()
         }
     }
@@ -157,6 +171,43 @@ class FoldersViewModel @Inject constructor(
     fun toggleOpenFolder(folderId: Long) {
         openFolderIdState.value = if (openFolderIdState.value == folderId) null else folderId
     }
+
+    suspend fun createFolderResult(
+        name: String,
+        description: String,
+        colorHex: String,
+        material: FolderMaterial,
+        requestId: String,
+        openAfterCreate: Boolean = false,
+    ): Result<UserFolderEntity> {
+        val result = repository.createFolder(
+            name = name,
+            description = description,
+            colorHex = colorHex,
+            material = material,
+            requestId = requestId,
+        )
+        result.onSuccess { entity ->
+            if (openAfterCreate) {
+                _events.tryEmit(FoldersUiEvent.OpenDetail(entity.id))
+            }
+        }
+        return result
+    }
+
+    suspend fun updateFolderResult(
+        folderId: Long,
+        name: String,
+        description: String,
+        colorHex: String,
+        material: FolderMaterial,
+    ): Result<UserFolderEntity> = repository.updateFolder(
+        folderId = folderId,
+        name = name,
+        description = description,
+        colorHex = colorHex,
+        material = material,
+    )
 
     fun createFolder(
         name: String,
@@ -244,6 +295,18 @@ class FoldersViewModel @Inject constructor(
         }
     }
 
+    suspend fun updateFolderItemsResult(
+        folderId: Long,
+        add: List<FolderItemSnapshot>,
+        removeKeys: List<String>,
+    ): Result<UserFolderSummary> {
+        val result = repository.updateFolderItems(folderId, add = add, removeKeys = removeKeys)
+        if (result.isSuccess) {
+            refreshUnfiledCount()
+        }
+        return result
+    }
+
     fun updateFolderItems(
         folderId: Long,
         add: List<FolderItemSnapshot>,
@@ -251,11 +314,8 @@ class FoldersViewModel @Inject constructor(
         onDone: (() -> Unit)? = null,
     ) {
         viewModelScope.launch {
-            repository.updateFolderItems(folderId, add = add, removeKeys = removeKeys)
-                .onSuccess {
-                    refreshUnfiledCount()
-                    onDone?.invoke()
-                }
+            updateFolderItemsResult(folderId, add = add, removeKeys = removeKeys)
+                .onSuccess { onDone?.invoke() }
                 .onFailure { err ->
                     _events.tryEmit(FoldersUiEvent.Toast(err.message))
                 }

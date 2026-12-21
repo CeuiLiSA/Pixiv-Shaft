@@ -62,6 +62,9 @@ import com.bumptech.glide.request.transition.TransitionFactory
 /** 关注态局部重绑的 payload 标记（按引用识别）。 */
 private val PAYLOAD_USER_FOLLOW = Any()
 
+/** 文件夹徽章局部重绑的 payload 标记（按引用识别，避免重跑 3 张预览图与头像 Glide）。 */
+private val PAYLOAD_FOLDER_BADGES = Any()
+
 /**
  * 用户列表 feed 基类（对齐插画侧 [IllustFeedFragment]、小说侧 NovelFeedFragment）。持 recy_user_preview
  * 渲染器 + 关注切换（乐观翻态 + 长按私密关注）+ LIKED_USER 广播跨列表同步 + 点击进画师页。
@@ -181,22 +184,44 @@ abstract class UserFeedFragment(
                 .forEach { userGlide.clear(it) }
         },
         changePayload = { old, new ->
-            // 只有关注态变 → 局部重绑关注按钮，不重跑 3 张预览图 + 头像 Glide（对齐插画/小说卡）。
             val ou = old.user
             val nu = new.user
-            if (ou != null && nu != null &&
-                old.followingMeta == new.followingMeta &&
-                old.rankBadge == new.rankBadge &&
+            val samePreviewIgnoringFollow = ou != null && nu != null &&
                 old.preview.copy(user = ou.copy(is_followed = nu.is_followed)) == new.preview
-            ) PAYLOAD_USER_FOLLOW else null
+            when {
+                // 只有关注态变 → 局部重绑关注按钮，不重跑 3 张预览图 + 头像 Glide（对齐插画/小说卡）。
+                samePreviewIgnoringFollow &&
+                    old.followingMeta == new.followingMeta &&
+                    old.rankBadge == new.rankBadge &&
+                    old.folderBadges == new.folderBadges -> PAYLOAD_USER_FOLLOW
+                // 只有文件夹徽章变 → 局部重绑徽章区，不重跑预览图 Glide。
+                old.preview == new.preview &&
+                    old.followingMeta == new.followingMeta &&
+                    old.rankBadge == new.rankBadge &&
+                    old.folderBadges != new.folderBadges -> PAYLOAD_FOLDER_BADGES
+                else -> null
+            }
         },
         bindPayloads = { cell, payloads ->
-            if (payloads.all { it === PAYLOAD_USER_FOLLOW }) {
-                val user = cell.item.user
-                renderFollow(cell.binding, user?.id ?: 0L, user?.is_followed)
-                true
-            } else {
-                false
+            val user = cell.item.user
+            val allFollow = payloads.all { it === PAYLOAD_USER_FOLLOW }
+            val allBadges = payloads.all { it === PAYLOAD_FOLDER_BADGES }
+            when {
+                allFollow -> {
+                    renderFollow(cell.binding, user?.id ?: 0L, user?.is_followed)
+                    true
+                }
+                allBadges -> {
+                    renderFollowingMeta(
+                        cell.binding,
+                        user?.id ?: 0L,
+                        cell.item.followingMeta,
+                        cell.item.rankBadge,
+                        cell.item.folderBadges,
+                    )
+                    true
+                }
+                else -> false
             }
         },
     ) { cell -> bindUser(cell) }

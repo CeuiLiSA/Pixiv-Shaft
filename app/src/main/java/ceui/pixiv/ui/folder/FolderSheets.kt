@@ -25,7 +25,9 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.utils.GlideUtil
@@ -38,6 +40,7 @@ import ceui.pixiv.db.folder.UserFolderEntity
 import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.folder.UserFolderSummary
 import ceui.pixiv.db.mirror.FollowingFolderFilter
+import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -58,10 +61,11 @@ import ceui.pixiv.witstudio.theme.sectionLabel
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
 import com.bumptech.glide.Glide
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.util.Locale
-import kotlin.math.roundToInt
 
 private val WIT_TEXT_1 = ceui.pixiv.witstudio.R.color.wit_text_1
 private val WIT_TEXT_2 = ceui.pixiv.witstudio.R.color.wit_text_2
@@ -88,17 +92,27 @@ fun showDeleteFolderDialog(
 
 /**
  * 新建 / 编辑文件夹外观 BottomSheet：
- * 顶部内置实时可点击互动的 3D [SkeuomorphicFolderView]，换色与换材质当帧反馈。
+ * 顶部内置实时可点击互动的 3D [SkeuomorphicFolderView]，换色与换材质当帧反馈；
+ * 提交期间锁定按钮，仅在云端写入成功后关闭面板，失败保留已填内容并复用同一 `requestId` 安全重试。
  */
 fun showFolderEditorSheet(
     context: Context,
+    lifecycleScope: LifecycleCoroutineScope,
     initial: UserFolderEntity? = null,
     initialPreviews: List<FolderItemPreview> = emptyList(),
     initialItemCount: Int = initialPreviews.size,
-    onSubmit: (name: String, description: String, colorHex: String, material: FolderMaterial) -> Unit,
+    onSubmit: suspend (
+        name: String,
+        description: String,
+        colorHex: String,
+        material: FolderMaterial,
+        requestId: String,
+    ) -> Result<*>,
 ): WitBottomSheet {
     val sheet = WitBottomSheet(context, cornerRadiusDp = 28)
     val palette = V3Palette.from(context)
+    val createRequestId = UUID.randomUUID().toString()
+    var saving = false
 
     var selectedHex = initial?.colorHex.orEmpty()
     var selectedMaterial = initial?.folderMaterial ?: FolderMaterial.SOLID
@@ -300,10 +314,13 @@ fun showFolderEditorSheet(
                 setColor(if (selected) palette.primary else palette.cardFill)
                 setStroke(context.hairlinePx(), if (selected) palette.primary else palette.cardHairline)
             }
-            btn.background = context.ripple(bg, GradientDrawable().apply {
-                cornerRadii = floatArrayOf(startR, startR, endR, endR, endR, endR, startR, startR)
-                setColor(Color.WHITE)
-            })
+            btn.background = context.ripple(
+                bg,
+                GradientDrawable().apply {
+                    cornerRadii = floatArrayOf(startR, startR, endR, endR, endR, endR, startR, startR)
+                    setColor(Color.WHITE)
+                },
+            )
             btn.setTextColor(if (selected) palette.onPrimary else context.color(WIT_TEXT_2))
         }
     }
@@ -337,17 +354,38 @@ fun showFolderEditorSheet(
 
     // 底部确认按钮
     val submitLabel = context.getString(if (initial == null) R.string.folders_editor_create else R.string.folders_editor_save)
-    val submitBtn = context.pillButton(submitLabel, primary = true) {
+    val submitBtn = context.pillButton(submitLabel, primary = true) {}
+    submitBtn.setOnClickListener {
+        if (saving) return@setOnClickListener
         val name = nameInput.text?.toString()?.trim().orEmpty()
         if (name.isEmpty()) {
             WitHaptics.reject(nameInput)
             Toast.makeText(context, R.string.folders_editor_name_required, Toast.LENGTH_SHORT).show()
-            return@pillButton
+            return@setOnClickListener
         }
-        WitHaptics.confirm(root)
+        saving = true
+        submitBtn.isEnabled = false
+        submitBtn.alpha = 0.6f
         val desc = descInput.text?.toString()?.trim().orEmpty()
-        sheet.dismiss()
-        onSubmit(name, desc, selectedHex, selectedMaterial)
+        lifecycleScope.launch {
+            val result = onSubmit(name, desc, selectedHex, selectedMaterial, createRequestId)
+            result.onSuccess {
+                WitHaptics.confirm(root)
+                if (sheet.isShowing) sheet.dismiss()
+            }.onFailure { err ->
+                saving = false
+                if (sheet.isShowing) {
+                    submitBtn.isEnabled = true
+                    submitBtn.alpha = 1f
+                    WitHaptics.reject(submitBtn)
+                }
+                Toast.makeText(
+                    context,
+                    err.message ?: context.getString(R.string.folders_err_action_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
     root.addView(
         submitBtn,
@@ -516,29 +554,20 @@ fun showItemFolderPickerSheet(
         primary = false,
         icon = R.drawable.ic_v3_folder_add_24,
     ) {
-        showFolderEditorSheet(context) { name, desc, colorHex, material ->
-            lifecycleScope.launch {
-                repository.createFolder(name, desc, colorHex, material)
-                    .onSuccess { created ->
-                        userTouchedSelection = true
-                        selectedIds.add(created.id)
-                        if (sheet.isShowing) {
-                            renderFolderRows()
-                        }
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.folders_created_toast, created.name),
-                            Toast.LENGTH_SHORT,
-                        ).show()
+        showFolderEditorSheet(context, lifecycleScope) { name, desc, colorHex, material, reqId ->
+            repository.createFolder(name, desc, colorHex, material, requestId = reqId)
+                .onSuccess { created ->
+                    userTouchedSelection = true
+                    selectedIds.add(created.id)
+                    if (sheet.isShowing) {
+                        renderFolderRows()
                     }
-                    .onFailure { err ->
-                        Toast.makeText(
-                            context,
-                            err.message ?: context.getString(R.string.folders_err_action_failed),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-            }
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.folders_created_toast, created.name),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
         }
     }
     root.addView(
@@ -607,6 +636,8 @@ fun showItemFolderPickerSheet(
 
 /**
  * 统一三合一「添加内容」多选 BottomSheet（已关注画师 | 画单 | 收藏标签）。
+ * Lite 渠道自动隐藏不可用的「画单」分栏；加载失败时展示可重试提示而非误报空态；
+ * 保存变更仅在云端成功后关闭，失败保留全部勾选供直接重试。
  */
 fun showFolderAddContentSheet(
     context: Context,
@@ -615,7 +646,7 @@ fun showFolderAddContentSheet(
     folderId: Long,
     folderName: String,
     existingItemKeys: Set<String>,
-    onCommit: (add: List<FolderItemSnapshot>, removeKeys: List<String>) -> Unit,
+    onCommit: suspend (add: List<FolderItemSnapshot>, removeKeys: List<String>) -> Result<*>,
 ): WitBottomSheet {
     val sheet = WitBottomSheet(context, cornerRadiusDp = 28)
     val palette = V3Palette.from(context)
@@ -630,16 +661,18 @@ fun showFolderAddContentSheet(
         LinearLayout.LayoutParams(-1, -2),
     )
 
-    // 三段 Tab：已关注画师 / 画单 / 收藏标签
+    // 分段 Tab：已关注画师 / [画单] / 收藏标签
     var activeTab = FolderItemType.ARTIST
     val tabRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
     }
-    val tabDefs = listOf(
-        FolderItemType.ARTIST to R.string.folders_add_tab_artists,
-        FolderItemType.ARTLIST to R.string.folders_add_tab_artlists,
-        FolderItemType.BOOKMARK_TAG to R.string.folders_add_tab_bookmark_tags,
-    )
+    val tabDefs = buildList {
+        add(FolderItemType.ARTIST to R.string.folders_add_tab_artists)
+        if (ArtlistNavigation.isAvailable()) {
+            add(FolderItemType.ARTLIST to R.string.folders_add_tab_artlists)
+        }
+        add(FolderItemType.BOOKMARK_TAG to R.string.folders_add_tab_bookmark_tags)
+    }
     val tabButtons = ArrayList<Pair<FolderItemType, TextView>>()
     val searchInput = createV3TextInput(
         context = context,
@@ -651,19 +684,33 @@ fun showFolderAddContentSheet(
     )
 
     val loadedByType = HashMap<FolderItemType, List<FolderPickerCandidate>>()
+    val failedByType = HashMap<FolderItemType, String>()
     val loadingByType = HashSet<FolderItemType>()
     val selectedSnapshots = LinkedHashMap<String, FolderItemSnapshot>()
     val baselineKeys = LinkedHashSet<String>(existingItemKeys)
     val checkedKeys = LinkedHashSet<String>(existingItemKeys)
     var userTouchedAddSelection = false
+    var savingChanges = false
     val activeJobs = ArrayList<Job>()
 
     val progressBar = ProgressBar(context).apply { isVisible = false }
-    val emptyView = context.label("", 13f, 400, context.color(WIT_TEXT_2)).apply {
-        gravity = Gravity.CENTER
-        setPadding(context.dp(16), context.dp(28), context.dp(16), context.dp(28))
+    val emptyContainer = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(context.dp(16), context.dp(24), context.dp(16), context.dp(24))
         isVisible = false
     }
+    val emptyView = context.label("", 13f, 400, context.color(WIT_TEXT_2)).apply {
+        gravity = Gravity.CENTER
+    }
+    val retryBtn = context.pillButton(context.getString(R.string.retry), primary = false) {}.apply {
+        isVisible = false
+    }
+    emptyContainer.addView(emptyView, LinearLayout.LayoutParams(-1, -2))
+    emptyContainer.addView(
+        retryBtn,
+        LinearLayout.LayoutParams(-2, context.dp(42)).apply { topMargin = context.dp(12) },
+    )
 
     val saveBtn = context.pillButton(context.getString(R.string.folders_add_no_changes), primary = true) {}
 
@@ -684,8 +731,8 @@ fun showFolderAddContentSheet(
                 append(")")
             }
             saveBtn.text = diff
-            saveBtn.isEnabled = true
-            saveBtn.alpha = 1f
+            saveBtn.isEnabled = !savingChanges
+            saveBtn.alpha = if (savingChanges) 0.6f else 1f
         }
     }
 
@@ -716,43 +763,67 @@ fun showFolderAddContentSheet(
 
     fun applyFilterAndRender() {
         val loading = loadingByType.contains(activeTab)
+        val errorMsg = failedByType[activeTab]
         val raw = loadedByType[activeTab].orEmpty()
         val q = searchInput.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val filtered = if (q.isEmpty()) raw else raw.filter { it.searchText.contains(q) }
         progressBar.isVisible = loading && raw.isEmpty()
-        adapter.submit(filtered)
+        adapter.submitList(filtered)
         recycler.isVisible = filtered.isNotEmpty()
-        emptyView.isVisible = !loading && filtered.isEmpty()
-        if (emptyView.isVisible) {
-            emptyView.text = when (activeTab) {
-                FolderItemType.ARTIST -> context.getString(R.string.folders_add_empty_artists)
-                FolderItemType.ARTLIST -> context.getString(R.string.folders_add_empty_artlists)
-                FolderItemType.BOOKMARK_TAG -> context.getString(R.string.folders_add_empty_tags)
+        emptyContainer.isVisible = !loading && filtered.isEmpty()
+        if (emptyContainer.isVisible) {
+            if (errorMsg != null && raw.isEmpty()) {
+                emptyView.text = errorMsg
+                retryBtn.isVisible = true
+            } else {
+                retryBtn.isVisible = false
+                emptyView.text = if (q.isNotEmpty() && raw.isNotEmpty()) {
+                    context.getString(R.string.folders_detail_empty_filtered)
+                } else {
+                    when (activeTab) {
+                        FolderItemType.ARTIST -> context.getString(R.string.folders_add_empty_artists)
+                        FolderItemType.ARTLIST -> context.getString(R.string.folders_add_empty_artlists)
+                        FolderItemType.BOOKMARK_TAG -> context.getString(R.string.folders_add_empty_tags)
+                    }
+                }
             }
         }
     }
 
-    fun ensureTabLoaded(tab: FolderItemType) {
-        if (loadedByType.containsKey(tab) || loadingByType.contains(tab)) {
+    fun ensureTabLoaded(tab: FolderItemType, forceRetry: Boolean = false) {
+        if (!forceRetry && (loadedByType.containsKey(tab) || loadingByType.contains(tab))) {
             applyFilterAndRender()
             return
         }
+        if (loadingByType.contains(tab)) return
+        failedByType.remove(tab)
         loadingByType.add(tab)
         applyFilterAndRender()
         activeJobs += lifecycleScope.launch {
-            val items = when (tab) {
+            val result = when (tab) {
                 FolderItemType.ARTIST -> repository.loadFollowedArtistCandidates()
                 FolderItemType.ARTLIST -> repository.loadArtlistCandidates()
                 FolderItemType.BOOKMARK_TAG -> repository.loadBookmarkTagCandidates()
             }
             if (!sheet.isShowing) return@launch
-            items.forEach { selectedSnapshots.putIfAbsent(it.snapshot.itemKey, it.snapshot) }
-            loadedByType[tab] = items
             loadingByType.remove(tab)
+            result.onSuccess { items ->
+                items.forEach { selectedSnapshots.putIfAbsent(it.snapshot.itemKey, it.snapshot) }
+                loadedByType[tab] = items
+                failedByType.remove(tab)
+            }.onFailure { err ->
+                failedByType[tab] = err.message?.takeIf { it.isNotBlank() }
+                    ?: context.getString(R.string.folders_err_action_failed)
+            }
             if (activeTab == tab) {
                 applyFilterAndRender()
             }
         }
+    }
+
+    retryBtn.setOnClickListener {
+        WitHaptics.selection(it)
+        ensureTabLoaded(activeTab, forceRetry = true)
     }
 
     fun updateTabStyles() {
@@ -767,10 +838,13 @@ fun showFolderAddContentSheet(
                 setColor(if (selected) palette.primary else palette.cardFill)
                 setStroke(context.hairlinePx(), if (selected) palette.primary else palette.cardHairline)
             }
-            btn.background = context.ripple(bg, GradientDrawable().apply {
-                cornerRadii = floatArrayOf(sR, sR, eR, eR, eR, eR, sR, sR)
-                setColor(Color.WHITE)
-            })
+            btn.background = context.ripple(
+                bg,
+                GradientDrawable().apply {
+                    cornerRadii = floatArrayOf(sR, sR, eR, eR, eR, eR, sR, sR)
+                    setColor(Color.WHITE)
+                },
+            )
             btn.setTextColor(if (selected) palette.onPrimary else context.color(WIT_TEXT_2))
         }
     }
@@ -812,18 +886,36 @@ fun showFolderAddContentSheet(
     val listFrame = FrameLayout(context).apply {
         addView(recycler, FrameLayout.LayoutParams(-1, -1))
         addView(progressBar, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(emptyView, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        addView(emptyContainer, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
     }
     root.addView(listFrame, LinearLayout.LayoutParams(-1, listBoxHeight).apply { topMargin = context.dp(10) })
 
     updateSaveButton()
     saveBtn.setOnClickListener {
+        if (savingChanges) return@setOnClickListener
         val toAdd = checkedKeys.filter { it !in baselineKeys }.mapNotNull { selectedSnapshots[it] }
         val toRemove = baselineKeys.filter { it !in checkedKeys }
         if (toAdd.isEmpty() && toRemove.isEmpty()) return@setOnClickListener
-        WitHaptics.confirm(saveBtn)
-        sheet.dismiss()
-        onCommit(toAdd, toRemove)
+        savingChanges = true
+        updateSaveButton()
+        lifecycleScope.launch {
+            val result = onCommit(toAdd, toRemove)
+            result.onSuccess {
+                WitHaptics.confirm(saveBtn)
+                if (sheet.isShowing) sheet.dismiss()
+            }.onFailure { err ->
+                savingChanges = false
+                if (sheet.isShowing) {
+                    updateSaveButton()
+                    WitHaptics.reject(saveBtn)
+                }
+                Toast.makeText(
+                    context,
+                    err.message ?: context.getString(R.string.folders_err_action_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
     root.addView(saveBtn, LinearLayout.LayoutParams(-1, context.dp(50)).apply { topMargin = context.dp(12) })
 
@@ -838,7 +930,7 @@ fun showFolderAddContentSheet(
                 baselineKeys.addAll(freshKeys)
                 checkedKeys.clear()
                 checkedKeys.addAll(freshKeys)
-                applyFilterAndRender()
+                adapter.notifyCheckStatesChanged()
                 updateSaveButton()
             }
         }
@@ -1132,21 +1224,18 @@ private fun updateCheckBadge(context: Context, palette: V3Palette, view: TextVie
     }
 }
 
-/** 批量添加内容多选 RecyclerView 适配器（复用 ViewHolder，顺滑支持数千画师）。 */
+/** 批量添加内容多选 ListAdapter（DiffUtil 局部更新，搜索不闪图、顺滑支持数千画师）。 */
 private class PickerCandidateAdapter(
     private val palette: V3Palette,
     private val isChecked: (String) -> Boolean,
     private val onToggle: (FolderPickerCandidate) -> Boolean,
-) : RecyclerView.Adapter<PickerCandidateAdapter.Holder>() {
+) : ListAdapter<FolderPickerCandidate, PickerCandidateAdapter.Holder>(DIFF) {
 
-    private var items: List<FolderPickerCandidate> = emptyList()
-
-    fun submit(list: List<FolderPickerCandidate>) {
-        items = list
-        notifyDataSetChanged()
+    fun notifyCheckStatesChanged() {
+        if (itemCount > 0) {
+            notifyItemRangeChanged(0, itemCount, PAYLOAD_CHECK_STATE)
+        }
     }
-
-    override fun getItemCount(): Int = items.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
@@ -1194,18 +1283,30 @@ private class PickerCandidateAdapter(
         val checkView = buildCheckBadge(ctx, palette, checked = false)
 
         row.addView(thumbFrame, LinearLayout.LayoutParams(ctx.dp(42), ctx.dp(42)))
-        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            marginStart = ctx.dp(12)
-            marginEnd = ctx.dp(8)
-        })
+        row.addView(
+            col,
+            LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = ctx.dp(12)
+                marginEnd = ctx.dp(8)
+            },
+        )
         row.addView(badgeView, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ctx.dp(8) })
         row.addView(checkView, LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)))
 
         return Holder(row, thumbFrame, imageView, glyphView, titleView, subView, badgeView, checkView)
     }
 
+    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === PAYLOAD_CHECK_STATE }) {
+            val candidate = getItem(position)
+            updateCheckBadge(holder.itemView.context, palette, holder.checkView, isChecked(candidate.snapshot.itemKey))
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val candidate = items[position]
+        val candidate = getItem(position)
         val snap = candidate.snapshot
         val ctx = holder.itemView.context
 
@@ -1272,6 +1373,17 @@ private class PickerCandidateAdapter(
     }
 
     companion object {
+        private val PAYLOAD_CHECK_STATE = Any()
+        private val PAYLOAD_REUSE_HOLDER = Any()
+        private val DIFF = object : DiffUtil.ItemCallback<FolderPickerCandidate>() {
+            override fun areItemsTheSame(a: FolderPickerCandidate, b: FolderPickerCandidate): Boolean =
+                a.snapshot.itemKey == b.snapshot.itemKey
+
+            override fun areContentsTheSame(a: FolderPickerCandidate, b: FolderPickerCandidate): Boolean =
+                a == b
+
+            override fun getChangePayload(a: FolderPickerCandidate, b: FolderPickerCandidate): Any = PAYLOAD_REUSE_HOLDER
+        }
         private val CIRCLE_OUTLINE = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setOval(0, 0, view.width, view.height)

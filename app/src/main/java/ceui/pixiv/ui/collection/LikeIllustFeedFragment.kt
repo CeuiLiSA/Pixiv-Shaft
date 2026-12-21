@@ -113,7 +113,12 @@ class LikeIllustFeedFragment : IllustFeedFragment() {
         if (showToolbar) {
             val binding = FragmentToolbarFeedBinding.bind(view)
             setUpToolbar(binding, feedBinding.feedListView)
-            binding.toolbarTitle.setText(R.string.string_164)
+            val initialTag = requireArguments().getString(Params.KEY_WORD)?.trim().orEmpty()
+            if (initialTag.isNotEmpty()) {
+                binding.toolbarTitle.text = if (initialTag.startsWith("#")) initialTag else "#$initialTag"
+            } else {
+                binding.toolbarTitle.setText(R.string.string_164)
+            }
             binding.toolbar.inflateMenu(R.menu.local_save)
             binding.toolbar.setOnMenuItemClickListener { item ->
                 if (item.itemId == R.id.action_bookmark) {

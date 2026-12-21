@@ -46,6 +46,7 @@ import ceui.pixiv.db.mirror.BookmarkMirrorStateEntity
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.BookmarkShelfStats
 import ceui.pixiv.db.mirror.BookmarkSort
+import ceui.pixiv.db.folder.FolderItemKey
 import ceui.pixiv.db.folder.FolderItemSnapshot
 import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.db.mirror.BooleanQueryError
@@ -820,6 +821,7 @@ internal class BookmarkLibraryUi(
                 restrict = restrict,
                 count = tag.count,
                 translatedName = tag.translatedName,
+                source = FolderItemKey.BOOKMARK_TAG_SOURCE_MIRROR,
             ),
         )
     }

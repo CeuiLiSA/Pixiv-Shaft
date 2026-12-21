@@ -742,14 +742,7 @@ class SkeuomorphicFolderView @JvmOverloads constructor(
                 touchActive = false
                 engine.setPressed(false, shouldAnimate())
                 if (wasActive && !longPressTriggered) {
-                    if (!isOpenState) {
-                        setOpen(true, animate = true, fromUser = true)
-                    } else if (onOpenFolderBodyClick != null) {
-                        WitHaptics.selection(this)
-                        onOpenFolderBodyClick?.invoke()
-                    } else {
-                        setOpen(false, animate = true, fromUser = true)
-                    }
+                    performClick()
                 } else if (!isOpenState) {
                     setVisualStateInternal(FolderVisualState.REST, shouldAnimate())
                 }
@@ -758,6 +751,19 @@ class SkeuomorphicFolderView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        if (!isOpenState) {
+            setOpen(true, animate = true, fromUser = true)
+        } else if (onOpenFolderBodyClick != null) {
+            WitHaptics.selection(this)
+            onOpenFolderBodyClick?.invoke()
+        } else {
+            setOpen(false, animate = true, fromUser = true)
+        }
+        return true
     }
 
     private fun cancelPendingTouch() {

@@ -142,6 +142,7 @@ data class FolderOkResponse(
 interface UserFolderApi {
     @GET("v1/folders")
     suspend fun list(
+        @Query("uid") uid: Long,
         @Query("includeItems") includeItems: Int = 1,
     ): Response<FolderListResponse>
 
@@ -154,6 +155,7 @@ interface UserFolderApi {
     @GET("v1/folders/{id}")
     suspend fun get(
         @Path("id") folderId: Long,
+        @Query("uid") uid: Long,
     ): Response<FolderDetailResponse>
 
     @PATCH("v1/folders/{id}")

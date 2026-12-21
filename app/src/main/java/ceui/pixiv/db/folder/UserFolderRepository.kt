@@ -2,12 +2,14 @@ package ceui.pixiv.db.folder
 
 import android.content.Context
 import ceui.lisa.R
+import ceui.lisa.utils.Params
 import ceui.loxia.ImageUrls
 import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.UserPreview
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.db.mirror.BookmarkMirrorDao
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
@@ -17,6 +19,13 @@ import ceui.pixiv.ui.artlist.Artlist
 import ceui.pixiv.ui.artlist.ArtlistApi
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Provider
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -31,12 +40,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.Response
 import timber.log.Timber
-import java.io.IOException
-import java.util.Locale
-import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Provider
-import javax.inject.Singleton
 
 /** 文件夹云端接口业务错误，携带可读文案与后端错误码。 */
 class FolderApiException(
@@ -63,7 +66,7 @@ class UserFolderRepository @Inject constructor(
     private val sessionManager: SessionManager,
 ) {
     private val syncMutex = Mutex()
-    private val lastSyncedAtByUid = HashMap<Long, Long>()
+    private val lastSyncedAtByUid = ConcurrentHashMap<Long, Long>()
 
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
@@ -224,8 +227,8 @@ class UserFolderRepository @Inject constructor(
                 if (ownerUid != currentUid()) {
                     return@withLock Result.success(Unit)
                 }
-                val payload = requireBody(folderApiProvider.get().list(includeItems = 1))
-                if (ownerUid != currentUid()) {
+                val payload = requireBody(folderApiProvider.get().list(uid = ownerUid, includeItems = 1))
+                if (ownerUid != currentUid() || payload.folders.any { it.uid > 0L && it.uid != ownerUid }) {
                     return@withLock Result.success(Unit)
                 }
                 val folderEntities = payload.folders.map { it.toEntity(ownerUid) }
@@ -259,8 +262,20 @@ class UserFolderRepository @Inject constructor(
         }
         return runSuspendCatching {
             requireUid(ownerUid)
-            val detail = requireBody(folderApiProvider.get().get(folderId))
+            val detail = try {
+                requireBody(folderApiProvider.get().get(folderId = folderId, uid = ownerUid))
+            } catch (e: FolderApiException) {
+                if (e.code == "folder_not_found") {
+                    withContext(Dispatchers.IO) {
+                        dao.deleteFolder(ownerUid, folderId)
+                    }
+                }
+                throw e
+            }
             requireUid(ownerUid)
+            if (detail.folder.uid > 0L && detail.folder.uid != ownerUid) {
+                throw FolderApiException("uid_forbidden", 403, appContext.getString(R.string.folders_err_account_switched))
+            }
             val folderEntity = detail.folder.toEntity(ownerUid)
             val itemEntities = detail.items.map { it.toEntity(folderEntity.id, ownerUid) }
             withContext(Dispatchers.IO) {
@@ -401,7 +416,7 @@ class UserFolderRepository @Inject constructor(
             }
         }
 
-        val detail = latestDetail ?: requireBody(api.get(folderId))
+        val detail = latestDetail ?: requireBody(api.get(folderId = folderId, uid = ownerUid))
         requireUid(ownerUid)
         val folderEntity = detail.folder.toEntity(ownerUid)
         val itemEntities = detail.items.map { it.toEntity(folderEntity.id, ownerUid) }
@@ -425,8 +440,10 @@ class UserFolderRepository @Inject constructor(
             ),
         )
         requireUid(ownerUid)
+        val now = System.currentTimeMillis()
         withContext(Dispatchers.IO) {
             dao.deleteItem(ownerUid, folderId, itemKey)
+            dao.touchFolders(ownerUid, listOf(folderId), now)
         }
     }
 
@@ -458,7 +475,7 @@ class UserFolderRepository @Inject constructor(
         )
         requireUid(ownerUid)
         val now = System.currentTimeMillis()
-        withContext(Dispatchers.IO) {
+        val needsFullSync = withContext(Dispatchers.IO) {
             dao.replaceItemMemberships(
                 ownerUid = ownerUid,
                 itemKey = resp.itemKey.ifBlank { enriched.itemKey },
@@ -466,6 +483,9 @@ class UserFolderRepository @Inject constructor(
                 snapshot = enriched,
                 timestampMs = now,
             )
+        }
+        if (needsFullSync) {
+            syncFromServer(ownerUid, force = true)
         }
         resp.folderIds.toSet()
     }
@@ -513,45 +533,89 @@ class UserFolderRepository @Inject constructor(
         result
     }
 
-    /** 加载「添加内容 → 已关注画师」候选项列表（本地关注镜像，零网络等待）。 */
+    /**
+     * 加载「添加内容 → 已关注画师」候选项列表：
+     * 优先读本地关注镜像（零网络延迟、支持数千画师）；若本地镜像尚未同步，
+     * 自动兜底分页拉取 Pixiv 公开关注列表（最多 5 页 / 150 位），消除首次使用死胡同。
+     */
     suspend fun loadFollowedArtistCandidates(
         ownerUid: Long = currentUid(),
-    ): List<FolderPickerCandidate> = withContext(Dispatchers.IO) {
-        if (ownerUid <= 0L) return@withContext emptyList()
+    ): Result<List<FolderPickerCandidate>> = withContext(Dispatchers.IO) {
+        if (ownerUid <= 0L) return@withContext Result.success(emptyList())
         val rows = mirrorDao.findFollowingRowsForPicker(userShelfKeys(ownerUid))
-        val seen = HashSet<Long>(rows.size)
-        val candidates = ArrayList<FolderPickerCandidate>(rows.size)
-        for (row in rows) {
-            if (!seen.add(row.targetId)) continue
-            val preview = runCatching {
-                folderGson.fromJson(row.payloadJson, UserPreview::class.java)
-            }.getOrNull()
-            val snapshot = if (preview != null && preview.user != null) {
-                FolderItemSnapshot.fromUserPreview(preview)
-            } else {
-                FolderItemSnapshot.fromArtist(
-                    artistId = row.targetId,
-                    name = row.authorName.ifBlank { "ID ${row.targetId}" },
+        if (rows.isNotEmpty()) {
+            val seen = HashSet<Long>(rows.size)
+            val candidates = ArrayList<FolderPickerCandidate>(rows.size)
+            for (row in rows) {
+                if (!seen.add(row.targetId)) continue
+                val preview = runCatching {
+                    folderGson.fromJson(row.payloadJson, UserPreview::class.java)
+                }.getOrNull()
+                val snapshot = if (preview != null && preview.user != null) {
+                    FolderItemSnapshot.fromUserPreview(preview)
+                } else {
+                    FolderItemSnapshot.fromArtist(
+                        artistId = row.targetId,
+                        name = row.authorName.ifBlank { "ID ${row.targetId}" },
+                    )
+                }
+                candidates.add(
+                    FolderPickerCandidate(
+                        snapshot = snapshot,
+                        secondaryLabel = snapshot.subtitle,
+                        searchText = "${snapshot.title} ${snapshot.subtitle} ${snapshot.targetId}".lowercase(Locale.ROOT),
+                    ),
                 )
             }
-            candidates.add(
-                FolderPickerCandidate(
-                    snapshot = snapshot,
-                    secondaryLabel = snapshot.subtitle,
-                    searchText = "${snapshot.title} ${snapshot.subtitle} ${snapshot.targetId}".lowercase(Locale.ROOT),
-                ),
-            )
+            return@withContext Result.success(candidates)
         }
-        candidates
+
+        // 本地关注镜像为空时，兜底直拉 Pixiv 公开关注（不触碰悄悄关注，严守隐私边界）
+        runSuspendCatching {
+            val api = appApiProvider.get()
+            val seen = HashSet<Long>()
+            val candidates = ArrayList<FolderPickerCandidate>()
+            var offset: Int? = null
+            var pages = 0
+            while (pages < FALLBACK_FOLLOWING_MAX_PAGES) {
+                val resp = api.getFollowUser(ownerUid, Params.TYPE_PUBLIC, offset)
+                val list = resp.list.orEmpty()
+                if (list.isEmpty()) break
+                for (preview in list) {
+                    val user = preview.user ?: continue
+                    if (user.id <= 0L || !seen.add(user.id)) continue
+                    val snapshot = FolderItemSnapshot.fromUserPreview(
+                        UserPreview(
+                            user = user,
+                            illusts = preview.illusts.orEmpty(),
+                            novels = preview.novels.orEmpty(),
+                        ),
+                    )
+                    candidates.add(
+                        FolderPickerCandidate(
+                            snapshot = snapshot,
+                            secondaryLabel = snapshot.subtitle,
+                            searchText = "${snapshot.title} ${snapshot.subtitle} ${snapshot.targetId}".lowercase(Locale.ROOT),
+                        ),
+                    )
+                }
+                if (resp.nextUrl.isNullOrBlank()) break
+                offset = (offset ?: 0) + list.size
+                pages++
+            }
+            candidates
+        }
     }
 
     /** 加载「添加内容 → 画单」候选项列表（当前用户的自建 + 收藏画单）。 */
     suspend fun loadArtlistCandidates(
         ownerUid: Long = currentUid(),
-    ): List<FolderPickerCandidate> = withContext(Dispatchers.IO) {
-        if (ownerUid <= 0L) return@withContext emptyList()
+    ): Result<List<FolderPickerCandidate>> = withContext(Dispatchers.IO) {
+        if (ownerUid <= 0L) return@withContext Result.success(emptyList())
         val api = artlistApiProvider.get()
         val collected = LinkedHashMap<Long, Artlist>()
+        var succeededScopes = 0
+        var lastError: Throwable? = null
         for (scope in listOf("mine", "saved")) {
             runCatching {
                 var before: Long? = null
@@ -563,7 +627,16 @@ class UserFolderRepository @Inject constructor(
                         r18 = 1,
                         contains = null,
                     )
-                    if (!resp.isSuccessful) break
+                    if (!resp.isSuccessful) {
+                        if (pages == 0) {
+                            throw FolderApiException(
+                                "http_${resp.code()}",
+                                resp.code(),
+                                appContext.getString(R.string.folders_err_sync_http, resp.code()),
+                            )
+                        }
+                        break
+                    }
                     val page = resp.body() ?: break
                     for (artlist in page.items) {
                         collected.putIfAbsent(artlist.id, artlist)
@@ -572,12 +645,17 @@ class UserFolderRepository @Inject constructor(
                     if (before == null || page.items.isEmpty()) break
                     pages++
                 }
+                succeededScopes++
             }.onFailure { e ->
                 if (e is CancellationException) throw e
+                lastError = e
                 Timber.w(e, "UserFolderRepository: loadArtlistCandidates scope=%s failed", scope)
             }
         }
-        collected.values.map { artlist ->
+        if (succeededScopes == 0 && lastError != null) {
+            return@withContext Result.failure(lastError!!)
+        }
+        val candidates = collected.values.map { artlist ->
             val snapshot = FolderItemSnapshot.fromArtlist(artlist, ownerUid)
             val mineTag = appContext.getString(
                 if (artlist.uid == ownerUid) R.string.folders_badge_artlist_mine else R.string.folders_badge_artlist_saved,
@@ -589,18 +667,22 @@ class UserFolderRepository @Inject constructor(
                 searchText = "${artlist.name} ${artlist.ownerName} ${artlist.description}".lowercase(Locale.ROOT),
             )
         }
+        Result.success(candidates)
     }
 
     /**
      * 加载「添加内容 → 收藏标签」候选项列表。
      *
-     * 优先从本地收藏镜像标签表读取（零网络延迟、自带真实作品封面预览图）；
-     * 若某类书架尚未同步镜像，顺带补拉 Pixiv 收藏标签接口合并去重。
+     * 1. 优先拉取 Pixiv 真实用户收藏标签（`bookmark-tags/illust` 与 `bookmark-tags/novel` + `getNextTags`
+     *    翻页，标记 `source = "pixiv"`，并优先用本地收藏镜像补一张作品缩略图），确保用户自己的 Pixiv
+     *    收藏分类始终排在最前且打开时直达真实 Pixiv 收藏标签接口；
+     * 2. 再合并本地收藏镜像中的作品标签（`source = "mirror"`，去重追加），让从未使用过 Pixiv
+     *    收藏标签的用户也能按常用收藏作品标签归类。
      */
     suspend fun loadBookmarkTagCandidates(
         ownerUid: Long = currentUid(),
-    ): List<FolderPickerCandidate> = withContext(Dispatchers.IO) {
-        if (ownerUid <= 0L) return@withContext emptyList()
+    ): Result<List<FolderPickerCandidate>> = withContext(Dispatchers.IO) {
+        if (ownerUid <= 0L) return@withContext Result.success(emptyList())
         val byKey = LinkedHashMap<String, FolderPickerCandidate>()
 
         val shelfConfigs = listOf(
@@ -610,17 +692,87 @@ class UserFolderRepository @Inject constructor(
             Triple(MirrorContentType.NOVEL, MirrorRestrict.PRIVATE, "novel" to "private"),
         )
 
-        val shelvesMissingLocalTags = ArrayList<Pair<String, String>>(4)
+        val api = appApiProvider.get()
+        var pixivSucceeded = 0
+        var lastPixivError: Throwable? = null
+
+        // 1. 优先拉取真实 Pixiv 用户收藏标签（含翻页；未访问过悄悄书架时绝不静默请求悄悄接口）
+        for ((contentType, restrict, pair) in shelfConfigs) {
+            val (workType, restrictApi) = pair
+            val shelfKey = BookmarkShelf(ownerUid, contentType, restrict).key
+            val allowPrivateFetch = restrict == MirrorRestrict.PUBLIC || mirrorDao.findState(shelfKey) != null
+            if (!allowPrivateFetch) continue
+
+            val fetchResult = runSuspendCatching {
+                val collected = ArrayList<ceui.lisa.models.TagsBean>()
+                val first = if (workType == "novel") {
+                    api.getAllNovelBookmarkTags(ownerUid, restrictApi)
+                } else {
+                    api.getAllIllustBookmarkTags(ownerUid, restrictApi)
+                }
+                collected.addAll(first.list.orEmpty())
+                var nextUrl = first.nextUrl
+                var pages = 1
+                while (!nextUrl.isNullOrBlank() && pages < BOOKMARK_TAG_MAX_PAGES) {
+                    val nextPage = try {
+                        api.getNextTags(nextUrl)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        Timber.w(e, "UserFolderRepository: bookmark tag next page failed")
+                        break
+                    }
+                    collected.addAll(nextPage.list.orEmpty())
+                    nextUrl = nextPage.nextUrl
+                    pages++
+                }
+                collected
+            }
+            fetchResult.onSuccess { tags ->
+                pixivSucceeded++
+                val badge = buildBookmarkTagBadge(workType, restrictApi)
+                for (tagBean in tags) {
+                    val tag = tagBean.name?.trim().orEmpty()
+                    if (tag.isEmpty()) continue
+                    val previewUrl = findTopBookmarkPreviewUrl(tag, workType, restrictApi, ownerUid)
+                    val snapshot = FolderItemSnapshot.fromBookmarkTag(
+                        tagName = tag,
+                        workType = workType,
+                        restrict = restrictApi,
+                        count = tagBean.count.coerceAtLeast(0),
+                        translatedName = tagBean.translated_name.orEmpty(),
+                        previewImageUrl = previewUrl,
+                        source = FolderItemKey.BOOKMARK_TAG_SOURCE_PIXIV,
+                    )
+                    byKey.putIfAbsent(
+                        snapshot.itemKey,
+                        FolderPickerCandidate(
+                            snapshot = snapshot,
+                            secondaryLabel = buildString {
+                                if (!tagBean.translated_name.isNullOrBlank()) {
+                                    append(tagBean.translated_name)
+                                    if (tagBean.count > 0) append(" · ")
+                                }
+                                if (tagBean.count > 0) append(tagBean.count)
+                            },
+                            badgeText = badge,
+                            searchText = "$tag ${tagBean.translated_name.orEmpty()} $badge".lowercase(Locale.ROOT),
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                lastPixivError = err
+                Timber.w(err, "UserFolderRepository: fetch Pixiv bookmark tags %s/%s failed", workType, restrictApi)
+            }
+        }
+
+        // 2. 合并本地收藏镜像标签（零网络延迟、自带作品封面预览；同名以真实 Pixiv 收藏标签优先）
+        var hasMirrorTags = false
         for ((contentType, restrict, pair) in shelfConfigs) {
             val shelfKey = BookmarkShelf(ownerUid, contentType, restrict).key
             val localRows = mirrorDao.findMirroredTagSummaries(shelfKey, limit = 160)
-            if (localRows.isEmpty()) {
-                // 隐私边界：未打开过悄悄书架时绝不静默请求 Pixiv 悄悄收藏接口
-                val shouldFetchFallback = restrict == MirrorRestrict.PUBLIC || mirrorDao.findState(shelfKey) != null
-                if (shouldFetchFallback) {
-                    shelvesMissingLocalTags += pair
-                }
-            }
+            if (localRows.isNotEmpty()) hasMirrorTags = true
+            val badge = buildBookmarkTagBadge(pair.first, pair.second)
             for (row in localRows) {
                 val tag = row.displayName.trim()
                 if (tag.isEmpty()) continue
@@ -632,59 +784,30 @@ class UserFolderRepository @Inject constructor(
                     count = row.hitCount,
                     translatedName = row.translatedName,
                     previewImageUrl = previewUrl,
+                    source = FolderItemKey.BOOKMARK_TAG_SOURCE_MIRROR,
                 )
-                val badge = buildBookmarkTagBadge(pair.first, pair.second)
-                byKey[snapshot.itemKey] = FolderPickerCandidate(
-                    snapshot = snapshot,
-                    secondaryLabel = buildString {
-                        if (row.translatedName.isNotBlank()) {
-                            append(row.translatedName)
-                            append(" · ")
-                        }
-                        append(row.hitCount)
-                    },
-                    badgeText = badge,
-                    searchText = "$tag ${row.translatedName} $badge".lowercase(Locale.ROOT),
+                byKey.putIfAbsent(
+                    snapshot.itemKey,
+                    FolderPickerCandidate(
+                        snapshot = snapshot,
+                        secondaryLabel = buildString {
+                            if (row.translatedName.isNotBlank()) {
+                                append(row.translatedName)
+                                append(" · ")
+                            }
+                            append(row.hitCount)
+                        },
+                        badgeText = badge,
+                        searchText = "$tag ${row.translatedName} $badge".lowercase(Locale.ROOT),
+                    ),
                 )
             }
         }
 
-        // 仅对尚无本地镜像标签的书架按需补拉 Pixiv 收藏标签接口
-        if (shelvesMissingLocalTags.isNotEmpty()) {
-            val api = appApiProvider.get()
-            for ((workType, restrict) in shelvesMissingLocalTags) {
-                val resp = runSuspendCatching {
-                    if (workType == "novel") {
-                        api.getAllNovelBookmarkTags(ownerUid, restrict)
-                    } else {
-                        api.getAllIllustBookmarkTags(ownerUid, restrict)
-                    }
-                }.getOrNull()
-                resp?.list.orEmpty().forEach { tagBean ->
-                    val tag = tagBean.name?.trim().orEmpty()
-                    if (tag.isEmpty()) return@forEach
-                    val snapshot = FolderItemSnapshot.fromBookmarkTag(
-                        tagName = tag,
-                        workType = workType,
-                        restrict = restrict,
-                        count = tagBean.count.coerceAtLeast(0),
-                        translatedName = tagBean.translated_name.orEmpty(),
-                    )
-                    val badge = buildBookmarkTagBadge(workType, restrict)
-                    byKey.putIfAbsent(
-                        snapshot.itemKey,
-                        FolderPickerCandidate(
-                            snapshot = snapshot,
-                            secondaryLabel = tagBean.count.takeIf { it > 0 }?.toString().orEmpty(),
-                            badgeText = badge,
-                            searchText = "$tag ${tagBean.translated_name.orEmpty()} $badge".lowercase(Locale.ROOT),
-                        ),
-                    )
-                }
-            }
+        if (pixivSucceeded == 0 && !hasMirrorTags && lastPixivError != null) {
+            return@withContext Result.failure(lastPixivError!!)
         }
-
-        byKey.values.toList()
+        Result.success(byKey.values.toList())
     }
 
     /** 为尚未带封面图的收藏标签项，从本地收藏镜像中补一张真实收藏作品缩略图。 */
@@ -712,18 +835,59 @@ class UserFolderRepository @Inject constructor(
         ownerUid: Long,
         snapshots: List<FolderItemSnapshot>,
     ): List<FolderItemSnapshot> = withContext(Dispatchers.IO) {
+        if (ownerUid <= 0L || snapshots.isEmpty()) return@withContext snapshots
+        val artistIdsNeedingPreview = snapshots
+            .filter {
+                it.itemType == FolderItemType.ARTIST &&
+                    (it.previewImageUrl.isBlank() || it.avatarUrl.isBlank())
+            }
+            .mapNotNull { it.targetId.toLongOrNull() }
+            .distinct()
+        val artistMirrorById = HashMap<Long, FolderItemSnapshot>()
+        if (artistIdsNeedingPreview.isNotEmpty()) {
+            val shelves = userShelfKeys(ownerUid)
+            for (chunk in artistIdsNeedingPreview.chunked(400)) {
+                val rows = mirrorDao.findFollowingRowsByArtistIds(shelves, chunk)
+                for (row in rows) {
+                    if (artistMirrorById.containsKey(row.targetId)) continue
+                    val parsed = runCatching {
+                        folderGson.fromJson(row.payloadJson, UserPreview::class.java)
+                    }.getOrNull()
+                    if (parsed?.user != null) {
+                        artistMirrorById[row.targetId] = FolderItemSnapshot.fromUserPreview(parsed)
+                    }
+                }
+            }
+        }
+
         snapshots.map { snap ->
-            if (snap.previewImageUrl.isNotBlank() || snap.itemType != FolderItemType.BOOKMARK_TAG) {
-                snap
-            } else {
-                val meta = FolderItemKey.parseBookmarkTagMeta(snap.metaJson)
-                val preview = findTopBookmarkPreviewUrl(
-                    tagName = snap.targetId,
-                    workType = meta.workType,
-                    restrict = meta.restrict,
-                    ownerUid = ownerUid,
-                )
-                if (preview.isNotBlank()) snap.copy(previewImageUrl = preview) else snap
+            when {
+                snap.itemType == FolderItemType.ARTIST &&
+                    (snap.previewImageUrl.isBlank() || snap.avatarUrl.isBlank()) -> {
+                    val mirrored = snap.targetId.toLongOrNull()?.let { artistMirrorById[it] }
+                    if (mirrored != null) {
+                        snap.copy(
+                            avatarUrl = snap.avatarUrl.ifBlank { mirrored.avatarUrl },
+                            previewImageUrl = snap.previewImageUrl.ifBlank { mirrored.previewImageUrl },
+                            subtitle = snap.subtitle.ifBlank { mirrored.subtitle },
+                        )
+                    } else {
+                        snap
+                    }
+                }
+
+                snap.itemType == FolderItemType.BOOKMARK_TAG && snap.previewImageUrl.isBlank() -> {
+                    val meta = FolderItemKey.parseBookmarkTagMeta(snap.metaJson)
+                    val preview = findTopBookmarkPreviewUrl(
+                        tagName = snap.targetId,
+                        workType = meta.workType,
+                        restrict = meta.restrict,
+                        ownerUid = ownerUid,
+                    )
+                    if (preview.isNotBlank()) snap.copy(previewImageUrl = preview) else snap
+                }
+
+                else -> snap
             }
         }
     }
@@ -756,12 +920,13 @@ class UserFolderRepository @Inject constructor(
 
     private fun syntheticUserPreview(item: UserFolderItemEntity, artistId: Long): UserPreview {
         val cleanAccount = item.subtitle.removePrefix("@").ifBlank { null }
+        val knownFollowState = ObjectPool.currentUserFollowed(artistId)
         val user = User(
             id = artistId,
             name = item.title.ifBlank { "ID $artistId" },
             account = cleanAccount,
             profile_image_urls = item.avatarUrl.takeIf { it.isNotBlank() }?.let { ImageUrls(medium = it) },
-            is_followed = true,
+            is_followed = knownFollowState,
         )
         return UserPreview(user = user, illusts = emptyList(), novels = emptyList())
     }
@@ -864,5 +1029,7 @@ class UserFolderRepository @Inject constructor(
         const val MAX_PREVIEW_CARDS = 5
         private const val SYNC_COOLDOWN_MS = 20_000L
         private const val BATCH_CHUNK_SIZE = 150
+        private const val FALLBACK_FOLLOWING_MAX_PAGES = 5
+        private const val BOOKMARK_TAG_MAX_PAGES = 10
     }
 }

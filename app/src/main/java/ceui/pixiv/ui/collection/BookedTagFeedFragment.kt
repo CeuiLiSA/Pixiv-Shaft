@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Locale
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.db.folder.FolderItemKey
 import ceui.pixiv.db.folder.FolderItemSnapshot
 import ceui.pixiv.db.folder.UserFolderRepository
 import ceui.pixiv.ui.folder.FolderNavigation
@@ -203,6 +204,7 @@ class BookedTagFeedFragment : FeedFragment(R.layout.fragment_booked_tag_feed) {
                         restrict = restrict,
                         count = tag.count.coerceAtLeast(0),
                         translatedName = tag.translated_name.orEmpty(),
+                        source = FolderItemKey.BOOKMARK_TAG_SOURCE_PIXIV,
                     ),
                 )
                 true

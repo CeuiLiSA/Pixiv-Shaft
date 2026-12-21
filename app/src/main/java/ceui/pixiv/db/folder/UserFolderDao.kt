@@ -135,6 +135,22 @@ interface UserFolderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertItems(items: List<UserFolderItemEntity>)
 
+    @Query("SELECT id FROM user_folder_table WHERE ownerUid = :ownerUid")
+    fun listFolderIdsSync(ownerUid: Long): List<Long>
+
+    @Query(
+        "SELECT * FROM user_folder_item_table " +
+            "WHERE ownerUid = :ownerUid AND itemKey = :itemKey " +
+            "ORDER BY addedAt DESC, folderId ASC",
+    )
+    fun listOwnerItemsByKeySync(ownerUid: Long, itemKey: String): List<UserFolderItemEntity>
+
+    @Query(
+        "UPDATE user_folder_table SET updatedAt = :updatedAt " +
+            "WHERE ownerUid = :ownerUid AND id IN (:folderIds)",
+    )
+    fun touchFolders(ownerUid: Long, folderIds: List<Long>, updatedAt: Long)
+
     @Query("DELETE FROM user_folder_table WHERE id = :folderId AND ownerUid = :ownerUid")
     fun deleteFolder(ownerUid: Long, folderId: Long)
 
@@ -185,6 +201,13 @@ interface UserFolderDao {
         }
     }
 
+    /**
+     * 原子更新某对象在本地的文件夹归属：
+     * 1. 仅按 `(ownerUid, itemKey)` 查已有行（不扫全表），并从同对象其他文件夹行回填缺失的预览图/头像/元信息，
+     *    防止跨文件夹移动时丢失富快照；
+     * 2. 过滤本地尚不存在的父文件夹 ID，避免外键约束异常，返回是否存在缺失父文件夹（供仓库补拉云端同步）；
+     * 3. 同步推进新增/移出所涉及文件夹的 `updatedAt`，保证「最近更新」排序即时生效。
+     */
     @Transaction
     fun replaceItemMemberships(
         ownerUid: Long,
@@ -192,33 +215,54 @@ interface UserFolderDao {
         targetFolderIds: List<Long>,
         snapshot: FolderItemSnapshot,
         timestampMs: Long,
-    ) {
-        val existingByFolder = listOwnerItemsSync(ownerUid)
-            .filter { it.itemKey == itemKey }
-            .associateBy { it.folderId }
+    ): Boolean {
+        val existingRows = listOwnerItemsByKeySync(ownerUid, itemKey)
+        val existingByFolder = existingRows.associateBy { it.folderId }
+        val knownFolderIds = listFolderIdsSync(ownerUid).toSet()
+        val dedupedTargetIds = targetFolderIds.distinct()
+        val validTargetIds = dedupedTargetIds.filter { it in knownFolderIds }
+        val hasMissingLocalFolder = validTargetIds.size != dedupedTargetIds.size
+
+        val fallbackTitle = existingRows.firstOrNull { it.title.isNotBlank() }?.title.orEmpty()
+        val fallbackSubtitle = existingRows.firstOrNull { it.subtitle.isNotBlank() }?.subtitle.orEmpty()
+        val fallbackAvatar = existingRows.firstOrNull { it.avatarUrl.isNotBlank() }?.avatarUrl.orEmpty()
+        val fallbackPreview = existingRows.firstOrNull { it.previewImageUrl.isNotBlank() }?.previewImageUrl.orEmpty()
+        val fallbackMeta = existingRows.firstOrNull { it.metaJson.isNotBlank() && it.metaJson != "{}" }?.metaJson ?: "{}"
+
+        val prevIds = existingByFolder.keys
+        val nextIds = validTargetIds.toSet()
+        val touchedFolderIds = ((prevIds - nextIds) + (nextIds - prevIds)).filter { it in knownFolderIds }
+
         deleteItemFromAllFolders(ownerUid, itemKey)
-        if (targetFolderIds.isEmpty()) return
-        val rows = targetFolderIds.distinct().map { fid ->
-            val prev = existingByFolder[fid]
-            UserFolderItemEntity(
-                folderId = fid,
-                ownerUid = ownerUid,
-                itemKey = itemKey,
-                itemType = snapshot.itemType.apiValue,
-                targetId = snapshot.targetId,
-                title = snapshot.title.ifBlank { prev?.title.orEmpty() },
-                subtitle = snapshot.subtitle.ifBlank { prev?.subtitle.orEmpty() },
-                avatarUrl = snapshot.avatarUrl.ifBlank { prev?.avatarUrl.orEmpty() },
-                previewImageUrl = snapshot.previewImageUrl.ifBlank { prev?.previewImageUrl.orEmpty() },
-                metaJson = if (snapshot.metaJson.isNotBlank() && snapshot.metaJson != "{}") {
-                    snapshot.metaJson
-                } else {
-                    prev?.metaJson ?: "{}"
-                },
-                addedAt = prev?.addedAt ?: timestampMs,
-            )
+        if (validTargetIds.isNotEmpty()) {
+            val rows = validTargetIds.map { fid ->
+                val prev = existingByFolder[fid]
+                UserFolderItemEntity(
+                    folderId = fid,
+                    ownerUid = ownerUid,
+                    itemKey = itemKey,
+                    itemType = snapshot.itemType.apiValue,
+                    targetId = snapshot.targetId,
+                    title = snapshot.title.ifBlank { prev?.title?.ifBlank { fallbackTitle } ?: fallbackTitle },
+                    subtitle = snapshot.subtitle.ifBlank { prev?.subtitle?.ifBlank { fallbackSubtitle } ?: fallbackSubtitle },
+                    avatarUrl = snapshot.avatarUrl.ifBlank { prev?.avatarUrl?.ifBlank { fallbackAvatar } ?: fallbackAvatar },
+                    previewImageUrl = snapshot.previewImageUrl.ifBlank {
+                        prev?.previewImageUrl?.ifBlank { fallbackPreview } ?: fallbackPreview
+                    },
+                    metaJson = if (snapshot.metaJson.isNotBlank() && snapshot.metaJson != "{}") {
+                        snapshot.metaJson
+                    } else {
+                        prev?.metaJson?.takeIf { it.isNotBlank() && it != "{}" } ?: fallbackMeta
+                    },
+                    addedAt = prev?.addedAt ?: timestampMs,
+                )
+            }
+            upsertItems(rows)
         }
-        upsertItems(rows)
+        if (touchedFolderIds.isNotEmpty()) {
+            touchFolders(ownerUid, touchedFolderIds, timestampMs)
+        }
+        return hasMissingLocalFolder
     }
 
     @Transaction

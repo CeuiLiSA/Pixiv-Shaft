@@ -28,6 +28,7 @@ import ceui.lisa.databinding.ItemFolderCollectionCardBinding
 import ceui.lisa.databinding.ItemFolderDetailHeroBinding
 import ceui.lisa.databinding.ItemFolderEmptyNoticeBinding
 import ceui.lisa.utils.GlideUtil
+import ceui.pixiv.db.folder.FolderApiException
 import ceui.pixiv.db.folder.FolderDetailTypeFilter
 import ceui.pixiv.db.folder.FolderItemKey
 import ceui.pixiv.db.folder.FolderItemType
@@ -40,6 +41,7 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.ui.artlist.ArtlistNavigation
 import ceui.pixiv.ui.common.UserFeedFragment
 import ceui.pixiv.ui.common.UserFeedItem
 import ceui.pixiv.ui.common.viewBinding
@@ -58,12 +60,13 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import com.bumptech.glide.Glide
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.Locale
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.util.Locale
-import javax.inject.Inject
 
 /**
  * 统一自定义文件夹详情页（#1463，路由 [ceui.pixiv.ui.navigation.TemplateRoute.FOLDER_DETAIL]）。
@@ -76,7 +79,11 @@ import javax.inject.Inject
  * - 任意项长按或点击 `⋯`：移出此文件夹（带 Undo 撤销）、管理所属文件夹、打开详情。
  */
 @AndroidEntryPoint
-class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
+class FolderDetailFragment : UserFeedFragment(
+    contentLayoutId = R.layout.fragment_folder_detail,
+    fadePreviewImagesOnLoad = false,
+    requireKnownFollowState = true,
+) {
 
     @Inject
     lateinit var repository: UserFolderRepository
@@ -128,12 +135,25 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
             insets
         }
 
-        // 触发一次云端同步拉取最新成员
-        viewLifecycleOwner.lifecycleScope.launch {
-            repository.syncFolderDetail(folderId)
+        if (folderId <= 0L) {
+            Toast.makeText(ctx, R.string.folders_err_not_found, Toast.LENGTH_SHORT).show()
+            activity?.finish()
+            return
         }
 
-        // 实时合并 Room 文件夹概要 + 成员 + 类型筛选 + 搜索关键字
+        // 监听下拉刷新/首屏同步返回的 404（远端已删除），及时提示并退出，避免停留在死白页
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                filterViewModel.folderNotFound.collect { missing ->
+                    if (missing && isAdded) {
+                        Toast.makeText(requireContext(), R.string.folders_err_not_found, Toast.LENGTH_SHORT).show()
+                        activity?.finish()
+                    }
+                }
+            }
+        }
+
+        // 实时合并 Room 文件夹概要 + 成员 + 类型筛选 + 搜索关键字（collectLatest 取消快速输入时的旧水合任务）
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(
@@ -143,7 +163,7 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
                     filterViewModel.searchQuery,
                 ) { summary, items, filter, query ->
                     DetailSnapshot(summary, items, filter, query)
-                }.collect { snap ->
+                }.collectLatest { snap ->
                     applySnapshot(snap)
                 }
             }
@@ -227,18 +247,25 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
                 openEditAppearanceSheet()
             }
 
-            b.heroSearchInput.background = shape(
+            b.heroSearchBox.background = shape(
                 ctx.dpF(16f),
                 palette.cardFill,
                 palette.cardHairline,
                 ctx.hairlinePx(),
             )
+            b.heroSearchClear.imageTintList = ColorStateList.valueOf(ctx.color(ceui.pixiv.witstudio.R.color.wit_text_3))
+            b.heroSearchClear.setOnClickListener {
+                WitHaptics.selection(it)
+                b.heroSearchInput.setText("")
+            }
             b.heroSearchInput.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
+                    val text = s?.toString().orEmpty()
+                    b.heroSearchClear.isVisible = text.isNotEmpty()
                     if (suppressSearchWatcher) return
-                    filterViewModel.searchQuery.value = s?.toString().orEmpty()
+                    filterViewModel.searchQuery.value = text
                 }
             })
 
@@ -292,8 +319,10 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
                 s.bookmarkTagCount,
             )
 
+            val showArtlists = ArtlistNavigation.isAvailable() || s.artlistCount > 0
             b.filterAll.text = ctx.getString(R.string.folders_detail_all, s.itemCount)
             b.filterArtists.text = ctx.getString(R.string.folders_detail_artists, s.artistCount)
+            b.filterArtlists.isVisible = showArtlists
             b.filterArtlists.text = ctx.getString(R.string.folders_detail_artlists, s.artlistCount)
             b.filterBookmarkTags.text = ctx.getString(R.string.folders_detail_bookmark_tags, s.bookmarkTagCount)
 
@@ -309,6 +338,7 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
                 b.heroSearchInput.setSelection(expectedQuery.length)
                 suppressSearchWatcher = false
             }
+            b.heroSearchClear.isVisible = expectedQuery.isNotEmpty()
         },
     )
 
@@ -468,18 +498,7 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
             folderName = summary.name,
             existingItemKeys = existingKeys,
         ) { add, removeKeys ->
-            viewLifecycleOwner.lifecycleScope.launch {
-                repository.updateFolderItems(summary.id, add = add, removeKeys = removeKeys)
-                    .onFailure { err ->
-                        if (isAdded) {
-                            Toast.makeText(
-                                requireContext(),
-                                err.message ?: getString(R.string.folders_err_action_failed),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-            }
+            repository.updateFolderItems(summary.id, add = add, removeKeys = removeKeys)
         }
     }
 
@@ -487,29 +506,20 @@ class FolderDetailFragment : UserFeedFragment(R.layout.fragment_folder_detail) {
         val summary = latestSummary ?: return
         showFolderEditorSheet(
             context = requireContext(),
+            lifecycleScope = viewLifecycleOwner.lifecycleScope,
             initial = summary.folder,
             initialPreviews = summary.previewCards,
             initialItemCount = summary.itemCount,
-        ) { name, desc, colorHex, material ->
-            viewLifecycleOwner.lifecycleScope.launch {
-                repository.updateFolder(
-                    folderId = summary.id,
-                    name = name,
-                    description = desc,
-                    colorHex = colorHex,
-                    material = material,
-                ).onSuccess {
-                    if (isAdded) {
-                        Toast.makeText(requireContext(), R.string.folders_updated_toast, Toast.LENGTH_SHORT).show()
-                    }
-                }.onFailure { err ->
-                    if (isAdded) {
-                        Toast.makeText(
-                            requireContext(),
-                            err.message ?: getString(R.string.folders_err_action_failed),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+        ) { name, desc, colorHex, material, _ ->
+            repository.updateFolder(
+                folderId = summary.id,
+                name = name,
+                description = desc,
+                colorHex = colorHex,
+                material = material,
+            ).onSuccess {
+                if (isAdded) {
+                    Toast.makeText(requireContext(), R.string.folders_updated_toast, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -655,6 +665,7 @@ private data class FolderDetailEmptyItem(
 internal class FolderDetailFilterViewModel : ViewModel() {
     val typeFilter = MutableStateFlow(FolderDetailTypeFilter.ALL)
     val searchQuery = MutableStateFlow("")
+    val folderNotFound = MutableStateFlow(false)
 }
 
 private suspend fun buildFolderDetailFeedItems(
@@ -715,7 +726,12 @@ private class FolderDetailSyncSource(
     private val filterViewModel: FolderDetailFilterViewModel,
 ) : FeedSource<Unit> {
     override suspend fun load(cursor: Unit?): FeedPage<Unit> {
-        repository.syncFolderDetail(folderId)
+        val syncResult = repository.syncFolderDetail(folderId)
+        val err = syncResult.exceptionOrNull()
+        if (err is FolderApiException && err.code == "folder_not_found") {
+            filterViewModel.folderNotFound.value = true
+            return FeedPage(items = emptyList(), nextCursor = null)
+        }
         val summary = repository.observeFolderSummary(folderId).first()
             ?: return FeedPage(items = emptyList(), nextCursor = null)
         val items = repository.observeFolderItems(folderId).first()
