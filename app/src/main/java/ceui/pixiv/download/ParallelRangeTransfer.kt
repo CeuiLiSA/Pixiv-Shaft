@@ -391,7 +391,9 @@ internal class ParallelRangeTransfer(
                                         triedIps,
                                         currentProtocol,
                                     )
-                                    if (route == null) {
+                                    if (route == null ||
+                                        (route.ip == currentRoute?.ip && route.mode == currentRoute?.mode)
+                                    ) {
                                         Timber.tag(TAG).i("original edge jump unavailable host=%s", request.url.host)
                                         return@launch
                                     }

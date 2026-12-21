@@ -304,6 +304,66 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `syncUserPreferredEdge retires cached image engines when locking manual preferred edge`() {
+        var manual: String? = null
+        val created = mutableMapOf<String, FakeCronetEngine>()
+        val router = newTestRouter(
+            candidates = listOf("104.18.0.1", "104.18.0.2"),
+            userPreferredIpProvider = { manual },
+            isImageLoadingRouter = true,
+            engineCreator = { ip, _ -> FakeCronetEngine(ip).also { created[ip] = it } },
+        )
+        router.acquireActiveEngine()!!.release()
+        router.acquireImageEngine("104.18.0.2")!!.release()
+        router.acquireImageEngine("104.18.0.3")!!.release()
+        assertFalse(created.getValue("104.18.0.2").shutdownCalled.get())
+        assertFalse(created.getValue("104.18.0.3").shutdownCalled.get())
+
+        manual = "104.18.0.9"
+        router.syncUserPreferredEdge()
+
+        assertEquals("104.18.0.9", router.getActiveEdgeIp())
+        assertTrue(created.getValue("104.18.0.1").shutdownCalled.get())
+        assertTrue(created.getValue("104.18.0.2").shutdownCalled.get())
+        assertTrue(created.getValue("104.18.0.3").shutdownCalled.get())
+    }
+
+    @Test
+    fun `applyEchConfig rotates initialized image router and its cached image engines`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x51 }
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(native)
+        val apiEngines = mutableListOf<FakeCronetEngine>()
+        val imageEngines = mutableListOf<FakeCronetEngine>()
+        val imageRouter = newTestRouter(
+            candidates = listOf("104.18.0.10", "104.18.0.11"),
+            echCoordinator = coordinator,
+            isImageLoadingRouter = true,
+            engineCreator = { ip, _ -> FakeCronetEngine(ip).also { imageEngines += it } },
+        )
+        val apiRouter = newTestRouter(
+            candidates = listOf("104.18.42.239"),
+            echCoordinator = coordinator,
+            engineCreator = { ip, _ -> FakeCronetEngine(ip).also { apiEngines += it } },
+            imageRouterFactory = { imageRouter },
+        )
+        apiRouter.acquireActiveEngine()!!.release()
+        val img = apiRouter.imageLoadingRouter()
+        img.acquireActiveEngine()!!.release()
+        img.acquireImageEngine("104.18.0.11")!!.release()
+        assertEquals(1, apiEngines.size)
+        assertEquals(2, imageEngines.size)
+
+        val res = apiRouter.applyEchConfig(freshConfig)
+        assertTrue(res?.applied == true)
+        assertTrue(apiEngines[0].shutdownCalled.get())
+        assertEquals(2, apiEngines.size)
+        assertTrue(imageEngines[0].shutdownCalled.get())
+        assertTrue(imageEngines[1].shutdownCalled.get())
+        assertEquals(3, imageEngines.size)
+    }
+
+    @Test
     fun `paused Cronet stream resumes reading when unpaused under active throttle`() {
         withCloudflareImages {
             val payload = "01234567".repeat(8 * 1024)
@@ -1339,6 +1399,7 @@ class CronetEdgeRouterTest {
         userPreferredIpProvider: () -> String? = { CfPreferredEdgeStore.activeIpv4OrNull() },
         discoveredIpProvider: () -> String? = { null },
         isImageLoadingRouter: Boolean = false,
+        imageRouterFactory: (() -> CronetEdgeRouter)? = null,
     ): CronetEdgeRouter {
         val directExecutor = Executor { it.run() }
         val directService = DirectExecutorService(directExecutor)
@@ -1375,6 +1436,7 @@ class CronetEdgeRouterTest {
             echCoordinator = echCoordinator,
             echEngineRotateExecutor = directService,
             discoveredIpProvider = discoveredIpProvider,
+            imageRouterFactory = imageRouterFactory,
             isImageLoadingRouter = isImageLoadingRouter,
         )
     }

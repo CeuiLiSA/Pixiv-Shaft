@@ -1983,9 +1983,10 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         val client = buildImageDownloadClient()
         val t0 = System.currentTimeMillis()
         var result: Pair<TestStep, Boolean>
+        var activeCall: ImageHeaderHedgeCall? = null
         try {
             val request = ImageProbeSample.request(realUrl)
-            val call = ImageHeaderHedgeCall(client, request)
+            val call = ImageHeaderHedgeCall(client, request).also { activeCall = it }
             result = call.execute().use { resp ->
                 // TTFB：响应头到达（execute 返回）。注意连接池为 0，每次都是新建连接，
                 // 所以这个 TTFB 天然含 TCP+TLS 握手再加一个往返，必然大于握手采样值——
@@ -2059,6 +2060,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     TestStep(label, detail, st) to slow
                 }
             }
+        } catch (ce: CancellationException) {
+            activeCall?.cancel()
+            throw ce
         } catch (e: Exception) {
             Timber.e(e)
             log("$label: 请求失败 ${e.message}")

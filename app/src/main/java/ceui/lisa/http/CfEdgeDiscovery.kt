@@ -25,6 +25,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -65,6 +66,8 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val apiSucceeded = MutableStateFlow(false)
     private val inFlight = AtomicInteger()
+    private val generation = AtomicLong()
+    private val storeLock = Any()
     private var started = false
     private var automaticDisabledForSession = false
     private var automaticJob: Job? = null
@@ -96,34 +99,45 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             return
         }
         automaticDisabledForSession = true
-        val previous = automaticJob
-        previous?.cancel()
+        val expectedGeneration = generation.incrementAndGet()
+        val previousAuto = automaticJob
+        val previousManual = manualJob
+        previousAuto?.cancel()
+        previousManual?.cancel()
         manualJob = owner.lifecycleScope.launch {
             try {
-                previous?.join()
+                previousAuto?.join()
+                previousManual?.join()
                 withContext(Dispatchers.IO) {
                     val result = scanOnNetwork(network, automatic = false)
                     if (result == null) {
-                        appendReport("探测已停止，网络或设置发生变化。")
+                        if (generation.get() == expectedGeneration) {
+                            appendReport("探测已停止，网络或设置发生变化。")
+                        }
                     } else {
-                        saveResult(result)
+                        saveResult(result, expectedGeneration)
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                appendReport("探测未完成。请查看 CfEdgeDiscovery 日志。")
+                if (generation.get() == expectedGeneration) {
+                    appendReport("探测未完成。请查看 CfEdgeDiscovery 日志。")
+                }
                 Timber.tag(TAG).d(failure, "Manual edge discovery failed")
             }
         }
     }
 
     fun clearMeasurements() {
+        generation.incrementAndGet()
         automaticJob?.cancel()
         manualJob?.cancel()
         automaticDisabledForSession = true
-        MMKV.defaultMMKV()?.removeValueForKey(STORE_KEY)
-        CfDiscoveredEdges.clear()
+        synchronized(storeLock) {
+            MMKV.defaultMMKV()?.removeValueForKey(STORE_KEY)
+            CfDiscoveredEdges.clear()
+        }
         IO_EXECUTOR.execute { CronetInterceptor.syncEdgeSelection(true, true) }
         _report.value = "已停止探测并清除记录。"
     }
@@ -132,9 +146,8 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         _report.update { "$it\n$line" }
     }
 
-    private fun saveResult(result: ScanResult) {
-        if (!discoveryEnabled()) return
-        val previous = CfDiscoveredEdges.load()
+    private fun saveResult(result: ScanResult, expectedGeneration: Long) {
+        if (generation.get() != expectedGeneration || !discoveryEnabled()) return
         val apiIp = result.apiIp?.takeIf {
             CloudflareIpv4Ranges.isCloudflareIpv4(it) && result.currentApiIp == CronetInterceptor.getActiveEdgeIp()
         }
@@ -143,23 +156,33 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 result.currentImageIp == CronetInterceptor.getActiveImageEdgeIp()
         }
         val now = System.currentTimeMillis()
-        if (apiIp != null || imageIp != null) {
-            val imageAlternates = if (imageIp != null) {
-                result.images.sortedBy { it.imageTotalMs }.map { it.ip }
-                    .filter { it != imageIp && CloudflareIpv4Ranges.isCloudflareIpv4(it) }
-                    .distinct().take(CfDiscoveredEdges.MAX_IMAGE_ALTERNATES)
-            } else {
-                previous.imageAlternates
-            }
-            val saved = CfDiscoveredEdges.save(
-                CfDiscoveredEdges(
+        var saved = false
+        var savedRoutes: CfDiscoveredEdges? = null
+        synchronized(storeLock) {
+            if (generation.get() != expectedGeneration || !discoveryEnabled()) return
+            val previous = CfDiscoveredEdges.load()
+            if (apiIp != null || imageIp != null) {
+                val imageAlternates = if (imageIp != null) {
+                    result.images.sortedBy { it.imageTotalMs }.map { it.ip }
+                        .filter { it != imageIp && CloudflareIpv4Ranges.isCloudflareIpv4(it) }
+                        .distinct().take(CfDiscoveredEdges.MAX_IMAGE_ALTERNATES)
+                } else {
+                    previous.imageAlternates
+                }
+                val record = CfDiscoveredEdges(
                     apiIp ?: previous.apiIp,
                     if (apiIp != null) now else previous.apiAtMs,
                     imageIp ?: previous.imageIp,
                     if (imageIp != null) now else previous.imageAtMs,
                     imageAlternates,
-                ),
-            )
+                )
+                saved = CfDiscoveredEdges.save(record)
+                if (saved) savedRoutes = record
+            }
+            if (result.images.isNotEmpty()) MMKV.defaultMMKV()?.encode(STORE_KEY, Gson().toJson(result.images))
+        }
+        if (generation.get() != expectedGeneration) return
+        if (apiIp != null || imageIp != null) {
             if (saved) {
                 CronetInterceptor.syncEdgeSelection(
                     apiIp != null && apiIp != result.currentApiIp,
@@ -167,7 +190,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 )
                 apiIp?.let { appendReport("API / 网页 · 已记录 $it · 当前 ${CronetInterceptor.getActiveEdgeIp()}") }
                 if (imageIp != null) {
-                    val routes = CfDiscoveredEdges.load()
+                    val routes = savedRoutes ?: CfDiscoveredEdges.load()
                     appendReport("图片 · 分流 ${routes.activeImageIps.joinToString()}")
                     appendReport("原图掉速可跳转 ${routes.imageIps.joinToString()}")
                     Timber.tag(TAG).i(
@@ -180,7 +203,6 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 appendReport("边缘记录保存失败。")
             }
         }
-        if (result.images.isNotEmpty()) MMKV.defaultMMKV()?.encode(STORE_KEY, Gson().toJson(result.images))
         Timber.tag(TAG).i("Edge discovery result: %s", result)
     }
 
@@ -237,8 +259,9 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                             delay(IDLE_CHECK_MS)
                             continue
                         }
+                        val expectedGeneration = generation.get()
                         val result = withContext(Dispatchers.IO) {
-                            scanOnNetwork(network, automatic = true)?.also { saveResult(it) }
+                            scanOnNetwork(network, automatic = true)?.also { saveResult(it, expectedGeneration) }
                         }
                         if (result == null) {
                             delay(IDLE_CHECK_MS)

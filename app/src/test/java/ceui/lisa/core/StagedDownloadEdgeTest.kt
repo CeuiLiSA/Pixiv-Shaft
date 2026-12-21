@@ -122,6 +122,117 @@ class StagedDownloadEdgeTest {
         }
     }
 
+    @Test
+    fun `execute allows fresh 200 response from a different edge when resuming`() {
+        val image = ByteArray(1024) { (it % 251).toByte() }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(image)))
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val routed = chain.request().newBuilder()
+                        .tag(
+                            ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity::class.java,
+                            ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity("104.16.0.2"),
+                        )
+                        .build()
+                    chain.proceed(routed)
+                }
+                .build()
+            val edge = StagedDownloadEdge(client)
+            val request = Request.Builder()
+                .url(server.url("/img-original/sample.jpg"))
+                .header("Range", "bytes=5-")
+                .build()
+            val resp = edge.execute(request, manifest, offset = 5L, retry = false) { false }
+            resp!!.use {
+                assertEquals(200, it.code)
+                assertEquals("104.16.0.2", StagedDownloadEdge.responseIp(it))
+            }
+        }
+    }
+
+    @Test
+    fun `execute rejects unvalidated 206 response from a different edge with InvalidImageRange`() {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 5-9/10")
+                    .setHeader("ETag", "\"v2\"")
+                    .setBody("01234"),
+            )
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val routed = chain.request().newBuilder()
+                        .tag(
+                            ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity::class.java,
+                            ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity("104.16.0.2"),
+                        )
+                        .build()
+                    chain.proceed(routed)
+                }
+                .build()
+            val edge = StagedDownloadEdge(client)
+            val request = Request.Builder()
+                .url(server.url("/img-original/sample.jpg"))
+                .header("Range", "bytes=5-")
+                .build()
+            val error = runCatching {
+                edge.execute(request, manifest, offset = 5L, retry = false) { false }
+            }.exceptionOrNull()
+            assertTrue(error is ParallelRangeTransfer.InvalidImageRange)
+        }
+    }
+
+    @Test
+    fun `startSlices clears range checkpoint when a later slice is rejected`() {
+        val image = ByteArray(1024 * 1024) { (it % 251).toByte() }
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val range = request.getHeader("Range")
+                    return if (range == null) {
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setHeader("Accept-Ranges", "bytes")
+                            .setHeader("ETag", "\"v1\"")
+                            .setBody(Buffer().write(image))
+                    } else {
+                        MockResponse().setResponseCode(200).setBody(Buffer().write(image))
+                    }
+                }
+            }
+            val client = OkHttpClient.Builder()
+                .readTimeout(2, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val routed = chain.request().newBuilder()
+                        .tag(
+                            ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity::class.java,
+                            ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity("104.16.0.1"),
+                        )
+                        .build()
+                    chain.proceed(routed)
+                }
+                .build()
+            val stageDir = files.newFolder("staging-start")
+            val key = StageStore.keyForUrl(url)
+            val stageFile = StageStore.partFile(stageDir, key)
+            val metaFile = StageStore.metaFile(stageDir, key)
+            val rangeStage = ceui.pixiv.imageloader.OriginalImageRangeStage(stageDir, key)
+            val edge = StagedDownloadEdge(client)
+            val request = Request.Builder().url(server.url("/img-original/sample.jpg")).build()
+            val initialResponse = edge.execute(request, null, offset = 0L, retry = false) { false }!!
+            val error = initialResponse.use { resp ->
+                runCatching {
+                    edge.startSlices(resp, url, stageFile, metaFile) { _, _ -> }
+                }.exceptionOrNull()
+            }
+            assertTrue(error is ParallelRangeTransfer.InvalidImageRange)
+            assertFalse(rangeStage.file.exists())
+            assertEquals(null, rangeStage.read(url))
+        }
+    }
+
     private fun response(
         code: Int = 206,
         range: String = "bytes 5-9/10",

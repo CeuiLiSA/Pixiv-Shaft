@@ -56,8 +56,13 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
             manifest,
             allowEdgeJump = CfPreferredEdgeStore.DefaultBackend.loadConfigured().isBlank(),
         )
-        finishSlices(stage, stageFile, metaFile, manifest, transfer) {
-            transfer.writeDownload(call, response, stage.file, progress::accept)
+        try {
+            finishSlices(stage, stageFile, metaFile, manifest, transfer) {
+                transfer.writeDownload(call, response, stage.file, progress::accept)
+            }
+        } catch (rejected: ParallelRangeTransfer.InvalidImageRange) {
+            stage.clear()
+            throw rejected
         }
         return transfer.total
     }
@@ -154,6 +159,7 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         stage.clear()
     }
 
+    @Throws(IOException::class)
     fun execute(
         request: Request,
         manifest: StageStore.Manifest?,
@@ -202,11 +208,11 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         }
         val call = client.newCall(request.withEdge(original))
         val response = call.execute()
-        if (offset > 0 && manifest != null && responseIp(response) != savedIp &&
+        if (offset > 0 && manifest != null && response.code == 206 && responseIp(response) != savedIp &&
             (response.request.url != request.url || !matchesResume(response, manifest, offset))
         ) {
             response.close()
-            throw IOException("Cannot resume staged download on a different edge")
+            throw ParallelRangeTransfer.InvalidImageRange("Cannot resume staged download on a different edge")
         }
         originalCall = call
         return response.also { previousResponse = it }

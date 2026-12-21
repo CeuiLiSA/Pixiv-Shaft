@@ -308,11 +308,8 @@ internal class CronetEdgeRouter(
     ): CronetEchCoordinator.ApplyConfigResult? {
         val res = echCoordinator?.applyManualConfig(bytes, source) ?: return null
         if (res.needEngineRotate) {
-            synchronized(lock) {
-                if (activeEngine != null && !engineUnavailable) {
-                    recreateActiveEngineLocked()
-                }
-            }
+            rotateEnginesForEchUpdate()
+            initializedImageRouter()?.rotateEnginesForEchUpdate()
         }
         return res
     }
@@ -320,11 +317,8 @@ internal class CronetEdgeRouter(
     fun resetEchConfigToSeed(): CronetEchCoordinator.ApplyConfigResult? {
         val res = echCoordinator?.resetToSeedConfig() ?: return null
         if (res.needEngineRotate) {
-            synchronized(lock) {
-                if (activeEngine != null && !engineUnavailable) {
-                    recreateActiveEngineLocked()
-                }
-            }
+            rotateEnginesForEchUpdate()
+            initializedImageRouter()?.rotateEnginesForEchUpdate()
         }
         return res
     }
@@ -364,24 +358,48 @@ internal class CronetEdgeRouter(
             )
         }
         if (res.appliedToRuntime && coordinator.isTryEchEnabled() && coordinator.isDirectConnectEnabled()) {
-            synchronized(lock) {
-                if (activeEngine != null && !engineUnavailable) {
-                    recreateActiveEngineLocked()
-                }
-            }
+            rotateEnginesForEchUpdate()
+            initializedImageRouter()?.rotateEnginesForEchUpdate()
         }
         return res
+    }
+
+    private fun rotateEnginesForEchUpdate() {
+        synchronized(lock) {
+            imageEngines.values.forEach { it.retire() }
+            imageEngines.clear()
+            if (activeEngine != null && !engineUnavailable) {
+                recreateActiveEngineLocked()
+            }
+        }
     }
 
     /** 用户优选 CF 域名/IP 变更或冷启动失效时同步更新当前活跃边缘 IP。 */
     fun syncUserPreferredEdge() {
         synchronized(lock) {
-            val targetIp = resolveInitialEdgeIp()
+            val userPreferred = runCatching { userPreferredIpProvider() }.getOrNull()
+                ?.takeIf { isValidPublicIpv4(it) }
+            val targetIp = userPreferred ?: resolveFallbackEdgeIp()
             consecutiveFailures = 0
             lastAllFailedAtMs = Long.MIN_VALUE
             lastSwitchAtMs = Long.MIN_VALUE
             inFlightProbe?.cancel(false)
             inFlightProbe = null
+            if (isImageLoadingRouter && imageEngines.isNotEmpty()) {
+                val keepIps = if (userPreferred != null) {
+                    emptySet()
+                } else {
+                    CfDiscoveredEdges.load().imageIps.toSet()
+                }
+                val iterator = imageEngines.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (entry.key.first !in keepIps) {
+                        entry.value.retire()
+                        iterator.remove()
+                    }
+                }
+            }
             if (activeEdgeIp == targetIp) return
             if (activeEngine == null) {
                 activeEdgeIp = targetIp
@@ -578,11 +596,8 @@ internal class CronetEdgeRouter(
         try {
             echEngineRotateExecutor.execute {
                 echEngineRotatePending.set(false)
-                synchronized(lock) {
-                    if (activeEngine != null && !engineUnavailable) {
-                        recreateActiveEngineLocked()
-                    }
-                }
+                rotateEnginesForEchUpdate()
+                initializedImageRouter()?.rotateEnginesForEchUpdate()
             }
         } catch (t: Throwable) {
             echEngineRotatePending.set(false)
@@ -825,6 +840,8 @@ internal class CronetEdgeRouter(
 
     private fun rotateActiveEngineAfterEchUpdate(failedIp: String) {
         synchronized(lock) {
+            imageEngines.values.forEach { it.retire() }
+            imageEngines.clear()
             if (activeEdgeIp == failedIp) {
                 recreateActiveEngineLocked()
             }

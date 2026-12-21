@@ -1549,8 +1549,14 @@ public class Manager {
                         response = client.newCall(rb.build()).execute();
                     } else {
                         if (emitter.isDisposed()) return;
-                        response = edge.execute(rb.header("Accept-Encoding", "identity").build(),
-                                mf, existingLen, retry, emitter::isDisposed);
+                        try {
+                            response = edge.execute(rb.header("Accept-Encoding", "identity").build(),
+                                    mf, existingLen, retry, emitter::isDisposed);
+                        } catch (ceui.pixiv.download.ParallelRangeTransfer.InvalidImageRange rejected) {
+                            StageStore.clear(stageDir, stageKey);
+                            emitter.onError(rejected);
+                            return;
+                        }
                         if (response == null || emitter.isDisposed()) return;
                     }
                     int code = response.code();

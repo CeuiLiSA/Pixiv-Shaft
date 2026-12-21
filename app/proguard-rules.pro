@@ -115,6 +115,9 @@
 -keepclassmembers class ceui.lisa.feature.FeatureEntity { <fields>; }
 -keepclassmembers class ceui.pixiv.db.** { <fields>; }
 -keepclassmembers class ceui.pixiv.download.StageStore$Manifest { <fields>; }
+-keepclassmembers class ceui.pixiv.imageloader.OriginalImageRangeStage$Checkpoint { <fields>; }
+-keepclassmembers class ceui.pixiv.download.ParallelRangeTransfer$Offsets { <fields>; }
+-keepclassmembers class ceui.lisa.http.CfEdgeDiscovery$ImageMeasurement { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.synonym.SynonymDictBackup$*Json { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.history.BrowseHistoryBackup$PortableRecord { <fields>; }
 -keepclassmembers class ceui.pixiv.ui.history.BrowseHistoryBackup$RawBackup { <fields>; }
@@ -165,6 +168,9 @@
 -keep,allowobfuscation class ceui.pixiv.actions.Nana7miSearchTelemetry$Payload
 -keep,allowobfuscation class ceui.pixiv.actions.Nana7miSearchTelemetry$BatchPayload
 -keep,allowobfuscation class ceui.pixiv.download.StageStore$Manifest
+-keep,allowobfuscation class ceui.pixiv.imageloader.OriginalImageRangeStage$Checkpoint
+-keep,allowobfuscation class ceui.pixiv.download.ParallelRangeTransfer$Offsets
+-keep,allowobfuscation class ceui.lisa.http.CfEdgeDiscovery$ImageMeasurement
 -keep,allowobfuscation class ceui.pixiv.snapshot.SnapshotManifest
 -keep,allowobfuscation class ceui.pixiv.snapshot.SnapshotAssets
 -keep,allowobfuscation class ceui.pixiv.snapshot.SnapshotComments
