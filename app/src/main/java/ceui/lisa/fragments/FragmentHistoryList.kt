@@ -108,7 +108,7 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        historyViewport?.onCommitted(state, feedAdapter?.currentList)
+        historyViewport?.onCommitted(state)
     }
 
     override fun onDestroyView() {

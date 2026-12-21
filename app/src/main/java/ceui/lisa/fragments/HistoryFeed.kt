@@ -91,9 +91,19 @@ internal fun ImageView.recycleHistoryImage() {
     clearGlideOnRecycle()
 }
 
-interface HistoryFeedItem : FeedItem {
+sealed interface HistoryFeedItem : FeedItem {
     val entity: HistoryRecord
+    val visitTime: Long
     override val feedKey: Any get() = entity.target
+}
+
+internal fun HistoryFeedItem.withVisitTime(time: Long): HistoryFeedItem {
+    if (time <= visitTime) return this
+    return when (this) {
+        is HistoryIllustFeedItem -> copy(visitTime = time)
+        is HistoryNovelFeedItem -> copy(visitTime = time)
+        is HistoryUserFeedItem -> copy(visitTime = time)
+    }
 }
 
 data class HistoryIllustFeedItem(
@@ -102,13 +112,14 @@ data class HistoryIllustFeedItem(
     val isPlaceholder: Boolean = false,
     val isSelectionMode: Boolean = false,
     val isSelected: Boolean = false,
+    override val visitTime: Long = entity.viewedAt,
 ) : HistoryFeedItem {
     override fun equals(other: Any?): Boolean =
         other is HistoryIllustFeedItem && other.entity == entity &&
-            other.isSelectionMode == isSelectionMode && other.isSelected == isSelected
+            other.isSelectionMode == isSelectionMode && other.isSelected == isSelected && other.visitTime == visitTime
 
-    override fun hashCode(): Int = 31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
-        isSelected.hashCode()
+    override fun hashCode(): Int = 31 * (31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
+        isSelected.hashCode()) + visitTime.hashCode()
 }
 
 data class HistoryNovelFeedItem(
@@ -116,13 +127,14 @@ data class HistoryNovelFeedItem(
     val novel: Novel,
     val isSelectionMode: Boolean = false,
     val isSelected: Boolean = false,
+    override val visitTime: Long = entity.viewedAt,
 ) : HistoryFeedItem {
     override fun equals(other: Any?): Boolean =
         other is HistoryNovelFeedItem && other.entity == entity &&
-            other.isSelectionMode == isSelectionMode && other.isSelected == isSelected
+            other.isSelectionMode == isSelectionMode && other.isSelected == isSelected && other.visitTime == visitTime
 
-    override fun hashCode(): Int = 31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
-        isSelected.hashCode()
+    override fun hashCode(): Int = 31 * (31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
+        isSelected.hashCode()) + visitTime.hashCode()
 }
 
 sealed interface HistoryFeedCursor {
@@ -343,11 +355,11 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         },
         recycle = { it.binding.illustImage.recycleHistoryImage() },
         attach = { cell -> cell.itemOrNull?.let { renderHistorySnapshotButton(cell.binding, it) } },
-        // 内容指纹（illustID + time，与 equals 同一套）没变、只有选择态翻转 → 走增量，
-        // 不重跑 Glide。理由见 PAYLOAD_HISTORY_SELECTION 的注释。
+        // Only card controls and the displayed time changed. Keep the current cover request.
         changePayload = { old, new ->
             if (old.entity == new.entity &&
-                (old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
+                (old.visitTime != new.visitTime ||
+                    old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
             ) {
                 PAYLOAD_HISTORY_SELECTION
             } else {
@@ -357,6 +369,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         bindPayloads = { cell, payloads ->
             val item = cell.item
             if (payloads.isNotEmpty() && payloads.all { it === PAYLOAD_HISTORY_SELECTION }) {
+                cell.binding.time.text = historyTimeFormat.format(item.visitTime)
                 HistorySelectBadge.bindSelection(
                     cell.binding.selectCheck, cell.binding.deleteItem,
                     item.isSelectionMode, item.isSelected,
@@ -408,7 +421,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         )
         binding.title.text = illust.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = illust.user?.name.orEmpty()
-        binding.time.text = historyTimeFormat.format(entity.viewedAt)
+        binding.time.text = historyTimeFormat.format(item.visitTime)
 
         when {
             illust.isGif() -> { binding.pSize.isVisible = true; binding.pSize.text = getString(R.string.illust_badge_gif) }
@@ -463,7 +476,8 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
         // 同 historyIllustRenderer：选择态只刷勾标与删除钮，避免重发 Glide 造成封面闪烁。
         changePayload = { old, new ->
             if (old.entity == new.entity &&
-                (old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
+                (old.visitTime != new.visitTime ||
+                    old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
             ) {
                 PAYLOAD_HISTORY_SELECTION
             } else {
@@ -475,7 +489,9 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
             HistorySelectBadge.bindSelectionPayload(
                 payloads, cell.binding.selectCheck, cell.binding.deleteItem,
                 item.isSelectionMode, item.isSelected,
-            )
+            ).also { bound ->
+                if (bound) cell.binding.time.text = historyTimeFormat.format(item.visitTime)
+            }
         },
     ) { cell ->
         val binding = cell.binding
@@ -490,7 +506,7 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
         )
         binding.title.text = novel.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = novel.user?.name.orEmpty()
-        binding.time.text = historyTimeFormat.format(entity.viewedAt)
+        binding.time.text = historyTimeFormat.format(item.visitTime)
         // AI 角标：官方标记或标签命中（issue #1252，与屏蔽/详情页同口径）
         binding.badgeAi.isVisible = IllustNovelFilter.isAiWork(novel)
 

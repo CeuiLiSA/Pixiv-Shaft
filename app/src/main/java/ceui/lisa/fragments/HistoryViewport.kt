@@ -14,7 +14,6 @@ import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.HistoryViewer
 import ceui.pixiv.db.toCursor
 import ceui.pixiv.feeds.FeedCell
-import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.FeedViewModel
 import ceui.pixiv.feeds.LoadState
@@ -27,8 +26,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -45,15 +42,14 @@ internal class HistoryViewport(
     private val tab: Int,
     private val onRestorePermission: (HistoryViewer) -> Unit,
 ) {
-    private data class Visible(val row: HistoryRecord, val position: Int, val offset: Int)
-    private data class Anchor(val target: HistoryTarget?, val offset: Int)
+    private data class Visible(val row: HistoryRecord, val position: Int)
     private enum class Request { Poll, Viewport, Refresh }
 
     private val types = historyTypes(tab)
     private val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var pendingRequest: Request? = null
     private var lastRefresh: Int? = null
-    private var pendingAnchor: Anchor? = null
+    private var pendingHeadGeneration: Int? = null
     private var headDirty = false
     private var unavailable: HistoryUnavailableBar? = null
     private var permissionNoticeShown = false
@@ -65,13 +61,36 @@ internal class HistoryViewport(
             }
         })
         owner.lifecycleScope.launch {
+            history.localChanges.collect { change ->
+                val scope = search.currentScope(history)
+                if (change.uid != scope.uid || search.appliedScope(tab) != scope) return@collect
+                val visit = change.visit
+                if (visit != null && visit.type !in types) return@collect
+                val target = visit?.let { HistoryTarget(it.type, it.id) }
+                val state = model.uiState.value
+                val index = if (target == null) -1 else state.items.indexOfFirst {
+                    it is HistoryFeedItem && it.entity.viewerUid == change.uid && it.entity.target == target
+                }
+                if (visit != null && index >= 0) {
+                    val old = state.items[index] as HistoryFeedItem
+                    val updated = old.withVisitTime(visit.time)
+                    if (updated !== old) model.mutateItems(structural = false) { items ->
+                        items.toMutableList().apply { this[index] = updated }
+                    }
+                } else if (scope.onlineTab != tab) {
+                    headDirty = true
+                    enqueue(Request.Viewport)
+                }
+            }
+        }
+        owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 launch {
                     search.scopes(history).distinctUntilChanged().drop(1).collect { resetNotice() }
                 }
                 launch {
-                    merge(history.localChanges, sync.changed.map { it.uid }).collect { uid ->
-                        if (uid != search.currentScope(history).uid) return@collect
+                    sync.changed.collect { viewer ->
+                        if (viewer.uid != search.currentScope(history).uid) return@collect
                         headDirty = true
                         reloadVisible()
                     }
@@ -99,20 +118,14 @@ internal class HistoryViewport(
         }
     }
 
-    fun onCommitted(state: FeedUiState, displayed: List<FeedItem>?) {
-        pendingAnchor?.let { anchor ->
-            pendingAnchor = null
-            val position = if (anchor.target == null) {
-                0
-            } else {
-                displayed.orEmpty().indexOfFirst {
-                    (it as? HistoryFeedItem)?.entity?.target == anchor.target
-                }
-            }
-            if (position >= 0) {
+    fun onCommitted(state: FeedUiState) {
+        if (state === model.uiState.value) {
+            val headChanged = pendingHeadGeneration == state.refreshGeneration
+            pendingHeadGeneration = null
+            if (headChanged && !list.canScrollVertically(-1)) {
                 when (val manager = list.layoutManager) {
-                    is StaggeredGridLayoutManager -> manager.scrollToPositionWithOffset(position, anchor.offset)
-                    is LinearLayoutManager -> manager.scrollToPositionWithOffset(position, anchor.offset)
+                    is StaggeredGridLayoutManager -> manager.scrollToPositionWithOffset(0, 0)
+                    is LinearLayoutManager -> manager.scrollToPositionWithOffset(0, 0)
                 }
             }
         }
@@ -207,23 +220,20 @@ internal class HistoryViewport(
         val scope = search.currentScope(history)
         if (scope.onlineTab == tab) return
         val visible = visible()
-        val top = !list.canScrollVertically(-1)
+        // As in the bookmark library, defer foreground reconciliation while reading deeper rows.
+        if (list.canScrollVertically(-1)) return
         val old = state.items.filterIsInstance<HistoryFeedItem>()
         if (old.any { it.entity.viewerUid != scope.uid }) return
-        if (visible.isEmpty() && old.isNotEmpty() && !top) return
 
-        val first = if (top) 0 else old.indexOfFirst { it.entity.target == visible.firstOrNull()?.row?.target }
-        if (first < 0) return
         val last = old.indexOfLast { it.entity.target == visible.lastOrNull()?.row?.target }
-        val suffixStart = (maxOf(first, last) + OVERLAP + 1).coerceAtMost(old.size)
-        val prefix = old.take(first)
+        val suffixStart = (last.coerceAtLeast(0) + OVERLAP + 1).coerceAtMost(old.size)
         val suffix = old.drop(suffixStart)
-        val before = prefix.lastOrNull()?.entity?.toCursor()
         val boundary = suffix.firstOrNull()?.entity
-        val limit = maxOf(OVERLAP, suffixStart - first) + OVERLAP
+        val revisited = old.filter { it.visitTime > it.entity.viewedAt }.associateBy { it.entity.target }
+        val limit = maxOf(OVERLAP, suffixStart) + OVERLAP + revisited.size
         val oldCursor = model.currentCursor
         val (merged, next) = withContext(Dispatchers.IO) {
-            val rows = readHistoryRows(history, sync, scope, types, before, limit + 1)
+            val rows = readHistoryRows(history, sync, scope, types, null, limit + 1)
             if (boundary != null && rows.size > limit && rows.last().isAheadOf(boundary)) {
                 // The interval expanded beyond the bounded read. Leave the previous viewport valid.
                 return@withContext null
@@ -233,7 +243,16 @@ internal class HistoryViewport(
             } else {
                 rows.takeWhile { it.isAheadOf(boundary) }
             }
-            val fresh = (prefix + chunk.map(::historyFeedItem) + suffix).distinctBy { it.entity.target }
+            // Revisited cards display the new time but keep their prior sort keys during this feed generation.
+            val retained = old.take(suffixStart).mapNotNull { item ->
+                val target = item.entity.target
+                if (target !in revisited) return@mapNotNull null
+                history.localViewedAt(scope.uid, target)?.let(item::withVisitTime)
+            }
+            val head = (chunk.filterNot { it.target in revisited }.map(::historyFeedItem) + retained)
+                .sortedWith(compareByDescending<HistoryFeedItem> { it.entity.viewedAt }
+                    .thenBy { it.entity.targetType }.thenByDescending { it.entity.targetId })
+            val fresh = (head + suffix).distinctBy { it.entity.target }
             val cursor = if (boundary != null) {
                 oldCursor
             } else if (rows.size > limit) {
@@ -243,16 +262,13 @@ internal class HistoryViewport(
             }
             fresh to cursor
         } ?: return
-        if (scope != search.currentScope(history) || model.uiState.value !== state) return
-        if (top) headDirty = false
+        if (scope != search.currentScope(history) || model.uiState.value !== state || list.canScrollVertically(-1)) return
+        headDirty = false
         if (merged == state.items && next == model.currentCursor) return
         seedHistorySnapshots(merged)
-        pendingAnchor = if (top) {
-            Anchor(null, 0)
-        } else {
-            visible.firstOrNull { item -> merged.any { it.entity.target == item.row.target } }
-                ?.let { Anchor(it.row.target, it.offset) }
-        }
+        pendingHeadGeneration = if (merged.firstOrNull()?.entity?.target != old.firstOrNull()?.entity?.target) {
+            state.refreshGeneration
+        } else null
         model.adoptCursorAndMutateItems(next) { merged }
     }
 
@@ -268,7 +284,7 @@ internal class HistoryViewport(
             }
             val holder = list.getChildViewHolder(child) as? FeedCell<*, *> ?: return@mapNotNull null
             val row = (holder.itemOrNull as? HistoryFeedItem)?.entity ?: return@mapNotNull null
-            Visible(row, position, top - list.paddingTop)
+            Visible(row, position)
         }.sortedBy { it.position }
     }
 

@@ -25,7 +25,6 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +39,7 @@ import timber.log.Timber
 data class HistoryViewer(val uid: Long, val generation: String = UUID.randomUUID().toString())
 
 data class HistoryCursor(val time: Long, val type: String, val id: Long)
+internal data class LocalHistoryChange(val uid: Long, val visit: HistoryCursor? = null)
 
 @Singleton
 class BrowseHistory internal constructor(
@@ -70,8 +70,8 @@ class BrowseHistory internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + writer + errors)
     private val _viewer = MutableStateFlow(HistoryViewer(currentUid()))
     val viewer = _viewer.asStateFlow()
-    private val _localChanges = MutableSharedFlow<Long>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val localChanges = _localChanges.asSharedFlow()
+    private val _localChanges = MutableSharedFlow<LocalHistoryChange>(replay = 1)
+    internal val localChanges = _localChanges.asSharedFlow()
 
     fun isCurrentViewer(value: HistoryViewer): Boolean =
         viewer.value == value && currentUid() == value.uid
@@ -109,7 +109,7 @@ class BrowseHistory internal constructor(
             val record = HistoryRecord(owner.uid, type, id, viewedAt, titleFromSnapshot(snapshot), snapshot)
             val operation = if (wasSyncEnabled && syncRequested()) visitOperation(owner, record) else null
             if (dao.record(record, operation)) {
-                _localChanges.tryEmit(owner.uid)
+                _localChanges.emit(LocalHistoryChange(owner.uid, record.toCursor()))
                 if (operation != null) historySync.get().wakeQueue(owner)
             }
         }
@@ -144,7 +144,7 @@ class BrowseHistory internal constructor(
                 dao.record(row.copy(viewerUid = 0, title = row.title ?: titleFromSnapshot(row.payload)), null)
             }
         }
-        if (count > 0) _localChanges.tryEmit(0L)
+        if (count > 0) _localChanges.emit(LocalHistoryChange(0L))
         count
     }
 
@@ -168,6 +168,9 @@ class BrowseHistory internal constructor(
             includeCloud = !syncRequested() || settings.current()?.isSaveViewHistory == true,
         )
     }
+
+    internal fun localViewedAt(uid: Long, target: HistoryTarget): Long? =
+        dao.viewedAt(uid, target.type, target.id)
 
     suspend fun delete(rows: List<HistoryRecord>) = withContext(writer) {
         if (rows.isEmpty()) return@withContext
@@ -200,7 +203,7 @@ class BrowseHistory internal constructor(
                 }
             }
         }
-        _localChanges.tryEmit(uid)
+        _localChanges.emit(LocalHistoryChange(uid))
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
@@ -221,7 +224,7 @@ class BrowseHistory internal constructor(
                 if (syncRequested()) dao.enqueue(newOperation(owner, "clear_all"))
             }
         }
-        _localChanges.tryEmit(uid)
+        _localChanges.emit(LocalHistoryChange(uid))
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
@@ -232,8 +235,10 @@ class BrowseHistory internal constructor(
     }
 
     internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {
-        _localChanges.tryEmit(owner.uid)
-        if (wakeCloud) historySync.get().wakeQueue(owner)
+        scope.launch {
+            _localChanges.emit(LocalHistoryChange(owner.uid))
+            if (wakeCloud) historySync.get().wakeQueue(owner)
+        }
     }
 
     private fun newOperation(owner: HistoryViewer, op: String) = HistoryOperation(

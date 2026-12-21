@@ -245,7 +245,7 @@ abstract class LocalHistoryDao {
         WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id
     """
     )
-    protected abstract fun viewedAt(uid: Long, type: String, id: Long): Long?
+    abstract fun viewedAt(uid: Long, type: String, id: Long): Long?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract fun put(record: HistoryRecord)
