@@ -2,11 +2,12 @@ package ceui.pixiv.imageloader
 
 import ceui.lisa.activities.Shaft
 import ceui.pixiv.cache.OriginalImageCacheManager
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
 import timber.log.Timber
-import java.io.File
 
 /**
  * 进程级的共享任务注册表 —— V3 图片加载系统「共享 + 保留」的核心。
@@ -28,6 +29,9 @@ object ImageTaskRegistry {
     /** 下载协程的宿主作用域,进程级、不随 UI 销毁。 */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** 原图带宽钳制：视口内有原图在下载时对非视口原图主动限速。 */
+    internal val throttle = OriginalImageThrottle()
+
     /**
      * 按 [ImageRequest.isOriginal] 选抓字节的实现,任务本身不认识 Glide/OkHttp。
      *
@@ -37,16 +41,7 @@ object ImageTaskRegistry {
         if (request.isOriginal) ResumableOkHttpFetcher else GlideImageFetcher
 
     // 访问序 LinkedHashMap 实现 LRU
-    private val taskMap: LinkedHashMap<String, ImageLoadTask> =
-        object : LinkedHashMap<String, ImageLoadTask>(MAX_CACHE_SIZE, 0.75f, true) {
-            override fun removeEldestEntry(eldest: Map.Entry<String, ImageLoadTask>?): Boolean {
-                val evict = size > MAX_CACHE_SIZE
-                if (evict && eldest != null) {
-                    Timber.d("[ImgV3] registry EVICT url=${eldest.key.substringAfterLast('/')} state=${eldest.value.state.value} pool=$size")
-                }
-                return evict
-            }
-        }
+    private val taskMap = LinkedHashMap<String, ImageLoadTask>(MAX_CACHE_SIZE, 0.75f, true)
 
     /**
      * 取(或创建)某个请求对应的共享任务。同一 [ImageRequest.key] 恒返回同一实例。
@@ -71,7 +66,18 @@ object ImageTaskRegistry {
         }
 
         val fetcher = resolveFetcher(request)
-        val task = ImageLoadTask(request, scope, fetcher, initialFile = initialFile)
+        val task = ImageLoadTask(request, scope, fetcher, initialFile = initialFile, throttle = throttle)
+        if (taskMap.size >= MAX_CACHE_SIZE) {
+            // A paused original still owns its stage file and must remain single-flight.
+            val entries = taskMap.entries.iterator()
+            while (taskMap.size >= MAX_CACHE_SIZE && entries.hasNext()) {
+                val entry = entries.next()
+                if (!entry.value.hasInFlightOriginal()) {
+                    throttle.remove(entry.key)
+                    entries.remove()
+                }
+            }
+        }
         taskMap[request.key] = task
         Timber.d("[ImgV3] registry CREATE url=$shortUrl isOriginal=${request.isOriginal} autoStart=$autoStart hasInitial=${initialFile != null} pool=${taskMap.size}")
         if (autoStart) task.start()
@@ -102,9 +108,15 @@ object ImageTaskRegistry {
     @Synchronized
     internal fun peekTask(url: String): ImageLoadTask? = taskMap[url]
 
+    internal suspend fun cancelPausedOriginals() {
+        val tasks = synchronized(this) { taskMap.values.toList() }
+        tasks.mapNotNull { it.cancelPausedTransfer() }.joinAll()
+    }
+
     @Synchronized
     fun remove(url: String) {
         val removed = taskMap.remove(url)
+        throttle.remove(url)
         Timber.d("[ImgV3] registry REMOVE url=${url.substringAfterLast('/')} found=${removed != null} pool=${taskMap.size}")
     }
 }

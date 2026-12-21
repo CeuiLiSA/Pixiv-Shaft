@@ -3,6 +3,7 @@ package ceui.lisa.http
 import android.content.Context
 import android.os.SystemClock
 import ceui.lisa.activities.Shaft
+import ceui.lisa.utils.Params
 import com.tencent.mmkv.MMKV
 import java.io.File
 import java.io.InterruptedIOException
@@ -20,7 +21,10 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.chromium.net.CronetEngine
 import org.chromium.net.CronetException
 import org.chromium.net.NetworkException
@@ -61,7 +65,18 @@ internal class CronetEdgeRouter(
     },
     private val echCoordinator: CronetEchCoordinator? = null,
     private val echEngineRotateExecutor: ExecutorService = defaultEchEngineRotateExecutor,
+    val alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO,
+    private val discoveredIpProvider: () -> String? = { null },
+    imageRouterFactory: (() -> CronetEdgeRouter)? = null,
+    val isImageLoadingRouter: Boolean = false,
+    private val imageProtocolEngineFactory: ((String, File?, CronetAlpnMode) -> CronetEngine)? = null,
 ) {
+    private val imageRouter = lazy { imageRouterFactory?.invoke() }
+
+    fun imageLoadingRouter(): CronetEdgeRouter = checkNotNull(imageRouter.value)
+
+    fun initializedImageRouter(): CronetEdgeRouter? =
+        if (imageRouter.isInitialized()) imageRouter.value else null
 
     interface EngineFactory {
         @Throws(UnsatisfiedLinkError::class)
@@ -96,6 +111,7 @@ internal class CronetEdgeRouter(
         val protocol: String?,
         val elapsedMs: Long,
         val error: String? = null,
+        val traceResponseHeaders: String? = null,
     ) {
         /**
          * 分级评分，数值越小越优：
@@ -153,6 +169,7 @@ internal class CronetEdgeRouter(
                 false
             } else {
                 inFlight++
+                busyHandles.incrementAndGet()
                 true
             }
         }
@@ -161,6 +178,7 @@ internal class CronetEdgeRouter(
             val shouldShutdown = synchronized(stateLock) {
                 if (inFlight > 0) {
                     inFlight--
+                    busyHandles.decrementAndGet()
                 }
                 if (retired && inFlight == 0 && !shutdownScheduled) {
                     shutdownScheduled = true
@@ -203,6 +221,8 @@ internal class CronetEdgeRouter(
     }
 
     private val lock = Any()
+    private val imageEngines = LinkedHashMap<Pair<String, CronetAlpnMode>, ManagedEngine>(6, 0.75f, true)
+    private val busyHandles = AtomicInteger()
     private val echEngineRotatePending = AtomicBoolean(false)
 
     @Volatile
@@ -225,6 +245,7 @@ internal class CronetEdgeRouter(
     }
 
     private fun resolveFallbackEdgeIp(): String {
+        discoveredIpProvider()?.let { return it }
         val persisted = runCatching { preferredIpStore.load() }.getOrNull()
         if (persisted != null && isValidPublicIpv4(persisted)) {
             return persisted
@@ -233,6 +254,14 @@ internal class CronetEdgeRouter(
     }
 
     fun isUnavailable(): Boolean = engineUnavailable
+
+    fun hasActiveRequests(): Boolean = busyHandles.get() != 0 || synchronized(lock) { inFlightProbe != null }
+
+    internal fun closeMeasurementEngine() = synchronized(lock) {
+        engineUnavailable = true
+        activeEngine?.retire()
+        activeEngine = null
+    }
 
     fun getActiveEdgeIp(): String = activeEdgeIp
 
@@ -255,6 +284,8 @@ internal class CronetEdgeRouter(
                     consecutiveFailures = 0
                     lastAllFailedAtMs = Long.MIN_VALUE
                     lastSwitchAtMs = Long.MIN_VALUE
+                    imageEngines.values.forEach { it.retire() }
+                    imageEngines.clear()
                     if (activeEngine != null && !engineUnavailable) {
                         recreateActiveEngineLocked()
                     }
@@ -277,11 +308,8 @@ internal class CronetEdgeRouter(
     ): CronetEchCoordinator.ApplyConfigResult? {
         val res = echCoordinator?.applyManualConfig(bytes, source) ?: return null
         if (res.needEngineRotate) {
-            synchronized(lock) {
-                if (activeEngine != null && !engineUnavailable) {
-                    recreateActiveEngineLocked()
-                }
-            }
+            rotateEnginesForEchUpdate()
+            initializedImageRouter()?.rotateEnginesForEchUpdate()
         }
         return res
     }
@@ -289,11 +317,8 @@ internal class CronetEdgeRouter(
     fun resetEchConfigToSeed(): CronetEchCoordinator.ApplyConfigResult? {
         val res = echCoordinator?.resetToSeedConfig() ?: return null
         if (res.needEngineRotate) {
-            synchronized(lock) {
-                if (activeEngine != null && !engineUnavailable) {
-                    recreateActiveEngineLocked()
-                }
-            }
+            rotateEnginesForEchUpdate()
+            initializedImageRouter()?.rotateEnginesForEchUpdate()
         }
         return res
     }
@@ -333,23 +358,48 @@ internal class CronetEdgeRouter(
             )
         }
         if (res.appliedToRuntime && coordinator.isTryEchEnabled() && coordinator.isDirectConnectEnabled()) {
-            synchronized(lock) {
-                if (activeEngine != null && !engineUnavailable) {
-                    recreateActiveEngineLocked()
-                }
-            }
+            rotateEnginesForEchUpdate()
+            initializedImageRouter()?.rotateEnginesForEchUpdate()
         }
         return res
     }
 
+    private fun rotateEnginesForEchUpdate() {
+        synchronized(lock) {
+            imageEngines.values.forEach { it.retire() }
+            imageEngines.clear()
+            if (activeEngine != null && !engineUnavailable) {
+                recreateActiveEngineLocked()
+            }
+        }
+    }
+
     /** 用户优选 CF 域名/IP 变更或冷启动失效时同步更新当前活跃边缘 IP。 */
     fun syncUserPreferredEdge() {
-        val locked = runCatching { userPreferredIpProvider() }.getOrNull()?.takeIf { isValidPublicIpv4(it) }
         synchronized(lock) {
+            val userPreferred = runCatching { userPreferredIpProvider() }.getOrNull()
+                ?.takeIf { isValidPublicIpv4(it) }
+            val targetIp = userPreferred ?: resolveFallbackEdgeIp()
             consecutiveFailures = 0
             lastAllFailedAtMs = Long.MIN_VALUE
             lastSwitchAtMs = Long.MIN_VALUE
-            val targetIp = locked ?: resolveFallbackEdgeIp()
+            inFlightProbe?.cancel(false)
+            inFlightProbe = null
+            if (isImageLoadingRouter && imageEngines.isNotEmpty()) {
+                val keepIps = if (userPreferred != null) {
+                    emptySet()
+                } else {
+                    CfDiscoveredEdges.load().imageIps.toSet()
+                }
+                val iterator = imageEngines.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (entry.key.first !in keepIps) {
+                        entry.value.retire()
+                        iterator.remove()
+                    }
+                }
+            }
             if (activeEdgeIp == targetIp) return
             if (activeEngine == null) {
                 activeEdgeIp = targetIp
@@ -357,6 +407,66 @@ internal class CronetEdgeRouter(
                 switchActiveEngineLocked(targetIp, persist = false)
             }
         }
+    }
+
+    fun selectImageEdge(imageUrl: String): String? {
+        if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
+        val record = CfDiscoveredEdges.load()
+        if (record.imageIp != activeEdgeIp || record.imageAlternates.isEmpty()) return null
+        return imageEdgeForUrl(imageUrl, record.activeImageIps)
+            .takeUnless { it == activeEdgeIp }
+    }
+
+    fun selectImageRecovery(
+        currentIp: String,
+        protocol: okhttp3.Protocol,
+        excludeIps: Set<String> = emptySet(),
+    ): CronetInterceptor.ImageEdgeAffinity? {
+        if (!isImageLoadingRouter) return null
+        if (CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) {
+            Timber.tag("PixivImageRanges").i("original edge jump unavailable reason=preferred-edge")
+            return null
+        }
+        val record = CfDiscoveredEdges.load()
+        val candidates = record.recoveryImageIps(currentIp)
+        if (candidates.isEmpty()) {
+            Timber.tag("PixivImageRanges").i(
+                "original edge jump unavailable reason=no-candidate current=%s recorded=%s",
+                currentIp,
+                record.imageIps,
+            )
+            return null
+        }
+        val ip = candidates.firstOrNull { it !in excludeIps } ?: candidates.first()
+        return CronetInterceptor.ImageEdgeAffinity(ip, recoveryMode(protocol))
+    }
+
+    private fun recoveryMode(protocol: okhttp3.Protocol): CronetAlpnMode {
+        if (alpnMode != CronetAlpnMode.AUTO) return alpnMode
+        // 没有 ECH 时明文 TCP 路径大概率被中间人 RST，只在 QUIC 上硬换 IP。
+        if (echCoordinator?.isQuicEchActive() != true) return CronetAlpnMode.H3
+        return when (protocol) {
+            okhttp3.Protocol.QUIC -> CronetAlpnMode.HTTP_1_1
+            okhttp3.Protocol.HTTP_1_1 -> CronetAlpnMode.H2
+            else -> CronetAlpnMode.H3
+        }
+    }
+
+    @JvmOverloads
+    fun acquireImageEngine(ip: String, mode: CronetAlpnMode = alpnMode): ManagedEngine? = synchronized(lock) {
+        if (!isValidPublicIpv4(ip) || engineUnavailable) return null
+        if (mode != alpnMode && (alpnMode != CronetAlpnMode.AUTO || imageProtocolEngineFactory == null)) return null
+        if (ip == activeEdgeIp && mode == alpnMode) return acquireActiveEngine()
+        val key = ip to mode
+        imageEngines[key]?.let { if (it.tryAcquire()) return it }
+        val engine = createManagedEngineLocked(ip, mode) ?: return null
+        imageEngines[key] = engine
+        if (imageEngines.size > 5) {
+            val oldest = imageEngines.entries.iterator()
+            oldest.next().value.retire()
+            oldest.remove()
+        }
+        engine.takeIf { it.tryAcquire() }
     }
 
     /** 仅用于测试或诊断，强制把当前活跃引擎切到指定 IP（允许 TEST-NET IP 模拟黑洞故障）。 */
@@ -395,10 +505,14 @@ internal class CronetEdgeRouter(
         }
     }
 
-    private fun createAndInstallEngineLocked(edgeIp: String): ManagedEngine? {
+    private fun createManagedEngineLocked(edgeIp: String, mode: CronetAlpnMode = alpnMode): ManagedEngine? {
         val storageDir = storageAllocator.allocate()
         val engine = try {
-            engineFactory.create(edgeIp, storageDir)
+            if (mode == alpnMode) {
+                engineFactory.create(edgeIp, storageDir)
+            } else {
+                checkNotNull(imageProtocolEngineFactory).invoke(edgeIp, storageDir, mode)
+            }
         } catch (e: UnsatisfiedLinkError) {
             storageAllocator.release(storageDir)
             engineUnavailable = true
@@ -409,7 +523,12 @@ internal class CronetEdgeRouter(
             throw t
         }
         echCoordinator?.onEngineBuilt()
-        val managed = ManagedEngine(edgeIp, engine, storageDir)
+        return ManagedEngine(edgeIp, engine, storageDir)
+    }
+
+    private fun createAndInstallEngineLocked(edgeIp: String): ManagedEngine? {
+        val managed = createManagedEngineLocked(edgeIp) ?: return null
+        imageEngines.remove(edgeIp to alpnMode)?.retire()
         val previous = activeEngine
         activeEngine = managed
         activeEdgeIp = edgeIp
@@ -477,11 +596,8 @@ internal class CronetEdgeRouter(
         try {
             echEngineRotateExecutor.execute {
                 echEngineRotatePending.set(false)
-                synchronized(lock) {
-                    if (activeEngine != null && !engineUnavailable) {
-                        recreateActiveEngineLocked()
-                    }
-                }
+                rotateEnginesForEchUpdate()
+                initializedImageRouter()?.rotateEnginesForEchUpdate()
             }
         } catch (t: Throwable) {
             echEngineRotatePending.set(false)
@@ -724,6 +840,8 @@ internal class CronetEdgeRouter(
 
     private fun rotateActiveEngineAfterEchUpdate(failedIp: String) {
         synchronized(lock) {
+            imageEngines.values.forEach { it.retire() }
+            imageEngines.clear()
             if (activeEdgeIp == failedIp) {
                 recreateActiveEngineLocked()
             }
@@ -812,6 +930,9 @@ internal class CronetEdgeRouter(
                 val switched: Boolean
                 val installed: Boolean
                 synchronized(lock) {
+                    if (inFlightProbe !== future || future.isCancelled) {
+                        return ProbeOutcome(failedIp, null, false, null, attempts)
+                    }
                     val targetChanged = best.ip != activeEdgeIp
                     installed = if (targetChanged) {
                         switchActiveEngineLocked(best.ip, persist = true)
@@ -1000,10 +1121,24 @@ internal class CronetEdgeRouter(
             ),
         )
 
+        internal const val PXIMG_I_HOST = "i.pximg.net"
+
         @JvmField
         val DIRECT_CONNECT_HOSTS: Set<String> = Collections.unmodifiableSet(
             LinkedHashSet(DIRECT_CONNECT_HOST_LIST),
         )
+
+        /**
+         * 当前生效的直连白名单域名：开启「Pixiv 官方 (Cloudflare CDN)」时额外纳入
+         * `i.pximg.net`，复用同一套 Anycast 边缘 IP、QUIC(H3) 与 ECH 配置。
+         */
+        @JvmStatic
+        fun activeDirectConnectHostList(): List<String> =
+            if (ImageHostManager.isCloudflareEdgeMode()) {
+                DIRECT_CONNECT_HOST_LIST + PXIMG_I_HOST
+            } else {
+                DIRECT_CONNECT_HOST_LIST
+            }
 
         /**
          * 多网段 Cloudflare Anycast 候选池：
@@ -1055,28 +1190,75 @@ internal class CronetEdgeRouter(
             }
 
         @JvmStatic
-        fun buildHostResolverRules(edgeIp: String): String {
+        fun buildHostResolverRules(edgeIp: String): String = buildHostResolverRules(edgeIp, activeDirectConnectHostList())
+
+        private fun buildHostResolverRules(edgeIp: String, hosts: List<String>): String {
             require(isValidIpv4Syntax(edgeIp)) { "Invalid IPv4 syntax for HostResolverRules: $edgeIp" }
-            return DIRECT_CONNECT_HOST_LIST.joinToString(", ") { host -> "MAP $host $edgeIp" }
+            return hosts.joinToString(", ") { host -> "MAP $host $edgeIp" }
+        }
+
+        private val clearedBrokenAltSvcDirs = ConcurrentHashMap.newKeySet<String>()
+
+        @JvmStatic
+        internal fun clearBrokenAlternativeServicesIfNeeded(storageDir: File?, alpnMode: CronetAlpnMode) {
+            if (storageDir == null) return
+            if (alpnMode != CronetAlpnMode.AUTO || clearedBrokenAltSvcDirs.add(storageDir.absolutePath)) {
+                clearBrokenAlternativeServices(storageDir)
+            }
         }
 
         @JvmStatic
-        fun buildExperimentalOptions(edgeIp: String): String {
-            val rules = buildHostResolverRules(edgeIp)
-            // 1. HostResolverRules：把全部 6 个白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
+        internal fun clearBrokenAlternativeServices(storageDir: File?) {
+            val prefsFile = storageDir?.let { File(it, "prefs/local_prefs.json") } ?: return
+            if (!prefsFile.isFile) return
+            runCatching {
+                val root = com.google.gson.JsonParser.parseString(prefsFile.readText()).asJsonObject
+                val props = root.getAsJsonObject("net")?.getAsJsonObject("http_server_properties") ?: return
+                if (props.remove("broken_alternative_services") != null) {
+                    prefsFile.writeText(root.toString())
+                    Timber.tag("CronetEdgeRouter").i("Cleared persisted broken_alternative_services before H3 engine build")
+                }
+            }.onFailure { failure ->
+                Timber.tag("CronetEdgeRouter").w(failure, "Failed to clear broken_alternative_services")
+            }
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode = CronetAlpnMode.AUTO): String =
+            buildExperimentalOptions(edgeIp, alpnMode, activeDirectConnectHostList())
+
+        private fun buildExperimentalOptions(edgeIp: String, alpnMode: CronetAlpnMode, hosts: List<String>): String {
+            val rules = buildHostResolverRules(edgeIp, hosts)
+            val backoffOption = if (alpnMode != CronetAlpnMode.AUTO) {
+                ",\"exponential_backoff_on_initial_delay\":false"
+            } else {
+                ""
+            }
+            val forceQuicOrigins = if (alpnMode == CronetAlpnMode.H3) {
+                val origins = hosts.joinToString(",") { host -> "$host:443" }
+                ",\"origins_to_force_quic_on\":\"$origins\""
+            } else {
+                ""
+            }
+            // 1. HostResolverRules：把全部白名单域名统一映射到当前活跃的 Cloudflare 边缘 IP。
             // 2. QUIC 参数（经 libcronet url_request_context_config 确认支持）：
             //    - retry_without_alt_svc_on_quic_errors=false：QUIC 偶发失败时不要静默退回必遭
             //      TCP RST 的路径，让故障清晰上浮给 CronetEdgeRouter 计次与容灾切节点；
             //    - initial_delay_for_broken_alternative_service_seconds=1：避免单次 UDP 抖动把
             //      该域名的 QUIC 封禁默认的 300 秒；
             //    - store_server_configs_in_properties=true + max_server_configs_stored_in_properties=16：
-            //      持久化 6 个域名的 QUIC ServerConfig，加速复连握手。
+            //      持久化白名单域名的 QUIC ServerConfig，加速复连握手；
+            //    - 非 AUTO 模式下关闭 exponential_backoff_on_initial_delay；
+            //    - 仅 H3 严格模式下设置 origins_to_force_quic_on，避免 Cronet 在首连时抢跑 TCP HTTP/1.1。
             return "{\"HostResolverRules\":{\"host_resolver_rules\":\"$rules\"}," +
                 "\"QUIC\":{" +
                 "\"retry_without_alt_svc_on_quic_errors\":false," +
                 "\"initial_delay_for_broken_alternative_service_seconds\":1," +
                 "\"store_server_configs_in_properties\":true," +
                 "\"max_server_configs_stored_in_properties\":16" +
+                backoffOption +
+                forceQuicOrigins +
                 "}}"
         }
 
@@ -1180,14 +1362,18 @@ internal class CronetEdgeRouter(
 
         /** 轻量读取上次持久化的优选边缘 IP（不初始化 CronetEngine，不加载原生库）。 */
         @JvmStatic
-        fun peekPreferredEdgeIp(): String {
+        fun peekPreferredEdgeIp(): String = peekPreferredEdgeIp(image = false, includeDiscovered = false)
+
+        @JvmStatic
+        fun peekDiscoveredEdgeIp(image: Boolean): String = peekPreferredEdgeIp(image, includeDiscovered = true)
+
+        private fun peekPreferredEdgeIp(image: Boolean, includeDiscovered: Boolean): String {
             val userPreferred = CfPreferredEdgeStore.activeIpv4OrNull()
             if (userPreferred != null && isValidPublicIpv4(userPreferred)) {
                 return userPreferred
             }
-            val persisted = runCatching {
-                MMKV.defaultMMKV()?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
-            }.getOrNull()
+            val discovered = if (includeDiscovered) CfDiscoveredEdges.load() else null
+            val persisted = (if (image) discovered?.imageIp else discovered?.apiIp) ?: MmkvPreferredIpStore(image).load()
             return if (persisted != null && isValidPublicIpv4(persisted)) {
                 persisted
             } else {
@@ -1198,20 +1384,49 @@ internal class CronetEdgeRouter(
         @JvmStatic
         fun createDefault(context: Context): CronetEdgeRouter {
             val appContext = context.applicationContext ?: context
-            val allocator = DirectoryStorageAllocator(File(appContext.cacheDir, "cronet"))
+            return createDefault(appContext, CronetEchCoordinator.createDefault(appContext), image = false)
+        }
+
+        internal fun imageEdgeForUrl(imageUrl: String, edges: List<String>): String =
+            edges[Math.floorMod(imageUrl.hashCode(), edges.size)]
+
+        private fun createDefault(
+            appContext: Context,
+            echCoordinator: CronetEchCoordinator,
+            image: Boolean,
+        ): CronetEdgeRouter {
+            val alpnMode = CronetAlpnMode.fromId(Shaft.sSettings?.cronetAlpnMode)
+            val allocator = DirectoryStorageAllocator(File(appContext.cacheDir, if (image) "cronet-image" else "cronet"))
             val engineFactory = object : EngineFactory {
-                override fun create(edgeIp: String, storageDir: File?): CronetEngine = buildCronetEngine(appContext, edgeIp, storageDir)
+                override fun create(edgeIp: String, storageDir: File?): CronetEngine =
+                    buildCronetEngine(appContext, edgeIp, storageDir, alpnMode)
             }
             val edgeProbe = object : EdgeProbe {
                 override fun probe(
                     edgeIp: String,
                     timeoutMs: Long,
                     cancelSignal: AtomicBoolean,
-                ): ProbeAttempt = probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal)
+                ): ProbeAttempt {
+                    if (!image) return probeEdgeWithCronet(appContext, edgeIp, timeoutMs, cancelSignal, alpnMode)
+                    val attempt = probeEdgeWithCronet(
+                        appContext,
+                        edgeIp,
+                        timeoutMs,
+                        cancelSignal,
+                        alpnMode,
+                        ImageProbeSample.ILLUST_URL.toHttpUrl(),
+                        Params.IMAGE_REFERER,
+                    )
+                    val code = attempt.httpCode
+                    return if (code != null && code !in 200..299) {
+                        attempt.copy(httpCode = null, error = "Image probe HTTP $code")
+                    } else {
+                        attempt
+                    }
+                }
             }
             val dohProvider = DefaultDohIpProvider()
-            val store = MmkvPreferredIpStore()
-            val echCoordinator = CronetEchCoordinator.createDefault(appContext)
+            val store = MmkvPreferredIpStore(image)
             return CronetEdgeRouter(
                 engineFactory = engineFactory,
                 edgeProbe = edgeProbe,
@@ -1219,30 +1434,82 @@ internal class CronetEdgeRouter(
                 preferredIpStore = store,
                 storageAllocator = allocator,
                 echCoordinator = echCoordinator,
+                alpnMode = alpnMode,
+                discoveredIpProvider = {
+                    CfDiscoveredEdges.load().let { if (image) it.imageIp else it.apiIp }
+                },
+                imageRouterFactory = if (image) null else ({ createDefault(appContext, echCoordinator, image = true) }),
+                isImageLoadingRouter = image,
+                imageProtocolEngineFactory = if (image) {
+                    { ip, dir, mode -> buildCronetEngine(appContext, ip, dir, mode) }
+                } else {
+                    null
+                },
             )
         }
+
+        internal fun forImageMeasurement(context: Context, ip: String, mode: CronetAlpnMode): CronetEdgeRouter =
+            CronetEdgeRouter(
+                engineFactory = object : EngineFactory {
+                    override fun create(edgeIp: String, storageDir: File?): CronetEngine =
+                        buildCronetEngine(context, edgeIp, null, mode)
+                },
+                edgeProbe = object : EdgeProbe {
+                    override fun probe(edgeIp: String, timeoutMs: Long, cancelSignal: AtomicBoolean): ProbeAttempt =
+                        error("A pinned image measurement cannot switch edge")
+                },
+                dohIpProvider = object : DohIpProvider {
+                    override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> = emptyList()
+                },
+                preferredIpStore = object : PreferredIpStore {
+                    override fun load(): String? = null
+                    override fun save(ip: String) = Unit
+                },
+                storageAllocator = object : StorageAllocator {
+                    override fun allocate(): File? = null
+                    override fun release(dir: File?) = Unit
+                },
+                defaultCandidates = listOf(ip),
+                failureThreshold = Int.MAX_VALUE,
+                dohEnabledProvider = { false },
+                userPreferredIpProvider = { null },
+                alpnMode = mode,
+            )
 
         @Suppress("DEPRECATION")
         private fun buildCronetEngine(
             context: Context,
             edgeIp: String,
             storageDir: File?,
+            alpnMode: CronetAlpnMode,
         ): CronetEngine {
             val builder = org.chromium.net.ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .enableQuic(alpnMode.quicEnabled)
+                .enableHttp2(alpnMode.http2Enabled)
+                .setExperimentalOptions(buildExperimentalOptions(edgeIp, alpnMode))
             if (storageDir != null) {
                 if (!storageDir.exists()) {
                     storageDir.mkdirs()
                 }
+                clearBrokenAlternativeServicesIfNeeded(storageDir, alpnMode)
                 builder.setStoragePath(storageDir.absolutePath)
             }
-            for (host in DIRECT_CONNECT_HOST_LIST) {
-                builder.addQuicHint(host, 443, 443)
+            if (alpnMode.quicEnabled) {
+                for (host in activeDirectConnectHostList()) {
+                    builder.addQuicHint(host, 443, 443)
+                }
             }
             return builder.build()
         }
+
+        internal fun probeTraceWithCronet(
+            context: Context,
+            edgeIp: String,
+            target: HttpUrl,
+            timeoutMs: Long,
+            cancelSignal: AtomicBoolean,
+            mode: CronetAlpnMode,
+        ): ProbeAttempt = probeEdgeWithCronet(context, edgeIp, timeoutMs, cancelSignal, mode, target)
 
         /**
          * 用无盘临时 CronetEngine 对指定边缘 IP 发起真实业务探活：
@@ -1254,19 +1521,30 @@ internal class CronetEdgeRouter(
             edgeIp: String,
             timeoutMs: Long,
             cancelSignal: AtomicBoolean,
+            alpnMode: CronetAlpnMode,
+            traceTarget: HttpUrl? = null,
+            referer: String? = null,
         ): ProbeAttempt {
             val startMs = SystemClock.elapsedRealtime()
             if (cancelSignal.get()) {
                 return ProbeAttempt(edgeIp, null, null, 1L, "cancelled")
             }
             val probeEngine = org.chromium.net.ExperimentalCronetEngine.Builder(context)
-                .enableQuic(true)
-                .enableHttp2(true)
-                .addQuicHint(PROBE_HOST, 443, 443)
-                .setExperimentalOptions(buildExperimentalOptions(edgeIp))
+                .enableQuic(alpnMode.quicEnabled)
+                .enableHttp2(alpnMode.http2Enabled)
+                .apply { if (alpnMode.quicEnabled) addQuicHint(traceTarget?.host ?: PROBE_HOST, 443, 443) }
+                .setExperimentalOptions(
+                    if (traceTarget == null) {
+                        buildExperimentalOptions(edgeIp, alpnMode)
+                    } else {
+                        buildExperimentalOptions(edgeIp, alpnMode, listOf(traceTarget.host))
+                    },
+                )
                 .build()
 
+            val traceStartedAtMs = SystemClock.elapsedRealtime()
             val responseInfoRef = AtomicReference<UrlResponseInfo?>(null)
+            val headersElapsedMs = AtomicLong()
             val errorRef = AtomicReference<Throwable?>(null)
             val finishedLatch = CountDownLatch(1)
             val shutdownSubmitted = AtomicBoolean(false)
@@ -1288,7 +1566,7 @@ internal class CronetEdgeRouter(
             var requestStarted = false
             try {
                 val request = probeEngine.newUrlRequestBuilder(
-                    PROBE_URL,
+                    traceTarget?.toString() ?: PROBE_URL,
                     object : UrlRequest.Callback() {
                         override fun onRedirectReceived(
                             req: UrlRequest,
@@ -1300,6 +1578,9 @@ internal class CronetEdgeRouter(
                         }
 
                         override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
+                            if (traceTarget != null) {
+                                headersElapsedMs.set((SystemClock.elapsedRealtime() - traceStartedAtMs).coerceAtLeast(1L))
+                            }
                             responseInfoRef.compareAndSet(null, info)
                             // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
                             req.cancel()
@@ -1340,6 +1621,7 @@ internal class CronetEdgeRouter(
                     defaultProbeCallbackExecutor,
                 )
                     .addHeader("User-Agent", PROBE_USER_AGENT)
+                    .apply { if (referer != null) addHeader("Referer", referer) }
                     .build()
 
                 request.start()
@@ -1380,11 +1662,24 @@ internal class CronetEdgeRouter(
             val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
             val info = responseInfoRef.get()
             if (info != null) {
+                val protocol = info.negotiatedProtocol
+                if (!alpnMode.accepts(protocol)) {
+                    return ProbeAttempt(edgeIp, null, protocol, elapsed, alpnMode.mismatchMessage(protocol))
+                }
                 return ProbeAttempt(
                     ip = edgeIp,
                     httpCode = info.httpStatusCode,
-                    protocol = info.negotiatedProtocol,
-                    elapsedMs = elapsed,
+                    protocol = protocol,
+                    elapsedMs = headersElapsedMs.get().takeIf { it > 0 } ?: elapsed,
+                    traceResponseHeaders = if (traceTarget != null && info.httpStatusCode !in 200..299) {
+                        listOf("server", "cf-ray", "cf-mitigated").joinToString(" ") { name ->
+                            val value = info.allHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }
+                                ?.value?.firstOrNull().orEmpty().ifBlank { "-" }
+                            "$name=$value"
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
             val err = errorRef.get()
@@ -1455,14 +1750,17 @@ internal class CronetEdgeRouter(
         }
     }
 
-    private class MmkvPreferredIpStore : PreferredIpStore {
+    private class MmkvPreferredIpStore(private val image: Boolean) : PreferredIpStore {
+        private val key = if (image) "${PREF_KEY_PREFERRED_EDGE_IP}_image" else PREF_KEY_PREFERRED_EDGE_IP
+
         override fun load(): String? = runCatching {
-            MMKV.defaultMMKV()?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
+            val store = MMKV.defaultMMKV()
+            store?.decodeString(key, null) ?: store?.decodeString(PREF_KEY_PREFERRED_EDGE_IP, null)
         }.getOrNull()
 
         override fun save(ip: String) {
             runCatching {
-                MMKV.defaultMMKV()?.encode(PREF_KEY_PREFERRED_EDGE_IP, ip)
+                MMKV.defaultMMKV()?.encode(key, ip)
             }
         }
     }

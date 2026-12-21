@@ -48,6 +48,7 @@ final class DownloadTask {
     private final Consumer<String> onNext;
     private final Consumer<Throwable> onError;
     private final Runnable onFinally;
+    private final Runnable onStopped;
 
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicBoolean finallyRan = new AtomicBoolean(false);
@@ -61,11 +62,13 @@ final class DownloadTask {
     private Thread worker;
     private int phase = PRODUCING;
 
-    private DownloadTask(Body body, Consumer<String> onNext, Consumer<Throwable> onError, Runnable onFinally) {
+    private DownloadTask(Body body, Consumer<String> onNext, Consumer<Throwable> onError,
+                         Runnable onFinally, Runnable onStopped) {
         this.body = body;
         this.onNext = onNext;
         this.onError = onError;
         this.onFinally = onFinally;
+        this.onStopped = onStopped;
     }
 
     /**
@@ -75,7 +78,13 @@ final class DownloadTask {
      */
     static DownloadTask create(Body body, Consumer<String> onNext,
                                Consumer<Throwable> onError, Runnable onFinally) {
-        return new DownloadTask(body, onNext, onError, onFinally);
+        return create(body, onNext, onError, onFinally, () -> {});
+    }
+
+    /** onStopped releases resources only after the worker can no longer use them. */
+    static DownloadTask create(Body body, Consumer<String> onNext, Consumer<Throwable> onError,
+                               Runnable onFinally, Runnable onStopped) {
+        return new DownloadTask(body, onNext, onError, onFinally, onStopped);
     }
 
     /** 提交到 [io] 执行。可在 [create] 之后、句柄登记完成之后再调。 */
@@ -93,12 +102,19 @@ final class DownloadTask {
     /** 对应 {@code Disposable.dispose()}：幂等。 */
     void cancel() {
         if (!cancelled.compareAndSet(false, true)) return;
+        boolean neverStarted = false;
         synchronized (interruptLock) {
             Thread t = worker;
-            if (phase == PRODUCING && t != null && t != Thread.currentThread()) {
-                t.interrupt();
+            if (phase == PRODUCING) {
+                if (t == null) {
+                    phase = DONE;
+                    neverStarted = true;
+                } else if (t != Thread.currentThread()) {
+                    t.interrupt();
+                }
             }
         }
+        if (neverStarted) onStopped.run();
         runFinally();
     }
 
@@ -116,11 +132,8 @@ final class DownloadTask {
     }
 
     private void run() {
-        if (cancelled.get()) {
-            // 排队期间就被取消：doFinally 已在 cancel() 里跑过，Body 不再执行。
-            return;
-        }
         synchronized (interruptLock) {
+            if (cancelled.get()) return;
             worker = Thread.currentThread();
         }
         Emitter emitter = new Emitter();
@@ -147,7 +160,11 @@ final class DownloadTask {
                 worker = null;
                 Thread.interrupted();
             }
-            runFinally();
+            try {
+                onStopped.run();
+            } finally {
+                runFinally();
+            }
         }
     }
 

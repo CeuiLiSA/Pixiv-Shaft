@@ -42,24 +42,28 @@ object ImageHostManager {
 
     // Order == persisted Settings ordinal. Append new modes before CUSTOM only
     // while the feature is unshipped; once persisted, append at the end instead.
-    enum class Mode { PIXIV, PIXIV_CAT, PIXIV_RE, PIXIV_NL, CUSTOM }
+    enum class Mode { PIXIV, PIXIV_CAT, PIXIV_RE, PIXIV_NL, CUSTOM, PIXIV_CF }
 
     private const val PXIMG_I = "i.pximg.net"
     private const val PXIMG_S = "s.pximg.net"
     private const val PIXIV_CAT_I = "i.pixiv.cat"
+
     // pixiv.re / pixiv.nl: pixiv.cat 的备用镜像(同 i.pximg.net 路径反代)。
     // pixiv.cat 主域名在中国大陆被墙,pixiv.re 为大陆推荐镜像(issue #865 追加)。
     private const val PIXIV_RE_I = "i.pixiv.re"
     private const val PIXIV_NL_I = "i.pixiv.nl"
 
     @Volatile private var mode: Mode = Mode.PIXIV
+
     @Volatile private var customHost: String = ""
 
     fun getMode(): Mode = mode
-    fun setMode(value: Mode) { mode = value }
+    fun setMode(value: Mode) {
+        mode = value
+    }
 
     /** Persisted-ordinal accessor for [Mode]; kept next to the enum so the
-     *  Settings int (0=PIXIV, 1=PIXIV_CAT, 2=PIXIV_RE, 3=PIXIV_NL, 4=CUSTOM) has one mapping site. */
+     *  Settings int (0=PIXIV, 1=PIXIV_CAT, 2=PIXIV_RE, 3=PIXIV_NL, 4=CUSTOM, 5=PIXIV_CF) has one mapping site. */
     fun getModeOrdinal(): Int = mode.ordinal
 
     /** Set mode from a persisted ordinal, clamping unknown/out-of-range to PIXIV. */
@@ -68,7 +72,9 @@ object ImageHostManager {
     }
 
     fun getCustomHost(): String = customHost
-    fun setCustomHost(value: String) { customHost = value.trim().trimEnd('/') }
+    fun setCustomHost(value: String) {
+        customHost = value.trim().trimEnd('/')
+    }
 
     /**
      * True when the active host requires standard system DNS + TLS-with-SNI.
@@ -77,6 +83,12 @@ object ImageHostManager {
      * pinned to Pixiv's CDN IPs and would break any other host.
      */
     fun requiresStandardClient(): Boolean = mode != Mode.PIXIV
+
+    /**
+     * True when official Pixiv images route through Cloudflare edge (same Cronet H3 / ECH path
+     * as app-api) while keeping the original `i.pximg.net` Host and SNI.
+     */
+    fun isCloudflareEdgeMode(): Boolean = mode == Mode.PIXIV_CF
 
     /**
      * Rewrites a Pixiv image URL to the currently selected host. Returns the
@@ -99,14 +111,17 @@ object ImageHostManager {
         if (host != PXIMG_I && host != PXIMG_S) return url
 
         return when (mode) {
-            Mode.PIXIV -> url
+            Mode.PIXIV, Mode.PIXIV_CF -> url
             // 镜像只反代 i.pximg.net;s.pximg.net 没有对应镜像域名，保持原样(issue #1152)。
             Mode.PIXIV_CAT -> if (host == PXIMG_I) url.substring(0, hostStart) + PIXIV_CAT_I + url.substring(pathStart) else url
             Mode.PIXIV_RE -> if (host == PXIMG_I) url.substring(0, hostStart) + PIXIV_RE_I + url.substring(pathStart) else url
             Mode.PIXIV_NL -> if (host == PXIMG_I) url.substring(0, hostStart) + PIXIV_NL_I + url.substring(pathStart) else url
             Mode.CUSTOM -> {
-                if (customHost.isEmpty()) url
-                else customHost + url.substring(pathStart)
+                if (customHost.isEmpty()) {
+                    url
+                } else {
+                    customHost + url.substring(pathStart)
+                }
             }
         }
     }

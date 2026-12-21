@@ -2617,6 +2617,14 @@
     <string name="network_test_path_cronet">Langsung Cronet/QUIC</string>
     <string name="network_test_path_fakeip">TLS standar · diambil alih proxy (fake-ip)</string>
     <string name="network_test_path_cronet_bypass">Langsung Cronet/QUIC (melewati DNS perangkat)</string>
+    <string name="network_test_path_cronet_alpn">Cronet langsung (hanya %1$s)</string>
+    <string name="network_test_path_cronet_alpn_bypass">Cronet langsung (hanya %1$s, melewati DNS perangkat)</string>
+    <string name="cronet_alpn_title">ALPN global Cronet</string>
+    <string name="cronet_alpn_desc">Protokol HTTP untuk koneksi langsung ke Pixiv dan pengujian node edge. Berlaku setelah aplikasi dimulai ulang.</string>
+    <string name="cronet_alpn_auto">Otomatis</string>
+    <string name="cronet_image_read_log_title">Log pembacaan gambar Cronet</string>
+    <string name="cronet_image_read_log_desc">Mencatat waktu setiap pembacaan, penerimaan data, dan akhir aliran (EOF) untuk permintaan gambar baru.</string>
+    <string name="cronet_alpn_choice_hint">Mode otomatis memakai negosiasi protokol Cronet. Jika protokol ditentukan, koneksi dianggap gagal bila hasil negosiasinya berbeda.</string>
     <string name="network_test_trace_step">Node CDN · lokasi saat ini -> node</string>
     <string name="network_test_trace_node">%1$s → %2$s</string>
     <string name="network_test_trace_fail">Tidak ada bidang valid yang didapat</string>

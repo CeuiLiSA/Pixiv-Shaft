@@ -227,14 +227,26 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
     // Shaft.onCreate 的 ImageHostManager.hydrate 生效（图片 OkHttpClient 启动时一次性
     // 构建、被 Glide 持有，与直连开关同款限制），故切换后提示重启。
 
-    // 选项顺序 == ImageHostManager.Mode 的 ordinal == Settings.imageHostMode。
+    // 选项顺序 == 展示顺序；通过 IMAGE_HOST_PICKER_MODES 映射到持久化 ordinal（新增 PIXIV_CF 追加在枚举末尾以兼容旧配置）。
+    private static final int IMAGE_HOST_MODE_PIXIV_CF =
+            ceui.lisa.http.ImageHostManager.Mode.PIXIV_CF.ordinal();
     private static final int IMAGE_HOST_MODE_CUSTOM =
             ceui.lisa.http.ImageHostManager.Mode.CUSTOM.ordinal();
+    private static final int[] IMAGE_HOST_PICKER_MODES = {
+            ceui.lisa.http.ImageHostManager.Mode.PIXIV.ordinal(),
+            IMAGE_HOST_MODE_PIXIV_CF,
+            ceui.lisa.http.ImageHostManager.Mode.PIXIV_CAT.ordinal(),
+            ceui.lisa.http.ImageHostManager.Mode.PIXIV_RE.ordinal(),
+            ceui.lisa.http.ImageHostManager.Mode.PIXIV_NL.ordinal(),
+            IMAGE_HOST_MODE_CUSTOM,
+    };
 
     private void refreshImageHostSummary() {
         int mode = Shaft.sSettings.getImageHostMode();
         String summary;
-        if (mode == ceui.lisa.http.ImageHostManager.Mode.PIXIV_CAT.ordinal()) {
+        if (mode == IMAGE_HOST_MODE_PIXIV_CF) {
+            summary = getString(R.string.image_host_pixiv_cf);
+        } else if (mode == ceui.lisa.http.ImageHostManager.Mode.PIXIV_CAT.ordinal()) {
             summary = getString(R.string.image_host_pixiv_cat);
         } else if (mode == ceui.lisa.http.ImageHostManager.Mode.PIXIV_RE.ordinal()) {
             summary = getString(R.string.image_host_pixiv_re);
@@ -251,30 +263,37 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
 
     private void showImageHostPicker() {
         String officialHost = getString(R.string.image_host_pixiv_official);
-        // 顺序必须与 ImageHostManager.Mode 的 ordinal 一致（index == mode 值）。
+        String cloudflareHost = getString(R.string.image_host_pixiv_cf);
+        // 顺序与 IMAGE_HOST_PICKER_MODES 一致。
         String[] items = {
                 officialHost,
+                cloudflareHost,
                 getString(R.string.image_host_pixiv_cat),
                 getString(R.string.image_host_pixiv_re),
                 getString(R.string.image_host_pixiv_nl),
                 getString(R.string.image_host_custom),
         };
-        int current = Shaft.sSettings.getImageHostMode();
-        if (current < 0 || current >= items.length) {
-            current = 0;
+        int savedMode = Shaft.sSettings.getImageHostMode();
+        int current = 0;
+        for (int i = 0; i < IMAGE_HOST_PICKER_MODES.length; i++) {
+            if (IMAGE_HOST_PICKER_MODES[i] == savedMode) {
+                current = i;
+                break;
+            }
         }
         new WitDialog.CheckableDialogBuilder(mContext)
-                .setCollapsibleHint(getString(R.string.image_host_recommendation, officialHost))
+                .setCollapsibleHint(getString(R.string.image_host_recommendation, officialHost + " / " + cloudflareHost))
                 .setHintExpanded(true)
                 .setCheckedIndex(current)
                 .addItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         dialog.dismiss();
-                        if (which == IMAGE_HOST_MODE_CUSTOM) {
+                        int selectedMode = IMAGE_HOST_PICKER_MODES[which];
+                        if (selectedMode == IMAGE_HOST_MODE_CUSTOM) {
                             promptCustomImageHost();
                         } else {
-                            applyImageHostMode(which);
+                            applyImageHostMode(selectedMode);
                         }
                     }
                 })

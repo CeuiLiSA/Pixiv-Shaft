@@ -2595,8 +2595,16 @@
     <string name="network_test_path_no_sni">No SNI · HTTP/1.1</string>
     <string name="network_test_path_standard_tls">Standard TLS</string>
     <string name="network_test_path_cronet">Direct Cronet/QUIC</string>
+    <string name="cronet_alpn_title">Global Cronet ALPN</string>
+    <string name="cronet_alpn_desc">HTTP protocol for direct Pixiv connections and edge probes. Applies after restart.</string>
+    <string name="cronet_alpn_auto">Auto</string>
+    <string name="cronet_image_read_log_title">Cronet image read log</string>
+    <string name="cronet_image_read_log_desc">Log each read, data, and EOF event for new image requests.</string>
+    <string name="cronet_alpn_choice_hint">Auto keeps Cronet negotiation. When a protocol is selected, a different negotiated protocol is reported as a failure.</string>
     <string name="network_test_path_fakeip">Standard TLS · proxy takeover (fake-ip)</string>
     <string name="network_test_path_cronet_bypass">Direct Cronet/QUIC (bypassing local DNS)</string>
+    <string name="network_test_path_cronet_alpn">Direct Cronet (%1$s only)</string>
+    <string name="network_test_path_cronet_alpn_bypass">Direct Cronet (%1$s only, bypassing local DNS)</string>
 
     <!-- CDN node (official app-api.pixiv.net only; extra request after the handshake, failure is not indicative) -->
     <string name="network_test_trace_step">CDN node · current location -> node</string>
@@ -3054,6 +3062,7 @@
     <string name="image_host_title">Image proxy</string>
     <string name="image_host_recommendation">If you use your own proxy or are outside mainland China, we recommend %1$s.</string>
     <string name="image_host_pixiv_official">Pixiv official (i.pximg.net)</string>
+    <string name="image_host_pixiv_cf">Pixiv official (Cloudflare CDN)</string>
     <string name="image_host_pixiv_cat">pixiv.cat proxy</string>
     <string name="image_host_pixiv_re">pixiv.re proxy (mainland China)</string>
     <string name="image_host_pixiv_nl">pixiv.nl proxy</string>

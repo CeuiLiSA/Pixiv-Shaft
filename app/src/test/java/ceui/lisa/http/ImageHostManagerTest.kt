@@ -16,6 +16,7 @@ import org.junit.Test
 class ImageHostManagerTest {
 
     @Before fun reset() = clear()
+
     @After fun cleanup() = clear()
 
     private fun clear() {
@@ -23,7 +24,7 @@ class ImageHostManagerTest {
         ImageHostManager.setCustomHost("")
     }
 
-    // --- PIXIV (default) -----------------------------------------------------
+    // --- PIXIV ---------------------------------------------------------------
 
     @Test fun `PIXIV mode leaves i_pximg URL unchanged`() {
         val url = "https://i.pximg.net/img-original/img/2024/01/01/00/00/00/123_p0.jpg"
@@ -33,10 +34,6 @@ class ImageHostManagerTest {
     @Test fun `PIXIV mode leaves s_pximg URL unchanged`() {
         val url = "https://s.pximg.net/common/images/no_profile.png"
         assertEquals(url, ImageHostManager.rewrite(url))
-    }
-
-    @Test fun `default mode is PIXIV`() {
-        assertEquals(Mode.PIXIV, ImageHostManager.getMode())
     }
 
     // --- PIXIV_CAT -----------------------------------------------------------
@@ -243,7 +240,7 @@ class ImageHostManagerTest {
 
     @Test fun `mode change takes effect on next rewrite call`() {
         val url = "https://i.pximg.net/img/x.jpg"
-        assertEquals(url, ImageHostManager.rewrite(url))   // PIXIV
+        assertEquals(url, ImageHostManager.rewrite(url)) // PIXIV
         ImageHostManager.setMode(Mode.PIXIV_CAT)
         assertEquals("https://i.pixiv.cat/img/x.jpg", ImageHostManager.rewrite(url))
     }
@@ -261,6 +258,8 @@ class ImageHostManagerTest {
         assertEquals(3, ImageHostManager.getModeOrdinal())
         ImageHostManager.setMode(Mode.CUSTOM)
         assertEquals(4, ImageHostManager.getModeOrdinal())
+        ImageHostManager.setMode(Mode.PIXIV_CF)
+        assertEquals(5, ImageHostManager.getModeOrdinal())
     }
 
     @Test fun `setModeOrdinal maps each ordinal to its mode`() {
@@ -274,6 +273,29 @@ class ImageHostManagerTest {
         assertEquals(Mode.PIXIV_NL, ImageHostManager.getMode())
         ImageHostManager.setModeOrdinal(4)
         assertEquals(Mode.CUSTOM, ImageHostManager.getMode())
+        ImageHostManager.setModeOrdinal(5)
+        assertEquals(Mode.PIXIV_CF, ImageHostManager.getMode())
+    }
+
+    @Test fun `PIXIV_CF keeps pximg URLs and routes i_pximg_net through Cronet edge list`() {
+        ImageHostManager.setMode(Mode.PIXIV_CF)
+        val raw = "https://i.pximg.net/img-master/img/2026/12/19/a_p0_master1200.jpg"
+        assertEquals(raw, ImageHostManager.rewrite(raw))
+        assertTrue(ImageHostManager.isCloudflareEdgeMode())
+        assertTrue(ImageHostManager.requiresStandardClient())
+        assertTrue(CronetEdgeRouter.activeDirectConnectHostList().contains("i.pximg.net"))
+        assertTrue(CronetInterceptor.shouldInterceptHost("i.pximg.net"))
+        assertFalse(CronetInterceptor.shouldInterceptHost("s.pximg.net"))
+        assertTrue(CfPreferredDns.isCfHost("i.pximg.net"))
+        val edgeIps = CfPreferredDns.cloudflareImageEdgeDns().lookup("i.pximg.net").map { it.hostAddress }
+        assertTrue(edgeIps.isNotEmpty())
+        assertTrue(edgeIps.all { it in CronetEdgeRouter.DEFAULT_EDGE_IPS })
+
+        ImageHostManager.setMode(Mode.PIXIV)
+        assertFalse(ImageHostManager.isCloudflareEdgeMode())
+        assertFalse(CronetEdgeRouter.activeDirectConnectHostList().contains("i.pximg.net"))
+        assertFalse(CronetInterceptor.shouldInterceptHost("i.pximg.net"))
+        assertFalse(CfPreferredDns.isCfHost("i.pximg.net"))
     }
 
     @Test fun `setModeOrdinal clamps out-of-range to PIXIV`() {

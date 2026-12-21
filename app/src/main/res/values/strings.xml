@@ -2844,6 +2844,8 @@
     <string name="network_test_path_cronet">直连 Cronet/QUIC</string>
     <string name="network_test_path_fakeip">标准 TLS · 代理接管（fake-ip）</string>
     <string name="network_test_path_cronet_bypass">直连 Cronet/QUIC（绕过本机 DNS）</string>
+    <string name="network_test_path_cronet_alpn">直连 Cronet（仅 %1$s）</string>
+    <string name="network_test_path_cronet_alpn_bypass">直连 Cronet（仅 %1$s，绕过本机 DNS）</string>
 
     <!-- CDN 命中节点（仅官方 app-api.pixiv.net；位于握手之后的附加请求，失败不代表连通性） -->
     <string name="network_test_trace_step">CDN 命中节点 · 当前位置 -> 节点</string>
@@ -3346,6 +3348,7 @@
     <string name="image_host_title">图片加速代理</string>
     <string name="image_host_recommendation">使用自备代理或在中国大陆以外时，建议选择「%1$s」。</string>
     <string name="image_host_pixiv_official">Pixiv 官方 (i.pximg.net)</string>
+    <string name="image_host_pixiv_cf" tools:ignore="MissingTranslation">Pixiv 官方（Cloudflare CDN）</string>
     <string name="image_host_pixiv_cat">pixiv.cat 反代</string>
     <string name="image_host_pixiv_re">pixiv.re 反代 (中国大陆推荐)</string>
     <string name="image_host_pixiv_nl">pixiv.nl 反代</string>
@@ -4444,6 +4447,12 @@
     <string name="ech_manage_desc" translatable="false">查看/复制当前 ECHConfigList、手动导入（Base64/Hex），测试 QUIC / TCP retry_configs 换取与系统 DNS HTTPS(65) 获取</string>
     <string name="ech_row_summary_on" translatable="false">tryEch=ON · %1$d B (%2$s)</string>
     <string name="ech_row_summary_off" translatable="false">tryEch=OFF · %1$d B (%2$s)</string>
+    <string name="cronet_alpn_title">Cronet 全局 ALPN</string>
+    <string name="cronet_alpn_desc">控制 Pixiv 直连及边缘探测的 HTTP 协议，重启后生效。</string>
+    <string name="cronet_alpn_auto">自动</string>
+    <string name="cronet_image_read_log_title">Cronet 图片读流日志</string>
+    <string name="cronet_image_read_log_desc">记录新图片请求的逐次读取、数据和 EOF 时间。</string>
+    <string name="cronet_alpn_choice_hint">自动沿用 Cronet 的协议协商。指定协议后，协商到其他协议会报告失败。</string>
     <string name="ech_sheet_title" translatable="false">ECH 配置管理（ECHConfigList）</string>
     <string name="ech_status_card_title" translatable="false">运行时状态（Runtime）</string>
     <string name="ech_status_line_switch" translatable="false">tryEch：%1$s · Direct：%2$s · Native Hook：%3$s</string>

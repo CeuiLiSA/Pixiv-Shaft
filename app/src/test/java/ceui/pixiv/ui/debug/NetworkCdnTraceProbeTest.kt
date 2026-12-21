@@ -130,6 +130,7 @@ class NetworkCdnTraceProbeTest {
 
     @Test
     fun `successful trace reports plaintext SNI with ECH attempt off`() {
+        Shaft.sSettings.isTryEch = false
         probe(responseClient("h=app-api.pixiv.net\nsni=plaintext\ncolo=NRT"))
 
         val context = RuntimeEnvironment.getApplication()
@@ -197,7 +198,10 @@ class NetworkCdnTraceProbeTest {
 
     private fun probe(client: OkHttpClient) {
         val method = NetworkTestViewModel::class.java.getDeclaredMethod(
-            "probeCdnTrace", Int::class.javaPrimitiveType, cfg.javaClass, OkHttpClient::class.java,
+            "probeCdnTrace",
+            Int::class.javaPrimitiveType,
+            cfg.javaClass,
+            OkHttpClient::class.java,
         ).apply { isAccessible = true }
         try {
             method.invoke(vm, 0, cfg, client)

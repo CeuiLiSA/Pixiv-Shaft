@@ -4,10 +4,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.annotation.LayoutRes
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.recyclerview.widget.LinearLayoutManager
-import ceui.pixiv.events.FeedDetailSyncEvent
-import ceui.pixiv.events.appEventBusOrNull
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -21,39 +24,45 @@ import ceui.lisa.core.PageData
 import ceui.lisa.databinding.RecyRecmdHeaderBinding
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.model.ListIllust
-import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.Params
-import retrofit2.HttpException
 import ceui.lisa.view.LinearItemHorizontalDecoration
 import ceui.lisa.view.SpacesItemWithHeadDecoration
 import ceui.pixiv.api.Client
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.discovery.DiscoveryPool
+import ceui.pixiv.events.FeedDetailSyncEvent
+import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedLoadPhase
 import ceui.pixiv.feeds.FeedRenderer
+import ceui.pixiv.feeds.FeedSkeletonView
+import ceui.pixiv.feeds.FeedStaggeredSkeletonView
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.LoadState
-import ceui.pixiv.feeds.pixiv.cachedPixivFeedSource
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.feeds.pixiv.cachedPixivFeedSource
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.ui.common.IllustFeedFragment
+import ceui.pixiv.ui.common.IllustFeedItem
+import ceui.pixiv.ui.common.IllustLayoutSkeletonView
+import ceui.pixiv.ui.common.IllustListLayout
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.common.JustifiedItemDecoration
 import ceui.pixiv.ui.common.JustifiedLayoutManager
+import ceui.pixiv.ui.common.heightRatioOf
 import ceui.pixiv.ui.common.showCardMenu
 import ceui.pixiv.ui.common.staggerIllustRenderer
-import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.utils.isFullDetail
 import ceui.pixiv.utils.setOnClick
-import androidx.fragment.app.viewModels
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.AndroidEntryPoint
+import java.util.concurrent.ConcurrentLinkedQueue
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,17 +75,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import ceui.pixiv.session.SessionManager
-import dagger.hilt.android.AndroidEntryPoint
+import retrofit2.HttpException
 import timber.log.Timber
-import javax.inject.Inject
-import java.util.concurrent.ConcurrentLinkedQueue
-import ceui.pixiv.feeds.FeedSkeletonView
-import ceui.pixiv.feeds.FeedStaggeredSkeletonView
-import ceui.pixiv.snapshot.SnapshotIndex
-import ceui.pixiv.ui.common.IllustLayoutSkeletonView
-import ceui.pixiv.ui.common.IllustListLayout
-import ceui.pixiv.ui.common.heightRatioOf
 
 /**
  * 首页「推荐插画」tab / 推荐漫画页（feeds 框架版，替代 legacy FragmentRecmdIllust +
@@ -126,16 +126,22 @@ open class RecmdIllustFeedFragment(
                 val hasRankHeader = feedAdapter?.currentList?.firstOrNull() is RankPreviewHeaderItem
                 val header = if (hasRankHeader) {
                     feedBinding.feedListView.findViewHolderForAdapterPosition(0)?.itemView
-                } else null
+                } else {
+                    null
+                }
                 IndexedMasonryLayoutManager(
                     Shaft.sSettings.lineCount,
                     DensityUtil.dp2px(8.0f),
                     initialHeaderWidth = if (hasRankHeader) {
                         header?.width?.takeIf { it > 0 } ?: cachedRankHeaderWidth
-                    } else -1,
+                    } else {
+                        -1
+                    },
                     initialHeaderHeight = if (hasRankHeader) {
                         header?.height?.takeIf { it > 0 } ?: cachedRankHeaderHeight
-                    } else -1,
+                    } else {
+                        -1
+                    },
                     heightOf = ::indexedCardHeight,
                 )
             }
@@ -254,12 +260,10 @@ open class RecmdIllustFeedFragment(
      * 排行榜预览头携带的 bean 也要合池 + 灌关注状态（对齐 legacy onFirstLoaded）。
      * 官网 R-18 推荐是精简缩略图（没有关注态），不能拿去覆盖池里的完整 bean。
      */
-    override fun poolableBeansOf(item: FeedItem): List<Illust> {
-        return if (item is RankPreviewHeaderItem) {
-            item.rankBeans
-        } else {
-            super.poolableBeansOf(item).filter { it.isFullDetail() }
-        }
+    override fun poolableBeansOf(item: FeedItem): List<Illust> = if (item is RankPreviewHeaderItem) {
+        item.rankBeans
+    } else {
+        super.poolableBeansOf(item).filter { it.isFullDetail() }
     }
 
     /** 收藏成功回流的相关作品：按被收藏作品 id 锚定，截前 5 条打 NEW 角标插到它后面。 */
@@ -445,21 +449,21 @@ open class RecmdIllustFeedFragment(
         )
     }
 
-    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
-        return listOf(
-            rankHeaderRenderer(),
-            staggerIllustRenderer(),
-        )
-    }
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> = listOf(
+        rankHeaderRenderer(),
+        staggerIllustRenderer(traceImages = true),
+    )
 
     private fun rankHeaderRenderer() = feedRenderer<RankPreviewHeaderItem, RecyRecmdHeaderBinding>(
         inflate = RecyRecmdHeaderBinding::inflate,
         fullSpan = true,
         create = { cell ->
             cell.binding.seeMore.setOnClick {
-                startActivity(Intent(requireContext(), RankActivity::class.java).apply {
-                    putExtra("dataType", cell.item.dataType)
-                })
+                startActivity(
+                    Intent(requireContext(), RankActivity::class.java).apply {
+                        putExtra("dataType", cell.item.dataType)
+                    }
+                )
             }
             cell.binding.ranking.layoutManager =
                 LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false)
@@ -486,7 +490,7 @@ open class RecmdIllustFeedFragment(
         val item = cell.itemOrNull ?: return
         val beans = item.rankBeans.filterNot { IllustMuteStore.isMuted(it.id) }
         // 同一份数据重复 bind（滚动回收再回来）不重设 adapter，保留横向滚动位置
-        //（对齐 legacy 单例 header 只在数据到达时 show 一次的语义）。
+        // （对齐 legacy 单例 header 只在数据到达时 show 一次的语义）。
         // 按 id 序列而不是条目本身认「同一份」：屏蔽掉一张后条目没变、可见集合变了，得重建。
         val batchKey = beans.map { it.id }
         if (cell.binding.ranking.tag == batchKey) return
@@ -496,10 +500,12 @@ open class RecmdIllustFeedFragment(
             // 一次性 PageData（同 legacy IllustHeader）：排行榜预览无 nextUrl，与主列表互不认领
             val pageData = PageData(beans)
             Container.get().addPageToMap(pageData)
-            startActivity(Intent(requireContext(), VActivity::class.java).apply {
-                putExtra(Params.POSITION, position)
-                putExtra(Params.PAGE_UUID, pageData.getUUID())
-            })
+            startActivity(
+                Intent(requireContext(), VActivity::class.java).apply {
+                    putExtra(Params.POSITION, position)
+                    putExtra(Params.PAGE_UUID, pageData.getUUID())
+                }
+            )
         }
         adapter.setOnItemLongClickListener { _, position, _ ->
             val bean = beans.getOrNull(position) ?: return@setOnItemLongClickListener
@@ -559,10 +565,8 @@ open class RecmdIllustFeedFragment(
         }
 
         @JvmStatic
-        fun newInstance(dataType: String): RecmdIllustFeedFragment {
-            return RecmdIllustFeedFragment().apply {
-                arguments = Bundle().apply { putString(ARG_DATA_TYPE, dataType) }
-            }
+        fun newInstance(dataType: String): RecmdIllustFeedFragment = RecmdIllustFeedFragment().apply {
+            arguments = Bundle().apply { putString(ARG_DATA_TYPE, dataType) }
         }
 
         /**
@@ -631,13 +635,6 @@ open class RecmdIllustFeedFragment(
             }
         }
 
-        /**
-         * 页响应 → 条目。跑在 Default 线程、被 VM 长期持有，放伴生对象保证零捕获。
-         *
-         * [phase] 为 [FeedLoadPhase.CacheRestore]（缓存恢复）时只做纯映射：不喂画像池——
-         * 那是「拉取成功」的副作用，拿旧数据重放会污染下游。映射结构（含排行榜预览头）
-         * 与首屏保持一致，靠 [FeedLoadPhase.isFirstPage] 判定。
-         */
         /** 「过滤已收藏」对这份实例生效与否：只管首页推荐 tab（插画），推荐漫画页不受影响。 */
         private fun hidesBookmarked(dataType: String): Boolean =
             dataType == TYPE_ILLUST && Shaft.sSettings.isFilterRecmdBookmarked
@@ -646,6 +643,13 @@ open class RecmdIllustFeedFragment(
         private fun IllustFeedItem.markBookmarkFiltered(hide: Boolean): IllustFeedItem =
             if (hide && illust.isBookmarked) withHidden(true) else this
 
+        /**
+         * 页响应 → 条目。跑在 Default 线程、被 VM 长期持有，放伴生对象保证零捕获。
+         *
+         * [phase] 为 [FeedLoadPhase.CacheRestore]（缓存恢复）时只做纯映射：不喂画像池——
+         * 那是「拉取成功」的副作用，拿旧数据重放会污染下游。映射结构（含排行榜预览头）
+         * 与首屏保持一致，靠 [FeedLoadPhase.isFirstPage] 判定。
+         */
         private fun mapRecmdPage(
             pool: DiscoveryPool,
             illusts: List<Illust>,
@@ -697,9 +701,7 @@ class RankPreviewHeaderItem(
 
     override val feedKey: Any get() = "recmd_rank_header"
 
-    override fun equals(other: Any?): Boolean {
-        return other is RankPreviewHeaderItem && other.rankIds == rankIds
-    }
+    override fun equals(other: Any?): Boolean = other is RankPreviewHeaderItem && other.rankIds == rankIds
 
     override fun hashCode(): Int = rankIds.hashCode()
 }
@@ -817,7 +819,6 @@ fun interleaveFeedItems(
     return result
 }
 
-
 /**
  * 「过滤已收藏」最近一次应用到列表上的开关值；null = 还没同步过（首次只记录、不动列表）。
  *
@@ -879,4 +880,3 @@ class RecmdR18ViewModel : ViewModel() {
         buffer.clear()
     }
 }
-

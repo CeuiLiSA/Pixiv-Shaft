@@ -3,6 +3,10 @@ package ceui.pixiv.cache
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.bumptech.glide.request.Request
@@ -24,7 +28,8 @@ import org.robolectric.annotation.Config
 class BackgroundBitmapReleaserTest {
 
     private val app: Application = RuntimeEnvironment.getApplication()
-    private val releaser = BackgroundBitmapReleaser()
+    private val homeId = View.generateViewId()
+    private val releaser = BackgroundBitmapReleaser { it.findViewById(homeId) }
 
     @Before
     fun setUp() {
@@ -114,6 +119,46 @@ class BackgroundBitmapReleaserTest {
         releaser.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
 
         assertEquals(0, request.clears)
+    }
+
+    @Test
+    fun `a covered home retains its displayed thumbnails on UI_HIDDEN only`() {
+        val home = open().visible()
+        val content = FrameLayout(home.get()).apply { id = homeId }
+        home.get().setContentView(content)
+        val thumbnail = FakeRequest(complete = true)
+        val outsideViewport = FakeRequest(complete = true)
+        val image = ImageView(home.get()).apply {
+            setImageDrawable(ColorDrawable(Color.RED))
+            setTag(GLIDE_TAG, thumbnail)
+        }
+        val outside = ImageView(home.get()).apply {
+            setImageDrawable(ColorDrawable(Color.RED))
+            setTag(GLIDE_TAG, outsideViewport)
+        }
+        content.addView(image, FrameLayout.LayoutParams(80, 80))
+        content.addView(outside, FrameLayout.LayoutParams(80, 80).apply { topMargin = 450 })
+        val decor = home.get().window.decorView
+        val viewport = View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+        decor.measure(viewport, viewport)
+        decor.layout(0, 0, 400, 400)
+        assertEquals(content, home.get().findViewById<FrameLayout>(homeId))
+        assertTrue(image.isShown)
+        assertTrue(image.getGlobalVisibleRect(Rect()))
+        assertFalse(outside.getGlobalVisibleRect(Rect()))
+
+        val settings = coverWith(home)
+        settings.pause().stop()
+        releaser.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        assertEquals(0, thumbnail.clears)
+        assertEquals(1, outsideViewport.clears)
+        assertEquals(0, thumbnail.begins)
+
+        releaser.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        assertEquals(1, thumbnail.clears)
+        home.start()
+        assertEquals(1, thumbnail.begins)
+        assertEquals(1, outsideViewport.begins)
     }
 
     private fun open(): ActivityController<Activity> = Robolectric.buildActivity(Activity::class.java).setup()

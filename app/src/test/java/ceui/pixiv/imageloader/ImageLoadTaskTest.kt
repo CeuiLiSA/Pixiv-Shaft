@@ -1,17 +1,22 @@
 package ceui.pixiv.imageloader
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -78,6 +83,61 @@ class ImageLoadTaskTest {
         advanceUntilIdle()
 
         assertEquals(ImageLoadState.Success(file), task.state.value)
+    }
+
+    @Test
+    fun `original pauses without consumers and gives the same transfer thirty seconds to resume`() = runTest {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        var attempts = 0
+        var cancellations = 0
+        lateinit var pause: ImageReadPause
+        val task = ImageLoadTask(
+            request = ImageRequest("https://i.pximg.net/img-original/img/pause.jpg", isOriginal = true),
+            scope = this,
+            fetcher = object : ImageFetcher {
+                override suspend fun fetch(url: String, onProgress: (Int) -> Unit): File = error("Expected original fetch")
+
+                override suspend fun fetchWithProgress(
+                    url: String,
+                    readPause: ImageReadPause?,
+                    onProgress: (ImageFetcher.Progress) -> Unit,
+                ): File {
+                    pause = requireNotNull(readPause)
+                    attempts++
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancellations++
+                    }
+                }
+            },
+            elapsedRealtime = { 0L },
+        )
+
+        owner.lifecycle.currentState = Lifecycle.State.CREATED
+        task.retainForView(owner)
+        task.start()
+        runCurrent()
+        assertEquals(0, attempts)
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        owner.lifecycle.currentState = Lifecycle.State.CREATED
+        assertTrue(pause.isPaused)
+        advanceTimeBy(29_999)
+        assertEquals(0, cancellations)
+
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        assertTrue(!pause.isPaused)
+        runCurrent()
+        assertEquals(1, attempts)
+
+        owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(1, cancellations)
+        assertEquals(ImageLoadState.Idle, task.state.value)
     }
 
     @Test
@@ -261,10 +321,8 @@ class ImageLoadTaskTest {
         assertTrue(task.state.value is ImageLoadState.Error)
     }
 
-    private fun tempImageFile(name: String): File {
-        return File.createTempFile("imageloadtask-$name-", ".jpg").apply {
-            writeBytes(byteArrayOf(1, 2, 3))
-            deleteOnExit()
-        }
+    private fun tempImageFile(name: String): File = File.createTempFile("imageloadtask-$name-", ".jpg").apply {
+        writeBytes(byteArrayOf(1, 2, 3))
+        deleteOnExit()
     }
 }

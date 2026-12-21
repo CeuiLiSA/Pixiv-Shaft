@@ -163,7 +163,10 @@ class ImageFilterViewModel @Inject constructor(
             _load.value = FilterLoad.Ready(preview)
             withContext(renderDispatcher) {
                 draft = Bitmap.createScaledBitmap(
-                    preview, (preview.width / 2).coerceAtLeast(1), (preview.height / 2).coerceAtLeast(1), true,
+                    preview,
+                    (preview.width / 2).coerceAtLeast(1),
+                    (preview.height / 2).coerceAtLeast(1),
+                    true,
                 )
                 renderPreview(preview, _state.value, fullPool(preview))
                 renderThumbs(preview, thumbPx)
@@ -177,7 +180,11 @@ class ImageFilterViewModel @Inject constructor(
             ?: error("no image url for page $page")
         // 复用看图页同一个共享下载任务（已加载直接拿到，没加载就等它下完），本地已下载这一页直接用本地文件。
         return when (val src = PageImageSourceResolver.resolve(appContext, illust, page, url)) {
-            is PageImageSource.Remote -> src.task.awaitFile { _load.value = FilterLoad.Loading(it) }
+            is PageImageSource.Remote -> src.task.awaitFile(
+                onDetailedProgress = { progress ->
+                    _load.value = FilterLoad.Loading(progress.percent.takeIf { progress.totalBytes > 0 })
+                },
+            )
             else -> src.awaitFile(appContext)
         } ?: error("page image unavailable: $url")
     }
@@ -202,11 +209,17 @@ class ImageFilterViewModel @Inject constructor(
     fun restore(s: FilterState) = update(s)
 
     /** 舞台换上了 [bitmap]；在它被换下之前，渲染不会再写这一只缓冲。 */
-    fun onDisplayed(bitmap: Bitmap?) { displayed = bitmap }
+    fun onDisplayed(bitmap: Bitmap?) {
+        displayed = bitmap
+    }
 
-    fun setAdjustMode(adjust: Boolean) { saved[KEY_MODE] = adjust }
+    fun setAdjustMode(adjust: Boolean) {
+        saved[KEY_MODE] = adjust
+    }
 
-    fun setAdjustTool(index: Int) { saved[KEY_TOOL] = index }
+    fun setAdjustTool(index: Int) {
+        saved[KEY_TOOL] = index
+    }
 
     private fun update(s: FilterState) {
         if (s == _state.value) return
@@ -260,11 +273,15 @@ class ImageFilterViewModel @Inject constructor(
         val out = MutableList<Bitmap?>(FilterPreset.entries.size) { null }
         for (preset in FilterPreset.entries) {
             val s = FilterState(preset = preset)
-            out[preset.ordinal] = if (preset == FilterPreset.ORIGINAL) thumb else runCatching {
-                Bitmap.createBitmap(thumbPx, thumbPx, Bitmap.Config.ARGB_8888).also {
-                    NativeImageFilter.render(thumb, it, s, FilterLut.forPreset(preset))
-                }
-            }.onFailure { Timber.w(it, "[filter] thumb %s failed", preset.key) }.getOrNull()
+            out[preset.ordinal] = if (preset == FilterPreset.ORIGINAL) {
+                thumb
+            } else {
+                runCatching {
+                    Bitmap.createBitmap(thumbPx, thumbPx, Bitmap.Config.ARGB_8888).also {
+                        NativeImageFilter.render(thumb, it, s, FilterLut.forPreset(preset))
+                    }
+                }.onFailure { Timber.w(it, "[filter] thumb %s failed", preset.key) }.getOrNull()
+            }
             _thumbs.value = out.toList()
         }
     }
@@ -275,10 +292,13 @@ class ImageFilterViewModel @Inject constructor(
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxEdge) sample *= 2
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }) ?: return null
+        val decoded = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        ) ?: return null
         // inSampleSize 只能折半；再精确缩到舞台尺寸，预览每一帧要渲的像素越少越跟手。
         val longEdge = max(decoded.width, decoded.height)
         if (longEdge <= maxEdge) return decoded.toArgb8888(mutable = false)

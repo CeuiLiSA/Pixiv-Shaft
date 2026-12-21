@@ -1,9 +1,18 @@
 package ceui.pixiv.imageloader
 
 import android.os.SystemClock
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,8 +21,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.io.File
-import java.io.IOException
 
 /**
  * V3 图片加载系统里「一张图 = 一个任务」的最小单元。
@@ -42,6 +49,7 @@ class ImageLoadTask(
      */
     private val shouldRetryStall: (Throwable) -> Boolean = ::shouldSilentlyRetryImageStall,
     initialFile: File? = null,
+    private val throttle: OriginalImageThrottle? = null,
 ) {
 
     private val shortUrl = request.url.substringAfterLast('/')
@@ -59,6 +67,116 @@ class ImageLoadTask(
     val currentFile: File? get() = _state.value.fileOrNull?.takeIf { it.isUsableImageFile() }
 
     private var job: Job? = null
+    private val readPause = if (request.isOriginal) ImageReadPause() else null
+    private val viewLifecycles = mutableSetOf<Lifecycle>()
+    private var viewManaged = false
+    private var consumers = 0
+    private var viewportOwners = 0
+    private var pauseTimeout: Job? = null
+    private var expiringJob: Job? = null
+
+    init {
+        if (readPause != null && throttle != null) {
+            readPause.attachThrottle(request.key, throttle)
+        }
+    }
+
+    /** 视口内且有原图正在下载的任务不需要限速；其余任务在视口原图下载期间让出带宽。 */
+    @Synchronized
+    private fun syncThrottle() {
+        val throttle = throttle ?: return
+        if (readPause == null) return
+        val loading = job?.isActive == true && _state.value is ImageLoadState.Loading
+        throttle.update(request.key, viewport = viewportOwners > 0, loading = loading)
+    }
+
+    @Synchronized
+    internal fun hasInFlightOriginal(): Boolean =
+        readPause != null && job?.isCompleted == false
+
+    @Synchronized
+    internal fun cancelPausedTransfer(): Job? {
+        val active = job ?: return null
+        if (readPause?.isPaused != true || active.isCompleted) return null
+        pauseTimeout?.cancel()
+        pauseTimeout = null
+        expiringJob = active
+        active.cancel()
+        return active
+    }
+
+    /** Keep the task tied to the whole page even if a row leaves the viewport or is recycled. */
+    @JvmOverloads
+    @Synchronized
+    fun retainForView(owner: LifecycleOwner, lifecycleTracksViewport: Boolean = true) {
+        if (readPause == null || owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        if (!viewLifecycles.add(owner.lifecycle)) return
+        viewManaged = true
+        owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            private var retained = false
+            private var resumed = false
+
+            override fun onStart(owner: LifecycleOwner) {
+                retained = true
+                retain()
+                start()
+            }
+
+            override fun onResume(owner: LifecycleOwner) {
+                if (!lifecycleTracksViewport || resumed) return
+                resumed = true
+                updateViewport(true)
+            }
+
+            override fun onPause(owner: LifecycleOwner) {
+                if (!resumed) return
+                resumed = false
+                updateViewport(false)
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                if (retained) {
+                    retained = false
+                    release()
+                }
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                onPause(owner)
+                onStop(owner)
+                viewLifecycles.remove(owner.lifecycle)
+                owner.lifecycle.removeObserver(this)
+            }
+        })
+    }
+
+    @Synchronized
+    internal fun updateViewport(visible: Boolean) {
+        viewportOwners = (viewportOwners + if (visible) 1 else -1).coerceAtLeast(0)
+        syncThrottle()
+    }
+
+    @Synchronized
+    private fun retain() {
+        consumers++
+        pauseTimeout?.cancel()
+        pauseTimeout = null
+        readPause?.setPaused(false)
+        syncThrottle()
+    }
+
+    @Synchronized
+    private fun release() {
+        consumers--
+        val pause = readPause ?: return
+        if (consumers != 0 || job?.isActive != true) return
+        pause.setPaused(true)
+        syncThrottle()
+        pauseTimeout = scope.launch {
+            delay(PAUSED_IMAGE_GRACE_MS)
+            cancelPausedTransfer()
+        }
+    }
 
     /**
      * 幂等启动:正在下载/已成功/已失败都不重复触发。B、C 各自 start() 时,只有第一个真正拉起下载,
@@ -66,7 +184,8 @@ class ImageLoadTask(
      */
     @Synchronized
     fun start() {
-        if (job?.isActive == true) return
+        if (job?.isActive == true || expiringJob != null || readPause?.isPaused == true) return
+        if (viewManaged && consumers == 0) return
         when (val current = _state.value) {
             // 磁盘缓存文件还在就直接复用;被清了(exists=false)才落到下面重抓。
             is ImageLoadState.Success -> {
@@ -80,12 +199,29 @@ class ImageLoadTask(
             else -> Unit
         }
         Timber.d("[ImgV3] task start url=$shortUrl")
-        job = scope.launch { runDownload() }
+        val next = scope.launch(start = CoroutineStart.LAZY) { runDownload() }
+        job = next
+        next.invokeOnCompletion {
+            synchronized(this) {
+                if (expiringJob === next) {
+                    expiringJob = null
+                    job = null
+                    if (_state.value is ImageLoadState.Loading) _state.value = ImageLoadState.Idle
+                    syncThrottle()
+                    if (consumers > 0) start()
+                } else {
+                    syncThrottle()
+                }
+            }
+        }
+        next.start()
+        syncThrottle()
     }
 
     /** 失败/需要重来时重置状态并重新下载。 */
     @Synchronized
     fun retry() {
+        if (expiringJob != null) return
         Timber.d("[ImgV3] task retry url=$shortUrl")
         job?.cancel()
         job = null
@@ -101,15 +237,29 @@ class ImageLoadTask(
         onDetailedProgress: ((ImageLoadState.Loading) -> Unit)? = null,
         onProgress: (Int) -> Unit = {},
     ): File {
+        retain()
+        try {
+            return awaitResult(onDetailedProgress, onProgress)
+        } finally {
+            release()
+        }
+    }
+
+    private suspend fun awaitResult(
+        onDetailedProgress: ((ImageLoadState.Loading) -> Unit)?,
+        onProgress: (Int) -> Unit,
+    ): File {
         // 上一次失败就重来一次(对齐旧 TaskPool「取到 errored 任务即换新重下」的行为);否则幂等启动。
         // 这是显式「我要这个文件」的取用点(保存/AI),不是列表滚动,重试一次不会造成风暴。
         if (_state.value is ImageLoadState.Error) retry() else start()
-        return when (val terminal = state.onEach {
-            if (it is ImageLoadState.Loading) {
-                onProgress(it.percent)
-                onDetailedProgress?.invoke(it)
-            }
-        }.first { it.isTerminal }) {
+        return when (
+            val terminal = state.onEach {
+                if (it is ImageLoadState.Loading) {
+                    onProgress(it.percent)
+                    onDetailedProgress?.invoke(it)
+                }
+            }.first { it.isTerminal }
+        ) {
             is ImageLoadState.Success -> {
                 // Cache eviction can race Success delivery. It will not produce another state,
                 // so rejecting Success in first's predicate would leave a save waiting forever.
@@ -126,18 +276,21 @@ class ImageLoadTask(
     private suspend fun runDownload() {
         val startMs = elapsedRealtime()
         _state.value = ImageLoadState.Loading(0)
+        syncThrottle()
         // 「图片加载也容许一次断流超时并静默重试」：读超时（对端沉默）不落 Error，静默重来一次 ——
         // 与下载侧同一套额度口径（每条任务只给一次，避免对端真挂了时无限重下）。
         // 重试期间状态一直停在 Loading（进度从 0 重走），外部观察者看不到失败，对用户是「没发生过」。
         var stallRetryUsed = false
         while (true) {
             try {
-                val file = fetcher.fetchWithProgress(request.url) { progress ->
+                val file = fetcher.fetchWithProgress(request.url, readPause) { progress ->
                     // 只在下载中推进百分比,原子 CAS 避免覆盖已到来的终态。
                     _state.update {
                         if (it is ImageLoadState.Loading) {
                             ImageLoadState.Loading(progress.percent, progress.bytesRead, progress.totalBytes)
-                        } else it
+                        } else {
+                            it
+                        }
                     }
                 }
                 // Success 的契约是「文件可用」:空文件(镜像站回 200 空 body 之类)若也进 Success,
@@ -146,12 +299,14 @@ class ImageLoadTask(
                     throw IOException("fetched file is missing or empty: ${file.path}")
                 }
                 _state.value = ImageLoadState.Success(file)
+                syncThrottle()
                 Timber.d("[ImgV3] task SUCCESS url=$shortUrl totalMs=${elapsedRealtime() - startMs} size=${file.length()}")
                 return
             } catch (ce: CancellationException) {
                 Timber.d("[ImgV3] task CANCELLED url=$shortUrl")
                 throw ce
             } catch (ex: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (!stallRetryUsed && shouldRetryStall(ex)) {
                     stallRetryUsed = true
                     Timber.w("[ImgV3] task STALL retry url=$shortUrl cause=${ex.javaClass.simpleName}")
@@ -159,6 +314,7 @@ class ImageLoadTask(
                     continue
                 }
                 _state.value = ImageLoadState.Error(ex)
+                syncThrottle()
                 Timber.e(ex, "[ImgV3] task ERROR url=$shortUrl totalMs=${elapsedRealtime() - startMs}")
                 return
             }
@@ -166,6 +322,7 @@ class ImageLoadTask(
     }
 
     companion object {
+        private const val PAUSED_IMAGE_GRACE_MS = 30_000L
         internal fun File.isUsableImageFile(): Boolean = exists() && length() > 0
     }
 }

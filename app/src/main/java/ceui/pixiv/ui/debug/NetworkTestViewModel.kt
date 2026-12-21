@@ -10,21 +10,33 @@ import ceui.lisa.http.CfBlockDetector
 import ceui.lisa.http.CfPreferredDns
 import ceui.lisa.http.CfPreferredEdgeStore
 import ceui.lisa.http.CloudflareIpv4Ranges
+import ceui.lisa.http.CronetAlpnMode
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.HttpDns
 import ceui.lisa.http.IPv4OnlyDns
 import ceui.lisa.http.ImageHostManager
-import ceui.lisa.http.PixivHeaders
+import ceui.lisa.http.ImageProbeSample
 import ceui.lisa.http.RubySSLSocketFactory
 import ceui.lisa.http.TrustAllCertManager
 import ceui.lisa.http.fromJson
-import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
+import ceui.pixiv.download.ImageHeaderHedgeCall
+import ceui.pixiv.download.ImageRangeRequestTiming
+import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.network.HeaderInterceptor
 import ceui.pixiv.network.WebHeaderInterceptor
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.UnknownHostException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -42,21 +54,10 @@ import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.net.UnknownHostException
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /** 点分四段 IPv4 前缀（可后接 :port / 路径），用于把 IP 按「段」而不是按字符数脱敏。 */
 private val IPV4_PREFIX = Regex("""^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}""")
@@ -211,6 +212,16 @@ enum class OverallStatus { CLEAN, HIGH_LATENCY, EXTREME_LATENCY, DEGRADED, POLLU
 data class NetworkAlert(val titleRes: Int, val message: String)
 
 /**
+ * 可选的网络测试模块范围（用于长按开始测试弹窗指定）。
+ */
+enum class NetworkTestModule {
+    APP_API,
+    WEB_API,
+    IMAGE,
+    PIXSHAFT,
+}
+
+/**
  * 网络测试页的全部状态与测试逻辑（按项目约定，网络/异步状态归 ViewModel，
  * Fragment 只渲染）。承载 [NetworkTestFragment]。
  *
@@ -243,16 +254,6 @@ data class NetworkAlert(val titleRes: Int, val message: String)
  *
  * 另含独立的「作品 API 探测」：填插画/漫画 ID，测 /v1/illust/detail 响应时间与内容。
  */
-/**
- * 可选的网络测试模块范围（用于长按开始测试弹窗指定）。
- */
-enum class NetworkTestModule {
-    APP_API,
-    WEB_API,
-    IMAGE,
-    PIXSHAFT,
-}
-
 @HiltViewModel
 class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
@@ -267,9 +268,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         _selectedModules.value = modules.toSet()
     }
 
-    fun isModuleSelected(module: NetworkTestModule): Boolean {
-        return _selectedModules.value.contains(module)
-    }
+    fun isModuleSelected(module: NetworkTestModule): Boolean = _selectedModules.value.contains(module)
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -285,16 +284,18 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     val rawLog: StateFlow<String> = _rawLog.asStateFlow()
     private val _illustReport = MutableStateFlow<TargetReport?>(null)
     val illustReport: StateFlow<TargetReport?> = _illustReport.asStateFlow()
-    private val _imageDownloadRunning = MutableStateFlow(false)
+    private val imageDownloadRunning = MutableStateFlow(false)
     private val _imageDownloadReport = MutableStateFlow<TargetReport?>(null)
     val imageDownloadReport: StateFlow<TargetReport?> = _imageDownloadReport.asStateFlow()
     private val _imageDownloadSlow = MutableStateFlow(false)
     val imageDownloadSlow: StateFlow<Boolean> = _imageDownloadSlow.asStateFlow()
     private val _imageDimensionFailed = MutableStateFlow(false)
     val imageDimensionFailed: StateFlow<Boolean> = _imageDimensionFailed.asStateFlow()
+
     /** 检测到 DNS 污染、但污染域握手均成功（DoH/直连绕过生效）：总览黄底污染 + 绿底「网络勉强可用」。 */
     private val _pollutionBypassed = MutableStateFlow(false)
     val pollutionBypassed: StateFlow<Boolean> = _pollutionBypassed.asStateFlow()
+
     /** 图片服务器（官方 i.pximg.net 或当前反代域名）握手失败：顶部总览并列红底「图片无法加载」pill。 */
     private val _imageTargetFailed = MutableStateFlow(false)
     val imageTargetFailed: StateFlow<Boolean> = _imageTargetFailed.asStateFlow()
@@ -463,6 +464,13 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                             plainHttp = imagePlainHttp,
                             displayName = imageDisplay,
                         )
+                    } else if (ImageHostManager.isCloudflareEdgeMode()) {
+                        TargetConfig(
+                            "i.pximg.net",
+                            Shaft.getContext().getString(R.string.image_host_pixiv_cf),
+                            PIXIV_CIDRS,
+                            TargetKind.IMAGE,
+                        )
                     } else {
                         TargetConfig(
                             "i.pximg.net",
@@ -596,7 +604,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 // 图片下载卡的延迟同样归到「图片代理慢」，小字给换图片代理的建议（仅选中图片模块时归因）。
                 val imageHighLatency = imageSelected && (
                     (imageTitle != null && latencyHosts.contains(imageTitle)) || imageDownloadLatency != null
-                )
+                    )
                 val otherHighLatency = if (imageSelected && imageTitle != null) {
                     latencyHosts.any { it != imageTitle }
                 } else {
@@ -760,6 +768,30 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         }
 
         val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
+        if (!isCfDomainActive && cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
+            val edgeIp = CronetInterceptor.getActiveImageEdgeIp()
+            val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp) as? Inet4Address
+            if (pinnedAddr != null) {
+                addStep(
+                    idx,
+                    TestStep(
+                        strRes(R.string.network_test_dns_step),
+                        strRes(R.string.network_test_dns_cf_ip_skipped, edgeIp),
+                        StepStatus.INFO,
+                    ),
+                )
+                log("PIXIV_CF 模式下 i.pximg.net 映射 CF 边缘 IP ($edgeIp)，跳过本地 DNS 与 HttpDns")
+                return finishTargetWithIp(
+                    idx = idx,
+                    cfg = cfg,
+                    connPort = connPort,
+                    direct = direct,
+                    targetIp = pinnedAddr,
+                    polluted = false,
+                    hasExtraDirtyIpv4 = false,
+                )
+            }
+        }
         val dnsHost = if (isCfDomainActive) cfState!!.configured else originalHost
         val effectiveCidrs = if (isCfDomainActive) (cfg.cidrs ?: CloudflareIpv4Ranges.CIDRS) else cfg.cidrs
         if (isCfDomainActive) {
@@ -1127,9 +1159,15 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 if (direct) addCronet(builder)
             }
             TargetKind.IMAGE -> {
-                // 直连覆写（无 SNI / HttpDns 硬编码 IP）只对官方 i.pximg.net 有效；
-                // 反代模式（pixiv.cat / 自定义反代）必须走系统 DNS + 标准 TLS。
-                if (direct && !ImageHostManager.requiresStandardClient()) {
+                if (ImageHostManager.isCloudflareEdgeMode()) {
+                    if (direct) {
+                        addImageCronet(builder)
+                    } else if (!pin || ip == null) {
+                        builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
+                    }
+                } else if (direct && !ImageHostManager.requiresStandardClient()) {
+                    // 直连覆写（无 SNI / HttpDns 硬编码 IP）只对官方 i.pximg.net 有效；
+                    // 反代模式（pixiv.cat / 自定义反代）必须走系统 DNS + 标准 TLS。
                     try {
                         builder.sslSocketFactory(RubySSLSocketFactory(), TrustAllCertManager())
                         builder.hostnameVerifier { _, _ -> true }
@@ -1157,14 +1195,37 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         CronetInterceptor.installOn(builder, Shaft.getContext())
     }
 
+    private fun addImageCronet(builder: OkHttpClient.Builder) {
+        CronetInterceptor.installOnImageLoading(builder, Shaft.getContext())
+    }
+
     /** 该目标本次握手实际走的路径，标在步骤 label 上让用户看清测的是哪条链路。 */
     private fun handshakePathDesc(cfg: TargetConfig, direct: Boolean): String = when (cfg.kind) {
         TargetKind.IMAGE -> {
-            if (direct && !ImageHostManager.requiresStandardClient()) strRes(R.string.network_test_path_no_sni)
-            else strRes(R.string.network_test_path_standard_tls)
+            if (ImageHostManager.isCloudflareEdgeMode()) {
+                if (direct) {
+                    cronetPathDescription()
+                } else {
+                    strRes(R.string.network_test_path_standard_tls)
+                }
+            } else if (direct && !ImageHostManager.requiresStandardClient()) {
+                strRes(R.string.network_test_path_no_sni)
+            } else {
+                strRes(R.string.network_test_path_standard_tls)
+            }
         }
         TargetKind.PIXSHAFT -> strRes(R.string.network_test_path_standard_tls)
-        else -> if (direct) strRes(R.string.network_test_path_cronet) else strRes(R.string.network_test_path_standard_tls)
+        else -> if (direct) cronetPathDescription() else strRes(R.string.network_test_path_standard_tls)
+    }
+
+    private fun cronetPathDescription(bypassDns: Boolean = false): String {
+        val mode = CronetInterceptor.getActiveAlpnMode(Shaft.getContext())
+        return if (mode == CronetAlpnMode.AUTO) {
+            strRes(if (bypassDns) R.string.network_test_path_cronet_bypass else R.string.network_test_path_cronet)
+        } else {
+            val label = if (bypassDns) R.string.network_test_path_cronet_alpn_bypass else R.string.network_test_path_cronet_alpn
+            strRes(label, mode.id.uppercase())
+        }
     }
 
     /**
@@ -1179,9 +1240,18 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         direct: Boolean,
         bypassDns: Boolean = false,
     ): HandshakeResult {
+        // 固定边缘 IP 的单协议诊断只报告指定 IP 的结果。
         val canProbeCronet = direct &&
             cfg.rootUrl == null &&
-            (cfg.kind == TargetKind.APP_API || cfg.kind == TargetKind.WEB_API)
+            (
+                cfg.kind == TargetKind.APP_API ||
+                    cfg.kind == TargetKind.WEB_API ||
+                    (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode())
+                ) &&
+            (
+                CfPreferredEdgeStore.activeIpv4OrNull() == null ||
+                    CronetInterceptor.getActiveAlpnMode(Shaft.getContext()) == CronetAlpnMode.AUTO
+                )
         // 首轮失败且随后要探活切节点时，跳过对已失败节点的 5s CDN trace，避免白等及复测后卡片出现重复 trace 步骤。
         val first = httpsHandshakeSampled(
             idx,
@@ -1204,11 +1274,12 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 StepStatus.RUNNING,
             ),
         )
-        val summary = CronetInterceptor.probeAndSwitchEdgeIp(
-            Shaft.getContext(),
-            true,
-            CronetInterceptor.CancelSignal { !viewModelScope.isActive },
-        )
+        val cancelSignal = CronetInterceptor.CancelSignal { !viewModelScope.isActive }
+        val summary = if (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
+            CronetInterceptor.probeAndSwitchImageEdgeIp(Shaft.getContext(), true, cancelSignal)
+        } else {
+            CronetInterceptor.probeAndSwitchEdgeIp(Shaft.getContext(), true, cancelSignal)
+        }
         // 页面已销毁/诊断已取消：直接退出，避免把中断中的探活写成「所有节点均不可达」。
         if (!viewModelScope.isActive) {
             return first
@@ -1266,7 +1337,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     ): HandshakeResult {
         val pathDesc = when {
             fakeIp -> strRes(R.string.network_test_path_fakeip)
-            bypassDns -> strRes(R.string.network_test_path_cronet_bypass)
+            bypassDns -> cronetPathDescription(bypassDns = true)
             else -> handshakePathDesc(cfg, direct)
         }
         val stepIdx = work[idx].steps.size
@@ -1563,7 +1634,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     log("Pixshaft /health 失败: HTTP ${resp.code} ${ms}ms")
                 } else {
                     val bodyStr = resp.body?.byteStream()
-                        ?.let { readCapped(it, MAX_HEALTH_RESPONSE_BYTES).first.toString(Charsets.UTF_8) }
+                        ?.let { ImageProbeSample.readCapped(it, MAX_HEALTH_RESPONSE_BYTES).first.toString(Charsets.UTF_8) }
                         .orEmpty()
                     val json = runCatching { probeGson.fromJson(bodyStr, JsonObject::class.java) }.getOrNull()
                     val ok = json?.get("ok")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
@@ -1724,7 +1795,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
      *         避免跨线程读 LiveData.value 拿到 postValue 派发前的旧值。
      */
     private suspend fun runImageDownloadPhase(): Pair<Boolean, Boolean> {
-        if (!_imageDownloadRunning.compareAndSet(false, true)) return false to false
+        if (!imageDownloadRunning.compareAndSet(false, true)) return false to false
         imageDownloadFailed = false
 
         val title = strRes(R.string.network_test_dl_title)
@@ -1734,6 +1805,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             steps.add(step)
             _imageDownloadReport.value = TargetReport(title, sub, TargetStatus.RUNNING, steps.toList())
         }
+
         /** 原位替换最后一步：running 占位 → 最终结果，保持卡片渐进更新。 */
         fun replaceLast(step: TestStep) {
             if (steps.isNotEmpty()) steps[steps.size - 1] = step
@@ -1759,7 +1831,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 avatarUrl = fetched.second
                 dimSource = if (illustUrl != null) strRes(R.string.network_test_dl_source_live) else fallbackSource
             }
-            if (illustUrl == null) illustUrl = FALLBACK_ILLUST_URL
+            if (illustUrl == null) illustUrl = ImageProbeSample.ILLUST_URL
             if (avatarUrl == null) avatarUrl = FALLBACK_AVATAR_URL
             replaceLast(
                 TestStep(
@@ -1852,7 +1924,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             if (imageCardRelyOnDownload) syncImageTargetCard(TargetStatus.FAILED)
             return false to !dimOk
         } finally {
-            _imageDownloadRunning.value = false
+            imageDownloadRunning.value = false
         }
         return downloadSlow to !dimOk
     }
@@ -1865,12 +1937,17 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
      */
     private fun buildImageDownloadClient(): OkHttpClient {
         val builder = OkHttpClient.Builder()
+            .eventListener(ImageRangeRequestTiming.LISTENER)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
             .protocols(listOf(Protocol.HTTP_1_1))
-        if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
+        if (directConnect && ImageHostManager.isCloudflareEdgeMode()) {
+            addImageCronet(builder)
+        } else if (ImageHostManager.isCloudflareEdgeMode()) {
+            builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
+        } else if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
             if (directConnect) {
                 try {
                     builder.sslSocketFactory(RubySSLSocketFactory(), TrustAllCertManager())
@@ -1899,24 +1976,18 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     /** 下一张真图：HTTP 200 + magic bytes 校验，报告字节数 / TTFB / 数据传输耗时 / 吞吐 / 实际请求 host。
      *  @param judgeSpeed 是否做「下载缓慢」判定：头像只有 ~10KB，测得吞吐几乎全是 RTT 噪声，传 false 跳过。
      *  @return (步骤, 是否下载缓慢)。 */
-    private fun downloadImageStep(label: String, rawUrl: String, judgeSpeed: Boolean = true): Pair<TestStep, Boolean> {
+    private suspend fun downloadImageStep(label: String, rawUrl: String, judgeSpeed: Boolean = true): Pair<TestStep, Boolean> {
         val realUrl = ImageHostManager.rewrite(rawUrl)
         val customImageProxy = ImageHostManager.getMode() == ImageHostManager.Mode.CUSTOM
         val displayRealUrl = if (customImageProxy) maskProxyUrl(realUrl) else realUrl
         val client = buildImageDownloadClient()
         val t0 = System.currentTimeMillis()
         var result: Pair<TestStep, Boolean>
+        var activeCall: ImageHeaderHedgeCall? = null
         try {
-            val pixivHeaders = PixivHeaders()
-            val request = Request.Builder()
-                .url(realUrl)
-                .header("referer", Params.IMAGE_REFERER)
-                .header("user-agent", Params.PHONE_MODEL)
-                .header("x-client-time", pixivHeaders.xClientTime)
-                .header("x-client-hash", pixivHeaders.xClientHash)
-                .get()
-                .build()
-            result = client.newCall(request).execute().use { resp ->
+            val request = ImageProbeSample.request(realUrl)
+            val call = ImageHeaderHedgeCall(client, request).also { activeCall = it }
+            result = call.execute().use { resp ->
                 // TTFB：响应头到达（execute 返回）。注意连接池为 0，每次都是新建连接，
                 // 所以这个 TTFB 天然含 TCP+TLS 握手再加一个往返，必然大于握手采样值——
                 // 不能套握手的 500/1000ms 阈值，用 IMAGE_TTFB_* 单独一套（见常量注释）。
@@ -1927,9 +1998,16 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     log("$label: HTTP $code 无响应体")
                     TestStep(label, strRes(R.string.network_test_dl_no_body, code), StepStatus.FAIL) to false
                 } else {
-                    val (data, truncated) = readCapped(body.byteStream(), MAX_IMAGE_DOWNLOAD_BYTES)
+                    val transfer = if (code == 200) ParallelRangeTransfer.from(client, resp) else null
+                    val (data, truncated) = if (transfer != null && transfer.total <= ImageProbeSample.MAX_BYTES) {
+                        val bytes = ByteArray(transfer.total.toInt())
+                        transfer.write(call, resp, bytes) { _, _ -> }
+                        bytes to false
+                    } else {
+                        ImageProbeSample.readCapped(body.byteStream(), ImageProbeSample.MAX_BYTES)
+                    }
                     val ms = System.currentTimeMillis() - t0
-                    val format = imageMagic(data)
+                    val format = ImageProbeSample.imageMagic(data)
                     val sizeTxt = formatBytes(data.size) + if (truncated) "+" else ""
                     // 数据传输时间 = 整包耗时 - TTFB（不含服务端首字节前的处理），吞吐按它算。
                     val transferMs = (ms - ttfb).coerceAtLeast(0)
@@ -1972,7 +2050,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     } else {
                         strRes(
                             R.string.network_test_dl_detail_fail,
-                            code, sizeTxt, ms,
+                            code,
+                            sizeTxt,
+                            ms,
                             if (format != null) " · $format" else "",
                             displayHost,
                         )
@@ -1980,6 +2060,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     TestStep(label, detail, st) to slow
                 }
             }
+        } catch (ce: CancellationException) {
+            activeCall?.cancel()
+            throw ce
         } catch (e: Exception) {
             Timber.e(e)
             log("$label: 请求失败 ${e.message}")
@@ -2095,6 +2178,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     private fun imageHostDesc(): String = when (ImageHostManager.getMode()) {
         ImageHostManager.Mode.PIXIV -> strRes(R.string.network_test_route_official)
+        ImageHostManager.Mode.PIXIV_CF -> strRes(R.string.image_host_pixiv_cf)
         ImageHostManager.Mode.PIXIV_CAT -> strRes(R.string.network_test_route_cat)
         ImageHostManager.Mode.PIXIV_RE -> strRes(R.string.network_test_route_re)
         ImageHostManager.Mode.PIXIV_NL -> strRes(R.string.network_test_route_nl)
@@ -2106,7 +2190,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     /** 当前图片代理的完整域名；官方模式返回 null。自定义反代从 URL 前缀抽取 host[:port]。 */
     private fun imageProxyDomain(): String? = when (ImageHostManager.getMode()) {
-        ImageHostManager.Mode.PIXIV -> null
+        ImageHostManager.Mode.PIXIV, ImageHostManager.Mode.PIXIV_CF -> null
         ImageHostManager.Mode.PIXIV_CAT -> "i.pixiv.cat"
         ImageHostManager.Mode.PIXIV_RE -> "i.pixiv.re"
         ImageHostManager.Mode.PIXIV_NL -> "i.pixiv.nl"
@@ -2118,36 +2202,6 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 host.substringAfter("://").substringBefore('/').substringBefore('?')
             }
         }
-    }
-
-    /** 最多读 [max] 字节，返回 (数据, 是否被截断)。 */
-    private fun readCapped(input: InputStream, max: Int): Pair<ByteArray, Boolean> {
-        val out = ByteArrayOutputStream(minOf(max, 8192))
-        val buf = ByteArray(8192)
-        var truncated = false
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            if (total + n > max) {
-                out.write(buf, 0, max - total)
-                truncated = true
-                break
-            }
-            out.write(buf, 0, n)
-            total += n
-        }
-        return out.toByteArray() to truncated
-    }
-
-    /** 根据 magic bytes 识别图片格式，不是图片返回 null。 */
-    private fun imageMagic(b: ByteArray): String? {
-        if (b.size >= 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() && b[2] == 0xFF.toByte()) return "JPEG"
-        if (b.size >= 8 && b[0] == 0x89.toByte() && b[1] == 0x50.toByte() && b[2] == 0x4E.toByte() && b[3] == 0x47.toByte()) return "PNG"
-        if (b.size >= 12 && b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte() && b[3] == 'F'.code.toByte()
-            && b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte() && b[10] == 'B'.code.toByte() && b[11] == 'P'.code.toByte()) return "WebP"
-        if (b.size >= 4 && b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte() && b[3] == '8'.code.toByte()) return "GIF"
-        return null
     }
 
     private fun formatBytes(n: Int): String = when {
@@ -2211,8 +2265,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 push(
                     TestStep(
                         strRes(R.string.network_test_illust_format),
-                        if (orig != null) strRes(R.string.network_test_illust_format_yes, ext)
-                        else strRes(R.string.network_test_illust_format_no, ext),
+                        if (orig != null) {
+                            strRes(R.string.network_test_illust_format_yes, ext)
+                        } else {
+                            strRes(R.string.network_test_illust_format_no, ext)
+                        },
                         if (orig != null) StepStatus.OK else StepStatus.WARN,
                     ),
                 )
@@ -2362,8 +2419,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 if (!imageDimFailed) segs.add(ctx.getString(R.string.network_test_clean_seg_dim))
                 segs.add(
                     ctx.getString(
-                        if (imageSlow) R.string.network_test_clean_seg_download_slow
-                        else R.string.network_test_clean_seg_download_ok,
+                        if (imageSlow) {
+                            R.string.network_test_clean_seg_download_slow
+                        } else {
+                            R.string.network_test_clean_seg_download_ok
+                        },
                     ),
                 )
             } else {
@@ -2378,10 +2438,10 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
         // 代理 fake-ip 模式返回的占位段：不可路由，命中即说明 DNS 被代理接管，测连通无意义。
         private val FAKE_IP_CIDRS = listOf(
-            "198.18.0.0/15",   // RFC 2544 基准测试段（Clash / Surge / sing-box 默认 fake-ip 段）
-            "192.0.2.0/24",    // RFC 5737 TEST-NET-1
+            "198.18.0.0/15", // RFC 2544 基准测试段（Clash / Surge / sing-box 默认 fake-ip 段）
+            "192.0.2.0/24", // RFC 5737 TEST-NET-1
             "198.51.100.0/24", // RFC 5737 TEST-NET-2
-            "203.0.113.0/24",  // RFC 5737 TEST-NET-3
+            "203.0.113.0/24", // RFC 5737 TEST-NET-3
         )
 
         private fun isFakeIp(ip: String): Boolean = FAKE_IP_CIDRS.any { isIpInCidr(ip, it) }
@@ -2447,6 +2507,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         // 每次都新建连接，TTFB = TCP+TLS 握手 + 请求往返 + 服务端处理，天然比握手采样值大
         // 一个量级。实测健康线路（本机直出）到 i.pximg.net 的 TTFB 约 400ms，
         // 套 500/1000ms 会让正常用户满屏「高延迟」。取约 2.5 倍余量。
+
         /** 图片下载 TTFB 超过该阈值判定为「高延迟」。 */
         private const val IMAGE_TTFB_HIGH_MS = 1000
 
@@ -2467,12 +2528,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
          * 网页探测（/ajax/illust/{id}）与尺寸探测（/ajax/illust/{id}/pages）会拿不到
          * 实时数据，退化到下面的内置兜底地址 —— 探测仍能跑，但「图片代理路由」卡片
          * 的样本代表性下降。更换样例时需同步三处：SAMPLE_ILLUST_ID、
-         * FALLBACK_ILLUST_URL、FALLBACK_AVATAR_URL。
+         * ImageProbeSample.ILLUST_URL、FALLBACK_AVATAR_URL。
          */
         private const val SAMPLE_ILLUST_ID = 73949833L
-        private const val MAX_IMAGE_DOWNLOAD_BYTES = 1024 * 1024
-        private const val FALLBACK_ILLUST_URL =
-            "https://i.pximg.net/c/540x540_70/img-master/img/2019/03/30/16/33/50/73949833_p0_master1200.jpg"
         private const val FALLBACK_AVATAR_URL =
             "https://i.pximg.net/user-profile/img/2017/04/27/10/00/38/12474975_a0a699ea19f387df0f98bc5a9b7d26d3_170.png"
 

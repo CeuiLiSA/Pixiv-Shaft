@@ -1,9 +1,9 @@
 package ceui.pixiv.ui.comic.reader
 
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.graphics.Color
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -122,6 +122,7 @@ class ComicPagerAdapter(
             val indicatorColor = indicatorColorProvider()
             binding.progress.setIndicatorColor(indicatorColor)
             binding.progress.trackColor = ColorUtils.setAlphaComponent(indicatorColor, 0x33)
+            binding.progress.isIndeterminate = false
             binding.progress.setProgressCompat(0, false)
             binding.progress.visibility = View.VISIBLE
 
@@ -161,8 +162,12 @@ class ComicPagerAdapter(
             imageDisposable = task.observeState(lifecycleOwner) { state ->
                 when (state) {
                     is ImageLoadState.Loading -> {
+                        val indeterminate = state.totalBytes <= 0
+                        binding.progress.isIndeterminate = indeterminate
+                        if (!indeterminate) {
+                            binding.progress.setProgressCompat(state.percent, true)
+                        }
                         binding.progress.visibility = View.VISIBLE
-                        binding.progress.setProgressCompat(state.percent, true)
                         binding.reload.visibility = View.GONE
                         onPageStatusChanged?.invoke(page.index, TaskStatus.Executing(state.percent))
                     }

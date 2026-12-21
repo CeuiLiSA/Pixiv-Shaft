@@ -60,6 +60,7 @@ class FragmentSettingsNetworkTransitionTest {
         Shaft.sSettings = Settings().apply {
             isDirectConnect = true
             isUseSecureDns = true
+            isTryEch = false
         }
     }
 

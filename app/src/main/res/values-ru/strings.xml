@@ -2592,6 +2592,14 @@
     <string name="network_test_path_cronet">Прямое Cronet/QUIC</string>
     <string name="network_test_path_fakeip">Стандартный TLS · через прокси (fake-ip)</string>
     <string name="network_test_path_cronet_bypass">Прямое Cronet/QUIC (обход локального DNS)</string>
+    <string name="network_test_path_cronet_alpn">Прямое подключение через Cronet (только %1$s)</string>
+    <string name="network_test_path_cronet_alpn_bypass">Прямое подключение через Cronet (только %1$s, в обход локального DNS)</string>
+    <string name="cronet_alpn_title">Глобальный ALPN Cronet</string>
+    <string name="cronet_alpn_desc">Протокол HTTP для прямых подключений к Pixiv и проверок пограничных узлов. Применяется после перезапуска.</string>
+    <string name="cronet_alpn_auto">Авто</string>
+    <string name="cronet_image_read_log_title">Журнал чтения изображений Cronet</string>
+    <string name="cronet_image_read_log_desc">Записывает время каждого чтения, получения данных и достижения конца потока (EOF) для новых запросов изображений.</string>
+    <string name="cronet_alpn_choice_hint">В автоматическом режиме протокол согласует Cronet. Если задан конкретный протокол, согласование другого протокола считается ошибкой.</string>
 
     <!-- Узел CDN (только официальный app-api.pixiv.net; доп. запрос после рукопожатия, сбой ничего не означает) -->
     <string name="network_test_trace_step">Узел CDN · текущее положение -> узел</string>

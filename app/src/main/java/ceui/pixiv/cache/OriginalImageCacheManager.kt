@@ -1,16 +1,19 @@
 package ceui.pixiv.cache
 
 import android.content.Context
+import android.system.Os
 import ceui.lisa.activities.Shaft
 import ceui.lisa.file.LegacyFile
 import ceui.pixiv.download.StageStore
+import ceui.pixiv.imageloader.ImageTaskRegistry
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import timber.log.Timber
-import java.io.File
-import java.io.IOException
 
 /**
  * 原图专用磁盘缓存管理：负责原图落盘提交、LRU 淘汰与孤儿分片清扫。
@@ -18,6 +21,23 @@ import java.io.IOException
 object OriginalImageCacheManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stageLock = Any()
+    private val activeStages = mutableMapOf<Pair<File, String>, Int>()
+
+    internal suspend fun <T> withStage(directory: File, key: String, block: suspend () -> T): T {
+        val entry = directory to key
+        synchronized(stageLock) {
+            activeStages[entry] = (activeStages[entry] ?: 0) + 1
+        }
+        return try {
+            block()
+        } finally {
+            synchronized(stageLock) {
+                val count = activeStages.getValue(entry)
+                if (count == 1) activeStages.remove(entry) else activeStages[entry] = count - 1
+            }
+        }
+    }
 
     @JvmStatic
     fun getCacheDir(context: Context): File = LegacyFile.originalImageCacheFolder(context)
@@ -173,21 +193,39 @@ object OriginalImageCacheManager {
      */
     @JvmStatic
     fun clearAll(context: Context) {
-        val cacheDir = getCacheDir(context)
-        val stagingDir = getStagingDir(context)
-        cacheDir.listFiles()?.forEach { runCatching { it.delete() } }
-        stagingDir.listFiles()?.forEach { runCatching { it.delete() } }
+        // Let interrupted writers close and checkpoint before deleting their partial files.
+        runBlocking { ImageTaskRegistry.cancelPausedOriginals() }
+        clearDirs(getCacheDir(context), getStagingDir(context))
         Timber.d("[OriginalCache] clearAll finished")
     }
 
+    internal fun clearDirs(cacheDir: File, stagingDir: File) = synchronized(stageLock) {
+        val activeKeys = activeStages.keys.filter { it.first == stagingDir }.mapTo(hashSetOf()) { it.second }
+        cacheDir.listFiles()?.forEach { it.delete() }
+        stagingDir.listFiles()?.forEach {
+            // An original shared with a save operation can still have a live writer.
+            if (it.name.substringBefore('.') !in activeKeys) it.delete()
+        }
+    }
+
     /**
-     * 统计当前原图缓存占用的总字节数。
+     * 统计成品与可续传临时文件的总占用，与手动清理范围一致。
      */
     @JvmStatic
-    fun totalSizeBytes(context: Context): Long {
-        val cacheDir = getCacheDir(context)
-        return cacheDir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-    }
+    fun totalSizeBytes(context: Context): Long = totalSizeBytes(getCacheDir(context), getStagingDir(context))
+
+    internal fun totalSizeBytes(cacheDir: File, stagingDir: File): Long =
+        listOf(cacheDir, stagingDir).sumOf { directory ->
+            directory.listFiles()?.filter { it.isFile }?.sumOf { file ->
+                val length = file.length()
+                if (file.name.endsWith(".ranges.part")) {
+                    // Unreceived gaps are sparse and do not occupy disk blocks.
+                    runCatching { minOf(length, Os.stat(file.path).st_blocks * 512L) }.getOrDefault(length)
+                } else {
+                    length
+                }
+            } ?: 0L
+        }
 
     private fun cacheFileFor(cacheDir: File, url: String): File =
         File(cacheDir, "${keyForUrl(url)}.${fileExtensionForUrl(url)}")

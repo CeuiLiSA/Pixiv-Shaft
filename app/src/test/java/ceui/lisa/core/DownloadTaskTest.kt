@@ -1,16 +1,16 @@
 package ceui.lisa.core
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * [DownloadTask] 的取消状态机（替代 Rx `Observable.create + Disposable` 后的自有实现）。
@@ -85,21 +85,25 @@ class DownloadTaskTest {
         val release = CountDownLatch(1)
         val interruptSeenInConsumer = AtomicReference<Boolean>()
         val error = AtomicReference<Throwable>()
-        val task = DownloadTask.launch(io, { emitter ->
+        val stopped = AtomicInteger()
+        val task = DownloadTask.create({ emitter ->
             emitter.onNext("uri")
             emitter.onComplete()
         }, {
             inConsumer.countDown()
             release.await(2, TimeUnit.SECONDS)
             interruptSeenInConsumer.set(Thread.currentThread().isInterrupted)
-        }, { error.set(it) }, {})
+        }, { error.set(it) }, {}, { stopped.incrementAndGet() })
+        task.start(io)
 
         assertTrue(inConsumer.await(2, TimeUnit.SECONDS))
         task.cancel() // 已进入消费阶段：对应 Rx 里 dispose 碰不到 observeOn 线程
+        assertEquals(0, stopped.get())
         release.countDown()
         io.submit {}.get(2, TimeUnit.SECONDS)
 
         assertEquals(false, interruptSeenInConsumer.get())
+        assertEquals(1, stopped.get())
         assertNull(error.get())
         assertFalse(probeInterruptFlag())
     }

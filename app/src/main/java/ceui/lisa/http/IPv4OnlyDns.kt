@@ -1,9 +1,9 @@
 package ceui.lisa.http
 
-import okhttp3.Dns
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.Locale
+import okhttp3.Dns
 
 /**
  * 已知在官方 DNS 里只有 A 记录的 Pixiv 域名。其它域名（尤其是用户自建 PxveAPI
@@ -42,6 +42,7 @@ internal fun keepIpv4IfPossible(hostname: String, resolved: List<InetAddress>): 
 object IPv4OnlyDns : Dns {
 
     override fun lookup(hostname: String): List<InetAddress> {
+        if (CfPreferredDns.bypassImageDns(hostname)) return CfPreferredDns.cloudflareImageAddresses(hostname)
         CfPreferredEdgeStore.resolvePinnedIfActive(hostname)?.let { return it }
         return keepIpv4IfPossible(hostname, Dns.SYSTEM.lookup(hostname))
     }

@@ -14,9 +14,9 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
-import ceui.pixiv.witstudio.theme.WitRowStyle
-import ceui.pixiv.ui.settings.CustomThemeColor
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.settings.CustomThemeColor
+import ceui.pixiv.witstudio.theme.WitRowStyle
 
 /**
  * 两级设置页的目录：分类定义 + 全量设置项索引（搜索用）。
@@ -46,14 +46,23 @@ object SettingsCatalog {
     )
 
     @JvmField val ACCOUNT = Category("account", R.string.account, R.drawable.ic_setcat_person)
+
     @JvmField val NETWORK = Category("network", R.string.about_network, R.drawable.ic_setcat_globe)
+
     @JvmField val APPEARANCE = Category("appearance", R.string.string_376, R.drawable.ic_setcat_palette)
+
     @JvmField val BROWSING = Category("browsing", R.string.settings_cat_browse, R.drawable.ic_setcat_search)
+
     @JvmField val VIEWING = Category("viewing", R.string.settings_cat_viewing, R.drawable.ic_setcat_photo)
+
     @JvmField val BOOKMARKS = Category("bookmarks", R.string.settings_cat_bookmark, R.drawable.ic_setcat_heart)
+
     @JvmField val DOWNLOAD = Category("download", R.string.string_377, R.drawable.ic_setcat_download)
+
     @JvmField val AI = Category("ai", R.string.settings_cat_ai, R.drawable.ic_setcat_sparkle)
+
     @JvmField val DATA = Category("data", R.string.settings_cat_data, R.drawable.ic_setcat_backup)
+
     @JvmField val EXPERIMENTAL = Category("experimental", R.string.experimental_section, R.drawable.ic_setcat_science)
 
     @JvmField
@@ -102,7 +111,9 @@ object SettingsCatalog {
         val customColorAliases = if (CustomThemeColor.isSupported) {
             // 「自定义主题色彩」写全，它自带涵盖「自定义主题色」和「主题色彩」两种敲法
             " 自定义颜色 自定义主题色彩 自定义色值 十六进制 hex 色号 取色器 拾色器 调色板 custom color color picker"
-        } else ""
+        } else {
+            ""
+        }
         add(Entry(APPEARANCE, R.id.color_select, R.string.string_324, keywords = "主题色 颜色 配色 强调色 粉色 accent color$customColorAliases"))
         add(Entry(APPEARANCE, R.id.tag_legibility_boost, R.string.tag_legibility_boost, keywords = "亮暗度 标签原文 正文 标签 辨识度 明暗 亮度 对比度 可读性 清晰 胶囊 增强 无障碍 白天 黑暗 brightness lightness contrast readability tag text"))
         add(Entry(APPEARANCE, R.id.tag_translation_color, R.string.tag_translation_color, keywords = "标签 译文 翻译 颜色 跟随主题 主题色彩 标签译文 tag translation color"))
@@ -263,6 +274,18 @@ object SettingsCatalog {
         add(Entry(EXPERIMENTAL, R.id.log_file_enable_rela, R.string.setting_log_file_enable, R.string.setting_log_file_desc, keywords = "日志 文件 调试 落盘 log timber"))
         add(Entry(EXPERIMENTAL, R.id.db_stall_records_rela, R.string.db_stall_records_title, R.string.db_stall_records_entry_desc, keywords = "数据库 死锁 排队 耗时 异常 记录 卡顿 sql db stall"))
         add(Entry(EXPERIMENTAL, R.id.ech_manage_rela, R.string.ech_manage_title, R.string.ech_manage_desc, keywords = "ech encrypted client hello echconfiglist retry_configs https 65 dns base64 hex quic 试验性"))
+        add(Entry(EXPERIMENTAL, R.id.cronet_alpn_rela, R.string.cronet_alpn_title, R.string.cronet_alpn_desc, keywords = "cronet alpn http/1.1 h2 h3 quic 直连"))
+        if (ceui.lisa.BuildConfig.IS_DEBUG_MODE) {
+            add(
+                Entry(
+                    EXPERIMENTAL,
+                    R.id.cronet_image_read_log,
+                    R.string.cronet_image_read_log_title,
+                    R.string.cronet_image_read_log_desc,
+                    keywords = "cronet PixivImageCronetRead 图片 日志 read data eof",
+                ),
+            )
+        }
         add(Entry(EXPERIMENTAL, R.id.is_firebase_enable, R.string.string_367, keywords = "统计 分析 隐私 数据收集 遥测 firebase analytics"))
     }
 
@@ -311,20 +334,18 @@ object SettingsCatalog {
     }
 
     @JvmStatic
-    fun fragmentFor(categoryKey: String?): Fragment {
-        return when (categoryKey) {
-            ACCOUNT.key -> FragmentSettingsAccount()
-            NETWORK.key -> FragmentSettingsNetwork()
-            APPEARANCE.key -> FragmentSettingsAppearance()
-            BROWSING.key -> FragmentSettingsBrowsing()
-            VIEWING.key -> FragmentSettingsViewing()
-            BOOKMARKS.key -> FragmentSettingsBookmarks()
-            DOWNLOAD.key -> FragmentSettingsDownload()
-            AI.key -> FragmentSettingsAi()
-            DATA.key -> FragmentSettingsData()
-            EXPERIMENTAL.key -> FragmentSettingsExperimental()
-            else -> FragmentSettingsHub()
-        }
+    fun fragmentFor(categoryKey: String?): Fragment = when (categoryKey) {
+        ACCOUNT.key -> FragmentSettingsAccount()
+        NETWORK.key -> FragmentSettingsNetwork()
+        APPEARANCE.key -> FragmentSettingsAppearance()
+        BROWSING.key -> FragmentSettingsBrowsing()
+        VIEWING.key -> FragmentSettingsViewing()
+        BOOKMARKS.key -> FragmentSettingsBookmarks()
+        DOWNLOAD.key -> FragmentSettingsDownload()
+        AI.key -> FragmentSettingsAi()
+        DATA.key -> FragmentSettingsData()
+        EXPERIMENTAL.key -> FragmentSettingsExperimental()
+        else -> FragmentSettingsHub()
     }
 
     /**

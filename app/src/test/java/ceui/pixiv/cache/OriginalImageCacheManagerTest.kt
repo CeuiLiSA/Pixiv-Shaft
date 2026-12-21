@@ -1,6 +1,9 @@
 package ceui.pixiv.cache
 
 import ceui.pixiv.download.StageStore
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,8 +12,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
-import java.io.FileOutputStream
 
 class OriginalImageCacheManagerTest {
 
@@ -19,8 +20,14 @@ class OriginalImageCacheManagerTest {
 
     @Before
     fun setUp() {
-        cacheDir = File.createTempFile("orig_cache_", "_d").apply { delete(); mkdirs() }
-        stagingDir = File.createTempFile("orig_staging_", "_d").apply { delete(); mkdirs() }
+        cacheDir = File.createTempFile("orig_cache_", "_d").apply {
+            delete()
+            mkdirs()
+        }
+        stagingDir = File.createTempFile("orig_staging_", "_d").apply {
+            delete()
+            mkdirs()
+        }
     }
 
     @After
@@ -81,5 +88,22 @@ class OriginalImageCacheManagerTest {
 
         committed.writeBytes(ByteArray(0))
         assertNull(OriginalImageCacheManager.find(cacheDir, url))
+    }
+
+    @Test
+    fun `original cache size and clear include both saved files and inactive staging`() = runTest {
+        val cached = File(cacheDir, "original.jpg").apply { writeBytes(ByteArray(8)) }
+        val stage = StageStore.partFile(stagingDir, "idle").apply { writeBytes(ByteArray(12)) }
+        val active = StageStore.partFile(stagingDir, "active").apply { writeBytes(ByteArray(4)) }
+        assertEquals(24L, OriginalImageCacheManager.totalSizeBytes(cacheDir, stagingDir))
+        OriginalImageCacheManager.withStage(stagingDir, "active") {
+            OriginalImageCacheManager.clearDirs(cacheDir, stagingDir)
+            assertFalse(cached.exists())
+            assertFalse(stage.exists())
+            assertTrue(active.exists())
+        }
+        assertEquals(4L, OriginalImageCacheManager.totalSizeBytes(cacheDir, stagingDir))
+        OriginalImageCacheManager.clearDirs(cacheDir, stagingDir)
+        assertEquals(0L, OriginalImageCacheManager.totalSizeBytes(cacheDir, stagingDir))
     }
 }

@@ -112,8 +112,10 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     private var plazaLoadJob: Job? = null
     private var localLookupJob: Job? = null
     private var imageDisposable: Disposable? = null
+
     // large 占位任务的观察句柄：原图就绪后摘掉，避免晚到的 large 回盖已显示的原图。
     private var largeDisposable: Disposable? = null
+
     // 原图是否已显示（网络成功 / 本地直读）。large 占位仅在其为 false 时才铺，兜住 large/原图竞态。
     private var originalShown: Boolean = false
 
@@ -125,6 +127,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
 
     // 当前盖在图上的译图路径；非 null 时原图/large 的异步回调不再往上盖，取消「显示译图」时据此切回原图。
     private var shownTranslatedPath: String? = null
+
     // 不再放进 arguments / savedInstanceState，避免每个 Fragment 重复持久化 80KB Illust
     // 导致 TransactionTooLargeException。统一向 ImageDetailActivity 取。
     private val mIllust: Illust?
@@ -338,9 +341,14 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         if (mIllust?.isGif() == true && ugoiraPlayer == null) {
             baseBind.image.visibility = View.GONE
             ugoiraPlayer = UgoiraPlayerView(requireContext()).also { player ->
-                (baseBind.root as ViewGroup).addView(player, 0, ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                ))
+                (baseBind.root as ViewGroup).addView(
+                    player,
+                    0,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                )
             }
         }
         baseBind.emptyActionButton.setOnClickListener { v: View? -> loadImage() }
@@ -711,7 +719,10 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         val animatedIllust = mIllust?.takeIf { it.isGif() }
         if (animatedIllust != null) {
             ugoiraPlayer?.bind(
-                viewLifecycleOwner, animatedIllust, maxHeight = 0, fitToViewport = true,
+                viewLifecycleOwner,
+                animatedIllust,
+                maxHeight = 0,
+                fitToViewport = true,
                 offline = (activity as? ImageDetailActivity)?.snapshotUgoira,
             )
             return
@@ -910,7 +921,8 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         var recoveryAttempted = false
         val shortUrl = imageUrl.substringAfterLast('/')
         // V3 imageloader：同一 url 与一级详情页 IllustAdapter 共享同一个进程级任务/进度/结果，不各下一次。
-        val task = ImageLoaderV3.obtainOriginal(imageUrl)
+        val task = ImageLoaderV3.obtainOriginal(imageUrl, autoStart = false)
+        task.retainForView(owner)
         // 上一次(可能在一级详情)失败的话，打开大图时重来一次——对齐旧 TaskPool「取到 errored 任务即换新重下」。
         if (task.state.value is ImageLoadState.Error) task.retry()
         // 仅当本次真正经历了网络加载等待（非打开即命中内存/原图磁盘缓存），原图渲染到位时才播放收尾触感。
@@ -970,14 +982,19 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                 when (state) {
                     ImageLoadState.Idle -> {
                         // 对齐旧 setUpWithTaskStatus 的 NotStart：先亮出进度条(0)，别留空白。
-                        baseBind.progressCircular.visibility = View.VISIBLE
+                        baseBind.progressCircular.isIndeterminate = false
                         baseBind.progressCircular.progress = 0
+                        baseBind.progressCircular.visibility = View.VISIBLE
                     }
                     is ImageLoadState.Loading -> {
                         waitedForOriginal = true
                         // large 占位下，进度条照旧盖在图上显示原图下载进度（与一级详情页 B 一致）。
+                        val indeterminate = state.totalBytes <= 0
+                        baseBind.progressCircular.isIndeterminate = indeterminate
+                        if (!indeterminate) {
+                            baseBind.progressCircular.progress = state.percent
+                        }
                         baseBind.progressCircular.visibility = View.VISIBLE
-                        baseBind.progressCircular.progress = state.percent
                     }
                     is ImageLoadState.Success -> {
                         baseBind.progressCircular.visibility = View.GONE
