@@ -63,8 +63,8 @@ internal fun ImageView.bindHistoryImage(
     val request = HistoryImageRequest(url?.cacheKey, width, height)
     if (getTag(R.id.tag_image_url) == request) return
     setTag(R.id.tag_image_url, request)
-    val load = Glide.with(context).load(url).placeholder(placeholder)
-    if (width != Target.SIZE_ORIGINAL) load.override(width, height)
+    val base = Glide.with(context).load(url).placeholder(placeholder)
+    val load = if (width != Target.SIZE_ORIGINAL) base.override(width, height) else base
     load.listener(object : RequestListener<Drawable> {
         override fun onLoadFailed(
             e: GlideException?,
@@ -103,6 +103,35 @@ internal fun HistoryFeedItem.withVisitTime(time: Long): HistoryFeedItem {
         is HistoryIllustFeedItem -> copy(visitTime = time)
         is HistoryNovelFeedItem -> copy(visitTime = time)
         is HistoryUserFeedItem -> copy(visitTime = time)
+    }
+}
+
+internal fun HistoryFeedItem.withUpdatedRecord(fresh: HistoryRecord): HistoryFeedItem {
+    val preserved = fresh.copy(viewedAt = entity.viewedAt)
+    val nextVisitTime = maxOf(visitTime, fresh.viewedAt)
+    if (preserved == entity) return withVisitTime(nextVisitTime)
+    return when (val rebuilt = historyFeedItem(preserved).withVisitTime(nextVisitTime)) {
+        is HistoryIllustFeedItem -> {
+            val old = this as? HistoryIllustFeedItem
+            rebuilt.copy(
+                isSelectionMode = old?.isSelectionMode == true,
+                isSelected = old?.isSelected == true,
+            )
+        }
+        is HistoryNovelFeedItem -> {
+            val old = this as? HistoryNovelFeedItem
+            rebuilt.copy(
+                isSelectionMode = old?.isSelectionMode == true,
+                isSelected = old?.isSelected == true,
+            )
+        }
+        is HistoryUserFeedItem -> {
+            val old = this as? HistoryUserFeedItem
+            rebuilt.copy(
+                isSelectionMode = old?.isSelectionMode == true,
+                isSelected = old?.isSelected == true,
+            )
+        }
     }
 }
 
@@ -373,7 +402,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         bindPayloads = { cell, payloads ->
             val item = cell.item
             if (payloads.isNotEmpty() && payloads.all { it === PAYLOAD_HISTORY_SELECTION }) {
-                cell.binding.time.text = historyTimeFormat.format(item.visitTime)
+                cell.binding.time.text = formatHistoryTime(cell.binding.root.context, item.visitTime)
                 HistorySelectBadge.bindSelection(
                     cell.binding.selectCheck, cell.binding.deleteItem,
                     item.isSelectionMode, item.isSelected,
@@ -425,7 +454,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         )
         binding.title.text = illust.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = illust.user?.name.orEmpty()
-        binding.time.text = historyTimeFormat.format(item.visitTime)
+        binding.time.text = formatHistoryTime(context, item.visitTime)
 
         when {
             illust.isGif() -> { binding.pSize.isVisible = true; binding.pSize.text = getString(R.string.illust_badge_gif) }
@@ -496,7 +525,7 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
                 payloads, cell.binding.selectCheck, cell.binding.deleteItem,
                 item.isSelectionMode, item.isSelected,
             ).also { bound ->
-                if (bound) cell.binding.time.text = historyTimeFormat.format(item.visitTime)
+                if (bound) cell.binding.time.text = formatHistoryTime(cell.binding.root.context, item.visitTime)
             }
         },
     ) { cell ->
@@ -512,7 +541,7 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
         )
         binding.title.text = novel.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = novel.user?.name.orEmpty()
-        binding.time.text = historyTimeFormat.format(item.visitTime)
+        binding.time.text = formatHistoryTime(context, item.visitTime)
         // AI 角标：官方标记或标签命中（issue #1252，与屏蔽/详情页同口径）
         binding.badgeAi.isVisible = IllustNovelFilter.isAiWork(novel)
 

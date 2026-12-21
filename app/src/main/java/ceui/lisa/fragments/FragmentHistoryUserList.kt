@@ -38,6 +38,7 @@ class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_
 
     @Inject lateinit var historySync: HistorySync
     private var historyViewport: HistoryViewport? = null
+    private var syncedLocalSeq: Long? = null
     private val searchVm: HistorySearchSharedViewModel by activityViewModels()
 
     // 历史页主动刷新（下拉刷新、备份导入后重读）期望回到顶部查看最新历史（或新导入的条目），
@@ -75,6 +76,18 @@ class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_
         // 选择态变更带 PAYLOAD_HISTORY_SELECTION，由 DefaultItemAnimator 原地重绑不跑 crossfade。
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState?.containsKey(STATE_SYNCED_LOCAL_SEQ) == true) {
+            syncedLocalSeq = savedInstanceState.getLong(STATE_SYNCED_LOCAL_SEQ)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        syncedLocalSeq?.let { outState.putLong(STATE_SYNCED_LOCAL_SEQ, it) }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         historyViewport = HistoryViewport(
@@ -86,6 +99,8 @@ class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_
             historySync,
             USER_TAB,
             onRestorePermission = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it) },
+            readSyncedLocalSeq = { syncedLocalSeq },
+            writeSyncedLocalSeq = { syncedLocalSeq = it },
         )
 
         selectionVm.selectionMode.observe(viewLifecycleOwner) { syncSelection() }
@@ -179,6 +194,7 @@ class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_
         }
     }
     private companion object {
+        const val STATE_SYNCED_LOCAL_SEQ = "history_user_synced_local_seq"
         const val USER_TAB = -1
     }
 
