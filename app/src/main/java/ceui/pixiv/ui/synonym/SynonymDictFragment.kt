@@ -44,6 +44,7 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -239,40 +240,62 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
                 val (targets, synonyms) = withContext(Dispatchers.IO) {
                     SynonymBuiltinDict.importNow(appContext)
                 }
-                Common.showToast(getString(R.string.synonym_import_success, targets, synonyms))
+                Common.showToast(appContext.getString(R.string.synonym_import_success, targets, synonyms))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "builtin synonym dict import failed")
-                Common.showToast(getString(R.string.synonym_import_failed, e.message ?: ""))
+                Common.showToast(appContext.getString(R.string.synonym_import_failed, e.message ?: ""))
             }
         }
     }
 
     /** 清空词典（退路）：用户不想要内置词典/想重新开始时一键清空。清空后不会再自动导入。 */
     private fun confirmClearAll() {
-        // 同步 COUNT（毫秒级，本库允许主线程查询）：不依赖 totalCount 流的发射时序，
-        // 避免数据未加载完时弹出「清空 0 个目标标签」的误导文案
-        val targetCount = synonymDaoLazy.get().countTargets()
-        if (targetCount == 0) {
-            Common.showToast(getString(R.string.synonym_dict_empty))
-            return
-        }
-        WitDialog.MessageDialogBuilder(requireContext())
-            .setTitle(getString(R.string.synonym_clear_all))
-            .setMessage(getString(R.string.synonym_clear_all_confirm, targetCount))
-            .addAction(getString(R.string.cancel)) { d, _ -> d.dismiss() }
-            .addAction(getString(R.string.synonym_delete)) { d, _ ->
-                d.dismiss()
-                viewLifecycleOwner.lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        synonymDaoLazy.get().clearAll()
-                        // 清空后保持「已导入」标记 —— 这是用户的主动选择，不要在下次启动时偷偷导回来
-                        SynonymBuiltinDict.markImported()
-                    }
-                    Common.showToast(getString(R.string.operate_success))
-                }
+        val appContext = requireContext().applicationContext
+        val scope = viewLifecycleOwner.lifecycleScope
+        scope.launch {
+            // 不依赖 totalCount 流的发射时序，避免数据未加载完时弹出「清空 0 个目标标签」的误导文案
+            val targetCount = try {
+                withContext(Dispatchers.IO) { synonymDaoLazy.get().countTargets() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "synonym dict count failed")
+                return@launch
             }
-            .create()
-            .show()
+            if (targetCount == 0) {
+                Common.showToast(appContext.getString(R.string.synonym_dict_empty))
+                return@launch
+            }
+            val host = context ?: return@launch
+            WitDialog.MessageDialogBuilder(host)
+                .setTitle(appContext.getString(R.string.synonym_clear_all))
+                .setMessage(appContext.getString(R.string.synonym_clear_all_confirm, targetCount))
+                .addAction(appContext.getString(R.string.cancel)) { d, _ -> d.dismiss() }
+                .addAction(appContext.getString(R.string.synonym_delete)) { d, _ ->
+                    d.dismiss()
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                synonymDaoLazy.get().clearAll()
+                                // 清空后保持「已导入」标记 —— 这是用户的主动选择，不要在下次启动时偷偷导回来
+                                SynonymBuiltinDict.markImported()
+                            }
+                            Common.showToast(appContext.getString(R.string.operate_success))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.e(e, "synonym dict clear failed")
+                            Common.showToast(
+                                appContext.getString(R.string.msg_operation_fail, e.message ?: e.javaClass.simpleName)
+                            )
+                        }
+                    }
+                }
+                .create()
+                .show()
+        }
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -289,9 +312,11 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
         viewLifecycleOwner.lifecycleScope.launch {
             val json = try {
                 withContext(Dispatchers.IO) { SynonymBuiltinDict.readRawAsset(appContext) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "read builtin synonym dict asset failed")
-                Common.showToast(getString(R.string.synonym_import_failed, e.message ?: ""))
+                Common.showToast(appContext.getString(R.string.synonym_import_failed, e.message ?: ""))
                 return@launch
             }
             IllustDownload.downloadBackupFile(
@@ -306,12 +331,13 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
 
     private fun exportDict() {
         val act = activity as? BaseActivity<*> ?: return
+        val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             val (json, count) = withContext(Dispatchers.IO) {
-                SynonymDictBackup.exportToJson(act)
+                SynonymDictBackup.exportToJson(appContext)
             }
             if (count == 0) {
-                Common.showToast(getString(R.string.synonym_dict_empty))
+                Common.showToast(appContext.getString(R.string.synonym_dict_empty))
                 return@launch
             }
             IllustDownload.downloadBackupFile(
@@ -342,34 +368,37 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_CODE_IMPORT_DICT || resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
+        val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 // 大小防护：词典 JSON 正常不超过几 MB，选错超大文件直接整读内存会 OOM 闪退
                 val fileSize = withContext(Dispatchers.IO) {
-                    requireContext().contentResolver.openFileDescriptor(uri, "r")
+                    appContext.contentResolver.openFileDescriptor(uri, "r")
                         ?.use { it.statSize } ?: 0L
                 }
                 if (fileSize > MAX_IMPORT_FILE_BYTES) {
                     Common.showToast(
-                        getString(R.string.synonym_import_failed, "file too large (>10MB)")
+                        appContext.getString(R.string.synonym_import_failed, "file too large (>10MB)")
                     )
                     return@launch
                 }
                 val json = withContext(Dispatchers.IO) {
-                    requireContext().contentResolver.openInputStream(uri)
+                    appContext.contentResolver.openInputStream(uri)
                         ?.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
                 if (json.isNullOrBlank()) {
-                    Common.showToast(getString(R.string.synonym_import_failed, "empty file"))
+                    Common.showToast(appContext.getString(R.string.synonym_import_failed, "empty file"))
                     return@launch
                 }
                 val (targets, synonyms) = withContext(Dispatchers.IO) {
-                    SynonymDictBackup.importFromJson(requireContext(), json)
+                    SynonymDictBackup.importFromJson(appContext, json)
                 }
-                Common.showToast(getString(R.string.synonym_import_success, targets, synonyms))
+                Common.showToast(appContext.getString(R.string.synonym_import_success, targets, synonyms))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "synonym dict import failed")
-                Common.showToast(getString(R.string.synonym_import_failed, e.message ?: ""))
+                Common.showToast(appContext.getString(R.string.synonym_import_failed, e.message ?: ""))
             }
         }
     }

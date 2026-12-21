@@ -39,6 +39,7 @@ import ceui.pixiv.ui.pinned.PinnedSearchTermsKt;
 import ceui.pixiv.ui.search.SearchRiskPolicy;
 import ceui.pixiv.ui.search.SearchUserFeedFragment;
 import ceui.lisa.utils.Common;
+import ceui.lisa.utils.LocalRuleDb;
 import ceui.lisa.utils.NumericIdSearchKt;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
@@ -137,7 +138,7 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
         // initModel / nowGo 都跑在主线程，统一挪开不碰主线程 Room（对齐本仓
         // insertIllustViewHistory 等既有做法）。fire-and-forget，去重靠 id REPLACE，乱序无碍；
         // 只捕获 String + 静态方法，不持有 Activity，无泄漏。
-        JavaAsync.fireAndForget(() -> {
+        LocalRuleDb.submit(() -> {
             // 被拦截的查询不持久化；结果页仍保留当前 chip 来解释为什么未显示。
             if (!SearchRiskPolicy.shouldWithhold(trimmed)) {
                 PixivOperate.insertSearchHistory(trimmed, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD);
@@ -387,7 +388,7 @@ public class SearchActivity extends BaseActivity<FragmentNewSearchBinding> {
                     trackSearch(searchTypeAt(mPosition), Analytics.QueryKind.URL,
                             Analytics.SearchTrigger.IN_PAGE, 1);
                     try {
-                        PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_URL);
+                        LocalRuleDb.submit(() -> PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_URL));
                         Intent intent = new Intent(mContext, OutWakeActivity.class);
                         intent.setData(Uri.parse(trimmedKeyword));
                         startActivity(intent);

@@ -111,6 +111,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
     private var lastZoomContentSize: IntSizeCompat = IntSizeCompat.Zero
     private var plazaLoadJob: Job? = null
     private var localLookupJob: Job? = null
+    private var saveImageJob: Job? = null
     private var imageDisposable: Disposable? = null
 
     // large 占位任务的观察句柄：原图就绪后摘掉，避免晚到的 large 回盖已显示的原图。
@@ -194,6 +195,8 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
         plazaLoadJob = null
         localLookupJob?.cancel()
         localLookupJob = null
+        saveImageJob?.cancel()
+        saveImageJob = null
         // 下次 onViewCreated 由译图观察重放重新判定,别让旧路径挡住新 view 上的译图
         shownTranslatedPath = null
         originalReadyHapticPlayed = false
@@ -1011,6 +1014,7 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                         if (isUrlMode) {
                             baseBind.downloadButton.visibility = View.VISIBLE
                             baseBind.downloadButton.setOnClick {
+                                if (saveImageJob?.isActive == true) return@setOnClick
                                 val ext = imageUrl.substringAfterLast('.', "jpg")
                                 val displayName =
                                     if (!saveName.isNullOrEmpty()) {
@@ -1018,14 +1022,20 @@ class FragmentImageDetail : BaseFragment<FragmentImageDetailBinding?>() {
                                     } else {
                                         imageUrl.substringAfterLast('/')
                                     }
-                                val ctx = requireActivity()
-                                viewLifecycleOwner.lifecycleScope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        val imageId = getImageIdInGallery(ctx, displayName)
-                                        if (imageId != null) {
-                                            deleteImageById(ctx, imageId)
+                                val ctx = requireActivity().applicationContext
+                                val button = baseBind.downloadButton
+                                button.isEnabled = false
+                                saveImageJob = viewLifecycleOwner.lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            val imageId = getImageIdInGallery(ctx, displayName)
+                                            if (imageId != null) {
+                                                deleteImageById(ctx, imageId)
+                                            }
+                                            saveImageToGallery(ctx, file, displayName)
                                         }
-                                        saveImageToGallery(ctx, file, displayName)
+                                    } finally {
+                                        button.isEnabled = true
                                     }
                                 }
                             }

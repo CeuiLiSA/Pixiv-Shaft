@@ -53,6 +53,7 @@ import ceui.lisa.models.TagsBean;
 import ceui.lisa.utils.ClipBoardUtils;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.GlideUtil;
+import ceui.lisa.utils.LocalRuleDb;
 import ceui.lisa.utils.NumericIdSearchKt;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
@@ -224,14 +225,14 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             startActivity(intent);
         } else if (searchType == 1) {
             if (Common.isNumeric(trimmedKeyword)) {
-                PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID);
+                LocalRuleDb.submit(() -> PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_ILLUSTSID));
                 PixivOperate.getIllustByID(tryParseId(trimmedKeyword), mContext);
             } else {
                 Common.showToast(getString(R.string.string_154));
             }
         }  else if (searchType == 2) {
             if (Common.isNumeric(trimmedKeyword)) {
-                PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_USERID);
+                LocalRuleDb.submit(() -> PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_USERID));
                 Intent intent = new Intent(mContext, UActivity.class);
                 intent.putExtra(Params.USER_ID, (long) Common.safeUserId(trimmedKeyword));
                 startActivity(intent);
@@ -240,7 +241,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
             }
         } else if (searchType == 3) {
             if (Common.isNumeric(trimmedKeyword)) {
-                PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_NOVELID);
+                LocalRuleDb.submit(() -> PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_NOVELID));
                 PixivOperate.getNovelByID(tryParseId(trimmedKeyword), mContext, null);
             } else {
                 Common.showToast(getString(R.string.string_154));
@@ -248,7 +249,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         } else if (searchType == 4) {
             if (!TextUtils.isEmpty(trimmedKeyword) && URLUtil.isValidUrl(trimmedKeyword)) {
                 try {
-                    PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_URL);
+                    LocalRuleDb.submit(() -> PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_URL));
                     Intent intent = new Intent(mContext, OutWakeActivity.class);
                     intent.setData(Uri.parse(trimmedKeyword));
                     startActivity(intent);
@@ -262,7 +263,7 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
         } else if (searchType == 5) {
             if (URLUtil.isValidUrl(trimmedKeyword)) {
                 try {
-                    PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_URL);
+                    LocalRuleDb.submit(() -> PixivOperate.insertSearchHistory(trimmedKeyword, SearchTypeUtil.SEARCH_TYPE_DB_URL));
                     Intent intent = new Intent(mContext, OutWakeActivity.class);
                     intent.setData(Uri.parse(trimmedKeyword));
                     startActivity(intent);
@@ -540,16 +541,21 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                 .setMessage(getString(R.string.unpin_user_confirm_message, user.getName()))
                 .addAction(getString(R.string.string_142), (dialog, index) -> dialog.dismiss())
                 .addAction(0, getString(R.string.unpin_user), WitDialogAction.ACTION_PROP_NEGATIVE, (dialog, index) -> {
-                    ServiceProviderKt.requireEntityWrapper(mActivity).unpinUser(Shaft.getContext(), user.getId());
-                    Common.showToast(getString(R.string.unpin_user_success));
                     dialog.dismiss();
-                    // unpinUser 是 IO 线程异步落库,这里立刻重查 DB 会读到旧行 ——
-                    // 直接把这一条从当前列表里摘掉重绑,不等 DB；仅递增置顶作者代次挡掉在途旧查询回写，
-                    // 不误杀同一次 loadHistory 带回来的标签与搜索历史更新。
-                    ++pinnedUsersGeneration;
-                    List<User> rest = new ArrayList<>(pinnedUsers);
-                    rest.remove(user);
-                    bindPinnedUsersSection(rest);
+                    final Context appContext = mActivity.getApplicationContext();
+                    ServiceProviderKt.requireEntityWrapper(mActivity).deletePinnedUserAsync(
+                            appContext, user.getId(),
+                            () -> {
+                                if (getView() == null) {
+                                    return;
+                                }
+                                Common.showToast(R.string.unpin_user_success);
+                                ++pinnedUsersGeneration;
+                                List<User> rest = new ArrayList<>(pinnedUsers);
+                                rest.remove(user);
+                                bindPinnedUsersSection(rest);
+                            }
+                    );
                 })
                 .show();
         return true;
@@ -703,9 +709,21 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                 .addAction(R.string.string_142, (dialog, which) -> dialog.dismiss())
                 .addAction(0, R.string.action_delete, WitDialogAction.ACTION_PROP_NEGATIVE, (dialog, which) -> {
                     dialog.dismiss();
-                    AppDatabase.getAppDatabase(mContext).searchDao().deleteSearchEntity(entity);
-                    Common.showToast(R.string.operate_success);
-                    if (getView() != null) loadHistory();
+                    final Context appContext = Shaft.getContext();
+                    final String toastText = getString(R.string.operate_success);
+                    JavaAsync.runDetached(
+                            () -> {
+                                AppDatabase.getAppDatabase(appContext).searchDao().deleteSearchEntity(entity);
+                                return Boolean.TRUE;
+                            },
+                            ignored -> {
+                                Common.showToast(toastText);
+                                if (getView() != null) {
+                                    loadHistory();
+                                }
+                            },
+                            err -> Timber.w(err, "FragmentSearch.confirmDeleteHistory failed")
+                    );
                 })
                 .show();
     }

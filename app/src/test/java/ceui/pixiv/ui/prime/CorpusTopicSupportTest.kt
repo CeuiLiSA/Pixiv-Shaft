@@ -213,17 +213,29 @@ class CorpusTopicSupportTest {
             setTagNames(listOf("フリーナ"))
         }
 
+        fun awaitTopicAuthorsRow(): View {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val dialog = ShadowDialog.getLatestDialog()
+                if (dialog != null && dialog.isShowing) {
+                    val actionRow = (dialog.window!!.decorView as ViewGroup).descendants
+                        .filterIsInstance<TextView>()
+                        .firstOrNull { it.text == host.getString(R.string.corpus_topic_authors) }
+                        ?.let { tv ->
+                            generateSequence<View>(tv) { it.parent as? View }.firstOrNull { it.isClickable }
+                        }
+                    if (actionRow != null) return actionRow
+                }
+                Thread.sleep(10)
+            }
+            throw AssertionError("Expected corpus_topic_authors in V3TagFlowView menu")
+        }
+
         fun tapTopicAuthorsFromLongPress() {
             assertTrue(flow.getChildAt(0).performLongClick())
-            shadowOf(Looper.getMainLooper()).idle()
-            val dialog = ShadowDialog.getLatestDialog()
-            assertNotNull(dialog)
-            val actionRow = (dialog.window!!.decorView as ViewGroup).descendants
-                .filterIsInstance<TextView>()
-                .firstOrNull { it.text == host.getString(R.string.corpus_topic_authors) }
-                ?.let { tv -> generateSequence<View>(tv) { it.parent as? View }.firstOrNull { it.isClickable } }
-            assertNotNull("Expected corpus_topic_authors in V3TagFlowView menu", actionRow)
-            assertTrue(actionRow!!.performClick())
+            val actionRow = awaitTopicAuthorsRow()
+            assertTrue(actionRow.performClick())
             shadowOf(Looper.getMainLooper()).idle()
         }
 
