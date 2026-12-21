@@ -1,5 +1,6 @@
 package ceui.lisa.core
 
+import ceui.lisa.activities.Shaft
 import ceui.lisa.http.BufferCorruptionGuardInterceptor
 import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.download.ImageHeaderHedgeCall
@@ -59,6 +60,7 @@ class LeakSafeOkHttpUrlLoader internal constructor(
     private val client: Call.Factory,
     private val rangeBuffers: ImageRangeBufferPool,
     private val progressTracker: ProgressTracker,
+    private val directConnectProvider: () -> Boolean = { Shaft.sSettings?.isDirectConnect == true },
 ) : ModelLoader<GlideUrl, InputStream> {
 
     override fun handles(model: GlideUrl): Boolean = true
@@ -80,6 +82,7 @@ class LeakSafeOkHttpUrlLoader internal constructor(
                 traceId = trace,
                 rangeBuffers = rangeBuffers,
                 progressTracker = progressTracker,
+                directConnectProvider = directConnectProvider,
             ),
         )
     }
@@ -150,6 +153,7 @@ internal class LeakSafeOkHttpStreamFetcher(
     private val traceId: String? = null,
     private val rangeBuffers: ImageRangeBufferPool? = null,
     private val progressTracker: ProgressTracker? = null,
+    private val directConnectProvider: () -> Boolean = { Shaft.sSettings?.isDirectConnect == true },
 ) : DataFetcher<InputStream>, okhttp3.Callback {
 
     private val lock = Any()
@@ -190,7 +194,11 @@ internal class LeakSafeOkHttpStreamFetcher(
 
     override fun onResponse(call: Call, response: Response) {
         if (rangeBuffers != null) {
-            val transfer = ParallelRangeTransfer.from(client, response)
+            val transfer = ParallelRangeTransfer.from(
+                client = client,
+                response = response,
+                directConnect = directConnectProvider(),
+            )
             if (transfer != null) {
                 val buffer = rangeBuffers.tryAcquire(transfer.total)
                 if (buffer != null) {

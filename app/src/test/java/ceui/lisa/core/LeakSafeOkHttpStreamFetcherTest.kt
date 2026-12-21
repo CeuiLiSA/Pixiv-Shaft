@@ -66,8 +66,8 @@ class LeakSafeOkHttpStreamFetcherTest {
     )
 
     @Test
-    fun `small Glide image without etag uses two streams and whole image progress`() {
-        val payload = ByteArray(12 * 1024 + 3) { (it % 251).toByte() }
+    fun `Glide image without etag uses two streams and whole image progress`() {
+        val payload = ByteArray(256 * 1024 + 3) { (it % 251).toByte() }
         val ranges = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -96,6 +96,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             emptyMap(),
             rangeBuffers = buffers,
             progressTracker = tracker,
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -133,6 +134,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/thumbnail.jpg").toString(),
             emptyMap(),
             rangeBuffers = buffers,
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -151,7 +153,7 @@ class LeakSafeOkHttpStreamFetcherTest {
     @Test
     fun `cancelling Glide ranges releases the buffer without retrying`() {
         val requests = CountDownLatch(1)
-        val payload = ByteArray(12 * 1024)
+        val payload = ByteArray(256 * 1024)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.getHeader("Range") == null) {
@@ -167,6 +169,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/avatar.jpg").toString(),
             emptyMap(),
             rangeBuffers = buffers,
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -212,12 +215,13 @@ class LeakSafeOkHttpStreamFetcherTest {
 
     @Test
     fun `backup GET wins stalled headers and still starts the second slice`() {
-        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val half = payload.size / 2
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         server.enqueue(MockResponse().setBody(Buffer().write(payload)))
         server.enqueue(
-            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
-                .setBody(Buffer().write(payload, 8192, 8192)),
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $half-${payload.lastIndex}/${payload.size}")
+                .setBody(Buffer().write(payload, half, half)),
         )
 
         val fetcher = LeakSafeOkHttpStreamFetcher(
@@ -225,6 +229,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/slow-headers.jpg").toString(),
             emptyMap(),
             rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -235,7 +240,94 @@ class LeakSafeOkHttpStreamFetcherTest {
             assertEquals(3, server.requestCount)
             assertNull(server.takeRequest().getHeader("Range"))
             assertNull(server.takeRequest().getHeader("Range"))
-            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=$half-${payload.lastIndex}", server.takeRequest().getHeader("Range"))
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `PIXIV fast small image finishes on the original stream`() {
+        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        for (direct in listOf(true, false)) {
+            server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
+            val fetcher = LeakSafeOkHttpStreamFetcher(
+                client,
+                server.url("/pixiv-fast-$direct.jpg").toString(),
+                emptyMap(),
+                rangeBuffers = ImageRangeBufferPool(),
+                directConnectProvider = { direct },
+            )
+            val callback = ParkingCallback()
+            val before = server.requestCount
+            try {
+                fetcher.loadData(Priority.NORMAL, callback)
+                assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+                assertNull(callback.error)
+                assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+                assertEquals(before + 1, server.requestCount)
+            } finally {
+                fetcher.cleanup()
+            }
+        }
+    }
+
+    @Test
+    fun `non-direct medium Glide image finishes on the original stream when fast`() {
+        val payload = ByteArray(512 * 1024) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/proxy-medium-fast.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { false },
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(5, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(1, server.requestCount)
+        } finally {
+            fetcher.cleanup()
+        }
+    }
+
+    @Test
+    fun `non-direct slow medium Glide image wakes the standby range`() {
+        val payload = ByteArray(320 * 1024) { (it % 251).toByte() }
+        val half = payload.size / 2
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setBody(Buffer().write(payload))
+                    .throttleBody(16 * 1024, 150, TimeUnit.MILLISECONDS)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                    .setBody(Buffer().write(payload, start, end - start + 1))
+            }
+        }
+        val fetcher = LeakSafeOkHttpStreamFetcher(
+            client,
+            server.url("/proxy-medium-slow.jpg").toString(),
+            emptyMap(),
+            rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { false },
+        )
+        val callback = ParkingCallback()
+        try {
+            fetcher.loadData(Priority.NORMAL, callback)
+            assertTrue(callback.ready.await(8, TimeUnit.SECONDS))
+            assertNull(callback.error)
+            assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
+            assertEquals(2, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=$half-${payload.lastIndex}", server.takeRequest().getHeader("Range"))
         } finally {
             fetcher.cleanup()
         }
@@ -348,7 +440,8 @@ class LeakSafeOkHttpStreamFetcherTest {
 
     @Test
     fun `slow body slice is allowed to finish within the client read timeout`() {
-        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val half = payload.size / 2
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val range = request.getHeader("Range")
@@ -356,10 +449,10 @@ class LeakSafeOkHttpStreamFetcherTest {
                 val start = range.removePrefix("bytes=").substringBefore("-").toInt()
                 return MockResponse()
                     .setResponseCode(206)
-                    .setHeader("Content-Range", "bytes $start-16383/16384")
+                    .setHeader("Content-Range", "bytes $start-${payload.lastIndex}/${payload.size}")
                     .setBody(Buffer().write(payload, start, payload.size - start))
                     .apply {
-                        if (start == 8192) throttleBody(4096, 1_500, TimeUnit.MILLISECONDS)
+                        if (start == half) throttleBody(64 * 1024, 1_500, TimeUnit.MILLISECONDS)
                     }
             }
         }
@@ -369,6 +462,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/slow-body.jpg").toString(),
             emptyMap(),
             rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -378,7 +472,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
             assertEquals(2, server.requestCount)
             assertNull(server.takeRequest().getHeader("Range"))
-            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=$half-${payload.lastIndex}", server.takeRequest().getHeader("Range"))
         } finally {
             fetcher.cleanup()
         }
@@ -386,11 +480,12 @@ class LeakSafeOkHttpStreamFetcherTest {
 
     @Test
     fun `header hedge does not fire before primary request headers are sent`() {
-        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val half = payload.size / 2
         server.enqueue(MockResponse().setBody(Buffer().write(payload)))
         server.enqueue(
-            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
-                .setBody(Buffer().write(payload, 8192, 8192)),
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $half-${payload.lastIndex}/${payload.size}")
+                .setBody(Buffer().write(payload, half, half)),
         )
         val slowSetupClient = client.newBuilder().addNetworkInterceptor { chain ->
             if (chain.request().header("Range") == null) Thread.sleep(1_750)
@@ -401,6 +496,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/slow-primary-setup.jpg").toString(),
             emptyMap(),
             rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -410,7 +506,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
             assertEquals(2, server.requestCount)
             assertNull(server.takeRequest().getHeader("Range"))
-            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=$half-${payload.lastIndex}", server.takeRequest().getHeader("Range"))
         } finally {
             fetcher.cleanup()
         }
@@ -418,11 +514,12 @@ class LeakSafeOkHttpStreamFetcherTest {
 
     @Test
     fun `range header deadline does not include time before the request is sent`() {
-        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val half = payload.size / 2
         server.enqueue(MockResponse().setBody(Buffer().write(payload)))
         server.enqueue(
-            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 8192-16383/16384")
-                .setBody(Buffer().write(payload, 8192, 8192)),
+            MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $half-${payload.lastIndex}/${payload.size}")
+                .setBody(Buffer().write(payload, half, half)),
         )
         val slowSetupClient = client.newBuilder().addNetworkInterceptor { chain ->
             if (chain.request().header("Range") != null) Thread.sleep(1_750)
@@ -433,6 +530,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/slow-setup.jpg").toString(),
             emptyMap(),
             rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -448,24 +546,26 @@ class LeakSafeOkHttpStreamFetcherTest {
 
     @Test
     fun `closed original fills only the missing prefix`() {
-        val payload = ByteArray(16 * 1024) { (it % 251).toByte() }
+        val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val half = payload.size / 2
+        val tailRange = "bytes=$half-${payload.lastIndex}"
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.getHeader("Range")) {
                 null -> MockResponse()
                     .setBody(Buffer().write(payload, 0, 4096))
                     .setHeader("Content-Length", payload.size)
                     .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
-                "bytes=8192-16383" -> MockResponse().setResponseCode(206)
-                    .setHeader("Content-Range", "bytes 8192-16383/16384")
-                    .setBody(Buffer().write(payload, 8192, 8192))
+                tailRange -> MockResponse().setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $half-${payload.lastIndex}/${payload.size}")
+                    .setBody(Buffer().write(payload, half, half))
                 else -> {
                     val start = request.getHeader("Range")?.removePrefix("bytes=")?.substringBefore("-")?.toIntOrNull()
-                    if (start == null || start !in 0..8191) {
+                    if (start == null || start !in 0 until half) {
                         MockResponse().setResponseCode(400)
                     } else {
                         MockResponse().setResponseCode(206)
-                            .setHeader("Content-Range", "bytes $start-8191/16384")
-                            .setBody(Buffer().write(payload, start, 8192 - start))
+                            .setHeader("Content-Range", "bytes $start-${half - 1}/${payload.size}")
+                            .setBody(Buffer().write(payload, start, half - start))
                     }
                 }
             }
@@ -475,6 +575,7 @@ class LeakSafeOkHttpStreamFetcherTest {
             server.url("/closed-prefix.jpg").toString(),
             emptyMap(),
             rangeBuffers = ImageRangeBufferPool(),
+            directConnectProvider = { true },
         )
         val callback = ParkingCallback()
         try {
@@ -484,10 +585,10 @@ class LeakSafeOkHttpStreamFetcherTest {
             assertArrayEquals(payload, checkNotNull(callback.stream).readBytes())
             assertEquals(3, server.requestCount)
             assertNull(server.takeRequest().getHeader("Range"))
-            assertEquals("bytes=8192-16383", server.takeRequest().getHeader("Range"))
+            assertEquals(tailRange, server.takeRequest().getHeader("Range"))
             val gap = checkNotNull(server.takeRequest().getHeader("Range"))
-            assertTrue(gap.endsWith("-8191"))
-            assertTrue(gap.removePrefix("bytes=").substringBefore("-").toInt() in 0..8191)
+            assertTrue(gap.endsWith("-${half - 1}"))
+            assertTrue(gap.removePrefix("bytes=").substringBefore("-").toInt() in 0 until half)
         } finally {
             fetcher.cleanup()
         }

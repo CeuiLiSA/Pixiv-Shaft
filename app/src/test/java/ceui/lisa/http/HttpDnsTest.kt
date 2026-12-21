@@ -39,7 +39,10 @@ class HttpDnsTest {
         )
         val previousSettings = Shaft.sSettings
         val previousMode = ImageHostManager.getMode()
-        Shaft.sSettings = Settings().apply { setUseSecureDns(true) }
+        Shaft.sSettings = Settings().apply {
+            setDirectConnect(true)
+            setUseSecureDns(true)
+        }
         try {
             ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
             assertEquals(origin, dns.lookup(hostname))
@@ -57,6 +60,24 @@ class HttpDnsTest {
             ImageHostManager.setMode(ImageHostManager.Mode.PIXIV)
             assertEquals(origin, dns.lookup(hostname))
             assertEquals(1, calls.get())
+        } finally {
+            Shaft.sSettings = previousSettings
+            ImageHostManager.setMode(previousMode)
+        }
+    }
+
+    @Test
+    fun `PIXIV_CF does not bypass image DNS when direct connect is disabled`() {
+        val previousSettings = Shaft.sSettings
+        val previousMode = ImageHostManager.getMode()
+        Shaft.sSettings = Settings().apply {
+            setDirectConnect(false)
+            setUseSecureDns(true)
+        }
+        try {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+            assertFalse(CfPreferredDns.bypassImageDns("i.pximg.net"))
+            assertFalse(CfPreferredDns.isCfHost("i.pximg.net"))
         } finally {
             Shaft.sSettings = previousSettings
             ImageHostManager.setMode(previousMode)
@@ -83,7 +104,10 @@ class HttpDnsTest {
             }
         }
         val previousSettings = Shaft.sSettings
-        Shaft.sSettings = Settings().apply { setUseSecureDns(true) }
+        Shaft.sSettings = Settings().apply {
+            setDirectConnect(true)
+            setUseSecureDns(true)
+        }
         Timber.plant(tree)
         try {
             assertEquals(expected, dns.lookup(host))

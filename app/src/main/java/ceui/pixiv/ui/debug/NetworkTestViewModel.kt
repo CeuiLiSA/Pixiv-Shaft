@@ -768,7 +768,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         }
 
         val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
-        if (!isCfDomainActive && cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
+        if (!isCfDomainActive && direct && cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
             val edgeIp = CronetInterceptor.getActiveImageEdgeIp()
             val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp) as? Inet4Address
             if (pinnedAddr != null) {
@@ -1159,12 +1159,8 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 if (direct) addCronet(builder)
             }
             TargetKind.IMAGE -> {
-                if (ImageHostManager.isCloudflareEdgeMode()) {
-                    if (direct) {
-                        addImageCronet(builder)
-                    } else if (!pin || ip == null) {
-                        builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
-                    }
+                if (direct && ImageHostManager.isCloudflareEdgeMode()) {
+                    addImageCronet(builder)
                 } else if (direct && !ImageHostManager.requiresStandardClient()) {
                     // 直连覆写（无 SNI / HttpDns 硬编码 IP）只对官方 i.pximg.net 有效；
                     // 反代模式（pixiv.cat / 自定义反代）必须走系统 DNS + 标准 TLS。
@@ -1945,8 +1941,6 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             .protocols(listOf(Protocol.HTTP_1_1))
         if (directConnect && ImageHostManager.isCloudflareEdgeMode()) {
             addImageCronet(builder)
-        } else if (ImageHostManager.isCloudflareEdgeMode()) {
-            builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
         } else if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
             if (directConnect) {
                 try {
@@ -1998,7 +1992,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     log("$label: HTTP $code 无响应体")
                     TestStep(label, strRes(R.string.network_test_dl_no_body, code), StepStatus.FAIL) to false
                 } else {
-                    val transfer = if (code == 200) ParallelRangeTransfer.from(client, resp) else null
+                    val transfer = if (code == 200) {
+                        ParallelRangeTransfer.from(client, resp, directConnect = directConnect)
+                    } else {
+                        null
+                    }
                     val (data, truncated) = if (transfer != null && transfer.total <= ImageProbeSample.MAX_BYTES) {
                         val bytes = ByteArray(transfer.total.toInt())
                         transfer.write(call, resp, bytes) { _, _ -> }

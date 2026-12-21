@@ -1039,6 +1039,9 @@ public class Shaft extends Application implements ServicesProvider {
         }
     }
 
+    private static final int MAX_IDLE_IMAGE_CONNECTIONS = 24;
+    private static final long IMAGE_CONNECTION_KEEP_ALIVE_MINUTES = 30L;
+
     private OkHttpClient buildOkHttpClient() {
         // 退回 H1.1 后同款 AIOOBE 仍在线上复现（栈里已经是 Http1ExchangeCodec.writeRequest），
         // 说明成因不是 H2 帧缓冲，而是一条连接被两个 exchange 同时拿去写请求头。okhttp 连接池
@@ -1047,8 +1050,14 @@ public class Shaft extends Application implements ServicesProvider {
         // 必须是 network interceptor，且要挂在最外层才能连进度追踪自己的 body 包装一起盖住
         // ——ProgressTracker.install() 内部就是 addNetworkInterceptor，所以得先加自己再交给它。
         // 下载(Manager)、ugoira 由本 client newBuilder() 派生，自动继承；聊天 WebSocket 是独立 client，不在内。
+        // Glide 缩略图、原图加载(ResumableOkHttpFetcher)与下载共享同一个 24 槽连接池，
+        // 避免列表滑完点进详情时第一张原图遇到空池被迫冷握手。
         OkHttpClient.Builder glideBuilder = downloadProgress.install(
                 new OkHttpClient.Builder()
+                        .connectionPool(new okhttp3.ConnectionPool(
+                                MAX_IDLE_IMAGE_CONNECTIONS,
+                                IMAGE_CONNECTION_KEEP_ALIVE_MINUTES,
+                                java.util.concurrent.TimeUnit.MINUTES))
                         .addNetworkInterceptor(new ceui.lisa.http.BufferCorruptionGuardInterceptor()));
         if (cfEdgeDiscovery != null) {
             cfEdgeDiscovery.track(glideBuilder, false);
@@ -1070,7 +1079,7 @@ public class Shaft extends Application implements ServicesProvider {
         // 原始 i.pximg.net 有效，会打死 pixiv.cat / 自定义反代。所以非 PIXIV 模式下
         // 图片客户端退回系统 DNS + 标准 TLS。API 客户端(Retro/Client 的 Cronet 直连)
         // 与本客户端相互独立，不受影响。
-        if (ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
+        if (sSettings.isDirectConnect() && ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
             // 标准 TLS 保留原始 Host 和 SNI；图片加载专用 client 在直连时再启用 Cronet。
             glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns());
         } else if (sSettings.isDirectConnect() && !ceui.lisa.http.ImageHostManager.INSTANCE.requiresStandardClient()) {

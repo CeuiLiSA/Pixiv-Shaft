@@ -46,7 +46,9 @@ object CfPreferredDns : Dns {
 
     @JvmStatic
     fun bypassImageDns(hostname: String): Boolean =
-        ImageHostManager.isCloudflareEdgeMode() && isImageHost(hostname)
+        Shaft.sSettings?.isDirectConnect != false &&
+            ImageHostManager.isCloudflareEdgeMode() &&
+            isImageHost(hostname)
 
     override fun lookup(hostname: String): List<InetAddress> =
         if (bypassImageDns(hostname)) {

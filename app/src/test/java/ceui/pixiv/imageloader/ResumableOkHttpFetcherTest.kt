@@ -70,11 +70,12 @@ class ResumableOkHttpFetcherTest {
         stagingDir.delete()
     }
 
-    private fun testFetcher(): ResumableOkHttpFetcher = ResumableOkHttpFetcher(
+    private fun testFetcher(directConnect: Boolean = true): ResumableOkHttpFetcher = ResumableOkHttpFetcher(
         clientProvider = { client },
         contextProvider = { error("Context not expected in unit test") },
         cacheDirProvider = { cacheDir },
         stagingDirProvider = { stagingDir },
+        directConnectProvider = { directConnect },
     )
 
     private fun testUrl(): String = server.url("/img-original/img/2026/01/01/00/00/00/12345_p0.jpg").toString()
@@ -129,6 +130,67 @@ class ResumableOkHttpFetcherTest {
         }
 
         val file = testFetcher().fetch(testUrl()) {}
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(4, server.requestCount)
+        assertEquals(3, ranges.size)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `non-direct medium original finishes on original stream when fast`() = runTest {
+        val original = ByteArray(1536 * 1024 + 9) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setHeader("ETag", etag).setBody(Buffer().write(original)))
+
+        val file = testFetcher(directConnect = false).fetch(testUrl()) {}
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(1, server.requestCount)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `non-direct slow medium original wakes standby range`() = runTest {
+        val original = ByteArray(512 * 1024) { (it % 251).toByte() }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setHeader("ETag", etag)
+                    .setBody(Buffer().write(original))
+                    .throttleBody(32 * 1024, 150, TimeUnit.MILLISECONDS)
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $start-$end/${original.size}")
+                    .setBody(Buffer().write(original, start, end - start + 1))
+            }
+        }
+
+        val file = testFetcher(directConnect = false).fetch(testUrl()) {}
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(2, server.requestCount)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `non-direct huge original splits into four concurrent streams`() = runTest {
+        val original = ByteArray(4 * 1024 * 1024 + 13) { (it % 251).toByte() }
+        val ranges = ConcurrentHashMap.newKeySet<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range") ?: return MockResponse()
+                    .setHeader("ETag", etag)
+                    .setBody(Buffer().write(original))
+                ranges += range
+                val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $start-$end/${original.size}")
+                    .setBody(Buffer().write(original, start, end - start + 1))
+            }
+        }
+
+        val file = testFetcher(directConnect = false).fetch(testUrl()) {}
         assertArrayEquals(original, file.readBytes())
         assertEquals(4, server.requestCount)
         assertEquals(3, ranges.size)

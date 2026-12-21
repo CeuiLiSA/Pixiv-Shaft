@@ -42,7 +42,12 @@ internal class ParallelRangeTransfer(
     private val tailStartDelayMs: Long,
     private val lastModified: String? = null,
     private val allowEdgeJump: Boolean = false,
+    private val fourWayMinBytes: Long = FOUR_WAY_MIN_BYTES,
 ) {
+    internal data class SplitPolicy(
+        val tailStartDelayMs: Long = 0L,
+        val fourWayMinBytes: Long = FOUR_WAY_MIN_BYTES,
+    )
     private val rangeRequests = AtomicInteger()
     val rangeRequestCount: Int get() = rangeRequests.get()
     data class Offsets(val headEnd: Long, val tailEnd: Long, val sliceEnds: List<Long>? = null) {
@@ -83,7 +88,7 @@ internal class ParallelRangeTransfer(
             }
             return
         }
-        val boundaries = sliceBoundaries(total, total >= FOUR_WAY_MIN_BYTES)
+        val boundaries = sliceBoundaries(total, total >= fourWayMinBytes)
         val start = Offsets(0, total / 2, boundaries.dropLast(1).takeIf { it.size == 4 })
         try {
             downloadSlices(response.request, output, start, onProgress) { head, write ->
@@ -278,7 +283,7 @@ internal class ParallelRangeTransfer(
 
         val request = firstResponse.request
         val midpoint = total / 2
-        val slices = sliceBoundaries(total, total >= FOUR_WAY_MIN_BYTES).zipWithNext { start, end ->
+        val slices = sliceBoundaries(total, total >= fourWayMinBytes).zipWithNext { start, end ->
             Slice(start, end - 1, progress)
         }
         val head = slices.first()
@@ -834,8 +839,9 @@ internal class ParallelRangeTransfer(
     companion object {
         private const val TAG = "PixivImageRanges"
         private const val PROGRESS_INTERVAL_BYTES = 64L * 1024
-        private const val CF_IMMEDIATE_SPLIT_BYTES = 256L * 1024
-        private const val CF_STANDBY_TAIL_DELAY_MS = 350L
+        internal const val STANDBY_SPLIT_THRESHOLD_BYTES = 256L * 1024
+        internal const val STANDBY_TAIL_DELAY_MS = 350L
+        internal const val NON_DIRECT_MEDIUM_TAIL_DELAY_MS = 600L
         private const val EDGE_JUMP_SAMPLE_MS = 1_000L
         private const val EDGE_JUMP_SLOW_STREAK = 2
         private const val EDGE_JUMP_WARMUP_SAMPLES = 2
@@ -845,8 +851,24 @@ internal class ParallelRangeTransfer(
         private const val EDGE_JUMP_RETRY_SAMPLES = 3
         private const val EDGE_JUMP_MAX_ROUNDS = 2
         private const val EDGE_JUMP_PROBE_MS = 2_500L
-        private const val FOUR_WAY_MIN_BYTES = 1024L * 1024
+        internal const val FOUR_WAY_MIN_BYTES = 1024L * 1024
+        internal const val NON_DIRECT_FOUR_WAY_MIN_BYTES = 4L * 1024 * 1024
         private val transferDispatcher = Dispatchers.IO
+
+        internal fun policyFor(total: Long, directConnect: Boolean): SplitPolicy = when {
+            total < STANDBY_SPLIT_THRESHOLD_BYTES -> SplitPolicy(
+                tailStartDelayMs = STANDBY_TAIL_DELAY_MS,
+                fourWayMinBytes = if (directConnect) FOUR_WAY_MIN_BYTES else NON_DIRECT_FOUR_WAY_MIN_BYTES,
+            )
+            !directConnect && total < NON_DIRECT_FOUR_WAY_MIN_BYTES -> SplitPolicy(
+                tailStartDelayMs = NON_DIRECT_MEDIUM_TAIL_DELAY_MS,
+                fourWayMinBytes = NON_DIRECT_FOUR_WAY_MIN_BYTES,
+            )
+            else -> SplitPolicy(
+                tailStartDelayMs = 0L,
+                fourWayMinBytes = if (directConnect) FOUR_WAY_MIN_BYTES else NON_DIRECT_FOUR_WAY_MIN_BYTES,
+            )
+        }
 
         private fun sliceBoundaries(total: Long, fourWay: Boolean): List<Long> {
             val midpoint = total / 2
@@ -874,7 +896,12 @@ internal class ParallelRangeTransfer(
             }
         }
 
-        fun from(client: Call.Factory, response: Response, allowEdgeJump: Boolean = false): ParallelRangeTransfer? {
+        fun from(
+            client: Call.Factory,
+            response: Response,
+            allowEdgeJump: Boolean = false,
+            directConnect: Boolean = true,
+        ): ParallelRangeTransfer? {
             if (response.code != 200 || response.cacheResponse != null || !response.hasIdentityEncoding() ||
                 response.request.header("Range") != null ||
                 response.header("Accept-Ranges").equals("none", ignoreCase = true)
@@ -885,19 +912,16 @@ internal class ParallelRangeTransfer(
             if (total < 2) return null
             val etag = response.header("ETag")?.takeIf { it.length >= 2 && it.first() == '"' && it.last() == '"' }
             val lastModified = response.header("Last-Modified")?.takeIf { it.isNotBlank() }
-            val tailDelayMs = if (ImageHostManager.isCloudflareEdgeMode() && total < CF_IMMEDIATE_SPLIT_BYTES) {
-                CF_STANDBY_TAIL_DELAY_MS
-            } else {
-                0L
-            }
+            val policy = policyFor(total, directConnect)
             return ParallelRangeTransfer(
-                client,
-                total,
-                headerWaitMs(response),
-                etag,
-                tailDelayMs,
-                lastModified,
-                allowEdgeJump,
+                client = client,
+                total = total,
+                headerWaitMs = headerWaitMs(response),
+                etag = etag,
+                tailStartDelayMs = policy.tailStartDelayMs,
+                lastModified = lastModified,
+                allowEdgeJump = allowEdgeJump && directConnect && ImageHostManager.isCloudflareEdgeMode(),
+                fourWayMinBytes = policy.fourWayMinBytes,
             )
         }
 

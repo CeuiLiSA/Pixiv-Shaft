@@ -13,7 +13,6 @@ import com.bumptech.glide.module.AppGlideModule;
 
 import java.io.File;
 import java.io.InputStream;
-import java.util.concurrent.TimeUnit;
 
 import ceui.lisa.activities.Shaft;
 import ceui.pixiv.cache.ImageCacheQuota;
@@ -22,15 +21,10 @@ import ceui.pixiv.snapshot.SnapshotLocalStreamLoader;
 import ceui.pixiv.snapshot.SnapshotLocalFileLoader;
 import ceui.pixiv.sticker.LocalSticker;
 import ceui.pixiv.sticker.StickerModelLoader;
-import okhttp3.ConnectionPool;
-import okhttp3.OkHttpClient;
 
 @GlideModule
 @Excludes(com.bumptech.glide.integration.okhttp3.OkHttpLibraryGlideModule.class)
 public class GlideConfiguration extends AppGlideModule {
-
-    private static final int MAX_IDLE_IMAGE_CONNECTIONS = 24;
-    private static final long IMAGE_CONNECTION_KEEP_ALIVE_MINUTES = 30;
 
     @Override
     public void applyOptions(Context context, GlideBuilder builder) {
@@ -55,11 +49,6 @@ public class GlideConfiguration extends AppGlideModule {
     @Override
     public void registerComponents(Context context, Glide glide, Registry registry) {
         Shaft application = (Shaft) context.getApplicationContext();
-        // Glide 原请求和 Range 子请求共享此池。24 条空闲位可覆盖实测 19 条连接的突发峰值。
-        OkHttpClient imageClient = application.getImageLoadingOkHttpClient().newBuilder()
-                .connectionPool(new ConnectionPool(
-                        MAX_IDLE_IMAGE_CONNECTIONS, IMAGE_CONNECTION_KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
-                .build();
         //Glide 底层默认使用 HttpConnection 进行网络请求,这里替换为 Okhttp 后才能使用本框架,进行 Glide 的加载进度监听。
         //用 LeakSafeOkHttpUrlLoader 而不是官方 OkHttpUrlLoader:官方 fetcher 在
         //「响应已到达、请求随后被取消」(列表快速滑动)时会遗弃打开的 response body,
@@ -68,7 +57,8 @@ public class GlideConfiguration extends AppGlideModule {
                 GlideUrl.class,
                 InputStream.class,
                 new LeakSafeOkHttpUrlLoader.Factory(
-                        GlideFirstPartyMediaRouter.create(PixivImageConnectionLog.forGlide(imageClient)),
+                        GlideFirstPartyMediaRouter.create(
+                                PixivImageConnectionLog.forGlide(application.getImageLoadingOkHttpClient())),
                         application.getDownloadProgress()));
         //「离线快照」的 shaftsnap:// 走本地文件。必须 prepend 到网络 loader 之前:
         //Glide 按注册顺序问 handles(),而 LeakSafeOkHttpUrlLoader.handles() 恒为 true,谁在前谁接管。

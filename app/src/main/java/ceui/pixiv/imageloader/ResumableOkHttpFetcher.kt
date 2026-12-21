@@ -38,6 +38,7 @@ class ResumableOkHttpFetcher(
     private val contextProvider: () -> Context = { Shaft.getContext() },
     private val cacheDirProvider: () -> File = { OriginalImageCacheManager.getCacheDir(contextProvider()) },
     private val stagingDirProvider: () -> File = { OriginalImageCacheManager.getStagingDir(contextProvider()) },
+    private val directConnectProvider: () -> Boolean = { Shaft.sSettings?.isDirectConnect == true },
 ) : ImageFetcher {
 
     companion object : ImageFetcher {
@@ -156,7 +157,12 @@ class ResumableOkHttpFetcher(
             val responseRequest = response.request
             val imageEdgeIp = responseRequest.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip
             val parallel = if (allowResume && existingLen == 0L) {
-                ParallelRangeTransfer.from(client, response, allowEdgeJump = true)
+                ParallelRangeTransfer.from(
+                    client = client,
+                    response = response,
+                    allowEdgeJump = true,
+                    directConnect = directConnectProvider(),
+                )
             } else {
                 null
             }
