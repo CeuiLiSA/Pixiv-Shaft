@@ -4,24 +4,48 @@ import ceui.lisa.http.CfPreferredEdgeStore
 import ceui.lisa.http.CloudflareIpv4Ranges
 import ceui.lisa.http.CronetInterceptor
 import ceui.lisa.http.CronetInterceptor.ImageEdgeAffinity
+import ceui.pixiv.download.FreshConnectionFactory
+import ceui.pixiv.download.HostThrottleMemory
+import ceui.pixiv.download.LowSpeedMonitor
+import ceui.pixiv.download.LowSpeedPolicy
 import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.imageloader.OriginalImageRangeStage
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.function.BiConsumer
 import java.util.function.BooleanSupplier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
 
-/** Routing state for one staged download and its existing silent reconnect. */
-internal class StagedDownloadEdge(private val client: Call.Factory) {
+/**
+ * Routing, Range-slicing, and low-speed fresh-connection recovery state for one staged download.
+ *
+ * Works across both Cloudflare direct multi-edge mode (Cronet edge jumping + Range slices) and
+ * standard HTTP/1.1 hosts (Pixiv official Fastly, mirrors like i.pixiv.re/cat/nl, custom proxies,
+ * and non-direct proxy paths).
+ */
+internal class StagedDownloadEdge @JvmOverloads constructor(
+    private val client: Call.Factory,
+    private val directConnect: Boolean = true,
+    val isCloudflareEdge: Boolean = true,
+    private val maxSlices: Int = 4,
+    private val hostThrottleMemory: HostThrottleMemory? = null,
+    private val lowSpeedPolicy: LowSpeedPolicy = LowSpeedPolicy(),
+) {
+    private val freshClient: Call.Factory by lazy { FreshConnectionFactory.of(client) }
     private var previousResponse: Response? = null
     private var originalCall: Call? = null
 
@@ -33,11 +57,19 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         progress: BiConsumer<Long, Long>,
     ): Long {
         val call = originalCall ?: return -1L
-        val ip = responseIp(response) ?: return -1L
-        val initial = ParallelRangeTransfer.from(client, response) ?: return -1L
-        if (initial.total < MIN_SPLIT_BYTES || !response.header("Accept-Ranges").equals("bytes", ignoreCase = true)) {
-            return -1L
-        }
+        val ip = responseIp(response)
+        val acceptRanges = response.header("Accept-Ranges")
+        if (acceptRanges.equals("none", ignoreCase = true)) return -1L
+        val acceptRangesBytes = acceptRanges.equals("bytes", ignoreCase = true)
+        val initial = ParallelRangeTransfer.from(
+            client = client,
+            response = response,
+            directConnect = directConnect,
+            maxSlices = maxSlices,
+            lowSpeedPolicy = lowSpeedPolicy,
+            hostThrottleMemory = hostThrottleMemory,
+        ) ?: return -1L
+        if (initial.total < MIN_SPLIT_BYTES) return -1L
         val manifest = StageStore.buildManifest(
             url,
             response.header("ETag"),
@@ -45,16 +77,38 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
             initial.total,
             ip,
         )
-        if (resumeValidatorHeader(manifest) == null) return -1L
+        val hasStrongValidator = resumeValidatorHeader(manifest) != null
+        val hostThrottled = hostThrottleMemory?.isThrottled(response.request.url.host) == true
+        val effectiveTailStartDelayMs = when {
+            !acceptRangesBytes -> maxOf(
+                ParallelRangeTransfer.policyFor(initial.total, directConnect || hostThrottled).tailStartDelayMs,
+                ParallelRangeTransfer.NON_DIRECT_MEDIUM_TAIL_DELAY_MS,
+            )
+            hostThrottled -> 0L
+            else -> ParallelRangeTransfer.policyFor(initial.total, directConnect).tailStartDelayMs
+        }
+        val effectiveFourWayMinBytes = when {
+            !acceptRangesBytes -> Long.MAX_VALUE
+            hostThrottled -> ParallelRangeTransfer.FOUR_WAY_MIN_BYTES
+            else -> ParallelRangeTransfer.policyFor(initial.total, directConnect).fourWayMinBytes
+        }
         val stage = rangeStage(stageFile)
         val directory = checkNotNull(stage.file.parentFile)
         if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
             throw IOException("Could not create staged image directory")
         }
         stage.clear()
+        val allowEdgeJump = isCloudflareEdge &&
+            ip != null &&
+            hasStrongValidator &&
+            CfPreferredEdgeStore.DefaultBackend.loadConfigured().isBlank()
         val transfer = sliceTransfer(
-            manifest,
-            allowEdgeJump = CfPreferredEdgeStore.DefaultBackend.loadConfigured().isBlank(),
+            manifest = manifest,
+            allowEdgeJump = allowEdgeJump,
+            tailStartDelayMs = effectiveTailStartDelayMs,
+            fourWayMinBytes = effectiveFourWayMinBytes,
+            maxSlices = maxSlices,
+            acceptRangesBytes = acceptRangesBytes,
         )
         try {
             finishSlices(stage, stageFile, metaFile, manifest, transfer) {
@@ -78,10 +132,10 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         val stage = rangeStage(stageFile)
         val saved = stage.read(url) ?: return -1L
         val manifest = saved.representation
-        val transfer = sliceTransfer(manifest)
+        val transfer = sliceTransfer(manifest, acceptRangesBytes = true)
         val preferred = CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()
         val previous = previousResponse?.takeIf { responseIp(it) == manifest.imageEdgeIp }
-        val original = if (preferred) {
+        val original = if (!isCloudflareEdge || preferred) {
             null
         } else {
             previous?.request?.tag(ImageEdgeAffinity::class.java)
@@ -89,7 +143,7 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         }
         return try {
             finishSlices(stage, stageFile, metaFile, manifest, transfer, saved.offsets) {
-                val candidate = if (retry && !preferred && previous != null &&
+                val candidate = if (isCloudflareEdge && retry && !preferred && previous != null &&
                     saved.offsets.receivedBytes(manifest.total) < manifest.total
                 ) {
                     CronetInterceptor.selectOriginalImageRecovery(previous)
@@ -116,14 +170,192 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         }
     }
 
-    private fun sliceTransfer(manifest: StageStore.Manifest, allowEdgeJump: Boolean = false) = ParallelRangeTransfer(
+    /**
+     * Reads a resumed `206 Partial Content` append stream into [stageFile], watching throughput and
+     * automatically switching to a fresh TCP connection with `Range: bytes=<offset>-` if the
+     * current connection gets throttled.
+     */
+    @Throws(IOException::class)
+    fun resumePrefix(
+        baseRequest: Request,
+        initialResponse: Response,
+        manifest: StageStore.Manifest,
+        stageFile: File,
+        startOffset: Long,
+        total: Long,
+        isDisposed: BooleanSupplier,
+        progress: BiConsumer<Long, Long>,
+    ): Long {
+        val initialCall = originalCall ?: return -1L
+        if (total <= startOffset || initialResponse.header("Accept-Ranges").equals("none", ignoreCase = true)) {
+            return -1L
+        }
+        val validator = resumeValidatorHeader(manifest)?.let { manifest.validator }
+        val monitor = LowSpeedMonitor(lowSpeedPolicy)
+        val job = CoroutineScope(Dispatchers.IO).async {
+            var currentCall: Call = initialCall
+            var currentResponse: Response = initialResponse
+            var ownsResponse = false
+            var offset = startOffset
+            try {
+                while (offset < total) {
+                    if (isDisposed.asBoolean) return@async offset
+                    val body = currentResponse.body ?: throw IOException("Empty response body")
+                    val lowSpeedTriggered = AtomicBoolean(false)
+                    val written = AtomicLong(offset)
+                    monitor.beginAttempt(System.nanoTime(), offset)
+                    val failure = coroutineScope {
+                        val speedWatcher = launch(Dispatchers.Default) {
+                            while (written.get() < total) {
+                                if (isDisposed.asBoolean) {
+                                    currentCall.cancel()
+                                    return@launch
+                                }
+                                delay(lowSpeedPolicy.sampleIntervalMs)
+                                val currentBytes = written.get()
+                                if (currentBytes >= total) return@launch
+                                if (isDisposed.asBoolean) {
+                                    currentCall.cancel()
+                                    return@launch
+                                }
+                                val remaining = total - currentBytes
+                                when (val verdict = monitor.sample(System.nanoTime(), currentBytes, remaining)) {
+                                    is LowSpeedMonitor.Verdict.Reconnect -> {
+                                        Timber.tag(TAG).i(
+                                            "low-speed reconnect prefix host=%s offset=%d total=%d rate=%dB/s peak=%dB/s attempt=%d reason=%s",
+                                            baseRequest.url.host,
+                                            currentBytes,
+                                            total,
+                                            verdict.rateBps,
+                                            verdict.peakRateBps,
+                                            verdict.attempt,
+                                            verdict.reason,
+                                        )
+                                        lowSpeedTriggered.set(true)
+                                        currentCall.cancel()
+                                        return@launch
+                                    }
+                                    LowSpeedMonitor.Verdict.SettledNoImprovement -> return@launch
+                                    LowSpeedMonitor.Verdict.KeepReading -> Unit
+                                }
+                                if (monitor.consumeValidatedSpeedup()) {
+                                    hostThrottleMemory?.markThrottled(baseRequest.url.host)
+                                }
+                            }
+                        }
+                        try {
+                            try {
+                                Manager.openStageStream(stageFile, offset).use { output ->
+                                    val input = body.byteStream()
+                                    val buffer = ByteArray(16 * 1024)
+                                    while (true) {
+                                        if (isDisposed.asBoolean) {
+                                            currentCall.cancel()
+                                            return@coroutineScope null
+                                        }
+                                        val count = input.read(buffer)
+                                        if (count == -1) break
+                                        if (isDisposed.asBoolean) {
+                                            currentCall.cancel()
+                                            return@coroutineScope null
+                                        }
+                                        output.write(buffer, 0, count)
+                                        val nowWritten = written.addAndGet(count.toLong())
+                                        progress.accept(nowWritten, total)
+                                    }
+                                    output.flush()
+                                }
+                                null
+                            } catch (error: IOException) {
+                                error
+                            }
+                        } finally {
+                            speedWatcher.cancelAndJoin()
+                        }
+                    }
+                    offset = written.get()
+                    if (isDisposed.asBoolean) return@async offset
+                    if (failure == null) {
+                        if (offset < total) {
+                            throw IOException("Truncated resumed stream: $offset/$total")
+                        }
+                        if (monitor.onAttemptFinished(System.nanoTime(), offset)) {
+                            hostThrottleMemory?.markThrottled(baseRequest.url.host)
+                        }
+                        return@async offset
+                    }
+                    if (!lowSpeedTriggered.get() || offset >= total) {
+                        throw failure
+                    }
+                    if (ownsResponse) currentResponse.close()
+                    val reconnectReq = FreshConnectionFactory.markFreshRequest(
+                        baseRequest.newBuilder()
+                            .header("Range", "bytes=$offset-")
+                            .header("Accept-Encoding", "identity")
+                            .apply {
+                                if (validator != null) header("If-Range", validator) else removeHeader("If-Range")
+                            },
+                    ).build()
+                    val nextCall = freshClient.newCall(reconnectReq)
+                    val nextResponse = nextCall.execute()
+                    val decision = StageStore.decideWrite(
+                        nextResponse.code,
+                        nextResponse.header("Content-Range"),
+                        nextResponse.body?.contentLength() ?: -1L,
+                        offset,
+                    )
+                    val encoding = nextResponse.header("Content-Encoding")
+                    val identity = encoding == null || encoding.equals("identity", ignoreCase = true)
+                    val validatorHeader = resumeValidatorHeader(manifest)
+                    val validatorMatches = validatorHeader == null || nextResponse.header(validatorHeader) == manifest.validator
+                    if (decision.mode != StageStore.WriteMode.APPEND ||
+                        decision.startOffset != offset ||
+                        (decision.total >= 0 && decision.total != total) ||
+                        !identity ||
+                        !validatorMatches
+                    ) {
+                        nextResponse.close()
+                        throw ParallelRangeTransfer.InvalidImageRange("Fresh reconnect range mismatch at $offset")
+                    }
+                    currentCall = nextCall
+                    currentResponse = nextResponse
+                    ownsResponse = true
+                }
+                offset
+            } finally {
+                if (ownsResponse) currentResponse.close()
+            }
+        }
+        return try {
+            runBlocking { job.await() }
+        } catch (interrupted: InterruptedException) {
+            job.cancel()
+            runBlocking { job.join() }
+            throw interrupted
+        }
+    }
+
+    private fun sliceTransfer(
+        manifest: StageStore.Manifest,
+        allowEdgeJump: Boolean = false,
+        tailStartDelayMs: Long = 0L,
+        fourWayMinBytes: Long = ParallelRangeTransfer.FOUR_WAY_MIN_BYTES,
+        maxSlices: Int = this.maxSlices,
+        acceptRangesBytes: Boolean = false,
+    ) = ParallelRangeTransfer(
         client = client,
         total = manifest.total,
         headerWaitMs = 0,
         etag = manifest.validator.takeIf { manifest.validatorType == StageStore.VALIDATOR_ETAG },
-        tailStartDelayMs = 0,
+        tailStartDelayMs = tailStartDelayMs,
         lastModified = manifest.validator.takeIf { manifest.validatorType == StageStore.VALIDATOR_LASTMOD },
         allowEdgeJump = allowEdgeJump,
+        fourWayMinBytes = fourWayMinBytes,
+        maxSlices = maxSlices,
+        acceptRangesBytes = acceptRangesBytes,
+        allowConnectionRecovery = true,
+        lowSpeedPolicy = lowSpeedPolicy,
+        hostThrottleMemory = hostThrottleMemory,
     )
 
     private fun finishSlices(
@@ -170,7 +402,7 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         val savedIp = manifest?.imageEdgeIp?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4)
         val previous = previousResponse?.takeIf { responseIp(it) == savedIp }
         val preferred = CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()
-        if (retry && !preferred && offset > 0 && manifest != null && manifest.total > offset &&
+        if (isCloudflareEdge && retry && !preferred && offset > 0 && manifest != null && manifest.total > offset &&
             resumeValidatorHeader(manifest) != null && previous != null
         ) {
             val candidate = CronetInterceptor.selectOriginalImageRecovery(previous)
@@ -201,12 +433,17 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
             }
         }
         if (isDisposed.asBoolean) return null
-        val original = if (!preferred && savedIp != null) {
+        val original = if (isCloudflareEdge && !preferred && savedIp != null) {
             previous?.request?.tag(ImageEdgeAffinity::class.java) ?: ImageEdgeAffinity(savedIp)
         } else {
             null
         }
-        val call = client.newCall(request.withEdge(original))
+        val useFresh = !isCloudflareEdge &&
+            (retry || hostThrottleMemory?.isThrottled(request.url.host) == true)
+        val routed = request.withEdge(original).let { req ->
+            if (useFresh) FreshConnectionFactory.markFreshRequest(req.newBuilder()).build() else req
+        }
+        val call = (if (useFresh) freshClient else client).newCall(routed)
         val response = call.execute()
         if (offset > 0 && manifest != null && response.code == 206 && responseIp(response) != savedIp &&
             (response.request.url != request.url || !matchesResume(response, manifest, offset))
@@ -224,6 +461,18 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
     companion object {
         private const val TAG = "PixivDownloadEdge"
         private const val MIN_SPLIT_BYTES = 256L * 1024
+
+        /**
+         * Bounds per-file Range slices as download concurrency rises so high concurrency (e.g.
+         * 16-32 parallel files) does not spawn 64-128 slice threads or starve Dispatchers.IO,
+         * while still keeping per-stream low-speed fresh-connection resume active on every file.
+         */
+        @JvmStatic
+        fun maxSlicesForConcurrency(activeDownloads: Int): Int = when {
+            activeDownloads <= 4 -> 4
+            activeDownloads <= 8 -> 2
+            else -> 1
+        }
 
         private fun rangeStage(file: File): OriginalImageRangeStage =
             OriginalImageRangeStage(checkNotNull(file.parentFile), file.name.removeSuffix(".part"))

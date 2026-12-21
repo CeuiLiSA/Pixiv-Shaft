@@ -103,6 +103,14 @@ class StageStoreTest {
     }
 
     @Test
+    fun `buildManifest skips weak etag and falls back to last-modified`() {
+        val lm = "Wed, 21 Oct 2015 07:28:00 GMT"
+        val m = StageStore.buildManifest("u", "W/\"weak-etag\"", lm, 100)
+        assertEquals(StageStore.VALIDATOR_LASTMOD, m.validatorType)
+        assertEquals(lm, m.validator)
+    }
+
+    @Test
     fun `buildManifest none when no validators and ignores blank`() {
         val m = StageStore.buildManifest("u", "   ", "", 100)
         assertEquals(StageStore.VALIDATOR_NONE, m.validatorType)

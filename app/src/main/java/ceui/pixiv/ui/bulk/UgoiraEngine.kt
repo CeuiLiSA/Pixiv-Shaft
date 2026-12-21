@@ -11,6 +11,10 @@ import ceui.pixiv.api.Client
 import ceui.lisa.models.FramesBean
 import ceui.lisa.models.GifResponse
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.FreshConnectionFactory
+import ceui.pixiv.download.LowSpeedMonitor
+import ceui.pixiv.download.LowSpeedPolicy
+import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.services.appServices
 import ceui.lisa.utils.AnimatedGifEncoder
@@ -25,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -49,6 +54,8 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 
 /** ugoira 加载/播放全链路统一日志 tag —— `adb logcat -s UgoiraFlow` 就能看完整流程卡在哪。 */
@@ -850,10 +857,13 @@ internal val ugoiraHttpClient: OkHttpClient by lazy {
  * 只有完整文件才 rename；服务器不支持续传或资源变化时从头覆盖，绝不拼接整份响应。
  * 调用方须持有 per-illust 文件锁；[onProgress] 按整份 zip 的大小报告整数百分比。
  */
+private enum class ZipStep { COMPLETE, INVALID_RANGE, RECONNECT_LOW_SPEED }
+
 internal suspend fun downloadZipTo(
     url: String,
     target: File,
     client: OkHttpClient = ugoiraHttpClient,
+    lowSpeedPolicy: LowSpeedPolicy = LowSpeedPolicy(),
     onProgress: (Int) -> Unit = {},
 ) {
     // 和 GlideUrlChild / Manager 同款:按用户选的图片 host 重写(i.pximg.net → 代理),
@@ -863,31 +873,43 @@ internal suspend fun downloadZipTo(
     target.parentFile?.mkdirs()
     val temp = File(target.parentFile, target.name + ".part")
     val meta = File(target.parentFile, target.name + ".part.meta")
-    val manifest = StageStore.readManifest(meta)?.takeIf {
+    val freshClient by lazy { FreshConnectionFactory.of(client) }
+    val monitor = LowSpeedMonitor(lowSpeedPolicy)
+    var forceFreshFromZero = false
+    var forceFreshConnection = false
+    var invalidRangeFallbackUsed = false
+
+    fun loadValidManifest(): StageStore.Manifest? = StageStore.readManifest(meta)?.takeIf {
         // 切图片代理、旧版无元数据的 partial、弱校验器均不能证明字节属于同一版资源。
         it.url == realUrl && !it.validator.isNullOrBlank() &&
-            (it.validatorType == StageStore.VALIDATOR_LASTMOD ||
-                (it.validatorType == StageStore.VALIDATOR_ETAG && it.validator.startsWith('"'))) &&
+            (
+                it.validatorType == StageStore.VALIDATOR_LASTMOD ||
+                    (it.validatorType == StageStore.VALIDATOR_ETAG && it.validator.startsWith('"'))
+                ) &&
             (it.total < 0 || temp.length() <= it.total)
     }
-    // 异常 Range 响应最多回退一次全量请求，避免用户手动重试才能恢复，也避免无限循环。
-    repeat(2) { attempt ->
+
+    // 异常 Range 响应最多回退一次全量请求，避免用户手动重试才能恢复，也避免无限循环；
+    // 低速检测触发时可按 lowSpeedPolicy.maxReconnects 换全新连接 Range 续传。
+    while (true) {
         coroutineContext.ensureActive()
-        val existing = if (attempt == 0 && manifest != null) temp.length() else 0L
-        val req = Request.Builder()
+        val manifest = if (forceFreshFromZero) null else loadValidManifest()
+        val existing = if (manifest != null) temp.length() else 0L
+        val reqBuilder = Request.Builder()
             .url(realUrl)
             .header("Referer", Params.IMAGE_REFERER)
             .header("User-Agent", Params.PHONE_MODEL)
             // offset 必须是实际保存的字节数，不能混用透明 gzip 解码前后的长度。
             .header("Accept-Encoding", "identity")
             .apply {
+                if (forceFreshConnection) FreshConnectionFactory.markFreshRequest(this)
                 if (existing > 0) {
                     header("Range", "bytes=$existing-")
                     header("If-Range", manifest!!.validator!!)
                 }
             }
-            .build()
-        val complete = client.newCall(req).execute().use { r ->
+        val call = (if (forceFreshConnection) freshClient else client).newCall(reqBuilder.build())
+        val step = call.execute().use { r ->
             coroutineContext.ensureActive()
             if (!r.isSuccessful && r.code != 416) {
                 throw IOException("zip download HTTP ${r.code} url=$url")
@@ -906,10 +928,11 @@ internal suspend fun downloadZipTo(
             if (r.code == 416) {
                 // 仅凭大小相同不能证明资源没变；还要响应校验器与原记录相同。
                 // 首次 chunked 响应可能没给总长，此时以 416 的总长与已存字节数确认完整。
-                return@use existing > 0 && range?.start == -1L && range.total == existing &&
+                val ok = existing > 0 && range?.start == -1L && range.total == existing &&
                     manifest != null && (manifest.total < 0 || manifest.total == existing) &&
                     responseValidator == manifest.validator &&
                     temp.length() == existing
+                return@use if (ok) ZipStep.COMPLETE else ZipStep.INVALID_RANGE
             }
             val append = r.code == 206
             if (append) {
@@ -918,14 +941,18 @@ internal suspend fun downloadZipTo(
                     (body.contentLength() >= 0 && body.contentLength() != range.total - existing) ||
                     (manifest!!.total >= 0 && manifest.total != range.total) ||
                     (responseValidator != null && responseValidator != manifest.validator)
-                ) return@use false
+                ) {
+                    return@use ZipStep.INVALID_RANGE
+                }
             } else if (r.code != 200) {
                 throw IOException("unexpected zip download HTTP ${r.code}")
             }
             val total = if (append) range!!.total else body.contentLength()
             val offset = if (append) existing else 0L
             // append 前再确认文件未被清缓存删掉，避免 FileOutputStream 静默重建只含尾部的文件。
-            if (append && temp.length() != offset) return@use false
+            if (append && temp.length() != offset) return@use ZipStep.INVALID_RANGE
+            var activeManifest = manifest
+            val lowSpeedTriggered = AtomicBoolean(false)
             FileOutputStream(temp, append).use { out ->
                 if (!append) {
                     // 先截断旧字节再替换元数据，进程被杀也不能用新 validator 续接旧字节。
@@ -940,51 +967,122 @@ internal suspend fun downloadZipTo(
                     val lastModified = r.header("Last-Modified")?.takeIf {
                         etag == null && modified != null && date != null && date - modified >= 60_000L
                     }
-                    StageStore.writeManifest(meta, StageStore.buildManifest(realUrl, strongEtag, lastModified, total))
+                    activeManifest = StageStore.buildManifest(realUrl, strongEtag, lastModified, total)
+                    StageStore.writeManifest(meta, activeManifest!!)
                 }
+                val canReconnect = total >= ParallelRangeTransfer.MIN_LOW_SPEED_RECOVERY_BYTES &&
+                    !r.header("Accept-Ranges").equals("none", ignoreCase = true) &&
+                    !activeManifest?.validator.isNullOrBlank()
                 val input = body.byteStream()
                 val buf = ByteArray(16 * 1024)
-                var readTotal = offset
+                val readTotal = AtomicLong(offset)
                 var lastPct = -1
-                fun reportProgress() {
+                fun reportProgress(bytesNow: Long) {
                     if (total > 0) {
-                        val pct = (readTotal.toDouble() * 100 / total).toInt().coerceIn(0, 100)
+                        val pct = (bytesNow.toDouble() * 100 / total).toInt().coerceIn(0, 100)
                         if (pct != lastPct) {
                             lastPct = pct
                             onProgress(pct)
                         }
                     }
                 }
-                reportProgress()
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val n = input.read(buf)
-                    coroutineContext.ensureActive()
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                    readTotal += n
-                    reportProgress()
+                reportProgress(offset)
+                if (canReconnect) {
+                    monitor.beginAttempt(System.nanoTime(), offset)
+                }
+                val readFailure = coroutineScope {
+                    val speedWatcher = if (canReconnect) {
+                        launch(Dispatchers.Default) {
+                            while (readTotal.get() < total) {
+                                delay(lowSpeedPolicy.sampleIntervalMs)
+                                val current = readTotal.get()
+                                if (current >= total) return@launch
+                                val remaining = total - current
+                                when (val verdict = monitor.sample(System.nanoTime(), current, remaining)) {
+                                    is LowSpeedMonitor.Verdict.Reconnect -> {
+                                        Timber.tag(UGOIRA_LOG_TAG).i(
+                                            "[downloadZipTo] low-speed reconnect offset=%d total=%d rate=%dB/s peak=%dB/s attempt=%d reason=%s",
+                                            current,
+                                            total,
+                                            verdict.rateBps,
+                                            verdict.peakRateBps,
+                                            verdict.attempt,
+                                            verdict.reason,
+                                        )
+                                        lowSpeedTriggered.set(true)
+                                        call.cancel()
+                                        return@launch
+                                    }
+                                    LowSpeedMonitor.Verdict.SettledNoImprovement -> return@launch
+                                    LowSpeedMonitor.Verdict.KeepReading -> Unit
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                    try {
+                        try {
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = input.read(buf)
+                                coroutineContext.ensureActive()
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                reportProgress(readTotal.addAndGet(n.toLong()))
+                            }
+                            out.flush()
+                            null
+                        } catch (error: IOException) {
+                            error
+                        }
+                    } finally {
+                        speedWatcher?.cancelAndJoin()
+                    }
+                }
+                val finalBytes = readTotal.get()
+                if (readFailure != null) {
+                    out.flush()
+                    if (lowSpeedTriggered.get() && finalBytes < total && temp.length() == finalBytes) {
+                        return@use ZipStep.RECONNECT_LOW_SPEED
+                    }
+                    throw readFailure
                 }
                 val storedLength = temp.length()
-                if (readTotal == 0L || (total >= 0 && readTotal != total) || storedLength != readTotal) {
+                if (finalBytes == 0L || (total >= 0 && finalBytes != total) || storedLength != finalBytes) {
                     // 顺序写入的短响应仍是有效前缀，保留 validator 给下一次续传。
                     // 文件被外部清理或字节超过声明总长时，才放弃这个断点。
-                    if (storedLength != readTotal || (total >= 0 && readTotal > total)) meta.delete()
+                    if (storedLength != finalBytes || (total >= 0 && finalBytes > total)) meta.delete()
                     throw IOException("zip length mismatch: $storedLength / $total")
                 }
+                if (canReconnect) {
+                    monitor.onAttemptFinished(System.nanoTime(), finalBytes)
+                }
+                ZipStep.COMPLETE
             }
-            true
         }
-        if (complete) {
-            coroutineContext.ensureActive()
-            if (target.exists() && !target.delete()) throw IOException("cannot replace zip ${target.name}")
-            if (!temp.renameTo(target)) throw IOException("rename .part → ${target.name} failed")
-            meta.delete()
-            onProgress(100)
-            return
+        when (step) {
+            ZipStep.COMPLETE -> {
+                coroutineContext.ensureActive()
+                if (target.exists() && !target.delete()) throw IOException("cannot replace zip ${target.name}")
+                if (!temp.renameTo(target)) throw IOException("rename .part → ${target.name} failed")
+                meta.delete()
+                onProgress(100)
+                return
+            }
+            ZipStep.RECONNECT_LOW_SPEED -> {
+                forceFreshFromZero = false
+                forceFreshConnection = true
+            }
+            ZipStep.INVALID_RANGE -> {
+                if (invalidRangeFallbackUsed) {
+                    throw IOException("invalid zip range response url=$url")
+                }
+                invalidRangeFallbackUsed = true
+                forceFreshFromZero = true
+            }
         }
     }
-    throw IOException("invalid zip range response url=$url")
 }
 
 /**

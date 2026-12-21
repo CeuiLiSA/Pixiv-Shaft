@@ -144,9 +144,10 @@ class ManagerStagingConcurrencyTest {
             override fun getFileUri(): Uri = insert()
         }
 
-        // 单流 (maxConc=1) 到多并发 (maxConc=5) 口径一致：content:// 一律 staging，file:// / gif 直写。
-        for (concurrency in 1..5) {
+        // 单流 (maxConc=1) 到高并发 (maxConc=32) 口径一致：content:// 一律 staging，file:// / gif 直写。
+        for (concurrency in listOf(1, 2, 5, 8, 16, 20, Settings.MAX_CONCURRENT_DOWNLOADS)) {
             Shaft.sSettings.maxConcurrentDownloads = concurrency
+            assertEquals(concurrency, Shaft.sSettings.maxConcurrentDownloads)
             assertTrue("maxConc=$concurrency MediaStore MUST stage", Manager.shouldUseStaging(mediaStoreFactory))
             assertTrue("maxConc=$concurrency SAF MUST stage", Manager.shouldUseStaging(safFactory))
             assertFalse("maxConc=$concurrency file:// MUST NOT stage", Manager.shouldUseStaging(legacyFileFactory))
@@ -154,6 +155,10 @@ class ManagerStagingConcurrencyTest {
             assertFalse("maxConc=$concurrency default factory MUST NOT stage", Manager.shouldUseStaging(defaultFactory))
             assertFalse("null factory MUST NOT stage", Manager.shouldUseStaging(null))
         }
+        Shaft.sSettings.maxConcurrentDownloads = 0
+        assertEquals(1, Shaft.sSettings.maxConcurrentDownloads)
+        Shaft.sSettings.maxConcurrentDownloads = Settings.MAX_CONCURRENT_DOWNLOADS + 10
+        assertEquals(Settings.MAX_CONCURRENT_DOWNLOADS, Shaft.sSettings.maxConcurrentDownloads)
     }
 
     // ---------- startDownloadChain：真实并发 staging + 延迟 insert + 串行 commit ----------

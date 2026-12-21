@@ -109,10 +109,16 @@ public class Manager {
     }
     /**
      * 多任务并发下载的运行句柄表（key = item.uuid），值是 {@link DownloadTask}（替代 Rx
-     * {@code Disposable}）。旧设计是单一 handle（串行），现在支持 1-5 并发：每个正在传的
+     * {@code Disposable}）。旧设计是单一 handle（串行），现在支持 1-32 并发：每个正在传的
      * page 各占一个 entry。stopOne(uuid) 只 cancel 那一个；stopAll() cancel 全部。
      */
     private final Map<String, DownloadTask> handles = new ConcurrentHashMap<>();
+    /**
+     * 实例级限速主机短期记忆：某图源/镜像站一旦通过低速换连接实证存在按连接限速，
+     * 短期内后续下载与分片直接建立全新连接，避免从共享连接池继承已耗尽突发额度的旧连接。
+     */
+    private final ceui.pixiv.download.HostThrottleMemory hostThrottleMemory =
+            new ceui.pixiv.download.HostThrottleMemory();
     /**
      * 正在写的 stage key（= sha256(url)）集合。断点续传把 {@code .part} 按 url 命名，
      * url-key 不像 uuid 那样天然唯一（同一张图可能被重复入队），必须挡住两个传输
@@ -851,7 +857,9 @@ public class Manager {
         if (!isRunning && releasedIllusts.isEmpty()) return;
         int max = Shaft.sSettings.getMaxConcurrentDownloads();
         if (max < 1) max = 1;
-        if (max > 5) max = 5;
+        if (max > ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS) {
+            max = ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS;
+        }
 
         int activeBefore = activeCount();
         int active = activeBefore;
@@ -1160,15 +1168,25 @@ public class Manager {
             long passSize, boolean staged) {
         OkHttpClient client = getDownloadOkHttpClient();
         StagedDownloadEdge edge = null;
-        okhttp3.HttpUrl sourceUrl = okhttp3.HttpUrl.parse(dlUrl);
-        // 只有 staging 的 manifest 能验证跨节点续传；直写路径继续使用下载专用 client。
-        if (staged && sourceUrl != null && "i.pximg.net".equals(sourceUrl.host())
-                && sourceUrl.encodedPath().startsWith("/img-original/")
-                && Shaft.sSettings != null && Shaft.sSettings.isDirectConnect()
-                && ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
-            Shaft shaft = (Shaft) Shaft.getContext();
-            edge = new StagedDownloadEdge(buildDownloadOkHttpClient(
-                    shaft.getImageLoadingOkHttpClient(), shaft.getDownloadProgress()));
+        if (staged) {
+            okhttp3.HttpUrl sourceUrl = okhttp3.HttpUrl.parse(dlUrl);
+            boolean directConnect = Shaft.sSettings != null && Shaft.sSettings.isDirectConnect();
+            boolean useCloudflareEdge = sourceUrl != null
+                    && "i.pximg.net".equals(sourceUrl.host())
+                    && sourceUrl.encodedPath().startsWith("/img-original/")
+                    && directConnect
+                    && ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode();
+            OkHttpClient edgeClient;
+            if (useCloudflareEdge) {
+                Shaft shaft = (Shaft) Shaft.getContext();
+                edgeClient = buildDownloadOkHttpClient(
+                        shaft.getImageLoadingOkHttpClient(), shaft.getDownloadProgress());
+            } else {
+                edgeClient = client;
+            }
+            int maxSlices = StagedDownloadEdge.maxSlicesForConcurrency(Math.max(activeCount(), 1));
+            edge = new StagedDownloadEdge(
+                    edgeClient, directConnect, useCloudflareEdge, maxSlices, hostThrottleMemory);
         }
         final StagedDownloadEdge stagedEdge = edge;
 
@@ -1544,7 +1562,8 @@ public class Manager {
                     Common.showLog("[STAGED-DL] fetch url=" + dlUrl + " existing=" + existingLen);
                     Timber.tag("SharedImageDownload").d("NETWORK illustId=%d page=%d resumeBytes=%d",
                             downloadItem.getIllust().getId(), downloadItem.getIndex(), existingLen);
-                    if (edge == null || (existingLen > 0 && (mf == null || mf.getImageEdgeIp() == null))) {
+                    if (edge == null || (existingLen > 0 && edge.isCloudflareEdge()
+                            && (mf == null || mf.getImageEdgeIp() == null))) {
                         // 旧版或 OkHttp 已写下的前缀继续沿用原下载链路。
                         response = client.newCall(rb.build()).execute();
                     } else {
@@ -1602,19 +1621,37 @@ public class Manager {
                         }
                         // 先落 manifest（validator + total）：哪怕这次中途断了，下次也能凭
                         // If-Range 安全续传。
-                        StageStore.writeManifest(metaFile, StageStore.buildManifest(
+                        StageStore.Manifest writtenManifest = StageStore.buildManifest(
                                 dlUrl, response.header("ETag"), response.header("Last-Modified"),
-                                dec.total, StagedDownloadEdge.responseIp(response)));
+                                dec.total, StagedDownloadEdge.responseIp(response));
+                        StageStore.writeManifest(metaFile, writtenManifest);
                         boolean append = dec.mode == StageStore.WriteMode.APPEND;
-                        inputStream = body.byteStream();
-                        outputStream = openStageStream(stageFile, append ? dec.startOffset : 0);
-                        long downloaded = pumpBytes(inputStream, outputStream, downloadItem,
-                                dec.startOffset, dec.total, false, emitter);
-                        if (emitter.isDisposed()) return;  // 暂停 / 取消：保留 stage 续传
-                        outputStream.close(); outputStream = null;
-                        closeQuietly(inputStream); inputStream = null;
-                        if (dec.mode == StageStore.WriteMode.FRESH) {
-                            fullResponseBytes = downloaded;
+                        long resumedTotal = -1L;
+                        if (append && edge != null && dec.total > dec.startOffset) {
+                            try {
+                                resumedTotal = edge.resumePrefix(
+                                        stagedImageRequest(dlUrl).header("Accept-Encoding", "identity").build(),
+                                        response, writtenManifest, stageFile, dec.startOffset, dec.total,
+                                        emitter::isDisposed, sliceProgress);
+                            } catch (ceui.pixiv.download.ParallelRangeTransfer.InvalidImageRange rejected) {
+                                StageStore.clear(stageDir, stageKey);
+                                emitter.onError(rejected);
+                                return;
+                            }
+                        }
+                        if (resumedTotal < 0) {
+                            inputStream = body.byteStream();
+                            outputStream = openStageStream(stageFile, append ? dec.startOffset : 0);
+                            long downloaded = pumpBytes(inputStream, outputStream, downloadItem,
+                                    dec.startOffset, dec.total, false, emitter);
+                            if (emitter.isDisposed()) return;  // 暂停 / 取消：保留 stage 续传
+                            outputStream.close(); outputStream = null;
+                            closeQuietly(inputStream); inputStream = null;
+                            if (dec.mode == StageStore.WriteMode.FRESH) {
+                                fullResponseBytes = downloaded;
+                            }
+                        } else if (emitter.isDisposed()) {
+                            return;
                         }
                     }
                     // ALREADY_COMPLETE：字节已在 stage 里，直接进 commit。

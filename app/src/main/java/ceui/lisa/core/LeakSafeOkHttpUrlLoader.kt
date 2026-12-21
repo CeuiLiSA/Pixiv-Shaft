@@ -3,6 +3,8 @@ package ceui.lisa.core
 import ceui.lisa.activities.Shaft
 import ceui.lisa.http.BufferCorruptionGuardInterceptor
 import ceui.lisa.utils.GlideUrlChild
+import ceui.pixiv.download.FreshConnectionCapable
+import ceui.pixiv.download.FreshConnectionFactory
 import ceui.pixiv.download.ImageHeaderHedgeCall
 import ceui.pixiv.download.ImageRangeRequestTiming
 import ceui.pixiv.download.ParallelRangeTransfer
@@ -110,12 +112,21 @@ class LeakSafeOkHttpUrlLoader internal constructor(
 class GlideFirstPartyMediaRouter(
     private val defaultClient: Call.Factory,
     private val firstPartyClient: Call.Factory,
-) : Call.Factory {
+) : Call.Factory, FreshConnectionCapable {
+
+    private val freshRouter: GlideFirstPartyMediaRouter by lazy {
+        GlideFirstPartyMediaRouter(
+            FreshConnectionFactory.of(defaultClient),
+            FreshConnectionFactory.of(firstPartyClient),
+        )
+    }
 
     override fun newCall(request: Request): Call {
         val target = if (isFirstPartyMediaHost(request.url.host)) firstPartyClient else defaultClient
         return target.newCall(request)
     }
+
+    override fun freshConnectionFactory(): Call.Factory = freshRouter
 
     companion object {
         @JvmStatic

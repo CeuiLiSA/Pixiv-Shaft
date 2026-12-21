@@ -8,8 +8,11 @@ import ceui.lisa.http.ImageHostManager
 import ceui.lisa.http.PixivHeaders
 import ceui.lisa.utils.Params
 import ceui.pixiv.cache.OriginalImageCacheManager
+import ceui.pixiv.download.FreshConnectionFactory
+import ceui.pixiv.download.HostThrottleMemory
 import ceui.pixiv.download.ImageHeaderHedgeCall
 import ceui.pixiv.download.ImageIntegrityValidator
+import ceui.pixiv.download.LowSpeedPolicy
 import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import java.io.File
@@ -33,13 +36,31 @@ import timber.log.Timber
  * 原图断点续传加载器：基于原生 OkHttp 支持 Range 请求头与 .part 临时文件追加写入，
  * 完成后原子提交至原图专属缓存目录。
  */
-class ResumableOkHttpFetcher(
-    private val clientProvider: () -> OkHttpClient = { (Shaft.getContext() as Shaft).imageLoadingOkHttpClient },
-    private val contextProvider: () -> Context = { Shaft.getContext() },
-    private val cacheDirProvider: () -> File = { OriginalImageCacheManager.getCacheDir(contextProvider()) },
-    private val stagingDirProvider: () -> File = { OriginalImageCacheManager.getStagingDir(contextProvider()) },
-    private val directConnectProvider: () -> Boolean = { Shaft.sSettings?.isDirectConnect == true },
+class ResumableOkHttpFetcher internal constructor(
+    private val clientProvider: () -> OkHttpClient,
+    private val contextProvider: () -> Context,
+    private val cacheDirProvider: () -> File,
+    private val stagingDirProvider: () -> File,
+    private val directConnectProvider: () -> Boolean,
+    private val lowSpeedPolicy: LowSpeedPolicy,
+    private val hostThrottleMemory: HostThrottleMemory,
 ) : ImageFetcher {
+
+    constructor(
+        clientProvider: () -> OkHttpClient = { (Shaft.getContext() as Shaft).imageLoadingOkHttpClient },
+        contextProvider: () -> Context = { Shaft.getContext() },
+        cacheDirProvider: () -> File = { OriginalImageCacheManager.getCacheDir(contextProvider()) },
+        stagingDirProvider: () -> File = { OriginalImageCacheManager.getStagingDir(contextProvider()) },
+        directConnectProvider: () -> Boolean = { Shaft.sSettings?.isDirectConnect == true },
+    ) : this(
+        clientProvider = clientProvider,
+        contextProvider = contextProvider,
+        cacheDirProvider = cacheDirProvider,
+        stagingDirProvider = stagingDirProvider,
+        directConnectProvider = directConnectProvider,
+        lowSpeedPolicy = LowSpeedPolicy(),
+        hostThrottleMemory = HostThrottleMemory(),
+    )
 
     companion object : ImageFetcher {
         private val defaultInstance = ResumableOkHttpFetcher()
@@ -143,10 +164,17 @@ class ResumableOkHttpFetcher(
         }
         rangeStage.clear()
 
-        val call = if (allowResume && existingLen == 0L) {
-            ImageHeaderHedgeCall(client, request)
+        val throttledHost = hostThrottleMemory.isThrottled(request.url.host)
+        val initialClient = if (throttledHost) FreshConnectionFactory.of(client) else client
+        val initialRequest = if (throttledHost) {
+            FreshConnectionFactory.markFreshRequest(request.newBuilder()).build()
         } else {
-            client.newCall(request)
+            request
+        }
+        val call = if (allowResume && existingLen == 0L) {
+            ImageHeaderHedgeCall(initialClient, initialRequest)
+        } else {
+            initialClient.newCall(initialRequest)
         }
         var response: Response? = null
         return try {
@@ -162,6 +190,8 @@ class ResumableOkHttpFetcher(
                     response = response,
                     allowEdgeJump = true,
                     directConnect = directConnectProvider(),
+                    lowSpeedPolicy = lowSpeedPolicy,
+                    hostThrottleMemory = hostThrottleMemory,
                 )
             } else {
                 null
@@ -360,6 +390,9 @@ class ResumableOkHttpFetcher(
             etag = representation.validator.takeIf { representation.validatorType == StageStore.VALIDATOR_ETAG },
             tailStartDelayMs = 0,
             lastModified = representation.validator.takeIf { representation.validatorType == StageStore.VALIDATOR_LASTMOD },
+            acceptRangesBytes = true,
+            lowSpeedPolicy = lowSpeedPolicy,
+            hostThrottleMemory = hostThrottleMemory,
         )
         try {
             val pinnedRequest = request.newBuilder()

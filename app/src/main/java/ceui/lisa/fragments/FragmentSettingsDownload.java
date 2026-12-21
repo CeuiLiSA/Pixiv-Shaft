@@ -394,29 +394,37 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                         })
                         .show());
 
-        // 同时下载数 1-5（issue #859：用户希望多任务下载，默认 1=旧串行行为）
-        final String[] CONCURRENCY_NAMES = new String[]{
-                getString(R.string.setting_max_concurrent_downloads_one),
-                getString(R.string.setting_max_concurrent_downloads_n, 2),
-                getString(R.string.setting_max_concurrent_downloads_n, 3),
-                getString(R.string.setting_max_concurrent_downloads_n, 4),
-                getString(R.string.setting_max_concurrent_downloads_n, 5),
-        };
+        // 同时下载数（默认 1=串行，上限 Settings.MAX_CONCURRENT_DOWNLOADS=32，便于对冲镜像站单连接限速）
+        final int[] CONCURRENCY_VALUES = new int[]{1, 2, 3, 4, 5, 8, 12, 16, 20, 32};
+        final String[] CONCURRENCY_NAMES = new String[CONCURRENCY_VALUES.length];
+        for (int i = 0; i < CONCURRENCY_VALUES.length; i++) {
+            int value = CONCURRENCY_VALUES[i];
+            CONCURRENCY_NAMES[i] = value == 1
+                    ? getString(R.string.setting_max_concurrent_downloads_one)
+                    : getString(R.string.setting_max_concurrent_downloads_n, value);
+        }
         final Runnable refreshConcurrencyLabel = () -> {
             int n = Shaft.sSettings.getMaxConcurrentDownloads();
-            if (n < 1) n = 1; if (n > 5) n = 5;
-            baseBind.maxConcurrentDownloads.setText(CONCURRENCY_NAMES[n - 1]);
+            baseBind.maxConcurrentDownloads.setText(n == 1
+                    ? getString(R.string.setting_max_concurrent_downloads_one)
+                    : getString(R.string.setting_max_concurrent_downloads_n, n));
         };
         refreshConcurrencyLabel.run();
         baseBind.maxConcurrentDownloads.setOnClickListener(v -> {
             int current = Shaft.sSettings.getMaxConcurrentDownloads();
-            if (current < 1) current = 1; if (current > 5) current = 5;
+            int checkedIndex = 0;
+            for (int i = 0; i < CONCURRENCY_VALUES.length; i++) {
+                if (CONCURRENCY_VALUES[i] == current) {
+                    checkedIndex = i;
+                    break;
+                }
+            }
             new WitDialog.CheckableDialogBuilder(mActivity)
-                    .setCheckedIndex(current - 1)
+                    .setCheckedIndex(checkedIndex)
                     .addItems(CONCURRENCY_NAMES, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
-                            int chosen = which + 1;
+                            int chosen = CONCURRENCY_VALUES[which];
                             if (chosen != Shaft.sSettings.getMaxConcurrentDownloads()) {
                                 Shaft.sSettings.setMaxConcurrentDownloads(chosen);
                                 Local.setSettings(Shaft.sSettings);

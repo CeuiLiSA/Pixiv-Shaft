@@ -1,10 +1,14 @@
 package ceui.lisa.core
 
+import ceui.pixiv.download.HostThrottleMemory
+import ceui.pixiv.download.LowSpeedPolicy
 import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -187,16 +191,23 @@ class StagedDownloadEdgeTest {
     @Test
     fun `startSlices clears range checkpoint when a later slice is rejected`() {
         val image = ByteArray(1024 * 1024) { (it % 251).toByte() }
+        val rangeCalls = AtomicInteger(0)
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    val range = request.getHeader("Range")
-                    return if (range == null) {
+                    val range = request.getHeader("Range") ?: return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("ETag", "\"v1\"")
+                        .setBody(Buffer().write(image))
+                    val callIndex = rangeCalls.incrementAndGet()
+                    return if (callIndex == 1) {
+                        val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
                         MockResponse()
-                            .setResponseCode(200)
-                            .setHeader("Accept-Ranges", "bytes")
+                            .setResponseCode(206)
                             .setHeader("ETag", "\"v1\"")
-                            .setBody(Buffer().write(image))
+                            .setHeader("Content-Range", "bytes $start-$end/${image.size}")
+                            .setBody(Buffer().write(image, start, end - start + 1))
                     } else {
                         MockResponse().setResponseCode(200).setBody(Buffer().write(image))
                     }
@@ -231,6 +242,140 @@ class StagedDownloadEdgeTest {
             assertFalse(rangeStage.file.exists())
             assertEquals(null, rangeStage.read(url))
         }
+    }
+
+    @Test
+    fun `startSlices works on non-Cloudflare mirrors without Cronet edge affinity`() {
+        val image = ByteArray(1024 * 1024 + 19) { (it % 251).toByte() }
+        val ranges = ConcurrentLinkedQueue<String>()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val range = request.getHeader("Range") ?: return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("ETag", "\"mirror-etag\"")
+                        .setBody(Buffer().write(image))
+                    ranges += range
+                    val (start, end) = range.removePrefix("bytes=").split("-").map(String::toInt)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("ETag", "\"mirror-etag\"")
+                        .setHeader("Content-Range", "bytes $start-$end/${image.size}")
+                        .setBody(Buffer().write(image, start, end - start + 1))
+                }
+            }
+            val client = OkHttpClient.Builder()
+                .protocols(listOf(Protocol.HTTP_1_1))
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+            val stageDir = files.newFolder("staging-mirror")
+            val key = StageStore.keyForUrl(url)
+            val stageFile = StageStore.partFile(stageDir, key)
+            val metaFile = StageStore.metaFile(stageDir, key)
+            val edge = StagedDownloadEdge(
+                client = client,
+                directConnect = true,
+                isCloudflareEdge = false,
+                maxSlices = 4,
+            )
+            val request = Request.Builder().url(server.url("/img-original/sample.jpg")).build()
+            val initialResponse = edge.execute(request, null, offset = 0L, retry = false) { false }!!
+            val total = initialResponse.use { resp ->
+                edge.startSlices(resp, url, stageFile, metaFile) { _, _ -> }
+            }
+            assertEquals(image.size.toLong(), total)
+            assertEquals(3, ranges.size)
+            assertArrayEquals(image, stageFile.readBytes())
+        }
+    }
+
+    @Test
+    fun `resumePrefix switches to fresh TCP socket when appended response is throttled`() {
+        val image = ByteArray(512 * 1024) { (it % 251).toByte() }
+        val prefixLen = 64 * 1024
+        val recorded = CopyOnWriteArrayList<RecordedRequest>()
+        val memory = HostThrottleMemory()
+        val fastPolicy = LowSpeedPolicy(
+            sampleIntervalMs = 100L,
+            warmupSamples = 2,
+            floorRateBps = 64L * 1024,
+            floorSlowStreak = 3,
+            minRemainingBytes = 64L * 1024,
+        )
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    recorded += request
+                    val range = request.getHeader("Range")!!
+                    val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+                    val resp = MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("ETag", "\"v1\"")
+                        .setHeader("Content-Range", "bytes $start-${image.lastIndex}/${image.size}")
+                        .setBody(Buffer().write(image, start, image.size - start))
+                    return if (recorded.size == 1) {
+                        resp.throttleBody(4 * 1024, 250, TimeUnit.MILLISECONDS)
+                    } else {
+                        resp
+                    }
+                }
+            }
+            val client = OkHttpClient.Builder()
+                .protocols(listOf(Protocol.HTTP_1_1))
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+            val stageDir = files.newFolder("staging-prefix")
+            val key = StageStore.keyForUrl(url)
+            val stageFile = StageStore.partFile(stageDir, key)
+            stageFile.writeBytes(image.copyOf(prefixLen))
+            val prefixManifest = StageStore.buildManifest(url, "\"v1\"", null, image.size.toLong())
+
+            val edge = StagedDownloadEdge(
+                client = client,
+                directConnect = true,
+                isCloudflareEdge = false,
+                hostThrottleMemory = memory,
+                lowSpeedPolicy = fastPolicy,
+            )
+            val requestUrl = server.url("/img-original/sample.jpg")
+            val baseReq = Request.Builder().url(requestUrl).build()
+            val resumeReq = baseReq.newBuilder()
+                .header("Range", "bytes=$prefixLen-")
+                .header("If-Range", "\"v1\"")
+                .build()
+            val resp = edge.execute(resumeReq, prefixManifest, prefixLen.toLong(), retry = false) { false }!!
+            val finishedBytes = resp.use {
+                edge.resumePrefix(
+                    baseRequest = baseReq,
+                    initialResponse = it,
+                    manifest = prefixManifest,
+                    stageFile = stageFile,
+                    startOffset = prefixLen.toLong(),
+                    total = image.size.toLong(),
+                    isDisposed = { false },
+                    progress = { _, _ -> },
+                )
+            }
+            assertEquals(image.size.toLong(), finishedBytes)
+            assertArrayEquals(image, stageFile.readBytes())
+            assertEquals(2, recorded.size)
+            assertEquals("close", recorded[1].getHeader("Connection"))
+            assertEquals("resumed fresh reconnect must open a new TCP socket", 0, recorded[1].sequenceNumber)
+            assertTrue(memory.isThrottled(requestUrl.host))
+        }
+    }
+
+    @Test
+    fun `maxSlicesForConcurrency scales slices down at high concurrency`() {
+        assertEquals(4, StagedDownloadEdge.maxSlicesForConcurrency(1))
+        assertEquals(4, StagedDownloadEdge.maxSlicesForConcurrency(4))
+        assertEquals(2, StagedDownloadEdge.maxSlicesForConcurrency(5))
+        assertEquals(2, StagedDownloadEdge.maxSlicesForConcurrency(8))
+        assertEquals(1, StagedDownloadEdge.maxSlicesForConcurrency(9))
+        assertEquals(1, StagedDownloadEdge.maxSlicesForConcurrency(32))
     }
 
     private fun response(

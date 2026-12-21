@@ -776,7 +776,7 @@ class QueueDownloadManager @Inject constructor(@ApplicationContext app: Context)
      */
     private suspend fun fillSlots(): Boolean {
         val maxConcRaw = runCatching { Shaft.sSettings.getMaxConcurrentDownloads() }.getOrDefault(1)
-        val maxConc = maxConcRaw.coerceIn(1, 5)
+        val maxConc = maxConcRaw.coerceIn(1, ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS)
 
         // 防御性迭代上限。正常 budget = maxConc 次"添加"+ 至多 maxConc 次"拉行"
         // = 2*maxConc；+8 给 retry path 偶发返回 false 重拉的余量。命中说明上面

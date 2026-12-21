@@ -62,7 +62,7 @@ import javax.inject.Inject
  * 完全替代旧的 1s 轮询 + DOWNLOAD_ING 广播 + tickle channel 三层架构 ——
  * 0 timer、0 broadcast。
  *
- * 并发下载（Settings.maxConcurrentDownloads，默认 1，上限 5）：
+ * 并发下载（Settings.maxConcurrentDownloads，默认 1，上限 Settings.MAX_CONCURRENT_DOWNLOADS=32）：
  *   - 任意时刻 DOWNLOADING 数量 ≤ 用户配置的并发数
  *   - 其余可下载的 page 处于 INIT（等待）
  *   - 「不自动下载」入列的项是 PAUSED：没有任何自动唤醒源，只能由用户点播放键 / 「继续」启动
@@ -243,13 +243,13 @@ class ActiveListV3Fragment : Fragment() {
                         val failedCount = snapshot.count { it.state == DownloadItem.DownloadState.FAILED }
                         val ugoiraCount = ugoiras.size
 
-                        // 运行时不变量：DOWNLOADING 数量永远不应该超过绝对上限 5。
-                        // 注意不要拿当前 maxConcurrent 比 —— 用户从 5 调到 2 后那 5 条
-                        // 在传的不会立即被掐，会自然消化，期间 downloadingCount > 2
-                        // 是正常现象，不能误报。
-                        if (downloadingCount > 5) {
+                        // 运行时不变量：DOWNLOADING 数量永远不应该超过绝对上限（Settings.MAX_CONCURRENT_DOWNLOADS）。
+                        // 注意不要拿当前 maxConcurrent 比 —— 用户把并发调小后已经在传的不会立即被掐，
+                        // 会自然消化，期间 downloadingCount > 当前设置值是正常现象，不能误报。
+                        val maxConcurrentLimit = ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS
+                        if (downloadingCount > maxConcurrentLimit) {
                             Timber.tag(TAG).w(
-                                "INVARIANT: ${downloadingCount} DOWNLOADING > absolute max 5! " +
+                                "INVARIANT: $downloadingCount DOWNLOADING > absolute max $maxConcurrentLimit! " +
                                     snapshot.filter { it.state == DownloadItem.DownloadState.DOWNLOADING }
                                         .joinToString { "${it.uuid}/${it.illust?.id}" }
                             )

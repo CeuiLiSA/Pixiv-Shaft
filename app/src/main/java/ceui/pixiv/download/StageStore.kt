@@ -115,7 +115,7 @@ object StageStore {
         val cleanEtag = etag?.trim()?.takeIf { it.isNotEmpty() }
         val cleanLm = lastModified?.trim()?.takeIf { it.isNotEmpty() }
         return when {
-            cleanEtag != null && (imageEdgeIp == null || !cleanEtag.startsWith("W/")) ->
+            cleanEtag != null && !cleanEtag.startsWith("W/", ignoreCase = true) ->
                 Manifest(url, cleanEtag, VALIDATOR_ETAG, total, imageEdgeIp)
             cleanLm != null -> Manifest(url, cleanLm, VALIDATOR_LASTMOD, total, imageEdgeIp)
             else -> Manifest(url, null, VALIDATOR_NONE, total, imageEdgeIp)

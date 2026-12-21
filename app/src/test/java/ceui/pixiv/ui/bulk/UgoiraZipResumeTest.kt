@@ -1,14 +1,18 @@
 package ceui.pixiv.ui.bulk
 
 import ceui.lisa.utils.Params
+import ceui.pixiv.download.LowSpeedPolicy
 import ceui.pixiv.download.StageStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.After
@@ -471,5 +475,54 @@ class UgoiraZipResumeTest {
         downloadZipTo(url, target, client)
         assertComplete()
         assertNull(server.takeRequest().getHeader("Range"))
+    }
+
+    @Test fun `throttled zip download reconnects on a fresh TCP socket and resumes via Range`() = runBlocking {
+        val largeZip = ByteArray(512 * 1024) { (it % 251).toByte() }
+        val recorded = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recorded += request
+                val range = request.getHeader("Range")
+                if (range == null) {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("ETag", etag)
+                        .setBody(Buffer().write(largeZip))
+                        .throttleBody(4 * 1024, 250, TimeUnit.MILLISECONDS)
+                }
+                val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Accept-Ranges", "bytes")
+                    .setHeader("ETag", etag)
+                    .setHeader("Content-Range", "bytes $start-${largeZip.lastIndex}/${largeZip.size}")
+                    .setBody(Buffer().write(largeZip, start, largeZip.size - start))
+            }
+        }
+        val h1Client = OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        try {
+            val fastPolicy = LowSpeedPolicy(
+                sampleIntervalMs = 100L,
+                warmupSamples = 2,
+                floorRateBps = 64L * 1024,
+                floorSlowStreak = 3,
+                minRemainingBytes = 64L * 1024,
+            )
+            downloadZipTo(url, target, h1Client, lowSpeedPolicy = fastPolicy)
+            assertComplete(largeZip)
+            assertEquals(2, recorded.size)
+            assertTrue(recorded[1].getHeader("Range")?.startsWith("bytes=") == true)
+            assertEquals(etag, recorded[1].getHeader("If-Range"))
+            assertEquals("close", recorded[1].getHeader("Connection"))
+            assertEquals("reconnect must open a fresh TCP socket", 0, recorded[1].sequenceNumber)
+        } finally {
+            h1Client.connectionPool.evictAll()
+            h1Client.dispatcher.executorService.shutdown()
+        }
     }
 }

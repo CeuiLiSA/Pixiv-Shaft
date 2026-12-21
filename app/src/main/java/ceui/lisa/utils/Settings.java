@@ -1755,16 +1755,19 @@ public class Settings {
         this.downloadLimitType = downloadLimitType;
     }
 
-    /** clamp 到 [1,5]；老用户/损坏配置（值为 0 / 负数 / 大于 5）都按 1 处理 */
+    /** 并发图片下载上限；默认仍为 1（串行），高并发用于对冲单连接限速场景。 */
+    public static final int MAX_CONCURRENT_DOWNLOADS = 32;
+
+    /** clamp 到 [1, MAX_CONCURRENT_DOWNLOADS]；老用户/损坏配置（值为 0 / 负数）按 1 处理 */
     public int getMaxConcurrentDownloads() {
         if (maxConcurrentDownloads < 1) return 1;
-        if (maxConcurrentDownloads > 5) return 5;
+        if (maxConcurrentDownloads > MAX_CONCURRENT_DOWNLOADS) return MAX_CONCURRENT_DOWNLOADS;
         return maxConcurrentDownloads;
     }
 
     public void setMaxConcurrentDownloads(int n) {
         if (n < 1) n = 1;
-        if (n > 5) n = 5;
+        if (n > MAX_CONCURRENT_DOWNLOADS) n = MAX_CONCURRENT_DOWNLOADS;
         this.maxConcurrentDownloads = n;
     }
 
