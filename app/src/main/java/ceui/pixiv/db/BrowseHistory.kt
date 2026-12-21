@@ -3,15 +3,13 @@
 package ceui.pixiv.db
 
 import android.content.Context
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.Observer
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
-import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.historyAccountUids
 import ceui.pixiv.ui.history.HistorySync
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -27,34 +25,16 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-
-// Keep the logout emission even when the same UID signs back in before the collector resumes.
-internal fun LiveData<AccountResponse>.historyAccountUids(): Flow<Long> =
-    callbackFlow {
-        withContext(Dispatchers.Main.immediate) {
-            val observer = Observer<AccountResponse> { trySend(it?.user?.id ?: 0L) }
-            observeForever(observer)
-            try {
-                awaitCancellation()
-            } finally {
-                removeObserver(observer)
-            }
-        }
-    }.buffer(Channel.UNLIMITED)
 
 data class HistoryViewer(val uid: Long, val generation: String = UUID.randomUUID().toString())
 

@@ -5,29 +5,29 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import androidx.lifecycle.LiveData
-import ceui.lisa.activities.TemplateActivity
-import ceui.lisa.utils.Params
-import ceui.pixiv.ui.navigation.TemplateRoute
-import ceui.pixiv.witstudio.dialog.WitDialog
-import ceui.pixiv.witstudio.dialog.WitDialogAction
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.Observer
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
-import ceui.pixiv.services.appServices
-import ceui.pixiv.nana7mi.session.MembershipPolicy
+import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
+import ceui.lisa.utils.Params
 import ceui.loxia.User
 import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.WebResponse
-import retrofit2.HttpException
 import ceui.pixiv.auth.AuthSessionManager
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.login.InvalidRefreshTokenException
 import ceui.pixiv.login.PixivLogin
 import ceui.pixiv.login.PixivOAuthResponse
+import ceui.pixiv.nana7mi.session.MembershipPolicy
+import ceui.pixiv.services.appServices
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
 import com.google.gson.Gson
 import com.tencent.mmkv.MMKV
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,10 +35,30 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 import timber.log.Timber
+
+// Keep the logout emission even when the same UID signs back in before the collector resumes.
+internal fun LiveData<AccountResponse>.historyAccountUids(): Flow<Long> =
+    callbackFlow {
+        withContext(Dispatchers.Main.immediate) {
+            val observer = Observer<AccountResponse> { trySend(it?.user?.id ?: 0L) }
+            observeForever(observer)
+            try {
+                awaitCancellation()
+            } finally {
+                removeObserver(observer)
+            }
+        }
+    }.buffer(Channel.UNLIMITED)
 
 object SessionManager {
 
@@ -223,8 +243,8 @@ object SessionManager {
             val value = pair.substring(eq + 1)
             if (
                 name == "PHPSESSID" &&
-                    byName[name]?.let { LOGGED_IN_SESSION_VALUE.matches(it) } == true &&
-                    !LOGGED_IN_SESSION_VALUE.matches(value)
+                byName[name]?.let { LOGGED_IN_SESSION_VALUE.matches(it) } == true &&
+                !LOGGED_IN_SESSION_VALUE.matches(value)
             ) {
                 continue
             }
@@ -399,6 +419,7 @@ object SessionManager {
      * App 会被误判成「刚同步过」。
      */
     @Volatile private var lastProfileSyncAt: Long? = null
+
     @Volatile private var lastProfileSyncFailedAt: Long? = null
     private val profileSyncInFlight = AtomicBoolean(false)
 
@@ -535,17 +556,13 @@ object SessionManager {
      * Returns "Bearer xxx" format token for API Authorization header. AccountResponse stores the
      * raw token; HTTP callers use this helper for the Bearer form.
      */
-    fun getBearerToken(): String {
-        return "Bearer " + getAccessToken()
-    }
+    fun getBearerToken(): String = "Bearer " + getAccessToken()
 
     /** Returns "Bearer xxx" or empty string if not logged in. */
-    fun getBearerTokenOrEmpty(): String {
-        return try {
-            getBearerToken()
-        } catch (e: Exception) {
-            ""
-        }
+    fun getBearerTokenOrEmpty(): String = try {
+        getBearerToken()
+    } catch (e: Exception) {
+        ""
     }
 
     /**
@@ -647,13 +664,16 @@ object SessionManager {
                 refresh_token = refreshToken,
                 expires_in = expiresIn,
                 user =
-                    if (freshPremium == null && freshXRestrict == null) existing.user
-                    else existing.user?.let { user ->
+                if (freshPremium == null && freshXRestrict == null) {
+                    existing.user
+                } else {
+                    existing.user?.let { user ->
                         user.copy(
                             is_premium = freshPremium ?: user.is_premium,
                             x_restrict = freshXRestrict ?: user.x_restrict,
                         )
-                    },
+                    }
+                },
             )
         if (freshPremium != null) markPremiumObserved(existing.user?.id ?: 0L)
         PixivActions.bindAccountOnline(existing.user?.id ?: 0L, updated)

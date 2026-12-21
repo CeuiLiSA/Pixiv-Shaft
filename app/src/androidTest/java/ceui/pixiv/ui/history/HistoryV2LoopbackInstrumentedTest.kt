@@ -22,12 +22,12 @@ import ceui.pixiv.db.HistoryOperation
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.HistoryViewer
-import ceui.pixiv.db.historyAccountUids
 import ceui.pixiv.safe.auth.AuthSession
 import ceui.pixiv.safe.auth.BearerInterceptor
 import ceui.pixiv.safe.auth.TokenAuthenticator
 import ceui.pixiv.safe.auth.TokenStore
 import ceui.pixiv.services.SettingsProvider
+import ceui.pixiv.session.historyAccountUids
 import ceui.pixiv.shaftapi.PixshaftApi
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
