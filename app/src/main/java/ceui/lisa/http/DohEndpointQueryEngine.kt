@@ -34,7 +34,13 @@ object DohEndpointQueryEngine {
 
     @JvmStatic
     fun query(hostname: String, endpoints: List<DohEndpointItem>, concurrent: Boolean): Outcome {
-        val endpointsByUrl = endpoints.distinctBy { it.url }.associateBy { it.url }
+        val endpointsByUrl = LinkedHashMap<String, DohEndpointItem>()
+        for (endpoint in endpoints) {
+            val trimmed = endpoint.url.trim()
+            if (trimmed.isNotEmpty() && !endpointsByUrl.containsKey(trimmed)) {
+                endpointsByUrl[trimmed] = endpoint
+            }
+        }
         return queryWith(
             hostname = hostname,
             endpoints = endpointsByUrl.keys.toList(),
@@ -100,7 +106,7 @@ object DohEndpointQueryEngine {
                     anyRejected = true
                     logRejected(endpoint, null)
                 } else {
-                    if (!DohService.isTimeoutError(t)) {
+                    if (t !is DohAllTimedOutException) {
                         allTimedOut = false
                     }
                     Common.showLog("HttpDns DoH blocking failed for $hostname via $endpoint: ${t.message}")
@@ -178,7 +184,7 @@ object DohEndpointQueryEngine {
                         anyRejected = true
                         logRejected(attempt.endpoint, null)
                     } else {
-                        if (!DohService.isTimeoutError(error)) {
+                        if (error !is DohAllTimedOutException) {
                             allTimedOut = false
                         }
                         Common.showLog(
@@ -207,7 +213,8 @@ object DohEndpointQueryEngine {
     }
 
     private fun isRejectedCloudflareConnection(endpointUrl: String, result: DohQueryResult): Boolean =
-        DohCloudflareConnection.isCloudflareDohEndpoint(endpointUrl) &&
+        result.ips.isNotEmpty() &&
+            DohCloudflareConnection.isCloudflareDohEndpoint(endpointUrl) &&
             !CloudflareIpv4Ranges.isCloudflareIpv4(result.connectedIpv4)
 
     private fun logRejected(endpoint: String, connectedIpv4: String?) {

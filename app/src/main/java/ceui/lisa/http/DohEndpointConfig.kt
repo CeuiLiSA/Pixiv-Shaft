@@ -127,6 +127,7 @@ object DohEndpointConfig {
         val result = mutableListOf<DohEndpointItem>()
         val seenIds = HashSet<String>()
         val seenUrls = HashSet<String>()
+        val builtinUrls = DEFAULT_ENDPOINTS.mapTo(HashSet()) { it.url.lowercase(Locale.ROOT) }
 
         for (raw in saved) {
             val builtin = BUILTIN_BY_ID[raw.id]
@@ -148,7 +149,7 @@ object DohEndpointConfig {
                 continue
             }
             val urlKey = trimmedUrl.lowercase(Locale.ROOT)
-            if (!seenUrls.add(urlKey)) continue
+            if (urlKey in builtinUrls || !seenUrls.add(urlKey)) continue
             val itemId = raw.id.ifBlank { UUID.randomUUID().toString() }
             if (!seenIds.add(itemId)) continue
             val displayName = raw.name.trim().ifEmpty { deriveDisplayName(trimmedUrl) }

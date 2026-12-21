@@ -183,4 +183,54 @@ class DohEndpointQueryEngineTest {
         assertNull(outcome.result)
         assertFalse(outcome.shouldDowngrade())
     }
+
+    @Test
+    fun `empty A records from cloudflare endpoint do not trigger false IP rejection or global downgrade`() {
+        for (concurrent in listOf(true, false)) {
+            val outcomeWithIp = DohEndpointQueryEngine.queryWith(
+                hostname = "nxdomain.example.invalid",
+                endpoints = listOf(cfEndpoint, dnssbEndpoint),
+                concurrent = concurrent,
+                queryEndpoint = { endpoint ->
+                    if (endpoint == cfEndpoint) {
+                        DohQueryResult(emptyList(), "http/3", "104.16.248.249")
+                    } else {
+                        DohQueryResult(emptyList(), "http/1.1", "185.222.222.222")
+                    }
+                },
+            )
+            assertNull(outcomeWithIp.result)
+            assertFalse(outcomeWithIp.shouldDowngrade())
+
+            val outcomeWithoutIp = DohEndpointQueryEngine.queryWith(
+                hostname = "nxdomain.example.invalid",
+                endpoints = listOf(cfEndpoint),
+                concurrent = concurrent,
+                queryEndpoint = { DohQueryResult(emptyList(), null, null) },
+            )
+            assertNull(outcomeWithoutIp.result)
+            assertFalse(outcomeWithoutIp.shouldDowngrade())
+        }
+    }
+
+    @Test
+    fun `raw SocketTimeoutException after mixed ALPN failure does not trigger global downgrade`() {
+        for (concurrent in listOf(true, false)) {
+            val outcome = DohEndpointQueryEngine.queryWith(
+                hostname = "i.pximg.net",
+                endpoints = listOf(cfEndpoint, dnssbEndpoint),
+                concurrent = concurrent,
+                queryEndpoint = { endpoint ->
+                    if (endpoint == cfEndpoint) {
+                        // DohService.executeAttemptOrder 在“前序非超时 + 后续超时”时抛出原始 SocketTimeoutException
+                        throw SocketTimeoutException("timeout after non-timeout failure")
+                    } else {
+                        throw DohAllTimedOutException()
+                    }
+                },
+            )
+            assertNull(outcome.result)
+            assertFalse(outcome.shouldDowngrade())
+        }
+    }
 }

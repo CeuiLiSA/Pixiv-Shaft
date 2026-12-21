@@ -1,12 +1,14 @@
 package ceui.lisa.http
 
 import android.app.Application
+import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.URL
 import java.net.URLConnection
 import java.net.URLStreamHandlerFactory
 import java.nio.ByteBuffer
+import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.Executor
 import org.chromium.net.CronetEngine
@@ -520,8 +522,13 @@ class DohEndpointConfigTest {
         private val triggerRedirect: Boolean = false,
         private val cancelMidBody: Boolean = false,
     ) : CronetEngine() {
+        var shutdownCount: Int = 0
+            private set
+
         override fun getVersionString(): String = "fake-doh-cronet"
-        override fun shutdown() {}
+        override fun shutdown() {
+            shutdownCount++
+        }
         override fun startNetLogToFile(fileName: String?, logAll: Boolean) {}
         override fun stopNetLog() {}
 
@@ -717,6 +724,151 @@ class DohEndpointConfigTest {
             fail("Expected Cloudflare IP rejection to be preserved")
         } catch (e: Throwable) {
             assertTrue(DohCloudflareConnection.isCloudflareDohIpRejection(e))
+        }
+    }
+
+    @Test
+    fun `normalize drops custom cloudflare-dns url ordered before builtin without duplicating`() {
+        val customBeforeBuiltin = listOf(
+            DohEndpointItem(
+                id = "custom_cf",
+                name = "cloudflare-dns.com",
+                url = DohService.CLOUDFLARE_DOH_POINT,
+                enabled = true,
+                builtIn = false,
+                alpnOrder = listOf("http/1.1"),
+            ),
+            DohEndpointItem(
+                id = DohEndpointConfig.BUILTIN_CLOUDFLARE_ID,
+                name = "Cloudflare",
+                url = "https://1.0.0.1/dns-query",
+                enabled = true,
+                builtIn = true,
+            ),
+            DohEndpointItem(
+                id = DohEndpointConfig.BUILTIN_DNSSB_ID,
+                name = "DNS.SB",
+                url = DohService.DNSSB_DOH_POINT,
+                enabled = true,
+                builtIn = true,
+            ),
+        )
+        val normalized = DohEndpointConfig.normalize(customBeforeBuiltin)
+        assertEquals(2, normalized.size)
+        assertEquals(DohEndpointConfig.BUILTIN_CLOUDFLARE_ID, normalized[0].id)
+        assertTrue(normalized[0].builtIn)
+        assertEquals(DohService.CLOUDFLARE_DOH_POINT, normalized[0].url)
+        assertEquals(listOf("http/3"), normalized[0].alpnOrder)
+
+        val missingBuiltin = listOf(
+            DohEndpointItem(
+                id = "custom_cf_only",
+                name = "cloudflare-dns.com",
+                url = "HTTPS://CLOUDFLARE-DNS.COM/dns-query",
+                enabled = true,
+                builtIn = false,
+            )
+        )
+        val restored = DohEndpointConfig.normalize(missingBuiltin)
+        assertEquals(2, restored.size)
+        assertEquals(1, restored.count { it.url.equals(DohService.CLOUDFLARE_DOH_POINT, ignoreCase = true) })
+        assertTrue(restored.first { it.id == DohEndpointConfig.BUILTIN_CLOUDFLARE_ID }.builtIn)
+    }
+
+    @Test
+    fun `executeAttemptOrder preserves connectedIpv4 on empty A records and falls back on CF IP rejection`() {
+        val emptyResult = DohService.executeAttemptOrder(listOf(DohAlpnProtocol.HTTP_3)) {
+            DohQueryResult(emptyList(), "http/3", "104.16.248.249")
+        }
+        assertTrue(emptyResult.ips.isEmpty())
+        assertEquals("104.16.248.249", emptyResult.connectedIpv4)
+
+        val selector = DohPathSelector { 1_000L }
+        val order = listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3)
+        val attempted = mutableListOf<DohAlpnProtocol>()
+        val result = DohService.executeAttemptOrder(
+            attemptOrder = order,
+            onSuccess = { res, proto ->
+                selector.recordSuccess(DohService.CLOUDFLARE_DOH_POINT, res.negotiatedProtocol, proto)
+            },
+        ) { alpn ->
+            attempted.add(alpn)
+            when (alpn) {
+                DohAlpnProtocol.HTTP_2 -> {
+                    DohService.verifyCloudflareConnectedIp(DohService.CLOUDFLARE_DOH_POINT, "127.0.0.1")
+                    DohQueryResult(listOf("1.2.3.4"), "http/2", "127.0.0.1")
+                }
+
+                DohAlpnProtocol.HTTP_3 -> DohQueryResult(listOf("1.2.3.4"), "http/3", "104.16.248.249")
+                DohAlpnProtocol.HTTP_1_1 -> error("unexpected")
+            }
+        }
+        assertEquals(listOf(DohAlpnProtocol.HTTP_2, DohAlpnProtocol.HTTP_3), attempted)
+        assertEquals("http/3", result.negotiatedProtocol)
+        assertEquals(
+            listOf(DohAlpnProtocol.HTTP_3, DohAlpnProtocol.HTTP_2),
+            selector.selectAttemptOrder(DohService.CLOUDFLARE_DOH_POINT, order),
+        )
+
+        // 非 Cloudflare 端点不受 CF IPv4 段校验限制
+        DohService.verifyCloudflareConnectedIp(DohService.DNSSB_DOH_POINT, "185.222.222.222")
+        try {
+            DohService.verifyCloudflareConnectedIp(DohService.CLOUDFLARE_DOH_POINT, null)
+            fail("Expected CloudflareDohIpRejectedException for unresolved connected IP")
+        } catch (_: CloudflareDohIpRejectedException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun `dohCronetEnginePool bounds pinned engines, defers shutdown until released, and cleans slot dirs`() {
+        val tempRoot = Files.createTempDirectory("doh-cronet-pool-test").toFile()
+        try {
+            val staleDir = File(tempRoot, "cronet_doh_pin_legacy_dead").apply { mkdirs() }
+            val createdEngines = mutableListOf<FakeDohCronetEngine>()
+            val allocatedDirs = mutableListOf<File?>()
+            val allocator = DohCronetStorageAllocator(tempRoot)
+            val pool = DohCronetEnginePool(
+                maxPinnedEngines = 2,
+                engineFactory = { _, _, dir ->
+                    allocatedDirs.add(dir)
+                    FakeDohCronetEngine(ByteArray(0), 200, "h3").also { createdEngines.add(it) }
+                },
+                storageAllocator = allocator,
+                shutdownExecutor = { task -> task.run() },
+            )
+
+            // 首次分配固定 IP 引擎应清理遗留目录
+            val m1 = pool.acquire("cloudflare-dns.com", "104.16.248.249")!!
+            assertFalse(staleDir.exists())
+            assertTrue(allocatedDirs[0]!!.isDirectory)
+
+            // 2 个 IP 交替访问命中 LRU 缓存，不重建、不淘汰
+            val m2 = pool.acquire("cloudflare-dns.com", "104.16.249.249")!!
+            val m1Again = pool.acquire("cloudflare-dns.com", "104.16.248.249")!!
+            assertEquals(2, createdEngines.size)
+            assertTrue(m1.engine === m1Again.engine)
+            m1Again.release()
+            m1.release()
+
+            // m2 仍在途（inFlight == 1），新来 IP3 触发 LRU 淘汰 m2（最近使用的是 m1）
+            val m3 = pool.acquire("cloudflare-dns.com", "104.18.42.239")!!
+            assertEquals(3, createdEngines.size)
+            // m2 仍被持有，绝不能提前 shutdown 或删目录
+            assertEquals(0, createdEngines[1].shutdownCount)
+            assertTrue(allocatedDirs[1]!!.exists())
+
+            // m2 子请求额外持有计数，直到全部释放才 shutdown 并清理目录
+            m2.retainHeld()
+            m2.release()
+            assertEquals(0, createdEngines[1].shutdownCount)
+            m2.release()
+            assertEquals(1, createdEngines[1].shutdownCount)
+            assertFalse(allocatedDirs[1]!!.exists())
+
+            m3.release()
+        } finally {
+            tempRoot.deleteRecursively()
         }
     }
 }
