@@ -1,5 +1,8 @@
 package ceui.lisa.http
 
+import android.app.Application
+import ceui.lisa.activities.Shaft
+import ceui.lisa.utils.Settings
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
@@ -12,8 +15,50 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import timber.log.Timber
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class HttpDnsTest {
+
+    @Test
+    fun `lookup logs live DoH query and subsequent cache hit separately`() {
+        val host = "i.pximg.net"
+        val expected = listOf(InetAddress.getByName("210.140.139.134"))
+        val calls = AtomicInteger()
+        val dns = HttpDns(
+            {
+                calls.incrementAndGet()
+                expected
+            },
+            { 1_000_000L },
+            false,
+        )
+        val messages = mutableListOf<String>()
+        val tree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                messages.add(message)
+            }
+        }
+        val previousSettings = Shaft.sSettings
+        Shaft.sSettings = Settings().apply { setUseSecureDns(true) }
+        Timber.plant(tree)
+        try {
+            assertEquals(expected, dns.lookup(host))
+            assertEquals(expected, dns.lookup(host))
+            assertEquals(1, calls.get())
+            val lookups = messages.filter { it.startsWith("HttpDns lookup $host → ") }
+            assertEquals(2, lookups.size)
+            assertTrue(lookups[0].contains("→ DoH live-query "))
+            assertTrue(lookups[1].contains("→ DoH cache-hit "))
+        } finally {
+            Timber.uproot(tree)
+            Shaft.sSettings = previousSettings
+        }
+    }
 
     @Test
     fun `concurrent lookups for same host share single in-flight DoH request`() {

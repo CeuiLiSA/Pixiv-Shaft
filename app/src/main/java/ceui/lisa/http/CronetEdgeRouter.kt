@@ -1477,7 +1477,7 @@ internal class CronetEdgeRouter(
             .filter { isValidPublicIpv4(it) }
 
         override fun fetchCandidateIps(timeoutMs: Long, cancelCheck: () -> Boolean): List<String> {
-            val endpoints = DohEndpointConfig.getActiveUrls()
+            val endpoints = DohEndpointConfig.getActiveEndpoints()
             if (endpoints.isEmpty()) return emptyList()
             val collected = CopyOnWriteArrayList<String>()
             val latch = CountDownLatch(endpoints.size)
@@ -1485,7 +1485,12 @@ internal class CronetEdgeRouter(
                 defaultDohExecutor.execute {
                     try {
                         if (cancelCheck()) return@execute
-                        val ips = DohService.queryARecordsBlocking(endpoint, PROBE_HOST)
+                        val ips = DohService.queryARecordsBlocking(
+                            endpointUrl = endpoint.url,
+                            hostname = PROBE_HOST,
+                            alpnOrder = DohEndpointConfig.getAlpnOrder(endpoint),
+                            h3TimeoutMs = DohEndpointConfig.normalizeH3TimeoutMs(endpoint.h3TimeoutMs),
+                        )
                         for (ip in ips) {
                             if (isValidPublicIpv4(ip)) {
                                 collected.add(ip)

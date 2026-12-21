@@ -207,6 +207,8 @@
     <string name="secure_dns_h3_timeout_title">H3 zaman aşımı</string>
     <string name="secure_dns_h3_timeout_decrease">H3 zaman aşımını azalt</string>
     <string name="secure_dns_h3_timeout_increase">H3 zaman aşımını artır</string>
+    <string name="secure_dns_concurrent_title">Eşzamanlı DoH sorguları</string>
+    <string name="secure_dns_concurrent_hint">Varsayılan olarak açık; etkin tüm uç noktaları eşzamanlı sorgular ve en hızlı geçerli yanıtı kullanır; yerleşik cloudflare (cloudflare-dns.com) sistem DNS\'i ile çözülür, beklenen Cloudflare IP değilse yerleşik hedef IP ile denenir; tercih edilen IP ayarlanmışsa sistem DNS\'i atlanır ve doğrudan kullanılır; eşzamanlı sorgu kapatılırsa uç noktalar liste sırasıyla tek tek denenir</string>
     <string name="show_original_image">Orijinal resmi kullan</string>
     <string name="delete_star_illust">Takip akışında favorilere eklenen eserleri gizle</string>
     <string name="filter_bookmarked_title">Yer imlerine eklenenleri gizle</string>

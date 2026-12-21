@@ -130,12 +130,10 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
                 SecureDnsManageSheet.show(
                         mContext,
                         DohEndpointConfig.getEffectiveList(),
-                        DohEndpointConfig.getEffectiveAlpnIds(),
-                        DohEndpointConfig.getEffectiveH3TimeoutMs(),
-                        (endpoints, alpnOrder, h3TimeoutMs) -> {
+                        DohEndpointConfig.getEffectiveConcurrentEnabled(),
+                        (endpoints, concurrent) -> {
                             Shaft.sSettings.setDohEndpoints(endpoints);
-                            Shaft.sSettings.setDohAlpnOrder(alpnOrder);
-                            Shaft.sSettings.setDohH3TimeoutMs(h3TimeoutMs);
+                            Shaft.sSettings.setDohConcurrentEnabled(concurrent);
                             Local.setSettings(Shaft.sSettings);
                             HttpDns.invalidate();
                             Common.showToast(getString(R.string.string_428), 2);
