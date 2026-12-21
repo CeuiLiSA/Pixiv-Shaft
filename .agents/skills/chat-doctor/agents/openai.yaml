@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chat-Doctor · 私聊反馈转 GitHub Issue"
+  short_description: "拉取 shaft-api-v2 发给开发者 meppoi 的私聊反馈，分诊脱敏并防重发布为 Pixiv-Shaft GitHub Issue"
+  default_prompt: "使用 $chat-doctor 扫描 shaft-api-v2 上朝向 meppoi 的私聊反馈，完成分诊与三层防重检查后整理为 Pixiv-Shaft GitHub Issue 草稿并待确认发布。"
