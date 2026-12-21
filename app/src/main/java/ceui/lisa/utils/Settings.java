@@ -287,17 +287,17 @@ public class Settings {
     //DoH 并发查询所有已启用端点：true 取最快有效响应，false 按列表顺序串行
     private boolean dohConcurrentEnabled = true;
 
-    //直连模式下是否尝试为 Cronet 启用 ECH（默认关闭）
-    private boolean tryEch = false;
+    //直连模式下是否尝试为 Cronet 启用 ECH（默认开启）
+    private boolean tryEch = true;
 
     private String cronetAlpnMode = "auto";
     private volatile boolean cronetImageReadLogEnabled;
 
     private boolean relatedIllustNoLimit = true;
 
-    //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代；
+    //图片加速代理（issue #865）。imageHostMode: 0=Pixiv 官方 1=pixiv.cat 2=pixiv.re 3=pixiv.nl 4=自定义反代 5=Pixiv 官方（Cloudflare CDN）。
     //customImageHost: 自定义反代地址前缀（如 https://your.proxy）。旧的 usePixivCat 布尔从未接线，已移除。
-    private int imageHostMode = 0;
+    private int imageHostMode = ceui.lisa.http.ImageHostManager.Mode.PIXIV_CF.ordinal();
     private String customImageHost = "";
 
     //App API 代理（PxveAPI 风格）。appApiProxy: 代理根地址（需 https:// 前缀）；**地址非空即启用**，

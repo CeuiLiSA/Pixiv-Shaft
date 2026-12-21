@@ -263,10 +263,11 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
 
     private void showImageHostPicker() {
         String officialHost = getString(R.string.image_host_pixiv_official);
+        String cloudflareHost = getString(R.string.image_host_pixiv_cf);
         // 顺序与 IMAGE_HOST_PICKER_MODES 一致。
         String[] items = {
                 officialHost,
-                getString(R.string.image_host_pixiv_cf),
+                cloudflareHost,
                 getString(R.string.image_host_pixiv_cat),
                 getString(R.string.image_host_pixiv_re),
                 getString(R.string.image_host_pixiv_nl),
@@ -281,7 +282,7 @@ public class FragmentSettingsNetwork extends SettingsPageFragment<FragmentSettin
             }
         }
         new WitDialog.CheckableDialogBuilder(mContext)
-                .setCollapsibleHint(getString(R.string.image_host_recommendation, officialHost))
+                .setCollapsibleHint(getString(R.string.image_host_recommendation, officialHost + " / " + cloudflareHost))
                 .setHintExpanded(true)
                 .setCheckedIndex(current)
                 .addItems(items, new DialogInterface.OnClickListener() {

@@ -23,7 +23,7 @@ class ImageHostManagerTest {
         ImageHostManager.setCustomHost("")
     }
 
-    // --- PIXIV (default) -----------------------------------------------------
+    // --- PIXIV ---------------------------------------------------------------
 
     @Test fun `PIXIV mode leaves i_pximg URL unchanged`() {
         val url = "https://i.pximg.net/img-original/img/2024/01/01/00/00/00/123_p0.jpg"
@@ -33,10 +33,6 @@ class ImageHostManagerTest {
     @Test fun `PIXIV mode leaves s_pximg URL unchanged`() {
         val url = "https://s.pximg.net/common/images/no_profile.png"
         assertEquals(url, ImageHostManager.rewrite(url))
-    }
-
-    @Test fun `default mode is PIXIV`() {
-        assertEquals(Mode.PIXIV, ImageHostManager.getMode())
     }
 
     // --- PIXIV_CAT -----------------------------------------------------------
