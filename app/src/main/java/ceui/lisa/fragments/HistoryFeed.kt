@@ -1,6 +1,8 @@
 package ceui.lisa.fragments
 
 import android.content.Intent
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
 import androidx.core.view.isVisible
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
@@ -32,6 +34,11 @@ import ceui.pixiv.ui.common.resolveIllustThumbnailUrl
 import ceui.pixiv.ui.common.tryOpenNovelReaderDirect
 import ceui.pixiv.utils.clearGlideOnRecycle
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.load.model.GlideUrl
+import com.bumptech.glide.request.RequestListener
+import com.bumptech.glide.request.target.Target
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,6 +50,46 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 private const val MIN_HISTORY_HEIGHT_RATIO = 0.5f
 /** 历史卡封面高度上限 = 宽的 2.0 倍(对齐收藏页瀑布流 staggerIllustRenderer 的钳制区间)。 */
 private const val MAX_HISTORY_HEIGHT_RATIO = 2.0f
+
+private data class HistoryImageRequest(val url: String?, val width: Int, val height: Int)
+
+internal fun ImageView.bindHistoryImage(
+    url: GlideUrl?,
+    width: Int = Target.SIZE_ORIGINAL,
+    height: Int = Target.SIZE_ORIGINAL,
+    placeholder: Int = 0,
+) {
+    // GlideUrl carries per-request headers. Compare the actual image and decode size here.
+    val request = HistoryImageRequest(url?.cacheKey, width, height)
+    if (getTag(R.id.tag_image_url) == request) return
+    setTag(R.id.tag_image_url, request)
+    val load = Glide.with(context).load(url).placeholder(placeholder)
+    if (width != Target.SIZE_ORIGINAL) load.override(width, height)
+    load.listener(object : RequestListener<Drawable> {
+        override fun onLoadFailed(
+            e: GlideException?,
+            model: Any?,
+            target: Target<Drawable>,
+            isFirstResource: Boolean,
+        ): Boolean {
+            if (getTag(R.id.tag_image_url) === request) setTag(R.id.tag_image_url, null)
+            return false
+        }
+
+        override fun onResourceReady(
+            resource: Drawable,
+            model: Any,
+            target: Target<Drawable>?,
+            dataSource: DataSource,
+            isFirstResource: Boolean,
+        ): Boolean = false
+    }).into(this)
+}
+
+internal fun ImageView.recycleHistoryImage() {
+    setTag(R.id.tag_image_url, null)
+    clearGlideOnRecycle()
+}
 
 interface HistoryFeedItem : FeedItem {
     val entity: HistoryRecord
@@ -294,7 +341,7 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
                 openHistorySnapshot(entry)
             }
         },
-        recycle = { it.binding.illustImage.clearGlideOnRecycle() },
+        recycle = { it.binding.illustImage.recycleHistoryImage() },
         attach = { cell -> cell.itemOrNull?.let { renderHistorySnapshotButton(cell.binding, it) } },
         // 内容指纹（illustID + time，与 equals 同一套）没变、只有选择态翻转 → 走增量，
         // 不重跑 Glide。理由见 PAYLOAD_HISTORY_SELECTION 的注释。
@@ -353,9 +400,12 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         // view 按新 ratio 重新量高、再 centerCrop 一次 → 二次裁切放大,图糊且只剩一小块
         //（Glide 不会因为 relayout 重发请求）。同 recy_illust_stagger 那段注释治的病。
         val columnWidth = historyColumnWidthPx
-        Glide.with(context).load(resolveIllustThumbnailUrl(illust))
-            .override(columnWidth, (columnWidth * ratio).toInt().coerceAtLeast(1))
-            .placeholder(R.color.v3_surface_2).into(binding.illustImage)
+        binding.illustImage.bindHistoryImage(
+            resolveIllustThumbnailUrl(illust),
+            columnWidth,
+            (columnWidth * ratio).toInt().coerceAtLeast(1),
+            R.color.v3_surface_2,
+        )
         binding.title.text = illust.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = illust.user?.name.orEmpty()
         binding.time.text = historyTimeFormat.format(entity.viewedAt)
@@ -409,7 +459,7 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
                 cell.itemOrNull?.novel?.user?.id?.takeIf { it > 0L }?.let { uid -> openHistoryUser(uid) }
             }
         },
-        recycle = { it.binding.illustImage.clearGlideOnRecycle() },
+        recycle = { it.binding.illustImage.recycleHistoryImage() },
         // 同 historyIllustRenderer：选择态只刷勾标与删除钮，避免重发 Glide 造成封面闪烁。
         changePayload = { old, new ->
             if (old.entity == new.entity &&
@@ -434,8 +484,10 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
         val entity = item.entity
         val context = binding.root.context
 
-        Glide.with(context).load(GlideUtil.getUrl(novel.image_urls?.medium))
-            .placeholder(R.color.v3_surface_2).into(binding.illustImage)
+        binding.illustImage.bindHistoryImage(
+            GlideUtil.getUrl(novel.image_urls?.medium),
+            placeholder = R.color.v3_surface_2,
+        )
         binding.title.text = novel.title ?: context.getString(R.string.history_record_id, entity.targetId.toString())
         binding.author.text = novel.user?.name.orEmpty()
         binding.time.text = historyTimeFormat.format(entity.viewedAt)

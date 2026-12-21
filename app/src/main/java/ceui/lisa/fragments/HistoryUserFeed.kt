@@ -10,8 +10,6 @@ import ceui.loxia.User
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.feedRenderer
-import ceui.pixiv.utils.clearGlideOnRecycle
-import com.bumptech.glide.Glide
 
 data class HistoryUserFeedItem(
     override val entity: HistoryRecord,
@@ -53,7 +51,7 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
                 cell.itemOrNull?.let { item -> confirmDeleteUserHistory(item.entity) }
             }
         },
-        recycle = { it.binding.userAvatar.clearGlideOnRecycle() },
+        recycle = { it.binding.userAvatar.recycleHistoryImage() },
         // 选择态变化只刷勾标与删除钮，不重跑头像 Glide。理由见 PAYLOAD_HISTORY_SELECTION。
         //
         // 本 tab 的 equals 是 data class 自动生成的（entity + user + 两个选择态），而 GeneralEntity
@@ -89,7 +87,7 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
         )
         binding.visitTime.text = userTimeFormat.format(entity.viewedAt)
         val avatarUrl = user?.profile_image_urls?.medium ?: entity.thumbnailUrl
-        Glide.with(context).load(avatarUrl?.let(GlideUtil::getUrl)).into(binding.userAvatar)
+        binding.userAvatar.bindHistoryImage(avatarUrl?.let(GlideUtil::getUrl))
 
         HistorySelectBadge.bindSelection(
             binding.selectCheck, binding.deleteItem, item.isSelectionMode, item.isSelected,
