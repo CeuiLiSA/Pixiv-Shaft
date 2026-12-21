@@ -2574,6 +2574,14 @@
     <string name="network_test_path_cronet">直続 Cronet/QUIC</string>
     <string name="network_test_path_fakeip">標準 TLS · プロキシ接管（fake-ip）</string>
     <string name="network_test_path_cronet_bypass">直続 Cronet/QUIC（ローカル DNS 迂回）</string>
+    <string name="network_test_path_cronet_alpn">Cronet で直接接続（%1$s のみ）</string>
+    <string name="network_test_path_cronet_alpn_bypass">Cronet で直接接続（%1$s のみ、ローカル DNS を迂回）</string>
+    <string name="cronet_alpn_title">Cronet のグローバル ALPN</string>
+    <string name="cronet_alpn_desc">Pixiv への直接接続とエッジノードのテストに使う HTTP プロトコルです。アプリの再起動後に適用されます。</string>
+    <string name="cronet_alpn_auto">自動</string>
+    <string name="cronet_image_read_log_title">Cronet 画像読み取りログ</string>
+    <string name="cronet_image_read_log_desc">新しい画像リクエストごとに、各読み取り、データ受信、ストリーム終端（EOF）の時刻を記録します。</string>
+    <string name="cronet_alpn_choice_hint">自動では Cronet がプロトコルをネゴシエーションします。プロトコルを指定した場合、別のプロトコルが選ばれた接続は失敗として報告されます。</string>
 
     <!-- CDN 接続ノード（公式 app-api.pixiv.net のみ。ハンドシェイク後の追加リクエストで、失敗は参考にならない） -->
     <string name="network_test_trace_step">CDN 接続ノード · 現在地 -> ノード</string>

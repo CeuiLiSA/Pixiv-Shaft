@@ -2587,6 +2587,14 @@
     <string name="network_test_path_cronet">直連 Cronet/QUIC</string>
     <string name="network_test_path_fakeip">標準 TLS · 代理接管（fake-ip）</string>
     <string name="network_test_path_cronet_bypass">直連 Cronet/QUIC（繞過本機 DNS）</string>
+    <string name="network_test_path_cronet_alpn">直連 Cronet（僅 %1$s）</string>
+    <string name="network_test_path_cronet_alpn_bypass">直連 Cronet（僅 %1$s，繞過本機 DNS）</string>
+    <string name="cronet_alpn_title">Cronet 全域 ALPN</string>
+    <string name="cronet_alpn_desc">設定 Pixiv 直連與邊緣節點探測所用的 HTTP 協定，重新啟動 App 後生效。</string>
+    <string name="cronet_alpn_auto">自動</string>
+    <string name="cronet_image_read_log_title">Cronet 圖片串流讀取記錄</string>
+    <string name="cronet_image_read_log_desc">記錄新圖片請求的每次讀取、接收資料與串流結尾（EOF）的時間。</string>
+    <string name="cronet_alpn_choice_hint">自動模式由 Cronet 協商協定。指定協定後，若協商結果為其他協定，連線會回報失敗。</string>
 
     <!-- CDN 命中節點（僅官方 app-api.pixiv.net；位於握手之後的附加請求，失敗不代表連線性） -->
     <string name="network_test_trace_step">CDN 命中節點 · 目前位置 -> 節點</string>

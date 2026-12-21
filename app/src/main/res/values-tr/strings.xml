@@ -2580,6 +2580,14 @@
     <string name="network_test_path_cronet">Doğrudan Cronet/QUIC</string>
     <string name="network_test_path_fakeip">Standart TLS · proxy devralma (fake-ip)</string>
     <string name="network_test_path_cronet_bypass">Doğrudan Cronet/QUIC (yerel DNS atlanıyor)</string>
+    <string name="network_test_path_cronet_alpn">Doğrudan Cronet (yalnızca %1$s)</string>
+    <string name="network_test_path_cronet_alpn_bypass">Doğrudan Cronet (yalnızca %1$s, yerel DNS atlanır)</string>
+    <string name="cronet_alpn_title">Cronet genel ALPN ayarı</string>
+    <string name="cronet_alpn_desc">Doğrudan Pixiv bağlantıları ve uç düğüm testleri için kullanılan HTTP protokolü. Uygulama yeniden başlatıldığında uygulanır.</string>
+    <string name="cronet_alpn_auto">Otomatik</string>
+    <string name="cronet_image_read_log_title">Cronet görsel okuma günlüğü</string>
+    <string name="cronet_image_read_log_desc">Yeni görsel isteklerinde her okuma, veri alımı ve akış sonu (EOF) zamanını kaydeder.</string>
+    <string name="cronet_alpn_choice_hint">Otomatik modda protokolü Cronet belirler. Belirli bir protokol seçildiğinde farklı bir protokolde anlaşılırsa bağlantı başarısız sayılır.</string>
 
     <!-- CDN düğümü (yalnızca resmî app-api.pixiv.net; el sıkışmasından sonraki ek istek, başarısızlık belirleyici değil) -->
     <string name="network_test_trace_step">CDN düğümü · mevcut konum -> düğüm</string>
