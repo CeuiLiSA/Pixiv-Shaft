@@ -26,6 +26,9 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.github.panpf.zoomimage.util.OffsetCompat
+import java.time.Duration
+import java.util.Base64
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -42,9 +45,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
-import java.time.Duration
-import java.util.Base64
-import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 35], application = UgoiraPlayerZoomTest.TestApplication::class)
@@ -200,9 +200,16 @@ class UgoiraPlayerZoomTest {
     fun `failed preview retries on rebind while successful preview is retained`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(503))
-            server.enqueue(MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(
-                Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=")
-            )))
+            val png = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=",
+            )
+            // Keep the request count focused on preview retries and reuse.
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "image/png")
+                    .setHeader("Accept-Ranges", "none")
+                    .setBody(Buffer().write(png)),
+            )
             val work = illust.copy(id = 1123, image_urls = ImageUrls(large = server.url("/preview.png").toString()))
             val target = DrawableImageViewTarget(player.imageView)
             player.bind(owner, work, maxHeight = 600)
@@ -235,16 +242,20 @@ class UgoiraPlayerZoomTest {
     }
 
     private fun showFrame() {
-        player.imageView.setImageBitmap(Bitmap.createBitmap(800, 400, Bitmap.Config.ARGB_8888).apply {
-            density = Bitmap.DENSITY_NONE
-        })
+        player.imageView.setImageBitmap(
+            Bitmap.createBitmap(800, 400, Bitmap.Config.ARGB_8888).apply {
+                density = Bitmap.DENSITY_NONE
+            }
+        )
         idle()
     }
 
     private fun layout(width: Int, height: Int) {
         player.layoutParams = FrameLayout.LayoutParams(width, height)
-        player.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        player.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        )
         player.layout(0, 0, width, height)
         idle()
     }
@@ -282,18 +293,24 @@ class UgoiraPlayerZoomTest {
     }
 
     private fun event(start: Long, delay: Long, action: Int, vararg points: Pair<Float, Float>) {
-        val properties = points.indices.map { index -> MotionEvent.PointerProperties().apply {
-            id = index
-            toolType = MotionEvent.TOOL_TYPE_FINGER
-        } }.toTypedArray()
-        val coords = points.map { point -> MotionEvent.PointerCoords().apply {
-            x = point.first
-            y = point.second
-            pressure = 1f
-            size = 1f
-        } }.toTypedArray()
-        MotionEvent.obtain(start, start + delay, action, points.size, properties, coords,
-            0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0).also {
+        val properties = points.indices.map { index ->
+            MotionEvent.PointerProperties().apply {
+                id = index
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }.toTypedArray()
+        val coords = points.map { point ->
+            MotionEvent.PointerCoords().apply {
+                x = point.first
+                y = point.second
+                pressure = 1f
+                size = 1f
+            }
+        }.toTypedArray()
+        MotionEvent.obtain(
+            start, start + delay, action, points.size, properties, coords,
+            0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0
+        ).also {
             // TextureView is on top during video playback: events must still reach the zoom view.
             player.dispatchTouchEvent(it)
             it.recycle()
