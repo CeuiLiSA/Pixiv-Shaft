@@ -769,7 +769,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
         val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
         if (!isCfDomainActive && cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
-            val edgeIp = CronetInterceptor.getActiveEdgeIp()
+            val edgeIp = CronetInterceptor.getActiveImageEdgeIp()
             val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp) as? Inet4Address
             if (pinnedAddr != null) {
                 addStep(
@@ -1161,7 +1161,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             TargetKind.IMAGE -> {
                 if (ImageHostManager.isCloudflareEdgeMode()) {
                     if (direct) {
-                        addCronet(builder)
+                        addImageCronet(builder)
                     } else if (!pin || ip == null) {
                         builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
                     }
@@ -1193,6 +1193,10 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
     private fun addCronet(builder: OkHttpClient.Builder) {
         CronetInterceptor.installOn(builder, Shaft.getContext())
+    }
+
+    private fun addImageCronet(builder: OkHttpClient.Builder) {
+        CronetInterceptor.installOnImageLoading(builder, Shaft.getContext())
     }
 
     /** 该目标本次握手实际走的路径，标在步骤 label 上让用户看清测的是哪条链路。 */
@@ -1270,11 +1274,12 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 StepStatus.RUNNING,
             ),
         )
-        val summary = CronetInterceptor.probeAndSwitchEdgeIp(
-            Shaft.getContext(),
-            true,
-            CronetInterceptor.CancelSignal { !viewModelScope.isActive },
-        )
+        val cancelSignal = CronetInterceptor.CancelSignal { !viewModelScope.isActive }
+        val summary = if (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
+            CronetInterceptor.probeAndSwitchImageEdgeIp(Shaft.getContext(), true, cancelSignal)
+        } else {
+            CronetInterceptor.probeAndSwitchEdgeIp(Shaft.getContext(), true, cancelSignal)
+        }
         // 页面已销毁/诊断已取消：直接退出，避免把中断中的探活写成「所有节点均不可达」。
         if (!viewModelScope.isActive) {
             return first
@@ -1939,7 +1944,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             .writeTimeout(8, TimeUnit.SECONDS)
             .protocols(listOf(Protocol.HTTP_1_1))
         if (directConnect && ImageHostManager.isCloudflareEdgeMode()) {
-            addCronet(builder)
+            addImageCronet(builder)
         } else if (ImageHostManager.isCloudflareEdgeMode()) {
             builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
         } else if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {

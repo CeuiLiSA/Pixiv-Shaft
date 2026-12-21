@@ -118,7 +118,7 @@ internal class ParallelRangeTransfer(
         var written = saved.receivedBytes(total)
         val boundaries = sliceBoundaries(total, saved.sliceEnds != null)
         val slices = saved.ends().mapIndexed { index, end ->
-            Slice(end, boundaries[index + 1] - 1) { count ->
+            Slice(end, boundaries[index + 1] - 1) { count, _ ->
                 synchronized(lock) {
                     written += count
                     onProgress(written, total)
@@ -182,9 +182,9 @@ internal class ParallelRangeTransfer(
         var written = saved.receivedBytes(total)
         var reported = written
         onProgress(written, total)
-        val progress: (Long) -> Unit = { count ->
+        val progress: (Long, Boolean) -> Unit = { count, completed ->
             written += count
-            if (written == total || written - reported >= PROGRESS_INTERVAL_BYTES) {
+            if (written == total || (completed && written > reported) || written - reported >= PROGRESS_INTERVAL_BYTES) {
                 reported = written
                 onProgress(written, total)
             }
@@ -266,10 +266,10 @@ internal class ParallelRangeTransfer(
         val progressLock = Any()
         var written = 0L
         var reported = 0L
-        val progress: (Long) -> Unit = { count ->
+        val progress: (Long, Boolean) -> Unit = { count, completed ->
             synchronized(progressLock) {
                 written += count
-                if (written == total || written - reported >= PROGRESS_INTERVAL_BYTES) {
+                if (written == total || (completed && written > reported) || written - reported >= PROGRESS_INTERVAL_BYTES) {
                     reported = written
                     onProgress(written, total)
                 }
@@ -470,10 +470,14 @@ internal class ParallelRangeTransfer(
                 }
                 try {
                     gate.register(firstCall, initialRound.epoch)
+                    if (slices.size > 2) {
+                        // Four-way transfers only read the first quarter from the original GET.
+                        prefetchedBody?.pausePrefetchAt(head.end + 1)
+                    }
                     val backs = slices.drop(1).map { slice ->
-                        val isTail = slice === tail
+                        val coordinateStandby = slices.size == 2 && slice === tail
                         async(transferDispatcher) {
-                            if (isTail) {
+                            if (coordinateStandby) {
                                 if (tailStartDelayMs > 0) delay(tailStartDelayMs)
                                 val shouldStart = synchronized(standbyLock) {
                                     if (tailStartDelayMs > 0 && frontDone) {
@@ -597,7 +601,7 @@ internal class ParallelRangeTransfer(
         return Offsets(headEnd, tailEnd, slices.map { it.next })
     }
 
-    private class Slice(start: Long, val end: Long, private val progress: (Long) -> Unit) {
+    private class Slice(start: Long, val end: Long, private val progress: (Long, Boolean) -> Unit) {
         @Volatile var next = start
         private var reported = start
         val complete: Boolean get() = next > end
@@ -605,8 +609,9 @@ internal class ParallelRangeTransfer(
         fun advanceTo(offset: Long) {
             next = maxOf(next, offset)
             if (next > reported) {
-                progress(next - reported)
+                val delta = next - reported
                 reported = next
+                progress(delta, complete)
             }
         }
     }
@@ -715,7 +720,7 @@ internal class ParallelRangeTransfer(
             if (useHeaderWatchdog) readWithWatchdog(call, timing, read) else call.readCancellable(read)
         } catch (failure: IOException) {
             // If framing failed at EOF, the last attempt did not produce a valid complete range.
-            if (slice.complete && (readPause == null || failure is InvalidImageRange)) slice.next = range.first
+            if (slice.complete && (failure is InvalidImageRange || !call.isCanceled())) slice.next = range.first
             throw failure
         }
     }

@@ -32,6 +32,7 @@ internal class ImageHeaderHedgeCall(
     private var backup: Call? = null
     private var timer: Job? = null
     private var activeRace: Callback? = null
+    private var activeCallback: Callback? = null
     private var executed = false
     private var canceled = false
     private var finished = false
@@ -86,6 +87,7 @@ internal class ImageHeaderHedgeCall(
             check(!executed) { "Already executed" }
             executed = true
             activeRace = race
+            activeCallback = responseCallback
             primaryCall.enqueue(race)
         }
     }
@@ -133,13 +135,22 @@ internal class ImageHeaderHedgeCall(
     }
 
     override fun cancel() {
+        val pendingCallback: Callback?
         val extra = synchronized(lock) {
             canceled = true
             timer?.cancel()
-            backup
+            val activeBackup = backup
+            if (!finished && failures > 0 && activeBackup == null) {
+                finished = true
+                pendingCallback = activeCallback
+            } else {
+                pendingCallback = null
+            }
+            activeBackup
         }
         primaryCall.cancel()
         extra?.cancel()
+        pendingCallback?.onFailure(this, IOException("Canceled"))
     }
 
     override fun isCanceled(): Boolean = synchronized(lock) { canceled }

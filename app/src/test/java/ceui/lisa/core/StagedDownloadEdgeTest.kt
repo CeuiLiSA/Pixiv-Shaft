@@ -91,6 +91,37 @@ class StagedDownloadEdgeTest {
         }
     }
 
+    @Test
+    fun `resumeSlices clears stale range checkpoint when server rejects the range`() {
+        val image = ByteArray(256 * 1024) { (it % 251).toByte() }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(image)))
+            val client = OkHttpClient.Builder().readTimeout(2, TimeUnit.SECONDS).build()
+            val stageDir = files.newFolder("staging")
+            val key = StageStore.keyForUrl(url)
+            val stageFile = StageStore.partFile(stageDir, key)
+            val metaFile = StageStore.metaFile(stageDir, key)
+            val rangeStage = ceui.pixiv.imageloader.OriginalImageRangeStage(stageDir, key)
+            java.io.RandomAccessFile(rangeStage.file, "rw").use { file ->
+                file.seek(image.size / 2L)
+                file.write(image, image.size / 2, image.size / 2)
+            }
+            rangeStage.save(
+                StageStore.buildManifest(url, "\"v1\"", modified, image.size.toLong()),
+                ParallelRangeTransfer.Offsets(0L, image.size.toLong()),
+            )
+            assertTrue(rangeStage.file.isFile)
+
+            val edge = StagedDownloadEdge(client)
+            val request = Request.Builder().url(server.url("/img-original/sample.jpg")).build()
+            val resumed = edge.resumeSlices(request, url, stageFile, metaFile, retry = false) { _, _ -> }
+
+            assertEquals(-1L, resumed)
+            assertFalse(rangeStage.file.exists())
+            assertEquals(null, rangeStage.read(url))
+        }
+    }
+
     private fun response(
         code: Int = 206,
         range: String = "bytes 5-9/10",

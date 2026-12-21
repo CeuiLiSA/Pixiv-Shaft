@@ -229,7 +229,7 @@ public class CronetInterceptor implements Interceptor {
         return current != null && (current.hasActiveRequests() || (image != null && image.hasActiveRequests()));
     }
 
-    static String getActiveImageEdgeIp() {
+    public static String getActiveImageEdgeIp() {
         CronetEdgeRouter current = sRouter;
         CronetEdgeRouter image = current != null ? current.initializedImageRouter() : null;
         return image != null ? image.getActiveEdgeIp() : CronetEdgeRouter.peekDiscoveredEdgeIp(true);
@@ -325,7 +325,22 @@ public class CronetInterceptor implements Interceptor {
             boolean force,
             CancelSignal cancelSignal
     ) {
-        CronetEdgeRouter router = getRouter(context);
+        return probeAndSwitchRouter(getRouter(context), force, cancelSignal);
+    }
+
+    public static EdgeProbeSummary probeAndSwitchImageEdgeIp(
+            Context context,
+            boolean force,
+            CancelSignal cancelSignal
+    ) {
+        return probeAndSwitchRouter(getRouter(context).imageLoadingRouter(), force, cancelSignal);
+    }
+
+    private static EdgeProbeSummary probeAndSwitchRouter(
+            CronetEdgeRouter router,
+            boolean force,
+            CancelSignal cancelSignal
+    ) {
         CronetEdgeRouter.ProbeOutcome outcome = router.probeAndSwitch(
                 force,
                 () -> cancelSignal != null && cancelSignal.isCanceled()
@@ -1340,8 +1355,9 @@ public class CronetInterceptor implements Interceptor {
                     // Drain bytes already delivered by Cronet without requesting another block.
                     waitStartedAt = System.nanoTime();
                 }
-                if (!paused && !throttled && readPause != null) {
-                    // An in-flight read may have completed while prefetch was paused.
+                if (!paused && readPause != null) {
+                    // An in-flight read may have completed while prefetch was paused; throttled streams
+                    // still need readIfNeeded() to resume under their token-bucket budget.
                     synchronized (this) {
                         readIfNeeded();
                     }

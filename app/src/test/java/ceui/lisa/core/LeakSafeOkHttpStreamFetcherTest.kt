@@ -6,6 +6,7 @@ import ceui.pixiv.progress.DownloadProgress
 import ceui.pixiv.progress.ProgressTracker
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.data.DataFetcher
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -755,5 +756,51 @@ class LeakSafeOkHttpStreamFetcherTest {
             listOf("i.pximg.net", "evilpixshaft.com"),
             defaultHits,
         )
+    }
+
+    @Test
+    fun `ImageHeaderHedgeCall 取消时若主请求已读超时且备用请求挂起则立即失败不死锁`() {
+        val primaryFailed = CountDownLatch(1)
+        val pause = ceui.pixiv.imageloader.ImageReadPause().apply { setPaused(true) }
+        val request = okhttp3.Request.Builder()
+            .url("https://i.pximg.net/img-original/hedge-cancel.jpg")
+            .tag(ceui.pixiv.imageloader.ImageReadPause::class.java, pause)
+            .build()
+        val failingPrimary = object : okhttp3.Call {
+            private var canceled = false
+            override fun request() = request
+            override fun execute() = throw java.net.SocketTimeoutException("primary timeout")
+            override fun enqueue(responseCallback: okhttp3.Callback) {
+                responseCallback.onFailure(this, java.net.SocketTimeoutException("primary timeout"))
+                primaryFailed.countDown()
+            }
+            override fun cancel() {
+                canceled = true
+            }
+            override fun isExecuted() = true
+            override fun isCanceled() = canceled
+            override fun timeout() = okio.Timeout.NONE
+            override fun clone() = this
+        }
+        val factory = okhttp3.Call.Factory { error("backup call should not start while paused") }
+        val hedge = ceui.pixiv.download.ImageHeaderHedgeCall(factory, request, failingPrimary)
+        val failed = CountDownLatch(1)
+        var capturedError: IOException? = null
+        hedge.enqueue(
+            object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) {
+                    capturedError = e
+                    failed.countDown()
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    response.close()
+                }
+            },
+        )
+        assertTrue(primaryFailed.await(2, TimeUnit.SECONDS))
+        hedge.cancel()
+        assertTrue(failed.await(2, TimeUnit.SECONDS))
+        assertNotNull(capturedError)
     }
 }

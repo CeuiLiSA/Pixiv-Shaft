@@ -1034,7 +1034,9 @@ public class Shaft extends Application implements ServicesProvider {
     }
 
     public void trackApiActivity(OkHttpClient.Builder builder) {
-        cfEdgeDiscovery.track(builder, true);
+        if (cfEdgeDiscovery != null) {
+            cfEdgeDiscovery.track(builder, true);
+        }
     }
 
     private OkHttpClient buildOkHttpClient() {
@@ -1048,7 +1050,11 @@ public class Shaft extends Application implements ServicesProvider {
         OkHttpClient.Builder glideBuilder = downloadProgress.install(
                 new OkHttpClient.Builder()
                         .addNetworkInterceptor(new ceui.lisa.http.BufferCorruptionGuardInterceptor()));
-        cfEdgeDiscovery.track(glideBuilder, false);
+        if (cfEdgeDiscovery != null) {
+            cfEdgeDiscovery.track(glideBuilder, false);
+        } else {
+            glideBuilder.eventListener(ceui.pixiv.download.ImageRangeRequestTiming.LISTENER);
+        }
         // 图片客户端一律强制 HTTP/1.1。Glide 加载缩略图网格会在单条 H2 连接上并发开大量
         // stream，okhttp 的 Http2Writer 共享帧缓冲在这种高并发下会被写坏，抛出
         // ArrayIndexOutOfBoundsException(okio checkOffsetAndCount / AsyncTimeout.write)导致崩溃。

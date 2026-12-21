@@ -40,11 +40,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Dns
@@ -99,11 +101,13 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         manualJob = owner.lifecycleScope.launch {
             try {
                 previous?.join()
-                val result = scanOnNetwork(network, automatic = false)
-                if (result == null) {
-                    appendReport("探测已停止，网络或设置发生变化。")
-                } else {
-                    saveResult(result)
+                withContext(Dispatchers.IO) {
+                    val result = scanOnNetwork(network, automatic = false)
+                    if (result == null) {
+                        appendReport("探测已停止，网络或设置发生变化。")
+                    } else {
+                        saveResult(result)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -120,12 +124,12 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         automaticDisabledForSession = true
         MMKV.defaultMMKV()?.removeValueForKey(STORE_KEY)
         CfDiscoveredEdges.clear()
-        CronetInterceptor.syncEdgeSelection(true, true)
+        IO_EXECUTOR.execute { CronetInterceptor.syncEdgeSelection(true, true) }
         _report.value = "已停止探测并清除记录。"
     }
 
     private fun appendReport(line: String) {
-        _report.value += "\n$line"
+        _report.update { "$it\n$line" }
     }
 
     private fun saveResult(result: ScanResult) {
@@ -233,12 +237,13 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                             delay(IDLE_CHECK_MS)
                             continue
                         }
-                        val result = scanOnNetwork(network, automatic = true)
+                        val result = withContext(Dispatchers.IO) {
+                            scanOnNetwork(network, automatic = true)?.also { saveResult(it) }
+                        }
                         if (result == null) {
                             delay(IDLE_CHECK_MS)
                             continue
                         }
-                        saveResult(result)
                         completed = true
                     }
                 }

@@ -82,27 +82,33 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
             previous?.request?.tag(ImageEdgeAffinity::class.java)
                 ?: manifest.imageEdgeIp?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4)?.let(::ImageEdgeAffinity)
         }
-        finishSlices(stage, stageFile, metaFile, manifest, transfer, saved.offsets) {
-            val candidate = if (retry && !preferred && previous != null &&
-                saved.offsets.receivedBytes(manifest.total) < manifest.total
-            ) {
-                CronetInterceptor.selectOriginalImageRecovery(previous)
-            } else {
-                null
-            }
-            if (candidate != null && transfer.verifyEdgeJump(request, candidate)) {
-                Timber.tag(TAG).i("Reconnect missing slices via %s", candidate.ip)
-                try {
-                    transfer.downloadSlices(request.withEdge(candidate), stage.file, saved.offsets, progress::accept)
-                } catch (rejected: ParallelRangeTransfer.InvalidImageRange) {
-                    Timber.tag(TAG).d(rejected, "Reconnect edge %s rejected a slice", candidate.ip)
-                    transfer.downloadSlices(request.withEdge(original), stage.file, transfer.offsets, progress::accept)
+        return try {
+            finishSlices(stage, stageFile, metaFile, manifest, transfer, saved.offsets) {
+                val candidate = if (retry && !preferred && previous != null &&
+                    saved.offsets.receivedBytes(manifest.total) < manifest.total
+                ) {
+                    CronetInterceptor.selectOriginalImageRecovery(previous)
+                } else {
+                    null
                 }
-            } else {
-                transfer.downloadSlices(request.withEdge(original), stage.file, saved.offsets, progress::accept)
+                if (candidate != null && transfer.verifyEdgeJump(request, candidate)) {
+                    Timber.tag(TAG).i("Reconnect missing slices via %s", candidate.ip)
+                    try {
+                        transfer.downloadSlices(request.withEdge(candidate), stage.file, saved.offsets, progress::accept)
+                    } catch (rejected: ParallelRangeTransfer.InvalidImageRange) {
+                        Timber.tag(TAG).d(rejected, "Reconnect edge %s rejected a slice", candidate.ip)
+                        transfer.downloadSlices(request.withEdge(original), stage.file, transfer.offsets, progress::accept)
+                    }
+                } else {
+                    transfer.downloadSlices(request.withEdge(original), stage.file, saved.offsets, progress::accept)
+                }
             }
+            transfer.total
+        } catch (rejected: ParallelRangeTransfer.InvalidImageRange) {
+            Timber.tag(TAG).d(rejected, "Saved download slices no longer match the response")
+            stage.clear()
+            -1L
         }
-        return transfer.total
     }
 
     private fun sliceTransfer(manifest: StageStore.Manifest, allowEdgeJump: Boolean = false) = ParallelRangeTransfer(

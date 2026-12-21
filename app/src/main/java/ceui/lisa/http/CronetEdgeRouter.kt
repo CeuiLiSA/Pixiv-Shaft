@@ -1180,7 +1180,15 @@ internal class CronetEdgeRouter(
             return hosts.joinToString(", ") { host -> "MAP $host $edgeIp" }
         }
 
-        private val clearedBrokenAltSvcOnStartup = AtomicBoolean(false)
+        private val clearedBrokenAltSvcDirs = ConcurrentHashMap.newKeySet<String>()
+
+        @JvmStatic
+        internal fun clearBrokenAlternativeServicesIfNeeded(storageDir: File?, alpnMode: CronetAlpnMode) {
+            if (storageDir == null) return
+            if (alpnMode != CronetAlpnMode.AUTO || clearedBrokenAltSvcDirs.add(storageDir.absolutePath)) {
+                clearBrokenAlternativeServices(storageDir)
+            }
+        }
 
         @JvmStatic
         internal fun clearBrokenAlternativeServices(storageDir: File?) {
@@ -1466,9 +1474,7 @@ internal class CronetEdgeRouter(
                 if (!storageDir.exists()) {
                     storageDir.mkdirs()
                 }
-                if (alpnMode != CronetAlpnMode.AUTO || clearedBrokenAltSvcOnStartup.compareAndSet(false, true)) {
-                    clearBrokenAlternativeServices(storageDir)
-                }
+                clearBrokenAlternativeServicesIfNeeded(storageDir, alpnMode)
                 builder.setStoragePath(storageDir.absolutePath)
             }
             if (alpnMode.quicEnabled) {

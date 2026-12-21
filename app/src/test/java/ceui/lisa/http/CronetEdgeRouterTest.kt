@@ -283,6 +283,75 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `AUTO mode startup clears broken_alternative_services for both API and image storage dirs`() {
+        val apiDir = tempFolder.newFolder("cronet-api-active")
+        val imageDir = tempFolder.newFolder("cronet-image-active")
+        val prefsJson = """{"net":{"http_server_properties":{"broken_alternative_services":[{"host":"i.pximg.net"}]}}}"""
+        val apiPrefs = File(apiDir, "prefs/local_prefs.json").apply {
+            parentFile!!.mkdirs()
+            writeText(prefsJson)
+        }
+        val imagePrefs = File(imageDir, "prefs/local_prefs.json").apply {
+            parentFile!!.mkdirs()
+            writeText(prefsJson)
+        }
+
+        CronetEdgeRouter.clearBrokenAlternativeServicesIfNeeded(apiDir, CronetAlpnMode.AUTO)
+        CronetEdgeRouter.clearBrokenAlternativeServicesIfNeeded(imageDir, CronetAlpnMode.AUTO)
+
+        assertFalse(apiPrefs.readText().contains("broken_alternative_services"))
+        assertFalse(imagePrefs.readText().contains("broken_alternative_services"))
+    }
+
+    @Test
+    fun `paused Cronet stream resumes reading when unpaused under active throttle`() {
+        withCloudflareImages {
+            val payload = "01234567".repeat(8 * 1024)
+            val pause = ImageReadPause()
+            val throttle = ceui.pixiv.imageloader.OriginalImageThrottle(clockMs = { 10_000L })
+            throttle.update("viewport", viewport = true, loading = true)
+            throttle.update("background", viewport = false, loading = true)
+            pause.attachThrottle("background", throttle)
+            val firstChunkDelivered = CountDownLatch(1)
+            val engine = FakeCronetEngine(
+                "104.18.42.239",
+                responseBody = payload,
+                beforeRead = { count ->
+                    if (count == 1) {
+                        pause.setPaused(true)
+                        firstChunkDelivered.countDown()
+                    }
+                },
+            )
+            val client = OkHttpClient.Builder()
+                .addInterceptor(CronetInterceptor(engine))
+                .readTimeout(2, TimeUnit.SECONDS)
+                .build()
+            val request = Request.Builder()
+                .url("https://i.pximg.net/img-original/paused-then-throttled.jpg")
+                .tag(ImageReadPause::class.java, pause)
+                .build()
+            client.newCall(request).execute().use { response ->
+                assertTrue(firstChunkDelivered.await(2, TimeUnit.SECONDS))
+                val body = checkNotNull(response.body)
+                val firstChunk = ByteArray(16 * 1024)
+                val input = body.byteStream()
+                var read = 0
+                while (read < firstChunk.size) {
+                    val n = input.read(firstChunk, read, firstChunk.size - read)
+                    assertTrue(n > 0)
+                    read += n
+                }
+                // Unpause while still throttled: awaitChunk must kick readIfNeeded() again.
+                pause.setPaused(false)
+                assertTrue(pause.isThrottled())
+                val next = ByteArray(1024)
+                assertTrue(input.read(next) > 0)
+            }
+        }
+    }
+
+    @Test
     fun `paused original does not issue another Cronet read until the same response resumes`() {
         withCloudflareImages {
             val allowFirstRead = CountDownLatch(1)
