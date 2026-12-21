@@ -104,13 +104,21 @@ object StageStore {
      * 两个都没有就 [VALIDATOR_NONE]（续传只靠 offset 校验）。
      */
     @JvmStatic
-    fun buildManifest(url: String, etag: String?, lastModified: String?, total: Long): Manifest {
+    @JvmOverloads
+    fun buildManifest(
+        url: String,
+        etag: String?,
+        lastModified: String?,
+        total: Long,
+        imageEdgeIp: String? = null,
+    ): Manifest {
         val cleanEtag = etag?.trim()?.takeIf { it.isNotEmpty() }
         val cleanLm = lastModified?.trim()?.takeIf { it.isNotEmpty() }
         return when {
-            cleanEtag != null -> Manifest(url, cleanEtag, VALIDATOR_ETAG, total)
-            cleanLm != null -> Manifest(url, cleanLm, VALIDATOR_LASTMOD, total)
-            else -> Manifest(url, null, VALIDATOR_NONE, total)
+            cleanEtag != null && (imageEdgeIp == null || !cleanEtag.startsWith("W/")) ->
+                Manifest(url, cleanEtag, VALIDATOR_ETAG, total, imageEdgeIp)
+            cleanLm != null -> Manifest(url, cleanLm, VALIDATOR_LASTMOD, total, imageEdgeIp)
+            else -> Manifest(url, null, VALIDATOR_NONE, total, imageEdgeIp)
         }
     }
 

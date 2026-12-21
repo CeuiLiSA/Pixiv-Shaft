@@ -65,6 +65,98 @@ internal class ParallelRangeTransfer(
 
     var offsets = Offsets(0, total / 2)
         private set
+    private var switchedEdge = false
+
+    suspend fun writeDownload(
+        call: Call,
+        response: Response,
+        output: File,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        if (allowEdgeJump) {
+            try {
+                write(call, response, output, onProgress)
+            } catch (rejected: InvalidImageRange) {
+                if (!switchedEdge) throw rejected
+                // The probe passed but a later range did not. Resume validated gaps on the original edge.
+                downloadSlices(response.request, output, offsets, onProgress)
+            }
+            return
+        }
+        val boundaries = sliceBoundaries(total, total >= FOUR_WAY_MIN_BYTES)
+        val start = Offsets(0, total / 2, boundaries.dropLast(1).takeIf { it.size == 4 })
+        try {
+            downloadSlices(response.request, output, start, onProgress) { head, write ->
+                val body = checkNotNull(response.body)
+                (body as? CronetInterceptor.StreamingImageBody)?.pausePrefetchAt(head.end + 1)
+                try {
+                    readOriginal(call, body.byteStream(), 0, head, write)
+                } finally {
+                    call.cancel()
+                }
+            }
+        } finally {
+            call.cancel()
+        }
+    }
+
+    suspend fun downloadSlices(
+        request: Request,
+        output: File,
+        saved: Offsets,
+        onProgress: (Long, Long) -> Unit,
+    ) = downloadSlices(request, output, saved, onProgress, null)
+
+    private suspend fun downloadSlices(
+        request: Request,
+        output: File,
+        saved: Offsets,
+        onProgress: (Long, Long) -> Unit,
+        readHead: (suspend (Slice, (InputStream, LongRange, (Int) -> Unit) -> Unit) -> Unit)?,
+    ) {
+        val lock = Any()
+        var written = saved.receivedBytes(total)
+        val boundaries = sliceBoundaries(total, saved.sliceEnds != null)
+        val slices = saved.ends().mapIndexed { index, end ->
+            Slice(end, boundaries[index + 1] - 1) { count ->
+                synchronized(lock) {
+                    written += count
+                    onProgress(written, total)
+                }
+            }
+        }
+        Timber.tag("PixivDownloadEdge").d(
+            "Transfer ip=%s slices=%d incomplete=%d received=%d total=%d",
+            request.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip,
+            slices.size,
+            slices.count { !it.complete },
+            written,
+            total,
+        )
+        val write: (InputStream, LongRange, (Int) -> Unit) -> Unit = { input, range, progress ->
+            RandomAccessFile(output, "rw").use { file ->
+                file.seek(range.first)
+                copyRange(input, range, progress) { buffer, count -> file.write(buffer, 0, count) }
+            }
+        }
+        try {
+            coroutineScope {
+                val failures = slices.mapIndexedNotNull { index, slice ->
+                    if (slice.complete) return@mapIndexedNotNull null
+                    async(transferDispatcher) {
+                        tryRead {
+                            if (index == 0 && readHead != null) readHead(slice, write)
+                            else readRange(request, slice, write, useHeaderWatchdog = false)
+                        }
+                    }
+                }.mapNotNull { it.await() }
+                val failure = failures.firstOrNull(::isReadTimeoutFailure) ?: failures.firstOrNull()
+                if (failure != null) throw failure
+            }
+        } finally {
+            offsets = computeOffsets(slices, total / 2)
+        }
+    }
 
     suspend fun write(
         firstCall: Call,
@@ -323,6 +415,7 @@ internal class ParallelRangeTransfer(
                                 }
                                 if (readPause?.isPaused == true || allComplete()) return@launch
                                 val switched = gate.switchTo(route)
+                                switchedEdge = true
                                 rounds++
                                 triedIps += route.ip
                                 if (settle) {
@@ -396,7 +489,7 @@ internal class ParallelRangeTransfer(
                                 }
                             }
                             val register: (Call) -> Unit = { call -> gate.register(call, initialRound.epoch) }
-                            val failure = tryRead { readRange(request, slice, writeRange, register) }
+                            val failure = tryRead { readRange(request, slice, writeRange, register = register) }
                             if (failure is StalledSlice && !slice.complete && gate.round.epoch == initialRound.epoch) {
                                 tryRead { rescue(request, slice, failure, writeRange, register) }
                             }
@@ -432,7 +525,7 @@ internal class ParallelRangeTransfer(
                                 slices.filter { !it.complete }.forEach { slice ->
                                     launch(transferDispatcher) {
                                         val register: (Call) -> Unit = { call -> gate.register(call, round.epoch) }
-                                        val failure = tryRead { readRange(replacement, slice, writeRange, register) }
+                                        val failure = tryRead { readRange(replacement, slice, writeRange, register = register) }
                                         if (gate.round.epoch != round.epoch) return@launch
                                         if (failure is StalledSlice && !slice.complete) {
                                             val rescued = tryRead {
@@ -537,7 +630,7 @@ internal class ParallelRangeTransfer(
             slice.end,
             request.url.host,
         )
-        readRange(request, slice, writeRange, register)
+        readRange(request, slice, writeRange, register = register)
     }
 
     private suspend fun readOriginal(
@@ -560,6 +653,7 @@ internal class ParallelRangeTransfer(
         request: Request,
         slice: Slice,
         writeRange: (InputStream, LongRange, (Int) -> Unit) -> Unit,
+        useHeaderWatchdog: Boolean = true,
         register: (Call) -> Unit = {},
     ) {
         val range = slice.next..slice.end
@@ -579,7 +673,7 @@ internal class ParallelRangeTransfer(
         )
         register(call)
         try {
-            readWithWatchdog(call, timing) {
+            val read = {
                 rangeRequests.incrementAndGet()
                 call.execute().use { response ->
                     timing.responseReceived()
@@ -615,6 +709,7 @@ internal class ParallelRangeTransfer(
                     if (input.read() != -1) throw InvalidImageRange("Image range exceeds $range")
                 }
             }
+            if (useHeaderWatchdog) readWithWatchdog(call, timing, read) else call.readCancellable(read)
         } catch (failure: IOException) {
             // If framing failed at EOF, the last attempt did not produce a valid complete range.
             if (slice.complete && (readPause == null || failure is InvalidImageRange)) slice.next = range.first
@@ -622,7 +717,7 @@ internal class ParallelRangeTransfer(
         }
     }
 
-    private suspend fun verifyEdgeJump(request: Request, route: CronetInterceptor.ImageEdgeAffinity): Boolean {
+    internal suspend fun verifyEdgeJump(request: Request, route: CronetInterceptor.ImageEdgeAffinity): Boolean {
         val validator = etag ?: lastModified ?: return false
         val probe = client.newCall(
             request.newBuilder()

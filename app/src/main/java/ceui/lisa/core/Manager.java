@@ -1158,8 +1158,19 @@ public class Manager {
     void startDownloadChain(Context context, DownloadItem downloadItem,
             DownloadFileFactory factory, Uri targetUri, String dlUrl,
             long passSize, boolean staged) {
-        // 下载专用 H1.1 client，规避 H2 stream priority 串行化（详见 getDownloadOkHttpClient）。
         OkHttpClient client = getDownloadOkHttpClient();
+        StagedDownloadEdge edge = null;
+        okhttp3.HttpUrl sourceUrl = okhttp3.HttpUrl.parse(dlUrl);
+        // 只有 staging 的 manifest 能验证跨节点续传；直写路径继续使用下载专用 client。
+        if (staged && sourceUrl != null && "i.pximg.net".equals(sourceUrl.host())
+                && sourceUrl.encodedPath().startsWith("/img-original/")
+                && Shaft.sSettings != null && Shaft.sSettings.isDirectConnect()
+                && ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
+            Shaft shaft = (Shaft) Shaft.getContext();
+            edge = new StagedDownloadEdge(buildDownloadOkHttpClient(
+                    shaft.getImageLoadingOkHttpClient(), shaft.getDownloadProgress()));
+        }
+        final StagedDownloadEdge stagedEdge = edge;
 
         // 新一次传输尝试：把「最近读到字节」的时间戳清零。否则上一轮失败留下的旧戳，会让 UI 在
         // 新连接刚建好、还没收到首字节（甚至还在等共享文件 / 响应头）时就报出「已断流 N 秒」，
@@ -1229,7 +1240,7 @@ public class Manager {
                 try {
                     if (staged) {
                         runStagedTransfer(context, downloadItem, factory, cachedFile, dlUrl,
-                                stageDir, stageKey, stageFile, metaFile, client, emitter, true);
+                                stageDir, stageKey, stageFile, metaFile, client, emitter, true, stagedEdge, false);
                     } else {
                         runDirectTransfer(context, downloadItem, cachedFile, targetUri, dlUrl,
                                 passSize, client, emitter);
@@ -1255,7 +1266,7 @@ public class Manager {
                     if (staged) {
                         // stage 的 .part / manifest 原样保留，runStagedTransfer 按其长度带 Range 续传。
                         runStagedTransfer(context, downloadItem, factory, null, dlUrl,
-                                stageDir, stageKey, stageFile, metaFile, client, emitter, true);
+                                stageDir, stageKey, stageFile, metaFile, client, emitter, true, stagedEdge, true);
                     } else {
                         // 直写路径从目标文件已写长度续传（append）。
                         runDirectTransfer(context, downloadItem, null, targetUri, dlUrl,
@@ -1287,6 +1298,7 @@ public class Manager {
             }
             if (staged) {
                 StageStore.clear(stageDir, stageKey);
+                StagedDownloadEdge.clearSlices(stageFile);
             }
 
             // 发布成功后立即安排移除。后续 DB / 元数据等附加动作独立容错，
@@ -1418,14 +1430,12 @@ public class Manager {
                 StorageSpaceGuard.pauseDownloadsForLowStorage(context);
             }
         }, () -> {
-            // 这条传完了：释放 stage 单主锁 + 把句柄从表里移除，主线程上 pump 下一个
-            // 空闲槽位。onFinally 对 onNext / onError / cancel(暂停) 都会跑，在这里释放锁最稳。
-            if (acquiredStage) {
-                activeStageKeys.remove(stageKey);
-            }
             handles.remove(itemUuid);
             Common.showLog("onFinally uuid=" + itemUuid);
             postMain(this::pumpAvailableSlots);
+        }, () -> {
+            // 暂停会先移除任务句柄，分片写入与断点保存结束后才能释放同源文件锁。
+            if (acquiredStage) activeStageKeys.remove(stageKey);
         });
         // 先登记句柄、再启动：极快路径（stage 已完整，commit 不走网络）会在主线程执行到
         // 这一行之前就跑完 onFinally → handles.remove。先注册保证 remove 永远晚于 put，
@@ -1459,6 +1469,15 @@ public class Manager {
             DownloadFileFactory factory, File cachedFile, String dlUrl,
             java.io.File stageDir, String stageKey, java.io.File stageFile, java.io.File metaFile,
             OkHttpClient client, DownloadEmitter emitter, boolean allowResume) throws Exception {
+        runStagedTransfer(context, downloadItem, factory, cachedFile, dlUrl, stageDir, stageKey,
+                stageFile, metaFile, client, emitter, allowResume, null, false);
+    }
+
+    private void runStagedTransfer(Context context, DownloadItem downloadItem,
+            DownloadFileFactory factory, File cachedFile, String dlUrl,
+            File stageDir, String stageKey, File stageFile, File metaFile,
+            OkHttpClient client, DownloadEmitter emitter, boolean allowResume,
+            StagedDownloadEdge edge, boolean retry) throws Exception {
         Response response = null;
         InputStream inputStream = null;
         OutputStream outputStream = null;
@@ -1501,12 +1520,19 @@ public class Manager {
                     }
                 }
 
+                java.util.function.BiConsumer<Long, Long> sliceProgress = edge == null
+                        ? null : stagedSliceProgress(downloadItem, emitter);
+                if (!skipNetwork && sliceProgress != null && allowResume && existingLen == 0 && !emitter.isDisposed()) {
+                    expectedTotal = edge.resumeSlices(stagedImageRequest(dlUrl).build(),
+                            dlUrl, stageFile, metaFile, retry, sliceProgress);
+                    if (expectedTotal > 0) {
+                        fullResponseBytes = expectedTotal;
+                        skipNetwork = true;
+                    }
+                }
+                if (emitter.isDisposed()) return;
                 if (!skipNetwork) {
-                    // issue #865: 只有真正发出去的网络请求换 host；dlUrl 在别处（dedup / peek /
-                    // stage key）保持原值。默认 PIXIV 模式下 rewrite 是 no-op。
-                    Request.Builder rb = new Request.Builder()
-                            .url(ceui.lisa.http.ImageHostManager.INSTANCE.rewrite(dlUrl))
-                            .addHeader(Params.MAP_KEY, Params.IMAGE_REFERER);
+                    Request.Builder rb = stagedImageRequest(dlUrl);
                     if (existingLen > 0) {
                         rb.addHeader("Range", "bytes=" + existingLen + "-");
                         if (mf != null && mf.validator != null
@@ -1518,7 +1544,15 @@ public class Manager {
                     Common.showLog("[STAGED-DL] fetch url=" + dlUrl + " existing=" + existingLen);
                     Timber.tag("SharedImageDownload").d("NETWORK illustId=%d page=%d resumeBytes=%d",
                             downloadItem.getIllust().getId(), downloadItem.getIndex(), existingLen);
-                    response = client.newCall(rb.build()).execute();
+                    if (edge == null || (existingLen > 0 && (mf == null || mf.getImageEdgeIp() == null))) {
+                        // 旧版或 OkHttp 已写下的前缀继续沿用原下载链路。
+                        response = client.newCall(rb.build()).execute();
+                    } else {
+                        if (emitter.isDisposed()) return;
+                        response = edge.execute(rb.header("Accept-Encoding", "identity").build(),
+                                mf, existingLen, retry, emitter::isDisposed);
+                        if (response == null || emitter.isDisposed()) return;
+                    }
                     int code = response.code();
                     // 416 也要放行进 decideWrite（可能意味着"字节已齐"）。
                     if (!response.isSuccessful() && code != 416) {
@@ -1550,7 +1584,12 @@ public class Manager {
                     }
                     // FRESH / APPEND / ALREADY_COMPLETE 落盘后 .part 理应等于 dec.total。
                     expectedTotal = dec.total;
-                    if (dec.mode == StageStore.WriteMode.FRESH || dec.mode == StageStore.WriteMode.APPEND) {
+                    long splitTotal = edge != null && allowResume && existingLen == 0
+                            && dec.mode == StageStore.WriteMode.FRESH
+                            ? edge.startSlices(response, dlUrl, stageFile, metaFile, sliceProgress) : -1L;
+                    if (splitTotal > 0) {
+                        fullResponseBytes = splitTotal;
+                    } else if (dec.mode == StageStore.WriteMode.FRESH || dec.mode == StageStore.WriteMode.APPEND) {
                         if (body == null) {
                             emitter.onError(new IOException("Empty response body"));
                             return;
@@ -1558,7 +1597,8 @@ public class Manager {
                         // 先落 manifest（validator + total）：哪怕这次中途断了，下次也能凭
                         // If-Range 安全续传。
                         StageStore.writeManifest(metaFile, StageStore.buildManifest(
-                                dlUrl, response.header("ETag"), response.header("Last-Modified"), dec.total));
+                                dlUrl, response.header("ETag"), response.header("Last-Modified"),
+                                dec.total, StagedDownloadEdge.responseIp(response)));
                         boolean append = dec.mode == StageStore.WriteMode.APPEND;
                         inputStream = body.byteStream();
                         outputStream = openStageStream(stageFile, append ? dec.startOffset : 0);
@@ -1575,6 +1615,7 @@ public class Manager {
                     closeQuietly(response); response = null;
                 }
             }
+            downloadItem.setLastByteAtMs(0L);
 
             // —— commit 前的完整性闸门 ——
             // .part 落盘长度必须等于已知总长，否则 commit 出去就是截断图。网络短读会被
@@ -1602,7 +1643,7 @@ public class Manager {
             if (integrity.needsFreshDownload && allowResume) {
                 StageStore.clear(stageDir, stageKey);
                 runStagedTransfer(context, downloadItem, factory, null, dlUrl,
-                        stageDir, stageKey, stageFile, metaFile, client, emitter, false);
+                        stageDir, stageKey, stageFile, metaFile, client, emitter, false, edge, false);
                 return;
             }
             if (!integrity.isValid) {
@@ -1786,6 +1827,33 @@ public class Manager {
     /** 整段传输超过这个时长、且均速低于 [SLOW_TRANSFER_MIN_KBPS] 时记一笔。 */
     private static final long SLOW_TRANSFER_MIN_MS = 5000L;
     private static final long SLOW_TRANSFER_MIN_KBPS = 300L;
+
+    private static Request.Builder stagedImageRequest(String url) {
+        // 只修改实际网络请求的 host，去重和暂存仍用原 URL。
+        return new Request.Builder()
+                .url(ceui.lisa.http.ImageHostManager.INSTANCE.rewrite(url))
+                .addHeader(Params.MAP_KEY, Params.IMAGE_REFERER);
+    }
+
+    private java.util.function.BiConsumer<Long, Long> stagedSliceProgress(DownloadItem item, DownloadEmitter emitter) {
+        return new java.util.function.BiConsumer<Long, Long>() {
+            private long lastUpdateNs;
+            private int lastPercent = -1;
+
+            @Override
+            public void accept(Long written, Long total) {
+                if (emitter.isDisposed()) return;
+                item.setLastByteAtMs(android.os.SystemClock.elapsedRealtime());
+                int percent = (int) (written * 100 / total);
+                long now = System.nanoTime();
+                if (percent != lastPercent || now - lastUpdateNs >= 500_000_000L) {
+                    lastPercent = percent;
+                    lastUpdateNs = now;
+                    reportProgress(item, percent, written, total, false, emitter);
+                }
+            }
+        };
+    }
 
     private long pumpBytes(InputStream in, OutputStream out, DownloadItem item,
             long startOffset, long totalSize, boolean localCopy, DownloadEmitter emitter) throws IOException {
