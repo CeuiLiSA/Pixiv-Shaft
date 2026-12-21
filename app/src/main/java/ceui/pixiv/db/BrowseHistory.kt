@@ -40,6 +40,13 @@ import timber.log.Timber
 data class HistoryViewer(val uid: Long, val generation: String = UUID.randomUUID().toString())
 
 data class HistoryCursor(val time: Long, val type: String, val id: Long)
+internal data class LocalHistoryChange(
+    val seq: Long,
+    val uid: Long,
+    val visit: HistoryCursor? = null,
+    val previousTypeSeq: Long = 0L,
+    val previousUidSeq: Long = 0L,
+)
 
 @Singleton
 class BrowseHistory internal constructor(
@@ -70,8 +77,40 @@ class BrowseHistory internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + writer + errors)
     private val _viewer = MutableStateFlow(HistoryViewer(currentUid()))
     val viewer = _viewer.asStateFlow()
-    private val _localChanges = MutableSharedFlow<Long>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val localChanges = _localChanges.asSharedFlow()
+    private val changeLock = Any()
+    private var changeSeq = 0L
+    private val latestChangeSeqByUid = HashMap<Long, Long>()
+    private val latestChangeSeqByType = HashMap<Pair<Long, String>, Long>()
+    private val localChangeEvents = MutableSharedFlow<LocalHistoryChange>(
+        replay = 0,
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    internal val localChanges = localChangeEvents.asSharedFlow()
+
+    internal fun latestChangeSeq(uid: Long, types: List<String>): Long = synchronized(changeLock) {
+        var latest = latestChangeSeqByUid[uid] ?: 0L
+        for (type in types) {
+            val typed = latestChangeSeqByType[uid to type] ?: 0L
+            if (typed > latest) latest = typed
+        }
+        latest
+    }
+
+    private fun publishLocalChange(uid: Long, visit: HistoryCursor? = null) {
+        val event = synchronized(changeLock) {
+            val previousUidSeq = latestChangeSeqByUid[uid] ?: 0L
+            val previousTypeSeq = if (visit == null) 0L else latestChangeSeqByType[uid to visit.type] ?: 0L
+            val next = ++changeSeq
+            if (visit == null) {
+                latestChangeSeqByUid[uid] = next
+            } else {
+                latestChangeSeqByType[uid to visit.type] = next
+            }
+            LocalHistoryChange(next, uid, visit, previousTypeSeq, previousUidSeq)
+        }
+        localChangeEvents.tryEmit(event)
+    }
 
     fun isCurrentViewer(value: HistoryViewer): Boolean =
         viewer.value == value && currentUid() == value.uid
@@ -109,7 +148,7 @@ class BrowseHistory internal constructor(
             val record = HistoryRecord(owner.uid, type, id, viewedAt, titleFromSnapshot(snapshot), snapshot)
             val operation = if (wasSyncEnabled && syncRequested()) visitOperation(owner, record) else null
             if (dao.record(record, operation)) {
-                _localChanges.tryEmit(owner.uid)
+                publishLocalChange(owner.uid, record.toCursor())
                 if (operation != null) historySync.get().wakeQueue(owner)
             }
         }
@@ -144,7 +183,7 @@ class BrowseHistory internal constructor(
                 dao.record(row.copy(viewerUid = 0, title = row.title ?: titleFromSnapshot(row.payload)), null)
             }
         }
-        if (count > 0) _localChanges.tryEmit(0L)
+        if (count > 0) publishLocalChange(0L)
         count
     }
 
@@ -200,7 +239,7 @@ class BrowseHistory internal constructor(
                 }
             }
         }
-        _localChanges.tryEmit(uid)
+        publishLocalChange(uid)
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
@@ -221,7 +260,7 @@ class BrowseHistory internal constructor(
                 if (syncRequested()) dao.enqueue(newOperation(owner, "clear_all"))
             }
         }
-        _localChanges.tryEmit(uid)
+        publishLocalChange(uid)
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
@@ -232,7 +271,7 @@ class BrowseHistory internal constructor(
     }
 
     internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {
-        _localChanges.tryEmit(owner.uid)
+        publishLocalChange(owner.uid)
         if (wakeCloud) historySync.get().wakeQueue(owner)
     }
 

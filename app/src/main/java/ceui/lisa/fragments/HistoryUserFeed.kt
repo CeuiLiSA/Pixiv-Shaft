@@ -10,14 +10,13 @@ import ceui.loxia.User
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.feedRenderer
-import ceui.pixiv.utils.clearGlideOnRecycle
-import com.bumptech.glide.Glide
 
 data class HistoryUserFeedItem(
     override val entity: HistoryRecord,
     val user: User?,
     val isSelectionMode: Boolean = false,
     val isSelected: Boolean = false,
+    override val visitTime: Long = entity.viewedAt,
 ) : HistoryFeedItem
 
 internal fun HistoryRecord.toUserFeedItem(): HistoryUserFeedItem {
@@ -53,7 +52,7 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
                 cell.itemOrNull?.let { item -> confirmDeleteUserHistory(item.entity) }
             }
         },
-        recycle = { it.binding.userAvatar.clearGlideOnRecycle() },
+        recycle = { it.binding.userAvatar.recycleHistoryImage() },
         // 选择态变化只刷勾标与删除钮，不重跑头像 Glide。理由见 PAYLOAD_HISTORY_SELECTION。
         //
         // 本 tab 的 equals 是 data class 自动生成的（entity + user + 两个选择态），而 GeneralEntity
@@ -62,7 +61,10 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
         changePayload = { old, new ->
             if (old.entity === new.entity &&
                 old.user === new.user &&
-                (old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
+                (
+                    old.visitTime != new.visitTime ||
+                        old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected
+                    )
             ) {
                 PAYLOAD_HISTORY_SELECTION
             } else {
@@ -74,7 +76,9 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
             HistorySelectBadge.bindSelectionPayload(
                 payloads, cell.binding.selectCheck, cell.binding.deleteItem,
                 item.isSelectionMode, item.isSelected,
-            )
+            ).also { bound ->
+                if (bound) cell.binding.visitTime.text = userTimeFormat.format(item.visitTime)
+            }
         },
     ) { cell ->
         val binding = cell.binding
@@ -87,9 +91,9 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
             ceui.lisa.R.string.history_record_id,
             entity.targetId.toString(),
         )
-        binding.visitTime.text = userTimeFormat.format(entity.viewedAt)
+        binding.visitTime.text = userTimeFormat.format(item.visitTime)
         val avatarUrl = user?.profile_image_urls?.medium ?: entity.thumbnailUrl
-        Glide.with(context).load(avatarUrl?.let(GlideUtil::getUrl)).into(binding.userAvatar)
+        binding.userAvatar.bindHistoryImage(avatarUrl?.let(GlideUtil::getUrl))
 
         HistorySelectBadge.bindSelection(
             binding.selectCheck, binding.deleteItem, item.isSelectionMode, item.isSelected,

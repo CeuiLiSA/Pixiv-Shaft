@@ -1,5 +1,6 @@
 package ceui.lisa.fragments
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -18,32 +19,32 @@ import ceui.lisa.activities.UActivity
 import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.PageData
-import ceui.pixiv.db.BrowseHistory
-import ceui.pixiv.db.HistoryRecord
 import ceui.lisa.databinding.CellHistoryIllustV3Binding
 import ceui.lisa.helper.StaggeredManager
-import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.Params
 import ceui.lisa.view.SpacesItemDecoration
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedUiState
-import ceui.pixiv.ui.history.HistorySync
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.snapshot.SnapshotIndex
+import ceui.pixiv.ui.history.HistorySync
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import dagger.hilt.android.AndroidEntryPoint
+import java.text.SimpleDateFormat
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 /**
  * 浏览历史「插画/漫画」「小说」tab（feeds 框架版）。
@@ -61,6 +62,7 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
 
     @Inject lateinit var historySync: HistorySync
     private var historyViewport: HistoryViewport? = null
+    private var syncedLocalSeq: Long? = null
 
     // 历史页主动刷新（下拉刷新、搜索切换、备份导入后重读）期望回到顶部查看最新历史（或新导入的条目），
     // 且回顶走 resetToTop 归零列状态，避免 DiffUtil 保留旧 anchor 把新首项塞到屏幕外。
@@ -76,9 +78,15 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
         HistoryFeedSource(historyType, searchVm, history, historySync)
     }
 
-    /** 时间格式化器:renderer 复用,别每次 onBind 都 new SimpleDateFormat。随 fragment 重建拿到当前 locale。 */
-    internal val historyTimeFormat by lazy {
-        SimpleDateFormat(getString(R.string.string_350), Locale.getDefault())
+    /** 时间格式化器:renderer 复用,别每次 onBind 都 new SimpleDateFormat。按视图 Context 惰性初始化，不依赖 Fragment attach。 */
+    private var cachedHistoryTimeFormat: SimpleDateFormat? = null
+
+    internal fun formatHistoryTime(context: Context, time: Long): String {
+        val format = cachedHistoryTimeFormat ?: SimpleDateFormat(
+            context.getString(R.string.string_350),
+            Locale.getDefault(),
+        ).also { cachedHistoryTimeFormat = it }
+        return format.format(time)
     }
 
     /**
@@ -108,7 +116,7 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
 
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
-        historyViewport?.onCommitted(state, feedAdapter?.currentList)
+        historyViewport?.onCommitted(state)
     }
 
     override fun onDestroyView() {
@@ -129,6 +137,18 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
         }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState?.containsKey(STATE_SYNCED_LOCAL_SEQ) == true) {
+            syncedLocalSeq = savedInstanceState.getLong(STATE_SYNCED_LOCAL_SEQ)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        syncedLocalSeq?.let { outState.putLong(STATE_SYNCED_LOCAL_SEQ, it) }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         historyViewport = HistoryViewport(
@@ -140,6 +160,8 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
             historySync,
             historyType,
             onRestorePermission = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it) },
+            readSyncedLocalSeq = { syncedLocalSeq },
+            writeSyncedLocalSeq = { syncedLocalSeq = it },
         )
 
         // 选中态变化 → 回灌卡片
@@ -323,6 +345,7 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
 
     companion object {
         private const val ARG_TYPE = "history_type"
+        private const val STATE_SYNCED_LOCAL_SEQ = "history_synced_local_seq"
         private const val TYPE_NOVEL = 1
 
         fun newInstance(type: Int): FragmentHistoryList = FragmentHistoryList().apply {
