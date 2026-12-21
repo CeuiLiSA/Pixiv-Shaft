@@ -1325,12 +1325,19 @@ class CronetEdgeRouterTest {
     private class DirectExecutorService(private val delegate: Executor) :
         java.util.concurrent.AbstractExecutorService() {
         private var shutdown = false
-        override fun shutdown() { shutdown = true }
-        override fun shutdownNow(): MutableList<Runnable> { shutdown = true; return mutableListOf() }
+        override fun shutdown() {
+            shutdown = true
+        }
+        override fun shutdownNow(): MutableList<Runnable> {
+            shutdown = true
+            return mutableListOf()
+        }
         override fun isShutdown(): Boolean = shutdown
         override fun isTerminated(): Boolean = shutdown
         override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
-        override fun execute(command: Runnable) { delegate.execute(command) }
+        override fun execute(command: Runnable) {
+            delegate.execute(command)
+        }
     }
 
     private class FakeCronetEngine(
@@ -1353,9 +1360,12 @@ class CronetEdgeRouterTest {
         val canceled = CountDownLatch(1)
 
         override fun getVersionString(): String = "fake-cronet"
-        override fun shutdown() { shutdownCalled.set(true) }
+        override fun shutdown() {
+            shutdownCalled.set(true)
+        }
         override fun startNetLogToFile(fileName: String?, logAll: Boolean) {}
         override fun stopNetLog() {}
+
         @Deprecated("Deprecated in CronetEngine")
         override fun getGlobalMetricsDeltas(): ByteArray = ByteArray(0)
         override fun openConnection(url: URL?): URLConnection = throw UnsupportedOperationException()

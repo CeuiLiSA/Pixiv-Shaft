@@ -39,7 +39,11 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
             return -1L
         }
         val manifest = StageStore.buildManifest(
-            url, response.header("ETag"), response.header("Last-Modified"), initial.total, ip,
+            url,
+            response.header("ETag"),
+            response.header("Last-Modified"),
+            initial.total,
+            ip,
         )
         if (resumeValidatorHeader(manifest) == null) return -1L
         val stage = rangeStage(stageFile)
@@ -72,8 +76,12 @@ internal class StagedDownloadEdge(private val client: Call.Factory) {
         val transfer = sliceTransfer(manifest)
         val preferred = CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()
         val previous = previousResponse?.takeIf { responseIp(it) == manifest.imageEdgeIp }
-        val original = if (preferred) null else previous?.request?.tag(ImageEdgeAffinity::class.java)
-            ?: manifest.imageEdgeIp?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4)?.let(::ImageEdgeAffinity)
+        val original = if (preferred) {
+            null
+        } else {
+            previous?.request?.tag(ImageEdgeAffinity::class.java)
+                ?: manifest.imageEdgeIp?.takeIf(CloudflareIpv4Ranges::isCloudflareIpv4)?.let(::ImageEdgeAffinity)
+        }
         finishSlices(stage, stageFile, metaFile, manifest, transfer, saved.offsets) {
             val candidate = if (retry && !preferred && previous != null &&
                 saved.offsets.receivedBytes(manifest.total) < manifest.total

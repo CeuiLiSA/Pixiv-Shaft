@@ -20,8 +20,14 @@ class OriginalImageCacheManagerTest {
 
     @Before
     fun setUp() {
-        cacheDir = File.createTempFile("orig_cache_", "_d").apply { delete(); mkdirs() }
-        stagingDir = File.createTempFile("orig_staging_", "_d").apply { delete(); mkdirs() }
+        cacheDir = File.createTempFile("orig_cache_", "_d").apply {
+            delete()
+            mkdirs()
+        }
+        stagingDir = File.createTempFile("orig_staging_", "_d").apply {
+            delete()
+            mkdirs()
+        }
     }
 
     @After

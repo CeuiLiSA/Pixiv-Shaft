@@ -321,10 +321,8 @@ class ImageLoadTaskTest {
         assertTrue(task.state.value is ImageLoadState.Error)
     }
 
-    private fun tempImageFile(name: String): File {
-        return File.createTempFile("imageloadtask-$name-", ".jpg").apply {
-            writeBytes(byteArrayOf(1, 2, 3))
-            deleteOnExit()
-        }
+    private fun tempImageFile(name: String): File = File.createTempFile("imageloadtask-$name-", ".jpg").apply {
+        writeBytes(byteArrayOf(1, 2, 3))
+        deleteOnExit()
     }
 }

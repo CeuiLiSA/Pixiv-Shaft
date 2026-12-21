@@ -212,6 +212,16 @@ enum class OverallStatus { CLEAN, HIGH_LATENCY, EXTREME_LATENCY, DEGRADED, POLLU
 data class NetworkAlert(val titleRes: Int, val message: String)
 
 /**
+ * 可选的网络测试模块范围（用于长按开始测试弹窗指定）。
+ */
+enum class NetworkTestModule {
+    APP_API,
+    WEB_API,
+    IMAGE,
+    PIXSHAFT,
+}
+
+/**
  * 网络测试页的全部状态与测试逻辑（按项目约定，网络/异步状态归 ViewModel，
  * Fragment 只渲染）。承载 [NetworkTestFragment]。
  *
@@ -244,16 +254,6 @@ data class NetworkAlert(val titleRes: Int, val message: String)
  *
  * 另含独立的「作品 API 探测」：填插画/漫画 ID，测 /v1/illust/detail 响应时间与内容。
  */
-/**
- * 可选的网络测试模块范围（用于长按开始测试弹窗指定）。
- */
-enum class NetworkTestModule {
-    APP_API,
-    WEB_API,
-    IMAGE,
-    PIXSHAFT,
-}
-
 @HiltViewModel
 class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
@@ -268,9 +268,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         _selectedModules.value = modules.toSet()
     }
 
-    fun isModuleSelected(module: NetworkTestModule): Boolean {
-        return _selectedModules.value.contains(module)
-    }
+    fun isModuleSelected(module: NetworkTestModule): Boolean = _selectedModules.value.contains(module)
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -286,16 +284,18 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
     val rawLog: StateFlow<String> = _rawLog.asStateFlow()
     private val _illustReport = MutableStateFlow<TargetReport?>(null)
     val illustReport: StateFlow<TargetReport?> = _illustReport.asStateFlow()
-    private val _imageDownloadRunning = MutableStateFlow(false)
+    private val imageDownloadRunning = MutableStateFlow(false)
     private val _imageDownloadReport = MutableStateFlow<TargetReport?>(null)
     val imageDownloadReport: StateFlow<TargetReport?> = _imageDownloadReport.asStateFlow()
     private val _imageDownloadSlow = MutableStateFlow(false)
     val imageDownloadSlow: StateFlow<Boolean> = _imageDownloadSlow.asStateFlow()
     private val _imageDimensionFailed = MutableStateFlow(false)
     val imageDimensionFailed: StateFlow<Boolean> = _imageDimensionFailed.asStateFlow()
+
     /** 检测到 DNS 污染、但污染域握手均成功（DoH/直连绕过生效）：总览黄底污染 + 绿底「网络勉强可用」。 */
     private val _pollutionBypassed = MutableStateFlow(false)
     val pollutionBypassed: StateFlow<Boolean> = _pollutionBypassed.asStateFlow()
+
     /** 图片服务器（官方 i.pximg.net 或当前反代域名）握手失败：顶部总览并列红底「图片无法加载」pill。 */
     private val _imageTargetFailed = MutableStateFlow(false)
     val imageTargetFailed: StateFlow<Boolean> = _imageTargetFailed.asStateFlow()
@@ -604,7 +604,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 // 图片下载卡的延迟同样归到「图片代理慢」，小字给换图片代理的建议（仅选中图片模块时归因）。
                 val imageHighLatency = imageSelected && (
                     (imageTitle != null && latencyHosts.contains(imageTitle)) || imageDownloadLatency != null
-                )
+                    )
                 val otherHighLatency = if (imageSelected && imageTitle != null) {
                     latencyHosts.any { it != imageTitle }
                 } else {
@@ -1790,7 +1790,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
      *         避免跨线程读 LiveData.value 拿到 postValue 派发前的旧值。
      */
     private suspend fun runImageDownloadPhase(): Pair<Boolean, Boolean> {
-        if (!_imageDownloadRunning.compareAndSet(false, true)) return false to false
+        if (!imageDownloadRunning.compareAndSet(false, true)) return false to false
         imageDownloadFailed = false
 
         val title = strRes(R.string.network_test_dl_title)
@@ -1800,6 +1800,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             steps.add(step)
             _imageDownloadReport.value = TargetReport(title, sub, TargetStatus.RUNNING, steps.toList())
         }
+
         /** 原位替换最后一步：running 占位 → 最终结果，保持卡片渐进更新。 */
         fun replaceLast(step: TestStep) {
             if (steps.isNotEmpty()) steps[steps.size - 1] = step
@@ -1918,7 +1919,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             if (imageCardRelyOnDownload) syncImageTargetCard(TargetStatus.FAILED)
             return false to !dimOk
         } finally {
-            _imageDownloadRunning.value = false
+            imageDownloadRunning.value = false
         }
         return downloadSlow to !dimOk
     }
@@ -2043,7 +2044,9 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     } else {
                         strRes(
                             R.string.network_test_dl_detail_fail,
-                            code, sizeTxt, ms,
+                            code,
+                            sizeTxt,
+                            ms,
                             if (format != null) " · $format" else "",
                             displayHost,
                         )
@@ -2253,8 +2256,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 push(
                     TestStep(
                         strRes(R.string.network_test_illust_format),
-                        if (orig != null) strRes(R.string.network_test_illust_format_yes, ext)
-                        else strRes(R.string.network_test_illust_format_no, ext),
+                        if (orig != null) {
+                            strRes(R.string.network_test_illust_format_yes, ext)
+                        } else {
+                            strRes(R.string.network_test_illust_format_no, ext)
+                        },
                         if (orig != null) StepStatus.OK else StepStatus.WARN,
                     ),
                 )
@@ -2404,8 +2410,11 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 if (!imageDimFailed) segs.add(ctx.getString(R.string.network_test_clean_seg_dim))
                 segs.add(
                     ctx.getString(
-                        if (imageSlow) R.string.network_test_clean_seg_download_slow
-                        else R.string.network_test_clean_seg_download_ok,
+                        if (imageSlow) {
+                            R.string.network_test_clean_seg_download_slow
+                        } else {
+                            R.string.network_test_clean_seg_download_ok
+                        },
                     ),
                 )
             } else {
@@ -2420,10 +2429,10 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
 
         // 代理 fake-ip 模式返回的占位段：不可路由，命中即说明 DNS 被代理接管，测连通无意义。
         private val FAKE_IP_CIDRS = listOf(
-            "198.18.0.0/15",   // RFC 2544 基准测试段（Clash / Surge / sing-box 默认 fake-ip 段）
-            "192.0.2.0/24",    // RFC 5737 TEST-NET-1
+            "198.18.0.0/15", // RFC 2544 基准测试段（Clash / Surge / sing-box 默认 fake-ip 段）
+            "192.0.2.0/24", // RFC 5737 TEST-NET-1
             "198.51.100.0/24", // RFC 5737 TEST-NET-2
-            "203.0.113.0/24",  // RFC 5737 TEST-NET-3
+            "203.0.113.0/24", // RFC 5737 TEST-NET-3
         )
 
         private fun isFakeIp(ip: String): Boolean = FAKE_IP_CIDRS.any { isIpInCidr(ip, it) }
@@ -2489,6 +2498,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         // 每次都新建连接，TTFB = TCP+TLS 握手 + 请求往返 + 服务端处理，天然比握手采样值大
         // 一个量级。实测健康线路（本机直出）到 i.pximg.net 的 TTFB 约 400ms，
         // 套 500/1000ms 会让正常用户满屏「高延迟」。取约 2.5 倍余量。
+
         /** 图片下载 TTFB 超过该阈值判定为「高延迟」。 */
         private const val IMAGE_TTFB_HIGH_MS = 1000
 

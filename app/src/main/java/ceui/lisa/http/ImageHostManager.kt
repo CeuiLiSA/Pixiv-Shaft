@@ -47,16 +47,20 @@ object ImageHostManager {
     private const val PXIMG_I = "i.pximg.net"
     private const val PXIMG_S = "s.pximg.net"
     private const val PIXIV_CAT_I = "i.pixiv.cat"
+
     // pixiv.re / pixiv.nl: pixiv.cat 的备用镜像(同 i.pximg.net 路径反代)。
     // pixiv.cat 主域名在中国大陆被墙,pixiv.re 为大陆推荐镜像(issue #865 追加)。
     private const val PIXIV_RE_I = "i.pixiv.re"
     private const val PIXIV_NL_I = "i.pixiv.nl"
 
     @Volatile private var mode: Mode = Mode.PIXIV
+
     @Volatile private var customHost: String = ""
 
     fun getMode(): Mode = mode
-    fun setMode(value: Mode) { mode = value }
+    fun setMode(value: Mode) {
+        mode = value
+    }
 
     /** Persisted-ordinal accessor for [Mode]; kept next to the enum so the
      *  Settings int (0=PIXIV, 1=PIXIV_CAT, 2=PIXIV_RE, 3=PIXIV_NL, 4=CUSTOM, 5=PIXIV_CF) has one mapping site. */
@@ -68,7 +72,9 @@ object ImageHostManager {
     }
 
     fun getCustomHost(): String = customHost
-    fun setCustomHost(value: String) { customHost = value.trim().trimEnd('/') }
+    fun setCustomHost(value: String) {
+        customHost = value.trim().trimEnd('/')
+    }
 
     /**
      * True when the active host requires standard system DNS + TLS-with-SNI.
@@ -111,8 +117,11 @@ object ImageHostManager {
             Mode.PIXIV_RE -> if (host == PXIMG_I) url.substring(0, hostStart) + PIXIV_RE_I + url.substring(pathStart) else url
             Mode.PIXIV_NL -> if (host == PXIMG_I) url.substring(0, hostStart) + PIXIV_NL_I + url.substring(pathStart) else url
             Mode.CUSTOM -> {
-                if (customHost.isEmpty()) url
-                else customHost + url.substring(pathStart)
+                if (customHost.isEmpty()) {
+                    url
+                } else {
+                    customHost + url.substring(pathStart)
+                }
             }
         }
     }

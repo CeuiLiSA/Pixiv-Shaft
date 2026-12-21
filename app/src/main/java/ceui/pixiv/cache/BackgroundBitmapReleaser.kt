@@ -11,10 +11,10 @@ import android.widget.ImageView
 import ceui.lisa.R
 import ceui.lisa.activities.MainActivity
 import com.bumptech.glide.request.Request
-import timber.log.Timber
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
+import timber.log.Timber
 
 /**
  * 进程退到后台后，把用户看不见的页面上由 Glide 挂着的位图还回去，回到该页时原样补回。

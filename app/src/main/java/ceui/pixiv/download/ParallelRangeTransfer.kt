@@ -145,8 +145,11 @@ internal class ParallelRangeTransfer(
                     if (slice.complete) return@mapIndexedNotNull null
                     async(transferDispatcher) {
                         tryRead {
-                            if (index == 0 && readHead != null) readHead(slice, write)
-                            else readRange(request, slice, write, useHeaderWatchdog = false)
+                            if (index == 0 && readHead != null) {
+                                readHead(slice, write)
+                            } else {
+                                readRange(request, slice, write, useHeaderWatchdog = false)
+                            }
                         }
                     }
                 }.mapNotNull { it.await() }

@@ -51,8 +51,14 @@ class ResumableOkHttpFetcherTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        cacheDir = File.createTempFile("cache_test_", "_d").apply { delete(); mkdirs() }
-        stagingDir = File.createTempFile("staging_test_", "_d").apply { delete(); mkdirs() }
+        cacheDir = File.createTempFile("cache_test_", "_d").apply {
+            delete()
+            mkdirs()
+        }
+        stagingDir = File.createTempFile("staging_test_", "_d").apply {
+            delete()
+            mkdirs()
+        }
     }
 
     @After
@@ -185,13 +191,11 @@ class ResumableOkHttpFetcherTest {
     @Test
     fun `fresh download from scratch commits completed file`() = runTest {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return MockResponse()
-                    .setResponseCode(200)
-                    .setHeader("ETag", etag)
-                    .setHeader("Content-Length", payload.size)
-                    .setBody(Buffer().write(payload))
-            }
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", etag)
+                .setHeader("Content-Length", payload.size)
+                .setBody(Buffer().write(payload))
         }
 
         val progressList = mutableListOf<Int>()
@@ -252,11 +256,9 @@ class ResumableOkHttpFetcherTest {
         StageStore.writeManifest(metaFile, StageStore.buildManifest(url, etag, null, 1000L))
 
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return MockResponse()
-                    .setResponseCode(416)
-                    .setHeader("Content-Range", "bytes */1000")
-            }
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setResponseCode(416)
+                .setHeader("Content-Range", "bytes */1000")
         }
 
         val fetcher = testFetcher()
@@ -278,13 +280,11 @@ class ResumableOkHttpFetcherTest {
         StageStore.writeManifest(metaFile, StageStore.buildManifest(url, etag, null, 1000L))
 
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return MockResponse()
-                    .setResponseCode(200)
-                    .setHeader("ETag", "\"v2-new\"")
-                    .setHeader("Content-Length", payload.size)
-                    .setBody(Buffer().write(payload))
-            }
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", "\"v2-new\"")
+                .setHeader("Content-Length", payload.size)
+                .setBody(Buffer().write(payload))
         }
 
         val fetcher = testFetcher()
@@ -300,13 +300,11 @@ class ResumableOkHttpFetcherTest {
     @Test
     fun `byte progress reports bytes read against declared total`() = runTest {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return MockResponse()
-                    .setResponseCode(200)
-                    .setHeader("ETag", etag)
-                    .setHeader("Content-Length", payload.size)
-                    .setBody(Buffer().write(payload))
-            }
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", etag)
+                .setHeader("Content-Length", payload.size)
+                .setBody(Buffer().write(payload))
         }
 
         val progress = mutableListOf<ImageFetcher.Progress>()
@@ -352,11 +350,9 @@ class ResumableOkHttpFetcherTest {
     @Test
     fun `byte progress without content length keeps total unknown and percent at zero`() = runTest {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return MockResponse()
-                    .setResponseCode(200)
-                    .setChunkedBody(Buffer().write(payload), 128)
-            }
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setResponseCode(200)
+                .setChunkedBody(Buffer().write(payload), 128)
         }
 
         val progress = mutableListOf<ImageFetcher.Progress>()

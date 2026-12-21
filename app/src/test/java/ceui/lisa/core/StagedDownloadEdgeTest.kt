@@ -1,7 +1,7 @@
 package ceui.lisa.core
 
-import ceui.pixiv.download.StageStore
 import ceui.pixiv.download.ParallelRangeTransfer
+import ceui.pixiv.download.StageStore
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
@@ -20,8 +20,8 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Test
 import org.junit.Rule
+import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class StagedDownloadEdgeTest {

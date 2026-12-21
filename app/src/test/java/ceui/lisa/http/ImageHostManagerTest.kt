@@ -16,6 +16,7 @@ import org.junit.Test
 class ImageHostManagerTest {
 
     @Before fun reset() = clear()
+
     @After fun cleanup() = clear()
 
     private fun clear() {
@@ -239,7 +240,7 @@ class ImageHostManagerTest {
 
     @Test fun `mode change takes effect on next rewrite call`() {
         val url = "https://i.pximg.net/img/x.jpg"
-        assertEquals(url, ImageHostManager.rewrite(url))   // PIXIV
+        assertEquals(url, ImageHostManager.rewrite(url)) // PIXIV
         ImageHostManager.setMode(Mode.PIXIV_CAT)
         assertEquals("https://i.pixiv.cat/img/x.jpg", ImageHostManager.rewrite(url))
     }

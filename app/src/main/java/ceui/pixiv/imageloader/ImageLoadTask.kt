@@ -252,12 +252,14 @@ class ImageLoadTask(
         // 上一次失败就重来一次(对齐旧 TaskPool「取到 errored 任务即换新重下」的行为);否则幂等启动。
         // 这是显式「我要这个文件」的取用点(保存/AI),不是列表滚动,重试一次不会造成风暴。
         if (_state.value is ImageLoadState.Error) retry() else start()
-        return when (val terminal = state.onEach {
-            if (it is ImageLoadState.Loading) {
-                onProgress(it.percent)
-                onDetailedProgress?.invoke(it)
-            }
-        }.first { it.isTerminal }) {
+        return when (
+            val terminal = state.onEach {
+                if (it is ImageLoadState.Loading) {
+                    onProgress(it.percent)
+                    onDetailedProgress?.invoke(it)
+                }
+            }.first { it.isTerminal }
+        ) {
             is ImageLoadState.Success -> {
                 // Cache eviction can race Success delivery. It will not produce another state,
                 // so rejecting Success in first's predicate would leave a save waiting forever.
@@ -286,7 +288,9 @@ class ImageLoadTask(
                     _state.update {
                         if (it is ImageLoadState.Loading) {
                             ImageLoadState.Loading(progress.percent, progress.bytesRead, progress.totalBytes)
-                        } else it
+                        } else {
+                            it
+                        }
                     }
                 }
                 // Success 的契约是「文件可用」:空文件(镜像站回 200 空 body 之类)若也进 Success,

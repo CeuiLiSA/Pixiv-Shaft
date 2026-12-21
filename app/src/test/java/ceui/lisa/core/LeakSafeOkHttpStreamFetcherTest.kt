@@ -56,15 +56,13 @@ class LeakSafeOkHttpStreamFetcherTest {
         client.connectionPool.evictAll()
     }
 
-    private fun newFetcher(): LeakSafeOkHttpStreamFetcher {
-        return LeakSafeOkHttpStreamFetcher(
-            client,
-            server.url("/img/test.jpg").toString(),
-            mapOf("Referer" to "https://app-api.pixiv.net/"),
-            // cancel() 现在把关流挪到后台线程；单测用同线程 executor 保持关闭后可立即断言
-            Executor { it.run() },
-        )
-    }
+    private fun newFetcher(): LeakSafeOkHttpStreamFetcher = LeakSafeOkHttpStreamFetcher(
+        client,
+        server.url("/img/test.jpg").toString(),
+        mapOf("Referer" to "https://app-api.pixiv.net/"),
+        // cancel() 现在把关流挪到后台线程；单测用同线程 executor 保持关闭后可立即断言
+        Executor { it.run() },
+    )
 
     @Test
     fun `small Glide image without etag uses two streams and whole image progress`() {

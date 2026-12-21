@@ -183,7 +183,10 @@ internal fun IllustFeedFragment.staggerIllustRenderer(traceImages: Boolean = fal
                 WitHaptics.prepareLongClick(it)
                 val bean = cell.item.illust
                 SelectTagBottomSheet.show(
-                    this@staggerIllustRenderer, bean.id, Params.TYPE_ILLUST, bean.tagNames.toTypedArray(),
+                    this@staggerIllustRenderer,
+                    bean.id,
+                    Params.TYPE_ILLUST,
+                    bean.tagNames.toTypedArray(),
                 )
                 true
             }
@@ -214,7 +217,7 @@ internal fun IllustFeedFragment.staggerIllustRenderer(traceImages: Boolean = fal
             cell.binding.spoilerParticles.setParticleAnimationRunning(false)
         },
         changePayload = ::illustLikeChangePayload,
-        bindPayloads = payloadBind@ { cell, payloads ->
+        bindPayloads = payloadBind@{ cell, payloads ->
             // 失效作品模拟开关会同时改变封面、角标、高度和遮罩；必须走同一套全量绘制。
             // 每个 holder 记住上次开关值，关闭后的局部通知也能逐卡恢复真图。
             if (fakeInvalidWorksEnabled || cell.binding.snapshotButton.tag == true) {
@@ -486,8 +489,11 @@ private fun IllustFeedFragment.updateSnapshotButton(binding: RecyIllustStaggerBi
 private fun IllustFeedFragment.isIllustSpoilered(bean: Illust, aiWork: Boolean? = null): Boolean {
     if (IllustMuteStore.isMuted(bean.id)) return true
     if (skipAiFilter) return false
-    return if (aiWork == null) IllustNovelFilter.shouldBlurAi(bean)
-    else IllustNovelFilter.shouldBlurAi(bean, Shaft.sSettings.isDeleteAIIllust, aiWork)
+    return if (aiWork == null) {
+        IllustNovelFilter.shouldBlurAi(bean)
+    } else {
+        IllustNovelFilter.shouldBlurAi(bean, Shaft.sSettings.isDeleteAIIllust, aiWork)
+    }
 }
 
 /**
@@ -495,13 +501,11 @@ private fun IllustFeedFragment.isIllustSpoilered(bean: Illust, aiWork: Boolean? 
  * 宽度交给瀑布流列自身，DynamicHeightImageView 在 onMeasure 用真实列宽算高——
  * 绝不写死像素尺寸，否则复用卡片在横竖屏切换后揣着旧方向的尺寸把整列搞乱。
  */
-internal fun heightRatioOf(bean: Illust): Float {
-    return if (bean.width > 0 && bean.height > 0) {
-        (bean.height.toFloat() / bean.width.toFloat())
-            .coerceIn(MIN_HEIGHT_RATIO, MAX_HEIGHT_RATIO)
-    } else {
-        1f
-    }
+internal fun heightRatioOf(bean: Illust): Float = if (bean.width > 0 && bean.height > 0) {
+    (bean.height.toFloat() / bean.width.toFloat())
+        .coerceIn(MIN_HEIGHT_RATIO, MAX_HEIGHT_RATIO)
+} else {
+    1f
 }
 
 /**
@@ -552,7 +556,7 @@ private fun IllustFeedFragment.loadIllustImage(
     val imgUrl = resolveIllustThumbnailUrl(
         bean,
         preferLarge = illustListLayout == IllustListLayout.SINGLE_COLUMN ||
-                Shaft.sSettings.isShowLargeThumbnailImage,
+            Shaft.sSettings.isShowLargeThumbnailImage,
     )
     // 请求尺寸必须显式 override：into(ImageView) 对 centerCrop 会在解码阶段按「请求尺寸」
     // 的宽高比裁位图，而默认请求尺寸取复用卡片上一次布局残留的旧宽高（旧方向的列宽 ×

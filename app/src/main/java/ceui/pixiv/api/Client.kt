@@ -74,9 +74,9 @@ object Client {
 
     val fanboxApi: FanboxApi
         get() {
-            val _api = _fanboxApi
-            return if (_api != null) {
-                _api
+            val cached = _fanboxApi
+            return if (cached != null) {
+                cached
             } else {
                 val impl = clientManager.createFanboxService(FanboxApi::class.java)
                 _fanboxApi = impl
@@ -88,9 +88,9 @@ object Client {
 
     val comicApi: ComicApi
         get() {
-            val _api = _comicApi
-            return if (_api != null) {
-                _api
+            val cached = _comicApi
+            return if (cached != null) {
+                cached
             } else {
                 val impl = clientManager.createComicService(ComicApi::class.java)
                 _comicApi = impl
@@ -104,9 +104,9 @@ object Client {
 
     val webApi: PixivWebApi
         get() {
-            val _api = _webApi
-            return if (_api != null) {
-                _api
+            val cached = _webApi
+            return if (cached != null) {
+                cached
             } else {
                 val impl = clientManager.createWebAPIService(PixivWebApi::class.java)
                 _webApi = impl

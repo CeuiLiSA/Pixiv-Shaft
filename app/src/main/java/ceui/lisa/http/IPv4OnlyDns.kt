@@ -1,9 +1,9 @@
 package ceui.lisa.http
 
-import okhttp3.Dns
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.Locale
+import okhttp3.Dns
 
 /**
  * 已知在官方 DNS 里只有 A 记录的 Pixiv 域名。其它域名（尤其是用户自建 PxveAPI
