@@ -128,11 +128,10 @@ public class Common {
             AccountDataPurge.purgeAccountDataDetached(
                     context.getApplicationContext(), uid, purgeLocalData, () -> {
                         if (onPurged != null) onPurged.run();
-                        finishLogOut();
+                        finishLogOut(uid);
                     });
         } else {
-            ceui.pixiv.auth.HistoryV2CredentialsKt.logoutHistoryAccount(context, uid);
-            finishLogOut();
+            finishLogOut(uid);
         }
     }
 
@@ -142,9 +141,10 @@ public class Common {
      * 用应用 context 起 Activity（同 {@link #restart()}）：调用方那一页可能在清理跑完之前
      * 就被用户关掉了，拿一个已销毁的 Activity 去 startActivity 会直接抛。
      */
-    private static void finishLogOut() {
-        SessionManager.INSTANCE.updateSession(null);
+    private static void finishLogOut(long uid) {
         Context app = Shaft.getContext();
+        ceui.pixiv.auth.HistoryV2CredentialsKt.logoutHistoryAccount(app, uid);
+        SessionManager.INSTANCE.updateSession(null);
         Intent intent = new Intent(app, TemplateActivity.class);
         intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.LOGIN.key);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK);

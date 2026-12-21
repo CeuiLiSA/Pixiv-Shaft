@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.history
 
 import android.util.Log
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,6 +13,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
 import ceui.loxia.Novel
 import ceui.loxia.User
+import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.auth.AccountSessionProvider
 import ceui.pixiv.auth.HistoryV2Credentials
@@ -20,6 +22,7 @@ import ceui.pixiv.db.HistoryOperation
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.HistoryViewer
+import ceui.pixiv.db.historyAccountUids
 import ceui.pixiv.safe.auth.AuthSession
 import ceui.pixiv.safe.auth.BearerInterceptor
 import ceui.pixiv.safe.auth.TokenAuthenticator
@@ -35,10 +38,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -69,6 +76,30 @@ import retrofit2.http.POST
 /** Exercises the real app coordinator and Retrofit protocol against an isolated loopback server. */
 @RunWith(AndroidJUnit4::class)
 class HistoryV2LoopbackInstrumentedTest {
+    @Test
+    fun sameAccountReloginDoesNotDropLogoutEmission(): Unit = runBlocking {
+        withTimeout(5_000) {
+            val uid = 48_730_006L
+            val signedIn = Shaft.sGson.fromJson("""{"user":{"id":$uid}}""", AccountResponse::class.java)
+            val session = MutableLiveData(signedIn)
+            val initialRead = CompletableDeferred<Unit>()
+            val resumeCollector = CompletableDeferred<Unit>()
+            val events = async {
+                session.historyAccountUids().onEach {
+                    initialRead.complete(Unit)
+                    resumeCollector.await()
+                }.take(3).toList()
+            }
+            initialRead.await()
+            withContext(Dispatchers.Main) {
+                session.value = AccountResponse()
+                session.value = signedIn
+            }
+            resumeCollector.complete(Unit)
+            assertEquals(listOf(uid, 0L, uid), events.await())
+        }
+    }
+
     @Test
     fun upgradeAndAccountSwitchKeepHistorySessionsSeparate(): Unit = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(
