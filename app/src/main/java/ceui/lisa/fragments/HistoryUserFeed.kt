@@ -61,8 +61,10 @@ fun FragmentHistoryUserList.historyUserRenderer(): FeedRenderer<HistoryUserFeedI
         changePayload = { old, new ->
             if (old.entity === new.entity &&
                 old.user === new.user &&
-                (old.visitTime != new.visitTime ||
-                    old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
+                (
+                    old.visitTime != new.visitTime ||
+                        old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected
+                    )
             ) {
                 PAYLOAD_HISTORY_SELECTION
             } else {

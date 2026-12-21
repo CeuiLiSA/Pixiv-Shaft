@@ -118,8 +118,9 @@ data class HistoryIllustFeedItem(
         other is HistoryIllustFeedItem && other.entity == entity &&
             other.isSelectionMode == isSelectionMode && other.isSelected == isSelected && other.visitTime == visitTime
 
-    override fun hashCode(): Int = 31 * (31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
-        isSelected.hashCode()) + visitTime.hashCode()
+    override fun hashCode(): Int = 31 * (
+        31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) + isSelected.hashCode()
+        ) + visitTime.hashCode()
 }
 
 data class HistoryNovelFeedItem(
@@ -133,8 +134,9 @@ data class HistoryNovelFeedItem(
         other is HistoryNovelFeedItem && other.entity == entity &&
             other.isSelectionMode == isSelectionMode && other.isSelected == isSelected && other.visitTime == visitTime
 
-    override fun hashCode(): Int = 31 * (31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) +
-        isSelected.hashCode()) + visitTime.hashCode()
+    override fun hashCode(): Int = 31 * (
+        31 * (31 * entity.hashCode() + isSelectionMode.hashCode()) + isSelected.hashCode()
+        ) + visitTime.hashCode()
 }
 
 sealed interface HistoryFeedCursor {
@@ -358,8 +360,10 @@ fun FragmentHistoryList.historyIllustRenderer(): FeedRenderer<HistoryIllustFeedI
         // Only card controls and the displayed time changed. Keep the current cover request.
         changePayload = { old, new ->
             if (old.entity == new.entity &&
-                (old.visitTime != new.visitTime ||
-                    old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
+                (
+                    old.visitTime != new.visitTime ||
+                        old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected
+                    )
             ) {
                 PAYLOAD_HISTORY_SELECTION
             } else {
@@ -476,8 +480,10 @@ fun FragmentHistoryList.historyNovelRenderer(): FeedRenderer<HistoryNovelFeedIte
         // 同 historyIllustRenderer：选择态只刷勾标与删除钮，避免重发 Glide 造成封面闪烁。
         changePayload = { old, new ->
             if (old.entity == new.entity &&
-                (old.visitTime != new.visitTime ||
-                    old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected)
+                (
+                    old.visitTime != new.visitTime ||
+                        old.isSelectionMode != new.isSelectionMode || old.isSelected != new.isSelected
+                    )
             ) {
                 PAYLOAD_HISTORY_SELECTION
             } else {

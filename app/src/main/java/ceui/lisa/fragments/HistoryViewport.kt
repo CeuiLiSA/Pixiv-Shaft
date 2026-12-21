@@ -68,14 +68,20 @@ internal class HistoryViewport(
                 if (visit != null && visit.type !in types) return@collect
                 val target = visit?.let { HistoryTarget(it.type, it.id) }
                 val state = model.uiState.value
-                val index = if (target == null) -1 else state.items.indexOfFirst {
-                    it is HistoryFeedItem && it.entity.viewerUid == change.uid && it.entity.target == target
+                val index = if (target == null) {
+                    -1
+                } else {
+                    state.items.indexOfFirst {
+                        it is HistoryFeedItem && it.entity.viewerUid == change.uid && it.entity.target == target
+                    }
                 }
                 if (visit != null && index >= 0) {
                     val old = state.items[index] as HistoryFeedItem
                     val updated = old.withVisitTime(visit.time)
-                    if (updated !== old) model.mutateItems(structural = false) { items ->
-                        items.toMutableList().apply { this[index] = updated }
+                    if (updated !== old) {
+                        model.mutateItems(structural = false) { items ->
+                            items.toMutableList().apply { this[index] = updated }
+                        }
                     }
                 } else if (scope.onlineTab != tab) {
                     headDirty = true
@@ -250,8 +256,10 @@ internal class HistoryViewport(
                 history.localViewedAt(scope.uid, target)?.let(item::withVisitTime)
             }
             val head = (chunk.filterNot { it.target in revisited }.map(::historyFeedItem) + retained)
-                .sortedWith(compareByDescending<HistoryFeedItem> { it.entity.viewedAt }
-                    .thenBy { it.entity.targetType }.thenByDescending { it.entity.targetId })
+                .sortedWith(
+                    compareByDescending<HistoryFeedItem> { it.entity.viewedAt }
+                        .thenBy { it.entity.targetType }.thenByDescending { it.entity.targetId }
+                )
             val fresh = (head + suffix).distinctBy { it.entity.target }
             val cursor = if (boundary != null) {
                 oldCursor
@@ -268,7 +276,9 @@ internal class HistoryViewport(
         seedHistorySnapshots(merged)
         pendingHeadGeneration = if (merged.firstOrNull()?.entity?.target != old.firstOrNull()?.entity?.target) {
             state.refreshGeneration
-        } else null
+        } else {
+            null
+        }
         model.adoptCursorAndMutateItems(next) { merged }
     }
 

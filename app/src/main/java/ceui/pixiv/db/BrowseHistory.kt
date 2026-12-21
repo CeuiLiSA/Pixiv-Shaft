@@ -70,8 +70,8 @@ class BrowseHistory internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + writer + errors)
     private val _viewer = MutableStateFlow(HistoryViewer(currentUid()))
     val viewer = _viewer.asStateFlow()
-    private val _localChanges = MutableSharedFlow<LocalHistoryChange>(replay = 1)
-    internal val localChanges = _localChanges.asSharedFlow()
+    private val localChangeEvents = MutableSharedFlow<LocalHistoryChange>(replay = 1)
+    internal val localChanges = localChangeEvents.asSharedFlow()
 
     fun isCurrentViewer(value: HistoryViewer): Boolean =
         viewer.value == value && currentUid() == value.uid
@@ -109,7 +109,7 @@ class BrowseHistory internal constructor(
             val record = HistoryRecord(owner.uid, type, id, viewedAt, titleFromSnapshot(snapshot), snapshot)
             val operation = if (wasSyncEnabled && syncRequested()) visitOperation(owner, record) else null
             if (dao.record(record, operation)) {
-                _localChanges.emit(LocalHistoryChange(owner.uid, record.toCursor()))
+                localChangeEvents.emit(LocalHistoryChange(owner.uid, record.toCursor()))
                 if (operation != null) historySync.get().wakeQueue(owner)
             }
         }
@@ -144,7 +144,7 @@ class BrowseHistory internal constructor(
                 dao.record(row.copy(viewerUid = 0, title = row.title ?: titleFromSnapshot(row.payload)), null)
             }
         }
-        if (count > 0) _localChanges.emit(LocalHistoryChange(0L))
+        if (count > 0) localChangeEvents.emit(LocalHistoryChange(0L))
         count
     }
 
@@ -203,7 +203,7 @@ class BrowseHistory internal constructor(
                 }
             }
         }
-        _localChanges.emit(LocalHistoryChange(uid))
+        localChangeEvents.emit(LocalHistoryChange(uid))
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
@@ -224,7 +224,7 @@ class BrowseHistory internal constructor(
                 if (syncRequested()) dao.enqueue(newOperation(owner, "clear_all"))
             }
         }
-        _localChanges.emit(LocalHistoryChange(uid))
+        localChangeEvents.emit(LocalHistoryChange(uid))
         if (uid > 0L) historySync.get().wakeQueue(owner)
     }
 
@@ -236,7 +236,7 @@ class BrowseHistory internal constructor(
 
     internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {
         scope.launch {
-            _localChanges.emit(LocalHistoryChange(owner.uid))
+            localChangeEvents.emit(LocalHistoryChange(owner.uid))
             if (wakeCloud) historySync.get().wakeQueue(owner)
         }
     }
