@@ -9,11 +9,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.pixiv.ui.common.saveImageToGallery
 import ceui.pixiv.utils.loadZoomImage
 import com.bumptech.glide.Glide
 import com.github.panpf.zoomimage.GlideZoomImageView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class RembgPreviewFragment : Fragment() {
@@ -39,9 +43,14 @@ class RembgPreviewFragment : Fragment() {
         imagePreview.loadZoomImage(File(path), requestManager = Glide.with(this))
 
         view.findViewById<TextView>(R.id.btn_save).setOnClickListener {
+            val appContext = requireContext().applicationContext
             val file = File(path)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "rembg_${System.currentTimeMillis()}.png")
+            viewLifecycleOwner.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    if (file.exists()) {
+                        saveImageToGallery(appContext, file, "rembg_${System.currentTimeMillis()}.png")
+                    }
+                }
             }
         }
     }

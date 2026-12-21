@@ -3,6 +3,7 @@ package ceui.pixiv.db
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import ceui.lisa.activities.Shaft
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
@@ -286,6 +287,23 @@ class EntityWrapper @JvmOverloads constructor(
             if (deleteEntity(context, RecordType.PINNED_USER, userId)) {
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.PINNED)
             }
+        }
+    }
+
+    /**
+     * 供 legacy Java 页面使用：与 [deletePinnedUser] 同一条落库队列，完成后回主线程回调 [onDone]，
+     * 让调用方在 DB 已删干净后再摘条/重载，不再和后台写入赛跑。
+     */
+    fun deletePinnedUserAsync(context: Context, userId: Long, onDone: Runnable) {
+        JavaAsync.appScope.launch {
+            try {
+                deletePinnedUser(context.applicationContext ?: context, userId)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                Timber.w(e, "deletePinnedUserAsync failed")
+            }
+            onDone.run()
         }
     }
 
