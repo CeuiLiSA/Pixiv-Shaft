@@ -1041,6 +1041,14 @@ public class Shaft extends Application implements ServicesProvider {
         }
     }
 
+    public void observeImageEdgeDisplay(com.bumptech.glide.GlideBuilder builder) {
+        if (imageEdgeRouteNotice == null || sSettings == null || sSettings.isDirectConnect()
+                || !ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) return;
+        builder.addGlobalRequestListener(imageEdgeRouteNotice.displayListener(
+                this::getOkHttpClient,
+                () -> cfEdgeDiscovery != null && cfEdgeDiscovery.hasActiveTraffic()));
+    }
+
     private static final int MAX_IDLE_IMAGE_CONNECTIONS = Settings.MAX_CONCURRENT_DOWNLOADS;
     private static final int MAX_IMAGE_REQUESTS = 128;
     private static final int MAX_IMAGE_REQUESTS_PER_HOST = Settings.MAX_CONCURRENT_DOWNLOADS;
@@ -1094,8 +1102,6 @@ public class Shaft extends Application implements ServicesProvider {
                 glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns());
             } else {
                 glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns(okhttp3.Dns.SYSTEM));
-                OkHttpClient client = glideBuilder.build();
-                return imageEdgeRouteNotice == null ? client : imageEdgeRouteNotice.observe(client);
             }
         } else if (sSettings.isDirectConnect() && !ceui.lisa.http.ImageHostManager.INSTANCE.requiresStandardClient()) {
             // 官方源保持 HTTP/1.1，使用自定义 DNS 和无 SNI 的 TLS。

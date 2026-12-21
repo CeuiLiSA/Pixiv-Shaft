@@ -44,6 +44,9 @@ public class GlideConfiguration extends AppGlideModule {
         ImageCacheQuotaState.markApplied(limitMb);
         builder.setDiskCache(new InternalCacheDiskCacheFactory(
                 context, ImageCacheQuota.maxBytesForLimit(limitMb)));
+        if (context.getApplicationContext() instanceof Shaft) {
+            ((Shaft) context.getApplicationContext()).observeImageEdgeDisplay(builder);
+        }
     }
 
     @Override

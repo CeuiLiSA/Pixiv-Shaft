@@ -251,7 +251,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     apiSucceeded.first { it }
                     if (completed || !discoveryEnabled() || !needsRefresh()) return@repeatOnLifecycle
-                    val idle = awaitIdleWindow(::isBusy)
+                    val idle = awaitIdleWindow(::hasActiveTraffic)
                     Timber.tag(TAG).d("Automatic edge discovery idle window found=%s", idle)
                     while (!completed && discoveryEnabled() && needsRefresh()) {
                         val network = connectivity?.activeNetwork
@@ -276,7 +276,7 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         }
     }
 
-    private fun isBusy(): Boolean =
+    fun hasActiveTraffic(): Boolean =
         inFlight.get() != 0 || CronetInterceptor.hasActiveRequests()
 
     private fun discoveryEnabled(): Boolean =

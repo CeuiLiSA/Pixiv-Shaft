@@ -454,17 +454,22 @@ public class CronetInterceptor implements Interceptor {
 
         boolean image = activeRouter.isImageLoadingRouter() && isStreamingImageRequest(request);
         ImageEdgeAffinity affinity = image ? request.tag(ImageEdgeAffinity.class) : null;
+        boolean recoverImageHeaders = image && affinity == null && request.header("Range") == null
+                && request.tag(TechnicalEdgeProbe.class) == null && activeRouter.allowsImageHeaderFailover();
         String imageIp = affinity != null ? affinity.ip
-                : image ? activeRouter.selectImageEdge(request.url().toString()) : null;
+                : image ? activeRouter.selectImageEdge(request.url().toString(), recoverImageHeaders) : null;
         if (imageIp != null) {
             CronetAlpnMode mode = affinity != null && affinity.mode != null ? affinity.mode : alpnMode;
             CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireImageEngine(imageIp, mode);
             if (handle != null) {
                 try {
                     Request routed = affinity != null ? request : withImageEdge(request, imageIp);
-                    return executeWithEngine(chain, routed, handle.getEngine(), imageIp, handle);
+                    return recoverImageHeaders
+                            ? executeWithImageHeaderFailover(chain, activeRouter, request, handle)
+                            : executeWithEngine(chain, routed, handle.getEngine(), imageIp, handle);
                 } catch (IOException failure) {
-                    if (affinity != null || chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(failure)) {
+                    if (affinity != null || failure instanceof ImageHeaderRetryFailure
+                            || chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(failure)) {
                         throw failure;
                     }
                 }
@@ -490,19 +495,23 @@ public class CronetInterceptor implements Interceptor {
             Response response = null;
             try {
                 Request routedRequest = image ? withImageEdge(request, edgeIp) : request;
-                response = executeWithEngine(chain, routedRequest, handle.getEngine(), edgeIp, handle);
+                response = recoverImageHeaders
+                        ? executeWithImageHeaderFailover(chain, activeRouter, request, handle)
+                        : executeWithEngine(chain, routedRequest, handle.getEngine(), edgeIp, handle);
             } catch (IOException e) {
                 attemptError = e;
             }
 
             if (attemptError == null) {
-                activeRouter.onRequestSucceeded(edgeIp, response.protocol() != Protocol.QUIC);
+                ImageEdgeAffinity usedEdge = response.request().tag(ImageEdgeAffinity.class);
+                activeRouter.onRequestSucceeded(usedEdge != null ? usedEdge.ip : edgeIp,
+                        response.protocol() != Protocol.QUIC);
                 return response;
             }
 
             boolean echRejected = activeRouter.snapshotQuicEchRejectedCount() > quicEchRejectedBefore;
             int maxRetries = (echRejected || usedEchHop) ? 2 : 1;
-            if (recoveryRetries >= maxRetries
+            if (attemptError instanceof ImageHeaderRetryFailure || recoveryRetries >= maxRetries
                     || chain.call().isCanceled()
                     || (!echRejected && !CronetEdgeRouter.isFailoverTrigger(attemptError))) {
                 throw attemptError;
@@ -542,6 +551,54 @@ public class CronetInterceptor implements Interceptor {
                 && CronetEdgeRouter.PXIMG_I_HOST.equalsIgnoreCase(request.url().host());
     }
 
+    private static final long IMAGE_HEADER_SWITCH_MS = 2_500L;
+
+    private static final class ImageHeadersTimeout extends SocketTimeoutException {
+        ImageHeadersTimeout(long timeoutMillis) {
+            super("Cronet image response headers timed out after " + timeoutMillis + "ms");
+        }
+    }
+
+    private static final class ImageHeaderRetryFailure extends IOException {
+        ImageHeaderRetryFailure(IOException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    private Response executeWithImageHeaderFailover(
+            Chain chain, CronetEdgeRouter router, Request request, CronetEdgeRouter.ManagedEngine primary
+    ) throws IOException {
+        String ip = primary.getEdgeIp();
+        String alternate = router.alternateImageHeaderEdge(ip);
+        try {
+            Response response = executeStreamingImage(chain, withImageEdge(request, ip), primary.getEngine(),
+                    ip, primary, alternate == null ? 0L : IMAGE_HEADER_SWITCH_MS);
+            router.onImageHeadersReceived(ip);
+            return response;
+        } catch (ImageHeadersTimeout timeout) {
+            if (chain.call().isCanceled()) throw timeout;
+            router.onImageHeaderTimeout(ip);
+            if (alternate == null) throw timeout;
+            alternate = router.alternateImageHeaderEdge(ip);
+            if (alternate == null) throw timeout;
+            CronetEdgeRouter.ManagedEngine backup = router.acquireImageEngine(alternate, alpnMode);
+            if (backup == null) throw timeout;
+            Timber.tag(TAG).i("Image response headers stalled, retry %s on %s from %s",
+                    request.url().encodedPath(), alternate, ip);
+            try {
+                Response response = executeStreamingImage(chain, withImageEdge(request, alternate),
+                        backup.getEngine(), alternate, backup, 0L);
+                router.onImageHeadersReceived(alternate);
+                return response;
+            } catch (IOException failure) {
+                if (failure instanceof ImageHeadersTimeout && !chain.call().isCanceled()) {
+                    router.onImageHeaderTimeout(alternate);
+                }
+                throw new ImageHeaderRetryFailure(failure);
+            }
+        }
+    }
+
     private boolean rejectUnexpectedProtocol(UrlRequest request, UrlResponseInfo info, Throwable[] error) {
         return rejectUnexpectedProtocol(request, info, error, alpnMode);
     }
@@ -563,7 +620,7 @@ public class CronetInterceptor implements Interceptor {
             CronetEdgeRouter.ManagedEngine managedHandle
     ) throws IOException {
         if (isStreamingImageRequest(request)) {
-            return executeStreamingImage(chain, request, engine, edgeIp, managedHandle);
+            return executeStreamingImage(chain, request, engine, edgeIp, managedHandle, 0L);
         }
         AtomicBoolean handleReleased = new AtomicBoolean(false);
         final File[] uploadSpoolFile = {null};
@@ -812,7 +869,8 @@ public class CronetInterceptor implements Interceptor {
             Request request,
             CronetEngine engine,
             String edgeIp,
-            CronetEdgeRouter.ManagedEngine managedHandle
+            CronetEdgeRouter.ManagedEngine managedHandle,
+            long headerDeadlineMillis
     ) throws IOException {
         AtomicBoolean handleReleased = new AtomicBoolean(false);
         final boolean technicalProbe = request.tag(TechnicalEdgeProbe.class) != null;
@@ -927,6 +985,7 @@ public class CronetInterceptor implements Interceptor {
 
             long chainBudgetMillis = (long) chain.writeTimeoutMillis() + (long) chain.readTimeoutMillis();
             long timeoutMillis = Math.max(requestTimeoutMillis(), chainBudgetMillis);
+            if (headerDeadlineMillis > 0) timeoutMillis = Math.min(timeoutMillis, headerDeadlineMillis);
             long deadlineNanos = startTime + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
             while (headersLatch.getCount() != 0L) {
                 if (chain.call().isCanceled()) {
@@ -940,7 +999,7 @@ public class CronetInterceptor implements Interceptor {
                     stream.close();
                     long elapsed = (System.nanoTime() - startTime) / 1_000_000;
                     if (!technicalProbe) Log.e(TAG, "←── GET " + shortUrl + " TIMEOUT [" + elapsed + "ms]" + edgeSuffix);
-                    throw new SocketTimeoutException("Cronet request timed out after " + timeoutMillis + "ms");
+                    throw new ImageHeadersTimeout(timeoutMillis);
                 }
                 long waitMillis = Math.min(
                         CANCEL_POLL_MILLIS,

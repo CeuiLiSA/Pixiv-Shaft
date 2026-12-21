@@ -70,6 +70,7 @@ internal class CronetEdgeRouter(
     imageRouterFactory: (() -> CronetEdgeRouter)? = null,
     val isImageLoadingRouter: Boolean = false,
     private val imageProtocolEngineFactory: ((String, File?, CronetAlpnMode) -> CronetEngine)? = null,
+    private val imageRecordProvider: () -> CfDiscoveredEdges = { CfDiscoveredEdges.load() },
 ) {
     private val imageRouter = lazy { imageRouterFactory?.invoke() }
 
@@ -409,12 +410,41 @@ internal class CronetEdgeRouter(
         }
     }
 
-    fun selectImageEdge(imageUrl: String): String? {
+    private val imageHeaderBackoff = ImageHeaderBackoff(clockMs)
+
+    @JvmOverloads
+    fun selectImageEdge(imageUrl: String, avoidCooledImageEdges: Boolean = false): String? {
         if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
-        val record = CfDiscoveredEdges.load()
+        val record = imageRecordProvider()
         if (record.imageIp != activeEdgeIp || record.imageAlternates.isEmpty()) return null
-        return imageEdgeForUrl(imageUrl, record.activeImageIps)
-            .takeUnless { it == activeEdgeIp }
+        val ips = record.activeImageIps
+        val selected = imageEdgeForUrl(imageUrl, ips)
+        val target = if (avoidCooledImageEdges && imageHeaderBackoff.isCooling(selected)) {
+            ips.firstOrNull { !imageHeaderBackoff.isCooling(it) } ?: selected
+        } else {
+            selected
+        }
+        return target.takeUnless { it == activeEdgeIp }
+    }
+
+    fun allowsImageHeaderFailover(): Boolean =
+        isImageLoadingRouter && CfPreferredEdgeStore.DefaultBackend.loadConfigured().isBlank()
+
+    fun alternateImageHeaderEdge(currentIp: String): String? {
+        if (!allowsImageHeaderFailover()) return null
+        val record = imageRecordProvider()
+        if (record.imageIp != activeEdgeIp) return null
+        return record.activeImageIps.firstOrNull { it != currentIp && !imageHeaderBackoff.isCooling(it) }
+    }
+
+    fun onImageHeaderTimeout(ip: String) {
+        if (imageHeaderBackoff.timedOut(ip)) {
+            Timber.tag(TAG).i("Image edge %s cooled after consecutive response-header timeouts", ip)
+        }
+    }
+
+    fun onImageHeadersReceived(ip: String) {
+        imageHeaderBackoff.receivedHeaders(ip)
     }
 
     fun selectImageRecovery(

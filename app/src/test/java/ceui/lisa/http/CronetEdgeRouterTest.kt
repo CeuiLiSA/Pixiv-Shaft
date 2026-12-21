@@ -60,6 +60,40 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `consecutive image header timeouts switch edge and cool it for new images only`() = withCloudflareImages {
+        val original = "104.18.0.1"
+        val backup = "104.18.0.2"
+        val now = AtomicLong()
+        val slow = FakeCronetEngine(original, responseHeadersDelayMs = 4_000)
+        val fast = FakeCronetEngine(backup)
+        val router = newTestRouter(
+            candidates = listOf(original, backup),
+            clockMs = now::get,
+            discoveredIpProvider = { original },
+            isImageLoadingRouter = true,
+            imageRecordProvider = { CfDiscoveredEdges(null, 0L, original, 0L, listOf(backup)) },
+            engineCreator = { ip, _ -> if (ip == original) slow else fast },
+        )
+        val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(router)).build()
+        val url = (1..10).map { "https://i.pximg.net/$it.jpg" }.first {
+            CronetEdgeRouter.imageEdgeForUrl(it, listOf(original, backup)) == original
+        }
+        val request = Request.Builder().url(url).build()
+        repeat(3) {
+            client.newCall(request).execute().use { response ->
+                assertEquals(backup, response.request.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip)
+            }
+        }
+        assertEquals(2, slow.requestCount.get())
+        assertEquals(3, fast.requestCount.get())
+        assertEquals(original, router.getActiveEdgeIp())
+        assertNull(router.selectImageEdge(url))
+        assertEquals(backup, router.selectImageEdge(url, avoidCooledImageEdges = true))
+        now.set(30_000L)
+        assertNull(router.selectImageEdge(url, avoidCooledImageEdges = true))
+    }
+
+    @Test
     fun `image range reuses original edge after active edge switches`() = withCloudflareImages {
         val original = "104.18.0.1"
         val next = "104.18.0.2"
@@ -1400,6 +1434,7 @@ class CronetEdgeRouterTest {
         discoveredIpProvider: () -> String? = { null },
         isImageLoadingRouter: Boolean = false,
         imageRouterFactory: (() -> CronetEdgeRouter)? = null,
+        imageRecordProvider: () -> CfDiscoveredEdges = { CfDiscoveredEdges.load() },
     ): CronetEdgeRouter {
         val directExecutor = Executor { it.run() }
         val directService = DirectExecutorService(directExecutor)
@@ -1438,6 +1473,7 @@ class CronetEdgeRouterTest {
             discoveredIpProvider = discoveredIpProvider,
             imageRouterFactory = imageRouterFactory,
             isImageLoadingRouter = isImageLoadingRouter,
+            imageRecordProvider = imageRecordProvider,
         )
     }
 
