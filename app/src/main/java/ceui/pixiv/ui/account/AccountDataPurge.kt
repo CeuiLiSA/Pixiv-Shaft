@@ -4,6 +4,7 @@ import android.content.Context
 import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.UserEntity
+import ceui.pixiv.auth.logoutHistoryAccount
 import ceui.pixiv.db.mirror.BookmarkMirrorReadyBanner
 import ceui.pixiv.feeds.cache.FeedCacheBackend
 import ceui.pixiv.feeds.cache.defaultFeedCacheBackend
@@ -48,9 +49,7 @@ object AccountDataPurge {
      * 把 [targetUid] 从本机移除。**调用方负责切 IO**（内部也会切一次，重复切是廉价的）。
      * 正常返回时，该 uid 的凭证行已经从 `user_table` 移除。
      *
-     * [purgeLocalData] = false 时**跳过 1~3 步**、只删凭证行 —— 对应确认弹窗上那个复选框没勾的
-     * 情形。注意它跳过的正是「会碰 ServicesProvider 与 MMKV」的那几步，所以不勾时整条链路
-     * 只落一次 `deleteUser`，不会顺手把别的账号的缓存也搅一遍。
+     * [purgeLocalData] = false 时跳过 1~3 步，仍会删除账号凭证并撤销该账号的云历史会话。
      */
     suspend fun purgeAccountData(
         context: Context,
@@ -91,11 +90,15 @@ object AccountDataPurge {
                 }
             }
 
+            logoutHistoryAccount(app, targetUid)
+
             // 4. 凭证行**永远**删。这一步之后账号在界面上就不存在了，放最后保证前面任何一步失败
             //    都不会留下「账号没了、数据还在」；不兜异常，失败要让调用方知道账号其实没删掉。
             db.downloadDao().deleteUser(UserEntity().apply { userID = targetUid })
             Timber.tag(TAG).i(
-                "已从本地移除账号 %d（一并清理关联数据=%b）", targetUid, purgeLocalData
+                "已从本地移除账号 %d（一并清理关联数据=%b）",
+                targetUid,
+                purgeLocalData
             )
         }
     }

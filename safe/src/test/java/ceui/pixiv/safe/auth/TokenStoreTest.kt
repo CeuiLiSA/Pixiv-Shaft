@@ -1,11 +1,11 @@
 package ceui.pixiv.safe.auth
 
 import com.google.gson.Gson
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.io.IOException
 
 class TokenStoreTest {
 
@@ -29,6 +29,22 @@ class TokenStoreTest {
         val second = store.refreshAttempt("session-1", 4L)
 
         assertNotEquals(first, second)
+    }
+
+    @Test
+    fun `clearing one account leaves other refresh attempts intact`() {
+        val store = TokenStore(FakeAuthKeyValueStore(), Gson())
+        val first = store.forAccount(1)
+        val second = store.forAccount(2)
+        val legacyAttempt = store.refreshAttempt("session", 3L)
+        val firstAttempt = first.refreshAttempt("session", 3L)
+        val secondAttempt = second.refreshAttempt("session", 3L)
+
+        assertNotEquals(firstAttempt, secondAttempt)
+        first.clear()
+        assertNotEquals(firstAttempt, store.forAccount(1).refreshAttempt("session", 3L))
+        assertEquals(secondAttempt, store.forAccount(2).refreshAttempt("session", 3L))
+        assertEquals(legacyAttempt, store.refreshAttempt("session", 3L))
     }
 
     @Test

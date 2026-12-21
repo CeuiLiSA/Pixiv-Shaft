@@ -53,6 +53,36 @@ internal constructor(
         if (storeId == STORE_ID) KEY_ALIAS else "$storeId.aes",
     )
 
+    fun forAccount(uid: Long): TokenStore {
+        require(uid > 0)
+        val prefix = "account.$uid."
+        // Keep account slots in the same backup-excluded MMKV file.
+        val scoped = object : AuthKeyValueStore {
+            override fun decodeString(key: String) = store.decodeString(prefix + key)
+            override fun encodeString(key: String, value: String) = store.encodeString(prefix + key, value)
+            override fun removeValue(key: String) = store.removeValue(prefix + key)
+            override fun removeValues(keys: Array<String>) = store.removeValues(keys.map { prefix + it }.toTypedArray())
+            override fun sync() = store.sync()
+        }
+        return TokenStore(scoped, gson, "$keyAlias.$uid")
+    }
+
+    @Synchronized
+    fun migrateLegacySession() {
+        val legacy = load()?.takeIf { it.uid > 0 } ?: return
+        val account = forAccount(legacy.uid)
+        if (account.load() == null) {
+            // Preserve the idempotency key if a refresh was interrupted before upgrade.
+            store.decodeString(KEY_REFRESH_ATTEMPT)?.let { encoded ->
+                if (!account.store.encodeString(KEY_REFRESH_ATTEMPT, encoded)) {
+                    throw IOException("failed to migrate auth refresh attempt")
+                }
+            }
+            account.save(legacy)
+        }
+        clear()
+    }
+
     @Synchronized
     fun load(): AuthSession? {
         val envelope = store.decodeString(KEY_SESSION)?.takeIf { it.isNotBlank() } ?: return null
@@ -126,8 +156,8 @@ internal constructor(
             }
         if (
             existing?.sessionId == sessionId &&
-                existing.generation == generation &&
-                existing.id.isNotBlank()
+            existing.generation == generation &&
+            existing.id.isNotBlank()
         ) {
             AuthLog.debug("durable refresh attempt reused generation=$generation")
             return existing.id
@@ -183,10 +213,10 @@ internal constructor(
         val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         val flags = Base64.NO_WRAP or Base64.URL_SAFE
         return listOf(
-                ENVELOPE_VERSION,
-                Base64.encodeToString(cipher.iv, flags),
-                Base64.encodeToString(ciphertext, flags),
-            )
+            ENVELOPE_VERSION,
+            Base64.encodeToString(cipher.iv, flags),
+            Base64.encodeToString(ciphertext, flags),
+        )
             .joinToString(":")
     }
 
@@ -198,9 +228,9 @@ internal constructor(
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                    keyAlias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setRandomizedEncryptionRequired(true)

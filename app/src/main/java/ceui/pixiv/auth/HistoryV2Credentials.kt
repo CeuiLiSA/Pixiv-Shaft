@@ -1,5 +1,6 @@
 package ceui.pixiv.auth
 
+import android.content.Context
 import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.HistoryViewer
 import ceui.pixiv.safe.auth.AuthSession
@@ -9,6 +10,10 @@ import ceui.pixiv.safe.auth.TokenStore
 import ceui.pixiv.ui.history.HistoryV2Origin
 import ceui.pixiv.ui.history.HistoryV2Token
 import com.google.gson.JsonParser
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -16,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 internal class HistoryContinuitySession(val id: String, val receipt: String?)
 
@@ -33,32 +39,47 @@ class HistoryV2Credentials internal constructor(
 
     private val lock = Any()
     private val store by lazy(storeFactory)
-    private var loaded = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var legacyMigrated = false
     private var session: AuthSession? = null
-    private var sessionOwner = history.viewer.value.takeIf { it.uid > 0 }
+    private var sessionOwner: HistoryViewer? = null
+    private var loggedOutViewer: HistoryViewer? = null
     private var refreshOwner: HistoryViewer? = null
     private var refresher: RefreshCoordinator? = null
 
     init {
-        val initial = history.viewer.value
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            var owner = initial
-            history.viewer.collect { next ->
-                if (owner != next && owner.uid > 0) {
-                    val previous = synchronized(lock) {
-                        load()?.takeIf { it.uid == owner.uid && (sessionOwner == null || sessionOwner == owner) }
-                            ?.also { clear() }
+        scope.launch {
+            history.viewer.collect {
+                synchronized(lock) {
+                    // Read the latest viewer under the lock so a delayed emission cannot evict a new session.
+                    val current = history.viewer.value
+                    if (sessionOwner != current) {
+                        sessionOwner = null
+                        session = null
                     }
-                    if (previous != null) {
-                        launch {
-                            runCatching {
-                                origin.api().logout(LogoutRequest(previous.refreshToken, previous.deviceId))
-                                    .errorBody()?.close()
-                            }
-                        }
+                    if (refreshOwner != current) {
+                        refreshOwner = null
+                        refresher = null
                     }
                 }
-                owner = next
+            }
+        }
+    }
+
+    internal fun logout(uid: Long) {
+        if (uid <= 0) return
+        val previous = synchronized(lock) {
+            val viewer = history.viewer.value
+            if (viewer.uid == uid) loggedOutViewer = viewer
+            val legacy = store.load()?.takeIf { it.uid == uid }
+            val credential = accountStore(uid).load()?.takeIf { it.uid == uid } ?: legacy
+            if (legacy != null) store.clear()
+            clear(uid)
+            credential
+        } ?: return
+        scope.launch {
+            runCatching {
+                origin.api().logout(LogoutRequest(previous.refreshToken, previous.deviceId)).errorBody()?.close()
             }
         }
     }
@@ -78,7 +99,7 @@ class HistoryV2Credentials internal constructor(
         synchronized(lock) {
             val current = current(viewer)?.takeIf { it.sessionId == expectedSessionId } ?: return false
             val updated = current.copy(historyContinuityReceipt = receipt)
-            if (runCatching { store.save(updated) }.isFailure) return false
+            if (runCatching { accountStore(viewer.uid).save(updated) }.isFailure) return false
             session = updated
             true
         }
@@ -124,7 +145,7 @@ class HistoryV2Credentials internal constructor(
         override fun clearCurrentSession() {
             synchronized(lock) {
                 val current = scopedSession()
-                if (current != null && current.accessToken == sent) clear()
+                if (current != null && current.accessToken == sent) clear(viewer.uid)
             }
         }
     }
@@ -135,9 +156,13 @@ class HistoryV2Credentials internal constructor(
     }
 
     private fun current(viewer: HistoryViewer): AuthSession? = synchronized(lock) {
-        if (!isCurrent(viewer) || (sessionOwner != null && sessionOwner != viewer)) return@synchronized null
-        load()?.takeIf { it.uid == viewer.uid && it.refreshExpiresAt > System.currentTimeMillis() }
-            ?.also { sessionOwner = viewer }
+        if (!isCurrent(viewer) || loggedOutViewer == viewer) return@synchronized null
+        if (sessionOwner != viewer) {
+            val migrationComplete = migrateLegacy()
+            session = runCatching { accountStore(viewer.uid).load() }.getOrNull()
+            sessionOwner = viewer.takeIf { migrationComplete || session != null }
+        }
+        session?.takeIf { it.uid == viewer.uid && it.refreshExpiresAt > System.currentTimeMillis() }
     }
 
     private fun coordinator(viewer: HistoryViewer): RefreshCoordinator = synchronized(lock) {
@@ -155,7 +180,7 @@ class HistoryV2Credentials internal constructor(
         val stale = current(viewer) ?: return null
         val attempt = synchronized(lock) {
             if (currentGeneration(viewer, stale) == null) return null
-            runCatching { store.refreshAttempt(stale.sessionId, stale.generation) }.getOrNull()
+            runCatching { accountStore(viewer.uid).refreshAttempt(stale.sessionId, stale.generation) }.getOrNull()
         } ?: return null
         if (!isCurrent(viewer)) return null
         val response = runCatching {
@@ -173,46 +198,63 @@ class HistoryV2Credentials internal constructor(
                 }
             }
             if (error == "invalid_grant" || error == "token_reuse_detected") {
-                synchronized(lock) { if (currentGeneration(viewer, stale) != null) clear() }
+                synchronized(lock) { if (currentGeneration(viewer, stale) != null) clear(viewer.uid) }
             }
             return null
         }
         val result = response.body()?.session(viewer.uid, stale.deviceId) ?: return null
         if (result.sessionId != stale.sessionId || result.generation <= stale.generation) return null
         return synchronized(lock) {
-            val current = currentGeneration(viewer, stale) ?: return null
+            // A completed rotation must be saved even if the user switched away during the request.
+            // The old slot may only be updated while it still holds the exact session being rotated.
+            val account = accountStore(viewer.uid)
+            val current = runCatching { account.load() }.getOrNull()?.takeIf {
+                it.uid == viewer.uid && it.sessionId == stale.sessionId && it.generation == stale.generation
+            } ?: return null
             val withReceipt = result.copy(historyContinuityReceipt = current.historyContinuityReceipt)
-            if (save(viewer, withReceipt)) result.accessToken else null
+            if (!persist(account, withReceipt)) return null
+            if (sessionOwner?.uid == viewer.uid) session = withReceipt
+            result.accessToken.takeIf { isCurrent(viewer) }
         }
     }
 
     private fun currentGeneration(viewer: HistoryViewer, expected: AuthSession): AuthSession? =
         current(viewer)?.takeIf { it.sessionId == expected.sessionId && it.generation == expected.generation }
 
-    private fun load(): AuthSession? {
-        if (!loaded) {
-            session = runCatching { store.load() }.getOrNull()
-            loaded = true
+    private fun migrateLegacy(): Boolean {
+        if (!legacyMigrated) {
+            legacyMigrated = runCatching { store.migrateLegacySession() }.isSuccess
         }
-        return session
+        return legacyMigrated
     }
 
+    private fun accountStore(uid: Long): TokenStore = store.forAccount(uid)
+
     private fun save(viewer: HistoryViewer, credential: AuthSession): Boolean {
-        if (runCatching { store.save(credential) }.isFailure) return false
-        loaded = true
+        if (!isCurrent(viewer) || loggedOutViewer == viewer) return false
+        if (!persist(accountStore(viewer.uid), credential)) return false
         sessionOwner = viewer
         session = credential
-        runCatching { store.clearRefreshAttempt() }
+        migrateLegacy()
         return true
     }
 
-    private fun clear() {
-        loaded = true
-        sessionOwner = null
-        session = null
-        refreshOwner = null
-        refresher = null
-        runCatching { store.clear() }
+    private fun persist(account: TokenStore, credential: AuthSession): Boolean {
+        if (runCatching { account.save(credential) }.isFailure) return false
+        runCatching { account.clearRefreshAttempt() }
+        return true
+    }
+
+    private fun clear(uid: Long) {
+        if (sessionOwner?.uid == uid) {
+            sessionOwner = null
+            session = null
+        }
+        if (refreshOwner?.uid == uid) {
+            refreshOwner = null
+            refresher = null
+        }
+        accountStore(uid).clear()
     }
 
     private fun HistoryV2Token.session(uid: Long, deviceId: String): AuthSession? {
@@ -225,4 +267,17 @@ class HistoryV2Credentials internal constructor(
         }
         return AuthSession(uid, sessionId, deviceId, accessToken, accessExpiresAt, refreshToken, refreshExpiresAt, generation)
     }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface HistoryV2CredentialsEntryPoint {
+    fun historyV2Credentials(): HistoryV2Credentials
+}
+
+fun logoutHistoryAccount(context: Context, uid: Long) {
+    runCatching {
+        EntryPointAccessors.fromApplication(context, HistoryV2CredentialsEntryPoint::class.java)
+            .historyV2Credentials().logout(uid)
+    }.onFailure { Timber.tag("HistoryV2Credentials").w(it, "Could not clear history session for uid=%d", uid) }
 }

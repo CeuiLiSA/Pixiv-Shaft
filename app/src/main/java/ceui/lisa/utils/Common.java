@@ -131,6 +131,7 @@ public class Common {
                         finishLogOut();
                     });
         } else {
+            ceui.pixiv.auth.HistoryV2CredentialsKt.logoutHistoryAccount(context, uid);
             finishLogOut();
         }
     }
