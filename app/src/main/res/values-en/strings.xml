@@ -3061,6 +3061,8 @@
     <string name="local_novel_clear_confirm_msg">This only removes the selected library folder. Your local .txt files won\'t be deleted.</string>
     <string name="image_host_title">Image proxy</string>
     <string name="image_host_recommendation">If you use your own proxy or are outside mainland China, we recommend %1$s.</string>
+    <string name="image_edge_route_notice_title">Image acceleration may be using a different route</string>
+    <string name="image_edge_route_notice_message">An external tool may have changed the image proxy target. Images may be reaching the official Pixiv server (i.pximg.net).</string>
     <string name="image_host_pixiv_official">Pixiv official (i.pximg.net)</string>
     <string name="image_host_pixiv_cf">Pixiv official (Cloudflare CDN)</string>
     <string name="image_host_pixiv_cat">pixiv.cat proxy</string>

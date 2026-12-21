@@ -62,15 +62,20 @@ object CfPreferredDns : Dns {
      * and its URL and TLS SNI stay unchanged.
      */
     @JvmStatic
-    fun cloudflareImageEdgeDns(): Dns = object : Dns {
+    @JvmOverloads
+    fun cloudflareImageEdgeDns(fallback: Dns = IPv4OnlyDns): Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> =
-            if (isImageHost(hostname)) cloudflareImageAddresses(hostname) else IPv4OnlyDns.lookup(hostname)
+            if (isImageHost(hostname)) cloudflareImageAddresses(hostname) else fallback.lookup(hostname)
     }
 
     @JvmStatic
     @Throws(UnknownHostException::class)
     fun cloudflareImageAddresses(hostname: String): List<InetAddress> {
-        CfPreferredEdgeStore.resolvePinnedIfActive(hostname)?.let { return it }
+        if (isImageHost(hostname)) {
+            CfPreferredEdgeStore.activeIpv4OrNull()?.let { ip ->
+                CloudflareIpv4Ranges.toInetAddress(hostname, ip)?.let { return listOf(it) }
+            }
+        }
         val candidates = LinkedHashSet<String>().apply {
             add(CronetEdgeRouter.peekPreferredEdgeIp())
             addAll(CronetEdgeRouter.DEFAULT_EDGE_IPS)

@@ -3008,6 +3008,8 @@
     <string name="local_novel_clear_confirm_msg">Hanya folder pustaka yang dipilih yang dihapus; file txt lokal tidak akan dihapus.</string>
     <string name="image_host_title">Proxy akselerasi gambar</string>
     <string name="image_host_recommendation">Jika Anda memakai proxy sendiri atau berada di luar Tiongkok daratan, sebaiknya pilih %1$s.</string>
+    <string name="image_edge_route_notice_title">Rute akselerasi gambar mungkin berubah</string>
+    <string name="image_edge_route_notice_message">Alat eksternal mungkin mengubah tujuan proksi gambar. Gambar mungkin diambil dari server resmi Pixiv (i.pximg.net).</string>
     <string name="image_host_pixiv_official">Pixiv resmi (i.pximg.net)</string>
     <string name="image_host_pixiv_cat">Reverse proxy pixiv.cat</string>
     <string name="image_host_pixiv_re">Reverse proxy pixiv.re (disarankan untuk Tiongkok daratan)</string>

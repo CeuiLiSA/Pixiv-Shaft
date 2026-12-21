@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.Dns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,7 +68,7 @@ class HttpDnsTest {
     }
 
     @Test
-    fun `PIXIV_CF does not bypass image DNS when direct connect is disabled`() {
+    fun `non-direct Cloudflare client pins image DNS without changing the general resolver`() {
         val previousSettings = Shaft.sSettings
         val previousMode = ImageHostManager.getMode()
         Shaft.sSettings = Settings().apply {
@@ -78,6 +79,21 @@ class HttpDnsTest {
             ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
             assertFalse(CfPreferredDns.bypassImageDns("i.pximg.net"))
             assertFalse(CfPreferredDns.isCfHost("i.pximg.net"))
+            val origin = listOf(InetAddress.getByName("210.140.139.134"))
+            val fallbackQueries = mutableListOf<String>()
+            val imageDns = CfPreferredDns.cloudflareImageEdgeDns(
+                object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        fallbackQueries += hostname
+                        return origin
+                    }
+                },
+            )
+            val edges = imageDns.lookup("i.pximg.net")
+            assertTrue(edges.isNotEmpty())
+            assertTrue(edges.all { CloudflareIpv4Ranges.isCloudflareIpv4(it.hostAddress) })
+            assertEquals(origin, imageDns.lookup("proxy.example"))
+            assertEquals(listOf("proxy.example"), fallbackQueries)
         } finally {
             Shaft.sSettings = previousSettings
             ImageHostManager.setMode(previousMode)

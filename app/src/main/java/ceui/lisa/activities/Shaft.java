@@ -115,6 +115,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.analytics.Analytics analytics;
     @Inject ceui.lisa.http.CfPreferredEdgeController cfPreferredEdgeController;
     @Inject ceui.lisa.http.CfEdgeDiscovery cfEdgeDiscovery;
+    @Inject ceui.lisa.http.ImageEdgeRouteNotice imageEdgeRouteNotice;
     @Inject ceui.pixiv.db.DbStallRecordStore dbStallRecordStore;
     @Inject ceui.pixiv.db.DbStallBanner dbStallBanner;
 
@@ -855,6 +856,7 @@ public class Shaft extends Application implements ServicesProvider {
             // 冷启动时首个 onResume 早于 banner 系统就绪，那条「更新包已下好」的
             // 提示会在 onResume 里被跳过；这里补一次，免得它一直欠到用户下次切页。
             apkDownloadManager.onBannerReady();
+            if (imageEdgeRouteNotice != null) imageEdgeRouteNotice.onBannerReady();
         });
 
         // 网络变化时停掉下载队列。CONNECTIVITY_ACTION 只与下载有关，首帧不需要。
@@ -1086,9 +1088,15 @@ public class Shaft extends Application implements ServicesProvider {
         // 原始 i.pximg.net 有效，会打死 pixiv.cat / 自定义反代。所以非 PIXIV 模式下
         // 图片客户端退回系统 DNS + 标准 TLS。API 客户端(Retro/Client 的 Cronet 直连)
         // 与本客户端相互独立，不受影响。
-        if (sSettings.isDirectConnect() && ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
-            // 标准 TLS 保留原始 Host 和 SNI；图片加载专用 client 在直连时再启用 Cronet。
-            glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns());
+        if (ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
+            // 图片固定走边缘地址。显式代理仍由 OkHttp 按系统设置处理。
+            if (sSettings.isDirectConnect()) {
+                glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns());
+            } else {
+                glideBuilder.dns(ceui.lisa.http.CfPreferredDns.cloudflareImageEdgeDns(okhttp3.Dns.SYSTEM));
+                OkHttpClient client = glideBuilder.build();
+                return imageEdgeRouteNotice == null ? client : imageEdgeRouteNotice.observe(client);
+            }
         } else if (sSettings.isDirectConnect() && !ceui.lisa.http.ImageHostManager.INSTANCE.requiresStandardClient()) {
             // 官方源保持 HTTP/1.1，使用自定义 DNS 和无 SNI 的 TLS。
             try {
