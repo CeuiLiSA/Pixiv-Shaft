@@ -173,32 +173,63 @@ public class Manager {
      * `newBuilder()` 继承全局 client 的 DNS / SSL 等配置，移除图片显示用的 URL 进度
      * 拦截器：Manager 自己在 pumpBytes 上报进度，不能再把独立请求的进度混进显示任务。
      */
-    private volatile OkHttpClient mDownloadOkHttpClient;
-    private OkHttpClient getDownloadOkHttpClient() {
-        OkHttpClient cached = mDownloadOkHttpClient;
-        if (cached != null) return cached;
-        synchronized (this) {
-            if (mDownloadOkHttpClient == null) {
-                OkHttpClient base = ((Shaft) Shaft.getContext()).getOkHttpClient();
-                mDownloadOkHttpClient = buildDownloadOkHttpClient(
-                        base, ((Shaft) Shaft.getContext()).getDownloadProgress());
-            }
-            return mDownloadOkHttpClient;
+    private static final class CachedDownloadClient {
+        final OkHttpClient base;
+        final OkHttpClient client;
+
+        CachedDownloadClient(OkHttpClient base, OkHttpClient client) {
+            this.base = base;
+            this.client = client;
         }
+    }
+
+    private volatile OkHttpClient mDownloadOkHttpClient;
+    private volatile CachedDownloadClient mCachedDownloadClient;
+
+    private OkHttpClient getDownloadOkHttpClient() {
+        OkHttpClient injected = mDownloadOkHttpClient;
+        CachedDownloadClient cached = mCachedDownloadClient;
+        if (injected == null || cached == null || cached.client != injected) {
+            return resolveDownloadOkHttpClient();
+        }
+        Shaft shaft = (Shaft) Shaft.getContext();
+        OkHttpClient base = shaft.getImageLoadingOkHttpClient();
+        if (cached.base == base) return cached.client;
+        return resolveDownloadOkHttpClient();
+    }
+
+    private synchronized OkHttpClient resolveDownloadOkHttpClient() {
+        OkHttpClient injected = mDownloadOkHttpClient;
+        CachedDownloadClient cached = mCachedDownloadClient;
+        // 单测可能通过反射直接注入 mDownloadOkHttpClient，未走 mCachedDownloadClient 时保留注入值。
+        if (injected != null && (cached == null || cached.client != injected)) {
+            return injected;
+        }
+        Shaft shaft = (Shaft) Shaft.getContext();
+        OkHttpClient base = shaft.getImageLoadingOkHttpClient();
+        if (cached != null && cached.base == base) {
+            return cached.client;
+        }
+        cached = new CachedDownloadClient(
+                base, buildDownloadOkHttpClient(base, shaft.getDownloadProgress()));
+        mCachedDownloadClient = cached;
+        mDownloadOkHttpClient = cached.client;
+        return cached.client;
     }
 
     /**
      * 下载 client 的读超时（毫秒）—— 断流文案「已断流N/10s」的分母。
      *
-     * 读的是**下载这条 client**（由全局 client `newBuilder()` 派生，超时同源）：非直连 =
-     * OkHttp 默认 10s，直连 = {@code Shaft.buildOkHttpClient} 显式设的 30s。不硬编码。
-     *
-     * 收在这里读的原因：OkHttp 的 {@code readTimeoutMillis} 是 Kotlin 属性、JVM 访问器是**方法**、
-     * 字段本身 private —— Java 侧只能写 {@code readTimeoutMillis()}。UI 层不必碰这个 API。
+     * 读超时来自全局 {@code Shaft.getOkHttpClient()}（{@code getImageLoadingOkHttpClient()} 与
+     * {@code buildDownloadOkHttpClient()} 均不改变读超时）。未初始化下载 client 时直接读基础
+     * client，避免 UI 主线程在 {@code ActiveListV3Fragment.onViewCreated} 里顺带触发 Cronet
+     * 图片引擎初始化。
      */
     @SuppressWarnings("deprecation")
     public long getDownloadReadTimeoutMillis() {
-        return getDownloadOkHttpClient().readTimeoutMillis();
+        OkHttpClient cached = mDownloadOkHttpClient;
+        if (cached != null) return cached.readTimeoutMillis();
+        return ((Shaft) Shaft.getContext()).getOkHttpClient().readTimeoutMillis();
     }
 
     /**
@@ -1176,17 +1207,9 @@ public class Manager {
                     && sourceUrl.encodedPath().startsWith("/img-original/")
                     && directConnect
                     && ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode();
-            OkHttpClient edgeClient;
-            if (useCloudflareEdge) {
-                Shaft shaft = (Shaft) Shaft.getContext();
-                edgeClient = buildDownloadOkHttpClient(
-                        shaft.getImageLoadingOkHttpClient(), shaft.getDownloadProgress());
-            } else {
-                edgeClient = client;
-            }
             int maxSlices = StagedDownloadEdge.maxSlicesForConcurrency(Math.max(activeCount(), 1));
             edge = new StagedDownloadEdge(
-                    edgeClient, directConnect, useCloudflareEdge, maxSlices, hostThrottleMemory);
+                    client, directConnect, useCloudflareEdge, maxSlices, hostThrottleMemory);
         }
         final StagedDownloadEdge stagedEdge = edge;
 

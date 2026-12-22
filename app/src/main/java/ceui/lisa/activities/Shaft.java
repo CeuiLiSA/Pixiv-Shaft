@@ -1017,9 +1017,18 @@ public class Shaft extends Application implements ServicesProvider {
         return mOkHttpClient;
     }
 
+    /**
+     * 图片 / 动图 / 下载 / 壁纸共用的统一图片客户端。
+     *
+     * <p>直连且处于 {@code PIXIV_CF}（Cloudflare CDN）模式时，在 {@link #getOkHttpClient()} 之上挂载
+     * {@link ceui.lisa.http.CronetInterceptor#installOnImageLoading}（Cronet H3 / ECH / 优选边缘）；
+     * 其余模式直接返回 {@link #getOkHttpClient()}，共享同一连接池与 DNS/TLS 配置。
+     * 凡请求 {@code i.pximg.net} 媒体资源（含原图、缩略图、动图 zip、壁纸）的链路都应由此派生。
+     */
     public synchronized OkHttpClient getImageLoadingOkHttpClient() {
         OkHttpClient base = getOkHttpClient();
-        if (!sSettings.isDirectConnect() || !ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
+        if (sSettings == null || !sSettings.isDirectConnect()
+                || !ceui.lisa.http.ImageHostManager.INSTANCE.isCloudflareEdgeMode()) {
             return base;
         }
         if (imageLoadingOkHttpClient == null) {

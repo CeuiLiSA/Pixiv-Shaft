@@ -127,13 +127,25 @@ class ShaftMuzeiArtProvider : MuzeiArtProvider() {
         private const val TAG = "MuzeiProvider"
 
         /**
-         * 复用 app 的图片 client(直连 HttpDns / 无 SNI / 代理 host 都在里面),只放宽读超时:
-         * 原图动辄 10MB+,Muzei 是后台慢慢拉,不必卡 Glide 的默认超时。
+         * 复用 app 的统一图片 client（PIXIV_CF 直连 Cronet / PIXIV 直连无 SNI / 代理 host 都在里面），
+         * 只放宽读超时：原图动辄 10MB+，Muzei 是后台慢慢拉，不必卡 Glide 的默认超时。
          */
-        private val imageClient: OkHttpClient by lazy {
-            (Shaft.getContext() as Shaft).okHttpClient.newBuilder()
+        internal fun buildImageClient(base: OkHttpClient): OkHttpClient =
+            base.newBuilder()
                 .readTimeout(120, TimeUnit.SECONDS)
                 .build()
-        }
+
+        @Volatile
+        private var cachedImageClient: Pair<OkHttpClient, OkHttpClient>? = null
+
+        internal val imageClient: OkHttpClient
+            get() {
+                val base = (Shaft.getContext() as Shaft).imageLoadingOkHttpClient
+                val cached = cachedImageClient
+                if (cached != null && cached.first === base) return cached.second
+                return buildImageClient(base).also { derived ->
+                    cachedImageClient = base to derived
+                }
+            }
     }
 }

@@ -718,11 +718,8 @@ public class CronetInterceptor implements Interceptor {
                 }
             }, sExecutor);
 
-            // 转发 OkHttp headers
-            Headers headers = request.headers();
-            for (int i = 0; i < headers.size(); i++) {
-                builder.addHeader(headers.name(i), headers.value(i));
-            }
+            // 转发 OkHttp headers（过滤 RFC 9113/9114 禁止的逐跳头，如低速重连附带的 Connection: close）
+            copyRequestHeaders(request.headers(), builder::addHeader);
 
             // 设置 HTTP method 和 body
             RequestBody requestBody = request.body();
@@ -969,10 +966,8 @@ public class CronetInterceptor implements Interceptor {
                 }
             }, sImageExecutor);
 
-            Headers headers = request.headers();
-            for (int i = 0; i < headers.size(); i++) {
-                builder.addHeader(headers.name(i), headers.value(i));
-            }
+            // 过滤逐跳头（如低速重连的 Connection: close），避免透传到 Cronet H2/H3。
+            copyRequestHeaders(request.headers(), builder::addHeader);
 
             UrlRequest urlRequest = builder.build();
             stream.request = urlRequest;
@@ -1506,6 +1501,23 @@ public class CronetInterceptor implements Interceptor {
         out.write(buf);
         buf.clear();
         return true;
+    }
+
+    static boolean isHopByHopHeader(String name) {
+        return "Connection".equalsIgnoreCase(name)
+                || "Keep-Alive".equalsIgnoreCase(name)
+                || "Proxy-Connection".equalsIgnoreCase(name)
+                || "Transfer-Encoding".equalsIgnoreCase(name)
+                || "Upgrade".equalsIgnoreCase(name);
+    }
+
+    static void copyRequestHeaders(Headers headers, java.util.function.BiConsumer<String, String> target) {
+        for (int i = 0; i < headers.size(); i++) {
+            String name = headers.name(i);
+            if (!isHopByHopHeader(name)) {
+                target.accept(name, headers.value(i));
+            }
+        }
     }
 
     static ResponseBody bodyOf(Buffer buffer, MediaType mediaType) {

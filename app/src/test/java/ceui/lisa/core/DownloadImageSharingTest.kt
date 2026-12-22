@@ -186,8 +186,12 @@ class DownloadImageSharingTest {
             val tracker = ProgressTracker(refreshIntervalMs = 0)
             val guardedCalls = AtomicInteger()
             val guard = Interceptor { chain -> guardedCalls.incrementAndGet(); chain.proceed(chain.request()) }
-            val displayClient = tracker.install(OkHttpClient.Builder().addNetworkInterceptor(guard)).build()
+            val appInterceptor = Interceptor { chain -> chain.proceed(chain.request()) }
+            val displayClient = tracker.install(
+                OkHttpClient.Builder().addInterceptor(appInterceptor).addNetworkInterceptor(guard),
+            ).build()
             val downloadClient = Manager.buildDownloadOkHttpClient(displayClient, tracker)
+            assertTrue(downloadClient.interceptors.contains(appInterceptor))
             val request = Request.Builder().url(server.url("/same.jpg")).build()
             val displayUpdates = AtomicInteger()
             tracker.track(request.url.toString()) { displayUpdates.incrementAndGet() }.use {

@@ -842,14 +842,27 @@ object UgoiraEngine {
 
 private const val UGOIRA_PIPELINE_TAG = "UgoiraPipeline"
 
-// 复用 Glide 图片客户端:PIXIV 模式带直连加速(HttpDns IP 直连 + 无 SNI TLS,绕 GFW),
-// 代理模式(pixiv.cat/re/nl/自定义)是标准 DNS+TLS —— 和 app 加载图片同一条快路,只把
-// 读超时放宽到 120s 给大 zip。之前用裸 client 直连 i.pximg.net,墙内慢到 65KB/s(1MB 下 39s)。
-internal val ugoiraHttpClient: OkHttpClient by lazy {
-    (Shaft.getContext() as Shaft).okHttpClient.newBuilder()
+// 复用统一图片客户端（getImageLoadingOkHttpClient）：
+// - PIXIV_CF + 直连走 Cronet H3/ECH，避免明文 SNI 直连 Cloudflare IP 被 RST；
+// - PIXIV + 直连走 HttpDns + 无 SNI TLS；
+// - 反代/非直连模式走系统 DNS + 标准 TLS —— 与 Glide/原图同一条快路，只把读超时放宽到 120s 给大 zip。
+internal fun buildUgoiraHttpClient(base: OkHttpClient): OkHttpClient =
+    base.newBuilder()
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
-}
+
+@Volatile
+private var cachedUgoiraHttpClient: Pair<OkHttpClient, OkHttpClient>? = null
+
+internal val ugoiraHttpClient: OkHttpClient
+    get() {
+        val base = (Shaft.getContext() as Shaft).imageLoadingOkHttpClient
+        val cached = cachedUgoiraHttpClient
+        if (cached != null && cached.first === base) return cached.second
+        return buildUgoiraHttpClient(base).also { derived ->
+            cachedUgoiraHttpClient = base to derived
+        }
+    }
 
 /**
  * OkHttp 直下 zip 到 [target]。pixiv 服务器要 Referer，否则 403。
