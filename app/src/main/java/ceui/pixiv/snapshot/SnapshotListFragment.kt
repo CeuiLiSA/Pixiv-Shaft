@@ -299,7 +299,7 @@ class SnapshotListFragment : Fragment() {
             hasDeferredNewSnapshots = !resetScroll && !atTop && newHeadCount > 0
             val visible = if (hasDeferredNewSnapshots) all.drop(newHeadCount) else all
             val returnToTop = (resetScroll && all.size > previous.size) || (atTop && newHeadCount > 0)
-            adapter.submitList(visible, Runnable {
+            adapter.submitList(visible) {
                 if (_binding?.snapshotList === snapshotList) {
                     if (returnToTop) {
                         resetListToTop(snapshotList)
@@ -311,7 +311,7 @@ class SnapshotListFragment : Fragment() {
                         snapshotList.doOnPreDraw { scheduleCardPrewarm() }
                     }
                 }
-            })
+            }
             binding.snapshotSkeleton.isVisible = false
             binding.emptyHint.isVisible = visible.isEmpty()
             if (filter == null) onAutoSnapshotQuotaChanged?.invoke()
