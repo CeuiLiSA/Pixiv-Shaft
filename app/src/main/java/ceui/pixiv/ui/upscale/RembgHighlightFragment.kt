@@ -100,9 +100,14 @@ class RembgHighlightFragment : Fragment() {
 
         // Save cutout to gallery
         view.findViewById<TextView>(R.id.btn_save).setOnClickListener {
+            val appContext = requireContext().applicationContext
             val file = File(rembgPath)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "rembg_${System.currentTimeMillis()}.png")
+            viewLifecycleOwner.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    if (file.exists()) {
+                        saveImageToGallery(appContext, file, "rembg_${System.currentTimeMillis()}.png")
+                    }
+                }
             }
         }
 

@@ -219,13 +219,22 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             sizeText.setEnabled(false);
             sizeText.setText("…");
             new Thread(() -> {
-                Glide.get(appContext).clearDiskCache();
+                boolean success = false;
+                try {
+                    Glide.get(appContext).clearDiskCache();
+                    success = true;
+                } catch (Throwable t) {
+                    Timber.w(t, "image cache clear failed");
+                }
                 String size = AppFileUtils.formatSize(LegacyFile.imageCacheFolder(appContext));
+                final boolean cleared = success;
                 sizeText.post(() -> {
                     sizeText.setEnabled(true);
                     if (isAdded()) {
                         sizeText.setText(size);
-                        Common.showToast(getString(R.string.success_clearImageCache));
+                        Common.showToast(getString(cleared
+                                ? R.string.success_clearImageCache
+                                : R.string.clear_bulk_download_cache_failed), 2);
                     }
                 });
             }, "thumbnail-cache-clear").start();
@@ -237,12 +246,21 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             final M3SetRowView sizeText = baseBind.originalCacheSize;
             sizeText.setText("…");
             new Thread(() -> {
-                OriginalImageCacheManager.clearAll(appContext);
+                boolean success = false;
+                try {
+                    OriginalImageCacheManager.clearAll(appContext);
+                    success = true;
+                } catch (Throwable t) {
+                    Timber.w(t, "original cache clear failed");
+                }
+                final boolean cleared = success;
                 sizeText.post(() -> {
                     if (!isAdded()) {
                         return;
                     }
-                    Common.showToast(getString(R.string.success_clear_original_cache), 2);
+                    Common.showToast(getString(cleared
+                            ? R.string.success_clear_original_cache
+                            : R.string.clear_bulk_download_cache_failed), 2);
                     loadOriginalCacheSizeAsync(sizeText);
                 });
             }, "orig-cache-clear").start();
@@ -256,15 +274,24 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             final M3SetRowView sizeText = baseBind.gifCacheSize;
             sizeText.setText("…");
             new Thread(() -> {
-                AppFileUtils.deleteAllInDir(gifCache);
-                // 播放引擎的内存表还指着刚被删掉的文件。不清的话回详情页会命中
-                // peekReadyInMemory → Glide 加载失败 → 用户看到一个莫名其妙的「重试」。
-                UgoiraEngine.invalidateAll();
+                boolean success = false;
+                try {
+                    success = AppFileUtils.deleteAllInDir(gifCache);
+                } catch (Throwable t) {
+                    Timber.w(t, "gif cache clear failed");
+                } finally {
+                    // 播放引擎的内存表还指着刚被删掉的文件。不清的话回详情页会命中
+                    // peekReadyInMemory → Glide 加载失败 → 用户看到一个莫名其妙的「重试」。
+                    UgoiraEngine.invalidateAll();
+                }
+                final boolean cleared = success;
                 sizeText.post(() -> {
                     if (!isAdded()) {
                         return;
                     }
-                    Common.showToast(getString(R.string.success_clearGifCache), 2);
+                    Common.showToast(getString(cleared
+                            ? R.string.success_clearGifCache
+                            : R.string.clear_bulk_download_cache_failed), 2);
                     loadCacheSizeAsync(sizeText, gifCache);
                 });
             }, "gif-cache-clear").start();

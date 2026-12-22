@@ -810,13 +810,13 @@ public class Manager {
 
     public void clearAll() {
         stopAll();
-        AppDatabase.getAppDatabase(mContext).downloadDao().deleteAllDownloading();
         synchronized (this) {
             restoreGeneration++;
             restoreLiveUrls = null;
             content.clear();
         }
         ManagerReactive.invalidate();
+        AppDatabase.getAppDatabase(mContext).downloadDao().deleteAllDownloading();
     }
 
     public void clearOne(String uuid) {
@@ -834,12 +834,12 @@ public class Manager {
             content.remove(found);
             downloadItem = found;
         }
+        ManagerReactive.invalidate();
         DownloadingEntity entity = new DownloadingEntity();
         entity.setFileName(downloadItem.getName());
         entity.setUuid(downloadItem.getUuid());
         entity.setTaskGson(Shaft.sGson.toJson(downloadItem));
         AppDatabase.getAppDatabase(mContext).downloadDao().deleteDownloading(entity);
-        ManagerReactive.invalidate();
     }
 
     /**

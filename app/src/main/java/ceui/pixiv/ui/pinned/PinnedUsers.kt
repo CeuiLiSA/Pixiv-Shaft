@@ -7,17 +7,18 @@ import ceui.loxia.User
 import timber.log.Timber
 
 /**
- * 置顶作者的读取口（写入在 [ceui.pixiv.db.EntityWrapper.pinUser] / unpinUser）。
+ * 置顶作者的读取口（写入在 [ceui.pixiv.db.EntityWrapper.pinUser] / [ceui.pixiv.db.EntityWrapper.deletePinnedUser]）。
  *
  * 存的是 general_table 里 recordType=[RecordType.PINNED_USER] 的 [User] 全量 JSON，
  * 和「置顶标签」（search_table.pinned 的搜索历史行）是两套完全独立的数据 —— 用户反馈的
  * 正是「搜作者再置顶搜索词」会挤占置顶标签的格子。
+ *
+ * 查询是同步 Room 读取，调用方需在 IO 线程执行（搜索首页在 loadHistory 的 IO 段读取）。
  */
 object PinnedUsers {
 
     /**
-     * 搜索首页那一排横向格子的上限。那里只是个快捷入口，超出的部分在「我置顶的内容」页看，
-     * 且这条链路和它旁边的置顶标签一样跑在主线程上，不能不设防。
+     * 搜索首页那一排横向格子的上限。那里只是个快捷入口，超出的部分在「我置顶的内容」页看。
      */
     private const val SEARCH_ROW_LIMIT = 100
 

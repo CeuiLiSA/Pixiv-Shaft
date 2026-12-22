@@ -168,12 +168,18 @@ class AuthorTagMenuTest {
         }
         assertNull(authorAction(dialog))
         menuAction(dialog, R.string.string_442)!!.performClick()
+        awaitCondition {
+            PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)?.isPinned == true
+        }
         val pinned = PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
         assertTrue(pinned.isPinned)
         assertEquals("官方译名", pinnedTagTranslation(pinned.previewIllustsJson))
         dialog = openMenu(flow)
         assertNotNull(menuAction(dialog, R.string.string_443))
         menuAction(dialog, R.string.string_443)!!.performClick()
+        awaitCondition {
+            PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)?.isPinned == false
+        }
         assertFalse(PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD).isPinned)
         assertTrue(requests.isEmpty())
     }
@@ -255,8 +261,7 @@ class AuthorTagMenuTest {
             if (initialMatchGeneration == null) initialMatchGeneration = matchGeneration
             else assertEquals(initialMatchGeneration, matchGeneration)
             assertTrue(illustTag.getChildAt(0).performLongClick())
-            idle()
-            val dialog = ShadowDialog.getLatestDialog()
+            val dialog = awaitShowingDialog()
             assertTrue(requests.isEmpty())
             assertNull(shadowOf(host).nextStartedActivity)
             assertTrue(authorAction(dialog)!!.performClick())
@@ -337,9 +342,32 @@ class AuthorTagMenuTest {
 
     private fun openMenu(flow: V3TagFlowView): Dialog {
         assertTrue(flow.getChildAt(0).performLongClick())
-        idle()
+        val dialog = awaitShowingDialog()
         assertTrue(requests.isEmpty())
-        return ShadowDialog.getLatestDialog()
+        return dialog
+    }
+
+    private fun awaitShowingDialog(): Dialog {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            idle()
+            val dialog = ShadowDialog.getLatestDialog()
+            if (dialog != null && dialog.isShowing) return dialog
+            Thread.sleep(10)
+        }
+        idle()
+        val dialog = ShadowDialog.getLatestDialog()
+        assertNotNull("menu dialog did not appear", dialog)
+        return dialog!!
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < deadline) {
+            idle()
+            Thread.sleep(10)
+        }
+        idle()
     }
 
     /** 菜单行是文字的最近可点击祖先；文字与行之间可能隔着副标题列，不能写死 `parent`。 */
