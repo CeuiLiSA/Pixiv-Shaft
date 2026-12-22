@@ -4014,6 +4014,7 @@
     <string name="snapshot_backfill_detail_finished">Все работы обработаны</string>
     <string name="snapshot_backfill_retry_failed">Повторить ошибки (%1$d)</string>
     <string name="snapshot_backfill_done_action">Готово</string>
+    <string name="snapshot_backfill_view_snapshots">Посмотреть офлайн-снимки</string>
     <string name="snapshot_backfill_pause">Пауза</string>
     <string name="snapshot_backfill_resume">Продолжить</string>
     <string name="snapshot_backfill_stop">Остановить</string>

@@ -279,7 +279,8 @@ class SnapshotManagerFragment : Fragment() {
     private var backfillReload: Job? = null
 
     private fun scheduleBackfillReload() {
-        backfillReload?.cancel()
+        // 合并这段时间内完成的作品，连续补齐也不会一直推迟刷新。
+        if (backfillReload?.isActive == true) return
         backfillReload = viewLifecycleOwner.lifecycleScope.launch {
             delay(1_500)
             reloadAllTabs(resetScroll = false)

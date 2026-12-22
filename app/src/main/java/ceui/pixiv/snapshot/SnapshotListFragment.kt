@@ -66,7 +66,15 @@ class SnapshotListFragment : Fragment() {
     private var listLayout = IllustListLayout.MASONRY
     private var prewarmCapacity = 0
     private var cancelPendingCardPrewarm: (() -> Unit)? = null
-    private val cardPrewarmScrollListener = object : RecyclerView.OnScrollListener() {
+    private var hasDeferredNewSnapshots = false
+    private val snapshotScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            if (hasDeferredNewSnapshots && !recyclerView.canScrollVertically(-1)) {
+                hasDeferredNewSnapshots = false
+                reload()
+            }
+        }
+
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
             if (newState == RecyclerView.SCROLL_STATE_IDLE) scheduleCardPrewarm()
             else stopCardPrewarm()
@@ -123,7 +131,7 @@ class SnapshotListFragment : Fragment() {
         listLayout = IllustListLayout.current()
         installListLayout()
         val list = binding.snapshotList
-        list.addOnScrollListener(cardPrewarmScrollListener)
+        list.addOnScrollListener(snapshotScrollListener)
         val skeletonHost = binding.snapshotSkeleton
         list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val manager = list.layoutManager as? StaggeredGridLayoutManager
@@ -140,8 +148,7 @@ class SnapshotListFragment : Fragment() {
             listLayout = latest
             installListLayout()
         }
-        // 例行刷新:不清空、不回顶。看完一个快照返回时列表内容通常一模一样,
-        // Diff 出来是零变更,滚动位置原样保留。
+        // 看完快照返回时例行重读；新卡在列表顶部露出。
         reload()
         binding.snapshotList.doOnPreDraw { scheduleCardPrewarm() }
     }
@@ -252,27 +259,17 @@ class SnapshotListFragment : Fragment() {
 
     override fun onDestroyView() {
         stopCardPrewarm()
-        binding.snapshotList.removeOnScrollListener(cardPrewarmScrollListener)
+        binding.snapshotList.removeOnScrollListener(snapshotScrollListener)
+        hasDeferredNewSnapshots = false
         prewarmCapacity = 0
         super.onDestroyView()
         _binding = null
     }
 
-    /**
-     * [resetScroll] 只在导入/批量删除这类**结构性变更**后传 true。
-     * 单卡删除只移除一张卡，保留当前滚动位置即可，与浏览历史页行为一致。
-     * [reflow] 用于单卡删除后让 StaggeredGrid 重新分配 span，避免最后一张停在右列；
-     * 不会清空列表，也不会回顶。
-     *
-     * 三条路径都走**增量**提交（DiffUtil），不做「清空重填」：清空重填的 diff 是「全部 remove +
-     * 全部 insert」，动画只能是整片淡出再整片淡入，而导入/删除要的是「新卡插进来、旧卡不动」。
-     * 代价是清空重填顺带做的「新卡列分配推倒重来」没有了，新卡改由 SGLM 按当前锚点分配 —— 若看到
-     * 新卡被塞进右列、或与旧列错位，第一件事是给这条路径补一次 invalidateSpanAssignments()。
-     * [resetScroll] 的回顶排在提交回调里，且**只在本次结果比当前列表多（有新增）时**才做：导入的新卡排在顶部，不回顶看不到；删除不需要回顶，而设了 pending scroll 会让 SGLM 拿一个 -1 的锚点、整列表排不出卡片（详见下面的注释）。
-     */
+    /** [resetScroll] 在导入新增快照后回顶，[reflow] 在单卡删除后重新分配瀑布流列。 */
     fun reload(resetScroll: Boolean = false, reflow: Boolean = false) {
-        val appContext = requireContext().applicationContext
-        lifecycleScope.launch {
+        val appContext = _binding?.root?.context?.applicationContext ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
             val all = try {
                 withContext(Dispatchers.IO) {
                     val root = SnapshotRepository.root(appContext)
@@ -293,63 +290,54 @@ class SnapshotListFragment : Fragment() {
             }
             if (_binding == null) return@launch
             val snapshotList = binding.snapshotList
-            // 提交是异步的：这一刻 adapter 还是旧列表，用它的长度判断「这次有没有新增」。
-            val hadItems = adapter.itemCount
-            adapter.submitList(all, Runnable {
+            val previous = adapter.currentList
+            val previousIds = previous.mapTo(HashSet(previous.size)) { it.snapshotId }
+            val newHeadCount = all.indexOfFirst { it.snapshotId in previousIds }.coerceAtLeast(0)
+            val atTop = !snapshotList.canScrollVertically(-1)
+            // 与收藏库一致：在下方浏览时暂缓插入新表头，避免新卡独占视口上方的一行。
+            // 旧卡的删除和转正仍然提交；回顶时重新读库。
+            hasDeferredNewSnapshots = !resetScroll && !atTop && newHeadCount > 0
+            val visible = if (hasDeferredNewSnapshots) all.drop(newHeadCount) else all
+            val returnToTop = (resetScroll && all.size > previous.size) || (atTop && newHeadCount > 0)
+            adapter.submitList(visible, Runnable {
                 if (_binding?.snapshotList === snapshotList) {
-                    if (reflow) {
-                        // 只清「位置 → 列」的分配；各列自己的行缓存（Span.mCachedStart / mCachedEnd）它清不掉。
+                    if (returnToTop) {
+                        resetListToTop(snapshotList)
+                    } else if (reflow) {
                         (snapshotList.layoutManager as? StaggeredGridLayoutManager)
                             ?.invalidateSpanAssignments()
                     }
-                    // 有新增才回顶：导入的新卡排在顶部，不回顶看不到；删除保持当前位置不动。
-                    //（删除路径设 pending scroll 会被 SGLM 的锚点计算写坏，见
-                    // StaggeredManager#deferAnchorBreakingScroll。）
-                    if (resetScroll && all.size > hadItems) {
-                        resetStaggeredColumns(snapshotList)
-                        snapshotList.scrollToPosition(0)
-                    }
-                    if (all.isNotEmpty()) {
+                    if (visible.isNotEmpty()) {
                         snapshotList.doOnPreDraw { scheduleCardPrewarm() }
                     }
                 }
             })
             binding.snapshotSkeleton.isVisible = false
-            binding.emptyHint.isVisible = all.isEmpty()
+            binding.emptyHint.isVisible = visible.isEmpty()
             if (filter == null) onAutoSnapshotQuotaChanged?.invoke()
         }
     }
 
-    /**
-     * 回顶前按需把瀑布流的列状态归零。
-     *
-     * 位置 0 若仍是某个已附加、且已滑出顶部的旧卡（导入的卡片比现有卡片更旧时位置 0 不变），SGLM 会把
-     * `paddingTop - getDecoratedStart(item0)`（正数）当锚点偏移写进各列参考行，让某一列拿到正的起排 y
-     * —— 表现为某一列顶部空出一块。只有这种情形才需要重建列状态。
-     *
-     * 重建手段：`setSpanCount` 是 SGLM 唯一会 `new Span[]` 的公开口，抖一次列数即可把各列行缓存与
-     * span 分配一起清零。动画进行中重建会让内部计数对不上（子视图被清空的空白屏），所以先摘掉
-     * animator，下一帧再装回。
-     */
-    private fun resetStaggeredColumns(listView: RecyclerView) {
-        val manager = listView.layoutManager as? StaggeredGridLayoutManager ?: return
-        val first = manager.findViewByPosition(0)
-        // 竖向 SGLM 里 getDecoratedStart(item0) 等于 getDecoratedTop(item0) - topMargin
-        //（getDecoratedStart 是 OrientationHelper 的方法，LayoutManager 上没有）。
-        val firstStart = first?.let {
-            manager.getDecoratedTop(it) - ((it.layoutParams as? RecyclerView.LayoutParams)?.topMargin ?: 0)
-        } ?: return
-        if (firstStart >= listView.paddingTop) return
-        val animator = listView.itemAnimator
-        if (animator != null) {
+    private fun resetListToTop(listView: RecyclerView) {
+        val manager = listView.layoutManager as? StaggeredGridLayoutManager
+        if (manager != null) {
+            val animator = listView.itemAnimator
             listView.itemAnimator = null
+            manager.invalidateSpanAssignments()
+            resetStaggeredColumns(listView, manager)
+            if (animator != null) listView.post { listView.itemAnimator = animator }
         }
+        listView.scrollToPositionWithOffset(0, 0)
+    }
+
+    /** 位置 0 已部分滑出时，旧列的行缓存会让某一列从顶边下方开始排。 */
+    private fun resetStaggeredColumns(listView: RecyclerView, manager: StaggeredGridLayoutManager) {
+        val first = manager.findViewByPosition(0) ?: return
+        val margins = first.layoutParams as RecyclerView.LayoutParams
+        if (manager.getDecoratedTop(first) - margins.topMargin >= listView.paddingTop) return
         val spanCount = manager.spanCount
         manager.setSpanCount(spanCount + 1)
         manager.setSpanCount(spanCount)
-        if (animator != null) {
-            listView.post { listView.itemAnimator = animator }
-        }
     }
 
     fun enterSelectionMode(includeAuto: Boolean = false) {

@@ -201,6 +201,10 @@ class SnapshotBackfillFragment : Fragment(R.layout.fragment_snapshot_backfill) {
             addView(statsLabel, matchWidth(top = 10))
             addView(detailLabel, matchWidth(top = 12))
             addView(actionRow, matchWidth(top = 12))
+            addView(
+                textAction(getString(R.string.snapshot_backfill_view_snapshots)) { requireActivity().finish() },
+                LinearLayout.LayoutParams(-2, -2),
+            )
         }
         return statusCard
     }
