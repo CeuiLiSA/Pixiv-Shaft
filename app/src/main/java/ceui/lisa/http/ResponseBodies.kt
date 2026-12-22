@@ -1,6 +1,7 @@
 package ceui.lisa.http
 
 import androidx.annotation.WorkerThread
+import ceui.pixiv.shaftapi.WorkHarvestResponseObserver
 import com.google.gson.Gson
 import java.io.IOException
 import java.io.Reader
@@ -33,6 +34,9 @@ object ResponseBodies {
             // Gson swallows EOFException on the first token (treating it as an empty document);
             // surface any transport-level read failure instead of returning null.
             reader?.ioFailure?.let { throw it }
+            if (parsed != null && WorkHarvestResponseObserver.isObservedType(type)) {
+                WorkHarvestResponseObserver.observeFromApp(parsed)
+            }
             return parsed
         } catch (e: Exception) {
             // CancellationException extends IllegalStateException, so Gson wraps it in

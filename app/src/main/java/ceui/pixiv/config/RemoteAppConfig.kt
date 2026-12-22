@@ -6,6 +6,7 @@ import androidx.lifecycle.MutableLiveData
 import ceui.lisa.BuildConfig
 import ceui.pixiv.shaftapi.AppConfigResponse
 import ceui.pixiv.shaftapi.CloudTranslateEngine
+import ceui.pixiv.shaftapi.WorkHarvestConfig
 import ceui.pixiv.api.Client
 import ceui.pixiv.auth.DebugAppAuthorization
 import ceui.pixiv.shaftapi.Nana7miPlan
@@ -130,6 +131,10 @@ class RemoteAppConfig @Inject constructor() {
     private var referral = DEFAULT_REFERRAL
     @Volatile
     private var rankGate = DEFAULT_RANK_GATE
+
+    /** 列表作品元数据两阶段采集开关与阈值；默认关闭，直到服务端 `/v1/config` 显式下发。 */
+    @Volatile
+    private var workHarvest = WorkHarvestConfig(enabled = false)
     private val referralLive = MutableLiveData<Boolean>()
     val referralEnabledLive: LiveData<Boolean> get() = referralLive
 
@@ -268,6 +273,16 @@ class RemoteAppConfig @Inject constructor() {
         }
 
     /**
+     * 列表作品两阶段采集配置。Lite 恒为关闭；老服务端未下发时默认关闭。
+     */
+    val workHarvestConfig: WorkHarvestConfig
+        get() {
+            if (BuildConfig.IS_LITE) return DISABLED_WORK_HARVEST
+            refreshIfStale()
+            return workHarvest
+        }
+
+    /**
      * 当前登录账号的订阅档位；没拉到过、未登录、或缓存已过期都是 null。
      *
      * null 是「不知道」，**不是「免费用户」** —— 拿它去判断该不该显示付费入口没问题，
@@ -319,6 +334,13 @@ class RemoteAppConfig @Inject constructor() {
         Timber.tag(TAG).i("cloud translate switched off by server uid=%d", uid)
     }
 
+    /** 服务端对采集接口返回 503 harvest_disabled / 404 时立即静音，避免重复无效请求。 */
+    fun markWorkHarvestDisabled() {
+        workHarvest = DISABLED_WORK_HARVEST
+        runCatching { store.putString(KEY_WORK_HARVEST_CONFIG, gson.toJson(DISABLED_WORK_HARVEST)) }
+        Timber.tag(TAG).i("work harvest switched off by server")
+    }
+
     /** 冷启动调用一次（幂等）。必须在 MMKV.initialize 和 SessionManager.initialize 之后。 */
     fun start() {
         if (!initialized.compareAndSet(false, true)) return
@@ -367,6 +389,14 @@ class RemoteAppConfig @Inject constructor() {
             store.getString(KEY_CLOUD_TRANSLATE_ENGINE, null)
                 ?.let { gson.fromJson(it, CloudTranslateEngine::class.java) }
         }.getOrNull()
+        val nextWorkHarvest = if (BuildConfig.IS_LITE) {
+            DISABLED_WORK_HARVEST
+        } else {
+            runCatching {
+                store.getString(KEY_WORK_HARVEST_CONFIG, null)
+                    ?.let { gson.fromJson(it, WorkHarvestConfig::class.java) }
+            }.getOrNull() ?: DISABLED_WORK_HARVEST
+        }
         val cachedPlan = if (BuildConfig.IS_LITE || uid <= 0L) null else loadCachedPlan(uid)
         var notify: Pair<Nana7miPlan?, Boolean>? = null
         synchronized(planLock) {
@@ -377,6 +407,7 @@ class RemoteAppConfig @Inject constructor() {
             val rankGateChanged = rankGate != nextRankGate
             rankGate = nextRankGate
             cloudTranslateEngine = nextEngine
+            workHarvest = nextWorkHarvest
             val planSwitched = planForUid != uid
             if (planSwitched) {
                 plan = cachedPlan
@@ -521,6 +552,11 @@ class RemoteAppConfig @Inject constructor() {
             runCatching { store.putBoolean(referralKey(uid), referral) }
             referralLive.postValue(referral)
         }
+        response.workHarvest?.let { incoming ->
+            val resolved = if (BuildConfig.IS_LITE) DISABLED_WORK_HARVEST else incoming
+            workHarvest = resolved
+            runCatching { store.putString(KEY_WORK_HARVEST_CONFIG, gson.toJson(resolved)) }
+        }
         val enabled = if (BuildConfig.IS_LITE) false else response.nana7miSearchEnabled
         if (enabled == null) {
             Timber.tag(TAG).d(
@@ -645,6 +681,8 @@ class RemoteAppConfig @Inject constructor() {
         const val KEY_REFERRAL_PREFIX = "referral_enabled_"
         const val KEY_RANK_GATE_PREFIX = "rank_gate_enabled_"
         const val KEY_CLOUD_TRANSLATE_ENGINE = "cloud_translate_engine"
+        const val KEY_WORK_HARVEST_CONFIG = "work_harvest_config_v1"
+        private val DISABLED_WORK_HARVEST = WorkHarvestConfig(enabled = false)
         // 服务端没宣告过之前不打这条路由：老服务端对它是 404。
         const val DEFAULT_CLOUD_TRANSLATE = false
         const val DEFAULT_REFERRAL = false

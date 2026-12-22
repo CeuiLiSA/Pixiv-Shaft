@@ -344,6 +344,27 @@ interface PixshaftApi {
         @Body body: Nana7miSearchCacheStoreReq,
     ): Response<Nana7miSearchCacheStoreResp>
 
+    /**
+     * 列表作品两阶段采集 — 阶段 1：仅上报候选作品 ID 列表（~300B），服务端纯内存 Bloom +
+     * inflight 判重后返回缺失 ID 集合。请求体由 Client 拦截器签 X-Shaft-Sign。
+     */
+    @POST("v1/works/harvest/probe")
+    suspend fun workHarvestProbe(
+        @Body body: WorkHarvestProbeReq,
+    ): Response<WorkHarvestProbeResp>
+
+    /**
+     * 列表作品两阶段采集 — 阶段 2：仅上传阶段 1 要求的缺失作品，经去个人态字段 + gzip 压缩后
+     * 提交；X-Shaft-Sign 签 `"harvest-gzip:<sha256>"`，服务端先验签再解压。
+     */
+    @POST("v1/works/harvest/ingest")
+    suspend fun workHarvestIngest(
+        @Header("Content-Encoding") contentEncoding: String,
+        @Header("X-Shaft-Body-SHA256") bodySha256: String,
+        @Header("X-Shaft-Sign") signature: String,
+        @Body body: okhttp3.RequestBody,
+    ): Response<WorkHarvestIngestResp>
+
     /** Restore (login page): mail a code IF [email] has a backup ([RestoreRequestAck.found]). */
     @POST("v1/account/restore/request")
     suspend fun restoreRequest(@Body body: EmailReq): RestoreRequestAck
@@ -875,7 +896,46 @@ data class AppConfigResponse(
     val historyLegacyUpgradeEnabled: Boolean? = null,
     val historyRecoveryEnabled: Boolean? = null,
     val historyRecoveryEmailEnabled: Boolean? = null,
+    /** 列表作品元数据两阶段采集的远程开关与阈值；老服务端缺失时客户端默认保持关闭。 */
+    val workHarvest: WorkHarvestConfig? = null,
     val serverTime: Long? = null,
+)
+
+data class WorkHarvestConfig(
+    val enabled: Boolean = false,
+    val minIllustBookmarks: Int = 0,
+    val minNovelBookmarks: Int = 0,
+    val lowSampleRate: Double = 1.0,
+    val probeBatchSize: Int = 150,
+    val ingestBatchSize: Int = 50,
+)
+
+data class WorkHarvestProbeReq(
+    val illust: List<Long> = emptyList(),
+    val novel: List<Long> = emptyList(),
+    val user: List<Long> = emptyList(),
+    val user_detail: List<Long> = emptyList(),
+)
+
+data class WorkHarvestWant(
+    val illust: List<Long>? = null,
+    val novel: List<Long>? = null,
+    val user: List<Long>? = null,
+    val user_detail: List<Long>? = null,
+)
+
+data class WorkHarvestProbeResp(
+    val ok: Boolean = false,
+    val want: WorkHarvestWant? = null,
+    val paused: String? = null,
+)
+
+data class WorkHarvestIngestResp(
+    val ok: Boolean = false,
+    val accepted: Int = 0,
+    val deduped: Int = 0,
+    val invalid: Int = 0,
+    val paused: String? = null,
 )
 
 /** 服务端 `translateEngine()`：可以给用户看的两样东西，没有 key、没有地址。 */

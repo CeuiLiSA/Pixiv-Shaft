@@ -23,6 +23,7 @@ import ceui.pixiv.safe.auth.AuthRoutes
 import ceui.pixiv.safe.auth.BearerInterceptor
 import ceui.pixiv.safe.auth.SessionProvider
 import ceui.pixiv.safe.auth.TokenAuthenticator
+import ceui.pixiv.services.ServicesProvider
 import ceui.pixiv.services.appServices
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.ClientVersionInterceptor
@@ -32,6 +33,7 @@ import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.shaftapi.RankTicketInterceptor
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.shaftapi.TranslateUserAgentInterceptor
+import ceui.pixiv.shaftapi.WorkHarvestConverterFactory
 import ceui.pixiv.ui.history.HistoryV2Api
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.effectiveOwnedTier
@@ -290,9 +292,40 @@ class ClientManager {
         applyAppApiProxy(okhttpClientBuilder)
         applyDirectConnect(okhttpClientBuilder)
 
+        val converterFactory = WorkHarvestConverterFactory(
+            delegate = GsonConverterFactory.create(),
+            onIllusts = { items ->
+                runCatching {
+                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
+                        ?.workHarvester
+                        ?.observeIllusts(items)
+                }
+            },
+            onNovels = { items ->
+                runCatching {
+                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
+                        ?.workHarvester
+                        ?.observeNovels(items)
+                }
+            },
+            onUsers = { items ->
+                runCatching {
+                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
+                        ?.workHarvester
+                        ?.observeUsers(items)
+                }
+            },
+            onUserDetail = { detail ->
+                runCatching {
+                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
+                        ?.workHarvester
+                        ?.observeUserDetail(detail)
+                }
+            },
+        )
         return Retrofit.Builder()
             .baseUrl(APP_API_HOST)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(converterFactory)
             .client(okhttpClientBuilder.build())
             .build()
             .create(service)
@@ -410,6 +443,7 @@ class ClientManager {
                             !ShaftHmac.isConfigured -> null
                             path.contains("/v1/account/") ||
                                 path.endsWith("/v1/push/ack") ||
+                                path == "/v1/works/harvest/probe" ||
                                 path == "/v2/auth/qr/create" ||
                                 path == "/v2/auth/qr/poll" ||
                                 path == "/v2/auth/qr/cancel" ->

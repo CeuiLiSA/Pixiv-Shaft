@@ -95,6 +95,9 @@ interface ServicesProvider {
     /** shaft-events 埋点上报。 */
     val eventReporter: EventReporter
 
+    /** 列表作品元数据两阶段采集（probe → gzip ingest）。 */
+    val workHarvester: ceui.pixiv.shaftapi.WorkHarvester
+
     /**
      * 聊天 WebSocket 网关。构造廉价（只存 Application），真正建连在
      * [ShaftChatGateway.bootstrap]，由 Shaft 的延迟批在 [eventReporter] start 之后调。

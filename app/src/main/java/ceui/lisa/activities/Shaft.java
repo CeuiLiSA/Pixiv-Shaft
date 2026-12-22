@@ -107,6 +107,7 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
     @Inject ceui.pixiv.shaftapi.RankTicketProvider rankTicketProvider;
     @Inject ceui.pixiv.events.EventReporter eventReporter;
+    @Inject ceui.pixiv.shaftapi.WorkHarvester workHarvester;
     @Inject ceui.pixiv.chat.api.ShaftChatGateway chatGateway;
     @Inject ceui.pixiv.sticker.StickerRepository stickerRepository;
     @Inject ceui.pixiv.db.mirror.BookmarkMirrorService bookmarkMirror;
@@ -162,6 +163,8 @@ public class Shaft extends Application implements ServicesProvider {
     private Activity currentActivity;
     /** 存活的 Activity 栈（由 synchronized(aliveActivities) 保护），用于栈顶销毁时回退到次栈顶存活页。 */
     private final java.util.ArrayList<Activity> aliveActivities = new java.util.ArrayList<>();
+    /** 前台可见的 Activity 数量，用于检测切入后台并触发轻量级落盘/上报冲刷（只在主线程读写）。 */
+    private int startedActivityCount = 0;
 
     /**
      * 全局context
@@ -572,6 +575,12 @@ public class Shaft extends Application implements ServicesProvider {
         // （uid 是灰度分桶键）。
         remoteAppConfig.start();
 
+        // 列表作品元数据两阶段采集（pixshaft-api /v1/works/harvest/{probe,ingest}）。
+        // 必须在首个 Activity 拉首页推荐前置位（仅启动一条 IO 协程，主线程零磁盘 IO），
+        // 避免冷启动首屏首页+排行榜约 60 条作品在 runDeferredInit 之前被静默丢弃；
+        // 默认关闭，由 RemoteAppConfig 下发阈值与开关，Lite 恒定排除。
+        workHarvester.start();
+
         // 「屏蔽此作品」名单预热：判定跑在列表 bind 的热路径上（同步读内存 Set），名单本身来自
         // Room，这里提前读好，免得首屏第一次 bind 在主线程查库。顺带把老 MMKV 遮罩名单
         // 迁进 Room（一次性，见 MutedWorkStore）。warmUp 自己排到 store 的落库线程上跑，
@@ -669,7 +678,9 @@ public class Shaft extends Application implements ServicesProvider {
             }
 
             @Override
-            public void onActivityStarted(@NonNull Activity activity) {}
+            public void onActivityStarted(@NonNull Activity activity) {
+                startedActivityCount++;
+            }
 
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
@@ -687,6 +698,10 @@ public class Shaft extends Application implements ServicesProvider {
 
             @Override
             public void onActivityStopped(@NonNull Activity activity) {
+                startedActivityCount = Math.max(0, startedActivityCount - 1);
+                if (startedActivityCount == 0 && !activity.isChangingConfigurations()) {
+                    workHarvester.flushNow(true);
+                }
                 // [DEBUG-568] STOPPED 的后台 Activity 才是系统 releaseSomeActivities 的销毁候选
                 Timber.tag("DEBUG-568").w("STOP %s@%s",
                         activity.getClass().getSimpleName(),
@@ -1247,6 +1262,11 @@ public class Shaft extends Application implements ServicesProvider {
     @Override
     public @NotNull ceui.pixiv.events.EventReporter getEventReporter() {
         return eventReporter;
+    }
+
+    @Override
+    public @NotNull ceui.pixiv.shaftapi.WorkHarvester getWorkHarvester() {
+        return workHarvester;
     }
 
     @Override
