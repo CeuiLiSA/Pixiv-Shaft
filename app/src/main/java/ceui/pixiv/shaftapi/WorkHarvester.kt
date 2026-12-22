@@ -126,6 +126,10 @@ class WorkHarvester internal constructor(
             "lastTokenTime",
             "is_mail_authorized",
             "require_policy_agreement",
+            "gender",
+            "user_id",
+            "x_restrict",
+            "pixiv_id",
         )
 
         /** Packs `(kind, id)` into a single 64-bit key (bits 60..61 encode the 4 kinds). */
@@ -176,6 +180,7 @@ class WorkHarvester internal constructor(
         internal fun isEligibleIllust(illust: Illust): Boolean {
             if (illust.id <= 0L) return false
             if (illust.visible == false) return false
+            if ((illust.restrict ?: 0) != 0) return false
             val uid = illust.user?.id ?: 0L
             if (uid <= 0L) return false
             if (illust.title == null) return false
@@ -189,6 +194,7 @@ class WorkHarvester internal constructor(
         internal fun isEligibleNovel(novel: Novel): Boolean {
             if (novel.id <= 0L) return false
             if (novel.visible == false) return false
+            if ((novel.restrict ?: 0) != 0 || novel.is_mypixiv_only == true) return false
             val uid = novel.user?.id ?: 0L
             if (uid <= 0L) return false
             if (novel.title == null) return false
@@ -227,7 +233,42 @@ class WorkHarvester internal constructor(
                     userObj.remove(key)
                 }
             }
+            if (kind == KIND_USER_DETAIL) {
+                sanitizeProfileByPublicity(obj)
+            }
             return obj
+        }
+
+        private fun sanitizeProfileByPublicity(detailObj: JsonObject) {
+            val profileElem = detailObj.get("profile")
+            if (profileElem == null || !profileElem.isJsonObject) return
+            val profile = profileElem.asJsonObject
+            val pub = detailObj.get("profile_publicity")?.takeIf { it.isJsonObject }?.asJsonObject
+            fun isPublic(field: String): Boolean {
+                val v = pub?.get(field) ?: return false
+                return v.isJsonPrimitive && v.asJsonPrimitive.isString && v.asString == "public"
+            }
+            if (!isPublic("gender")) {
+                profile.remove("gender")
+            }
+            if (!isPublic("region")) {
+                profile.remove("region")
+                profile.remove("address_id")
+                profile.remove("country_code")
+            }
+            if (!isPublic("job")) {
+                profile.remove("job")
+                profile.remove("job_id")
+            }
+            val birthYearPublic = isPublic("birth_year")
+            val birthDayPublic = isPublic("birth_day")
+            if (!birthYearPublic) profile.remove("birth_year")
+            if (!birthDayPublic) profile.remove("birth_day")
+            if (!birthYearPublic || !birthDayPublic) profile.remove("birth")
+            val pawooElem = pub?.get("pawoo")
+            if (pawooElem != null && pawooElem.isJsonPrimitive && pawooElem.asJsonPrimitive.isBoolean && !pawooElem.asBoolean) {
+                profile.remove("pawoo_url")
+            }
         }
 
         internal fun gzipBytes(raw: ByteArray): ByteArray {
@@ -272,6 +313,7 @@ class WorkHarvester internal constructor(
 
     private val initialized = AtomicBoolean(false)
     private val flushing = AtomicBoolean(false)
+    private val backgroundFlushRequested = AtomicBoolean(false)
     private val mutex = Mutex()
     private val pending = LinkedHashMap<Long, Candidate>()
 
@@ -317,10 +359,10 @@ class WorkHarvester internal constructor(
         val accepted = ArrayList<Candidate>(illusts.size)
         val copiedAuthors = HashMap<Long, User>()
         for (item in illusts) {
+            if (!isEligibleIllust(item)) continue
             val copiedAuthor = item.user?.let { author ->
                 copiedAuthors.getOrPut(author.id) { author.copy() }
             }
-            if (!isEligibleIllust(item)) continue
             if (!passesQualityGate(KIND_ILLUST, item.id, item.total_bookmarks ?: 0, cfg)) continue
             // Snapshot mutable nested `User` so UI follow-state toggles cannot race with background
             // Gson serialization.
@@ -351,10 +393,10 @@ class WorkHarvester internal constructor(
         val accepted = ArrayList<Candidate>(novels.size)
         val copiedAuthors = HashMap<Long, User>()
         for (item in novels) {
+            if (!isEligibleNovel(item)) continue
             val copiedAuthor = item.user?.let { author ->
                 copiedAuthors.getOrPut(author.id) { author.copy() }
             }
-            if (!isEligibleNovel(item)) continue
             if (!passesQualityGate(KIND_NOVEL, item.id, item.total_bookmarks ?: 0, cfg)) continue
             // Novel and its nested User have mutable var fields; snapshot once before leaving decode thread.
             val snapshot = item.copy(user = copiedAuthor)
@@ -459,18 +501,25 @@ class WorkHarvester internal constructor(
     }
 
     internal suspend fun flushInternal(reason: String, forcePersist: Boolean = false) {
+        if (forcePersist) backgroundFlushRequested.set(true)
         if (BuildConfig.IS_LITE || !hmacConfigured()) return
         val cfg = configProvider()
         if (!cfg.enabled) return
         if (elapsedRealtimeMs() < nextAllowedAtMs) {
-            if (forcePersist) runCatching { seenStore.persistIfDirty(force = true) }
+            if (backgroundFlushRequested.getAndSet(false) || forcePersist) {
+                runCatching { seenStore.persistIfDirty(force = true) }
+            }
             return
         }
         if (!flushing.compareAndSet(false, true)) return
 
+        var forceMode = forcePersist
         try {
-            val maxBatches = if (forcePersist) MAX_DRAIN_BATCHES_BACKGROUND else MAX_DRAIN_BATCHES_FOREGROUND
-            for (batchIdx in 0 until maxBatches) {
+            var batchIdx = 0
+            while (true) {
+                if (backgroundFlushRequested.get()) forceMode = true
+                val maxBatches = if (forceMode) MAX_DRAIN_BATCHES_BACKGROUND else MAX_DRAIN_BATCHES_FOREGROUND
+                if (batchIdx >= maxBatches) break
                 val liveCfg = configProvider()
                 if (!liveCfg.enabled) break
                 if (elapsedRealtimeMs() < nextAllowedAtMs) break
@@ -478,7 +527,7 @@ class WorkHarvester internal constructor(
                 val batch = mutex.withLock {
                     if (pending.isEmpty()) {
                         emptyList()
-                    } else if (batchIdx > 0 && !forcePersist && pending.size < probeBatchSize) {
+                    } else if (batchIdx > 0 && !forceMode && pending.size < probeBatchSize) {
                         // In foreground, only continue draining while another full batch is queued;
                         // partial remainders wait for the next 15s tick or background flush.
                         emptyList()
@@ -496,9 +545,10 @@ class WorkHarvester internal constructor(
                         taken
                     }
                 }
+                batchIdx++
                 if (batch.isEmpty()) {
                     val hasMore = mutex.withLock {
-                        if (forcePersist) pending.isNotEmpty() else pending.size >= probeBatchSize
+                        if (forceMode) pending.isNotEmpty() else pending.size >= probeBatchSize
                     }
                     if (!hasMore) break
                     continue
@@ -507,8 +557,13 @@ class WorkHarvester internal constructor(
                 if (!ok) break
             }
         } finally {
-            runCatching { seenStore.persistIfDirty(force = forcePersist) }
+            val shouldForcePersist = backgroundFlushRequested.getAndSet(false) || forceMode
+            runCatching { seenStore.persistIfDirty(force = shouldForcePersist) }
             flushing.set(false)
+            // Catch a background flush signal that arrived just before releasing `flushing`.
+            if (backgroundFlushRequested.getAndSet(false)) {
+                runCatching { seenStore.persistIfDirty(force = true) }
+            }
         }
     }
 
@@ -564,8 +619,6 @@ class WorkHarvester internal constructor(
             return false
         }
 
-        consecutiveFailures = 0
-
         val wantedKeys = HashSet<Long>()
         val wantedRich = ArrayList<Candidate>()
         val wantedUsers = ArrayList<Candidate>()
@@ -608,6 +661,7 @@ class WorkHarvester internal constructor(
         wanted.addAll(wantedRich)
         wanted.addAll(wantedUsers)
         if (wanted.isEmpty()) {
+            consecutiveFailures = 0
             Timber.tag(TAG).v("flush(%s): probed=%d wanted=0", reason, batch.size)
             return true
         }
@@ -643,7 +697,10 @@ class WorkHarvester internal constructor(
         if (unuploadableKeys.isNotEmpty()) {
             seenStore.markAll(unuploadableKeys)
         }
-        if (serialized.isEmpty()) return true
+        if (serialized.isEmpty()) {
+            consecutiveFailures = 0
+            return true
+        }
 
         // Pack chunks respecting BOTH item count AND uncompressed byte budget so multi-page manga
         // batches never exceed the server's 2 MiB gunzip limit (HTTP 413).
@@ -700,23 +757,28 @@ class WorkHarvester internal constructor(
             if (!ingestResp.isSuccessful) {
                 val code = ingestResp.code()
                 handleHttpFailure("ingest", ingestResp)
-                if (code in 400..499 && code != 404 && code != 429) {
-                    // Permanent client-side payload rejection (e.g. 400/413/415): mark only the
+                if (code == 400 || code == 413 || code == 415 || code == 422) {
+                    // Permanent client-side payload rejection (e.g. 400/413/415/422): mark only the
                     // directly rejected keys so this device does not loop on the same payload.
                     seenStore.markAll(chunk.map { it.key })
                 }
                 return false
             }
             val ingestBody = ingestResp.body()
-            if (!ingestBody?.paused.isNullOrEmpty()) {
+            if (ingestBody == null || !ingestBody.ok) {
+                recordFailureBackoff("ingest_bad_body", null)
+                return false
+            }
+            if (!ingestBody.paused.isNullOrEmpty()) {
                 nextAllowedAtMs = elapsedRealtimeMs() + pauseBackoffMs(ingestBody.paused)
                 Timber.tag(TAG).w("ingest paused by server: %s", ingestBody.paused)
                 return false
             }
             seenStore.markAll(chunkKeys)
-            uploaded += ingestBody?.accepted ?: 0
+            uploaded += ingestBody.accepted
         }
 
+        consecutiveFailures = 0
         Timber.tag(TAG).d(
             "flush(%s): probed=%d wanted=%d chunks=%d accepted=%d",
             reason,
@@ -752,7 +814,14 @@ class WorkHarvester internal constructor(
                 }
             }
             in 500..599 -> recordFailureBackoff("${stage}_http_$code", null)
-            else -> Timber.tag(TAG).w("%s rejected with HTTP %d; dropping batch", stage, code)
+            400, 413, 415, 422 -> {
+                if (stage == "ingest") {
+                    Timber.tag(TAG).w("%s payload rejected with HTTP %d; dropping chunk", stage, code)
+                } else {
+                    recordFailureBackoff("${stage}_http_$code", null)
+                }
+            }
+            else -> recordFailureBackoff("${stage}_http_$code", null)
         }
     }
 

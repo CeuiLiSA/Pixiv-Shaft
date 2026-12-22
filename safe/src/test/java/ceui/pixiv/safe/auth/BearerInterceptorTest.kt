@@ -23,6 +23,7 @@ class BearerInterceptorTest {
                 "/v1/artlists",
                 "/v1/artlists/12/works",
                 "/v1/artlists/12/save",
+                "/v1/works/12345/community",
                 "/v1/invite-codes/redeem",
                 "/v1/invite-codes/me",
                 "/v2/history/auth/device/challenge",
@@ -88,6 +89,8 @@ class BearerInterceptorTest {
             "/v2/auth/qr/create",
             "/v2/auth/qr/poll",
             "/v2/auth/qr/cancel",
+            "/v1/works/harvest/probe",
+            "/v1/works/harvest/ingest",
         )
         paths.forEach { server.enqueue(MockResponse().setResponseCode(200)) }
         server.start()

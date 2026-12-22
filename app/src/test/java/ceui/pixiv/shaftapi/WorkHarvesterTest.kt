@@ -35,6 +35,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
@@ -191,6 +193,8 @@ class WorkHarvesterTest {
         assertTrue(WorkHarvester.isEligibleIllust(sampleIllust(101)))
         assertTrue(WorkHarvester.isEligibleIllust(sampleIllust(105, type = "manga")))
         assertFalse(WorkHarvester.isEligibleIllust(sampleIllust(102, visible = false)))
+        assertFalse(WorkHarvester.isEligibleIllust(sampleIllust(106).copy(restrict = 1)))
+        assertFalse(WorkHarvester.isEligibleIllust(sampleIllust(107).copy(restrict = 2)))
         assertFalse(
             WorkHarvester.isEligibleIllust(
                 sampleIllust(103, imageUrl = "https://s.pximg.net/common/images/limit_unknown_360.png"),
@@ -202,6 +206,8 @@ class WorkHarvesterTest {
         assertTrue(WorkHarvester.isEligibleNovel(sampleNovel(201)))
         assertTrue(WorkHarvester.isEligibleNovel(sampleNovel(204, imageUrl = null)))
         assertFalse(WorkHarvester.isEligibleNovel(sampleNovel(202, visible = false)))
+        assertFalse(WorkHarvester.isEligibleNovel(sampleNovel(206).copy(restrict = 1)))
+        assertFalse(WorkHarvester.isEligibleNovel(sampleNovel(207).copy(is_mypixiv_only = true)))
         assertFalse(WorkHarvester.isEligibleNovel(sampleNovel(203, userId = 0L)))
         assertFalse(
             WorkHarvester.isEligibleNovel(
@@ -369,6 +375,8 @@ class WorkHarvesterTest {
         assertFalse(detailUser.has("password"))
         assertFalse(detailUser.has("is_login"))
         assertFalse(detailUser.has("is_followed"))
+        assertFalse(detailUser.has("gender"))
+        assertFalse(detailUser.has("user_id"))
 
         val fourth = items[3].asJsonObject
         assertEquals("user", fourth.get("kind").asString)
@@ -378,6 +386,8 @@ class WorkHarvesterTest {
         assertFalse(userObj.has("password"))
         assertFalse(userObj.has("is_login"))
         assertFalse(userObj.has("is_followed"))
+        assertFalse(userObj.has("gender"))
+        assertFalse(userObj.has("user_id"))
 
         // Embedded authors (9001, 9002) are marked in seenStore for KIND_USER while KIND_USER_DETAIL:9002 stays unmarked.
         assertTrue(seenStore.contains(WorkHarvester.packKey(WorkHarvester.KIND_ILLUST, 101L)))
@@ -895,5 +905,231 @@ class WorkHarvesterTest {
         throwInCallback = true
         val stillDecoded = decode(IllustResponse::class.java, """{"illusts":[{"id":99,"title":"Safe"}]}""")
         assertEquals(listOf(99L), stillDecoded.illusts.map { it.id })
+    }
+
+    @Test
+    fun `observer handles Gson null collections without dropping paginated works and captures ListNovel ranking`() {
+        val observedIllustIds = ArrayList<Long>()
+        val observedNovelIds = ArrayList<Long>()
+        val observedUserIds = ArrayList<Long>()
+
+        val factory = WorkHarvestConverterFactory(
+            delegate = GsonConverterFactory.create(gson),
+            onIllusts = { list -> observedIllustIds.addAll(list.map { it.id }) },
+            onNovels = { list -> observedNovelIds.addAll(list.map { it.id }) },
+            onUsers = { list -> observedUserIds.addAll(list.map { it.id }) },
+        )
+        val retrofit = Retrofit.Builder()
+            .baseUrl("https://app-api.pixiv.net/")
+            .addConverterFactory(factory)
+            .build()
+
+        fun <T> decode(clazz: Class<T>, json: String): T {
+            val converter = factory.responseBodyConverter(clazz, emptyArray(), retrofit)!!
+            @Suppress("UNCHECKED_CAST")
+            return converter.convert(json.toResponseBody("application/json".toMediaType())) as T
+        }
+
+        // Simulates R8 UnsafeAllocator / explicit JSON null on paginated HomeIllustResponse & NovelRecommendResponse.
+        decode(HomeIllustResponse::class.java, """{"ranking_illusts":null,"illusts":[{"id":501,"title":"Page2"}]}""")
+        decode(NovelRecommendResponse::class.java, """{"ranking_novels":null,"novels":[{"id":601,"title":"NPage2"}]}""")
+        decode(ListNovel::class.java, """{"ranking_novels":[{"id":602,"title":"NRank"}],"novels":[{"id":603,"title":"NList"}]}""")
+        decode(
+            UserPreviewResponse::class.java,
+            """{"user_previews":[{"user":{"id":701,"name":"U"},"illusts":null}]}""",
+        )
+        decode(
+            CommentResponse::class.java,
+            """{"comments":[{"id":1,"user":null},{"id":2,"user":{"id":702,"name":"C"}}]}""",
+        )
+
+        assertEquals(listOf(501L), observedIllustIds)
+        assertEquals(listOf(601L, 602L, 603L), observedNovelIds)
+        assertEquals(listOf(701L, 702L), observedUserIds)
+    }
+
+    @Test
+    fun `sanitizeToJsonObject strips non-public user_detail profile fields and bogus client User defaults`() {
+        val snapshot = WorkHarvester.UserDetailSnapshot(
+            id = 888L,
+            user = sampleUser(888L),
+            profile = Profile(
+                gender = "female",
+                region = "Tokyo",
+                address_id = 13,
+                country_code = "JP",
+                birth = "1999-05-01",
+                birth_year = 1999,
+                birth_day = "05-01",
+                job = "Illustrator",
+                job_id = 14,
+                pawoo_url = "https://pawoo.net/@hidden",
+                total_illusts = 42,
+            ),
+            profile_publicity = ceui.pixiv.api.model.ProfilePublicity(
+                gender = "public",
+                region = "private",
+                birth_year = "private",
+                birth_day = "public",
+                job = "mypixiv",
+                pawoo = false,
+            ),
+        )
+        val sanitized = WorkHarvester.sanitizeToJsonObject(gson, WorkHarvester.KIND_USER_DETAIL, snapshot)
+        assertNotNull(sanitized)
+        val profile = sanitized!!.getAsJsonObject("profile")
+        assertEquals(42, profile.get("total_illusts").asInt)
+        assertEquals("female", profile.get("gender").asString)
+        assertEquals("05-01", profile.get("birth_day").asString)
+        assertFalse(profile.has("birth_year"))
+        assertFalse(profile.has("birth"))
+        assertFalse(profile.has("region"))
+        assertFalse(profile.has("address_id"))
+        assertFalse(profile.has("country_code"))
+        assertFalse(profile.has("job"))
+        assertFalse(profile.has("job_id"))
+        assertFalse(profile.has("pawoo_url"))
+    }
+
+    @Test
+    fun `ingest ok=false and HTTP 401 or 403 back off without poisoning seenStore`() = runBlocking {
+        val seenStore = MemorySeenStore()
+        var nowMs = 1_000L
+        var ingestMode = "bad_body"
+        var probeCalls = 0
+        var ingestCalls = 0
+
+        val transport = object : WorkHarvestTransport {
+            override suspend fun probe(request: WorkHarvestProbeReq): Response<WorkHarvestProbeResp> {
+                probeCalls++
+                return Response.success(
+                    WorkHarvestProbeResp(ok = true, want = WorkHarvestWant(illust = request.illust)),
+                )
+            }
+
+            override suspend fun ingest(
+                contentEncoding: String,
+                bodySha256: String,
+                signature: String,
+                body: RequestBody,
+            ): Response<WorkHarvestIngestResp> {
+                ingestCalls++
+                return when (ingestMode) {
+                    "bad_body" -> Response.success(WorkHarvestIngestResp(ok = false, accepted = 0))
+                    "403" -> Response.error(
+                        403,
+                        """{"error":"waf_blocked"}""".toResponseBody("application/json".toMediaType()),
+                    )
+                    else -> Response.success(WorkHarvestIngestResp(ok = true, accepted = 1))
+                }
+            }
+        }
+
+        val cfg = WorkHarvestConfig(enabled = true)
+        val harvester = WorkHarvester(
+            configProvider = { cfg },
+            onServerDisabled = { error("403/bad_body should not disable") },
+            transport = transport,
+            seenStore = seenStore,
+            hmacConfigured = { true },
+            hmacSigner = { "sig" },
+            elapsedRealtimeMs = { nowMs },
+            gsonProvider = { gson },
+        )
+
+        // 1. HTTP 200 with ok=false must NOT mark seen and must trigger backoff.
+        harvester.enqueueCandidatesInternal(
+            listOf(WorkHarvester.Candidate(WorkHarvester.KIND_ILLUST, 910L, sampleIllust(910L))),
+            cfg,
+        )
+        harvester.flushInternal("bad_body")
+        assertEquals(1, ingestCalls)
+        assertFalse(seenStore.contains(WorkHarvester.packKey(WorkHarvester.KIND_ILLUST, 910L)))
+
+        // Still within 30s backoff window.
+        nowMs += 10_000L
+        harvester.enqueueCandidatesInternal(
+            listOf(WorkHarvester.Candidate(WorkHarvester.KIND_ILLUST, 910L, sampleIllust(910L))),
+            cfg,
+        )
+        harvester.flushInternal("during_backoff")
+        assertEquals(1, probeCalls)
+
+        // 2. HTTP 403 must back off and NOT poison seenStore.
+        ingestMode = "403"
+        nowMs += 25_000L
+        harvester.flushInternal("waf_403")
+        assertEquals(2, ingestCalls)
+        assertFalse(seenStore.contains(WorkHarvester.packKey(WorkHarvester.KIND_ILLUST, 910L)))
+
+        // Backoff doubled to 60s on second consecutive failure.
+        nowMs += 35_000L
+        harvester.enqueueCandidatesInternal(
+            listOf(WorkHarvester.Candidate(WorkHarvester.KIND_ILLUST, 910L, sampleIllust(910L))),
+            cfg,
+        )
+        harvester.flushInternal("still_backed_off_after_403")
+        assertEquals(2, probeCalls)
+
+        // 3. Recovery succeeds and marks seen.
+        ingestMode = "ok"
+        nowMs += 30_000L
+        harvester.flushInternal("recovered")
+        assertEquals(3, ingestCalls)
+        assertTrue(seenStore.contains(WorkHarvester.packKey(WorkHarvester.KIND_ILLUST, 910L)))
+    }
+
+    @Test
+    fun `background flush arriving mid-foreground-flush upgrades to forcePersist and drains remainder`() = runBlocking {
+        val seenStore = MemorySeenStore()
+        val firstProbeEntered = CompletableDeferred<Unit>()
+        val releaseFirstProbe = CompletableDeferred<Unit>()
+        var probeCount = 0
+        val cfg = WorkHarvestConfig(enabled = true, probeBatchSize = 10, ingestBatchSize = 50)
+        val transport = object : WorkHarvestTransport {
+            override suspend fun probe(request: WorkHarvestProbeReq): Response<WorkHarvestProbeResp> {
+                probeCount++
+                if (probeCount == 1) {
+                    firstProbeEntered.complete(Unit)
+                    releaseFirstProbe.await()
+                }
+                return Response.success(
+                    WorkHarvestProbeResp(ok = true, want = WorkHarvestWant(emptyList(), emptyList())),
+                )
+            }
+
+            override suspend fun ingest(
+                contentEncoding: String,
+                bodySha256: String,
+                signature: String,
+                body: RequestBody,
+            ): Response<WorkHarvestIngestResp> = error("no ingest expected")
+        }
+        val harvester = WorkHarvester(
+            configProvider = { cfg },
+            onServerDisabled = {},
+            transport = transport,
+            seenStore = seenStore,
+            hmacConfigured = { true },
+            hmacSigner = { "sig" },
+            elapsedRealtimeMs = { 1_000L },
+            gsonProvider = { gson },
+        )
+
+        // 13 items with probeBatchSize=10: foreground flush normally stops after batch 1 (3 < 10),
+        // but a concurrent background flush arriving mid-flight must drain the remaining 3 AND force-persist.
+        harvester.enqueueCandidatesInternal(
+            (1L..13L).map { WorkHarvester.Candidate(WorkHarvester.KIND_ILLUST, it, sampleIllust(it)) },
+            cfg,
+        )
+        val fgJob = async { harvester.flushInternal("tick", forcePersist = false) }
+        firstProbeEntered.await()
+        harvester.flushInternal("background", forcePersist = true)
+        releaseFirstProbe.complete(Unit)
+        fgJob.await()
+
+        assertEquals(2, probeCount)
+        assertEquals(1, seenStore.forcePersistCalls)
+        assertTrue(seenStore.contains(WorkHarvester.packKey(WorkHarvester.KIND_ILLUST, 13L)))
     }
 }

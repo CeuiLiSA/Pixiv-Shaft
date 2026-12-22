@@ -32,7 +32,7 @@ object AuthRoutes {
             path == "/v2/auth/qr/reject" ||
             path == "/v1/artlists" || path.startsWith("/v1/artlists/") ||
             path == "/v1/folders" || path.startsWith("/v1/folders/") ||
-            path.startsWith("/v1/works/") ||
+            (path.startsWith("/v1/works/") && !path.startsWith("/v1/works/harvest/")) ||
             path.startsWith("/v1/users/") ||
             path.startsWith("/v1/community/") ||
             // 推介计划与登录邀请码兑换/查询**只**收 Bearer，没有旧 HMAC 的退路：那把密钥打在

@@ -106,11 +106,14 @@ internal object WorkHarvestResponseObserver {
                 if (!items.isNullOrEmpty()) onIllusts(items)
             }
             is HomeIllustResponse -> {
-                if (decoded.ranking_illusts.isNotEmpty()) onIllusts(decoded.ranking_illusts)
-                if (decoded.illusts.isNotEmpty()) onIllusts(decoded.illusts)
+                val ranking: List<Illust>? = decoded.ranking_illusts
+                val main: List<Illust>? = decoded.illusts
+                if (!ranking.isNullOrEmpty()) onIllusts(ranking)
+                if (!main.isNullOrEmpty()) onIllusts(main)
             }
             is IllustResponse -> {
-                if (decoded.illusts.isNotEmpty()) onIllusts(decoded.illusts)
+                val main: List<Illust>? = decoded.illusts
+                if (!main.isNullOrEmpty()) onIllusts(main)
             }
             is IllustSeriesResp -> {
                 val extras = listOfNotNull(
@@ -128,15 +131,20 @@ internal object WorkHarvestResponseObserver {
                 decoded.illust?.let { onIllusts(listOf(it)) }
             }
             is ListNovel -> {
+                val ranking = decoded.ranking_novels
                 val items = decoded.list
+                if (!ranking.isNullOrEmpty()) onNovels(ranking)
                 if (!items.isNullOrEmpty()) onNovels(items)
             }
             is NovelRecommendResponse -> {
-                if (decoded.ranking_novels.isNotEmpty()) onNovels(decoded.ranking_novels)
-                if (decoded.novels.isNotEmpty()) onNovels(decoded.novels)
+                val ranking: List<Novel>? = decoded.ranking_novels
+                val main: List<Novel>? = decoded.novels
+                if (!ranking.isNullOrEmpty()) onNovels(ranking)
+                if (!main.isNullOrEmpty()) onNovels(main)
             }
             is NovelResponse -> {
-                if (decoded.novels.isNotEmpty()) onNovels(decoded.novels)
+                val main: List<Novel>? = decoded.novels
+                if (!main.isNullOrEmpty()) onNovels(main)
             }
             is NovelSeriesResp -> {
                 val extras = listOfNotNull(
@@ -160,12 +168,15 @@ internal object WorkHarvestResponseObserver {
                 if (!items.isNullOrEmpty()) onNovels(items)
             }
             is UserPreviewResponse -> {
+                val previews: List<ceui.pixiv.api.model.UserPreview>? = decoded.user_previews
+                if (previews.isNullOrEmpty()) return
                 val illusts = ArrayList<Illust>()
                 val novels = ArrayList<Novel>()
                 val users = ArrayList<User>()
-                for (preview in decoded.user_previews) {
+                for (preview in previews) {
                     preview.user?.let { users.add(it) }
-                    if (preview.illusts.isNotEmpty()) illusts.addAll(preview.illusts)
+                    val previewIllusts: List<Illust>? = preview.illusts
+                    if (!previewIllusts.isNullOrEmpty()) illusts.addAll(previewIllusts)
                     preview.novels?.let { if (it.isNotEmpty()) novels.addAll(it) }
                 }
                 if (illusts.isNotEmpty()) onIllusts(illusts)
@@ -191,7 +202,11 @@ internal object WorkHarvestResponseObserver {
                 if (!items.isNullOrEmpty()) onUsers(items)
             }
             is CommentResponse -> {
-                val users = decoded.comments.mapNotNull { c -> c.user.takeIf { it.id > 0L } }
+                val comments: List<ceui.pixiv.api.model.Comment>? = decoded.comments
+                val users = comments.orEmpty().mapNotNull { c ->
+                    val commentUser: User? = c.user
+                    commentUser?.takeIf { it.id > 0L }
+                }
                 if (users.isNotEmpty()) onUsers(users)
             }
             is UserResponse -> {
@@ -223,7 +238,8 @@ internal object WorkHarvestResponseObserver {
                 )
             }
             is TrendingTagsResponse -> {
-                val illusts = decoded.trend_tags.mapNotNull { it.illust }
+                val tags: List<ceui.pixiv.api.model.TrendingTag>? = decoded.trend_tags
+                val illusts = tags.orEmpty().mapNotNull { it.illust }
                 if (illusts.isNotEmpty()) onIllusts(illusts)
             }
             is ListTrendingtag -> {
